@@ -174,6 +174,17 @@ class Readiness(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 domain["await_package_client"](child, logs)
 
+    def test_setup_is_distinct_from_launch_and_lab(self):
+        pack = domain["visual_client_request"]
+        name = "dev.aether.visualprobes.CounterActivity"
+        component = len(name).to_bytes(2, "big") + name.encode()
+        self.assertEqual(pack(None, False), bytes(2))
+        self.assertEqual(pack(name, False), component + b"\x01")
+        self.assertEqual(pack(name, True), component + b"\x02")
+        for invalid in ("", "a" * 513, "a\x00b", "ç"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                pack(invalid, False)
+
     def test_dead_client_cannot_request_unlock(self):
         from concurrent.futures import Future
         from io import BytesIO

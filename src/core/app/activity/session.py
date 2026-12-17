@@ -2533,7 +2533,18 @@ def await_package_services(server, trace):
         raise RuntimeError("missing PackageManager before SetSystemProcess")
 
 
-def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, component=None):
+def visual_client_request(component, setup):
+    # Empty target keeps the differential protocol. A catalog request binds
+    # the operation before the separate, later wakeup and dispatch grants.
+    if component is None:
+        return bytes(2)
+    target = component.encode("ascii")
+    if not target or len(target) > 512 or b"\x00" in target:
+        raise ValueError("invalid catalog component")
+    return len(target).to_bytes(2, "big") + target + bytes([2 if setup else 1])
+
+
+def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, component=None, setup=False):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
     snapshot = logs / "installer-session"
@@ -2560,8 +2571,7 @@ def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, r
     if visual and mode == "direct":
         # Java reads an ASCII subset of modified UTF-8. An empty field is the
         # differential reference path only, never a hosted visual launch.
-        target = (component or "").encode("ascii")
-        client.stdin.write(len(target).to_bytes(2, "big") + target)
+        client.stdin.write(visual_client_request(component, setup))
         client.stdin.flush()
     return client
 
@@ -3350,7 +3360,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
 
                 def start_client():
                     return prepare_installer(installer_scope, driver, logs, framework, artifacts, install_peer,
-                                             install_activity, ready_area, serial_area, launch_mode, component)
+                                             install_activity, ready_area, serial_area, launch_mode, component, setup)
 
                 if window_manager_profile:
                     stderr = logs / "managed.stderr"

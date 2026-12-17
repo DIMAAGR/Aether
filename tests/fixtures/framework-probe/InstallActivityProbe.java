@@ -80,6 +80,17 @@ public final class InstallActivityProbe {
                 .invoke(null, binder);
     }
 
+    private static void requireVisualIdentity(ActivityInfo info, ComponentName component) {
+        if (info == null || info.applicationInfo == null || !info.exported || !info.enabled
+                || !info.applicationInfo.enabled || info.directBootAware
+                || info.applicationInfo.uid != 10009
+                || !component.getPackageName().equals(info.packageName)
+                || !component.getPackageName().equals(info.applicationInfo.packageName)
+                || !component.getClassName().equals(info.name)) {
+            throw new SecurityException("invalid visual component");
+        }
+    }
+
     private static void launch(String certificate, String mode, String pkg) throws Exception {
         if (android.os.Process.myUid() != 2000 || !certificate.matches("[0-9a-f]{64}")) {
             throw new SecurityException("expected shell and pinned certificate");
@@ -100,6 +111,7 @@ public final class InstallActivityProbe {
                 .invoke(manager, pkg, digest, PackageManager.CERT_INPUT_SHA256)) {
             throw new SecurityException("unexpected installed signer");
         }
+        int operation = 0;
         String target = pkg + ".ProbeActivity";
         if (visual) {
             target = new java.io.DataInputStream(System.in).readUTF();
@@ -108,84 +120,107 @@ public final class InstallActivityProbe {
                 String suffix = pkg.substring("dev.aether.probes.".length());
                 target = "dev.aether.visualprobes." + Character.toUpperCase(suffix.charAt(0))
                         + suffix.substring(1) + "Activity";
+            } else {
+                operation = System.in.read();
+                if (operation != 1 && operation != 2) throw new SecurityException("missing catalog operation");
             }
         }
         ComponentName component = new ComponentName(pkg, target);
-        ActivityInfo info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
-                long.class, int.class).invoke(manager, component, 0L, 0);
-        // Graphical preflight can run before the rest of SystemServer. Never
-        // fall through to start() without the supervisor's unlock protocol.
+        ActivityInfo info;
         int preflightUid = -1;
-        if (visual && info != null) throw new SecurityException("expected a locked visual component");
-        if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
-                || !pkg.equals(info.packageName) || !component.getClassName().equals(info.name)
-                || info.applicationInfo.uid < 10000 || info.applicationInfo.uid > 19999) {
-            // Diagnostic only. Explicit direct-boot flags never select a
-            // component for launching or change the original eligibility test.
-            ActivityInfo declared = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
-                    long.class, int.class).invoke(manager, component,
-                    (long) (PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE), 0);
-            Object service = visual ? activity : Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
-            Method running = Class.forName("android.app.IActivityManager")
-                    .getMethod("isUserRunning", int.class, int.class);
-            Object unlocked = running.invoke(service, 0, 4); // ActivityManager.FLAG_AND_UNLOCKED
-            if (Boolean.FALSE.equals(unlocked) && info == null && declared != null
-                    && !declared.directBootAware) {
-                if (visual) {
-                    preflightUid = declared.applicationInfo.uid;
-                    if (!declared.exported || !declared.enabled || !declared.applicationInfo.enabled
-                            || !pkg.equals(declared.packageName) || !target.equals(declared.name)
-                            || preflightUid < 10000 || preflightUid > 19999) {
-                        throw new SecurityException("invalid locked component");
-                    }
-                }
-                boolean observeOnly = mode.equals("no-home");
-                if (mode.equals("direct")) {
-                    System.out.println("direct: signed component waiting for user");
-                } else if (!observeOnly) {
-                    requestSystemHome(pm, manager, mode);
-                }
-                long start = System.nanoTime();
-                // Zygote reports boot before UserController finishes unlocking.
-                // A wakeup is never authority to read CE or launch the app.
-                if (mode.equals("direct") || mode.equals("event") || mode.equals("window")) {
-                    int signal = System.in.read();
-                    prepareOnly = mode.equals("direct") && signal == 2;
-                    if (signal != 1 && !prepareOnly) throw new IllegalStateException("boot notification missing");
-                }
-                int queries = 0;
-                do {
-                    unlocked = running.invoke(service, 0, 4);
-                    queries++;
-                    // Visual wakeup follows USER_UNLOCKED. A revoked or stale
-                    // notification must fail closed, never wait for a later grant.
-                    if (visual || Boolean.TRUE.equals(unlocked)) break;
-                    long remaining = 45_000_000_000L - (System.nanoTime() - start);
-                    if (remaining < 1_000_000L) break;
-                    Thread.sleep(Math.min(remaining / 1_000_000L, Math.min(1000L, 25L << Math.min(queries, 6))));
-                } while (System.nanoTime() - start < 45_000_000_000L);
-                System.out.println("user 0 unlocked=" + unlocked + " queries=" + queries
-                        + " waitNs=" + (System.nanoTime() - start));
-                if (observeOnly || (mode.equals("transient") && Boolean.FALSE.equals(unlocked))) {
-                    if (!Boolean.FALSE.equals(unlocked) || pm.getMethod("getActivityInfo",
-                            ComponentName.class, long.class, int.class).invoke(manager, component, 0L, 0) != null) {
-                        throw new IllegalStateException("user or component became available without HOME");
-                    }
-                    System.out.println(mode + ": user locked and component unavailable");
-                    return;
-                }
-                if (!Boolean.TRUE.equals(unlocked)) {
-                    throw new IllegalStateException("user 0 still locked after HOME");
-                }
-                info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
-                        long.class, int.class).invoke(manager, component, 0L, 0);
-            }
+        if (operation == 1) {
+            // The declaration establishes identity, never launch eligibility.
+            Method resolve = pm.getMethod("getActivityInfo", ComponentName.class, long.class, int.class);
+            long flags = PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
+            ActivityInfo declared = (ActivityInfo) resolve.invoke(manager, component, flags, 0);
+            requireVisualIdentity(declared, component);
+            preflightUid = declared.applicationInfo.uid;
+            System.out.println("direct: signed component waiting for user");
+            long start = System.nanoTime();
+            if (System.in.read() != 1) throw new SecurityException("missing launch notification");
+            Object unlocked = Class.forName("android.app.IActivityManager")
+                    .getMethod("isUserRunning", int.class, int.class).invoke(activity, 0, 4);
+            if (!Boolean.TRUE.equals(unlocked)) throw new SecurityException("user unavailable");
+            System.out.println("user 0 unlocked=" + unlocked + " queries=1 waitNs=" + (System.nanoTime() - start));
+            info = (ActivityInfo) resolve.invoke(manager, component, 0L, 0);
+            requireVisualIdentity(info, component);
+        } else {
+            info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
+                    long.class, int.class).invoke(manager, component, 0L, 0);
+            // Graphical preflight can run before the rest of SystemServer. Never
+            // fall through to start() without the supervisor's unlock protocol.
+            if (visual && info != null) throw new SecurityException("expected a locked visual component");
             if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
                     || !pkg.equals(info.packageName) || !component.getClassName().equals(info.name)
                     || info.applicationInfo.uid < 10000 || info.applicationInfo.uid > 19999) {
-                throw new SecurityException("unavailable Activity for user 0, unlocked=" + unlocked
-                    + " resolved=" + (info != null) + " declared=" + (declared != null)
-                    + " directBootAware=" + (declared != null && declared.directBootAware));
+                // Diagnostic only. Explicit direct-boot flags never select a
+                // component for launching or change the original eligibility test.
+                ActivityInfo declared = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
+                        long.class, int.class).invoke(manager, component,
+                        (long) (PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE), 0);
+                Object service = visual ? activity : Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+                Method running = Class.forName("android.app.IActivityManager")
+                        .getMethod("isUserRunning", int.class, int.class);
+                Object unlocked = running.invoke(service, 0, 4); // ActivityManager.FLAG_AND_UNLOCKED
+                if (Boolean.FALSE.equals(unlocked) && info == null && declared != null
+                        && !declared.directBootAware) {
+                    if (visual) {
+                        preflightUid = declared.applicationInfo.uid;
+                        if (!declared.exported || !declared.enabled || !declared.applicationInfo.enabled
+                                || !pkg.equals(declared.packageName) || !target.equals(declared.name)
+                                || preflightUid < 10000 || preflightUid > 19999) {
+                            throw new SecurityException("invalid locked component");
+                        }
+                    }
+                    boolean observeOnly = mode.equals("no-home");
+                    if (mode.equals("direct")) {
+                        System.out.println("direct: signed component waiting for user");
+                    } else if (!observeOnly) {
+                        requestSystemHome(pm, manager, mode);
+                    }
+                    long start = System.nanoTime();
+                    // Zygote reports boot before UserController finishes unlocking.
+                    // A wakeup is never authority to read CE or launch the app.
+                    if (mode.equals("direct") || mode.equals("event") || mode.equals("window")) {
+                        int signal = System.in.read();
+                        if (operation == 2 && signal != 2) throw new SecurityException("setup cannot launch");
+                        prepareOnly = mode.equals("direct") && signal == 2;
+                        if (signal != 1 && !prepareOnly) throw new IllegalStateException("boot notification missing");
+                    }
+                    int queries = 0;
+                    do {
+                        unlocked = running.invoke(service, 0, 4);
+                        queries++;
+                        // Visual wakeup follows USER_UNLOCKED. A revoked or stale
+                        // notification must fail closed, never wait for a later grant.
+                        if (visual || Boolean.TRUE.equals(unlocked)) break;
+                        long remaining = 45_000_000_000L - (System.nanoTime() - start);
+                        if (remaining < 1_000_000L) break;
+                        Thread.sleep(Math.min(remaining / 1_000_000L, Math.min(1000L, 25L << Math.min(queries, 6))));
+                    } while (System.nanoTime() - start < 45_000_000_000L);
+                    System.out.println("user 0 unlocked=" + unlocked + " queries=" + queries
+                            + " waitNs=" + (System.nanoTime() - start));
+                    if (observeOnly || (mode.equals("transient") && Boolean.FALSE.equals(unlocked))) {
+                        if (!Boolean.FALSE.equals(unlocked) || pm.getMethod("getActivityInfo",
+                                ComponentName.class, long.class, int.class).invoke(manager, component, 0L, 0) != null) {
+                            throw new IllegalStateException("user or component became available without HOME");
+                        }
+                        System.out.println(mode + ": user locked and component unavailable");
+                        return;
+                    }
+                    if (!Boolean.TRUE.equals(unlocked)) {
+                        throw new IllegalStateException("user 0 still locked after HOME");
+                    }
+                    info = (ActivityInfo) pm.getMethod("getActivityInfo", ComponentName.class,
+                            long.class, int.class).invoke(manager, component, 0L, 0);
+                }
+                if (info == null || !info.exported || !info.enabled || !info.applicationInfo.enabled
+                        || !pkg.equals(info.packageName) || !component.getClassName().equals(info.name)
+                        || info.applicationInfo.uid < 10000 || info.applicationInfo.uid > 19999) {
+                    throw new SecurityException("unavailable Activity for user 0, unlocked=" + unlocked
+                        + " resolved=" + (info != null) + " declared=" + (declared != null)
+                        + " directBootAware=" + (declared != null && declared.directBootAware));
+                }
             }
         }
         if (visual && (info.applicationInfo.uid != preflightUid

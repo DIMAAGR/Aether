@@ -1,0 +1,6 @@
+{"batch": "de553a3d8e", "request_to_metal_ms": 8906.458, "prepare_to_spawn_ms": 6843.936, "scan_ms": 142, "cached": 16, "shell": [169, 11, 11, 114, 114, 11, 169, 140]}
+{"batch": "eea5477955", "request_to_metal_ms": 9439.105, "prepare_to_spawn_ms": 7206.65, "scan_ms": 130, "cached": 16, "shell": [169, 11, 11, 114, 114, 11, 169, 140]}
+{"batch": "fee3d7114d", "request_to_metal_ms": 8277.469, "prepare_to_spawn_ms": 6631.447, "scan_ms": 122, "cached": 16, "shell": [169, 11, 11, 114, 114, 11, 169, 140]}
+{"batch": "2d86c3908b", "request_to_metal_ms": 8628.12, "prepare_to_spawn_ms": 6574.557, "scan_ms": 125, "cached": 16, "shell": [169, 11, 11, 114, 114, 11, 169, 140]}
+{"batch": "ebf7e99a99", "request_to_metal_ms": 9289.725, "prepare_to_spawn_ms": 6627.521, "scan_ms": 132, "cached": 16, "shell": [169, 11, 11, 114, 114, 11, 169, 140]}
+{"batch": "f35115b012", "request_to_metal_ms": 9088.297, "prepare_to_spawn_ms": 7210.24, "scan_ms": 134, "cached": 16, "shell": [169, 11, 114, 11, 169, 140]}

@@ -46,6 +46,18 @@ def volume(path, key):
     (path / "installed.json").write_text(json.dumps(dict(volume=name, package=package, digest=expected)))
 
 
+def check_shell_calls(shell):
+    # binder-first alone cannot distinguish a repeated probe from a recheck.
+    # Confirm both the actual proxies and each transaction in the shell trace.
+    transactions = re.findall(r"Java code calling transact on (0x[0-9a-f]+) .* with code (\d+)$",
+                              shell, re.M)
+    require([int(code) for _, code in transactions] == [169, 11, 114, 11, 169, 140],
+            "missing identity or unlock check, redundant preflight or early launch")
+    pm, am = transactions[0][0], transactions[2][0]
+    require(pm != am and [proxy for proxy, _ in transactions] == [pm, pm, am, pm, pm, am],
+            "unexpected PM or AMS proxy switch")
+
+
 def public_launch(path):
     installation = WORK / "installed-dev.aether.probes.counter"
     if not installation.is_dir():
@@ -68,6 +80,7 @@ def public_launch(path):
     shell = (session / "installer.stderr").read_text(errors="replace")
     require("libaether_framework_binder.so" in shell and "libaether_framework_queue.so" not in shell,
             "unexpected JNI adapter set for synchronous launch")
+    check_shell_calls(shell)
     focus_delivery(authority)
     require("surfaceflinger: bootFinished observed" in authority, "missing upstream boot notification")
     require("StartWindowManagerService" in trace and "CameraServiceProxy" not in trace
