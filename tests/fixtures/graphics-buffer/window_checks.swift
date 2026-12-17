@@ -1,9 +1,14 @@
 // No app, window server connection, device or Android boot required.
 import Foundation
+import QuartzCore
 
 @main
 struct WindowChecks {
     static func main() {
+        if CommandLine.arguments.dropFirst().first == "--resize" {
+            liveResize()
+            return
+        }
         for order: [DisplayReceipt.Signal] in [[.display(42), .gpu(true)], [.gpu(true), .display(42)]] {
             var receipt = DisplayReceipt()
             precondition(receipt.accept(order[0]) == .wait)
@@ -31,5 +36,63 @@ struct WindowChecks {
         }
         precondition(PresentationArea(bounds: .zero, size: CGSize(width: 1, height: 1)) == nil)
         print("Coordinates: 1x, 2x, margins, clamping and empty window")
+    }
+
+    // Render an opaque marker offscreen. Blank margins have alpha zero.
+    // Exercise the presenter's actual Core Animation layout without using
+    // the desktop, a screen recording permission or a running Android app.
+    private static func liveResize() {
+        let colors = CGColorSpaceCreateDeviceRGB()
+        func context(_ w: Int, _ h: Int) -> CGContext {
+            CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4*w,
+                      space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        }
+        let src = context(90, 200)
+        src.setFillColor(CGColor(gray: 1, alpha: 1))
+        src.fill(CGRect(x: 0, y: 0, width: 90, height: 200))
+        let marker = src.makeImage()!
+        let layer = CALayer()
+        layer.contents = marker
+        layer.masksToBounds = true
+        var sizes = [(252,560,1200,2667), (480,480,1200,1200), (720,450,1200,750),
+                     (1280,720,1200,680), (220,900,650,2667), (252,560,1200,2667)]
+        // Reproduce the eight acknowledged Canvas targets from the manual
+        // drag after scroll in 402ad1a3ad. Preserve the aspect ratios, using
+        // a fixed synthetic width. Return to portrait without a new session.
+        for h in [2480, 1350, 1340, 1330, 980, 600, 650, 680] {
+            sizes.append((480, h * 2 / 5, 1200, h))
+        }
+        sizes.append(sizes[0])
+        func filled(_ w: Int, _ h: Int, _ scale: Int) -> Bool {
+            let dst = context(w*scale,h*scale)
+            dst.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            layer.render(in: dst)
+            let data = dst.data!.assumingMemoryBound(to: UInt8.self)
+            let width = w*scale, height = h*scale
+            for x in [2, width/2, width-3] {
+                for y in [2, height/2, height-3] {
+                    if data[4*(y*width+x)+3] < 250 { return false }
+                }
+            }
+            return true
+        }
+        precondition(PresentationArea.canvas(for: .zero) == nil)
+        for scale in [1,2] {
+            layer.contentsScale = CGFloat(scale)
+            for (w,h,x,y) in sizes {
+                let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+                precondition(PresentationArea.canvas(for: bounds) == SIMD2(x,y))
+                PresentationArea.layout(layer, in: bounds, waiting: true)
+                precondition(layer.frame == bounds && layer.contentsGravity == .resizeAspectFill)
+                precondition(filled(w,h,scale), "uncovered edge during live resize")
+                PresentationArea.layout(layer, in: bounds, waiting: false)
+                precondition(layer.contentsGravity == .resizeAspect)
+                if w == 480 { precondition(!filled(w,h,scale), "negative control missed empty margins") }
+                let viewport = PresentationArea(bounds: bounds, size: CGSize(width: x, height: y))!
+                let center = viewport.position(CGPoint(x: bounds.midX, y: bounds.midY))
+                precondition(abs(Int(center >> 16) - 32768) <= 1 && abs(Int(center & 65535) - 32768) <= 1)
+            }
+        }
+        print("Resize: \(sizes.count * 2) transitions at 1x and 2x, edges, negative control, portrait return and centered input")
     }
 }

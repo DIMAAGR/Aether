@@ -18,6 +18,28 @@ struct PresentationArea {
                       width: width, height: height)
     }
 
+    static func canvas(for bounds: CGRect) -> SIMD2<Int>? {
+        guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
+        let aspect = bounds.width / max(1, bounds.height)
+        // Remain inside this session's admitted display. Round to ten
+        // Canvas pixels so Android's 0.9 compatibility scale is integral.
+        func bounded(_ value: CGFloat, _ limit: Int) -> Int {
+            max(240, min(limit, Int((min(value, CGFloat(limit)) / 10).rounded()) * 10))
+        }
+        return SIMD2(bounded(2667 * aspect, 1200), bounded(1200 / aspect, 2667))
+    }
+
+    // Fill the live viewport using the last confirmed drawable. No CPU
+    // readback or second texture. Keep input disabled until aspect-fit
+    // and its corresponding Android geometry are restored together.
+    static func layout(_ layer: CALayer, in bounds: CGRect, waiting: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = bounds
+        layer.contentsGravity = waiting ? .resizeAspectFill : .resizeAspect
+        CATransaction.commit()
+    }
+
     func position(_ point: CGPoint) -> UInt64 {
         let x = UInt64(max(0, min(65535, (point.x - rect.minX) * 65536 / rect.width)))
         let y = UInt64(max(0, min(65535, (rect.maxY - point.y) * 65536 / rect.height)))
@@ -371,8 +393,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         w.makeFirstResponder(view)
         view.wantsLayer = true
         guard let backing = view.layer else { return false }
-        output.frame = view.bounds
-        output.contentsGravity = .resizeAspect
+        backing.masksToBounds = true
+        output.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        PresentationArea.layout(output, in: view.bounds, waiting: false)
         backing.addSublayer(output)
         window = w
         layer = output
@@ -401,21 +424,19 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) {
         guard let view = window?.contentView as? AndroidContent, let layer else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.frame = view.bounds
-        layer.drawableSize = CGSize(width: width, height: height)
-        CATransaction.commit()
+        PresentationArea.layout(layer, in: view.bounds, waiting: true)
         guard !closing, !closeDeferred, !ending else { return }
         view.cancel()
         view.presentedSize = nil
-        let aspect = view.bounds.width / max(1, view.bounds.height)
-        // Remain inside this session's admitted display. Round to ten
-        // Canvas pixels so Android's 0.9 compatibility scale is integral.
-        func bounded(_ value: CGFloat, _ limit: Int) -> Int {
-            max(240, min(limit, Int((value / 10).rounded()) * 10))
+        guard let target = PresentationArea.canvas(for: view.bounds) else { return }
+        requested = target
+        #if AETHER_DRAWABLE_EVIDENCE
+        if CommandLine.arguments[3] == "Layout", target != SIMD2(width, height),
+           layer.frame == view.bounds, layer.contentsGravity == .resizeAspectFill,
+           view.presentedSize == nil, last > 0 {
+            print("layout covered=\(target.x)x\(target.y) awaiting receipt")
         }
-        requested = SIMD2(bounded(2667 * aspect, 1200), bounded(1200 / aspect, 2667))
+        #endif
         // Send the first live size immediately. While WMS/Metal is busy,
         // replace only the waiting size. The receipt drains the newest one.
         requestLayout()
@@ -426,6 +447,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
               let view = window?.contentView as? AndroidContent, window?.isKeyWindow == true else { return }
         requested = nil
         if size == SIMD2(width, height) {
+            if let layer { PresentationArea.layout(layer, in: view.bounds, waiting: false) }
             view.presentedSize = CGSize(width: width, height: height)
             return
         }
@@ -654,6 +676,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private func publishGeometry() {
         guard last > 0, !ending, !closing, resizing == nil, requested == nil,
               let window, let view = window.contentView as? AndroidContent else { return }
+        if let layer, layer.contentsGravity != .resizeAspect {
+            PresentationArea.layout(layer, in: view.bounds, waiting: false)
+        }
         view.presentedSize = CGSize(width: width, height: height)
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout" {

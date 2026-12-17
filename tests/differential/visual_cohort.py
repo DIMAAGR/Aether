@@ -209,6 +209,10 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False, k
                     raise RuntimeError("layout changed only after resize ended")
                 history["during_resize"] = live[0].count("resize presented=")
                 for size, number in history["resizes"][-3:]:
+                    pending = f"layout covered={size} awaiting receipt"
+                    shown = f"resize presented={size} frame={number}"
+                    if pending not in trace.partition(shown)[0] or shown not in trace:
+                        raise RuntimeError("missing protected live resize before receipt")
                     image = log / f"drawable-size-{size}.png"
                     with image.open("rb") as stream:
                         header = stream.read(24)

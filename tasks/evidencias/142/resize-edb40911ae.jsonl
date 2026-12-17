@@ -1,0 +1,4 @@
+{"number": 2, "name": "v6-metal-build", "component": "M06 › Apresentação", "contract": "Compilar controles do apresentador", "status": "APPROVED", "reason": "", "seconds": 2.838, "log": "v6-metal-build.log"}
+{"number": 3, "name": "v6-metal", "component": "M06 › Buffers e sincronização", "contract": "GPU, recibos tardios e duas escalas", "status": "APPROVED", "reason": "", "seconds": 0.222, "log": "v6-metal.log"}
+{"number": 4, "name": "v6-resize", "component": "M06 › Redimensionamento", "contract": "Arraste rápido, retorno e bordas sem iniciar Android", "status": "APPROVED", "reason": "", "seconds": 0.3, "log": "v6-resize.log"}
+{"number": 9, "name": "v6-dashboard", "component": "M06 › Executor", "contract": "Seleção no Dashboard", "status": "APPROVED", "reason": "", "seconds": 0.121, "log": "v6-dashboard.log"}

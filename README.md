@@ -316,6 +316,8 @@ No comparative application performance advantage has been established yet.
 
 ## Getting started
 
+[Live resize](tasks/142-janelas.md) · Run `./target/release/aether test m06 --only v6-resize` for 30 offscreen transitions without Android. Use `--only v6-layout` for the APK, redraws, scroll and pixel checks. The last frame temporarily fills the window while the new geometry is pending. Input coordinates resume after confirmation.
+
 [First-frame checks](tasks/evidencias/118/primeiro-quadro.md) · The macOS presenter defers close and resize until the first Metal receipt. The lab can repeat early closure with `aether test visual --early-close <installed-hello-volume>`.
 
 [QuickCore ownership](tasks/evidencias/125/README.md) covers offline launcher resolution for the four pinned fixtures, supervised finish and explicit loss of an admitted Activity. Android still provides package policy, unlock, task management and window placement.

@@ -54,6 +54,11 @@ class Control(unittest.TestCase):
         self.assertTrue({"v6-counter", "v6-store-counter", "v6-pixels-counter", "v6-metrics-counter"} <= names)
         self.assertFalse({"v6-layout", "v6-input", "v6-hello", "v6-same", "v6-distinct"} & names)
 
+    def test_fast_resize_skips_android(self):
+        from m06_suite import plan, select, flatten
+        cases = [c.name for group in select(list(plan()), ["v6-resize"]) for c in flatten(group)]
+        self.assertEqual(cases, ["v6-metal-build", "v6-resize"])
+
     def test_local(self):
         self.assertEqual(command(["panel"]), ["m05_suite.py", "local", "--only", "panel"])
 
