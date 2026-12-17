@@ -204,3 +204,35 @@ Repetição a partir de 185124.xLWykw71. Passaram os 63 casos selecionados nativ
 | Abertura | provider | 178.602.763 | 44.711.441 | 55 |
 
 Reproduzir com os perfis do build 26. Compilar com `rustc --edition 2024 -D warnings tasks/evidencias/141/native_snapshot.rs -o target/native_snapshot27` e passar os diretórios activity-* das duas rotas e do cliente nativo ao auditor. Não deduzir I/O físico nem CPU exclusiva das durações. Permanecem as leituras integrais dos contêineres, os consumidores ART e a comparação controlada de custo.
+
+## Plano do build 28 · base 8d0e30d
+
+Em m03.rs:956–1020, 2232 e 4036 o provedor e o SystemServer materializam separadamente os cinco contêineres identificados por SHA. ART tem 42.332.160 bytes e os módulos permission, extservices, adservices e tethering têm 23.763.013, 24.535.612, 22.611.451 e 6.708.269. O Core também valida os quatro módulos antes da projeção em role_apex.rs:172. Cada publicação tem consumidor e instante próprios. Manter a conferência integral em cada processo, o inventário, a ordem e as permissões. Não passar confiança pela identidade do caminho. verified_classpath_file já lê em blocos de até 256 KiB. Em publish_connectivity_native, StatsD, JNI, recursos, Binder e serviços, há casos de fs::read seguido de nova abertura. Em HWUI, assets, APK instalado e arquivos do manifesto Bionic, há buffers de tamanho integral.
+
+Unificar no worker Rust a leitura até EOF com SHA-256 em até 64 KiB, versão de arquivo estável, caminho sem link final, tamanho exato quando fixado e retorno do mesmo descritor rebobinado. Reutilizar o digest de shared e a conferência de metadados da plataforma. Preservar política de cada chamador, inclusive a alternativa de package-clock, RELRO, controles de tamanho e somente leitura. Nenhuma mudança em mapeamento, execução ou política de cache. Medir chamadas, bytes, teto do buffer, faltas e CPU por processo no diagnóstico completo, separando APEX de classes e bibliotecas. Conservar o controle por revisão em sessão nova.
+
+Matriz. Entradas próprias vazias, parciais, limite, byte final, extensão, truncamento, substituição, link, diretório, digest diferente, pinos alternativos e descritor rebobinado. Compilar o controle diferencial e os perfis com e sem keystore. Repetir a matriz do build 27, incluindo PTY e auditoria dos serviços. Para cada sessão validar cinco contêineres no provider e cinco no servidor, total exato por processo e limite real de leitura. Confirmar projeções, coletas, fila, entrega e retirada. Não considerar volume de SHA como I/O físico, máximo de buffer como RSS ou tempos instrumentados como aceite de desempenho global.
+
+### Primeiro lote e seletiva
+
+Em 190221.EP3nXxlo faltou espaço ao montar o rlib do binário nativo. Em 190301.xyZxSLJj a escrita de fingerprint do controle diferencial falhou pela mesma causa. Até a escrita de exit.txt do segundo caso falhou. Ambos contam como falhas. Limpeza de objetos de compilação e cache incremental locais, sem apagar sessões. Cliente nativo 20a88829 e abertura instalada aprovados. No temporário de e83c0e6a18, 8678b4e4 apresentou quatro quadros, perdeu o quinto em android_window.swift:579 e encerrou antes da drenagem. A auditoria de drenagem recusou o resultado. A tela tinha bloqueio de repouso ocioso. Sem causa isolada para a falha gráfica. O [primeiro inventário](evidencias/141/artifact28a.jsonl) mostrou também que env_clear mantinha o app e o shell ART fora da instrumentação. Habilitar só AETHER_TEST_ARTIFACT_IO quando o Core tem diagnóstico completo nesses processos. Não repassar o ambiente do supervisor.
+
+Testes do binário nativo 190827.SuEsz742 e compilação diferencial 190839.yzzyQESv aprovados isoladamente. [Seletiva de v6-temporary](evidencias/141/artifact28s.jsonl) em 7026260fba passou com as cinco sessões, contadores e drenagem. Não alterar limites do apresentador. O shell nativo dispensa ART e não deve gerar registros da leitura de classes.
+
+## Resultado do build 28
+
+Aether 0.6.4+28, macOS ARM64, Android 15, Counter. O worker Rust em src/core/app/worker/artifact.rs entrega o descritor conferido desde o início, após verificar SHA-256 até EOF, tamanho e estabilidade dos metadados. O buffer de leitura do ART passou de 42.332.160 para 65.536 bytes. A área de preparação continua responsável por impedir escrita depois da entrega. Os consumidores mantêm permissões, pinos e RELRO.
+
+Repetição após a seletiva, a partir de 191013.nmNXhgHi. Cliente nativo fac2b7fb e CLI padrão d1395216fd (v6-build, v6-public e v6-temporary 3/3) aprovados. Formatação, Clippy, compilação diferencial, adaptador, testes locais e PTY 191305.mKnjYC7T passaram. Foram 72 casos com keystore, 66 nativos, 3 sem recursos opcionais, watchdog isolado, 3 do binário por perfil e 29 do dashboard, com sobreposição entre seleções. Controle diferencial apenas compilado. CLI padrão restaurada.
+
+[Leituras](evidencias/141/artifact28b.jsonl) em sete sessões. O provedor e o SystemServer verificaram cada um cinco APEX, 119.950.505 bytes e 1.838 chamadas incluindo EOF por sessão. Nenhum pedido excedeu 64 KiB. Medianas de CPU do processo nas janelas de leitura de 64,04 e 57,87 ms, respectivamente, ambas com mediana de zero faltas. O SystemServer conferiu também 32 entradas de classes e 77 bibliotecas. Nas três aberturas o app verificou 23 entradas de classes (92.331.533 bytes), 217 bibliotecas (69.914.624 bytes) e um APK de 8.594 bytes por vez. O instalador ART participou de seis sessões. O cliente nativo dispensou ART. Esses contadores medem bytes lógicos e CPU do processo durante a verificação. Não medem RSS nem tráfego físico.
+
+[Projeções](evidencias/141/projection28b.jsonl), [reuso](evidencias/141/reuse28b.jsonl), [prontidão](evidencias/141/readiness28b.jsonl), [abertura](evidencias/141/launch28b.jsonl) e [Counter](evidencias/141/counter28b.jsonl) conferidos. Instalada, temporária e nativa chegaram ao Metal em 8,860, 8,730 e 8,581 s, apresentaram 7, 6 e 7 quadros e recolheram os 16 processos em cada abertura. As 81 amostras de carga não detectaram Studio nem compiladores monitorados. Sem conclusão de ganho global ou de resolução da falha intermitente do quinto quadro.
+
+Reproduzir a auditoria com os registros locais de diagnóstico completo da repetição.
+
+```sh
+sh tasks/evidencias/141/artifact_io.sh target/differential/suites/m06/*d1395216fd/v6-*/activity-* target/differential/activity-fac2b7fb*
+```
+
+AET-141 aberta. Confrontar bibliotecas e classes publicadas com uso real por consumidor antes de propor novas reduções.

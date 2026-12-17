@@ -6,6 +6,31 @@ use std::{
     os::fd::{AsRawFd, FromRawFd},
 };
 
+pub(crate) fn same_version(
+    before: &std::fs::Metadata,
+    after: &std::fs::Metadata,
+) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let key = |m: &std::fs::Metadata| {
+        (
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.nlink(),
+            m.mode(),
+            m.uid(),
+            m.ctime(),
+            m.ctime_nsec(),
+            m.mtime(),
+            m.mtime_nsec(),
+        )
+    };
+    if key(before) != key(after) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
 pub(crate) fn read_object(dir: &File, name: &[u8], limit: usize) -> io::Result<(Vec<u8>, u64)> {
     use std::{io::Read, os::unix::fs::MetadataExt};
     let file = open(dir, name, true, false, false)?;

@@ -107,26 +107,7 @@ fn unchanged(cache: &File, name: &str, before: &fs::Metadata) -> io::Result<()> 
     same_version(before, &after)
 }
 
-pub(super) fn same_version(before: &fs::Metadata, after: &fs::Metadata) -> io::Result<()> {
-    let key = |m: &fs::Metadata| {
-        (
-            m.dev(),
-            m.ino(),
-            m.len(),
-            m.nlink(),
-            m.mode(),
-            m.uid(),
-            m.ctime(),
-            m.ctime_nsec(),
-            m.mtime(),
-            m.mtime_nsec(),
-        )
-    };
-    if key(before) != key(after) {
-        return Err(INVALID.into());
-    }
-    Ok(())
-}
+pub(super) use private_files::same_version;
 
 fn apk(root: &File, relative: &str) -> io::Result<(File, File)> {
     let (parents, name) = relative.rsplit_once('/').ok_or(INVALID)?;

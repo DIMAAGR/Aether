@@ -15,9 +15,17 @@ pub(crate) fn digest_hex(digest: &[u8]) -> String {
 /// prior metadata length as a substitute for verifying the complete stream.
 #[cfg(feature = "keystore")]
 pub(crate) fn sha256_matches(
-    mut source: impl std::io::Read,
+    source: impl std::io::Read,
     sizes: std::ops::RangeInclusive<u64>,
     expected: &str,
+) -> std::io::Result<bool> {
+    sha256_matches_any(source, sizes, &[expected])
+}
+
+pub(crate) fn sha256_matches_any(
+    mut source: impl std::io::Read,
+    sizes: std::ops::RangeInclusive<u64>,
+    expected: &[&str],
 ) -> std::io::Result<bool> {
     let mut hash = Sha256::new();
     let mut count = 0u64;
@@ -27,7 +35,10 @@ pub(crate) fn sha256_matches(
         let remaining = limit - count;
         let size = remaining.saturating_add(1).min(buffer.len() as u64) as usize;
         match source.read(&mut buffer[..size]) {
-            Ok(0) => return Ok(sizes.contains(&count) && digest_hex(&hash.finalize()) == expected),
+            Ok(0) => {
+                return Ok(sizes.contains(&count)
+                    && expected.contains(&digest_hex(&hash.finalize()).as_str()));
+            }
             Ok(n) if n as u64 > remaining => return Ok(false),
             Ok(n) => {
                 hash.update(&buffer[..n]);

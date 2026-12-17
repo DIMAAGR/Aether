@@ -91,6 +91,9 @@ impl Worker {
         if app == VisualFixture::Counter && host.counter_text {
             command.env("AETHER_TEST_COUNTER_TEXT", "1");
         }
+        if host.decisions.trace {
+            command.env("AETHER_TEST_ARTIFACT_IO", "1");
+        }
         let (mut control, client) = UnixStream::pair()?;
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
         let child = Running(command.spawn()?);

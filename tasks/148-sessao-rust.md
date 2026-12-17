@@ -200,3 +200,7 @@ cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-d
 ## Integração no build 27
 
 [AET-141](141-reuso.md#resultado-do-build-27). A seleção de arquivos do manager e do provider pertence à entrada Rust hospedada. O adaptador não recebe seletor de perfil nem lista de exceções. A entrada diferencial mantém a publicação integral. A coordenação do lock continua dependente do adaptador.
+
+## Integração no build 28
+
+O [leitor Rust do worker](141-reuso.md#resultado-do-build-28) verifica e entrega o mesmo descritor para APEX, classes, bibliotecas e APK nos caminhos migrados. O app e o instalador com ART recebem só a opção de medição adicional no diagnóstico completo. A coordenação externa restante mantém a AET-148 aberta.

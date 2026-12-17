@@ -1,4 +1,7 @@
 //! Composição e política de término do processo convidado descartável.
+mod artifact;
+pub use artifact::Artifact;
+
 use crate::platforms::thread_pointer::{ARTD, SERVICE_MANAGER, Strategy};
 use crate::subsystems::{
     execution::{

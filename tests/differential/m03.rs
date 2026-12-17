@@ -1,6 +1,6 @@
 //! Entradas distintas que exercitam o mesmo runner Bionic do M02.
 use super::{bionic_resources, root, sha256};
-use aether::execution::process;
+use aether::execution::process::{self, Artifact};
 use std::{fs, process::ExitCode};
 
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
@@ -954,15 +954,9 @@ pub(super) fn inherited_policy_stream(
 }
 
 fn publish_projected_art_apex(archive: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    use std::io::{Read, Seek};
-
-    let mut file = fs::File::open(archive)?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    if sha256(&bytes) != PROJECTED_ART_APEX_DIGEST {
-        return Err("pacote diverge da APEX ART 0004".into());
-    }
-    file.rewind()?;
+    let file = Artifact::Apex
+        .open(archive, PROJECTED_ART_APEX_DIGEST)
+        .map_err(|err| format!("pacote diverge da APEX ART 0004: {err}"))?;
     aether::linux::publish_readonly_file(PROJECTED_ART_APEX.as_bytes(), file)?;
     Ok(())
 }
@@ -982,8 +976,6 @@ fn projected_role_path(path: &str) -> bool {
 /// inventory rows they add after the ART 0004 row. Without a role set the
 /// session keeps the ART-only inventory.
 fn publish_role_apexes(system_fs: Option<[u8; 120]>) -> Result<String, Box<dyn std::error::Error>> {
-    use std::io::{Read, Seek};
-
     let Some(listing) = std::env::var_os("AETHER_TEST_ROLE_APEX") else {
         return Ok(String::new());
     };
@@ -1000,13 +992,9 @@ fn publish_role_apexes(system_fs: Option<[u8; 120]>) -> Result<String, Box<dyn s
         if name != module {
             return Err(format!("APEX de papel fora de ordem: {name}").into());
         }
-        let mut file = fs::File::open(host)?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        if sha256(&bytes) != digest {
-            return Err(format!("contêiner fora da projeção verificada: {module}").into());
-        }
-        file.rewind()?;
+        let file = Artifact::Apex
+            .open(std::path::Path::new(host), digest)
+            .map_err(|err| format!("contêiner fora da projeção verificada: {module}: {err}"))?;
         let guest = format!("/system/apex/{module}.apex");
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
         if let Some(stat) = system_fs {
@@ -1041,14 +1029,7 @@ fn publish_art_service(
             "be63fb838b37cd14395ff6808410486f4861d23e6a233ece06ce1d934fb718ca",
         ),
     ] {
-        use std::io::{Read, Seek};
-        let mut file = fs::File::open(object(digest))?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        if sha256(&bytes) != digest {
-            return Err("biblioteca artd divergente".into());
-        }
-        file.rewind()?;
+        let file = Artifact::Library.open(&object(digest), digest)?;
         let path = format!("/apex/com.android.art/lib64/{name}");
         aether::linux::publish_readonly_file(path.as_bytes(), file)?;
         aether::linux::publish_filesystem(path.as_bytes(), volume)?;
@@ -1063,28 +1044,15 @@ fn publish_art_service(
 // The staging owner keeps the files immutable during the session. Publish
 // the descriptor that was hashed, even if the directory entry later changes.
 fn verified_classpath_file(path: &std::path::Path, digest: &str) -> std::io::Result<fs::File> {
-    use sha2::{Digest, Sha256};
-    use std::io::{Error, ErrorKind, Read, Seek};
-
-    let mut file = fs::File::open(path)?;
-    let mut hash = Sha256::new();
-    let mut chunk = vec![0; file.metadata()?.len().clamp(1, 256 * 1024) as usize];
-    loop {
-        match file.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => hash.update(&chunk[..n]),
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    if super::digest_hex(&hash.finalize()) != digest {
-        return Err(Error::new(
-            ErrorKind::InvalidData,
-            format!("classpath fora da referência fixada: {}", path.display()),
-        ));
-    }
-    file.rewind()?;
-    Ok(file)
+    Artifact::Classpath.open(path, digest).map_err(|err| {
+        std::io::Error::new(
+            err.kind(),
+            format!(
+                "classpath fora da referência fixada: {}: {err}",
+                path.display()
+            ),
+        )
+    })
 }
 
 fn publish_framework_jar(
@@ -1112,9 +1080,6 @@ fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn st
     Ok(())
 }
 fn publish_system_assets(manifest: &str) -> Result<(), Box<dyn std::error::Error>> {
-    use std::io::{Read, Seek};
-    let mut bytes = Vec::new();
-    use std::os::unix::fs::OpenOptionsExt;
     for row in manifest.lines() {
         let mut fields = row.split_whitespace();
         let (Some(digest), Some(size), Some(guest), None) =
@@ -1129,25 +1094,11 @@ fn publish_system_assets(manifest: &str) -> Result<(), Box<dyn std::error::Error
             .join("target/store/sha256")
             .join(&digest[..2])
             .join(digest);
-        let mut file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)?;
-        let metadata = file.metadata()?;
-        bytes.clear();
-        if !metadata.is_file()
-            || !metadata.permissions().readonly()
-            || metadata.len() != size.parse::<u64>()?
-            || file
-                .by_ref()
-                .take(metadata.len() + 1)
-                .read_to_end(&mut bytes)? as u64
-                != metadata.len()
-            || sha256(&bytes) != digest
-        {
+        let size = size.parse::<u64>()?;
+        let file = Artifact::Asset.open_with(&path, &[digest], size..=size)?;
+        if !file.metadata()?.permissions().readonly() {
             return Err(format!("invalid system asset {guest}").into());
         }
-        file.rewind()?;
         aether::linux::publish_system_image_node(guest.as_bytes(), file, 0, 0, 0o644)?;
     }
     Ok(())
@@ -1158,22 +1109,12 @@ fn publish_mapper(
     artifacts: &std::path::Path,
     guest: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use std::io::{Read, Seek};
-    use std::os::unix::fs::OpenOptionsExt;
     const DIGEST: &str = "0ef4141e8649d66ec8ada9d21ed44472c2e61970f220cb61c49c031ad0a523f0";
-    let mut file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(artifacts.join("graphics-mapper/mapper.aether.so"))?;
-    if !file.metadata()?.is_file() || file.metadata()?.len() != 12720 {
-        return Err("mapper inválido".into());
-    }
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    if sha256(&bytes) != DIGEST {
-        return Err("mapper fora do perfil fixado".into());
-    }
-    file.rewind()?;
+    let file = Artifact::Library.open_with(
+        &artifacts.join("graphics-mapper/mapper.aether.so"),
+        &[DIGEST],
+        12720..=12720,
+    )?;
     aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     aether::linux::publish_filesystem(
         guest.as_bytes(),
@@ -1190,8 +1131,6 @@ fn publish_activity_hwui(
     staged: &std::path::Path,
     snapshot: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use std::io::{Read, Seek};
-    use std::os::unix::fs::OpenOptionsExt;
     let profile = std::path::PathBuf::from(
         std::env::var_os("AETHER_TEST_WINDOW_MANAGER_PROFILE").ok_or("perfil HWUI ausente")?,
     );
@@ -1227,19 +1166,9 @@ fn publish_activity_hwui(
             };
             (path, system)
         };
-        let mut file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(file)?;
-        if !file.metadata()?.is_file() {
-            return Err("tipo inválido para HWUI".into());
-        }
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        if sha256(&bytes) != digest {
-            return Err(format!("HWUI divergente: {guest}").into());
-        }
-        file.rewind()?;
+        let file = Artifact::Library
+            .open(&file, digest)
+            .map_err(|err| format!("HWUI divergente: {guest}: {err}"))?;
         let relro = process::art_file_relro(digest).ok_or("RELRO de HWUI ausente")?;
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
         aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
@@ -1255,15 +1184,11 @@ fn publish_connectivity_native(
     client: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = staged.join("apex.libraries.config.txt");
-    if sha256(&fs::read(&config)?)
-        != "d37921d804080ae5111f77bd82bd900ccef86ad632533bea90ea1d3fb666bd5a"
-    {
-        return Err("configuração JNI dos APEX fora da referência".into());
-    }
-    aether::linux::publish_readonly_file(
-        b"/linkerconfig/apex.libraries.config.txt",
-        fs::File::open(config)?,
+    let config = Artifact::Asset.open(
+        &config,
+        "d37921d804080ae5111f77bd82bd900ccef86ad632533bea90ea1d3fb666bd5a",
     )?;
+    aether::linux::publish_readonly_file(b"/linkerconfig/apex.libraries.config.txt", config)?;
     let projected = projected_role_path(SERVER_CONNECTIVITY_JAR);
     let mount = if projected && client {
         bionic_resources::filesystem(
@@ -1329,20 +1254,14 @@ fn publish_connectivity_native(
                 _ => return Err("biblioteca de conectividade fora do perfil".into()),
             }
         };
-        if sha256(&fs::read(&path)?) != digest {
-            return Err(format!("biblioteca de conectividade fora da referência: {name}").into());
-        }
+        let file = Artifact::Library.open(&path, digest).map_err(|err| {
+            format!("biblioteca de conectividade fora da referência: {name}: {err}")
+        })?;
         let relro = process::art_file_relro(digest).ok_or("RELRO de conectividade ausente")?;
         if projected {
-            aether::linux::publish_system_image_node(
-                guest.as_bytes(),
-                fs::File::open(path)?,
-                1000,
-                1000,
-                0o644,
-            )?;
+            aether::linux::publish_system_image_node(guest.as_bytes(), file, 1000, 1000, 0o644)?;
         } else {
-            aether::linux::publish_readonly_file(guest.as_bytes(), fs::File::open(path)?)?;
+            aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
         }
         aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
@@ -1431,7 +1350,6 @@ fn publish_session_with(
 
 /// The label rules libselinux consults, from the image of the session policy.
 fn publish_file_contexts(staged: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::OpenOptionsExt;
     for (path, digest) in [
         (
             "/system/etc/selinux/plat_file_contexts",
@@ -1447,13 +1365,9 @@ fn publish_file_contexts(staged: &std::path::Path) -> Result<(), Box<dyn std::er
         ),
     ] {
         let host = staged.join(path.rsplit('/').next().unwrap());
-        if sha256(&fs::read(&host)?) != digest {
-            return Err(format!("rótulos de arquivo divergentes: {path}").into());
-        }
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(host)?;
+        let file = Artifact::Asset
+            .open(&host, digest)
+            .map_err(|err| format!("rótulos de arquivo divergentes: {path}: {err}"))?;
         aether::linux::publish_package_install_policy(path.as_bytes(), file)?;
     }
     Ok(())
@@ -1472,10 +1386,10 @@ fn publish_selinux_projection(root: &std::path::Path) -> Result<(), Box<dyn std:
         ),
     ] {
         let host = root.join(path.trim_start_matches('/'));
-        if sha256(&fs::read(&host)?) != digest {
-            return Err(format!("snapshot SELinux divergente: {path}").into());
-        }
-        aether::linux::publish_readonly_file(path.as_bytes(), fs::File::open(host)?)?;
+        let file = Artifact::Asset
+            .open(&host, digest)
+            .map_err(|err| format!("snapshot SELinux divergente: {path}: {err}"))?;
+        aether::linux::publish_readonly_file(path.as_bytes(), file)?;
     }
     Ok(())
 }
@@ -2530,13 +2444,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
                 if standalone || probe_app {
                     let library = artifacts.join("framework-probe/libaether_classloader.so");
-                    if sha256(&fs::read(&library)?)
-                        != "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f"
-                    {
-                        return Err("ClassLoaderFactory JNI fora da referência".into());
-                    }
+                    let verified = Artifact::Library
+                        .open(
+                            &library,
+                            "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f",
+                        )
+                        .map_err(|err| format!("ClassLoaderFactory JNI: {err}"))?;
                     let guest = b"/system/lib64/libaether_classloader.so";
-                    aether::linux::publish_readonly_file(guest, fs::File::open(library)?)?;
+                    aether::linux::publish_readonly_file(guest, verified)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
                     aether::linux::publish_file_relro(guest, 0x8000..0xc000)?;
                 }
@@ -2548,7 +2463,6 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     publish_art_service(&root.join("target/store/sha256"), art_fs)?;
                 }
                 if probe_app {
-                    use std::io::{Read, Seek};
                     let package = if home_app {
                         "dev.aether.home"
                     } else if let Some(app) = visual {
@@ -2586,13 +2500,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                     let driver = root.join("target/m05-egl/libGLES.so");
                     let hash = "3a2248e320aba69fca7d6a57ad9b04d292bc081cef56a58f312d06d92fff1b67";
-                    let mut library = fs::File::open(driver)?;
-                    let mut bytes = Vec::new();
-                    library.read_to_end(&mut bytes)?;
-                    if sha256(&bytes) != hash {
-                        return Err("unexpected display provider".into());
-                    }
-                    library.rewind()?;
+                    let library = Artifact::Library.open(&driver, hash)?;
                     let path = b"/vendor/lib64/egl/libGLES.so";
                     aether::linux::publish_readonly_file(path, library)?;
                     aether::linux::publish_filesystem(path, system_fs)?;
@@ -2605,18 +2513,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     )?)?)?;
                     let guest = std::env::var("AETHER_TEST_INSTALLED_PATH")?;
                     let hash = std::env::var("AETHER_TEST_INSTALLED_HASH")?;
-                    let mut apk = fs::File::open(snapshot.join("installed.apk"))?;
-                    let mut content = Vec::new();
-                    apk.read_to_end(&mut content)?;
-                    if sha256(&content) != hash
-                        || !guest.starts_with("/data/app/~~")
+                    if !guest.starts_with("/data/app/~~")
                         || !guest.ends_with("/base.apk")
                         || guest.contains("..")
                         || !guest.contains(&format!("/{package}-"))
                     {
                         return Err("unexpected installed APK".into());
                     }
-                    apk.rewind()?;
+                    let apk = Artifact::Apk.open(&snapshot.join("installed.apk"), &hash)?;
                     aether::linux::publish_system_image_node(
                         guest.as_bytes(),
                         apk,
@@ -2649,13 +2553,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )
                     };
                     let process_jni = artifacts.join("framework-probe").join(name);
-                    if sha256(&fs::read(&process_jni)?) != digest {
-                        return Err("JNI de nome do processo fora da prova fixada".into());
-                    }
+                    let verified = Artifact::Library
+                        .open(&process_jni, digest)
+                        .map_err(|err| format!("JNI de nome do processo: {err}"))?;
                     let relro =
                         process::art_file_relro(digest).ok_or("RELRO de Process ausente")?;
                     let guest = guest.as_bytes();
-                    aether::linux::publish_readonly_file(guest, fs::File::open(process_jni)?)?;
+                    aether::linux::publish_readonly_file(guest, verified)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
                     aether::linux::publish_file_relro(guest, relro)?;
                 }
@@ -2711,30 +2615,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     if companions {
                         publish_system_assets(include_str!("font-assets.lock"))
                             .map_err(|err| format!("fonts: {err}"))?;
-                        use std::io::{Read, Seek};
                         for &(guest, digest, size) in COMPANIONS.iter().chain(SHARED_SERVICES) {
                             let name = guest.rsplit('/').next().unwrap();
-                            let mut file = fs::File::open(staged.join(name))?;
-                            let mut bytes = Vec::new();
-                            file.by_ref().take(size + 1).read_to_end(&mut bytes)?;
-                            if bytes.len() as u64 != size || sha256(&bytes) != digest {
-                                return Err(format!("unverified system server jar: {guest}").into());
-                            }
-                            file.rewind()?;
+                            let file = Artifact::Classpath
+                                .open_with(&staged.join(name), &[digest], size..=size)
+                                .map_err(|err| {
+                                    format!("unverified system server jar: {guest}: {err}")
+                                })?;
                             aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
                         }
                     }
                     if standalone && !projected_role_path(SERVER_CONNECTIVITY_JAR) {
-                        let mut jar = fs::File::open(staged.join("service-connectivity.jar"))?;
-                        use std::io::{Read, Seek};
-                        let mut bytes = Vec::new();
-                        jar.by_ref().take(1_761_269).read_to_end(&mut bytes)?;
-                        if bytes.len() as u64 != jar.metadata()?.len()
-                            || sha256(&bytes) != SERVER_CONNECTIVITY_SHA256
-                        {
-                            return Err("service-connectivity.jar fora da referência".into());
-                        }
-                        jar.rewind()?;
+                        let jar = Artifact::Classpath.open_with(
+                            &staged.join("service-connectivity.jar"),
+                            &[SERVER_CONNECTIVITY_SHA256],
+                            0..=1_761_269,
+                        )?;
                         aether::linux::publish_readonly_file(
                             SERVER_CONNECTIVITY_JAR.as_bytes(),
                             jar,
@@ -2742,14 +2638,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                     if server_permission && !projected_role_path(SERVER_PERMISSION_JAR) {
                         let file = staged.join("service-permission.jar");
-                        if sha256(&fs::read(&file)?)
-                            != "08631e5881cb1e1c9794248af88d6acb002de82a4498553b3b1337fb2d6e8057"
-                        {
-                            return Err("service-permission.jar fora da referência".into());
-                        }
+                        let file = Artifact::Classpath.open(
+                            &file,
+                            "08631e5881cb1e1c9794248af88d6acb002de82a4498553b3b1337fb2d6e8057",
+                        )?;
                         aether::linux::publish_readonly_file(
                             SERVER_PERMISSION_JAR.as_bytes(),
-                            fs::File::open(file)?,
+                            file,
                         )?;
                     }
                     if let Some((name, digest, relro)) = &system_server_jni {
@@ -2763,10 +2658,6 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         } else {
                             staged.join(name)
                         };
-                        let observed = sha256(&fs::read(&path)?);
-                        let package_clock_vsync = *name == "libandroid_servers-package-clock.so"
-                            && observed
-                                == "78b18aba4c0130ddbd3206ccc653e6fe5445d1090260ea77c1fb0f0278d1d284";
                         let expected = if visual_services {
                             include_str!("visual-jni.lock")
                                 .split_whitespace()
@@ -2775,14 +2666,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         } else {
                             *digest
                         };
-                        if observed != expected && !package_clock_vsync {
-                            return Err(format!(
-                                "JNI de serviços fora da referência fixada: {name}"
-                            )
-                            .into());
-                        }
+                        let file = if *name == "libandroid_servers-package-clock.so" {
+                            Artifact::Library.open_with(&path, &[expected, "78b18aba4c0130ddbd3206ccc653e6fe5445d1090260ea77c1fb0f0278d1d284"], 0..=u64::MAX)?
+                        } else {
+                            Artifact::Library.open(&path, expected)?
+                        };
                         let guest = b"/system/lib64/libandroid_servers.so";
-                        aether::linux::publish_readonly_file(guest, fs::File::open(path)?)?;
+                        aether::linux::publish_readonly_file(guest, file)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, relro.clone())?;
                     }
@@ -2791,13 +2681,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let file = staged.join(name);
                         let digest =
                             "293567567cb8bc443176958c6e63a42a203ea962f609b27c22f17b9840e9d926";
-                        if sha256(&fs::read(&file)?) != digest {
-                            return Err("biblioteca PowerStats fora da referência fixada".into());
-                        }
+                        let verified = Artifact::Library
+                            .open(&file, digest)
+                            .map_err(|err| format!("biblioteca PowerStats: {err}"))?;
                         let guest = b"/system/lib64/android.hardware.power.stats@1.0.so";
                         let relro =
                             process::art_file_relro(digest).ok_or("RELRO de PowerStats ausente")?;
-                        aether::linux::publish_readonly_file(guest, fs::File::open(file)?)?;
+                        aether::linux::publish_readonly_file(guest, verified)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, relro)?;
                     }
@@ -2807,14 +2697,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 row.split_once("  ").ok_or("registro ICU inválido")?;
                             let path =
                                 staged.join(guest.rsplit('/').next().ok_or("nome ICU ausente")?);
-                            let mut file = fs::File::open(path)?;
-                            let mut bytes = Vec::new();
-                            std::io::Read::read_to_end(&mut file, &mut bytes)?;
-                            if sha256(&bytes) != digest {
-                                return Err(
-                                    format!("recurso ICU fora da referência: {guest}").into()
-                                );
-                            }
+                            let file = Artifact::Asset.open(&path, digest)?;
                             aether::linux::publish_readonly_file_with_owner(
                                 guest.as_bytes(),
                                 file,
@@ -2893,16 +2776,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             } else {
                                 staged.join(name)
                             };
-                            if sha256(&fs::read(&file)?) != *digest {
-                                return Err(format!(
-                                    "biblioteca de serviço fora da referência: {name}"
-                                )
-                                .into());
-                            }
+                            let verified =
+                                Artifact::Library.open(&file, digest).map_err(|err| {
+                                    format!("biblioteca de serviço fora da referência: {err}")
+                                })?;
                             let relro =
                                 u64::from_str_radix(start, 16)?..u64::from_str_radix(end, 16)?;
                             let guest = guest.as_bytes();
-                            aether::linux::publish_readonly_file(guest, fs::File::open(file)?)?;
+                            aether::linux::publish_readonly_file(guest, verified)?;
                             aether::linux::publish_filesystem(guest, mount)?;
                             aether::linux::publish_file_relro(guest, relro)?;
                         }
@@ -2927,16 +2808,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             .strip_prefix("/apex/com.android.os.statsd/lib64/")
                             .ok_or("biblioteca fora do namespace StatsD")?;
                         let host = staged.join(name);
-                        if sha256(&fs::read(&host)?) != *digest {
-                            return Err(
-                                format!("biblioteca StatsD fora da referência: {name}").into()
-                            );
-                        }
+                        let verified = Artifact::Library.open(&host, digest).map_err(|err| {
+                            format!("biblioteca StatsD fora da referência: {err}")
+                        })?;
                         let relro = u64::from_str_radix(start, 16)?..u64::from_str_radix(end, 16)?;
-                        aether::linux::publish_readonly_file(
-                            guest.as_bytes(),
-                            fs::File::open(host)?,
-                        )?;
+                        aether::linux::publish_readonly_file(guest.as_bytes(), verified)?;
                         aether::linux::publish_filesystem(guest.as_bytes(), stats_fs)?;
                         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
                     }
@@ -2949,13 +2825,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     || server_bootstrap_probe
                 {
                     let library = artifacts.join("framework-probe/libaether_framework_queue.so");
-                    if sha256(&fs::read(&library)?)
-                        != "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
-                    {
-                        return Err("componente JNI da fila fora da prova fixada".into());
-                    }
+                    let verified = Artifact::Library
+                        .open(
+                            &library,
+                            "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153",
+                        )
+                        .map_err(|err| format!("componente JNI da fila: {err}"))?;
                     let queue = FRAMEWORK_QUEUE.as_bytes();
-                    aether::linux::publish_readonly_file(queue, fs::File::open(library)?)?;
+                    aether::linux::publish_readonly_file(queue, verified)?;
                     aether::linux::publish_filesystem(queue, system_fs)?;
                     aether::linux::publish_file_relro(queue, 0x4000..0x8000)?;
                 }
@@ -3017,17 +2894,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             "3749b3a70dd373017203027a7b84fd61001dc9a19cc3e14682d139720ee29802",
                         ),
                     ] {
-                        if sha256(&fs::read(&host)?) != digest {
-                            return Err(
-                                format!("componente Binder fora da prova fixada: {guest}").into()
-                            );
-                        }
+                        let verified = Artifact::Library
+                            .open(&host, digest)
+                            .map_err(|err| format!("componente Binder fora da prova: {err}"))?;
                         let relro =
                             process::art_file_relro(digest).ok_or("RELRO de Binder ausente")?;
-                        aether::linux::publish_readonly_file(
-                            guest.as_bytes(),
-                            fs::File::open(host)?,
-                        )?;
+                        aether::linux::publish_readonly_file(guest.as_bytes(), verified)?;
                         aether::linux::publish_filesystem(guest.as_bytes(), system_fs)?;
                         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
                     }
@@ -3078,16 +2950,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             "d8a2b5e2a39235ed5fc2c72268d2f9cc065ad14ccbe7dabe5b0ffa9087cf28e9",
                         ),
                     ] {
-                        if sha256(&fs::read(&host)?) != digest {
-                            return Err(format!(
-                                "biblioteca Conscrypt fora da prova fixada: {guest}"
-                            )
-                            .into());
-                        }
+                        let verified = Artifact::Library
+                            .open(&host, digest)
+                            .map_err(|err| format!("biblioteca Conscrypt fora da prova: {err}"))?;
                         let relro =
                             process::art_file_relro(digest).ok_or("RELRO do Conscrypt ausente")?;
                         let guest = guest.as_bytes();
-                        aether::linux::publish_readonly_file(guest, fs::File::open(host)?)?;
+                        aether::linux::publish_readonly_file(guest, verified)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
                         aether::linux::publish_file_relro(guest, relro)?;
                     }
@@ -3136,16 +3005,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             let list = snapshot.join(
                                 "data/local/tmp/aether-diff/art-root/etc/public.libraries.txt",
                             );
-                            use std::io::{Read, Seek};
-                            let mut file = fs::File::open(list)?;
-                            let mut data = Vec::new();
-                            (&mut file).take(4097).read_to_end(&mut data)?;
-                            if sha256(&data)
-                                != "9d4143aac2a190539fa9b064e0d421e5da3b8fb18f49275f1c108481fb0dc575"
-                            {
-                                return Err("lista de bibliotecas públicas fora do perfil".into());
-                            }
-                            file.rewind()?;
+                            let file = Artifact::Asset.open_with(&list,&["9d4143aac2a190539fa9b064e0d421e5da3b8fb18f49275f1c108481fb0dc575"],0..=4097)?;
                             aether::linux::publish_readonly_file_with_owner(
                                 b"/system/etc/public.libraries.txt",
                                 file,
@@ -3307,18 +3167,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         ]);
                     }
                     for (guest, host, digest) in components {
-                        if sha256(&fs::read(&host)?) != digest {
-                            return Err(format!(
-                                "componente de recursos fora da prova fixada: {guest}"
-                            )
-                            .into());
-                        }
+                        let verified = Artifact::Library.open(&host, digest).map_err(|err| {
+                            format!("componente de recursos fora da prova: {err}")
+                        })?;
                         let relro =
                             process::art_file_relro(digest).ok_or("RELRO de recursos ausente")?;
-                        aether::linux::publish_readonly_file(
-                            guest.as_bytes(),
-                            fs::File::open(host)?,
-                        )?;
+                        aether::linux::publish_readonly_file(guest.as_bytes(), verified)?;
                         aether::linux::publish_filesystem(guest.as_bytes(), system_fs)?;
                         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
                     }
@@ -3573,15 +3427,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     0x20000..0x24000,
                 ),
             ] {
-                let bytes = fs::read(manager.join(name))?;
-                if sha256(&bytes) != digest {
-                    return Err(format!("snapshot local divergente: {name}").into());
-                }
+                let file = Artifact::Library.open(&manager.join(name), digest)?;
                 let guest_path = format!("/system/lib64/{name}");
-                aether::linux::publish_readonly_file(
-                    guest_path.as_bytes(),
-                    fs::File::open(manager.join(name))?,
-                )?;
+                aether::linux::publish_readonly_file(guest_path.as_bytes(), file)?;
                 aether::linux::publish_filesystem(guest_path.as_bytes(), system_fs)?;
                 aether::linux::publish_file_relro(guest_path.as_bytes(), relro)?;
             }

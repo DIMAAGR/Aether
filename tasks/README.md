@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Build 28 · leitura por blocos](141-reuso.md#resultado-do-build-28) · Cinco APEX por consumidor em sete sessões. AET-141 e AET-148 em andamento.
+
 [Build 27 · arquivos por serviço nativo](141-reuso.md#resultado-do-build-27) · 14 leituras de manifesto conferidas em sete sessões. AET-141 em andamento.
 
 [Build 26 · publicação dos APKs sob lock](141-reuso.md#resultado-do-build-26) · CLI 3/3 em 9317699a29. AET-141 segue aberta.

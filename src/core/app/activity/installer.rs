@@ -238,6 +238,9 @@ impl Plan {
                     "AETHER_TEST_ACTIVITY_HASH",
                     if direct { signer } else { self.app.digest() },
                 );
+            if self.trace {
+                command.env("AETHER_TEST_ARTIFACT_IO", "1");
+            }
             if direct {
                 command.env("AETHER_TEST_VISUAL_DIGEST", self.app.digest());
             }

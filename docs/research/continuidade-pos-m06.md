@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 8d0e30d. [Build 28](../../tasks/141-reuso.md#resultado-do-build-28). Leitura por blocos e publicação do mesmo descritor. Após falta de espaço, falha no quinto quadro de 8678b4e4 e lacuna de diagnóstico, seletiva aprovada e matriz repetida com sucesso em d1395216fd e fac2b7fb. CLI padrão restaurada. AET-141 e AET-148 abertas. Investigar as 217 bibliotecas e 23 entradas de classes do app em m03.rs e activity-hwui.lock. Comparar aberturas, leituras e mapas por consumidor em sessões frias e quentes, preservando DT_NEEDED, JNI e RELRO. Conferir espaço antes dos builds. Acompanhar Binder 48727d3d, áudio d3dc6c12f0 e apresentação 8678b4e4. Reservar M06/M05/M00 para encerramento.
+
+## Histórico do build 27
+
 17/12 · Base 279d189. [Build 27](../../tasks/141-reuso.md#resultado-do-build-27). Projeções nativas por consumidor, recusa de alteração de cópia durante a validação. CLI padrão restaurada. Primeira execução 7e37dbe46a 3/3, falha da auditoria por assumir provider antes da decisão. Seletiva da auditoria passou após conferir a ordem real. Repetição 8d932b37c1 3/3, cliente nativo 89839034 e terminal virtual aprovados. Cada leitor omitiu 19 JARs e 20 DSOs. AET-141 aberta. Investigar agora leitura integral e materialização dos contêineres em m03::publish_projected_art_apex e publish_role_apexes por provider e SystemServer. Manter autenticação do descritor publicado, orçamento de memória, controles de truncamento e troca de versão, amostras de CPU e faltas por processo. Conferir bateria e espaço. Binder e áudio em observação. Não avançar M07 nem iniciar M06/M05/M00 integrais antes dos pré-requisitos.
 
 ## Histórico do build 26

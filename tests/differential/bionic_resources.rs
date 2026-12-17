@@ -1,5 +1,5 @@
 //! Snapshot dos arquivos consumidos pelo bootstrap na referência confirmada.
-use super::{DEVICE_DIR, root, sha256};
+use super::{DEVICE_DIR, root};
 use std::{fs, path::Path};
 
 const RESOURCES: &str = include_str!("bionic-resources.txt");
@@ -92,7 +92,6 @@ pub(super) fn publish_selected(
     use aether::linux::{
         publish_file_alias, publish_readonly_file, publish_readonly_file_with_owner,
     };
-    use std::io::{Read, Seek};
     for line in fs::read_to_string(directory.join("manifest.txt"))?.lines() {
         let words: Vec<_> = line.split_whitespace().collect();
         match words.as_slice() {
@@ -132,20 +131,18 @@ pub(super) fn publish_selected(
                 return Err("alias fora da projeção nativa".into());
             }
             ["file", name, digest, ownership @ ..] => {
-                let mut file = fs::File::open(directory.join(name.trim_start_matches('/')))?;
-                let mut data = Vec::new();
-                file.read_to_end(&mut data)?;
-                if sha256(&data) != *digest {
-                    return Err(format!("snapshot local divergente: {name}").into());
-                }
+                let path = directory.join(name.trim_start_matches('/'));
+                let file = aether::execution::process::Artifact::Snapshot
+                    .open(&path, digest)
+                    .map_err(|err| format!("snapshot local divergente: {name}: {err}"))?;
+                let size = usize::try_from(file.metadata()?.len())?;
                 counts.files += 1;
-                counts.bytes += data.len();
+                counts.bytes += size;
                 counts.jars += usize::from(name.ends_with(".jar"));
                 if name.ends_with(".so") {
                     counts.dso += 1;
-                    counts.dso_bytes += data.len();
+                    counts.dso_bytes += size;
                 }
-                file.rewind()?;
                 match ownership {
                     [] => publish_readonly_file(name.as_bytes(), file)?,
                     [uid, gid] => publish_readonly_file_with_owner(
