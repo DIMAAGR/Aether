@@ -107,9 +107,9 @@ def public_launch(path):
     (path / "public.json").write_text(json.dumps(dict(session=session.name, metrics=metrics)))
 
 
-def region_check(path, key):
+def region_check(path, key, *, archive=None):
     path.mkdir()
-    source = path.parent / ("v6-" + key)
+    source = (archive or path.parent) / ("v6-" + key)
     with (path / "regions.jsonl").open("x") as output:
         compare(path.parent / "v6-regions" / "compare", source, output)
     rows = list(map(json.loads, (path / "regions.jsonl").read_text().splitlines()))

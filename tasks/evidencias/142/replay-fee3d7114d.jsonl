@@ -1,0 +1,17 @@
+{"number": 2, "name": "v6-regions", "component": "Offline", "contract": "compare_regions.swift", "status": "APPROVED", "reason": "", "seconds": 1.179, "log": "v6-regions.log"}
+{"number": 1, "name": "vision", "component": "Offline", "contract": "read_drawable.swift", "status": "APPROVED", "reason": "", "seconds": 1.179, "log": "vision.log"}
+{"number": 3, "name": "hello-frames", "component": "Offline › hello", "contract": "frames", "status": "APPROVED", "reason": "", "seconds": 0.05, "log": "hello-frames.log"}
+{"number": 4, "name": "hello-ocr", "component": "Offline › hello", "contract": "ocr", "status": "APPROVED", "reason": "", "seconds": 0.596, "log": "hello-ocr.log"}
+{"number": 6, "name": "counter-frames", "component": "Offline › counter", "contract": "frames", "status": "APPROVED", "reason": "", "seconds": 0.035, "log": "counter-frames.log"}
+{"number": 5, "name": "hello-pixels", "component": "Offline › hello", "contract": "pixels", "status": "APPROVED", "reason": "", "seconds": 0.594, "log": "hello-pixels.log"}
+{"number": 7, "name": "counter-ocr", "component": "Offline › counter", "contract": "ocr", "status": "APPROVED", "reason": "", "seconds": 0.142, "log": "counter-ocr.log"}
+{"number": 9, "name": "input-frames", "component": "Offline › input", "contract": "frames", "status": "APPROVED", "reason": "", "seconds": 0.034, "log": "input-frames.log"}
+{"number": 8, "name": "counter-pixels", "component": "Offline › counter", "contract": "pixels", "status": "APPROVED", "reason": "", "seconds": 0.203, "log": "counter-pixels.log"}
+{"number": 10, "name": "input-ocr", "component": "Offline › input", "contract": "ocr", "status": "APPROVED", "reason": "", "seconds": 0.12, "log": "input-ocr.log"}
+{"number": 12, "name": "keyboard-frames", "component": "Offline › keyboard", "contract": "frames", "status": "APPROVED", "reason": "", "seconds": 0.034, "log": "keyboard-frames.log"}
+{"number": 11, "name": "input-pixels", "component": "Offline › input", "contract": "pixels", "status": "APPROVED", "reason": "", "seconds": 0.115, "log": "input-pixels.log"}
+{"number": 14, "name": "keyboard-pixels", "component": "Offline › keyboard", "contract": "pixels", "status": "APPROVED", "reason": "", "seconds": 0.21, "log": "keyboard-pixels.log"}
+{"number": 15, "name": "layout-frames", "component": "Offline › layout", "contract": "frames", "status": "APPROVED", "reason": "", "seconds": 0.039, "log": "layout-frames.log"}
+{"number": 13, "name": "keyboard-ocr", "component": "Offline › keyboard", "contract": "ocr", "status": "APPROVED", "reason": "", "seconds": 0.251, "log": "keyboard-ocr.log"}
+{"number": 16, "name": "layout-ocr", "component": "Offline › layout", "contract": "ocr", "status": "APPROVED", "reason": "", "seconds": 0.201, "log": "layout-ocr.log"}
+{"number": 17, "name": "layout-pixels", "component": "Offline › layout", "contract": "pixels", "status": "APPROVED", "reason": "", "seconds": 0.223, "log": "layout-pixels.log"}

@@ -67,7 +67,7 @@ def verify(name, frames, refs):
         raise RuntimeError(f"{name}: unexpected visible state")
 
 
-def check(path, log, name, pair, *, keyboard=False):
+def check(path, log, name, pair, *, keyboard=False, reader=None):
     keys = {"counter": ["counter-initial", "counter-two"], "input": ["input-unicode"],
             "layout": ["layout-initial", "layout-end"], "hello": ["hello"]}[name]
     labels = ["first", "close"]
@@ -83,8 +83,8 @@ def check(path, log, name, pair, *, keyboard=False):
     if pair:
         labels.append("before")
         keys.append("counter-one")
-    args = ["xcrun", "swift", ROOT / "tests/fixtures/graphics-buffer/read_drawable.swift",
-            *(log / f"drawable-{k}.png" for k in labels), *(reference(key) for key in keys)]
+    tool = [reader] if reader else ["xcrun", "swift", ROOT / "tests/fixtures/graphics-buffer/read_drawable.swift"]
+    args = [*tool, *(log / f"drawable-{k}.png" for k in labels), *(reference(key) for key in keys)]
     with (path / "vision.stderr.log").open("wb") as err:
         data = subprocess.check_output(args, stderr=err, timeout=35)
     (path / "vision.stdout.log").write_bytes(data)
@@ -93,7 +93,7 @@ def check(path, log, name, pair, *, keyboard=False):
         first, last, typed, initial, expected = values
         if "android" not in typed:
             with (path / "caret.stderr.log").open("wb") as err:
-                cleaned = subprocess.check_output([*args[:3], "--caret", log / "drawable-typed.png"],
+                cleaned = subprocess.check_output([*tool, "--caret", log / "drawable-typed.png"],
                                                   stderr=err, timeout=35)
             (path / "caret.stdout.log").write_bytes(cleaned)
             typed, = json.loads(cleaned)

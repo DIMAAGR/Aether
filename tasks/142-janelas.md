@@ -32,3 +32,7 @@ O turno de SurfaceFlinger agora publica a cena corrente antes de retirar o próx
 ## Foco da automação
 
 A rodada eea5477955 teve uma [perda de foco antes do terceiro clique](evidencias/142/focus-eea5477955.json) no Counter isolado. O Android recebeu dois pares DOWN e UP. As métricas e a comparação de pixels dependentes ficaram bloqueadas. A automação em pair.swift repassava às próximas ações o orçamento restante para obter foco, inclusive se já tivesse gastado a tentativa de tornar a janela chave. Cada clique agora inicia seu próprio orçamento, limitado pelo prazo original da janela. Continuam proibidos envio sem foco e repetição de clique já despachado. [Repetição do Counter](evidencias/142/counter-ece1507994.jsonl) passou com três pares, métricas e pixels. A perda de foco não foi induzida nessa repetição.
+
+## Reanálise sem janela
+
+[M06 integral fee3d7114d](evidencias/142/m06-fee3d7114d.jsonl) em 363,029 s, 44/44. Depois da execução ao vivo, [reanálise dos cinco cenários individuais](evidencias/142/replay-fee3d7114d.jsonl) sobre a mesma gravação. Comandos `python3 tests/differential/visual_replay.py --batch 20261217-002057-fee3d7114d --jobs 2` e depois `--jobs 1`. Uma tentativa por configuração, 2,618 s e 3,588 s incluindo duas compilações. Os 15 resultados de quadros, texto e regiões foram idênticos byte a byte. Os dois testes de seleção negativa e independência passaram. Não comparar com o tempo de execução ao vivo como se a cobertura fosse igual. Sem nova janela, gesto, processo Android ou medição de abertura.
