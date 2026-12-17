@@ -64,3 +64,43 @@ No Android 15 de referência, UserController.finishUserUnlocked exige CE já dis
 ### Workers e serviços lógicos
 
 [Mapa por PID](../../tasks/136-workers.md#atribuição-pública-na-revisão-0828d3f) atualizado. [Áudio](../../tasks/140-servicos.md#áudio-e-conectividade-no-counter-público) ainda acionado pelo sistema. Correlacionar duração efetivamente amostrada e duração até coleta antes de estimar qualquer economia. Priorizar o caminho de managed, a transição do usuário, os 5 quadros intermediários e a composição repetida no segundo APK. No levantamento restante, identificar no código o acionador de cada uma das 146 entradas do inventário, completar leitura dos componentes e classificar os vínculos ainda inferidos. Não fechar por contagem de testes.
+
+### Demanda observada em 2d86c3908b
+
+[Fronteira estática e Binder](../../tasks/140-servicos.md#ativação-e-demanda-do-counter-instalado-em-2d86c3908b) cruzada com 146 locais ou classes de composição e 37 chaves do APK. O grafo omite inclusive NetworkManagementService. Revisar os objetos Binder retornados, chamadas locais e JNI antes de reduzir o conjunto. [Recuperação de instalações](../../tasks/141-reuso.md#instalador-em-reabertura) e [identidade do produtor](../../tasks/144-compartilhamento.md#limite-de-confiança-do-alocador) limitam reuso. A fase 1 continua aberta. A seguir rastrear controle de propriedade entre domínio, autoridade de janelas, compositor e apresentação, e dependências da autorização do lançamento. Não promover mudanças com base em ausência de eventos.
+
+[183 intervalos do Counter](../../tasks/143-quadros.md#intervalos-consecutivos-do-counter) reconstruídos com as gravações da AET-137. A janela mantém uma submissão pendente até conclusão e apresentação. Investigar idade antes do envio e relógios de cada tentativa. O tempo após commit ainda inclui espera por apresentação. Sem evidência para antecipar recibos ou trocar o backend.
+
+### Abertura pública e serviços sem consumidor
+
+Após 0948494, [proxies do shell](../../tasks/135-cliente.md#fronteira-de-substituição-do-shell), [efeitos do despacho](../../tasks/134-prontidao.md#três-provas-distintas-na-abertura), [controles da CLI](../../tasks/132-caminho-run.md#controles-de-laboratório-ainda-presentes-na-cli) e [falhas anteriores ao processo](../../tasks/140-servicos.md#trabalho-disparado-pelo-modelo-de-dispositivo) investigados por leitura de fontes, dexdump e quatro logs existentes. As 40 falhas de criação Android não representam 40 processos adicionais. Rastrear origens de binding e broadcasts, consumidores de storaged e fronteira da política efetiva de IntentFirewall. A fase 1 continua aberta. Não há novo resultado de execução nem promoção. Comandos locais de derivação em target/bench/stage2/launch135, formatos, fontes e critérios de reprodução nas tarefas respectivas.
+
+### Após a97593b
+
+A [sequência privada e externa](../../tasks/139-chaves.md#prontidão-privada-e-falha-do-armazenamento-externo) revela uma exceção antes das notificações de usuário de IVold e storaged, inclusive no controle antes do segundo reset. Não remover proteção ou simular MediaStore. [Autoridade e logs](../../tasks/132-caminho-run.md#autoridade-e-mensagens-diagnósticas) e [leituras do APK](../../tasks/141-reuso.md#leituras-de-apk-com-donos-distintos) delimitam onde a integridade deve ser preservada. Próximo levantamento de fase 1 inclui a entrega de identidade a partir de installd, invalidação de concessões e autorização sensível de Keystore. Os resultados continuam derivados das execuções arquivadas.
+
+### WAL após 9f4855a
+
+[Trinta logs distintos](../../tasks/138-wal.md#verificação-de-usuários-interrompida) com falha de reconciliação de seriais no construtor do gerenciador de chaves recuperáveis. AET-138 em investigação, requisito de aceite integrado da prontidão, independente do desenvolvimento da AET-139. Verificar o ciclo de locks na plataforma e o limite de redução do arquivo com páginas vivas. A duração do construtor não indica ganho de segundos. O principal custo continua na composição do servidor antes de package e activity.
+
+### Servidor e VM auxiliar após e4860b1
+
+[CPU do servidor](../../tasks/136-workers.md#trabalho-do-servidor-até-o-retorno-do-cliente) e [sobreposição do shell](../../tasks/135-cliente.md#quanto-custa-a-espera-da-vm-auxiliar). Em af42 o shell permaneceu com cerca de 101 MiB de footprint e quase sem CPU durante parte do boot enquanto managed acumulou 5.398 ms de CPU. Não equiparar duração de espera a economia. As amostras atuais do servidor já somam mais de um milhão de chamadas Mach por abertura. Investigar a distribuição por etapa antes de atribuir a uma primitiva. O levantamento não mudou os perfis nem disparou uma bateria.
+
+### Lote de prontidão privada · AET-132, 134, 139 e 141
+
+Levantamento fechado para a entrega de estado de installd. [Acionadores de serviços](../../tasks/140-servicos.md#origem-das-tentativas) permanecem fora da migração até provar equivalência. A prova anterior dependia de stdout, stderr e leitura integral de CreateArgs. Planejamento do lote sob ADR 077, sem alterar AIDL ou fabricar CE.
+
+1. Producer Rust installd/mod.rs serve após registro e layout real, create individual e em lote após status Ok. Um canal exclusivo por geração, sem novo worker, log, arquivo persistente ou singleton. Vincular dispositivo e inode do volume, pacote do catálogo, usuário, flags, SDK, UID e inodes CE/DE. Não aceitar campos de intenção do APK.
+2. m03::installd transfere apenas no reopen público. Rejeitar alias de fd. session.py start_installd substitui espera por texto e leitura de layout. supervise_ui consome uma vez antes da admissão, preserva flock, contexto, assinatura, hash, IVold e Core. Sem fallback em erro. Controle LAB permanece no contrato anterior.
+3. Matriz antes da bateria: produtor individual/batch, erro e flags parciais, canal alheio, morte, silêncio, duplicação, truncamento, troca de diretório, replay e log forjado. Exigir zero admissão indevida e zero leitura dos dois logs para as decisões migradas em qualquer filtro. Executar em paralelo casos offline independentes, depois Counter público isolado com registro de custo até processo e apresentação, comparar com 2d86c3908b. Repetir apenas falhas antes da consolidação M05/M06/M00. Não inferir ganho de startup por eliminação de leituras. Reverter produtor e consumidor juntos se houver divergência. WAL, Keystore, ART auxiliar, HOME e WMS continuam abertos.
+
+### Confirmação privada entregue · próxima investigação
+
+[Produtor, supervisor e resultados](../../tasks/139-chaves.md#confirmação-privada-de-installd). 18 testes Python, 27 Rust, Clippy, Counter público 2/2 e M00 aprovados. Sem ganho demonstrado. Investigar no mesmo relógio os 598 ms adicionais entre spawn e Metal em ebf7e99a99, comparando 2d86c3908b e demais amostras. Separar VM, buffers e apresentação. Não atribuir a uma mudança por uma única abertura. A aprovação transversal de M05/M06 permanece pendente. As obrigações de 134–147 continuam no Pós-M06.
+
+[Cinco sessões após spawn](../../tasks/145-transporte.md#do-processo-à-primeira-apresentação) localizam a variação antes da recepção do primeiro buffer. A marca core.visual.attached é de posse do PID. Investigar o intervalo até o attach Android, sem misturar instantes de relógios diferentes. Detalhes de reprodução na AET-145. A hipótese de gargalo de GPU para a variação entre essas duas sessões perdeu força.
+
+### Após 0b8535a · AET-135 e abertura temporária
+
+[Provas do cliente e provisionamento](../../tasks/135-cliente.md#verificação-da-rota-pública). Seis chamadas Java Binder do shell na abertura pelo catálogo, antes oito. As amostras até Metal de 9,088 e 8,605 s não isolam desempenho do navegador nem da mudança. Corrigida a chamada órfã de um experimento retirado. 2f49410cd9 validou CLI por nome e caminho. M00 8cb588d1a5 passou. O novo v6-temporary é sequencial, usa as mesmas fixtures e soma uma cobertura ao plano M06. Preservar o lote anterior de 44 casos como histórico. Próximo levantamento inclui o corte de 3 sessões de preparação, o ART auxiliar e a prontidão protegida. Não dispensar as regressões integrais M05/M06 no ponto de consolidação transversal.

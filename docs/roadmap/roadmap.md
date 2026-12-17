@@ -20,6 +20,18 @@ O [quadro de tarefas](../../tasks/README.md) detalha as entregas, os critérios 
 
 ## Prioridade atual
 
+**17/12/2026 · Pós-M06** · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap público](https://github.com/users/DIMAAGR/projects/1/views/3) · [Quadro de tarefas](../../tasks/README.md)
+
+| Frente | Próxima entrega verificável |
+| --- | --- |
+| Abertura · AET-132, 134, 135, 140 e 141 | Reduzir a dependência de boot e retirar o cliente ART auxiliar com a mesma autorização Binder. Separar as três preparações do APK temporário da abertura instalada. |
+| Armazenamento · AET-138 e 139 | Provar WAL privado, revogação, persistência e autorização de chaves antes de promover a nova prontidão. |
+| Serviços · AET-125, 136 e 144 | Medir os workers por consumidor. Demonstrar compartilhamento, cancelamento e retirada após o último consumidor. |
+| Janelas · AET-119, 137, 142, 143 e 145 | Distinguir criação do processo, primeiro buffer e apresentação. Medir entrada, foco, redimensionamento, descarte e repouso com WMS como controle. |
+| Integração · AET-130, 146 e 147 | Validar escala e recuperação, publicar as evidências e executar M05, M06 e M00 na mesma revisão. |
+
+[AET-133](../../tasks/133-correlacao-counter.md) é a única das 19 entregas concluída. A [última validação da CLI](../../tasks/135-cliente.md#abertura-temporária-e-instalada) incluiu o pacote instalado e o APK temporário. A seleção passou 3/3 e a M00 passou. O caso temporário elevou o plano gráfico a 45 casos. A execução integral desse novo plano permanece pendente.
+
 [ADR 077](../decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação) · [Inventário pós-M06](../../tasks/evidencias/125/README.md). AET-116 identifica efeitos e dependências. AET-125 separa prontidão por operação e AET-119 transfere a decisão de janelas por contrato. AET-130 integra os recortes antes da expansão da AET-118 e do M07.
 
 **Pós-M06 em andamento.** [ADR 076](../decisions/decisoes.md#adr-076--consolidação-obrigatória-entre-m06-e-a-expansão-de-aplicativos) · [Controle M06 aprovado](../../tasks/evidencias/118/lote-m06.md) · [Comparações por operação e sessão](../../tasks/evidencias/043/README.md). AET-119, 125 e 130 permanecem abertas. Concluir a campanha nas fixtures próprias antes de ampliar a AET-118. Não iniciar M07 até a estabilização.

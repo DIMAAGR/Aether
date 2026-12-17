@@ -1,0 +1,81 @@
+f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c
+IActivityManager proxy isUserRunning
+[224164] android.app.IActivityManager$Stub$Proxy.isUserRunning:(II)Z
+Landroid/app/IActivityManager$Stub$Proxy;.asBinder:()Landroid/os/IBinder;
+Landroid/os/Parcel;.obtain:(Landroid/os/IBinder;)Landroid/os/Parcel;
+Landroid/os/Parcel;.obtain:()Landroid/os/Parcel;
+Landroid/os/Parcel;.writeInterfaceToken:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeInt:(I)V
+Landroid/os/Parcel;.writeInt:(I)V
+Landroid/os/IBinder;.transact:(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z
+Landroid/os/Parcel;.readException:()V
+Landroid/os/Parcel;.readBoolean:()Z
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+IActivityManager proxy startActivityAsUserWithFeature
+[226508] android.app.IActivityManager$Stub$Proxy.startActivityAsUserWithFeature:(Landroid/app/IApplicationThread;Ljava/lang/String;Ljava/lang/String;Landroid/content/Intent;Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/String;IILandroid/app/ProfilerInfo;Landroid/os/Bundle;I)I
+Landroid/app/IActivityManager$Stub$Proxy;.asBinder:()Landroid/os/IBinder;
+Landroid/os/Parcel;.obtain:(Landroid/os/IBinder;)Landroid/os/Parcel;
+Landroid/os/Parcel;.obtain:()Landroid/os/Parcel;
+Landroid/os/Parcel;.writeInterfaceToken:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeStrongInterface:(Landroid/os/IInterface;)V
+Landroid/os/Parcel;.writeString:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeString:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeTypedObject:(Landroid/os/Parcelable;I)V
+Landroid/os/Parcel;.writeString:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeStrongBinder:(Landroid/os/IBinder;)V
+Landroid/os/Parcel;.writeString:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeInt:(I)V
+Landroid/os/Parcel;.writeInt:(I)V
+Landroid/os/Parcel;.writeTypedObject:(Landroid/os/Parcelable;I)V
+Landroid/os/Parcel;.writeTypedObject:(Landroid/os/Parcelable;I)V
+Landroid/os/Parcel;.writeInt:(I)V
+Landroid/os/IBinder;.transact:(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z
+Landroid/os/Parcel;.readException:()V
+Landroid/os/Parcel;.readInt:()I
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+IActivityManager stub isUserRunning
+ code 114
+IActivityManager stub startActivityAsUserWithFeature
+ code 140
+IPackageManager proxy getActivityInfo
+[38b72c] android.content.pm.IPackageManager$Stub$Proxy.getActivityInfo:(Landroid/content/ComponentName;JI)Landroid/content/pm/ActivityInfo;
+Landroid/content/pm/IPackageManager$Stub$Proxy;.asBinder:()Landroid/os/IBinder;
+Landroid/os/Parcel;.obtain:(Landroid/os/IBinder;)Landroid/os/Parcel;
+Landroid/os/Parcel;.obtain:()Landroid/os/Parcel;
+Landroid/os/Parcel;.writeInterfaceToken:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeTypedObject:(Landroid/os/Parcelable;I)V
+Landroid/os/Parcel;.writeLong:(J)V
+Landroid/os/Parcel;.writeInt:(I)V
+Landroid/os/IBinder;.transact:(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z
+Landroid/os/Parcel;.readException:()V
+Landroid/os/Parcel;.readTypedObject:(Landroid/os/Parcelable$Creator;)Ljava/lang/Object;
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+IPackageManager proxy hasSigningCertificate
+[38d6ec] android.content.pm.IPackageManager$Stub$Proxy.hasSigningCertificate:(Ljava/lang/String;[BI)Z
+Landroid/content/pm/IPackageManager$Stub$Proxy;.asBinder:()Landroid/os/IBinder;
+Landroid/os/Parcel;.obtain:(Landroid/os/IBinder;)Landroid/os/Parcel;
+Landroid/os/Parcel;.obtain:()Landroid/os/Parcel;
+Landroid/os/Parcel;.writeInterfaceToken:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeString:(Ljava/lang/String;)V
+Landroid/os/Parcel;.writeByteArray:([B)V
+Landroid/os/Parcel;.writeInt:(I)V
+Landroid/os/IBinder;.transact:(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z
+Landroid/os/Parcel;.readException:()V
+Landroid/os/Parcel;.readBoolean:()Z
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+Landroid/os/Parcel;.recycle:()V
+IPackageManager stub getActivityInfo
+ code 11
+IPackageManager stub hasSigningCertificate
+ code 169

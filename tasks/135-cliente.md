@@ -21,3 +21,68 @@ Em da68e588 o shell nasceu em 3894,981 ms e possuía ambos os proxies em 4759,82
 ## Cliente visual síncrono
 
 Em 16/12, o caminho de lançamento das quatro fixtures assinadas passou a omitir publicação e carga de libaether_framework_queue.so e a construir apenas o Intent MAIN necessário. A instalação, o Activity Probe e o serviço conservam suas dependências próprias. O DEX foi recompilado com a toolchain fixada e o digest foi atualizado no build e no carregador. [Teste seletivo](evidencias/135/slice-2d86c3908b.jsonl) do Counter confirmou a carga Binder, ausência do adaptador da fila, apresentação e revogação. [Consultas](evidencias/135/interest-2d86c3908b.log) confirmam procura de package e activity pelo shell. Não foi eliminada a segunda VM. Validar os outros consumidores na próxima consolidação.
+
+## O que o cliente realmente espera
+
+[Quatro aberturas públicas](evidencias/135/overlap.jsonl) do Counter instalado, revisões distintas. Para reproduzir, nos quatro diretórios v6-public usar activation.jsonl, installer.stdout e managed.stdout da mesma geração. Cada interval_ms mede desde a chave anterior, começando em managed.spawn. O campo first só aparece preenchido se o inventário da revisão foi arquivado. Os valores null não indicam ausência de transação.
+
+| Lote | Shell até wait.end | Proxies até observar armazenamento | Armazenamento até pedido | Sinal e consulta AMS | Unlock observado até despacho Core |
+|---|---:|---:|---:|---:|---:|
+| de553a3d8e | 2802,078 | 1091,566 | 0,624 | 1492,475 | 185,780 |
+| eea5477955 | 2738,998 | 907,807 | 0,386 | 1082,503 | 292,685 |
+| fee3d7114d | 2798,643 | 96,808 | 103,740 | 552,087 | 298,936 |
+| 2d86c3908b | 2731,777 | 581,030 | 0,482 | 1043,368 | 263,987 |
+
+Milissegundos. A coluna do sinal mede waitNs de InstallActivityProbe:149–167, incluindo a leitura bloqueante no pipe e uma consulta depois dela. As outras usam relógio do supervisor. A coleta sequencial em session.py:3294–3336 pode observar armazenamento já pronto. Não somar as colunas. Em dois casos o supervisor registrou o fim da espera pelo shell depois de activity.spawn. A espera final não governa o spawn. A janela de 186–299 ms inclui consulta AMS, nova resolução pelo PM, nova conferência de assinatura, observação e acoplamento. Separar esses trechos antes de atribuir custo à VM.
+
+## Fronteira de substituição do shell
+
+[Proxies e códigos extraídos](evidencias/135/shell-proxy.txt) pelo dexdump -d 36.1.0 do framework.jar com SHA-256 na primeira linha. Em cada Stub ler TRANSACTION_* e em Stub$Proxy reter as instruções invoke dos quatro métodos. [Fontes conferidas](evidencias/135/base-r1.sha256) do frameworks/base android-15.0.0_r1, core/java/android/{app,content,content/pm} e services/core/java/com/android/server/{wm,firewall}. As consultas de descritor não autenticam sozinhas o emissor.
+
+| Interface e código | Entrada efetiva | Resposta obrigatória após readException |
+|---|---|---|
+| IPackageManager 169 | pacote, SHA-256 do certificado, CERT_INPUT_SHA256 | booleano verdadeiro antes e depois da espera |
+| IPackageManager 11 | ComponentName tipado, flags long, usuário 0 | ActivityInfo anulável. Flags zero antes e depois. Consulta adicional com ambos os flags de Direct Boot só para diagnóstico e vínculo do UID |
+| IActivityManager 114 | usuário 0, FLAG_AND_UNLOCKED | falso e depois verdadeiro no controle frio. Nenhum polling no visual |
+| IActivityManager 140 | caller nulo, com.android.shell, feature nula, Intent tipado, tipo, resultTo e resultWho nulos, dois zeros, profiler e opções nulos, usuário 0 | inteiro. Zero requer confirmação independente da execução |
+
+O Intent visual tem MAIN, LAUNCHER, componente explícito e flags 0x10080000. Intent.java:12158–12206 usa String8, URI, flags estendidos, categorias e campos opcionais. Uma projeção parcial de ActivityInfo por offsets seria insegura. Em ActivityInfo:2132,2259, ComponentInfo:234–257 e PackageItemInfo:460,492 há herança e campos variáveis. ApplicationInfo:2034,2132 permite referências compactadas no Parcel. Reutilizar os leitores upstream como controle. Avaliar separadamente uma projeção restrita no PM autenticando o chamador e uma leitura Rust limitada à ABI verificada. Recusar revisão, objeto, exceção, tamanho ou referência desconhecidos. Uma projeção no servidor precisa demonstrar os mesmos filtros de visibilidade e autorização do shell. Não executar o pedido dentro do principal de system_server.
+
+A promoção exige igualdade de argumentos e efeitos em lançamento válido, certificado trocado, usuário parado ainda com CE disponível, componente substituído, assinatura expirada durante espera, geração revogada antes de 140 e recusa interna com retorno externo zero. Preservar o pacote do chamador e a identidade Binder de UID 2000, sem delegar credenciais ao APK. Comparar CPU e memória do shell e o delta real até spawn sob a mesma carga.
+
+## Quanto custa a espera da VM auxiliar
+
+[22 amostras de af42](evidencias/135/af42.jsonl), anterior às quatro execuções recentes. Primeira linha em ms relativos a shell.spawn. As demais cruzam memory.jsonl e activation.jsonl de [uma captura supervisionada](evidencias/043/133/memory-af42.json). Usar o PID de cada worker conferido por counter_memory.py e start_ticks da criação, subtrair user_ticks e system_ticks do respectivo spawn e aplicar numerador/denominador Mach. Os tempos de CPU de managed começam no spawn dele, anterior ao shell. A observação cobre até 47,538 ms antes de shell.wait.end, sem amostra final do processo.
+
+| Faixa no relógio do shell | CPU adicional do cliente | CPU adicional do servidor | Footprint amostrado do cliente |
+|---|---:|---:|---:|
+| 1.688,198 até 5.294,301 ms | 7,682 ms | 5.398,224 ms | 100,689 MiB em todas as 15 amostras |
+| 5.294,301 até 5.552,130 ms | 17,953 ms | 375,312 ms | 100,689 até 100,845 MiB |
+
+A primeira faixa começa depois dos proxies e termina antes do aviso de desbloqueio. Até o início dela o cliente já consumiu 879,283 ms de CPU. Assim, retirar a VM pode poupar preparação e memória simultânea. Os 3.606,103 ms entre amostras não são economia atribuível ao shell. O servidor executa em múltiplas threads. Nem o footprint nem o tempo de parede devem ser somados entre processos. Repetir com o mesmo binário e isolar a coleta de pilhas no comparativo de promoção.
+
+## Resolução por operação no catálogo
+
+O rastro JavaBinder do shell de ebf7e99a99 mostra package 169, 11, 11, activity 114, 114, package 11, 169 e activity 140. O primeiro 11 com flags zero e o primeiro 114 exigem indisponibilidade inicial. Essa exigência existe para o controle de Direct Boot e prepara o usuário no perfil de dispositivo. Não autoriza um lançamento pelo catálogo. A assinatura e a declaração precisam ser verificadas antes da espera e confirmadas no estado corrente antes de iniciar.
+
+Plano AET-134/135/140. No canal de prepare_installer, distinguir lançamento de preparação do usuário com comando privado vinculado ao componente do catálogo. Preservar alvo vazio e caminho anterior para o laboratório. No cliente InstallActivityProbe, consultar declaração com ambos os flags somente para identidade, nunca para iniciar. Exigir UID, nome, pacote, exportação, habilitação e perfil não Direct Boot. Após USER_UNLOCKED, reconsultar AMS 114 e PM 11 sem flags especiais, comparar identidade e certificado e ainda exigir ordem do Core. Nenhum sinal autoriza sem as demais provas. Não retirar controle de armazenamento, geração ou morte do consumidor.
+
+Matriz de validação. Componente ausente ou inválido, confusão entre setup e abertura, sinal ausente, confirmação de desbloqueio negativa, cliente morto e revogação devem impedir despacho. Conservar consultas de controle na preparação e no laboratório. Verificar no Counter público sequência real 169,11,114,11,169,140 pelos dois proxies, sem chamadas excedentes, um único desbloqueio válido, foco, superfície, quadro e retirada. Comparar tempo até spawn e Metal com carga externa registrada em separado, sem usar a duração da espera como ganho. Reverter cliente, digest e supervisor juntos. Não alegar suporte ao ambiente já desbloqueado enquanto ainda se aguarda a notificação do servidor.
+
+### Verificação da rota pública
+
+Em 16/12 o cliente do catálogo passou a conhecer a operação antes de esperar por prontidão. O alvo UTF não vazio leva o byte de intenção de lançar ou preparar, independente do sinal posterior de desbloqueio e da concessão final de despacho. A preparação não aceita o sinal de lançamento. O alvo vazio continua exclusivo do protocolo de referência. As duas resoluções de identidade no catálogo verificam pacote e classe, dono da aplicação, UID 10009, exportação, habilitação e componente não Direct Boot. Continua obrigatório validar o certificado antes e depois, observar o broadcast, reconsultar o AMS e obter a autorização do Core. Nenhuma concessão é persistida. O cliente segue com ART próprio e o servidor ainda depende do estado global do usuário.
+
+[Transações e tempos](evidencias/135/catalog.jsonl) · [Carga concorrente](evidencias/135/host.json). Cinco históricos mostram oito chamadas Java do shell cada. Em f35115b012 a CLI fez seis, inclusive os dois controles de assinatura e o despacho final. O teste verifica a ordem e a estabilidade dos proxies. Contagem restrita ao cliente de lançamento, sem extrapolar para todo o Binder. Reproduzir com sh tests/fixtures/framework-probe/build-direct.sh visual e target/release/aether test m06 --only v6-public. Extrair public_sample de graphics_profile.py e códigos de Java code calling transact em installer.stderr em cada pasta v6-public/activity-*. DEX aa6b67708d4382124f2a180f9112cceddb891332520c749c6785a22af8f4ce89 conferido com javac 25 e build-tools 36.1.0 (223938.YTMpnSnI), host_readiness_test.py 15/15 (223938.IC7N62NH), Clippy 223941.juB6opQ9, release 223948.fOHa7yD9 e CLI 2/2 (224008.GZSUguDN). Extração 224044.wcJrmYFE.
+
+Abertura instrumentada de 9088,297 ms dentro do intervalo histórico 8277,469–9439,105 ms. Dos 14,326 s de toda a seleção com build reaproveitado e janela retida 3 s, a diferença acumulada de tempo de CPU do Firefox em 18 processos comuns às duas leituras de ps foi 8,76 s, cerca de 0,61 núcleo em média. Leitura antes e depois, sem URLs, títulos, conteúdo ou dados de navegação. A atividade do navegador durante a nova seleção não identifica a carga nas anteriores nem atribui causalidade ao vídeo. Nenhum controle foi executado interrompendo o uso do Mac. Os dois despachos a menos não comprovam redução de tempo total.
+
+### Abertura temporária e instalada
+
+Em 16/12, 224027.kzi3GiCI terminou com código 5 ao executar target/release/aether run target/differential/visual-probes/ref-m05-close4/counter.apk -l --hold 1. A chamada de reconcile_input_defaults ficou em session.py desde 365a87b após a retirada do [experimento com IME](125-qgk-servicos-sob-demanda.md#preparação-do-inventário-de-entrada-sem-reiniciar-o-ambiente). Foi removida. A validação provision_defaults de secure-settings.py permanece após a gravação. O Core em activity.rs::provision exige identidade invariável e arquivo estável em até três preparações. Nenhum ajuste manual de ABX ou reexecução artificial da política de notificações.
+
+O primeiro v6-temporary em abb139fed6 executou a CLI com código zero, mas o avaliador falhou por Path ausente. Preservado como falha da suíte 224234.PJwpWVUP. O replay 224404.IOwxGmhi confirmou as cinco sessões. O avaliador agora pode usar as mesmas evidências após a coleta. A limpeza do diretório temporário é conferida ao vivo com a diferença do inventário antes e depois. Outra execução temporária concorrente no mesmo workspace pode causar falso positivo, por isso o caso é sequencial.
+
+- target/release/aether test m06 --only v6-public --only v6-temporary passou 3/3 em 2f49410cd9 (224411.Nxn8A2gi). Baseline M00 integral 8cb588d1a5 aprovada (224523.g90rcrIV). Não equivale à M06 integral.
+- [Amostras](evidencias/135/temporary.jsonl) de 224545.OJ8El97A. Aplicar verify_temporary ao stdout.log dentro da pasta v6-temporary de cada lote. Para cada sessão usar último menos primeiro monotonic_ns de activation.jsonl, na ordem indicada pela CLI. O total vai do primeiro evento da instalação ao último do lançamento, incluindo transições. Não é o tempo até o primeiro quadro. Em 2f49410cd9, 23,392 s de instalação, 8,081 + 7,939 + 7,326 s de preparação, 10,114 s de execução com janela retida por 1 s e encerramento. Total observado 57,488 s. Oito apresentações, 16/16 filhos recolhidos na sessão final, zero retirada forçada. No mesmo lote, Counter já instalado até Metal em 8,605 s via public_sample.
+- Próxima frente com AET-125/134/139. Separar preparação de identidade e gravações de padrões dos efeitos de boot. Estudar como manter os provedores da instalação durante a preparação, sem autorizar despacho do APK nem reutilizar concessão após encerrar a geração. Verificar cópia de reserva, integridade e estabilidade em nova abertura. Não substituir a comprovação de persistência por tempo decorrido.

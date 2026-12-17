@@ -24,6 +24,23 @@ class CatalogueTests(unittest.TestCase):
         for number in ("119", "125", "130"):
             self.assertEqual(tasks["AET-" + number]["milestones"], ["Pós-M06"])
 
+    def test_post_m06_membership_and_public_fields(self):
+        tasks, _ = catalog.load()
+        active = {k for k, v in tasks.items() if "Pós-M06" in v["milestones"]}
+        self.assertEqual(active, {f"AET-{i}" for i in (119, 125, 130, *range(132, 148))})
+        schema = sync.project_schema(tasks)
+        self.assertIn("Pós-M06", schema["Roadmap milestone"])
+        self.assertEqual(len(schema["Roadmap status"]), len(set(schema["Roadmap status"])))
+        self.assertEqual(tasks["AET-138"]["status"], "Investigating")
+        self.assertEqual(tasks["AET-138"]["component"], "Security")
+        self.assertEqual(tasks["AET-147"]["component"], "Developer Tools")
+        self.assertEqual(tasks["AET-135"]["component"], "Architecture")
+        self.assertEqual(tasks["AET-143"]["component"], "Performance")
+        self.assertTrue(all(tasks[key]["status"] != "Completed" for key in catalog.CONFIG["priorities"]))
+        self.assertIn("blob/main/tasks/125-", sync.task_body(tasks["AET-125"], tasks))
+        for k in active:
+            self.assertTrue(tasks[k]["criteria"]["text"], k)
+
     def test_sources_and_dashboard(self):
         tasks, names = catalog.load()
         self.assertEqual(len(tasks), len(list((catalog.ROOT / "tasks").glob("[0-9][0-9][0-9]-*.md"))))

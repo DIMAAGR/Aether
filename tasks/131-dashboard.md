@@ -2,7 +2,7 @@
 
 **Estado** — Em andamento. Ferramenta de desenvolvimento independente do M06.
 
-Critérios de aceite
+## Critérios de aceite
 
 - Seis abas adaptativas com dados verificáveis, histórico, filtros e comandos explícitos.
 - Journal incremental, logs limitados, restauração em terminal, reconexão sem controlar a sessão observada.

@@ -45,3 +45,18 @@ Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md
 | angle-display | acquire_angle 281 | — | — | — | — | — | Sob demanda. Ausente na sessão atual. O controle histórico tinha 17 filhos. Manter o provedor separado em caso de uso de EGL. |
 
 [Histórico dos 17 workers](../docs/research/auditoria-workers.md) e [consumidores do controle atual](evidencias/144/consumers.log). As amostras de processo muito próximas ao spawn subestimam o uso. Os intervalos se sobrepõem. Nenhuma economia de RAM pode ser inferida somando as linhas.
+
+## Trabalho do servidor até o retorno do cliente
+
+[Contadores de quatro controles](evidencias/135/managed.jsonl) e [amostra histórica concorrente](135-cliente.md#quanto-custa-a-espera-da-vm-auxiliar). A janela through_shell de activation.jsonl vai de managed.spawn a managed.after.shell, não exatamente até activity.spawn. Use a diferença para o instante real do APK. until_stop vai daí até session.stop.requested e inclui inicialização do aplicativo, interação e saída. Subtrair os contadores cumulativos conferindo PID, start_ticks e timebase iguais. RUSAGE_INFO_V2 fornece ticks e bytes. PROC_PIDTASKINFO fornece chamadas Mach e Unix, trocas e número de threads. Conferir o SDK em sys/proc_info.h e a coleta em session.py:39–85.
+
+| Controle | Janela em ms | Desvio do spawn em ms | CPU do servidor em ms | Mach | Unix | Leitura em MiB | Footprint final em MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| de553a3d8e | 5998,180 | −0,138 | 6681,189 | 1092343 | 315659 | 436,5 | 156,7 |
+| eea5477955 | 6376,714 | +4,190 | 6101,099 | 1070643 | 273727 | 368,6 | 187,3 |
+| fee3d7114d | 5810,285 | +75,118 | 5862,443 | 1070180 | 281375 | 276,6 | 295,1 |
+| 2d86c3908b | 5726,518 | −9,722 | 5897,672 | 1071018 | 275725 | 283,3 | 124,5 |
+
+De 93,63% a 94,31% da CPU do servidor observada entre seu spawn e o pedido de término está na primeira janela. Ele já tinha 132 threads no fim dela. Isso não atribui o custo ao APK nem identifica cada syscall. As quatro revisões não constituem um A/B. O contador de bytes não identifica páginas únicas ou o arquivo responsável.
+
+Antes de selecionar uma otimização do runner, reaproveitar as contagens por syscall e por operação de [memória convidada](../docs/engineering/backend-memoria-convidada.md) em managed separado do APK e do cliente. Verificar as contribuições de clock_gettime, validação de páginas, cópia, logs e IPC por fase. Não extrapolar a composição das microfixtures para o servidor. O vmmap -summary de af42 não conserva as bases ELF para simbolicar a captura. Coletar mapeamento por geração do próprio processo no instante das pilhas, sem acesso à memória de outros aplicativos.

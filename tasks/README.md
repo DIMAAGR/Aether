@@ -1,5 +1,9 @@
 # Tarefas do Aether
 
+[Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
+
+**Pós-M06 · 17/12/2026** · 1 concluída, 13 em andamento, 3 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
+
 [Continuidade](../docs/research/continuidade-pos-m06.md) · [Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · [14 diagramas da AET-133](../docs/research/counter_execution_audit.html) · [19 entregas e dependências](../MARCOS.md)
 
 **Campanha pós-M06 em andamento.** [146 componentes e cinco operações](116-coordenacao-otimizacoes.md#fronteira-transitiva-por-operação) · [Catálogo e retirada de pacotes](125-qgk-servicos-sob-demanda.md#catálogo-local-do-quickcore--primeira-entrega) · [Autorização de encerramento](119-substituicao-seletiva-componentes.md#propriedade-do-encerramento-visual-por-sessão). SystemServer, PM, WMS e o desbloqueio Android continuam necessários para executar os APKs.
@@ -111,7 +115,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-126 | [IVold do ambiente em Rust](126-vold-rust.md) | Concluída | [AET-029](029-binder-transacao.md), [AET-121](121-installd-rust.md) |
 | AET-128 | [Custódia de LockSettings](128-keystore-locksettings.md) | Concluída | [AET-029](029-binder-transacao.md) |
 | AET-127 | [Registro INetd do ambiente em Rust](127-netd-rust.md) | Concluída | [AET-029](029-binder-transacao.md) |
-| AET-130 | [Consolidar Core e M00–M06 conforme QGK](130-consolidacao-qgk.md) | Em andamento. Primeira campanha encerrada. Segunda em andamento antes de M07 | M06, AET-043, 116, 119 e 125. Incluir decisões e resultados aplicáveis das AET-044 e 129. Usar os cenários iniciais da AET-118. Exige AET-119, AET-125, AET-132, AET-146, AET-147. |
+| AET-130 | [Consolidar Core e M00–M06 conforme QGK](130-consolidacao-qgk.md) | Em andamento. Primeira campanha encerrada. Segunda em andamento antes de M07 | M06, AET-043 e AET-116. Incluir decisões e resultados aplicáveis das AET-044 e AET-129. Usar os cenários iniciais da AET-118. Exige AET-119, AET-125, AET-132, AET-146, AET-147. |
 | AET-125 | [Aplicar o QGK ao ambiente, serviços e recursos](125-qgk-servicos-sob-demanda.md) | Em andamento. [Revisão por dono e consumidor](125-qgk-servicos-sob-demanda.md#auditoria-por-nível) | M06 integrado, AET-043 gráfica, mapa inicial da AET-116 e casos da AET-118. Exige AET-134, AET-136, AET-138, AET-144. |
 | AET-120 | [Compilar a receita AOSP numa VM spot do Google Cloud](120-build-aosp-vm-spot.md) | Condicional. Depois do build atual no Colab e de projeto GCP autorizado. | [AET-030](030-inicializacao-sessao.md) |
 
@@ -123,11 +127,11 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | --- | --- | --- | --- |
 | AET-132 | [Separar a abertura pública do laboratório e medir o custo por etapa](132-caminho-run.md) | Em andamento | AET-032, AET-135 e AET-141 |
 | AET-133 | [Correlacionar o Counter instalado, dois gestos e apresentação](133-correlacao-counter.md) | Concluída | AET-032, AET-033, instrumentação inicial de 043 e 132 |
-| AET-134 | [Separar lançamento e boot global](134-prontidao.md) | Em andamento | AET-133, AET-139, AET-140 |
+| AET-134 | [Separar lançamento e boot global](134-prontidao.md) | Em andamento | AET-133, AET-138, AET-139, AET-140 |
 | AET-135 | [Retirar o ART auxiliar do lançamento](135-cliente.md) | Em andamento | AET-133 |
 | AET-136 | [Reduzir workers por consumidor](136-workers.md) | Em andamento | AET-133 |
 | AET-137 | [Localizar a latência do Counter](137-gestos.md) | Em andamento | AET-133 |
-| AET-138 | [Conceder WAL privado com revogação](138-wal.md) | Planejada | AET-133 |
+| AET-138 | [Conceder WAL privado com revogação](138-wal.md) | Em investigação | AET-133 |
 | AET-139 | [Validar autorização e prontidão protegida](139-chaves.md) | Em andamento | AET-133 |
 | AET-140 | [Extrair serviços e subgates do SystemServer](140-servicos.md) | Em andamento | AET-133 |
 | AET-141 | [Eliminar consultas e cargas repetidas](141-reuso.md) | Em andamento | AET-133 |
@@ -192,7 +196,7 @@ Trilha do [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incr
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
 | AET-072 | [Especificar o container AET v1](072-especificacao-aet.md) | Planejada | [AET-020](020-inventario-apk.md) |
-| AET-073 | [Verificar a assinatura de um APK e extrair a identidade do signatário](073-assinatura-apk.md) | [Em andamento](evidencias/073-assinatura.md) | [AET-020](020-inventario-apk.md) |
+| AET-073 | [Verificar a assinatura de um APK e extrair a identidade do signatário](073-assinatura-apk.md) | Em andamento | [AET-020](020-inventario-apk.md) · [Evidência](evidencias/073-assinatura.md) |
 | AET-074 | [Instalar, listar e remover um APK próprio em container AET](074-instalacao-aet.md) | Planejada | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md) |
 | AET-075 | [Atualizar um app instalado de forma atômica](075-atualizacao-aet.md) | Planejada | [AET-074](074-instalacao-aet.md) |
 | AET-076 | [Executar um app instalado a partir do container](076-execucao-instalada.md) | Planejada | [AET-074](074-instalacao-aet.md), [AET-082](082-ambientes-de-execucao.md), [AET-083](083-politica-de-modos.md), [AET-031](031-activity-headless.md) |
@@ -242,7 +246,7 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | AET-067 | [Comparar recursos e ambiente com o System Probe](067-system-probe-recursos.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-011](011-entrada-processo-elf.md) |
 | AET-068 | [Validar inicialização e finalização de bibliotecas ELF](068-ciclo-de-bibliotecas-elf.md) | Concluída | [AET-008](008-importacao-elf.md) |
 | AET-069 | [Preparar os APKs Android nativos do Visual Probe](069-fixture-visual-probe.md) | Concluída | Fontes e SDK disponíveis. Validação hospedada após AET-032 e AET-033 |
-| AET-118 | [Validar e estabilizar aplicações Android nativas antes do Flutter](118-android-native-stabilization.md) | Controles próprios em andamento. Ampliação bloqueada | M06 aprovado com AET-033, 039 e 069 para fixar os controles próprios. Concluir a campanha de otimização e integrar AET-130 antes de ampliar para outros apps. Terceiros exigem também AET-062. |
+| AET-118 | [Validar e estabilizar aplicações Android nativas antes do Flutter](118-android-native-stabilization.md) | Em andamento nos controles próprios. Ampliação bloqueada | M06 aprovado com AET-033, AET-039 e AET-069 para fixar os controles próprios. Concluir a campanha de otimização e integrar AET-130 antes de ampliar para outros apps. Terceiros exigem também AET-062. |
 | AET-070 | [Validar fluxos de aplicativos Android reais](070-compatibilidade-apps-reais.md) | Condicional | [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md), [AET-062](062-admissao-apks-terceiros.md) |
 
 [Definição dos Probes](../docs/engineering/aether-probe.md) · [Marcos M00–M10](../docs/roadmap/roadmap.md#provas-incrementais)

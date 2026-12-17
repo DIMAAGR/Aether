@@ -1,11 +1,7 @@
 <!-- Aether Project -->
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
-  <img alt="Aether" src="assets/banner-dark.svg" width="720">
-</picture>
+<img src="assets/aether-mark.png" alt="Aether" width="116">
 
 # Aether
 
@@ -19,7 +15,7 @@ A native Android compatibility layer for desktop operating systems.
 ![Rust](https://img.shields.io/badge/Rust-orange?style=flat-square&logo=rust)
 ![Assembly](https://img.shields.io/badge/Assembly-ARM64-6366f1?style=flat-square)
 
-[Overview](#overview) • [Compatibility](#compatibility) • [Getting Started](#getting-started) • [Architecture](#architecture) • [Desktop Integration](#desktop-integration-vision) • [Roadmap](#roadmap) • [Contributing](#contributing)
+[Overview](#overview) • [Compatibility](#compatibility) • [Getting Started](#getting-started) • [Architecture](#architecture) • [Desktop Integration](#desktop-integration-vision) • [Roadmap](#roadmap) • [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) • [Contributing](#contributing)
 
 </div>
 
@@ -38,9 +34,18 @@ The project starts with **macOS on Apple Silicon**, with Windows as a long-term 
 > [!IMPORTANT]
 > Aether is experimental. Four signed Android APKs (Hello, Counter, Input and Layout) have run in native macOS windows. The [M06 acceptance report](tasks/evidencias/118/lote-m06.md) records all **5 tasks, 25 criteria and 43 graphical checks**, plus 32 M05 checks and the M00 regression. Third-party execution remains gated by [APK admission](tasks/062-admissao-apks-terceiros.md).
 
-**Current work** · [Post-M06 consolidation](docs/research/consolidacao-pos-m06.md) covers QuickCore ownership, Android services, native windows and launch costs. Broader app testing and M07 depend on this review. The [recorded observations](tasks/evidencias/118/m06-f5779874ca.json) distinguish first visible content from complete interaction. See the [measured host operations and outstanding work](tasks/evidencias/043/README.md). Cold launch under 500 ms and warm launch under 100 ms remain goals.
+### Current milestone · Post-M06
 
-The [latest installed Counter runs](tasks/evidencias/043/README.md#dependências-da-abertura-gráfica) reached first presentation in **17.02 s, 14.12 s and 13.93 s** from session preparation. Signed package checks now start before WMS, storage requests queue independently of the final service startup log, and the compositor acquires InputFlinger on an acknowledged focus request. Android still handles user unlock and window placement. These individual runs under variable load do not establish a speedup over the 13.28 s M06 control. The previous consolidation passed 35 M05 cases and M00. The latest changes have targeted coverage pending full M00, M05 and M06 regression.
+[1 of 19 tasks complete](MARCOS.md) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3) · [Exit criteria](docs/research/consolidacao-pos-m06.md#saída-do-pós-m06)
+
+QuickCore resolves the installed launcher and controls admission. The current launch path still uses SystemServer, Android user readiness, an auxiliary ART process and parts of WindowManagerService. The next work targets those dependencies while preserving protected storage, authorization and native window ownership. M07 remains blocked until this campaign and native app stabilization pass.
+
+| Counter on Apple Silicon | Observed time | Measurement boundary |
+| --- | ---: | --- |
+| Installed package | **8.61 s** | CLI request to first Metal presentation |
+| Temporary APK | **57.49 s** | Installation through shutdown, including three preparation sessions and a one-second window hold |
+
+These [two observations](tasks/evidencias/135/temporary.jsonl) from run `2f49410cd9` cover different operations. The [CLI checks](tasks/135-cliente.md#abertura-temporária-e-instalada) and M00 passed. Full M05 and M06 regression on the latest changes remains pending.
 
 ## The vision
 
@@ -110,12 +115,12 @@ Performance advantages over existing Android solutions will only be claimed when
 | High-address heap arena | ✅ Verified in an isolated ARM64 fixture with SIP enabled and ad hoc signing |
 | ART high-address references | ✅ ADR 015 adopts the pinned-source high-heap variant for the conventional macOS runner. The same component ELF passed on macOS and on the Android reference, and the rebuilt APEX passes moving GC. Scope: C++ interpreter and SemiSpace only, with no JIT, AOT or boot image. Java-to-C JNI is still unproven. [AET-024](tasks/024-alternativas-art.md#limites-atuais) · [AET-023](tasks/023-dex-interpretado.md#apex-com-o-0004) |
 | DEX execution | ✅ With the rebuilt high-heap ART APEX on macOS ARM64, interpreted DEX return values, exceptions, roots, write barriers, moving SemiSpace GC with a verified heap, and large-object recovery match the Android reference. CPU, memory and GC time are measured against the same binary on the emulator. Scope: interpreter only, no boot image, no JIT. [AET-023](tasks/023-dex-interpretado.md) |
-| JNI integration | 📋 Planned |
+| JNI integration | ✅ [Java to native JNI probe](tasks/025-jni-minimo.md) |
 | Android Framework | Activity lifecycle verified on the [hosted profile](tasks/031-activity-headless.md) |
 | Graphics and input | AppKit, Metal, pointer, keyboard, resize and independent window shutdown verified on controlled APKs |
 | Flutter compatibility | 📋 Planned |
 | Application installation | Signed probes on a provisioned environment |
-| ADB and developer tooling | 📋 Planned |
+| Developer tools | [Rust test dashboard](tasks/131-dashboard.md) in development. ADB integration remains planned. |
 
 Implemented capabilities are currently limited to controlled, audited artifacts and the documented compatibility profile.
 
@@ -249,7 +254,7 @@ QGK is an architectural model, not a guest operating system or kernel.
 
 ## Performance
 
-Optimization work is paused while the project validates JNI integration, the Android Activity lifecycle and graphics with real host input. Regression tests and historical performance baselines remain in use. [Current roadmap priorities](docs/roadmap/roadmap.md#prioridade-atual)
+The [post-M06 campaign](docs/roadmap/roadmap.md#prioridade-atual) measures startup, input latency, presentation and idle resources. Cold launch below 500 ms and warm launch below 100 ms remain targets. [Counter traces](tasks/evidencias/135/catalog.jsonl) show the launch client now makes six Java Binder calls instead of eight. Host load varied across runs, so the timing data cannot isolate the effect of that change.
 
 Aether aims to execute applications with as little compatibility overhead as possible.
 
@@ -316,7 +321,20 @@ No comparative application performance advantage has been established yet.
 
 ## Getting started
 
-[Live resize](tasks/142-janelas.md) · Run `./target/release/aether test m06 --only v6-resize` for 30 offscreen transitions without Android. Use `--only v6-layout` for the APK, redraws, scroll and pixel checks. The last frame temporarily fills the window while the new geometry is pending. Input coordinates resume after confirmation.
+### Run Counter on a provisioned Mac
+
+Use the [pinned Android artifacts and signed fixtures](tests/differential/README.md) on Apple Silicon. A fresh source checkout alone cannot run these commands.
+
+```sh
+cargo build --release --locked --features keystore
+# Open a previously installed fixture
+./target/release/aether run dev.aether.probes.counter
+# Run the signed APK in a disposable environment
+./target/release/aether run target/differential/visual-probes/ref-m05-close4/counter.apk
+```
+
+<details>
+<summary>Launch checks, logs and engineering evidence</summary>
 
 [First-frame checks](tasks/evidencias/118/primeiro-quadro.md) · The macOS presenter defers close and resize until the first Metal receipt. The lab can repeat early closure with `aether test visual --early-close <installed-hello-volume>`.
 
@@ -326,6 +344,10 @@ No comparative application performance advantage has been established yet.
 
 [Live resize checks](tasks/142-janelas.md) use `./target/release/aether test m06 --only v6-resize` for offscreen coverage and `--only v6-layout` for the Android fixture. During a geometry change the previous frame temporarily fills the window and its edges can be cropped until the new frame arrives.
 
+The [Counter CLI checks](tasks/135-cliente.md#abertura-temporária-e-instalada) passed for both an installed package and a temporary APK. The catalog path used six Java Binder calls in the launch client, down from eight. Temporary setup still required three preparation sessions.
+
+The installed visual launch now verifies [private storage receipts](tasks/139-chaves.md#confirmação-privada-de-installd) from installd for volume readiness and app identity. The Counter check passed. Startup improvement remains unproven.
+
 [Post-M06 exit criteria](docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) keep M07 gated on structural and interactive performance. The installed [Counter](tasks/136-workers.md) used 16 supervised child processes, down from 17, with ANGLE acquired on demand. The [text classifier](tasks/140-servicos.md) was omitted for reviewed label-only profiles. [Gesture measurements](tasks/137-gestos.md) distinguish immediate and spaced clicks. SystemServer, user readiness and the launch VM remain on the path.
 
 [Counter execution audit](docs/research/counter_execution_audit.html) · [AET-133](tasks/133-correlacao-counter.md) verified gesture correlation and loss recovery. All [43 M06 cases](tasks/evidencias/043/133/m06-c9fe61fcb2.jsonl) and [42 M05 cases](tasks/evidencias/043/133/m05-62835fb34e.jsonl) passed, including the M00 baseline. Two installed runs reached the first Metal frame in 8.767 s and 11.021 s after command entry. Preparing AppKit offscreen reduced the median first-packet-to-display interval from 365 ms to 116 ms in a four-run experiment. Separate gesture checks verified 0 → 1 → 2 on the APK's drawable. These samples do not establish a general startup or latency guarantee.
@@ -333,6 +355,8 @@ No comparative application performance advantage has been established yet.
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 
 [Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates.
+
+</details>
 
 ### Requirements
 
@@ -411,11 +435,11 @@ tests/verify.sh --android
 
 Percentages show the share of tracked roadmap tasks completed. They measure the planned work in this catalogue and do not measure product completion or Android compatibility coverage.
 
-| Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 130 | 63 | 8 | 20 | 34 | 0 | 5 |
+| Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 147 | 69 | 18 | 3 | 18 | 34 | 0 | 5 |
 
-Overall `██████████░░░░░░░░░░` 48% (63/130)
+Overall `█████████░░░░░░░░░░░` 47% (69/147)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -433,13 +457,13 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
 | M10 · Developer Workflow | `░░░░░░░░░░░░░░░░░░░░` 0% (0/12) |
-| Android Runtime | `████████████░░░░░░░░` 59% (17/29) |
-| Architecture | `████████████████████` 100% (11/11) |
-| Compatibility | `██████████████████░░` 89% (24/27) |
+| Android Runtime | `██████████████░░░░░░` 69% (20/29) |
+| Architecture | `███████████████░░░░░` 73% (11/15) |
+| Compatibility | `███████████████████░` 93% (25/27) |
 | Desktop Integration | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
-| Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/14) |
-| Performance | `████░░░░░░░░░░░░░░░░` 21% (4/19) |
-| Security | `████████████░░░░░░░░` 60% (6/10) |
+| Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/16) |
+| Performance | `████░░░░░░░░░░░░░░░░` 18% (5/28) |
+| Security | `████████████░░░░░░░░` 58% (7/12) |
 
 <details>
 <summary>Android Runtime · 29 tasks</summary>
@@ -463,23 +487,23 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-034](tasks/034-graficos-gles.md) · [#37](https://github.com/DIMAAGR/Aether/issues/37) | Evaluate an accelerated EGL and GLES path | Conditional |
 | [AET-035](tasks/035-graficos-vulkan.md) · [#38](https://github.com/DIMAAGR/Aether/issues/38) | Evaluate an initial Vulkan path on macOS | Conditional |
 | [AET-036](tasks/036-buffers-compartilhados.md) · [#39](https://github.com/DIMAAGR/Aether/issues/39) | Verify cross-process buffers and synchronization | Completed |
-| [AET-119](tasks/119-substituicao-seletiva-componentes.md) | Establish native window authority in Rust | In progress |
-| [AET-120](tasks/120-build-aosp-vm-spot.md) | Build the AOSP recipe on a Google Cloud Spot VM | Conditional |
-| [AET-121](tasks/121-installd-rust.md) | Provide session installd in Rust | Completed |
-| [AET-122](tasks/122-lmkd-rust.md) | Provide session lmkd in Rust | Completed |
-| [AET-123](tasks/123-lmkd-apps-reais.md) | Validate lmkd with real applications | Planned |
-| [AET-124](tasks/124-hal-bateria-rust.md) | Provide the session battery HAL in Rust | Completed |
-| [AET-125](tasks/125-qgk-servicos-sob-demanda.md) | Apply QGK to environments, services and resources | In progress |
-| [AET-126](tasks/126-vold-rust.md) | Provide per-environment IVold in Rust | Completed |
-| [AET-127](tasks/127-netd-rust.md) | Register per-environment INetd in Rust | Completed |
-| [AET-128](tasks/128-keystore-locksettings.md) | Protect the LockSettings key per environment | Completed |
-| [AET-129](tasks/129-substituicoes-apos-m06.md) | Evaluate further selective replacements | Conditional |
-| [AET-130](tasks/130-consolidacao-qgk.md) | Consolidate QGK across Core and M00–M06 | In progress |
+| [AET-119](tasks/119-substituicao-seletiva-componentes.md) · [#124](https://github.com/DIMAAGR/Aether/issues/124) | Establish native window authority in Rust | In progress |
+| [AET-120](tasks/120-build-aosp-vm-spot.md) · [#125](https://github.com/DIMAAGR/Aether/issues/125) | Build the AOSP recipe on a Google Cloud Spot VM | Conditional |
+| [AET-121](tasks/121-installd-rust.md) · [#126](https://github.com/DIMAAGR/Aether/issues/126) | Provide session installd in Rust | Completed |
+| [AET-122](tasks/122-lmkd-rust.md) · [#127](https://github.com/DIMAAGR/Aether/issues/127) | Provide session lmkd in Rust | Completed |
+| [AET-123](tasks/123-lmkd-apps-reais.md) · [#128](https://github.com/DIMAAGR/Aether/issues/128) | Validate lmkd with real applications | Planned |
+| [AET-124](tasks/124-hal-bateria-rust.md) · [#129](https://github.com/DIMAAGR/Aether/issues/129) | Provide the session battery HAL in Rust | Completed |
+| [AET-125](tasks/125-qgk-servicos-sob-demanda.md) · [#130](https://github.com/DIMAAGR/Aether/issues/130) | Apply QGK to environments, services and resources | In progress |
+| [AET-126](tasks/126-vold-rust.md) · [#131](https://github.com/DIMAAGR/Aether/issues/131) | Provide per-environment IVold in Rust | Completed |
+| [AET-127](tasks/127-netd-rust.md) · [#132](https://github.com/DIMAAGR/Aether/issues/132) | Register per-environment INetd in Rust | Completed |
+| [AET-128](tasks/128-keystore-locksettings.md) · [#133](https://github.com/DIMAAGR/Aether/issues/133) | Protect the LockSettings key per environment | Completed |
+| [AET-129](tasks/129-substituicoes-apos-m06.md) · [#134](https://github.com/DIMAAGR/Aether/issues/134) | Evaluate further selective replacements | Conditional |
+| [AET-130](tasks/130-consolidacao-qgk.md) · [#135](https://github.com/DIMAAGR/Aether/issues/135) | Consolidate QGK across Core and M00–M06 | In progress |
 
 </details>
 
 <details>
-<summary>Architecture · 11 tasks</summary>
+<summary>Architecture · 15 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -494,6 +518,10 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-112](tasks/112-integracao-estatica-arm64.md) · [#115](https://github.com/DIMAAGR/Aether/issues/115) | Separate static ARM64 and Linux integration | Completed |
 | [AET-113](tasks/113-composicao-worker.md) · [#116](https://github.com/DIMAAGR/Aether/issues/116) | Compose worker bootstrap in QuickCore | Completed |
 | [AET-114](tasks/114-estrutura-zip-pacote.md) · [#117](https://github.com/DIMAAGR/Aether/issues/117) | Organize ZIP codecs and Android package handling | Completed |
+| [AET-134](tasks/134-prontidao.md) · [#139](https://github.com/DIMAAGR/Aether/issues/139) | Decouple application readiness from global Android boot | In progress |
+| [AET-135](tasks/135-cliente.md) · [#140](https://github.com/DIMAAGR/Aether/issues/140) | Remove the auxiliary ART instance from application launch | In progress |
+| [AET-140](tasks/140-servicos.md) · [#145](https://github.com/DIMAAGR/Aether/issues/145) | Extract services and capabilities from SystemServer | In progress |
+| [AET-144](tasks/144-compartilhamento.md) · [#149](https://github.com/DIMAAGR/Aether/issues/149) | Separate shared infrastructure from private app state | Investigating |
 
 </details>
 
@@ -528,7 +556,7 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-069](tasks/069-fixture-visual-probe.md) · [#72](https://github.com/DIMAAGR/Aether/issues/72) | Prepare the native Android APKs for Visual Probe | Completed |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · [#73](https://github.com/DIMAAGR/Aether/issues/73) | Verify real Android application flows | Conditional |
 | [AET-091](tasks/091-x18-e-shadow-call-stack.md) · [#94](https://github.com/DIMAAGR/Aether/issues/94) | Preserve guest x18 and ShadowCallStack behavior | Completed |
-| [AET-118](tasks/118-android-native-stabilization.md) · [#121](https://github.com/DIMAAGR/Aether/issues/121) | Stabilize native Android application compatibility before Flutter | Controlled cohort only |
+| [AET-118](tasks/118-android-native-stabilization.md) · [#121](https://github.com/DIMAAGR/Aether/issues/121) | Stabilize native Android application compatibility before Flutter | In progress |
 
 </details>
 
@@ -546,7 +574,7 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-062](tasks/062-admissao-apks-terceiros.md) · [#65](https://github.com/DIMAAGR/Aether/issues/65) | Verify third-party APK admission | Conditional |
 | [AET-063](tasks/063-proveniencia-upstream.md) · [#66](https://github.com/DIMAAGR/Aether/issues/66) | Record provenance of integrated components | Completed |
 | [AET-072](tasks/072-especificacao-aet.md) · [#75](https://github.com/DIMAAGR/Aether/issues/75) | Specify the AET v1 container | Planned |
-| [AET-073](tasks/073-assinatura-apk.md) · [#76](https://github.com/DIMAAGR/Aether/issues/76) | Verify APK signatures and extract signer identity | Planned |
+| [AET-073](tasks/073-assinatura-apk.md) · [#76](https://github.com/DIMAAGR/Aether/issues/76) | Verify APK signatures and extract signer identity | In progress |
 | [AET-074](tasks/074-instalacao-aet.md) · [#77](https://github.com/DIMAAGR/Aether/issues/77) | Install, list and remove an owned APK in an AET container | Planned |
 | [AET-075](tasks/075-atualizacao-aet.md) · [#78](https://github.com/DIMAAGR/Aether/issues/78) | Update an installed application atomically | Planned |
 | [AET-076](tasks/076-execucao-instalada.md) · [#79](https://github.com/DIMAAGR/Aether/issues/79) | Run an installed application from its container | Planned |
@@ -561,7 +589,7 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 </details>
 
 <details>
-<summary>Developer Tools · 14 tasks</summary>
+<summary>Developer Tools · 16 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -579,11 +607,13 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-085](tasks/085-comandos-de-shell.md) · [#88](https://github.com/DIMAAGR/Aether/issues/88) | Support shell commands required by developer tools | Conditional |
 | [AET-087](tasks/087-ides.md) · [#90](https://github.com/DIMAAGR/Aether/issues/90) | Verify Flutter workflows in VS Code and Android Studio | Conditional |
 | [AET-089](tasks/089-testes-flutter-e-ci.md) · [#92](https://github.com/DIMAAGR/Aether/issues/92) | Run Flutter and Aether tests in CI | Conditional |
+| [AET-131](tasks/131-dashboard.md) · [#136](https://github.com/DIMAAGR/Aether/issues/136) | Build the Rust engineering dashboard | In progress |
+| [AET-147](tasks/147-painel.md) · [#152](https://github.com/DIMAAGR/Aether/issues/152) | Connect post-M06 evidence to the dashboard and CLI | Planned |
 
 </details>
 
 <details>
-<summary>Performance · 19 tasks</summary>
+<summary>Performance · 28 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -606,11 +636,20 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-103](tasks/103-publicacao-codigo-arm64.md) · [#106](https://github.com/DIMAAGR/Aether/issues/106) | Compare ARM64 code publication with Android 15/16 KiB | Completed |
 | [AET-115](tasks/115-publicacao-recuperavel.md) · [#118](https://github.com/DIMAAGR/Aether/issues/118) | Evaluate recoverable publication and worker reuse | Conditional |
 | [AET-116](tasks/116-coordenacao-otimizacoes.md) · [#119](https://github.com/DIMAAGR/Aether/issues/119) | Coordinate measured optimizations in existing work | In progress |
+| [AET-132](tasks/132-caminho-run.md) · [#137](https://github.com/DIMAAGR/Aether/issues/137) | Separate public app launches from the test harness and measure each phase | In progress |
+| [AET-133](tasks/133-correlacao-counter.md) · [#138](https://github.com/DIMAAGR/Aether/issues/138) | Trace installed Counter gestures through presentation and recovery | Completed |
+| [AET-136](tasks/136-workers.md) · [#141](https://github.com/DIMAAGR/Aether/issues/141) | Acquire isolated workers only for active consumers | In progress |
+| [AET-137](tasks/137-gestos.md) · [#142](https://github.com/DIMAAGR/Aether/issues/142) | Attribute Counter input latency across the presentation path | In progress |
+| [AET-141](tasks/141-reuso.md) · [#146](https://github.com/DIMAAGR/Aether/issues/146) | Eliminate redundant lookups and loading | In progress |
+| [AET-142](tasks/142-janelas.md) · [#147](https://github.com/DIMAAGR/Aether/issues/147) | Reduce input and window resize latency | In progress |
+| [AET-143](tasks/143-quadros.md) · [#148](https://github.com/DIMAAGR/Aether/issues/148) | Control frame queues, synchronization and idle work | In progress |
+| [AET-145](tasks/145-transporte.md) · [#150](https://github.com/DIMAAGR/Aether/issues/150) | Compare graphics buffer transport and presentation paths | Investigating |
+| [AET-146](tasks/146-escala.md) · [#151](https://github.com/DIMAAGR/Aether/issues/151) | Measure scaling, responsiveness and memory pressure | Planned |
 
 </details>
 
 <details>
-<summary>Security · 10 tasks</summary>
+<summary>Security · 12 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -624,6 +663,8 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | [AET-093](tasks/093-publicacao-jit-experimental.md) · [#96](https://github.com/DIMAAGR/Aether/issues/96) | Publish code through experimental MAP_JIT | Completed |
 | [AET-094](tasks/094-testes-instaveis-intervalo.md) · [#97](https://github.com/DIMAAGR/Aether/issues/97) | Stabilize unit tests that depend on address ranges | Completed |
 | [AET-117](tasks/117-diagnostico-teste-map-jit.md) · [#120](https://github.com/DIMAAGR/Aether/issues/120) | Clarify child exit status in the MAP_JIT protection test | Completed |
+| [AET-138](tasks/138-wal.md) · [#143](https://github.com/DIMAAGR/Aether/issues/143) | Grant and revoke private SQLite WAL mappings | Investigating |
+| [AET-139](tasks/139-chaves.md) · [#144](https://github.com/DIMAAGR/Aether/issues/144) | Verify protected storage readiness and Keystore authorization | In progress |
 
 </details>
 
@@ -650,7 +691,7 @@ Aether follows an incremental roadmap, where each milestone establishes new comp
 | M05 | Android Application Lifecycle | ✅ Activity Probe verified on Android and headless macOS |
 | M06 | Graphical Application | ✅ [Graphical validation](tasks/evidencias/118/lote-m06.md) |
 | Post-M06 | [Architecture and performance](docs/research/consolidacao-pos-m06.md) | In progress on the M06 fixtures |
-| M07 | Flutter Compatibility | 📋 After Android Native Compatibility & Stabilization |
+| M07 | Flutter Compatibility | Blocked pending Post-M06 and native app stabilization |
 | M08 | Real Application Compatibility | 📋 Planned |
 | M09 | Application Management | 📋 Planned |
 | M10 | Developer Workflow | 📋 Planned |
