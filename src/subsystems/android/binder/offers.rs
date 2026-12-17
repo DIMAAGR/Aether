@@ -37,8 +37,20 @@ impl Offer {
 
 pub(super) struct PackageOffers {
     sender: Option<UnixStream>,
-    package: Option<u32>,
-    activity: Option<u32>,
+    package: Option<(u32, Option<i64>)>,
+    activity: Option<(u32, Option<i64>)>,
+    trace: bool,
+}
+
+fn sample(enabled: bool) -> Option<i64> {
+    #[cfg(feature = "keystore")]
+    if enabled {
+        use crate::platforms::process::{Clock, clock_time};
+        let (s, ns) = clock_time(Clock::UptimeRaw).ok()?;
+        return s.checked_mul(1_000_000_000)?.checked_add(ns);
+    }
+    let _ = enabled;
+    None
 }
 
 impl PackageOffers {
@@ -47,6 +59,8 @@ impl PackageOffers {
             sender: Some(sender),
             package: None,
             activity: None,
+            trace: std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").as_deref()
+                == Some("1".as_ref()),
         })
     }
 
@@ -55,16 +69,22 @@ impl PackageOffers {
             return;
         }
         match name {
-            "package" => self.package = Some(pid),
-            "activity" => self.activity = Some(pid),
+            "package" => self.package = Some((pid, sample(self.trace))),
+            "activity" => self.activity = Some((pid, sample(self.trace))),
             _ => return,
         }
-        if self.package == self.activity
+        if let (Some((p, package)), Some((a, activity))) = (self.package, self.activity)
+            && p == a
             && let Some(mut sender) = self.sender.take()
         {
             // The receiver may already have cancelled. Never alter the result
             // of a posted Binder transaction or retry a consumed notification.
-            let _ = sender.write_all(&[1]);
+            let signal = sample(self.trace);
+            let sent = sender.write_all(&[1]).is_ok();
+            drop(sender);
+            if sent && let (Some(p), Some(a), Some(s)) = (package, activity, signal) {
+                let _ = writeln!(std::io::stderr().lock(), "package-offers-ns {p} {a} {s}");
+            }
         }
     }
 }

@@ -77,3 +77,9 @@ Nenhum dos quatro últimos preparos registrou mudança de configuração. Em 5ba
 cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example counter_cost -- target/differential/suites/m06/*{596056d522,684ed2bd37,52a2c2581a,2712b125ce,5fdb6591bc,2bd48e055d,1bb8f1fc4f,5bad193de5}
 jq -se --slurpfile old tasks/evidencias/134/counter-cost.jsonl --slurpfile latest tasks/evidencias/135/preflight15.jsonl '([.[] | if .sessions then .sessions |= map(del(.setup_ns,.android_ms)) else . end] == ($old+$latest)) and ([.[].sessions[]?]| length==25 and all(.[]; (.android_ms|length)==4)) and ([.[].sessions[]?|select(.phase=="setup")]|length==12 and all(.[]; (.setup_ns|length)==8 and (.setup_ns|add)==.until_next_ns))' tasks/evidencias/134/setup-cost.jsonl
 ```
+
+### Persistência no build 16
+
+17/12, 9dadce6. provision compara bytes após a saída do processo e confirma identidade do volume. Settings::verify ocorre antes da saída, sem como excluir escrita tardia. Manter a terceira sessão quando necessária. Em user_settings::Previous::verify reutilizar os registros da entrada quando os bytes são iguais, preservando validação de todos os padrões, negação de novo ANDROID_ID e detecção de mudanças na reabertura. Controle negativo com arquivo idêntico e incompleto. Provar com testes locais e [lote de ofertas](135-cliente.md#notificação-do-produtor). Reversão pela segunda leitura ABX. Não promover ganho de latência sem comparação controlada.
+
+[Resultado](135-cliente.md#notificação-do-produtor) · três preparos e reabertura aprovados em de336470b0, incluindo confirmação final sem alteração. Teste negativo de padrões incompletos aprovado. Mantida comparação posterior à saída.

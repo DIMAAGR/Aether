@@ -152,7 +152,12 @@ impl Previous {
             return Err(INVALID.into());
         }
         if setup {
-            return provision(&secure(&self.0)?, &secure(current)?, trace);
+            let before = secure(&self.0)?;
+            if current == self.0 {
+                // Stable bytes still have to contain every required default.
+                return provision(&before, &before, trace);
+            }
+            return provision(&before, &secure(current)?, trace);
         }
         if current != self.0 {
             return Err(io::Error::other("SettingsProvider changed secure settings"));
@@ -220,6 +225,7 @@ mod tests {
         let input = b"ABX\0\x32\xff\xff\0\x07setting\x2f\xff\xff\0\x04name\0\x0aandroid_id\x33\0\0";
         let previous = Previous::capture(input.to_vec()).unwrap();
         previous.verify(input, false, "").unwrap();
+        assert!(previous.verify(input, true, "").is_err());
         assert!(
             previous
                 .verify(&[input.as_slice(), b"\x11"].concat(), false, "")

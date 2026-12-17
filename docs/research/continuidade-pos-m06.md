@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 9dadce6 publicada. [Build 16](../../tasks/135-cliente.md#notificação-do-produtor), 3/3, mais de 99% do trecho até as ofertas precedeu o primeiro registro. Investigar inicialização e custo de memória das verificações. Aprovação específica recebida do mantenedor para M06, M05 e M00 no encerramento quando atendidos os pré-requisitos. Campanha aberta.
+
 17/12 · Base 53f10f0, análise Rust offline do build 15. [25 sessões](../../tasks/134-prontidao.md#decomposição-do-preparo) e [durações de serviços](../../tasks/135-cliente.md#durações-do-systemserver). O novo SystemServer até armazenamento ocupa 69,21–77,88% do preparo final. Próxima investigação conjunta sobre observação monotônica na autoridade antes da notificação e confirmação de estabilidade antes da apresentação. Preservar reabertura, política e canal Binder. Sem alteração do runtime.
 
 17/12 · 5be65da com alterações locais, 0.6.2+15. Lote seletivo consolidado, campanha aberta. [AET-141](../../tasks/141-reuso.md#resultado-do-build-15) com busca em Rust, 82 testes seletivos e economia local de 1,12 ms por par. [AET-135](../../tasks/135-cliente.md#resultado-do-build-15) com comandos e 3/3 em 5bad193de5. Studio presente em 34/93 amostras, sem atribuição causal. Próxima investigação em conjunto, separar publicação e observação das ofertas PM/AMS (13,610 s desde managed.spawn no instalado), áudio e fase 550, e localizar custo do terceiro preparo temporário (8,300 s, zero alterações). Preservar validação de persistência. AET-148 incremental. M00 e regressões integrais reservadas ao fechamento.

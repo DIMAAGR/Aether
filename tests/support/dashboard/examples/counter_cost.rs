@@ -145,6 +145,40 @@ fn service_time(text: &str, times: &mut serde_json::Map<String, Value>) -> io::R
     }
     Ok(())
 }
+fn offers(reader: impl BufRead, events: &[Value]) -> io::Result<Option<Value>> {
+    let mut result = None;
+    for line in reader.split(b'\n') {
+        let line = line?;
+        if !line.starts_with(b"package-offers-ns") {
+            continue;
+        }
+        if result.is_some() {
+            return Err(BAD.into());
+        }
+        let row = std::str::from_utf8(&line).map_err(|_| BAD)?;
+        let mut fields = row
+            .strip_prefix("package-offers-ns ")
+            .ok_or(BAD)?
+            .split(' ');
+        let mut number = || fields.next().ok_or(BAD)?.parse::<u64>().map_err(|_| BAD);
+        let (package, activity, signal) = (number()?, number()?, number()?);
+        if fields.next().is_some() {
+            return Err(BAD.into());
+        }
+        let start = marker(events, "managed.spawn")?;
+        let end = marker(events, "package.offers.observed")?;
+        let first = package.min(activity);
+        let last = package.max(activity);
+        result = Some(json!({
+            "first": if package <= activity {"package"} else {"activity"},
+            "to_first_ns":first.checked_sub(start).ok_or(BAD)?,
+            "between_ns":last-first,
+            "to_signal_ns":signal.checked_sub(last).ok_or(BAD)?,
+            "to_observer_ns":end.checked_sub(signal).ok_or(BAD)?
+        }));
+    }
+    Ok(result)
+}
 fn counts(path: &Path) -> io::Result<Value> {
     if path.canonicalize()? != path || !path.is_file() {
         return Err(BAD.into());
@@ -268,6 +302,16 @@ fn report(batch: &Path) -> io::Result<()> {
                 let first = *start.get_or_insert(at);
                 let mut sample = counts(&p.join("managed.stderr"))?;
                 sample["phase"] = json!(phase(&trace, i, n)?);
+                if sample["phase"] != "install" {
+                    let path = p.join("authority.stderr");
+                    if path.canonicalize()? != path || !path.is_file() {
+                        return Err(BAD.into());
+                    }
+                    if let Some(detail) = offers(io::BufReader::new(fs::File::open(path)?), &trace)?
+                    {
+                        sample["offers"] = detail;
+                    }
+                }
                 sample["settings_changes"] = json!(
                     trace
                         .iter()
@@ -304,6 +348,34 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn producer_order_and_clock_boundaries() {
+        let trace = [
+            json!({"event":"managed.spawn","monotonic_ns":10}),
+            json!({"event":"package.offers.observed","monotonic_ns":20}),
+        ];
+        let parse = |s: &str| offers(s.as_bytes(), &trace);
+        assert!(parse("old log").unwrap().is_none());
+        for (times, first) in [("11 14 16", "package"), ("14 11 16", "activity")] {
+            let v = parse(&format!("package-offers-ns {times}"))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                v,
+                json!({"first":first,"to_first_ns":1,"between_ns":3,"to_signal_ns":2,"to_observer_ns":4})
+            );
+        }
+        for row in [
+            "9 12 13",
+            "12 15 14",
+            "11 12 21",
+            "11 12",
+            "11 12 13 14",
+            "11 12 13\npackage-offers-ns 11 12 13",
+        ] {
+            assert!(parse(&format!("package-offers-ns {row}")).is_err());
+        }
+    }
     #[test]
     fn setup_ends_at_next_session() {
         let mut events: Vec<_> = SETUP
