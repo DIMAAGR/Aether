@@ -118,6 +118,7 @@ impl Descriptors {
         self.filesystems.insert(parent.to_vec(), volume);
         self.filesystems.insert(APK.to_vec(), volume);
         self.framework_scan = true;
+        super::super::scan_io::enable();
         Ok(())
     }
 

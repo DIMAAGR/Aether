@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 
 const CLASSPATH: &str =
     include_str!("../../../../tests/differential/activity-system-server-classpath.lock");
+const NATIVE: &str =
+    include_str!("../../../../tests/differential/activity-connectivity-native.lock");
 const JNI: [&str; 2] = [
     "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so",
     "/apex/com.android.tethering/lib64/libframework-connectivity-tiramisu-jni.so",
@@ -41,14 +43,11 @@ pub(super) fn source(root: &File, guest: &str) -> io::Result<File> {
     Ok(file)
 }
 
-fn project(root: &File, out: &File, guest: &str, digest: Option<&str>) -> io::Result<()> {
+fn project(root: &File, out: &File, guest: &str, digest: &str) -> io::Result<()> {
     let file = source(root, guest)?;
     let (parent, name) = relative(out, guest, true)?;
     private_files::clone_file(&file, &parent, name.as_bytes())?;
-    if let Some(expected) = digest {
-        system_profile::verify(&source(out, guest)?, expected)?;
-    }
-    Ok(())
+    system_profile::verify(&source(out, guest)?, digest)
 }
 
 fn jars<'a>(manifest: &'a str, paths: &BTreeSet<&str>) -> io::Result<Vec<&'a str>> {
@@ -61,7 +60,7 @@ fn jars<'a>(manifest: &'a str, paths: &BTreeSet<&str>) -> io::Result<Vec<&'a str
         };
         if !paths.contains(path) {
             continue;
-        }
+        };
         let Some(value) = fields.next() else {
             return Err(io::ErrorKind::InvalidData.into());
         };
@@ -86,7 +85,52 @@ fn jars<'a>(manifest: &'a str, paths: &BTreeSet<&str>) -> io::Result<Vec<&'a str
     Ok(rows)
 }
 
-pub(super) fn create(logs: &Path, installed: &File) -> io::Result<()> {
+// The classpath picks names only. Projected APEX versions can differ from
+// the base image. Freeze the verified rows before publishing the snapshot.
+pub(super) struct Projection {
+    paths: BTreeSet<&'static str>,
+    rows: Vec<String>,
+}
+
+impl Projection {
+    pub(super) fn freeze(manifest: &str) -> io::Result<Self> {
+        let paths = CLASSPATH
+            .lines()
+            .filter_map(|row| row.split_ascii_whitespace().nth(1))
+            .filter(|name| {
+                ["permission", "extservices", "adservices", "tethering"]
+                    .iter()
+                    .any(|module| name.starts_with(&format!("/apex/com.android.{module}/javalib/")))
+            })
+            .collect();
+        let rows = jars(manifest, &paths)?
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        Ok(Self { paths, rows })
+    }
+
+    fn check(&self, manifest: &str) -> io::Result<()> {
+        if jars(manifest, &self.paths)? != self.rows {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    }
+}
+
+fn native_pin(guest: &str) -> io::Result<&'static str> {
+    let mut pins = NATIVE
+        .lines()
+        .filter_map(|row| row.split_once(' '))
+        .filter_map(|(digest, name)| (name == guest).then_some(digest));
+    let pin = pins.next().ok_or(io::ErrorKind::InvalidData)?;
+    if pins.next().is_some() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(pin)
+}
+
+pub(super) fn create(logs: &Path, installed: &File, projection: &Projection) -> io::Result<()> {
     snapshot::create(logs, snapshot::Role::App)?;
     let parent = File::open(logs)?;
     let session = private_files::open_directory(&parent, b"session")?;
@@ -94,27 +138,24 @@ pub(super) fn create(logs: &Path, installed: &File) -> io::Result<()> {
     source(&out, "/apex/com.android.i18n/etc/icu/icudt75l.dat")?;
     let mut manifest = String::new();
     source(&session, "/manifest.txt")?.read_to_string(&mut manifest)?;
-    let paths = CLASSPATH
-        .lines()
-        .filter_map(|row| row.split_ascii_whitespace().nth(1))
-        .filter(|name| {
-            ["permission", "extservices", "adservices", "tethering"]
-                .iter()
-                .any(|module| name.starts_with(&format!("/apex/com.android.{module}/javalib/")))
-        })
-        .collect::<BTreeSet<_>>();
+    projection.check(&manifest)?;
     let mut file = private_files::open_for_append(&out, b"manifest.txt", false)?;
     writeln!(file, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
-    for row in jars(&manifest, &paths)? {
+    for row in &projection.rows {
         let mut fields = row.split_ascii_whitespace();
         if fields.next() == Some("file") {
-            project(&session, &out, fields.next().unwrap(), fields.next())?;
+            project(
+                &session,
+                &out,
+                fields.next().unwrap(),
+                fields.next().unwrap(),
+            )?;
         }
         writeln!(file, "{row}")?;
     }
     private_files::clone_file(installed, &out, b"installed.apk")?;
     for guest in JNI {
-        project(&session, &out, guest, None)?
+        project(&session, &out, guest, native_pin(guest)?)?
     }
     Ok(())
 }
@@ -123,18 +164,48 @@ pub(super) fn create(logs: &Path, installed: &File) -> io::Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn pinned_projection_rejects_changed_source() -> io::Result<()> {
+        for name in JNI {
+            assert_eq!(native_pin(name)?.len(), 64);
+        }
+        assert!(native_pin("/unlisted").is_err());
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let root =
+            std::env::temp_dir().join(format!("projection-{:x}", u128::from_ne_bytes(nonce)));
+        fs::create_dir(&root)?;
+        fs::create_dir(root.join("out"))?;
+        fs::write(root.join("jar"), b"mutated")?;
+        let result = project(
+            &File::open(&root)?,
+            &File::open(root.join("out"))?,
+            "/jar",
+            &sha256_hex(b"original"),
+        );
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        fs::remove_dir_all(root)
+    }
+
+    #[test]
     fn complete_jars_only() {
         let paths = BTreeSet::from(["/f"]);
         let row = format!("file /f {} 1000 1000 0644", "b".repeat(64));
         let good = format!("{row}\nfs /f 00");
         assert_eq!(jars(&good, &paths).unwrap().len(), 2);
+        let projection = Projection {
+            paths: paths.clone(),
+            rows: good.lines().map(str::to_owned).collect(),
+        };
+        projection.check(&good).unwrap();
         for bad in [
             row.clone(),
             format!("{good}\n{row}"),
             good.replace("0644", "0666"),
+            good.replace(&"b".repeat(64), &"a".repeat(64)),
+            good.replace("fs /f 00", "fs /f 01"),
             good.replace("fs ", "dir "),
         ] {
-            assert!(jars(&bad, &paths).is_err());
+            assert!(projection.check(&bad).is_err());
         }
     }
 }

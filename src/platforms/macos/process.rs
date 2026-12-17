@@ -517,7 +517,20 @@ pub(crate) fn child_usage(child: &mut Child) -> io::Result<ChildUsage> {
     if child.try_wait()?.is_some() {
         return Err(io::Error::from_raw_os_error(libc::ESRCH));
     }
-    let pid = child.id() as libc::pid_t;
+    let sample = usage_for(child.id() as libc::pid_t)?;
+    if child.try_wait()?.is_some() {
+        return Err(io::Error::from_raw_os_error(libc::ESRCH));
+    }
+    Ok(sample)
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) fn current_usage() -> io::Result<ChildUsage> {
+    usage_for(std::process::id() as libc::pid_t)
+}
+
+#[cfg(feature = "keystore")]
+fn usage_for(pid: libc::pid_t) -> io::Result<ChildUsage> {
     let timebase = mach_scale()?;
     let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
     let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
@@ -536,9 +549,6 @@ pub(crate) fn child_usage(child: &mut Child) -> io::Result<ChildUsage> {
             size,
         )
     } == size;
-    if child.try_wait()?.is_some() {
-        return Err(io::Error::from_raw_os_error(libc::ESRCH));
-    }
     Ok(ChildUsage {
         timebase,
         // SAFETY: proc_pid_rusage returned success for this V2 buffer.

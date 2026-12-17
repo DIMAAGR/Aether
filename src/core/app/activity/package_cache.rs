@@ -23,6 +23,45 @@ pub(super) fn directory(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+// Retain the same directory and code through the handoff to installd.
+// The adapter holds its exclusive volume lock before requesting this grant.
+pub(super) struct Setup {
+    volume: File,
+    pub(super) owner: [u8; 16],
+    app: VisualFixture,
+    installed: File,
+}
+
+impl Setup {
+    pub(super) fn new(volume: File, app: VisualFixture) -> io::Result<Self> {
+        let owner = identity(&volume)?;
+        let installed = visual_request::verified_code(&volume, app)?;
+        Ok(Self {
+            volume,
+            owner,
+            app,
+            installed,
+        })
+    }
+
+    pub(super) fn decide(
+        &self,
+        store: &Path,
+        logs: &Path,
+        decisions: &visual_request::Decisions,
+    ) -> io::Result<[u8; 2]> {
+        verify_owner(store, &self.volume, &self.owner)?;
+        let current = visual_request::verified_code(&self.volume, self.app)?.metadata()?;
+        let original = self.installed.metadata()?;
+        if (current.dev(), current.ino()) != (original.dev(), original.ino()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let result = decisions.cache_decision(&self.volume, self.owner, logs)?;
+        verify_owner(store, &self.volume, &self.owner)?;
+        Ok(result)
+    }
+}
+
 fn cache_dir(volume: &File) -> io::Result<File> {
     let mut dir = volume.try_clone()?;
     for part in [b"data".as_slice(), b"system", b"package_cache", VERSION] {
@@ -52,7 +91,33 @@ fn matches(cache: &File, name: &str, expected: &str, modified: SystemTime) -> io
     {
         return Ok(false);
     }
-    sha256_matches(file, m.len()..=m.len(), expected)
+    if !sha256_matches(&file, m.len()..=m.len(), expected)? {
+        return Ok(false);
+    }
+    unchanged(cache, name, &m)?;
+    Ok(true)
+}
+
+fn unchanged(cache: &File, name: &str, before: &fs::Metadata) -> io::Result<()> {
+    let after = private_files::open(cache, name.as_bytes(), true, false, false)?.metadata()?;
+    let key = |m: &fs::Metadata| {
+        (
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.nlink(),
+            m.mode(),
+            m.uid(),
+            m.ctime(),
+            m.ctime_nsec(),
+            m.mtime(),
+            m.mtime_nsec(),
+        )
+    };
+    if key(before) != key(&after) {
+        return Err(INVALID.into());
+    }
+    Ok(())
 }
 
 fn apk(root: &File, relative: &str) -> io::Result<(File, File)> {
@@ -153,6 +218,46 @@ pub(super) fn prepare(volume: &File, owner: [u8; 16], logs: &Path) -> io::Result
 mod tests {
     use super::*;
     use std::os::unix::fs::{DirBuilderExt, symlink};
+
+    #[test]
+    fn refuse_cache_replacement_or_in_place_change() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let root = std::env::temp_dir().join(format!("cache-swap-{:x}", u128::from_ne_bytes(id)));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let dir = directory(&root)?;
+        let path = root.join("entry");
+        fs::write(&path, b"one")?;
+        let old = path.metadata()?;
+        fs::write(&path, b"changed")?;
+        assert!(unchanged(&dir, "entry", &old).is_err());
+        let old = path.metadata()?;
+        fs::rename(&path, root.join("retired"))?;
+        fs::write(&path, b"changed")?;
+        assert!(unchanged(&dir, "entry", &old).is_err());
+        fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn missing_cache_is_one_decision_per_generation() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let root = std::env::temp_dir().join(format!("cache-gen-{:x}", u128::from_ne_bytes(id)));
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let volume = directory(&root)?;
+        private_files::publish(&volume, b"identity", &id, false)?;
+        for _ in 0..2 {
+            let decisions = visual_request::Decisions::default();
+            let mut wrong = id;
+            wrong[0] ^= 1;
+            assert!(decisions.cache_decision(&volume, wrong, &root).is_err());
+            assert!(decisions.cache.get().is_none());
+            assert_eq!(decisions.cache_decision(&volume, id, &root)?, [0, 0]);
+            assert_eq!(decisions.cache.get(), Some(&false));
+            assert!(decisions.cache_decision(&volume, id, &root).is_err());
+        }
+        fs::remove_dir_all(root)
+    }
 
     #[test]
     fn private_entry_requires_fresh_single_link_and_digest() -> io::Result<()> {

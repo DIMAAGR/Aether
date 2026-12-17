@@ -1594,6 +1594,9 @@ impl Descriptors {
         } else if offset.is_none() {
             entry.offset += consumed as u64;
         }
+        if matches!(entry.content, Content::File(_)) {
+            super::scan_io::record(&entry.name, consumed, false);
+        }
         Ok(consumed as i64)
     }
 }

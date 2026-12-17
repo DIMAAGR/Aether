@@ -5,8 +5,34 @@ use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Default)]
 pub(super) struct Decisions {
+    pub trace: bool,
+    pub setup: Option<Arc<package_cache::Setup>>,
     pub cache: Arc<OnceLock<bool>>,
     pub dispatch: binder_domain::DispatchGate,
+}
+
+impl Decisions {
+    pub(super) fn cache_decision(
+        &self,
+        volume: &File,
+        owner: [u8; 16],
+        logs: &Path,
+    ) -> io::Result<[u8; 2]> {
+        if self.cache.get().is_some() || identity(volume)? != owner {
+            return Err(DENIED.into());
+        }
+        let result = reuse::measure(self.trace, logs, "cache", || {
+            if self.trace
+                && std::env::var_os("AETHER_COUNTER_COLD_SCAN").as_deref() == Some("1".as_ref())
+            {
+                Ok([0, 0])
+            } else {
+                package_cache::prepare(volume, owner, logs)
+            }
+        })?;
+        self.cache.set(result[1] != 0).map_err(|_| DENIED)?;
+        Ok(result)
+    }
 }
 
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
@@ -20,6 +46,7 @@ pub(super) enum VisualOutcome {
 }
 
 pub(super) struct Hosted<'a> {
+    pub projection: &'a app_snapshot::Projection,
     pub logs: &'a Path,
     pub decisions: &'a Decisions,
     pub counter_text: bool,
@@ -254,21 +281,20 @@ impl VisualRequest {
             // or time values from it. This receipt never authorizes a launch.
             self.check_dispatch(&receipt, b'C')?;
             verify_owner(root, volume, owner)?;
-            let decision = package_cache::prepare(volume, *owner, logs)?;
-            decisions
-                .cache
-                .set(decision[1] != 0)
-                .map_err(|_| io::ErrorKind::PermissionDenied)?;
+            let decision = decisions.cache_decision(volume, *owner, logs)?;
             channel.write_all(&decision)?;
             channel.read_exact(&mut receipt)?;
         }
         self.check_dispatch(&receipt, selector)?;
         verify_owner(root, volume, owner)?;
-        if let Some(host) = &hosted {
-            host.decisions
-                .dispatch
-                .send(|| self.verify_dispatch_target(root, volume, owner))?;
-        }
+        let finished = hosted
+            .as_ref()
+            .map(|host| {
+                host.decisions
+                    .dispatch
+                    .send(|| self.verify_dispatch_target(root, volume, owner))
+            })
+            .transpose()?;
         channel.write_all(&[3])?;
         let mut proof = [0; 56];
         channel.read_exact(&mut proof)?;
@@ -278,7 +304,19 @@ impl VisualRequest {
             let mut stage = [0; 17];
             channel.read_exact(&mut stage)?;
             self.check_dispatch(&stage, b'J')?;
-            app_snapshot::create(host.logs, &self.installed)?;
+            reuse::measure(host.decisions.trace, host.logs, "app", || {
+                app_snapshot::create(host.logs, &self.installed, host.projection)
+            })?;
+            // AMS can ask for a worker while the shell is still returning
+            // from Binder. Overlap projection only. Require a successful exit
+            // from this generation before publishing the worker.
+            finished
+                .ok_or(DENIED)?
+                .recv_timeout(Duration::from_secs(4))
+                .map_err(|error| match error {
+                    std::sync::mpsc::RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
+                    std::sync::mpsc::RecvTimeoutError::Disconnected => io::ErrorKind::BrokenPipe,
+                })?;
             channel.write_all(b"+")?;
             let seq = u64::from_le_bytes(proof[16..24].try_into().unwrap());
             self.check_storage(volume, proof)?;

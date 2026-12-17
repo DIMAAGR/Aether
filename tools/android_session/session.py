@@ -753,7 +753,8 @@ def broker_descriptor(control):
 def hosted_worker(control, logs, name):
     child = HostedWorker(control)
     try:
-        activation_event(logs, f"worker.{name}.started", child)
+        if name != "managed":
+            activation_event(logs, f"worker.{name}.started", child)
         yield child
     except BaseException:
         # The Core owns every live guard. Disconnecting triggers their cleanup
@@ -1712,7 +1713,18 @@ class InstallReceipt:
                     and self.worker.poll() is None)
 
 
-def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receipt=None):
+def package_cache_decision(channel, logs):
+    decision = channel.recv(2, socket.MSG_WAITALL)
+    if len(decision) != 2 or decision[0] > 4 or decision[1] > 2:
+        raise RuntimeError("invalid Core package cache decision")
+    preserved, status = decision
+    activation_event(logs, f"platform.framework.cache.{status}")
+    if preserved:
+        activation_event(logs, f"platform.directories.preserved.{preserved}")
+    return status == 2
+
+
+def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receipt=None, provision=False):
     if hashlib.sha256(SEAPP_CONTEXTS.read_bytes()).hexdigest() != SEAPP_CONTEXTS_DIGEST:
         raise RuntimeError("seapp_contexts differs from the reference image")
     owner, *observers = peers
@@ -1751,8 +1763,16 @@ def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receip
         check_status(launch(intruder, "installd-intruder"), 1, "installd registered by another role")
         if "installd: permission denied" not in (logs / "installd-intruder.stderr").read_text():
             raise RuntimeError("the Service Manager did not refuse the intruder")
+    unchanged = False
     if LAB:
         service = launch(owner, "installd")
+    elif provision:
+        if not reopen or receipt is not None:
+            raise RuntimeError("invalid setup volume")
+        owner.settimeout(5)
+        owner.sendall(b"I")
+        unchanged = package_cache_decision(owner, logs)
+        service = stack.enter_context(hosted_worker(owner, logs, "installd"))
     else:
         service = activate_owned(stack, logs, "installd", owner, b"I", receipt.sender if receipt else None)
     if receipt is not None:
@@ -1762,7 +1782,7 @@ def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receip
     if LAB:
         observe("hidden", "shell", "not found")
         observe("active", "system_server", "status 0")
-    return service, observe
+    return service, observe, unchanged
 
 
 # The service, an intruder that runs the same program, and three observers.
@@ -2960,7 +2980,8 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
     try:
         client.wait(timeout=60)
     finally:
-        activation_event(logs, "shell.wait.end", client)
+        if LAB or setup or mode != "direct":
+            activation_event(logs, "shell.wait.end", client)
     check_status(client, 0, "installer")
     marker = ("direct: provisioned user without application launch" if setup else
               "PackageInstaller committed " + HOME if mode == "install-home" else
@@ -3516,14 +3537,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             env["AETHER_VERIFIED_FRAMEWORK_CACHE"] = "1"
                     else:
                         core.channel.sendall(core.generation + b"C")
-                        decision = core.channel.recv(2, socket.MSG_WAITALL)
-                        if len(decision) != 2 or decision[0] > 4 or decision[1] > 2:
-                            raise RuntimeError("invalid Core package cache decision")
-                        preserved, status = decision
-                        framework_unchanged = status == 2
-                        if status:
-                            env["AETHER_VERIFIED_FRAMEWORK_CACHE"] = "1"
-                    if preserved:
+                        framework_unchanged = package_cache_decision(core.channel, logs)
+                    if LAB and preserved:
                         activation_event(logs, f"platform.directories.preserved.{preserved}")
                 fused_installed = fused_location and (volume / "user_de/0" / FUSED["PACKAGE"]).is_dir()
                 metadata_installed = module_metadata and (volume / "user_de/0" / MODULE["PACKAGE"]).is_dir()
@@ -3540,8 +3555,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 raise RuntimeError("installed visual launch requires private storage admission")
             receipt = InstallReceipt(stack, volume, installed_package(install_activity))
         if aosp_profile:
-            installd, observe_installd = start_installd(
-                driver, logs, stack, [managed_peers.pop() for _ in owners(INSTALLD_ROLES)][::-1], volume, reopen_users, receipt)
+            installd, observe_installd, setup_unchanged = start_installd(
+                driver, logs, stack, [managed_peers.pop() for _ in owners(INSTALLD_ROLES)][::-1], volume, reopen_users, receipt, provision)
+            if provision:
+                framework_unchanged = setup_unchanged
         storage = admission = None
         if direct or window_barrier:
             if not vold:

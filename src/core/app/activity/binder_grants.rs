@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 #[cfg_attr(test, derive(Default))]
 pub(super) struct Session {
+    pub(super) setup: Option<visual_request::Decisions>,
     pub(super) store: PathBuf,
     pub(super) reopen: bool,
     pub(super) app: Option<VisualFixture>,
@@ -95,6 +96,16 @@ impl Session {
                 command.arg(self.store.join("data")).arg(contexts);
                 if self.reopen {
                     command.arg("--reopen");
+                }
+                if let Some(decisions) = &self.setup {
+                    if !self.reopen || self.app.is_some() {
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                    let setup = decisions
+                        .setup
+                        .as_ref()
+                        .ok_or(io::ErrorKind::PermissionDenied)?;
+                    control.write_all(&setup.decide(&self.store, logs, decisions)?)?;
                 }
                 if let Some(app) = self.app {
                     command.arg("--receipt");

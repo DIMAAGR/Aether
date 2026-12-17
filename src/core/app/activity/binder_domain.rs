@@ -18,6 +18,7 @@ pub(super) use installer::DispatchGate;
 mod managed;
 
 pub(super) struct Domain {
+    setup: Option<visual_request::Decisions>,
     installer: installer::Plan,
     managed: managed::Plan,
     command: Command,
@@ -108,6 +109,7 @@ impl Domain {
             key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
         });
         Ok(Self {
+            setup: matches!(phase, Phase::Prepare).then(|| decisions.clone()),
             managed: managed::Plan::new(&command, phase, digest, decisions.clone(), trace)?,
             installer: installer::Plan::new(decisions.dispatch, phase, client, digest, trace)?,
             command,
@@ -263,6 +265,7 @@ impl Domain {
             control,
             services,
             grants: grants::Session {
+                setup: self.setup,
                 store: store.to_owned(),
                 reopen: self.launch.is_some(),
                 app: self.app,

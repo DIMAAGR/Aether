@@ -109,13 +109,16 @@ impl Entry {
 
     /// Setup follows a successful PackageInstaller commit. Rebind the exact
     /// installed code on each pass without granting a worker or touching CE.
-    pub(super) fn preparation(volume: &File, digest: &str) -> io::Result<UnixStream> {
+    pub(super) fn preparation(
+        volume: &File,
+        digest: &str,
+    ) -> io::Result<(UnixStream, package_cache::Setup)> {
         let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
-        visual_request::verified_code(volume, app)?;
-        let entry = Self::pinned(app, identity(volume)?)?;
+        let setup = package_cache::Setup::new(volume.try_clone()?, app)?;
+        let entry = Self::pinned(app, setup.owner)?;
         let (mut sender, receiver) = UnixStream::pair()?;
         entry.send(&mut sender)?;
-        Ok(receiver)
+        Ok((receiver, setup))
     }
 
     pub(super) fn send(self, channel: &mut UnixStream) -> io::Result<()> {

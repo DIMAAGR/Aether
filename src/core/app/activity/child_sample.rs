@@ -29,10 +29,11 @@ pub(super) fn record(logs: &Path, child: &mut Running, event: &str) -> io::Resul
                 );
                 if let Some(t) = sample.task {
                     values += &format!(
-                        r#","mach_calls":{},"unix_calls":{},"switches":{},"threads":{},"running":{}"#,
+                        r#","mach_calls":{},"unix_calls":{},"switches":{},"faults":{},"threads":{},"running":{}"#,
                         t.pti_syscalls_mach,
                         t.pti_syscalls_unix,
                         t.pti_csw,
+                        t.pti_faults,
                         t.pti_threadnum,
                         t.pti_numrunning
                     );

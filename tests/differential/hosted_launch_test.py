@@ -13,6 +13,24 @@ HOST = ROOT / "tools/android_session"
 
 
 class Launch(unittest.TestCase):
+    def test_cache_receipt_is_bounded_and_precedes_pid(self):
+        session = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
+        receive = session["package_cache_decision"]
+        with tempfile.TemporaryDirectory() as directory:
+            for frame in (b"", bytes([1]), bytes([5, 0]), bytes([0, 3])):
+                with contextlib.ExitStack() as stack:
+                    tx, rx = [stack.enter_context(s) for s in socket.socketpair()]
+                    tx.sendall(frame)
+                    tx.shutdown(socket.SHUT_WR)
+                    with self.assertRaises(RuntimeError):
+                        receive(rx, Path(directory))
+            for status in range(3):
+                with contextlib.ExitStack() as stack:
+                    tx, rx = [stack.enter_context(s) for s in socket.socketpair()]
+                    tx.sendall(bytes([4, status]) + b"next")
+                    self.assertEqual(receive(rx, Path(directory)), status == 2)
+                    self.assertEqual(rx.recv(4), b"next")
+
     def test_cleanup_retains_original_failure(self):
         summary = runpy.run_path(str(HOST / "hosted.py"))["failure_summary"]
         try:

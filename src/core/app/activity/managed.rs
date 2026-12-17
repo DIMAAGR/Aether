@@ -134,7 +134,7 @@ impl Plan {
                 let window = matches!(phase, Phase::Preview(Some(_), _));
                 (
                     Step::Select(app.tag() as u8 + 3 + 4 * u8::from(window)),
-                    matches!(phase, Phase::Preview(..)).then_some(decisions.cache),
+                    Some(decisions.cache),
                 )
             }
             _ => return Err(io::ErrorKind::InvalidInput.into()),
@@ -314,6 +314,9 @@ impl Server {
         command.stdout(output).stderr(log(&logs, "managed.stderr")?);
         let mut child = Running(command.spawn()?);
         drop(command);
+        if trace {
+            child_sample::record(&logs, &mut child, "worker.managed.started")?;
+        }
         control.write_all(&child.0.id().to_le_bytes())?;
         loop {
             control.read_exact(&mut op)?;
@@ -340,6 +343,9 @@ impl Server {
                     use std::io::{Seek, SeekFrom};
                     let byte = step.advance(action)?;
                     if action == b'V' {
+                        if trace {
+                            child_sample::record(&logs, &mut child, "reuse.server.preflight")?;
+                        }
                         dispatch.preflight()?;
                         reader
                             .as_mut()

@@ -27,6 +27,7 @@ mod memory;
 mod network_config;
 mod procfs;
 mod runtime;
+mod scan_io;
 mod signals;
 mod sockets;
 pub(crate) use sockets::ip_available;

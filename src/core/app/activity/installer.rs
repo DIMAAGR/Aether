@@ -17,6 +17,7 @@ struct Shell {
     package: &'static str,
     component: &'static str,
     signed: bool,
+    finished: Option<std::sync::mpsc::Sender<()>>,
     step: Step,
     trace: bool,
     logs: PathBuf,
@@ -66,6 +67,7 @@ impl DispatchGate {
             signed,
             trace,
             logs,
+            ..
         } = &mut *guard;
         if !std::mem::take(signed) {
             return Err(DENIED.into());
@@ -95,7 +97,7 @@ impl DispatchGate {
     pub(in crate::core::app::activity) fn send(
         &self,
         verify: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<std::sync::mpsc::Receiver<()>> {
         let live = self.0.get().and_then(Weak::upgrade).ok_or(DENIED)?;
         let mut guard = live.lock().map_err(|_| DENIED)?;
         let Shell {
@@ -117,7 +119,9 @@ impl DispatchGate {
         }
         input.write_all(&[byte])?;
         *step = Step::Complete;
-        Ok(())
+        let (sender, receiver) = std::sync::mpsc::channel();
+        guard.finished = Some(sender);
+        Ok(receiver)
     }
 }
 
@@ -317,6 +321,7 @@ impl Client {
             package,
             component,
             signed: false,
+            finished: None,
             step,
             trace,
             logs,
@@ -329,7 +334,14 @@ impl Client {
             // Never hold this lock across the wait for the next adapter request.
             control.read_exact(&mut op)?;
             let mut guard = shell.lock().map_err(|_| DENIED)?;
-            let Shell { child, step, .. } = &mut *guard;
+            let Shell {
+                child,
+                step,
+                finished,
+                trace,
+                logs,
+                ..
+            } = &mut *guard;
             let status = match op[0] {
                 b'P' => child.0.try_wait()?,
                 b'W' if matches!(*step, Step::Install | Step::Complete) => {
@@ -341,6 +353,14 @@ impl Client {
                 let result = status
                     .code()
                     .unwrap_or_else(|| -status.signal().unwrap_or(1));
+                if let Some(done) = finished.take() {
+                    if *trace {
+                        child_sample::record(logs, child, "shell.wait.end")?;
+                    }
+                    if status.success() {
+                        done.send(()).map_err(|_| io::ErrorKind::BrokenPipe)?;
+                    }
+                }
                 control.write_all(&result.to_le_bytes())?;
                 return if status.success() && matches!(*step, Step::Install | Step::Complete) {
                     Ok(())
@@ -403,6 +423,7 @@ mod tests {
         use std::os::unix::fs::DirBuilderExt;
         for fault in [
             "ok",
+            "reject",
             "owner",
             "cancel",
             "external",
@@ -443,6 +464,11 @@ mod tests {
                   exit) printf '%s\n' "$2"; exit 1;;
                 esac
                 printf '%s\n' "$2"
+                if [ "$1" = reject ]; then
+                    /bin/dd bs=1 count=1 of=dispatch 2>/dev/null
+                    exit 1
+                fi
+                # On cancellation the supervisor must reap the reader itself.
                 exec /bin/dd bs=1 count=1 of=dispatch 2>/dev/null
             "#,
                     "fixture",
@@ -480,12 +506,26 @@ mod tests {
                         || fs::metadata(logs.join("dispatch"))?.len() == 0
                 );
                 match fault {
-                    "ok" => {
-                        dispatch.send(|| Ok(()))?;
+                    "ok" | "reject" => {
+                        let done = dispatch.send(|| Ok(()))?;
+                        assert!(matches!(
+                            done.try_recv(),
+                            Err(std::sync::mpsc::TryRecvError::Empty)
+                        ));
                         assert!(dispatch.send(|| Ok(())).is_err());
                         adapter.write_all(b"W")?;
                         adapter.read_exact(&mut raw)?;
-                        assert_eq!(raw, [0; 4]);
+                        if fault == "ok" {
+                            assert_eq!(raw, [0; 4]);
+                            done.recv_timeout(Duration::from_secs(1)).unwrap();
+                        } else {
+                            assert_eq!(i32::from_le_bytes(raw), 1);
+                            assert_eq!(
+                                done.recv_timeout(Duration::from_secs(1)),
+                                Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+                            );
+                        }
+                        assert!(done.try_recv().is_err());
                     }
                     "owner" => {
                         assert!(dispatch.send(|| Err(DENIED.into())).is_err());
@@ -511,7 +551,11 @@ mod tests {
             })?;
             assert_eq!(
                 bytes,
-                if fault == "ok" { vec![3] } else { vec![] },
+                if matches!(fault, "ok" | "reject") {
+                    vec![3]
+                } else {
+                    vec![]
+                },
                 "{fault}"
             );
             fs::remove_dir_all(logs)?;

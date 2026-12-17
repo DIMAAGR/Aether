@@ -124,3 +124,9 @@ AET-148 · 105016.A0sUaA7h registrou um único screen_state=on em vez de dois na
 No lote de [intervalos da CLI](134-prontidao.md#intervalos-da-cli-com-o-core-integrado), separar o início de HealthConnectManagerService dos callbacks por usuário. Verificar se o custo observado justifica investigar sua retirada antes do caminho até package.offers.observed. Preservar o serviço e a checagem dos eventos de áudio.
 
 [Sete lotes](evidencias/134/counter-cost.jsonl) · início de Health Connect de 22 a 126 ms nas quatro aberturas instaladas e de 28 a 149 ms nas quinze sessões temporárias. Apenas o marcador do início, sem somar callbacks ou atribuir ganho. Manter serviço e priorizar o intervalo entre o spawn do SystemServer e a publicação de package e activity.
+
+### Áudio na reabertura temporária
+
+17/12 · AET-141 [d3dc6c12f0](evidencias/141/d3dc6c12f0.jsonl), activity-680116f2. Três parâmetros Bluetooth, um único screen_state=on, quatro retornos JNI -19. managed.stderr:7349–7350 mostrou duas alterações do dispositivo na thread 14 com intervalo de 6 ms e um único retorno de parâmetro na thread 104 em 7370, 16 ms depois da segunda alteração. Restaram mais de cinco segundos até o callback de usuário desbloqueado. Não há evidência de que atrasar a retirada do servidor produza uma segunda chamada.
+
+AudioService.java do Android 15 r1 no espelho target/bench/qgk, linhas 1098–1124, 1541–1545, 1576 e 10034–10045. Com DisplayManager a inscrição é de listener no handler do áudio. A rota alternativa usa broadcasts de tela. Duas alterações do dispositivo não provam dois callbacks. Investigar publicação e eventual coalescência em DisplayManagerGlobal antes de mudar agendamento. A [repetição isolada](evidencias/141/72db322c1b.jsonl) passou sem substituir o contrato de dois parâmetros e cinco retornos JNI. Causa ainda aberta.

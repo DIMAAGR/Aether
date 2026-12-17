@@ -2,7 +2,8 @@
 //! one-shot environment admission. Existing Android workers still run in
 //! the differential backend until their transports move into the runtime.
 use crate::platforms::{private_files, process};
-use crate::shared::algorithms::digest::{sha256_hex, sha256_matches};
+use crate::shared::algorithms::digest::sha256_hex;
+use reuse::sha256_matches;
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
@@ -107,6 +108,7 @@ pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
 mod diagnostics;
 mod package_cache;
 mod readiness;
+mod reuse;
 mod role_apex;
 mod snapshot;
 mod system_profile;
@@ -362,6 +364,10 @@ fn session(
     if let Phase::Preview(Some(hold), _) = phase {
         command.arg("--visual-window").arg(hold.to_string());
     }
+    let mut decisions = visual_request::Decisions {
+        trace: logging == LaunchLogs::Full,
+        ..Default::default()
+    };
     let admission = if phase == Phase::Install {
         if store.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
@@ -391,8 +397,9 @@ fn session(
         if phase == Phase::Prepare {
             command.arg("--prepare-user");
             if hosted {
-                let volume = File::open(store)?;
-                let record = catalog::Entry::preparation(&volume, digest)?;
+                let volume = package_cache::directory(store)?;
+                let (record, setup) = catalog::Entry::preparation(&volume, digest)?;
+                decisions.setup = Some(std::sync::Arc::new(setup));
                 let fd: std::os::fd::OwnedFd = record.into();
                 command.stdin(Stdio::from(fd));
             }
@@ -444,11 +451,18 @@ fn session(
             format!("{start},{resolved},{}", uptime_ns()?),
         );
     }
-    let decisions = visual_request::Decisions::default();
+    let mut projection = None;
     let evaluator = if hosted {
         snapshot::create(session_logs, snapshot::Role::System)?;
-        system_profile::stage(session_logs)?;
-        role_apex::stage(session_logs)?;
+        reuse::measure(decisions.trace, session_logs, "system", || {
+            system_profile::stage(session_logs)
+        })?;
+        projection = Some(reuse::measure(
+            decisions.trace,
+            session_logs,
+            "apex",
+            || role_apex::stage(session_logs),
+        )?);
         boot_files::stage(session_logs, &phase)?;
         Some(binder_policy::Evaluator::prepare(
             &phase,
@@ -489,12 +503,15 @@ fn session(
                         store,
                         &dir,
                         &id,
-                        hosted.then_some(visual_request::Hosted {
-                            logs: session_logs,
-                            decisions: &decisions,
-                            counter_text: audit
-                                && std::env::var("AETHER_COUNTER_TEXT").as_deref() == Ok("1"),
-                        }),
+                        projection
+                            .as_ref()
+                            .map(|projection| visual_request::Hosted {
+                                projection,
+                                logs: session_logs,
+                                decisions: &decisions,
+                                counter_text: audit
+                                    && std::env::var("AETHER_COUNTER_TEXT").as_deref() == Ok("1"),
+                            }),
                     )
                 })
             }

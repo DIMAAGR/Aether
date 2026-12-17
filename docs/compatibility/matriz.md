@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-141/148 · build 25](../../tasks/141-reuso.md#resultado-do-build-25) · Android 15 ARM64, Counter instalado e temporário. Cache autorizado por volume e geração, manifesto de JARs confirmado e sucesso do shell antes do app. [Falha de áudio](../../tasks/140-servicos.md#áudio-na-reabertura-temporária) em d3dc6c12f0, repetição 72db322c1b e lote c004765ed8 aprovados. Sem ampliação de suporte.
+
 [AET-134/135/148 · build 24](../../tasks/134-prontidao.md#resultado-do-build-24) · sequência de prontidão em Rust nos dois clientes e estabilidade do usuário após três preparos. O controle instalado foi mais rápido neste par.
 
 [AET-135/136/146/148 · build 23](../../tasks/148-sessao-rust.md#resultado-do-build-23) · resolução pelo supervisor e despacho direto nos dois perfis. CLI temporária e instalada no controle JNI, instalada na feature Rust.

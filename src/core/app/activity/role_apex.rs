@@ -106,7 +106,7 @@ fn inventory() -> (String, String) {
     xml.push_str("</apex-info-list>");
     (tsv, xml)
 }
-pub(super) fn stage(logs: &Path) -> io::Result<()> {
+pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = File::open(checkout)?;
     let mut lines = LOCK.lines();
@@ -214,7 +214,8 @@ pub(super) fn stage(logs: &Path) -> io::Result<()> {
     replace(&session, b"manifest.txt", &kept)?;
     write_new(&parent, b"replaced-base-apex.txt", &old)?;
     write_new(&parent, b"role-apex.tsv", &roles)?;
-    write_new(&parent, b"projected-apex.tsv", &tsv)
+    write_new(&parent, b"projected-apex.tsv", &tsv)?;
+    app_snapshot::Projection::freeze(&kept)
 }
 
 #[cfg(test)]

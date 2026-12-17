@@ -231,6 +231,7 @@ impl AddressSpace {
                 );
                 Ok(())
             })?;
+            super::super::scan_io::record(name, len, true);
             return Ok(address as i64);
         }
         let protection = match protection(prot) {
@@ -297,6 +298,9 @@ impl AddressSpace {
             }
             (address, Backing::Anonymous)
         };
+        if let Some(view) = &file_view {
+            super::super::scan_io::record(&view.name, len, true);
+        }
         self.insert(start..start + len, backing, None, file_view);
         if self.check_art_address_space
             && at.is_none()
