@@ -58,6 +58,42 @@ def check_shell_calls(shell):
             "unexpected PM or AMS proxy switch")
 
 
+def temporary_launch(path):
+    apk = WORK / "visual-probes/ref-m05-close4/counter.apk"
+    before = set(WORK.glob("temporary-*"))
+    output = command(path, [CLI, "run", apk, "-l", "--hold", "1"])
+    require(not set(WORK.glob("temporary-*")) - before, "temporary volume left after launch")
+    result = verify_temporary(output, WORK)
+    (path / "temporary.json").write_text(json.dumps(result))
+
+
+def verify_temporary(output, directory):
+    """Replay the same verdict after suite_store has collected the sessions."""
+    logs = re.findall(r"^evidência (.+)$", output, re.M)
+    require(3 <= len(logs) <= 5 and len(set(logs)) == len(logs), "unexpected provisioning sessions")
+    sessions = []
+    for log in logs:
+        require(re.fullmatch(re.escape(str(WORK)) + r"/activity-[a-f0-9]{32}", log), "unknown session")
+        session = directory / log.rsplit("/", 1)[-1]
+        require(session.is_dir() and not session.is_symlink(), "invalid session")
+        sessions.append(session)
+    install, *setup, launch = sessions
+    require("PackageInstaller committed dev.aether.probes.counter" in (install / "installer.stdout").read_text(),
+            "missing temporary install")
+    for session in setup:
+        events = [json.loads(line)["event"] for line in (session / "activation.jsonl").read_text().splitlines()]
+        require(events.count("user.setup") == 1 and "activity.spawn" not in events
+                and "core.visual.dispatch" not in events and "user.login.committed" in events
+                and "direct: provisioned user without application launch" in (session / "installer.stdout").read_text(),
+                "setup must commit without launch")
+    check_shell_calls((launch / "installer.stderr").read_text(errors="replace"))
+    metrics = summarize(launch)
+    require_cleanup(metrics)
+    verify_owner(metrics, (launch / "preview.stdout").read_text(), (launch / "managed.stdout").read_text())
+    require(metrics["presentations"] > 0, "missing temporary presentation")
+    return dict(sessions=[s.name for s in sessions], metrics=metrics)
+
+
 def public_launch(path):
     installation = WORK / "installed-dev.aether.probes.counter"
     if not installation.is_dir():
@@ -255,6 +291,8 @@ def plan():
                     "Counter + " + ("Counter" if other == "second" else "Layout"),
                     lambda p, b=other, failure=lose: pair(p, VOLUMES["counter"], VOLUMES[b], lose=failure),
                     ("v6-build", "v6-policy", "v6-store-counter", "v6-store-" + other))]
+    yield [Case("v6-temporary", "M06 › CLI", "Counter por caminho · instalar, preparar e liberar",
+                temporary_launch, ("v6-build",))]
 
 
 def select(cases, names):

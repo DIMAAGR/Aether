@@ -326,6 +326,8 @@ No comparative application performance advantage has been established yet.
 
 [Live resize checks](tasks/142-janelas.md) use `./target/release/aether test m06 --only v6-resize` for offscreen coverage and `--only v6-layout` for the Android fixture. During a geometry change the previous frame temporarily fills the window and its edges can be cropped until the new frame arrives.
 
+The [Counter CLI checks](tasks/135-cliente.md#abertura-temporária-e-instalada) passed for both an installed package and a temporary APK. The catalog path used six Java Binder calls in the launch client, down from eight. Temporary setup still required three preparation sessions.
+
 The installed visual launch now verifies [private storage receipts](tasks/139-chaves.md#confirmação-privada-de-installd) from installd for volume readiness and app identity. The Counter check passed. Startup improvement remains unproven.
 
 [Post-M06 exit criteria](docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) keep M07 gated on structural and interactive performance. The installed [Counter](tasks/136-workers.md) used 16 supervised child processes, down from 17, with ANGLE acquired on demand. The [text classifier](tasks/140-servicos.md) was omitted for reviewed label-only profiles. [Gesture measurements](tasks/137-gestos.md) distinguish immediate and spaced clicks. SystemServer, user readiness and the launch VM remain on the path.

@@ -3481,8 +3481,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 if app_started.done() or not boot_notice.done() or not consume_storage(storage):
                                     raise RuntimeError("invalid storage admission during setup")
                                 activation_event(logs, "user.setup")
-                                if not LAB and install_activity[1] in VISUAL_FILES:
-                                    reconcile_input_defaults(probe, logs, previous, secure)
+                                # SettingsProvider owns the defaults. Validate after the
+                                # normal drain, then require byte stability in provision().
                             elif control_case:
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             elif visual_launch:
