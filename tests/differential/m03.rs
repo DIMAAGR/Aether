@@ -2352,6 +2352,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
                         .open(root)?;
                     aether::linux::grant_data_volume(root)?;
+                    if std::env::var_os("AETHER_TEST_RECOVERY_INDEX").as_deref()
+                        == Some(std::ffi::OsStr::new("1"))
+                    {
+                        aether::linux::grant_recovery_index()?;
+                    }
                 }
                 if let Some(boot) = std::env::var_os("AETHER_TEST_BOOT_ID") {
                     aether::linux::grant_shared_memory(fs::File::open(boot)?)?;

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+**17/12 · [AET-138](../../tasks/138-wal.md#recuperação-do-counter-descartável)** · Controle instalado preservado. WAL aprovado no Counter temporário e recuperação de metadados em laboratório. Continuar com queda do escritor Android e autorização da AET-139. AET-140 deve medir a abertura do Health Connect antes de qualquer retirada.
+
 **17/12 · 09bf01f, validação seletiva concluída.** [Preparação visual](../../tasks/125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) sem processo autorizado nem endpoint de app. Persistem três passagens ABX com 9, 3 e 0 mudanças, mediana das três durações de 7,31 s. AET-125 continua aberta. M00 3c8cb4ccab e CLI 49b8b17b0f passaram. AET-138 e AET-139 em investigação conjunta. Em v6-public de 49b8b17b0f, managed.stderr:5660 mantém EBADF em mmap do índice, antes de CleanupManager.verifyKnownUsers. Estudar concessão por volume, inode, duração dos mapas e truncamento. Não liberar mmap genérico. Validar o caso reproduzido e seus controles antes das regressões integrais.
 
 ### Etapa anterior

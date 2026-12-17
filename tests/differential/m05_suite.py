@@ -106,7 +106,7 @@ def recover(path, store):
             "incomplete import recovery")
 
 
-def prepare(path, store, apk=APK, digest=DIGEST):
+def prepare(path, store, apk=APK, digest=DIGEST, *, flags=FLAGS):
     initial = custody(store)
     secure = store / "data/system/users/0/settings_secure.xml"
     for n in range(3):
@@ -117,7 +117,7 @@ def prepare(path, store, apk=APK, digest=DIGEST):
                        *(ROOT / "src/core/app/activity.args").read_text().split(),
                        "--logs", case / "logs", "--prepare-user", "--launch-mode", "direct",
                        "--reopen-users", "--keystore", "reopen", "--user-store", store,
-                       "--window-manager-boundary", BOUNDARY, "--launch-activity", apk, digest], FLAGS)
+                       "--window-manager-boundary", BOUNDARY, "--launch-activity", apk, digest], flags)
         if digest != DIGEST:
             client = (case / "logs/installer.stdout").read_text()
             name = store.name.split("-")[1]
@@ -189,11 +189,11 @@ def external(name, component, title, *args):
     return Case(name, component, title, lambda path: command(path, args))
 
 
-def install_visual(path, name, digest, key):
+def install_visual(path, name, digest, key, *, flags=FLAGS):
     # Exclusive volumes. A failed session is evidence, never input for a retry.
     store = WORK / f"m06-{name}-{key}"
     output = command(path, ["sh", HERE / "session-companions.sh", store, BOUNDARY, "provision",
-                            WORK / "visual-probes/ref-m05-close4", digest], FLAGS)
+                            WORK / "visual-probes/ref-m05-close4", digest], flags)
     entry, = re.findall(r"^target/differential/aet-030-window-manager-verified-[0-9a-f]{8}$", output, re.M)
     logs = ROOT / entry
     package = "dev.aether.probes." + name
@@ -202,6 +202,7 @@ def install_visual(path, name, digest, key):
     apk, = (store / "data/app").glob(f"~~*/{package}-*/base.apk")
     require(not apk.is_symlink() and hashlib.sha256(apk.read_bytes()).hexdigest() == digest
             and not (logs / "activity-probe.stdout").exists(), "invalid installed fixture")
+    return logs
 
 
 def matrix(groups, key, hold=0):

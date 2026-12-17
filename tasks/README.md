@@ -2,7 +2,7 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
-**Pós-M06 · 17/12/2026** · 1 concluída, 13 em andamento, 3 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [AET-140](140-servicos.md#instalação-visual-e-áudio-lógico) retirou três esperas do instalador e sincronizou o encerramento com a escrita de restrições. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
+**Pós-M06 · 17/12/2026** · 1 concluída, 14 em andamento, 2 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [AET-140](140-servicos.md#instalação-visual-e-áudio-lógico) retirou três esperas do instalador e sincronizou o encerramento com a escrita de restrições. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
 
 [AET-125 · preparação do Counter](125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) · três sessões sem endpoint do APK, 22,01 s agregados. Lote seletivo 49b8b17b0f e M00 aprovados.
 
@@ -133,7 +133,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-135 | [Retirar o ART auxiliar do lançamento](135-cliente.md) | Em andamento | AET-133 |
 | AET-136 | [Reduzir workers por consumidor](136-workers.md) | Em andamento | AET-133 |
 | AET-137 | [Localizar a latência do Counter](137-gestos.md) | Em andamento | AET-133 |
-| AET-138 | [Conceder WAL privado com revogação](138-wal.md) | Em investigação | AET-133 |
+| AET-138 | [Conceder WAL privado com revogação](138-wal.md) | Em andamento | AET-133 |
 | AET-139 | [Validar autorização e prontidão protegida](139-chaves.md) | Em andamento | AET-133 |
 | AET-140 | [Extrair serviços e subgates do SystemServer](140-servicos.md) | Em andamento | AET-133 |
 | AET-141 | [Eliminar consultas e cargas repetidas](141-reuso.md) | Em andamento | AET-133 |

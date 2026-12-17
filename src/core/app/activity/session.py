@@ -3310,6 +3310,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             if package_storage:
                 env["AETHER_TEST_PACKAGE_STORAGE"] = "1"
                 env["AETHER_TEST_DATA_VOLUME"] = str(volume or (logs / "installd-data").resolve())
+                # Candidate cohort only. The volume owner and access checks are
+                # enforced independently by the authenticated worker.
+                env.pop("AETHER_TEST_RECOVERY_INDEX", None)
+                if (volume and user_store and install_activity and install_activity[1] in VISUAL_FILES
+                        and ((not LAB and user_store.name == "volume"
+                              and re.fullmatch(r"temporary-[0-9a-f]{32}", user_store.parent.name))
+                             or (LAB and os.getenv("AETHER_TEST_RECOVERY_INDEX") == "1"
+                                 and VISUAL_FILES[install_activity[1]] == "counter.apk"
+                                 and re.fullmatch(r"m06-counter-[0-9a-f]{10}", user_store.name)))):
+                    env["AETHER_TEST_RECOVERY_INDEX"] = "1"
                 boot = logs / "boot-id"
                 boot.write_text(f"{uuid.uuid4()}\n")
                 env["AETHER_TEST_BOOT_ID"] = str(boot.resolve())

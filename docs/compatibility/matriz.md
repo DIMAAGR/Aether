@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[WAL privado](../../tasks/138-wal.md#recuperação-do-counter-descartável) · Counter temporário 3d39c1f58d com cinco mapas autorizados em cinco sessões. Laboratório dfb4c2ee8b com preservação e troca de serial. Escopo limitado ao banco de recuperação, sem aprovação de chaves protegidas.
+
 [Preparação visual sem app](../../tasks/125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) · Counter 49b8b17b0f, aquisição pelo shell sem aguardar o término de StartServices, controle bloqueado, desbloqueio e persistência preservados.
 
 [Pós-M06 · instalador e PackageManager](../../tasks/140-servicos.md#instalação-visual-e-áudio-lógico) · Counter assinado, perfil sem coletor opcional, retorno do escritor antes do recibo e conferência da reserva. Lote seletivo 1a7ed01bf7 aprovado 3/3.

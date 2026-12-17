@@ -93,6 +93,14 @@ def temporary_launch(path):
     output = command(path, [CLI, "run", apk, "-l", "--hold", "1"])
     require(not set(WORK.glob("temporary-*")) - before, "temporary volume left after launch")
     result = verify_temporary(output, WORK)
+    for name in result["sessions"]:
+        trace = (WORK / name / "managed.stderr").read_text(errors="replace")
+        require("recovery-index: mapped shared bytes=32768" in trace
+                and "recovery-index: rejected" not in trace
+                and "mmap(/data/system/recoverablekeystore.db-shm)" not in trace
+                and "Failed to open database '/data/system/recoverablekeystore.db'" not in trace
+                and "CleanupManager.verifyKnownUsers(" not in trace,
+                "recovery database verification failed")
     # Keep historical replay independent of the current product choice.
     for session in result["sessions"][1:]:
         verify_writer_return(WORK / session)

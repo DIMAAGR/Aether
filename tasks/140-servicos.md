@@ -106,3 +106,9 @@ Reprodução com sh tests/fixtures/framework-probe/build-direct.sh visual e targ
 Baseline M00 integral 3558b89399 aprovada (090917.FChWe9rY) após os dois recortes 43c6bbc e 107d35e. O lote final registrou nove apresentações e zero descarte no catálogo, oito apresentações e um descarte no temporário. Também houve um descarte no temporário de controle 2f49410cd9. A [AET-143](143-quadros.md) continua responsável pela fluidez e pelos descartes.
 
 [Plano de provisionamento sem consumidor gráfico](125-qgk-servicos-sob-demanda.md#provisionamento-visual-sem-consumidor-gráfico) · dependências, controles e matriz compartilhados.
+
+## Saúde no perfil sem consumidor
+
+[Counter 49b8b17b0f e 3d39c1f58d](evidencias/138/counter.jsonl) · a primeira preparação em ambos os volumes registrou 38 erros de coluna duplicada, incluindo steps_record_table. O SystemServer.java Android 15 r1, linhas 2990–2992, inicia HealthConnectManagerService incondicionalmente. O jar de 427050 bytes integra a projeção de m03. Não atribuir o custo do banco ao tempo total sem observar a thread e a dependência.
+
+AET-140 com AET-125 e AET-141. Correlacionar publicação, consultas, callbacks de usuário, migrações e primeira utilização em apps de controle. Verificar se o serviço participa de permissões ou jobs antes de abrir o APK. Testar a retirada da composição em perfil explícito e preservar a implementação original para consumidores legítimos. Exigir nenhuma migração sem consumidor, nenhuma oferta fictícia, mesmos resultados de resolução e isolamento e reversão para o controle. Medir por fase com a mesma fixture e separar ganho no caminho crítico de CPU em paralelo.
