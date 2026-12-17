@@ -82,3 +82,7 @@ A [sequência privada e externa](../../tasks/139-chaves.md#prontidão-privada-e-
 ### WAL após 9f4855a
 
 [Trinta logs distintos](../../tasks/138-wal.md#verificação-de-usuários-interrompida) com falha de reconciliação de seriais no construtor do gerenciador de chaves recuperáveis. AET-138 em investigação, requisito de aceite integrado da prontidão, independente do desenvolvimento da AET-139. Verificar o ciclo de locks na plataforma e o limite de redução do arquivo com páginas vivas. A duração do construtor não indica ganho de segundos. O principal custo continua na composição do servidor antes de package e activity.
+
+### Servidor e VM auxiliar após e4860b1
+
+[CPU do servidor](../../tasks/136-workers.md#trabalho-do-servidor-até-o-retorno-do-cliente) e [sobreposição do shell](../../tasks/135-cliente.md#quanto-custa-a-espera-da-vm-auxiliar). Em af42 o shell permaneceu com cerca de 101 MiB de footprint e quase sem CPU durante parte do boot enquanto managed acumulou 5.398 ms de CPU. Não equiparar duração de espera a economia. As amostras atuais do servidor já somam mais de um milhão de chamadas Mach por abertura. Investigar a distribuição por etapa antes de atribuir a uma primitiva. O levantamento não mudou os perfis nem disparou uma bateria.

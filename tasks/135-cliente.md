@@ -49,3 +49,14 @@ Milissegundos. A coluna do sinal mede waitNs de InstallActivityProbe:149–167, 
 O Intent visual tem MAIN, LAUNCHER, componente explícito e flags 0x10080000. Intent.java:12158–12206 usa String8, URI, flags estendidos, categorias e campos opcionais. Uma projeção parcial de ActivityInfo por offsets seria insegura. Em ActivityInfo:2132,2259, ComponentInfo:234–257 e PackageItemInfo:460,492 há herança e campos variáveis. ApplicationInfo:2034,2132 permite referências compactadas no Parcel. Reutilizar os leitores upstream como controle. Avaliar separadamente uma projeção restrita no PM autenticando o chamador e uma leitura Rust limitada à ABI verificada. Recusar revisão, objeto, exceção, tamanho ou referência desconhecidos. Uma projeção no servidor precisa demonstrar os mesmos filtros de visibilidade e autorização do shell. Não executar o pedido dentro do principal de system_server.
 
 A promoção exige igualdade de argumentos e efeitos em lançamento válido, certificado trocado, usuário parado ainda com CE disponível, componente substituído, assinatura expirada durante espera, geração revogada antes de 140 e recusa interna com retorno externo zero. Preservar o pacote do chamador e a identidade Binder de UID 2000, sem delegar credenciais ao APK. Comparar CPU e memória do shell e o delta real até spawn sob a mesma carga.
+
+## Quanto custa a espera da VM auxiliar
+
+[22 amostras de af42](evidencias/135/af42.jsonl), anterior às quatro execuções recentes. Primeira linha em ms relativos a shell.spawn. As demais cruzam memory.jsonl e activation.jsonl de [uma captura supervisionada](evidencias/043/133/memory-af42.json). Usar o PID de cada worker conferido por counter_memory.py e start_ticks da criação, subtrair user_ticks e system_ticks do respectivo spawn e aplicar numerador/denominador Mach. Os tempos de CPU de managed começam no spawn dele, anterior ao shell. A observação cobre até 47,538 ms antes de shell.wait.end, sem amostra final do processo.
+
+| Faixa no relógio do shell | CPU adicional do cliente | CPU adicional do servidor | Footprint amostrado do cliente |
+|---|---:|---:|---:|
+| 1.688,198 até 5.294,301 ms | 7,682 ms | 5.398,224 ms | 100,689 MiB em todas as 15 amostras |
+| 5.294,301 até 5.552,130 ms | 17,953 ms | 375,312 ms | 100,689 até 100,845 MiB |
+
+A primeira faixa começa depois dos proxies e termina antes do aviso de desbloqueio. Até o início dela o cliente já consumiu 879,283 ms de CPU. Assim, retirar a VM pode poupar preparação e memória simultânea. Os 3.606,103 ms entre amostras não são economia atribuível ao shell. O servidor executa em múltiplas threads. Nem o footprint nem o tempo de parede devem ser somados entre processos. Repetir com o mesmo binário e isolar a coleta de pilhas no comparativo de promoção.
