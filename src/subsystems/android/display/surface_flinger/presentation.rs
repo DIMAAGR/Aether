@@ -707,6 +707,35 @@ fn coordinates_and_order_are_scoped_to_the_authorized_region() {
 }
 
 #[test]
+fn resize_in_the_scene_publication_turn_waits_for_its_own_ack() {
+    let display = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let old = WindowList::default();
+    let current = WindowList::default();
+    let mut listeners = BTreeMap::from([(
+        1,
+        Listener {
+            id: 1,
+            pid: 7,
+            sent: Some((Some(display), old, 3)),
+            offered: None,
+        },
+    )]);
+    let check = |listeners: &BTreeMap<u32, Listener>, expected| {
+        admission(listeners, display, &current, expected)
+    };
+    // Acknowledgement 3 never covers the new Arc, even for equal regions.
+    assert_eq!(check(&listeners, None), Admission::Refused);
+    let listener = listeners.get_mut(&1).unwrap();
+    listener.sent = Some((Some(display), current.clone(), 4));
+    listener.offered = Some(4);
+    assert_eq!(check(&listeners, None), Admission::Await(4));
+    assert_eq!(check(&listeners, Some(3)), Admission::Refused);
+    listeners.get_mut(&1).unwrap().offered = None;
+    assert_eq!(check(&listeners, Some(4)), Admission::Ready);
+    assert_eq!(check(&listeners, Some(3)), Admission::Refused);
+}
+
+#[test]
 fn input_waits_only_for_the_exact_scene_and_listener_update() {
     let display = DisplayConfiguration::new(1080, 2400, 420).unwrap();
     let windows = WindowList::default();

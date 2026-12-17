@@ -321,9 +321,9 @@ impl Service for SurfaceFlinger<'_> {
 
     fn idle(&mut self) {
         self.retry_update = false;
-        self.present_visible();
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
+            self.preview = None;
             self.disconnect = None;
             while let Some(&id) = self.pending.keys().next() {
                 self.retire(id, false);
@@ -373,6 +373,13 @@ impl Service for SurfaceFlinger<'_> {
         }
         for handle in dead {
             self.remove(handle, false);
+        }
+        // Publish this turn's scene before consuming the host socket. A
+        // resize arriving with WINDOW_INFOS_CHANGED must bind to the new
+        // update and await its acknowledgement. Never carry an input from
+        // the previous scene over to its replacement.
+        if snapshot.is_some() {
+            self.present_visible();
         }
         if let Some(owner) = &mut self.input_owner {
             let peer = owner.pid;

@@ -1,0 +1,11 @@
+surfaceflinger: input windows=1
+surfaceflinger: input windows=2
+surfaceflinger: acknowledged update=3 listener=1 layer=49 owner=87121 config=0 hidden=false region=[0, 0, 1080, 2400]
+surfaceflinger: acknowledged update=3 listener=1 layer=50 owner=87099 config=5 hidden=false region=[-10800, -24000, 10800, 24000]
+surfaceflinger: presented layer=49 frame=1 buffer=374181845794816 previous=None
+surfaceflinger: input windows=2
+surfaceflinger: input refused focus=true acknowledged=false
+surfaceflinger: acknowledged update=4 listener=1 layer=49 owner=87121 config=0 hidden=false region=[0, 0, 1080, 2400]
+surfaceflinger: acknowledged update=4 listener=1 layer=50 owner=87099 config=5 hidden=false region=[-10800, -24000, 10800, 24000]
+surfaceflinger: presented layer=49 frame=2 buffer=374181845794817 previous=Some((374181845794816, 1))
+surfaceflinger: input windows=2
