@@ -70,6 +70,25 @@ pub(super) fn publish_snapshot_except(
     directory: &Path,
     mutable_areas: &[&str],
 ) -> Result<(), Box<dyn std::error::Error>> {
+    publish_selected(directory, mutable_areas, |_| true).map(|_| ())
+}
+
+#[derive(Default)]
+pub(super) struct SnapshotCounts {
+    pub files: usize,
+    pub bytes: usize,
+    pub jars: usize,
+    pub dso: usize,
+    pub dso_bytes: usize,
+    pub omitted: usize,
+}
+
+pub(super) fn publish_selected(
+    directory: &Path,
+    mutable_areas: &[&str],
+    include: fn(&str) -> bool,
+) -> Result<SnapshotCounts, Box<dyn std::error::Error>> {
+    let mut counts = SnapshotCounts::default();
     use aether::linux::{
         publish_file_alias, publish_readonly_file, publish_readonly_file_with_owner,
     };
@@ -107,12 +126,24 @@ pub(super) fn publish_snapshot_except(
                 )?;
             }
             ["file", name, ..] if mutable_areas.contains(name) => {}
+            ["file", name, _, ..] if !include(name) => counts.omitted += 1,
+            ["fs", name, _] if !include(name) => {}
+            ["alias", name, target] if !include(name) || !include(target) => {
+                return Err("alias fora da projeção nativa".into());
+            }
             ["file", name, digest, ownership @ ..] => {
                 let mut file = fs::File::open(directory.join(name.trim_start_matches('/')))?;
                 let mut data = Vec::new();
                 file.read_to_end(&mut data)?;
                 if sha256(&data) != *digest {
                     return Err(format!("snapshot local divergente: {name}").into());
+                }
+                counts.files += 1;
+                counts.bytes += data.len();
+                counts.jars += usize::from(name.ends_with(".jar"));
+                if name.ends_with(".so") {
+                    counts.dso += 1;
+                    counts.dso_bytes += data.len();
                 }
                 file.rewind()?;
                 match ownership {
@@ -144,7 +175,7 @@ pub(super) fn publish_snapshot_except(
             _ => return Err("linha inválida no snapshot Bionic".into()),
         }
     }
-    Ok(())
+    Ok(counts)
 }
 
 pub(super) fn publish_executable(pie: &Path, exe: &str) -> Result<(), Box<dyn std::error::Error>> {

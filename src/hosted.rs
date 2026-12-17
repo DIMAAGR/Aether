@@ -17,6 +17,50 @@ fn digest_hex(bytes: &[u8]) -> String {
     })
 }
 
+// The two native services have no Java classpath. Preserve the common
+// linker dependencies, even when a basename has multiple namespace owners.
+fn native_file(path: &str) -> bool {
+    if [".jar", ".apk", ".dex"]
+        .iter()
+        .any(|suffix| path.ends_with(suffix))
+    {
+        return false;
+    }
+    let Some((parent, name)) = path.rsplit_once('/') else {
+        return true;
+    };
+    !name.ends_with(".so")
+        || matches!(name, "libbase.so" | "libc++.so")
+        || !matches!(
+            parent,
+            "/apex/com.android.art/lib64"
+                | "/apex/com.android.adservices/lib64"
+                | "/apex/com.android.extservices/lib64"
+        )
+}
+
+fn publish_native_snapshot(
+    directory: &Path,
+    mutable: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let sample = std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").as_deref() == Some("1".as_ref());
+    let start = sample.then(std::time::Instant::now);
+    let counts = bionic_resources::publish_selected(directory, mutable, native_file)?;
+    if let Some(start) = start {
+        eprintln!(
+            "native-snapshot files={} bytes={} jars={} dso={} dso_bytes={} omitted={} wall_ns={}",
+            counts.files,
+            counts.bytes,
+            counts.jars,
+            counts.dso,
+            counts.dso_bytes,
+            counts.omitted,
+            start.elapsed().as_nanos()
+        );
+    }
+    Ok(())
+}
+
 // The shared worker currently also defines laboratory-only observers.
 // They have no dispatch entries in this binary.
 #[allow(dead_code)]
@@ -70,5 +114,63 @@ pub(crate) fn run() -> ExitCode {
             eprintln!("papel hospedado inválido: {role}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_workers_keep_linker_and_service_dependencies() {
+        for path in [
+            "/system/lib64/libbinder.so",
+            "/system/lib64/libartpalette-system.so",
+            "/apex/com.android.runtime/lib64/bionic/libc.so",
+            "/apex/com.android.art/lib64/libbase.so",
+            "/apex/com.android.art/lib64/libc++.so",
+            "/apex/com.android.i18n/lib64/libicu.so",
+            "/apex/apex-info-list.xml",
+            "/system/apex/com.android.art.apex",
+            "/proc/mounts",
+        ] {
+            assert!(native_file(path), "{path}");
+        }
+        for path in [
+            "/system/framework/location.jar",
+            "/system/app/example.apk",
+            "/data/local/tmp/example.dex",
+            "/apex/com.android.art/lib64/libart.so",
+            "/apex/com.android.adservices/lib64/libhpke_jni.so",
+            "/apex/com.android.extservices/lib64/libtflite_support_classifiers_native.so",
+        ] {
+            assert!(!native_file(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn native_projection_never_opens_omitted_files_or_trusts_bad_dependencies()
+    -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("native-projection-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        let manifest = dir.join("manifest.txt");
+        std::fs::write(&manifest, format!("file /missing.jar {}\n", sha256(b"jar")))?;
+        let counts = bionic_resources::publish_selected(&dir, &[], native_file).unwrap();
+        assert_eq!((counts.omitted, counts.files, counts.bytes), (1, 0, 0));
+        assert!(bionic_resources::publish_snapshot(&dir).is_err());
+        std::fs::write(&manifest, "alias /visible /missing.jar\n")?;
+        assert!(publish_native_snapshot(&dir, &[]).is_err());
+        std::fs::write(
+            &manifest,
+            format!("file /retained.so {}\n", sha256(b"good")),
+        )?;
+        std::fs::write(dir.join("retained.so"), b"changed")?;
+        assert!(
+            publish_native_snapshot(&dir, &[])
+                .unwrap_err()
+                .to_string()
+                .contains("divergente")
+        );
+        std::fs::remove_dir_all(dir)
     }
 }

@@ -22,6 +22,8 @@ mod abi_probe;
 mod arm64_bench;
 mod bionic_capture;
 mod bionic_resources;
+// Keep the complete reference snapshot for the differential control.
+use bionic_resources::publish_snapshot_except as publish_native_snapshot;
 mod lifecycle;
 mod linux_memory;
 mod linux_threads;

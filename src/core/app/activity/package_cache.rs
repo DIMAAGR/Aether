@@ -242,6 +242,18 @@ impl Pending {
         } else {
             optional(cache_dir(volume).map(Some))?
         };
+        self.publish(logs, cache.as_ref(), || match &cache {
+            Some(cache) => framework_status(volume, owner, cache),
+            None => Ok(0),
+        })
+    }
+
+    fn publish(
+        self,
+        logs: &Path,
+        cache: Option<&File>,
+        framework: impl FnOnce() -> io::Result<u8>,
+    ) -> io::Result<[u8; 2]> {
         let mut count = 0;
         let mut copies = Vec::new();
         for p in &self.packages {
@@ -254,7 +266,7 @@ impl Pending {
                 return Err(INVALID.into());
             }
             system_profile::verify(&copy, &p.digest)?;
-            if let Some(cache) = &cache {
+            if let Some(cache) = cache {
                 let modified = p.origin.modified()?.max(p.version.modified()?);
                 if p.single && optional(matches(cache, &p.cache_name, &p.cache_digest, modified))? {
                     p.dest.set_times(FileTimes::new().set_modified(modified))?;
@@ -263,18 +275,19 @@ impl Pending {
             }
             copies.push((p, name, version, p.dest.metadata()?));
         }
-        let status = match cache {
-            Some(cache) => framework_status(volume, owner, &cache)?,
-            None => 0,
+        let status = framework()?;
+        let verify_copies = || -> io::Result<()> {
+            for (p, name, version, parent) in &copies {
+                same_version(parent, &p.dest.metadata()?)?;
+                unchanged(&p.dest, name, version)?;
+                if private_files::entries(&p.dest)?.len() != 1 {
+                    return Err(INVALID.into());
+                }
+            }
+            Ok(())
         };
         self.check(logs)?;
-        for (p, name, version, parent) in copies {
-            same_version(&parent, &p.dest.metadata()?)?;
-            unchanged(&p.dest, name, &version)?;
-            if private_files::entries(&p.dest)?.len() != 1 {
-                return Err(INVALID.into());
-            }
-        }
+        verify_copies()?;
         // Atomic rename keeps early readers on the complete initial manifest.
         let mut manifest = Vec::new();
         app_snapshot::source(&self.snapshot, "/manifest.txt")?
@@ -285,7 +298,14 @@ impl Pending {
         }
         unchanged(&self.snapshot, "manifest.txt", &self.manifest)?;
         manifest.extend_from_slice(&self.deferred);
-        private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)?;
+        let inode = private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)?;
+        let current = session(logs)?;
+        same_version(&self.snapshot.metadata()?, &current.metadata()?)?;
+        let published = app_snapshot::source(&current, "/manifest.txt")?;
+        if published.metadata()?.ino() != inode {
+            return Err(INVALID.into());
+        }
+        verify_copies()?;
         Ok([count, status])
     }
 }
@@ -348,8 +368,19 @@ mod tests {
     #[test]
     fn locked_publication_requires_original_generation_even_without_cache() -> io::Result<()> {
         for fault in [
-            "absent", "cold", "digest", "remove", "update", "swap", "parent", "occupied", "link",
+            "absent",
+            "cold",
+            "digest",
+            "remove",
+            "update",
+            "swap",
+            "parent",
+            "occupied",
+            "link",
             "manifest",
+            "during-swap",
+            "during-write",
+            "during-remove",
         ] {
             let mut id = [0; 16];
             process::entropy(&mut id)?;
@@ -394,6 +425,27 @@ mod tests {
                 "occupied" => fs::write(&dest, b"private")?,
                 "link" => symlink(&source, &dest)?,
                 "manifest" => fs::write(&manifest, b"modified")?,
+                "during-swap" | "during-write" | "during-remove" => {
+                    pending.check(&root)?;
+                    let mut reached = false;
+                    let result = pending.publish(&root, None, || {
+                        assert_eq!(fs::read(&dest)?, b"original");
+                        match fault {
+                            "during-swap" => {
+                                fs::rename(&dest, root.join("retired"))?;
+                                fs::write(&dest, b"original")?;
+                            }
+                            "during-write" => fs::write(&dest, b"modified")?,
+                            _ => fs::remove_file(&dest)?,
+                        }
+                        reached = true;
+                        Ok(0)
+                    });
+                    assert!(reached && result.is_err());
+                    assert_eq!(fs::read(&manifest)?, b"original\n");
+                    fs::remove_dir_all(root)?;
+                    continue;
+                }
                 "cold" => {
                     assert_eq!(pending.prepare(&volume, id, &root, true)?, [0, 0]);
                     assert_eq!(fs::read(&dest)?, b"original");

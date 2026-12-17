@@ -196,3 +196,7 @@ cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-d
 ## Integração no build 26
 
 [AET-141](141-reuso.md#resultado-do-build-26). O Core retém os descritores de origem, os destinos privados e as linhas do manifesto até a decisão de preparo ou abertura. Os consumidores antecipados recebem um manifesto coerente sem os quatro APKs adiados. Nenhum caminho, digest ou novo comando vem do adaptador. A coordenação do lock e a verificação das coletas observadas continuam no adaptador.
+
+## Integração no build 27
+
+[AET-141](141-reuso.md#resultado-do-build-27). A seleção de arquivos do manager e do provider pertence à entrada Rust hospedada. O adaptador não recebe seletor de perfil nem lista de exceções. A entrada diferencial mantém a publicação integral. A coordenação do lock continua dependente do adaptador.

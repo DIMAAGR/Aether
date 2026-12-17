@@ -174,3 +174,33 @@ Reprodução em tasks/evidencias/141 após coletar os blocos como no build 25, i
 jq -nce -f compare25.jq {installed,timings}26{j,k,l,m,n}.jsonl
 jq -nce -f hashes26.jq installed{25r,25f,25g,25h,25i,26j,26k,26l,26m,26n}.jsonl
 ```
+
+## Plano do build 27 · base 279d189
+
+Fluxo em binder_services::Service::prepare → src/hosted.rs → m03::child → launch. A hipótese inicial colocava ambos antes do lock. A ordem observada no lote abaixo corrige essa hipótese. Em m03.rs:3545 e 4018, publish_binder_session_snapshot chama bionic_resources::publish_snapshot_except, que lê integralmente cada file imutável e valida seu SHA antes de publicar o descritor. O perfil do servidor em 2218 e as imagens independentes do shell e do app precisam dos próprios artefatos. scan_io só começa com a publicação do framework no servidor. Logo seus contadores não medem os dois leitores anteriores.
+
+[Dependências ELF](evidencias/141/native_dependencies.tsv) · nome, quantidade de entradas, fecho do manager, fecho do provider. llvm-readelf -d do NDK 29.0.14033849 nos dois executáveis, libvintf, libtinyxml2, bibliotecas system/lib64, apex/*/lib64 e runtime/lib64/bionic da sessão 418cbfac e nos dois linker64. A primeira leitura sem linkers acusou ld-android.so ausente. Os SONAME foram confirmados nos dois interpretadores. Aplicar [native_dependencies.awk](evidencias/141/native_dependencies.awk) sobre os dois stdout originais 180346.nnamMwtK e 180420.avPaxlxh e ordenar em locale C. Unir homônimos superestima o fecho. A inspeção estática não cobre dlopen. O provedor de tests/fixtures/system-server/apex_service.cpp usa o inventário de APEX e o contrato Binder. Não remover contêineres, inventário, aliases de libc, linker, propriedades, políticas ou a conferência de cada arquivo entregue.
+
+Planejar a projeção só nos dois perfis hospedados nativos. Retirar JAR, DEX, APK e bibliotecas específicas do ART e dos módulos Java não usados no fecho. Manter libbase, libc++, bibliotecas do sistema e ICU. Não alterar o manifesto compartilhado nem criar um cache de confiança. O laboratório continua integral. Contabilizar por processo os arquivos omitidos, JARs, DSOs e bytes lidos antes da publicação, só com diagnóstico. Negar alias para arquivo omitido. Testar separação dos papéis, ausência de abertura do arquivo omitido e recusa de digest alterado nos mantidos. Exercitar troca da cópia entre verificação e publicação. Reversão em nova sessão com a leitura integral. Não mudar semântica de memória ou W^X.
+
+Matriz após implementação. Testes em ambas as features, binário, dashboard e PTY, adaptador e controle diferencial compilado. Incluir only_long_work_is_bitten, que falhou no lote externo M05 77c6264ffa sem identificar a causa. Sem repetir o marco. Cliente nativo e CLI instalada e temporária, comparar contadores por leitor, manter previsões exatas do scanner, escrita de settings, retirada de todos os workers, prontidão e apresentação. Em caso de falha isolar e repetir a matriz após correção. Deixar a comparação controlada de latência para o conjunto de medições da tarefa sem extrapolar as leituras para ganho de tempo.
+
+## Resultado do build 27
+
+Aether 0.6.4+27 em macOS ARM64. SHA-256 padrão 05b905be1d53d1a215ba56d137d9013a6733698c40937a83d1261c4effb63003 e cliente nativo d6b63b32830b238cc2296f8f3ae27521618be8ae324b8a3046acd4c0ab334e59. A seleção em src/hosted.rs é local aos dois processos. O leitor comum não abre os arquivos excluídos e não publica o respectivo fs. Recusa alias que mencione uma exclusão. As áreas de propriedades continuam no fluxo próprio. As verificações de cópias do Core agora cercam a publicação do manifesto. Os testes provocam troca por arquivo idêntico, gravação e remoção depois da leitura do clone, antes da decisão final. O manifesto inicial permaneceu intacto.
+
+Cliente ec87ce7f e CLI 7e37dbe46a 3/3. A primeira auditoria 185102.3JEJsmlS previu 51 exclusões para o provedor e encontrou 55. Em Prepare e Preview o evento worker.manager.started antecede a decisão do cache. O worker.provider.started ocorre depois de installd, conforme session.py:3558 e 3627. Só o manager recebe o manifesto sem os quatro APKs. Na instalação, os dois recebem a versão completa. A [auditoria em Rust](evidencias/141/native_snapshot.rs) passou a exigir essa ordem por sessão, com contagem exata conforme a fase. [Seletiva](evidencias/141/projection27a.jsonl) aprovada nas mesmas sete sessões.
+
+Repetição a partir de 185124.xLWykw71. Passaram os 63 casos selecionados nativos, 69 keystore, dois casos no binário em cada perfil, watchdog isolado, 29 testes do dashboard, PTY com live updates, adaptador, Clippy e formatação. O alvo diferencial compilou sem executar Android. [Cliente nativo 89839034 e apresentações](evidencias/141/launch27b.jsonl), [CLI 8d932b37c1](evidencias/141/counter27b.jsonl) 3/3, [prontidão](evidencias/141/readiness27b.jsonl) e [scanner](evidencias/141/reuse27b.jsonl). As três aberturas recolheram 16 processos cada. A escrita de settings na abertura pública levou 942 ms. A primeira apresentação variou entre 8,014 e 18,309 s. As 101 amostras externas não registraram Studio ou compiladores monitorados. Sem inferência de ganho de latência.
+
+[Contagem final](evidencias/141/projection27b.jsonl) · 14/14 conferências em sete sessões. Cada processo deixou de ler 19 JARs (18.248.088 bytes), 20 DSOs (22.717.112 bytes), os DEX e os APKs sem consumidor. Ficaram 35 DSOs com 13.739.840 bytes em cada processo. Os números abaixo representam bytes lógicos de arquivos imutáveis do manifesto, sem inventário avulso, contêineres ou propriedades mutáveis. A coluna integral é reconstruída pelos tamanhos de arquivos da mesma sessão. A coluna observada conta os bytes efetivamente verificados pelo leitor.
+
+| Fase | Leitor | Integral estimado | Observado | Omitidos |
+|---|---|---:|---:|---:|
+| Instalação | cada | 178.471.337 | 44.580.015 | 55 |
+| Preparo | manager | 165.587.909 | 44.711.087 | 51 |
+| Preparo | provider | 178.602.409 | 44.711.087 | 55 |
+| Abertura | manager | 165.588.263 | 44.711.441 | 51 |
+| Abertura | provider | 178.602.763 | 44.711.441 | 55 |
+
+Reproduzir com os perfis do build 26. Compilar com `rustc --edition 2024 -D warnings tasks/evidencias/141/native_snapshot.rs -o target/native_snapshot27` e passar os diretórios activity-* das duas rotas e do cliente nativo ao auditor. Não deduzir I/O físico nem CPU exclusiva das durações. Permanecem as leituras integrais dos contêineres, os consumidores ART e a comparação controlada de custo.

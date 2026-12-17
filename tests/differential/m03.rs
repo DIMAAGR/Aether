@@ -1387,6 +1387,15 @@ fn publish_mainline(
 fn publish_binder_session_snapshot(
     directory: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    publish_session_with(directory, bionic_resources::publish_snapshot_except)
+}
+
+type SnapshotPublisher = fn(&std::path::Path, &[&str]) -> Result<(), Box<dyn std::error::Error>>;
+
+fn publish_session_with(
+    directory: &std::path::Path,
+    publish: SnapshotPublisher,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mutable = fs::read_to_string(directory.join("mutable-properties.txt"));
     let mutable = match mutable {
         Ok(value) => value,
@@ -1397,7 +1406,7 @@ fn publish_binder_session_snapshot(
         .into_iter()
         .chain(mutable.lines())
         .collect();
-    bionic_resources::publish_snapshot_except(directory, &paths)?;
+    publish(directory, &paths)?;
     for path in paths {
         if !path
             .strip_prefix("/dev/__properties__/")
@@ -3542,7 +3551,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             let session_snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES");
             let system_snapshot = if let Some(path) = session_snapshot {
                 let path = std::path::PathBuf::from(path);
-                publish_binder_session_snapshot(&path)?;
+                publish_session_with(&path, super::publish_native_snapshot)?;
                 path
             } else {
                 let path = artifacts.join("art/high-heap-apex/files");
@@ -4015,7 +4024,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
 
             let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
                 .ok_or("snapshot da projeção APEX ausente")?;
-            publish_binder_session_snapshot(&std::path::PathBuf::from(snapshot))?;
+            let snapshot = std::path::PathBuf::from(snapshot);
+            if profile == "apex-service" {
+                publish_session_with(&snapshot, super::publish_native_snapshot)?;
+            } else {
+                publish_binder_session_snapshot(&snapshot)?;
+            }
             let role = binder_fixture_principal(&args[1])?;
             let archive = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
                 .ok_or("pacote da projeção APEX ausente")?;

@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 279d189. [Build 27](../../tasks/141-reuso.md#resultado-do-build-27). Projeções nativas por consumidor, recusa de alteração de cópia durante a validação. CLI padrão restaurada. Primeira execução 7e37dbe46a 3/3, falha da auditoria por assumir provider antes da decisão. Seletiva da auditoria passou após conferir a ordem real. Repetição 8d932b37c1 3/3, cliente nativo 89839034 e terminal virtual aprovados. Cada leitor omitiu 19 JARs e 20 DSOs. AET-141 aberta. Investigar agora leitura integral e materialização dos contêineres em m03::publish_projected_art_apex e publish_role_apexes por provider e SystemServer. Manter autenticação do descritor publicado, orçamento de memória, controles de truncamento e troca de versão, amostras de CPU e faltas por processo. Conferir bateria e espaço. Binder e áudio em observação. Não avançar M07 nem iniciar M06/M05/M00 integrais antes dos pré-requisitos.
+
+## Histórico do build 26
+
 17/12 · Base 3ae77c3. [Build 26](../../tasks/141-reuso.md#resultado-do-build-26). CLI padrão restaurada. AET-141 e 148 em andamento. O primeiro lote b270e9f572 revelou abertura antecipada dos APKs em bionic_resources::publish_snapshot_except pelo manager. Corrigido com manifesto em duas fases. Seletiva 95bc1f6bb2 e repetição 9356214bee aprovadas. Série inicial 20/25 com repouso, seletiva 4/5 e falha de Binder em 48727d3d sem causa isolada. Repetição isolada 3fc7470d passou. Matriz repetida 9317699a29 3/3, nativo, PTY e blocos j–n 25/25. Menos 13.014.500 bytes de SHA na reabertura com cache. Sem aceite de latência. Prosseguir na AET-141 pelo custo de leitura de JARs e DSOs por consumidor e pelo controle de substituição durante a publicação. Conferir bateria e espaço antes de medições visuais. Em Binder distinguir falhas em Receiver::publish sem registrar conteúdo de parcelas. AET-140 mantém áudio em observação. M06/M05/M00 autorizados no encerramento após os pré-requisitos. M07 bloqueado.
 
 ## Histórico do build 25
