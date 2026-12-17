@@ -57,6 +57,9 @@ pub struct Worker {
     pub last: Sample,
 }
 
+/// Worker that hosts the Activity of an app.
+pub const APP: &str = "activity-probe";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     Live,
@@ -201,7 +204,7 @@ impl Session {
         Some(Self {
             id,
             path: dir.to_owned(),
-            package: package(dir),
+            package: package(dir, &workers),
             origin,
             started: meta.created().map(unix).unwrap_or(meta.ctime() as u64),
             events,
@@ -215,6 +218,16 @@ impl Session {
     }
     pub fn short(&self) -> &str {
         &self.id[..self.id.len().min(8)]
+    }
+    /// Milliseconds so far. A quiet journal does not stop a live session.
+    pub fn elapsed(&self) -> f64 {
+        if self.is_live() {
+            let now = unix(std::time::SystemTime::now());
+            self.duration
+                .max(now.saturating_sub(self.started) as f64 * 1000.)
+        } else {
+            self.duration
+        }
     }
     pub fn is_live(&self) -> bool {
         matches!(self.state, State::Live | State::Closing)
@@ -243,7 +256,9 @@ impl Session {
     }
     /// Preparation sessions run the system without an application.
     pub fn app(&self) -> String {
-        if self.package.is_empty() {
+        if self.package.is_empty() && self.workers.iter().any(|w| w.name == APP) {
+            "Opening app".into()
+        } else if self.package.is_empty() {
             "System only".into()
         } else {
             app_name(&self.package)
@@ -284,7 +299,10 @@ fn identity(dir: &Path) -> Option<(String, String)> {
 }
 
 /// The Activity names its package in the worker's own output.
-fn package(dir: &Path) -> String {
+///
+/// That output is buffered until the Activity ends. While it runs, the name
+/// comes from the registration of the same process with the memory daemon.
+fn package(dir: &Path, workers: &[Worker]) -> String {
     let find = |file: &str, needle: &str| {
         let mut text = String::new();
         File::open(dir.join(file))
@@ -293,12 +311,30 @@ fn package(dir: &Path) -> String {
             .read_to_string(&mut text)
             .ok()?;
         text.lines()
-            .find_map(|l| l.split_once(needle).map(|(_, p)| clean(p.trim())))
+            .find_map(|l| {
+                let (_, p) = l.split_once(needle)?;
+                Some(clean(p.split('\'').next()?.trim()))
+            })
             .filter(|p| p.contains('.') && !p.contains(' '))
     };
     find("activity-probe.stdout", "visual: observing ")
         .or_else(|| find("activity-probe.stdout", "observing "))
+        .or_else(|| {
+            let w = workers.iter().rfind(|w| w.name == APP)?;
+            let text = fs::read_to_string(dir.join("lmkd.stderr")).ok()?;
+            registered(&text, w.pid)
+        })
         .unwrap_or_default()
+}
+
+/// `lmkd: registered 'dev.example.app' (75778) at 0`
+fn registered(text: &str, pid: i32) -> Option<String> {
+    let end = format!("' ({pid})");
+    text.lines().rev().find_map(|l| {
+        let (_, rest) = l.split_once("registered '")?;
+        let name = rest.split_once(&end)?.0;
+        name.contains('.').then(|| clean(name))
+    })
 }
 
 fn subdirs(dir: &Path) -> Vec<PathBuf> {
@@ -690,6 +726,16 @@ bad
             late + 15_000
         );
         assert_eq!(of_day("—"), None);
+    }
+
+    #[test]
+    fn a_live_app_is_named_by_its_own_registration() {
+        let text = "lmkd: registered 'system' (7) at -900\nlmkd: registered 'dev.aether.probes.counter' (8) at 0\n";
+        assert_eq!(
+            registered(text, 8).as_deref(),
+            Some("dev.aether.probes.counter")
+        );
+        assert_eq!((registered(text, 7), registered(text, 9)), (None, None));
     }
 
     #[test]

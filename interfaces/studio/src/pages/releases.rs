@@ -143,7 +143,7 @@ impl Studio {
                 };
                 let key = v.clone();
                 row()
-                    .id(("version", i))
+                    .named(("version", i))
                     .h(tall(48.))
                     .px(px(8.))
                     .gap(px(12.))
@@ -342,7 +342,7 @@ impl Studio {
                                     )
                                     .child(
                                         div()
-                                            .id("copy-digest")
+                                            .named("copy-digest")
                                             .cursor_pointer()
                                             .tooltip(tip("Copy the digest"))
                                             .child(icon("copy", 11., t().muted))
@@ -376,7 +376,7 @@ impl Studio {
                 Some(side) => split(list, side, 653., narrow).into_any_element(),
                 None => list.into_any_element(),
             }))
-            .child(div().id(SharedString::from("releases-end")))
+            .child(div().named(SharedString::from("releases-end")))
             .into_any_element()
     }
 }

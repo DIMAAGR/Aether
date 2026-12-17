@@ -225,7 +225,8 @@ impl Want {
 pub struct Process {
     pub name: String,
     pub pid: i32,
-    pub cpu: f32,
+    /// Needs two samples.
+    pub cpu: Option<f32>,
     pub usage: host::Usage,
     pub descriptors: usize,
     pub threads: Vec<host::Thread>,
@@ -239,8 +240,8 @@ pub struct Live {
     pub io: f64,
 }
 impl Live {
-    pub fn now(&self) -> f32 {
-        self.processes.iter().map(|p| p.cpu).sum()
+    pub fn now(&self) -> Option<f32> {
+        self.cpu.back().copied()
     }
     pub fn footprint(&self) -> u64 {
         self.processes.iter().map(|p| p.usage.footprint).sum()
@@ -564,10 +565,10 @@ impl Collector {
                     continue;
                 };
                 let disk = u.disk_read + u.disk_write;
-                let mut cpu = 0.;
+                let mut cpu = None;
                 if let Some((before, bytes, at)) = self.previous.get(&w.pid) {
                     let span = now.duration_since(*at).as_secs_f64().max(0.05);
-                    cpu = (u.cpu_ns.saturating_sub(*before) as f64 / 1e7 / span) as f32;
+                    cpu = Some((u.cpu_ns.saturating_sub(*before) as f64 / 1e7 / span) as f32);
                     live.io += disk.saturating_sub(*bytes) as f64 / span;
                 }
                 seen.insert(w.pid, (u.cpu_ns, disk, now));
@@ -584,9 +585,14 @@ impl Collector {
                     usage: u,
                 });
             }
-            live.processes
-                .sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(a.pid.cmp(&b.pid)));
-            live.cpu.push_back(live.now());
+            live.processes.sort_by(|a, b| {
+                let load = |p: &Process| p.cpu.unwrap_or(0.);
+                load(b).total_cmp(&load(a)).then(a.pid.cmp(&b.pid))
+            });
+            if live.processes.iter().any(|p| p.cpu.is_some()) {
+                live.cpu
+                    .push_back(live.processes.iter().filter_map(|p| p.cpu).sum());
+            }
             if live.cpu.len() > POINTS {
                 live.cpu.pop_front();
             }
@@ -664,7 +670,18 @@ impl Collector {
             .iter()
             .any(|f| matches!(f, Feed::Board | Feed::Agents))
         {
-            all.extend(["tasks/README.md", "tasks", "MARCOS.md", TASKS].map(PathBuf::from));
+            all.extend(
+                [
+                    "tasks/README.md",
+                    "tasks",
+                    "MARCOS.md",
+                    // The journal and its directory can be created later.
+                    "target",
+                    "target/dashboard",
+                    TASKS,
+                ]
+                .map(PathBuf::from),
+            );
         }
         all
     }

@@ -4,9 +4,9 @@ use crate::{
     theme::{MONO, t},
 };
 use gpui::{
-    AnyElement, AnyView, App, Div, Entity, Hsla, PathBuilder, Pixels, SharedString, Stateful,
-    Window, canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb,
-    svg,
+    AnyElement, AnyView, App, Div, ElementId, Entity, Hsla, InteractiveElement, PathBuilder,
+    Pixels, SharedString, Stateful, Window, canvas, div, linear_color_stop, linear_gradient, point,
+    prelude::*, px, relative, rgb, svg,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -38,6 +38,15 @@ pub trait Under: Styled + Sized {
     }
 }
 impl Under for Div {}
+
+/// An element the headless tests can find by the name it already has.
+pub trait Named: InteractiveElement + Sized {
+    fn named(self, id: impl Into<ElementId>) -> Stateful<Self> {
+        let id = id.into();
+        self.debug_selector(|| id.to_string()).id(id)
+    }
+}
+impl Named for Div {}
 
 pub fn icon(name: &str, size: f32, color: Hsla) -> AnyElement {
     svg()
@@ -131,7 +140,7 @@ pub fn button(
         Look::Quiet => (gpui::transparent_black(), t().muted),
     };
     row()
-        .id(id.into())
+        .named(id.into())
         .flex_none()
         .gap(px(6.))
         .h(px(32.))
@@ -171,7 +180,7 @@ pub fn unavailable(
     reason: &'static str,
 ) -> Stateful<Div> {
     row()
-        .id(id.into())
+        .named(id.into())
         .flex_none()
         .h(px(32.))
         .px(px(12.))
@@ -187,7 +196,7 @@ pub fn unavailable(
 }
 pub fn link(id: impl Into<SharedString>, text: impl Into<SharedString>) -> Stateful<Div> {
     row()
-        .id(id.into())
+        .named(id.into())
         .flex_none()
         .gap(px(4.))
         .text_size(px(12.))
@@ -212,7 +221,7 @@ pub fn segment(
     on: bool,
 ) -> Stateful<Div> {
     row()
-        .id(id.into())
+        .named(id.into())
         .h_full()
         .px(px(12.))
         .rounded(px(5.))
@@ -230,7 +239,7 @@ pub fn filter(
     on: bool,
 ) -> Stateful<Div> {
     row()
-        .id(id.into())
+        .named(id.into())
         .flex_none()
         .h(px(32.))
         .px(px(10.))
@@ -263,7 +272,7 @@ pub fn field(input: &Entity<TextInput>, width: f32) -> Div {
 }
 pub fn checkbox(id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
     row()
-        .id(id.into())
+        .named(id.into())
         .flex_none()
         .justify_center()
         .size(px(13.))
@@ -275,7 +284,7 @@ pub fn checkbox(id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
 }
 pub fn toggle(id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
     row()
-        .id(id.into())
+        .named(id.into())
         .flex_none()
         .w(px(36.))
         .h(px(20.))

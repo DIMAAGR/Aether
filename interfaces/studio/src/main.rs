@@ -10,6 +10,8 @@ mod presenter;
 mod studio;
 mod theme;
 mod ui;
+#[cfg(test)]
+mod usage;
 
 use collect::Page;
 use gpui::{
@@ -120,6 +122,33 @@ fn package(url: &str) -> Option<std::path::PathBuf> {
     (path.is_absolute() && path.extension()?.eq_ignore_ascii_case("apk")).then_some(path)
 }
 
+pub fn keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("cmd-k", Palette, None),
+        KeyBinding::new("cmd-\\", Sidebar, None),
+        KeyBinding::new("cmd-r", Refresh, None),
+        KeyBinding::new("cmd-o", Install, None),
+        KeyBinding::new("cmd-f", Find, None),
+        KeyBinding::new("cmd-,", Preferences, None),
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-w", Quit, None),
+        KeyBinding::new("cmd-[", Back, None),
+        KeyBinding::new("escape", Dismiss, None),
+        KeyBinding::new("up", Up, None),
+        KeyBinding::new("down", Down, None),
+        KeyBinding::new("enter", Accept, None),
+        KeyBinding::new("cmd-1", Page1, None),
+        KeyBinding::new("cmd-2", Page2, None),
+        KeyBinding::new("cmd-3", Page3, None),
+        KeyBinding::new("cmd-4", Page4, None),
+        KeyBinding::new("cmd-5", Page5, None),
+        KeyBinding::new("cmd-6", Page6, None),
+        KeyBinding::new("cmd-7", Page7, None),
+        KeyBinding::new("cmd-8", Page8, None),
+        KeyBinding::new("cmd-9", Page9, None),
+    ]);
+}
+
 fn menus(cx: &mut App) {
     cx.set_menus([
         Menu::new("Aether Studio").items([
@@ -161,30 +190,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         assets::fonts(cx);
         input::bind(cx);
-        cx.bind_keys([
-            KeyBinding::new("cmd-k", Palette, None),
-            KeyBinding::new("cmd-\\", Sidebar, None),
-            KeyBinding::new("cmd-r", Refresh, None),
-            KeyBinding::new("cmd-o", Install, None),
-            KeyBinding::new("cmd-f", Find, None),
-            KeyBinding::new("cmd-,", Preferences, None),
-            KeyBinding::new("cmd-q", Quit, None),
-            KeyBinding::new("cmd-w", Quit, None),
-            KeyBinding::new("cmd-[", Back, None),
-            KeyBinding::new("escape", Dismiss, None),
-            KeyBinding::new("up", Up, None),
-            KeyBinding::new("down", Down, None),
-            KeyBinding::new("enter", Accept, None),
-            KeyBinding::new("cmd-1", Page1, None),
-            KeyBinding::new("cmd-2", Page2, None),
-            KeyBinding::new("cmd-3", Page3, None),
-            KeyBinding::new("cmd-4", Page4, None),
-            KeyBinding::new("cmd-5", Page5, None),
-            KeyBinding::new("cmd-6", Page6, None),
-            KeyBinding::new("cmd-7", Page7, None),
-            KeyBinding::new("cmd-8", Page8, None),
-            KeyBinding::new("cmd-9", Page9, None),
-        ]);
+        keys(cx);
         menus(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_window_closed(|cx, _| {

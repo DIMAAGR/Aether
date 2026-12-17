@@ -38,7 +38,7 @@ impl Studio {
             let on = k == kind;
             lab = lab.child(
                 row()
-                    .id(("kind", i))
+                    .named(("kind", i))
                     .h(px(32.))
                     .px(px(8.))
                     .gap(px(8.))
@@ -71,7 +71,7 @@ impl Studio {
                     let key = name.to_string();
                     lab = lab.child(
                         row()
-                            .id(SharedString::from(format!("series-{name}")))
+                            .named(SharedString::from(format!("series-{name}")))
                             .h(px(30.))
                             .pl(px(28.))
                             .pr(px(8.))
@@ -153,7 +153,7 @@ impl Studio {
                 let one = st.n < 2;
                 Some(
                     row()
-                        .id(("bench", i))
+                        .named(("bench", i))
                         .h(tall(36.))
                         .px(px(8.))
                         .rounded(px(4.))

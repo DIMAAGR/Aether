@@ -236,7 +236,7 @@ impl Studio {
                 col()
                     .child(
                         row()
-                            .id(SharedString::from(format!("group-{name}")))
+                            .named(SharedString::from(format!("group-{name}")))
                             .h(tall(36.))
                             .gap(px(12.))
                             .border_b_1()
@@ -320,7 +320,7 @@ impl Studio {
             _ => (String::new(), t().sub),
         };
         row()
-            .id(SharedString::from(format!("case-{}", c.name)))
+            .named(SharedString::from(format!("case-{}", c.name)))
             .h(tall(32.))
             .pl(px(32.))
             .pr(px(4.))
@@ -419,7 +419,7 @@ impl Studio {
                 let delta = c.after.seconds - c.before.seconds;
                 let name = c.case.clone();
                 row()
-                    .id(("change", i))
+                    .named(("change", i))
                     .h(tall(32.))
                     .gap(px(12.))
                     .cursor_pointer()
@@ -551,7 +551,7 @@ impl Studio {
                     let status = self.data.batch.cases.iter().find(|x| &x.name == n).map_or("not in this batch".into(), |x| x.status.clone());
                     let name = n.clone();
                     row()
-                        .id(SharedString::from(format!("need-{n}")))
+                        .named(SharedString::from(format!("need-{n}")))
                         .h(px(23.))
                         .cursor_pointer()
                         .font_family(MONO)
@@ -579,7 +579,7 @@ impl Studio {
                         };
                         let batch = r.batch.clone();
                         row()
-                            .id(("run", i))
+                            .named(("run", i))
                             .justify_center()
                             .size(px(24.))
                             .rounded(px(4.))
@@ -631,7 +631,7 @@ impl Studio {
                 let name = b.name.clone();
                 let on = self.data.batch.name == b.name;
                 row()
-                    .id(("recent", i))
+                    .named(("recent", i))
                     .h(px(22.5))
                     .gap(px(8.))
                     .cursor_pointer()

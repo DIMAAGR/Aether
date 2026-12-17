@@ -170,7 +170,7 @@ impl Studio {
                 .child(self.inline(format!("quote-{i}"), x, cx))
                 .into_any_element(),
             Block::Code(x) => div()
-                .id(("code", i))
+                .named(("code", i))
                 .p(px(14.))
                 .rounded(px(6.))
                 .bg(t().field)
@@ -287,7 +287,7 @@ impl Studio {
                 let on = k == current;
                 index = index.child(
                     row()
-                        .id(SharedString::from(format!("doc-{s}-{i}")))
+                        .named(SharedString::from(format!("doc-{s}-{i}")))
                         .h(px(28.))
                         .px(px(8.))
                         .rounded(px(4.))
@@ -304,7 +304,7 @@ impl Studio {
                 let key = format!("docs:{s}");
                 index = index.child(
                     div()
-                        .id(SharedString::from(key.clone()))
+                        .named(SharedString::from(key.clone()))
                         .px(px(8.))
                         .py(px(4.))
                         .cursor_pointer()

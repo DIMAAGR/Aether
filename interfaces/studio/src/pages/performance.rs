@@ -68,7 +68,7 @@ impl Studio {
             .border_color(t().line)
             .children(TABS.iter().enumerate().map(|(i, name)| {
                 div()
-                    .id(("perf", i))
+                    .named(("perf", i))
                     .px(px(12.))
                     .py(px(8.))
                     .border_b_2()
@@ -278,7 +278,7 @@ impl Studio {
                 .child(
                     div().relative().flex_1().h_full().child(track()).child(
                         div()
-                            .id(SharedString::from(x.name))
+                            .named(SharedString::from(x.name))
                             .absolute()
                             .top(px(6.))
                             .h(px(16.))
@@ -532,7 +532,7 @@ impl Studio {
                         format!(
                             "{:.0}",
                             (t0.interrupt_wakeups + t0.idle_wakeups) as f64
-                                / (s.duration / 1000.).max(0.1)
+                                / (s.elapsed() / 1000.).max(0.1)
                         ),
                     ),
                 ],
@@ -562,7 +562,7 @@ impl Studio {
             .child(label("Session").pb(px(6.)))
             .child(pair("App", s.app(), 90.))
             .child(pair("Started", when(s.started), 90.))
-            .child(pair("Lasted", format::seconds(s.duration / 1000.), 90.))
+            .child(pair("Lasted", format::seconds(s.elapsed() / 1000.), 90.))
             .when(!s.origin.is_empty(), |d| {
                 d.child(pair("Origin", s.origin.clone(), 90.))
             })

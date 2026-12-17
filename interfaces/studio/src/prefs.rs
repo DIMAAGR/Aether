@@ -41,6 +41,10 @@ impl Default for Prefs {
 }
 
 fn file() -> Option<PathBuf> {
+    if cfg!(test) {
+        let name = format!("aether-studio-{}.json", std::process::id());
+        return Some(std::env::temp_dir().join(name));
+    }
     // Tests and screenshots point elsewhere, so they never touch real ones.
     if let Some(p) = std::env::var_os("AETHER_STUDIO_SETTINGS") {
         return Some(p.into());

@@ -8,7 +8,7 @@ use std::{
     io,
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
-        unix::fs::OpenOptionsExt,
+        unix::fs::{MetadataExt, OpenOptionsExt},
     },
     path::PathBuf,
     sync::Arc,
@@ -24,7 +24,7 @@ const SETTLE: Duration = Duration::from_millis(150);
 pub struct Watch {
     queue: Arc<OwnedFd>,
     thread: Option<JoinHandle<()>>,
-    pub paths: Vec<PathBuf>,
+    files: Vec<(PathBuf, u64)>,
 }
 
 fn change(ident: usize, filter: i16, flags: u16, fflags: u32) -> libc::kevent {
@@ -80,9 +80,24 @@ fn wait(queue: &OwnedFd) -> Option<libc::kevent> {
     }
 }
 
+fn identities(paths: &[PathBuf]) -> Vec<(PathBuf, u64)> {
+    paths
+        .iter()
+        .filter_map(|p| Some((p.clone(), p.metadata().ok()?.ino())))
+        .collect()
+}
+
 impl Watch {
+    /// Whether the watch still covers what `paths` name now. A file that was
+    /// created or replaced since then needs a new one.
+    pub fn covers(&self, paths: &[PathBuf]) -> bool {
+        identities(paths) == self.files
+    }
+    pub fn files(&self) -> usize {
+        self.files.len()
+    }
     /// Paths that do not exist are ignored. Dropping the value stops it.
-    pub fn new(paths: Vec<PathBuf>, notify: impl Fn() + Send + 'static) -> io::Result<Self> {
+    pub fn new(paths: &[PathBuf], notify: impl Fn() + Send + 'static) -> io::Result<Self> {
         // SAFETY: kqueue takes no argument and returns a new descriptor.
         let fd = unsafe { libc::kqueue() };
         if fd < 0 {
@@ -90,6 +105,8 @@ impl Watch {
         }
         // SAFETY: the descriptor was just created and has no other owner.
         let queue = Arc::new(unsafe { OwnedFd::from_raw_fd(fd) });
+        // Taken before the files open, so a change in between is not lost.
+        let known = identities(paths);
         let files: Vec<File> = paths
             .iter()
             .filter_map(|p| {
@@ -135,7 +152,7 @@ impl Watch {
         Ok(Self {
             queue,
             thread: Some(thread),
-            paths,
+            files: known,
         })
     }
 }
@@ -160,13 +177,19 @@ mod tests {
         let path = std::env::temp_dir().join(format!("aether-watch-{}", std::process::id()));
         let mut file = File::create(&path).unwrap();
         let (tx, rx) = mpsc::channel();
-        let watch = Watch::new(vec![path.clone(), "/missing".into()], move || {
+        let watch = Watch::new(&[path.clone(), "/missing".into()], move || {
             let _ = tx.send(());
         })
         .unwrap();
         assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
         file.write_all(b"x").unwrap();
         rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(watch.covers(std::slice::from_ref(&path)) && watch.files() == 1);
+        // An editor that saves by renaming leaves the old file behind.
+        let next = path.with_extension("next");
+        std::fs::write(&next, "y").unwrap();
+        std::fs::rename(&next, &path).unwrap();
+        assert!(!watch.covers(std::slice::from_ref(&path)));
         drop(watch);
         // The sender lives in the thread, so a closed channel proves the end.
         let end = std::time::Instant::now();

@@ -155,8 +155,11 @@ fn find_workspace(launch: &Launch, prefs: &Prefs) -> Option<PathBuf> {
             .find(|p| workspace::is_checkout(p))
             .map(Path::to_path_buf)
     });
+    // A checkout named by the person is the only candidate.
+    if let Some(p) = &launch.workspace {
+        return workspace::enter(p).ok();
+    }
     [
-        launch.workspace.clone(),
         env,
         prefs.repository.clone(),
         std::env::current_dir().ok(),
@@ -842,7 +845,7 @@ impl Studio {
             }
         };
         let mut nav = col()
-            .id("nav")
+            .named("nav")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -870,7 +873,7 @@ impl Studio {
                 let on = self.page == p;
                 nav = nav.child(
                     row()
-                        .id(SharedString::from(format!("nav-{}", p.name())))
+                        .named(SharedString::from(format!("nav-{}", p.name())))
                         .mx(px(8.))
                         .h(px(32.))
                         .flex_none()
@@ -922,7 +925,7 @@ impl Studio {
                     .when(wide, |d| {
                         d.child(
                             div()
-                                .id("collapse")
+                                .named("collapse")
                                 .p(px(4.))
                                 .cursor_pointer()
                                 .tooltip(tip("Toggle sidebar ⌘\\"))
@@ -1007,7 +1010,7 @@ impl Studio {
             )
             .child(
                 row()
-                    .id("search")
+                    .named("search")
                     .flex_none()
                     .w(px(300.))
                     .h(px(32.))
@@ -1032,7 +1035,7 @@ impl Studio {
                     .gap(px(14.))
                     .child(
                         row()
-                            .id("state")
+                            .named("state")
                             .min_w_0()
                             .gap(px(6.))
                             .child(dot(tone, 6.))
@@ -1041,7 +1044,7 @@ impl Studio {
                     )
                     .child(
                         row()
-                            .id("bell")
+                            .named("bell")
                             .relative()
                             .p(px(6.))
                             .cursor_pointer()
@@ -1101,15 +1104,17 @@ async fn pump(
                 (c.watched(&w), c.period(&w))
             })
             .await;
-        if watch.as_ref().is_none_or(|w| w.paths != paths) {
+        if watch.as_ref().is_none_or(|w| !w.covers(&paths)) {
+            // What changed while the files were read has no watch yet.
+            let _ = wake.try_send(());
             let wake = wake.clone();
-            watch = aether_admin::watch::Watch::new(paths, move || {
+            watch = aether_admin::watch::Watch::new(&paths, move || {
                 // One pending wakeup is enough, whatever the burst.
                 let _ = wake.try_send(());
             })
             .ok();
         }
-        let count = watch.as_ref().map_or(0, |w| w.paths.len());
+        let count = watch.as_ref().map_or(0, |w| w.files());
         this.update(cx, |this, _| this.data.watched = count)?;
         match period.or(watch.is_none().then_some(Duration::from_secs(5))) {
             Some(p) => {
@@ -1137,7 +1142,7 @@ impl Render for Studio {
         // Lists with their own scroll fill the page. The others scroll as one.
         let fills = self.page == Page::Logs;
         div()
-            .id("studio")
+            .named("studio")
             .key_context("Studio")
             .track_focus(&self.focus)
             .relative()
@@ -1206,7 +1211,7 @@ impl Render for Studio {
                             .into_any_element()
                     } else {
                         div()
-                            .id("page")
+                            .named("page")
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()

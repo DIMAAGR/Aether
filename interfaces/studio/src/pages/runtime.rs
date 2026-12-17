@@ -16,7 +16,7 @@ fn percent(v: f32) -> String {
 impl Studio {
     fn expand(&self, key: String, open: bool, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .id(SharedString::from(format!("expand-{key}")))
+            .named(SharedString::from(format!("expand-{key}")))
             .flex_none()
             .w(px(18.))
             .h(px(20.))
@@ -49,7 +49,7 @@ impl Studio {
         let usage = d.usage.values();
         let (mut cpu, mut memory, mut threads, mut files) = (0., 0, 0, 0);
         for l in usage {
-            cpu += l.now();
+            cpu += l.now().unwrap_or(0.);
             memory += l.resident();
             threads += l.threads();
             files += l.descriptors();
@@ -119,7 +119,7 @@ impl Studio {
                                 .child(format!("pid {} · {}", p.pid, p.name)),
                         )
                         .child(
-                            mono(percent(p.cpu))
+                            mono(p.cpu.map_or("—".into(), percent))
                                 .w(px(60.))
                                 .text_size(px(12.5))
                                 .text_color(t().muted)
@@ -208,14 +208,17 @@ impl Studio {
         let key = format!("session:{}", s.id);
         let totals = s.totals();
         let (cpu, memory) = match usage {
-            Some(u) if live => (percent(u.now()), format::bytes(u.resident())),
+            Some(u) if live => (
+                u.now().map_or("—".into(), percent),
+                format::bytes(u.resident()),
+            ),
             _ => (
                 format::millis(totals.cpu_ms),
                 format::bytes(totals.footprint),
             ),
         };
         row()
-            .id(SharedString::from(format!("session-{}", s.id)))
+            .named(SharedString::from(format!("session-{}", s.id)))
             .h(tall(34.))
             .px(px(8.))
             .gap(px(8.))
@@ -315,7 +318,7 @@ impl Studio {
         };
         let cells: Vec<(&str, String)> = match usage {
             Some(u) => vec![
-                ("CPU", percent(u.now())),
+                ("CPU", u.now().map_or("—".into(), percent)),
                 ("Physical", format::bytes(u.footprint())),
                 ("Resident", format::bytes(u.resident())),
                 ("Descriptors", u.descriptors().to_string()),

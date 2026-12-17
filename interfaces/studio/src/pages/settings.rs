@@ -66,7 +66,7 @@ impl Studio {
             .gap(px(2.))
             .children(SECTIONS.iter().enumerate().map(|(i, name)| {
                 row()
-                    .id(("section", i))
+                    .named(("section", i))
                     .h(px(32.))
                     .px(px(12.))
                     .rounded(px(6.))

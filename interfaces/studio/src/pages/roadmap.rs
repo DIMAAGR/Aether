@@ -71,7 +71,7 @@ impl Studio {
             let muted = color == t().sub;
             let mut block = col().rounded(px(8.)).when(on, |d| d.bg(t().field)).child(
                 row()
-                    .id(SharedString::from(format!("milestone-{}", x.code)))
+                    .named(SharedString::from(format!("milestone-{}", x.code)))
                     .h(tall(44.))
                     .px(px(8.))
                     .gap(px(12.))
@@ -167,7 +167,7 @@ impl Studio {
                     };
                     let id = task.id.clone();
                     row()
-                        .id(SharedString::from(format!("item-{}", task.id)))
+                        .named(SharedString::from(format!("item-{}", task.id)))
                         .h(tall(34.))
                         .pl(px(44.))
                         .pr(px(8.))
@@ -244,7 +244,7 @@ impl Studio {
             .children(found.links.iter().take(5).enumerate().map(|(i, (name, path))| {
                 let path = path.clone();
                 row()
-                    .id(("related", i))
+                    .named(("related", i))
                     .h(px(24.))
                     .cursor_pointer()
                     .text_size(px(12.))
@@ -257,7 +257,7 @@ impl Studio {
             }))
             .child(
                 row()
-                    .id("owner")
+                    .named("owner")
                     .h(px(24.))
                     .cursor_pointer()
                     .text_size(px(12.))

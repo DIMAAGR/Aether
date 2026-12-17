@@ -41,11 +41,11 @@ impl Studio {
             .collect();
         match self.view.app_sort {
             0 => list.sort_by_key(|a| {
-                std::cmp::Reverse(
-                    a.last(&d.sessions)
-                        .filter(|_| !a.package.is_empty())
-                        .map_or(0, |s| s.started),
-                )
+                let last = a
+                    .last(&d.sessions)
+                    .filter(|_| !a.package.is_empty())
+                    .map_or(0, |s| s.started);
+                std::cmp::Reverse((last, a.installation.is_some()))
             }),
             1 => list.sort_by_key(|a| a.name.to_lowercase()),
             _ => list.sort_by_key(|a| {
@@ -247,7 +247,7 @@ impl Studio {
                     .last(&self.data.sessions)
                     .filter(|_| !a.package.is_empty());
                 row()
-                    .id(("app", i))
+                    .named(("app", i))
                     .h(tall(48.))
                     .px(px(12.))
                     .gap(px(14.))
@@ -324,8 +324,11 @@ impl Studio {
                     )
                     .when(wide, |d| {
                         d.child(cell(
-                            usage.map_or("—".into(), |u| {
-                                format!("{} · {:.0}%", format::bytes(u.footprint()), u.now())
+                            usage.map_or("—".into(), |u| match u.now() {
+                                Some(cpu) => {
+                                    format!("{} · {cpu:.0}%", format::bytes(u.footprint()))
+                                }
+                                None => format::bytes(u.footprint()),
                             }),
                             110.,
                             t().muted,
@@ -379,7 +382,7 @@ impl Studio {
                 let on = key == Some(k.as_str());
                 let (color, state, session) = self.app_state(a);
                 col()
-                    .id(("card", i))
+                    .named(("card", i))
                     .w(px(148.))
                     .p(px(14.))
                     .gap(px(8.))
