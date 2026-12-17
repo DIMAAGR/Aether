@@ -14,6 +14,7 @@ A native Android compatibility layer for desktop operating systems.
 ![Architecture](https://img.shields.io/badge/architecture-ARM64-blue?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-orange?style=flat-square&logo=rust)
 ![Assembly](https://img.shields.io/badge/Assembly-ARM64-6366f1?style=flat-square)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](LICENSE)
 
 [Overview](#overview) • [Compatibility](#compatibility) • [Getting Started](#getting-started) • [Architecture](#architecture) • [Desktop Integration](#desktop-integration-vision) • [Roadmap](#roadmap) • [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) • [Contributing](#contributing)
 
@@ -351,6 +352,8 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 [Post-M06 exit criteria](docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) keep M07 gated on structural and interactive performance. The installed [Counter](tasks/136-workers.md) used 16 supervised child processes, down from 17, with ANGLE acquired on demand. The [text classifier](tasks/140-servicos.md) was omitted for reviewed label-only profiles. [Gesture measurements](tasks/137-gestos.md) distinguish immediate and spaced clicks. SystemServer, user readiness and the launch VM remain on the path.
 
 [Counter execution audit](docs/research/counter_execution_audit.html) · [AET-133](tasks/133-correlacao-counter.md) verified gesture correlation and loss recovery. All [43 M06 cases](tasks/evidencias/043/133/m06-c9fe61fcb2.jsonl) and [42 M05 cases](tasks/evidencias/043/133/m05-62835fb34e.jsonl) passed, including the M00 baseline. Two installed runs reached the first Metal frame in 8.767 s and 11.021 s after command entry. Preparing AppKit offscreen reduced the median first-packet-to-display interval from 365 ms to 116 ms in a four-run experiment. Separate gesture checks verified 0 → 1 → 2 on the APK's drawable. These samples do not establish a general startup or latency guarantee.
+
+[Counter execution map](docs/research/counter_execution_board.html) · Source-linked launch and input path, measured historical spans and outstanding instrumentation (AET-132/043).
 
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 
@@ -922,6 +925,12 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 Start with a documentation or fixture contribution. The initial proposals cover a 16 KiB ELF preflight and one upstream Bionic test inventory entry. For deeper work, browse the roadmap and the help wanted list.
 
 [Contributor guide](CONTRIBUTING.md) · [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [Help wanted](https://github.com/DIMAAGR/Aether/labels/help%20wanted) · [Engineering rules](AGENTS.md)
+
+---
+
+## License
+
+Aether's original code is licensed under the [Apache License, Version 2.0](LICENSE). Third-party components retain their respective licenses and notices. See [NOTICE](NOTICE), [third-party notices](THIRD_PARTY_NOTICES.md), and the [upstream provenance register](docs/compatibility/proveniencia-upstream.md).
 
 ---
 

@@ -1,0 +1,11 @@
+Aether
+Copyright 2026 Italo Matos and the Aether contributors
+
+Aether includes adaptations and generated data derived from the Android
+Open Source Project (AOSP), including code carrying the following notice:
+Copyright (C) The Android Open Source Project
+Licensed under the Apache License, Version 2.0.
+
+Original copyright and attribution notices remain applicable. See
+THIRD_PARTY_NOTICES.md and docs/compatibility/proveniencia-upstream.md
+for the component inventory, upstream references, and distribution scope.

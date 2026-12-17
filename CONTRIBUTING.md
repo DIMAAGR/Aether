@@ -31,3 +31,7 @@ tests/verify.sh
 ## Submit a pull request
 
 Link the AET task or bug, describe the observed contract and list the checks you ran. State any gaps in verification. Update the task and its evidence when completing work. Follow the [roadmap automation guide](.github/roadmap/README.md) to regenerate the public catalogue.
+
+## License and third-party contributions
+
+Original contributions to Aether are submitted under the [Apache License, Version 2.0](LICENSE), unless explicitly stated otherwise. Only submit material you have the right to contribute under its applicable terms. Keep existing third-party copyright, license and attribution notices intact, identify upstream revisions and modifications, and update [third-party notices](THIRD_PARTY_NOTICES.md) and the [provenance register](docs/compatibility/proveniencia-upstream.md) when introducing external material. Do not submit proprietary Android or vendor artifacts without permission to redistribute them.

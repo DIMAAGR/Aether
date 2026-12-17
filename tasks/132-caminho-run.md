@@ -8,6 +8,8 @@
 
 [Fechamento e redimensionamento antes do primeiro quadro](evidencias/118/primeiro-quadro.md) · AET-032, AET-033 e AET-132.
 
+[Mapa de execução do Counter](../docs/research/counter_execution_board.html) · [SVG](../docs/research/counter_execution_map.svg). Investigação da revisão 00fda47 com o traço ddb154de53: 7,822 s até spawn do APK e 2,833 s até Metal. O percurso de dois cliques está mapeado por inspeção, sem latência individual medida. Não fecha critérios de aceite nem substitui regressão.
+
 ## Uso e retenção
 
 No checkout provisionado, compilar com `cargo build --release --locked --features keystore`. O executável precisa da janela produzida em OUT_DIR pelo mesmo build. Esse arranjo ainda não é um pacote distribuível.
