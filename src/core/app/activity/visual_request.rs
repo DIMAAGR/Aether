@@ -1,6 +1,57 @@
 //! One private channel per visual session. The Android adapter can report
 //! readiness and observed identities, but cannot choose the requested window.
 use super::*;
+use std::sync::{Arc, OnceLock, Weak};
+
+#[derive(Clone, Default)]
+pub(super) struct Decisions {
+    pub cache: Arc<OnceLock<bool>>,
+    pub dispatch: DispatchGate,
+}
+
+// Shared only by the two supervisors in this session. The adapter never
+// receives the gate. Only the live owner of the request can publish it.
+#[derive(Clone, Default)]
+pub(super) struct DispatchGate(Arc<OnceLock<Weak<Dispatch>>>);
+
+struct Dispatch {
+    root: std::path::PathBuf,
+    volume: File,
+    owner: [u8; 16],
+    app: VisualFixture,
+    installed: File,
+}
+
+impl DispatchGate {
+    fn publish(
+        &self,
+        request: &VisualRequest,
+        root: &Path,
+        volume: &File,
+        owner: [u8; 16],
+    ) -> io::Result<Arc<Dispatch>> {
+        let lease = Arc::new(Dispatch {
+            root: root.into(),
+            volume: volume.try_clone()?,
+            owner,
+            app: request.app,
+            installed: request.installed.try_clone()?,
+        });
+        self.0.set(Arc::downgrade(&lease)).map_err(|_| DENIED)?;
+        Ok(lease)
+    }
+
+    pub(super) fn forward(&self, input: &mut impl Write, byte: u8) -> io::Result<()> {
+        let grant = self.0.get().and_then(Weak::upgrade).ok_or(DENIED)?;
+        verify_owner(&grant.root, &grant.volume, &grant.owner)?;
+        let current = installed_file(&grant.volume, grant.app.package())?.metadata()?;
+        let pinned = grant.installed.metadata()?;
+        if pinned.nlink() != 1 || (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
+            return Err(DENIED.into());
+        }
+        input.write_all(&[byte])
+    }
+}
 
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
 const INODE: &std::ffi::CStr = c"aether.android.inode";
@@ -14,7 +65,7 @@ pub(super) enum VisualOutcome {
 
 pub(super) struct Hosted<'a> {
     pub logs: &'a Path,
-    pub cache: &'a std::sync::OnceLock<bool>,
+    pub decisions: &'a Decisions,
     pub counter_text: bool,
 }
 
@@ -224,13 +275,17 @@ impl VisualRequest {
         channel.write_all(&[selector])?;
         let mut receipt = [0; 17];
         channel.read_exact(&mut receipt)?;
-        if let Some(Hosted { logs, cache, .. }) = &hosted {
+        if let Some(Hosted {
+            logs, decisions, ..
+        }) = &hosted
+        {
             // The adapter holds the volume lock here. Accept no paths, hashes
             // or time values from it. This receipt never authorizes a launch.
             self.check_dispatch(&receipt, b'C')?;
             verify_owner(root, volume, owner)?;
             let decision = package_cache::prepare(volume, *owner, logs)?;
-            cache
+            decisions
+                .cache
                 .set(decision[1] != 0)
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
             channel.write_all(&decision)?;
@@ -238,9 +293,15 @@ impl VisualRequest {
         }
         self.check_dispatch(&receipt, selector)?;
         verify_owner(root, volume, owner)?;
+        // Keep the dispatch valid only until the storage response or EOF.
+        let dispatch = hosted
+            .as_ref()
+            .map(|host| host.decisions.dispatch.publish(&self, root, volume, *owner))
+            .transpose()?;
         channel.write_all(&[3])?;
         let mut proof = [0; 56];
         channel.read_exact(&mut proof)?;
+        drop(dispatch);
         self.check_storage(volume, proof)?;
         admit(channel, root, volume, owner)?;
         if let Some(host) = hosted {
@@ -430,6 +491,59 @@ mod tests {
             }
             Ok(())
         })
+    }
+
+    #[test]
+    fn dispatch_gate_requires_same_live_owner_and_code_at_write() -> io::Result<()> {
+        for fault in [
+            "ok",
+            "absent",
+            "expired",
+            "removed",
+            "renamed",
+            "owner",
+            "duplicate",
+        ] {
+            fixture(|root, volume, request| {
+                let owner = [7; 16];
+                private_files::publish(volume, b"identity", &owner, false)?;
+                let gate = DispatchGate::default();
+                let consumer = gate.clone();
+                let path = root.join(format!(
+                    "data/app/~~slot/{}-slot/base.apk",
+                    request.app.package()
+                ));
+                let mut lease = None;
+                if fault != "absent" {
+                    lease = Some(gate.publish(&request, root, volume, owner)?);
+                }
+                match fault {
+                    "expired" => drop(lease.take()),
+                    "removed" => fs::remove_file(&path)?,
+                    "renamed" => {
+                        fs::rename(&path, path.with_extension("old"))?;
+                        fs::write(&path, b"private fixture")?;
+                    }
+                    "owner" => {
+                        private_files::publish(volume, b"identity", &[9; 16], true)?;
+                    }
+                    "duplicate" => assert!(gate.publish(&request, root, volume, owner).is_err()),
+                    _ => (),
+                }
+                let mut sent = Vec::new();
+                let result = consumer.forward(&mut sent, 3);
+                if matches!(fault, "ok" | "duplicate") {
+                    result?;
+                    assert_eq!(sent, [3]);
+                } else {
+                    assert!(result.is_err(), "{fault}");
+                    assert!(sent.is_empty());
+                }
+                drop(lease);
+                Ok(())
+            })?;
+        }
+        Ok(())
     }
 
     #[test]

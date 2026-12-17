@@ -1,0 +1,8 @@
+{"app_pid":19612,"client_pid":19596,"codes":[169,11,114,11,169,140],"cpu_dispatch_ns":5122166,"cpu_unlock_ns":4534333,"dispatch_bytes":1884568,"drops":1,"lookup":1,"metal_ns":8759677292,"native":true,"presentations":8,"reaped":16,"session":"activity-fbadbdb08c2d30f81bca98bd8a65b74d","start_ns":3661781583}
+declined authority.stderr:/role=shell name=activity code=114/d
+declined activation.jsonl:/worker.installer.before_dispatch/d
+declined activation.jsonl:/session.readiness.withdrawn/d
+declined preview.stdout:/revoked/d
+declined managed.stdout:/visual: finish accepted/d
+declined installer.stderr:/code=11/d
+declined installer.stdout:/ActivityManager accepted/d

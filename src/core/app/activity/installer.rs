@@ -25,6 +25,7 @@ impl Step {
 }
 
 pub(super) struct Plan {
+    dispatch: visual_request::DispatchGate,
     trace: bool,
     input: PathBuf,
     app: VisualFixture,
@@ -32,7 +33,13 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    pub(super) fn new(phase: &Phase, client: &Path, digest: &str, trace: bool) -> io::Result<Self> {
+    pub(super) fn new(
+        dispatch: visual_request::DispatchGate,
+        phase: &Phase,
+        client: &Path,
+        digest: &str,
+        trace: bool,
+    ) -> io::Result<Self> {
         let app = VisualFixture::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
         let mut input = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target/differential/framework-probe/direct/client");
@@ -49,6 +56,7 @@ impl Plan {
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         };
         Ok(Self {
+            dispatch,
             trace,
             input,
             app,
@@ -112,6 +120,7 @@ impl Plan {
             }
         }
         Ok(Client {
+            dispatch: self.dispatch,
             native,
             trace: self.trace,
             command,
@@ -124,6 +133,7 @@ impl Plan {
 }
 
 pub(super) struct Client {
+    dispatch: visual_request::DispatchGate,
     native: bool,
     trace: bool,
     command: Command,
@@ -136,6 +146,7 @@ pub(super) struct Client {
 impl Client {
     pub(super) fn serve(self) -> io::Result<()> {
         let Self {
+            dispatch,
             native,
             trace,
             mut command,
@@ -193,7 +204,11 @@ impl Client {
                             },
                         )?;
                     }
-                    input.write_all(&[byte])?;
+                    if op[0] == b'D' {
+                        dispatch.forward(&mut input, byte)?;
+                    } else {
+                        input.write_all(&[byte])?;
+                    }
                     control.write_all(b"+")?;
                     continue;
                 }
@@ -221,6 +236,51 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn control_order_alone_cannot_release_dispatch_to_child() -> io::Result<()> {
+        use std::os::unix::fs::DirBuilderExt;
+        for ops in [b"CD".as_slice(), b"CUD", b"CUU", b"CU"] {
+            let mut id = [0; 16];
+            process::entropy(&mut id)?;
+            let logs = std::env::temp_dir().join(format!("shell-{:032x}", u128::from_ne_bytes(id)));
+            fs::DirBuilder::new().mode(0o700).create(&logs)?;
+            let (control, mut adapter) = UnixStream::pair()?;
+            let mut command = Command::new("/bin/dd");
+            command
+                .args(["bs=1", "count=2"])
+                .env_clear()
+                .stdin(Stdio::piped());
+            let client = Client {
+                dispatch: Default::default(),
+                native: true,
+                trace: false,
+                command,
+                component: "unused",
+                step: Step::Launch,
+                control,
+                logs: logs.clone(),
+            };
+            adapter.write_all(ops)?;
+            adapter.shutdown(std::net::Shutdown::Write)?;
+            let error = client.serve().unwrap_err();
+            let mut replies = Vec::new();
+            adapter.read_to_end(&mut replies)?;
+            assert_eq!(replies.len(), if ops == b"CD" { 4 } else { 5 });
+            assert_eq!(
+                error.kind(),
+                if ops == b"CU" {
+                    io::ErrorKind::UnexpectedEof
+                } else {
+                    io::ErrorKind::PermissionDenied
+                }
+            );
+            let bytes = fs::read(logs.join("installer.stdout"))?;
+            assert!(bytes.is_empty() || bytes == [1]);
+            fs::remove_dir_all(logs)?;
+        }
+        Ok(())
+    }
+
     #[test]
     fn provisioning_has_no_dispatch_and_unlock_cannot_repeat() {
         for mut step in [Step::Install, Step::Prepare, Step::Launch] {

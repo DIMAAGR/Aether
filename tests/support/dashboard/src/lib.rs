@@ -1,4 +1,6 @@
 //! Offline report for completed M06 journals. No worker or APK is launched.
+mod launch;
+pub use launch::launch_sample;
 mod workers;
 use serde_json::{Value, json};
 use std::{

@@ -54,7 +54,7 @@ impl Domain {
         adapter: &Command,
         client: &Path,
         digest: &str,
-        cache: std::sync::Arc<std::sync::OnceLock<bool>>,
+        decisions: visual_request::Decisions,
     ) -> io::Result<Self> {
         let mut roles = [
             "servicemanager",
@@ -92,8 +92,9 @@ impl Domain {
             }
         }
         Ok(Self {
-            managed: managed::Plan::new(&command, phase, digest, cache)?,
+            managed: managed::Plan::new(&command, phase, digest, decisions.cache)?,
             installer: installer::Plan::new(
+                decisions.dispatch,
                 phase,
                 client,
                 digest,

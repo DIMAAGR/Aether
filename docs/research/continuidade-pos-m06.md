@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base ba95318. [Build 22](../../tasks/135-cliente.md#resultado-do-build-22) 0.6.4+22. Decisão direta do Core para D nos dois clientes, controle restaurado, medições reprocessadas com launch_cost em Rust. 2/2 aberturas funcionais, compilação concorrente no controle. Próximo lote AET-135/148, negativas de resolução em sessão supervisionada e redução dos sinais retransmitidos pelo adaptador. Manter o oráculo JNI separado. Verificar espaço e carga antes da série. M06/M05/M00 autorizados no encerramento, M07 bloqueado.
+
 17/12 · Base a9a31e5. [Consulta imediata](../../tasks/135-cliente.md#consulta-imediata-verificada) validada em Counter. Próximo lote AET-135/136/148, verificar negativas no limite entre cliente e supervisor e automatizar a leitura das tentativas sem alterar o oráculo JNI. Espaço livre oscilando com builds externos. Conferir df antes de sessões. Nenhuma suíte de encerramento iniciada.
 
 17/12 · Base 501755e. [Build 21](../../tasks/135-cliente.md#resultado-do-build-21) experimental, controle padrão restaurado. 4/4 Counter, 64/64 filhos recolhidos. Studio só nos controles. Sem aceite de latência. Próximo lote AET-135/136/148, investigar getService versus checkService em host_service.rs, artd.rs e launch/mod.rs, espera sem sondagem, recusas de PM e AMS sem lançamento, ciclo de vida e oráculo independente. Não substituir a verificação JNI. M06, M05 e M00 autorizados no encerramento. M07 bloqueado.

@@ -7,6 +7,30 @@ fn unsigned(v: &Value) -> io::Result<u64> {
     v.as_u64().ok_or_else(|| BAD.into())
 }
 
+pub(super) fn cpu(start: &Value, end: &Value) -> io::Result<u64> {
+    let n = start["timebase"][0]
+        .as_u64()
+        .filter(|&x| x > 0)
+        .ok_or(BAD)?;
+    let d = start["timebase"][1]
+        .as_u64()
+        .filter(|&x| x > 0)
+        .ok_or(BAD)?;
+    if start["pid"] != end["pid"]
+        || start["start_ticks"].as_u64().is_none()
+        || start["start_ticks"] != end["start_ticks"]
+        || start["timebase"] != end["timebase"]
+    {
+        return Err(BAD.into());
+    }
+    let delta = |key: &str| end[key].as_u64()?.checked_sub(start[key].as_u64()?);
+    let ticks = delta("user_ticks")
+        .ok_or(BAD)?
+        .checked_add(delta("system_ticks").ok_or(BAD)?)
+        .ok_or(BAD)?;
+    u64::try_from(u128::from(ticks) * u128::from(n) / u128::from(d)).map_err(|_| BAD.into())
+}
+
 fn describe(name: &str, rows: &[&Value], origin: u64) -> io::Result<Value> {
     let first = rows[0];
     let last = rows.last().ok_or(BAD)?;
@@ -79,10 +103,8 @@ fn describe(name: &str, rows: &[&Value], origin: u64) -> io::Result<Value> {
             .zip(end[field].as_u64())
             .map(|(a, b)| b - a))
     };
-    if let (Some(user), Some(system)) = (delta("user_ticks")?, delta("system_ticks")?) {
-        let ticks = user.checked_add(system).ok_or(BAD)?;
-        let ns = u128::from(ticks) * u128::from(n) / u128::from(d);
-        out["cpu_ns"] = json!(u64::try_from(ns).map_err(|_| BAD)?);
+    if let (Some(_), Some(_)) = (delta("user_ticks")?, delta("system_ticks")?) {
+        out["cpu_ns"] = json!(cpu(start, end)?);
     }
     for key in ["idle_wakeups", "disk_read", "disk_write"] {
         if let Some(value) = delta(key)? {

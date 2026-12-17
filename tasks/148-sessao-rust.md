@@ -151,3 +151,7 @@ Em 17/12 o mantenedor priorizou a retomada do desempenho. Integrar gradualmente 
 [Cliente do build 21](135-cliente.md#candidato-isolado-para-a-abertura-instalada) · conferir os intervalos de CPU junto dos sinais do Core em processo separado. Manter registro do cliente ART como controle.
 
 [Resultado do build 21](135-cliente.md#resultado-do-build-21) · 64 filhos recolhidos em quatro aberturas. Cliente experimental em Rust, supervisão do adaptador ainda em Python.
+
+[Plano do build 22](135-cliente.md#vínculo-direto-do-despacho-no-build-22) · decisão do Core no supervisor e validação offline independente das duas rotas.
+
+[Resultado do build 22](135-cliente.md#resultado-do-build-22) · decisão direta entre supervisores Rust, 32/32 processos recolhidos. O adaptador ainda transmite U e D.

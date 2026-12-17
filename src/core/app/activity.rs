@@ -423,7 +423,7 @@ fn session(
             format!("{start},{resolved},{}", uptime_ns()?),
         );
     }
-    let cache = std::sync::Arc::new(std::sync::OnceLock::new());
+    let decisions = visual_request::Decisions::default();
     let evaluator = if hosted {
         snapshot::create(session_logs, snapshot::Role::System)?;
         system_profile::stage(session_logs)?;
@@ -435,7 +435,7 @@ fn session(
             &command,
             client,
             digest,
-            cache.clone(),
+            decisions.clone(),
         )?)
     } else {
         None
@@ -470,7 +470,7 @@ fn session(
                         &id,
                         hosted.then_some(visual_request::Hosted {
                             logs: session_logs,
-                            cache: cache.as_ref(),
+                            decisions: &decisions,
                             counter_text: audit
                                 && std::env::var("AETHER_COUNTER_TEXT").as_deref() == Ok("1"),
                         }),

@@ -191,3 +191,33 @@ Plano AET-135/136/148. Usar o mesmo pedido inicial do controle para package e ac
 17/12 · [Counter instalado](evidencias/135/get21.jsonl) no mesmo host, toolchain e perfil do build 21. [Onze amostras de carga](evidencias/141/native21get-load.jsonl) sem Studio ou CPU de compilação. A autoridade registrou código 1 para package e activity pelo PID 15762. Os descritores e as seis operações foram confirmados. CPU até D de 5,9515 ms, 1900952 bytes atribuídos em D. Primeiro Metal em 8583,502 ms, oito quadros apresentados, um descarte. 16/16 recolhidos, zero forçados. Ensaio isolado da feature com a CLI comum restaurada, sem promoção.
 
 Reprodução com os comandos anteriores, usando um novo nome aether-native-21-get para a cópia experimental e verificando binder-interest em authority.stderr. Logs locais run-20261217-135627.7VbA4v4b até 135751.xMQa4bUt, 49 testes com a feature, dois de ofertas no controle, Clippy e formatação. Compilação normal 135804.2AhXF2ag, CLI 135828.a8XKOShY, conferência 135845.NDLB6de8. Negativas de resposta exercitadas localmente, falta o ciclo de remoção e recusa em sessão.
+
+### Vínculo direto do despacho no build 22
+
+Base ba95318, AET-135/136/146/148. Em session.py:2948–2963 o adaptador espera a identidade após desbloqueio, pede couple e retransmite D. VisualRequest::authorize valida geração, seletor, titular e inode antes de responder 3. Client::serve valida U antes de D em Step, mas até aqui a associação entre D e a resposta 3 dependia do sequenciamento Python. O ciclo da aplicação ainda exige armazenamento, admissão e attach separados. Manter esses controles para ambos os clientes.
+
+Plano. Em core/app/activity criar por sessão dois resultados distintos para o cache e para o despacho. Compartilhar a decisão de despacho entre authorize e installer por referência fraca de uso único, sem novo canal, processo ou FD herdado pelo cliente. A referência expira se o pedido termina. Após U e antes de enviar D verificar o titular e reencontrar o mesmo APK por diretório, dispositivo e inode. Um booleano persistiria após perda do dono. Um novo serviço duplicaria a admissão já no Core. Não substituir assinatura PM, nem considerar a verificação de caminho atômica com a execução. Reverter em conjunto caso o controle válido seja recusado.
+
+Negativas em fixture privada com titular, remoção, troca de caminho, ausência de decisão, perda do dono e repetição. Testar pipe e encerramento com filho local sem APK. Reprocessar em Rust sessões completas do Counter a partir de activation.jsonl, authority.stderr, installer.stderr, managed.stdout e preview.stdout. Conferir os dois proxies, as seis operações, PID e encarnação, ordem dos marcadores, CPU antes de D, primeiro Metal e recolhimento. Rejeitar rastro incompleto ou divergente. Preservar o oráculo JNI do laboratório. Executar o mesmo Counter instalado em controle e candidato, com logs, além de testes do painel, Clippy, formatação e quadro. Reservar a série de desempenho e regressão geral para os critérios comuns.
+
+### Resultado do build 22
+
+17/12/2026, macOS 27 ARM64, Rust 1.100.1, Counter instalado Android 15. [Binários](evidencias/135/build22.sha256) 0.6.4+22. O Core compartilha uma referência fraca por sessão com o supervisor. A autorização dura até receber a prova de armazenamento ou sair com erro. Step consome a transição uma vez. Antes de enviar o byte, o supervisor confere a titularidade, o caminho e o inode fixado. A checagem não cobre alteração do conteúdo no mesmo inode nem substitui a admissão do processo. Nenhum descritor novo no filho. As fases de instalação e preparo continuam sem D.
+
+[Leitor Rust](evidencias/135/launch22.jsonl) e [controle independente](evidencias/135/control22.jsonl) concordaram nas duas aberturas. Cada uma registrou getService para package e activity, dois descritores, seis operações, encerramento do app, revogação do preview e 16/16 processos recolhidos sem uso forçado de kill. [Controle ART](evidencias/141/control22-load.jsonl) com compilação simultânea até 30,3%, 720,049 ms de CPU do shell até D, 11361,810 ms até Metal e cinco quadros. [Candidato Rust](evidencias/141/native22-load.jsonl) com 5,122 ms de CPU até D, 8759,677 ms até Metal e oito quadros. Um descarte em cada. Par funcional, insuficiente para aprovar latência.
+
+O leitor launch_cost do painel opera em diretórios de sessões instaladas, sem atribuir aprovação à suíte. [Cinco sessões anteriores](evidencias/135/replay22.jsonl) reproduzidas dentro do arredondamento dos totais originais, inclusive as duas com checkService. [Sete cópias incompletas recusadas](evidencias/135/negatives22.txt). Em fixture local a decisão ausente, perda da referência, remoção, troca de inode ou titular falharam antes da escrita. Segunda publicação recusada. No teste com /bin/dd e controle por socket, CD, CUD sem decisão, CUU e EOF após CU não enviaram 3. Esses testes não reproduzem remoção pelo PackageManager real.
+
+Logs run-20261217-140347.rbk74ZgX até 140436.SUW51d81, 51 testes da seleção experimental e 57 do controle com sobreposição, 14 do adaptador e 29 do painel. Clippy, formatação, quadro e diff limpos. Comparação histórica 140451.O1ka1Nbi. Build comum e versões 140505.3ZT0m0aZ a 140557.XGAvzbPr. Sessões 140601.oNYTvzD4 e 140618.9wxjNTFB. Leitores 140638.aXM4OLku e 140645.YoWBiaim, comparação 140653.JuWEtKmA e negativas 140702.EvrzQatF.
+
+```sh
+cargo test --locked --features native-launch-client --lib -- --include-ignored host_service binder::offers core::app::activity
+cargo build --release --locked --features native-launch-client
+cp -n target/release/aether target/release/aether-native-22
+cargo build --release --locked --features keystore
+target/release/aether run dev.aether.probes.counter -l --hold 1
+target/release/aether-native-22 run dev.aether.probes.counter -l --hold 1
+cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example launch_cost -- target/differential/activity-{e93a9607,fbadbdb0}*
+```
+
+Para novas tentativas, usar os dois diretórios emitidos pela CLI. Restam recusas integradas de PM e AMS, instalação e a matriz de desempenho.

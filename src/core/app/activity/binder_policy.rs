@@ -43,9 +43,9 @@ impl Evaluator {
         adapter: &Command,
         client: &Path,
         digest: &str,
-        cache: std::sync::Arc<std::sync::OnceLock<bool>>,
+        decisions: visual_request::Decisions,
     ) -> io::Result<Self> {
-        let domain = binder_domain::Domain::prepare(phase, adapter, client, digest, cache)?;
+        let domain = binder_domain::Domain::prepare(phase, adapter, client, digest, decisions)?;
         let phase = match phase {
             Phase::Install => b'I',
             Phase::Prepare => b'P',
