@@ -269,25 +269,41 @@ def writable(tree):
             os.chmod(d, 0o755)
 
 
-def verify_existing(final, record, pins):
+def verify_existing(final, record, pins, *, tree=None):
     """Recheck a published projection: same record, pins still active, every byte."""
     published = json.loads((final / "record.json").read_text())
     refuse(published == record, f"projeção existente divergente: {final.name}")
     check_record_pins(published, pins)
     refuse(sha_bytes((final / "container.apex").read_bytes()) == record["container_sha256"], "projeção alterada: contêiner")
+    # A session verifies the exact APFS clone consumed by its class loader.
+    # Standalone verification still checks the published tree.
+    tree = final / "tree" if tree is None else tree
+    refuse(not tree.is_symlink() and tree.is_dir(), "raiz de projeção inválida")
+    entries = (final / "entries.tsv").read_bytes()
+    # Reject links and inaccessible subtrees before following any entry.
+    def failed(error):
+        raise error
+    actual = {"/"}
+    for root, dirs, files in os.walk(tree, onerror=failed):
+        for name in dirs + files:
+            node = Path(root, name)
+            refuse(not node.is_symlink(), "link na projeção")
+            actual.add("/" + str(node.relative_to(tree)))
     seen = set()
-    for line in (final / "entries.tsv").read_text().splitlines():
+    for line in entries.decode().splitlines():
         kind, path, mode, uid, gid, label, digest = line.split("\t")
-        target = final / "tree" / path.lstrip("/")
+        refuse(path.startswith("/") and not path.startswith("//") and ".." not in Path(path).parts
+               and str(Path(path)) == path and path in actual and path not in seen and kind in ("dir", "file"),
+               "entrada inválida na projeção")
+        target = tree / path.lstrip("/")
         seen.add(path)
         if kind == "file":
             refuse(target.is_file() and not target.is_symlink() and sha_bytes(target.read_bytes()) == digest,
                    f"projeção alterada: {path}")
         else:
             refuse(target.is_dir() and not target.is_symlink(), f"projeção alterada: {path}")
-    actual = {"/" + str(Path(d, n).relative_to(final / "tree")) for d, dirs, files in os.walk(final / "tree")
-              for n in dirs + files} | {"/"}
     refuse(actual == seen, f"projeção alterada: entradas {sorted(actual ^ seen)[:4]}")
+    return entries
 
 
 def check_record_pins(record, pins):
@@ -417,36 +433,45 @@ def input_file(directory, name, data):
 def check_classpaths(classpaths, projections):
     """The boot and system server classpaths of the session list exactly the
     jars each projected module exports through etc/classpaths."""
+    pins = load_pins()
+    verified = []
+    for projection in map(Path, projections):
+        record = json.loads((projection / "record.json").read_text())
+        verify_existing(projection, record, pins)
+        verified.append((projection / "tree", record))
+    return check_verified_classpaths(classpaths, verified)
+
+
+def check_verified_classpaths(classpaths, verified):
+    """Call only on the same trees just validated by verify_existing."""
     lines = Path(classpaths).read_text().splitlines()
     session = {"boot": lines[0].split(":"), "system_server": lines[1].split(":")}
     # packages/modules/common/proto/classpaths.proto r1.
     protos = {"boot": ("bootclasspath.pb", 1), "system_server": ("systemserverclasspath.pb", 2)}
-    report, pins = {}, load_pins()
-    for projection in map(Path, projections):
-        record = json.loads((projection / "record.json").read_text())
-        verify_existing(projection, record, pins)
+    report = {}
+    for tree, record in verified:
         module = record["module"]
         prefix = f"/apex/{module}/"
         report[module] = {"root": record["hashtree_root"]}
         if module == APEX["TETHERING"]:
             # STANDALONE_SYSTEMSERVER_JARS is separate from SYSTEMSERVERCLASSPATH.
             standalone = prefix + "javalib/service-connectivity.jar"
-            server = classpath_jars((projection / "tree/etc/classpaths/systemserverclasspath.pb").read_bytes())
-            refuse(server == [(standalone, 4)] and (projection / "tree/javalib/service-connectivity.jar").is_file(),
+            server = classpath_jars((tree / "etc/classpaths/systemserverclasspath.pb").read_bytes())
+            refuse(server == [(standalone, 4)] and (tree / "javalib/service-connectivity.jar").is_file(),
                    "standalone connectivity classpath mismatch")
-            boot = classpath_jars((projection / "tree/etc/classpaths/bootclasspath.pb").read_bytes())
+            boot = classpath_jars((tree / "etc/classpaths/bootclasspath.pb").read_bytes())
             wanted = [jar for jar in session["boot"] if jar.startswith(prefix)]
             refuse(len(wanted) == 3 and boot == [(jar, 1) for jar in wanted],
                    "tethering bootclasspath order mismatch")
             report[module]["standalone"] = [standalone]
         for name, (proto, kind) in protos.items():
-            source = projection / "tree/etc/classpaths" / proto
+            source = tree / "etc/classpaths" / proto
             jars = classpath_jars(source.read_bytes()) if source.exists() else []
             exported = {path for path, value in jars if value == kind}
             listed = {path for path in session[name] if path.startswith(prefix)}
             refuse(listed == exported, f"classpath {name} diverge de {module}: {sorted(listed ^ exported)}")
             for path in listed:
-                refuse((projection / "tree" / path[len(prefix):]).is_file(),
+                refuse((tree / path[len(prefix):]).is_file(),
                        f"jar do classpath ausente na projeção: {path}")
             report[module][name] = sorted(listed)
     return report

@@ -1,0 +1,42 @@
+{"number": 3, "name": "service_consumers_test", "component": "Local › Binder", "contract": "Consumidores, ofertas e primeiros despachos", "status": "APPROVED", "reason": "", "seconds": 0.056, "log": "service_consumers_test.log"}
+{"number": 2, "name": "worker_inventory_test", "component": "Local › Sessão", "contract": "Workers, memória e procedência das amostras", "status": "APPROVED", "reason": "", "seconds": 0.057, "log": "worker_inventory_test.log"}
+{"number": 4, "name": "counter_clicks_test", "component": "Local › Entrada", "contract": "Correlação dos gestos e recibos do Counter", "status": "APPROVED", "reason": "", "seconds": 0.082, "log": "counter_clicks_test.log"}
+{"number": 1, "name": "counter_memory_test", "component": "Local › Memória", "contract": "Amostras por processo e intervalo estável", "status": "APPROVED", "reason": "", "seconds": 0.105, "log": "counter_memory_test.log"}
+{"number": 6, "name": "service_inventory_test", "component": "Local › SystemServer", "contract": "Fases, callbacks e gerações Binder", "status": "APPROVED", "reason": "", "seconds": 0.061, "log": "service_inventory_test.log"}
+{"number": 5, "name": "counter_board_test", "component": "Local › Desempenho", "contract": "Diagramas e procedência das evidências", "status": "APPROVED", "reason": "", "seconds": 0.069, "log": "counter_board_test.log"}
+{"number": 7, "name": "graphics_profile_test", "component": "Local › Desempenho", "contract": "Hierarquia de fases e relógios Metal", "status": "APPROVED", "reason": "", "seconds": 0.05, "log": "graphics_profile_test.log"}
+{"number": 10, "name": "activation-report-test", "component": "Local › Ativação", "contract": "Contadores e intervalos", "status": "APPROVED", "reason": "", "seconds": 0.045, "log": "activation-report-test.log"}
+{"number": 8, "name": "package_cache_test", "component": "Local › PackageManager", "contract": "Elegibilidade do cache do perfil assinado", "status": "APPROVED", "reason": "", "seconds": 0.168, "log": "package_cache_test.log"}
+{"number": 11, "name": "activity-events-test", "component": "Local › Activity", "contract": "Sete eventos em ordem", "status": "APPROVED", "reason": "", "seconds": 0.15, "log": "activity-events-test.log"}
+{"number": 13, "name": "application_profile_test", "component": "Local › Activity", "contract": "Tempo exclusivo", "status": "APPROVED", "reason": "", "seconds": 0.056, "log": "application_profile_test.log"}
+{"number": 14, "name": "environment_identity_test", "component": "Local › Ambiente", "contract": "Identidade e prontidão", "status": "APPROVED", "reason": "", "seconds": 0.051, "log": "environment_identity_test.log"}
+{"number": 15, "name": "home-report-test", "component": "Local › HOME", "contract": "Relatório de ativação", "status": "APPROVED", "reason": "", "seconds": 0.047, "log": "home-report-test.log"}
+{"number": 12, "name": "activity-shutdown-test", "component": "Local › Sessão", "contract": "Revogação e encerramento", "status": "APPROVED", "reason": "", "seconds": 0.218, "log": "activity-shutdown-test.log"}
+{"number": 16, "name": "home_campaign_test", "component": "Local › HOME", "contract": "Ordem e contabilização", "status": "APPROVED", "reason": "", "seconds": 0.061, "log": "home_campaign_test.log"}
+{"number": 19, "name": "storage_overlap_test", "component": "Local › Armazenamento", "contract": "Concorrência", "status": "APPROVED", "reason": "", "seconds": 0.057, "log": "storage_overlap_test.log"}
+{"number": 18, "name": "startup_lab_test", "component": "Local › Inicialização", "contract": "Relógios e supervisão", "status": "APPROVED", "reason": "", "seconds": 0.08, "log": "startup_lab_test.log"}
+{"number": 20, "name": "vold-inventory", "component": "Local › IVold", "contract": "Inventário e políticas", "status": "APPROVED", "reason": "", "seconds": 0.133, "log": "vold-inventory.log"}
+{"number": 22, "name": "panel", "component": "Local › Lote", "contract": "Árvore, navegação e logs", "status": "APPROVED", "reason": "", "seconds": 0.072, "log": "panel.log"}
+{"number": 23, "name": "runner", "component": "Local › Lote", "contract": "Falha, bloqueio e paralelismo", "status": "APPROVED", "reason": "", "seconds": 0.33, "log": "runner.log"}
+{"number": 21, "name": "hosted_launch_test", "component": "Local › CLI", "contract": "Sessão pública e filtros de log", "status": "APPROVED", "reason": "", "seconds": 0.568, "log": "hosted_launch_test.log"}
+{"number": 24, "name": "audio", "component": "Local › Áudio", "contract": "Erros sem saída física", "status": "APPROVED", "reason": "", "seconds": 0.126, "log": "audio.log"}
+{"number": 17, "name": "property_timeout_test", "component": "Local › Propriedades", "contract": "Prazos", "status": "APPROVED", "reason": "", "seconds": 0.739, "log": "property_timeout_test.log"}
+{"number": 9, "name": "host_readiness_test", "component": "Local › Sessão", "contract": "Identidade e sinais de prontidão do macOS", "status": "FAILED", "reason": "RuntimeError", "seconds": 1.017, "log": "host_readiness_test.log"}
+{"number": 26, "name": "policy", "component": "Local › Keystore", "contract": "Política Binder", "status": "APPROVED", "reason": "", "seconds": 0.047, "log": "policy.log"}
+{"number": 27, "name": "native", "component": "Local › Sandbox", "contract": "Recursos do host", "status": "APPROVED", "reason": "", "seconds": 1.015, "log": "native.log"}
+{"number": 25, "name": "format", "component": "Local › Rust", "contract": "Formatação", "status": "APPROVED", "reason": "", "seconds": 1.145, "log": "format.log"}
+{"number": 28, "name": "unit", "component": "Rust", "contract": "Unidades com Keystore", "status": "APPROVED", "reason": "", "seconds": 1.43, "log": "unit.log"}
+{"number": 29, "name": "lint", "component": "Rust", "contract": "Clippy", "status": "APPROVED", "reason": "", "seconds": 4.687, "log": "lint.log"}
+{"number": 30, "name": "apk", "component": "APK", "contract": "Hash da fixture", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "apk.log"}
+{"number": 31, "name": "worker", "component": "ART", "contract": "Build do worker", "status": "APPROVED", "reason": "", "seconds": 0.125, "log": "worker.log"}
+{"number": 32, "name": "reset-denied", "component": "IVold", "contract": "Reset sem suporte", "status": "APPROVED", "reason": "", "seconds": 12.484, "log": "reset-denied.log"}
+{"number": 33, "name": "reset-restored", "component": "IVold", "contract": "Restaurar sem readmitir", "status": "APPROVED", "reason": "", "seconds": 10.278, "log": "reset-restored.log"}
+{"number": 34, "name": "reactivation", "component": "Activity", "contract": "Nova admissão", "status": "APPROVED", "reason": "", "seconds": 10.864, "log": "reactivation.log"}
+{"number": 35, "name": "sandbox", "component": "Sandbox", "contract": "Worker do APK", "status": "APPROVED", "reason": "", "seconds": 15.821, "log": "sandbox.log"}
+{"number": 36, "name": "interrupt", "component": "Keystore", "contract": "Interrupção da gravação", "status": "APPROVED", "reason": "", "seconds": 29.545, "log": "interrupt.log"}
+{"number": 37, "name": "recover", "component": "Keystore", "contract": "Recuperação da instalação", "status": "FAILED", "reason": "RuntimeError", "seconds": 23.109, "log": "recover.log"}
+{"number": 38, "name": "prepare", "component": "Keystore", "contract": "Estabilidade do usuário", "status": "BLOCKED", "reason": "recover", "seconds": 0.0, "log": "prepare.log"}
+{"number": 39, "name": "reopen", "component": "Keystore", "contract": "Reabrir com o mesmo protetor", "status": "BLOCKED", "reason": "prepare", "seconds": 0.0, "log": "reopen.log"}
+{"number": 40, "name": "binary", "component": "CLI", "contract": "Build com Keystore", "status": "APPROVED", "reason": "", "seconds": 0.282, "log": "binary.log"}
+{"number": 41, "name": "parallel", "component": "Ambiente", "contract": "Mesmo APK em duas sessões", "status": "APPROVED", "reason": "", "seconds": 13.975, "log": "parallel.log"}
+{"number": 42, "name": "M00", "component": "M00", "contract": "Regressão integral", "status": "APPROVED", "reason": "", "seconds": 27.44, "log": "M00.log"}

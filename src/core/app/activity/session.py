@@ -689,7 +689,7 @@ def check_connectivity_registration(transcript):
             print("unavailable network feature:", line)
 
 
-def stage_role_apex(logs, snapshot, projections):
+def stage_role_apex(logs, snapshot, projections, framework=None):
     """Project the verified role APEX into the private session snapshot.
 
     projection.py rechecks the pins and every byte of each projection. The
@@ -702,18 +702,11 @@ def stage_role_apex(logs, snapshot, projections):
     for directory in projections:
         directory = Path(directory).resolve()
         record = json.loads((directory / "record.json").read_text())
-        try:
-            projection["verify_existing"](directory, record, pins)
-        except projection["Refused"] as error:
-            raise RuntimeError(f"role APEX projection refused: {error}") from None
+        # Validate the complete ordered module set before deriving any target.
+        projection["check_record_pins"](record, pins)
         records.append((directory, record))
     modules = tuple(record["module"] for _, record in records)
-    if modules == (*ROLE_APEX, TETHERING):
-        directory = records[-1][0]
-        for name, digest in (("record.json", TETHERING_RECORD), ("entries.tsv", TETHERING_ENTRIES)):
-            if hashlib.sha256((directory / name).read_bytes()).hexdigest() != digest:
-                raise RuntimeError(f"tethering projection changed: {name}")
-    elif modules != ROLE_APEX:
+    if modules not in (ROLE_APEX, (*ROLE_APEX, TETHERING)):
         raise RuntimeError(f"role APEX set differs from the profile: {modules}")
     manifest = snapshot / "manifest.txt"
     rows = manifest.read_text().splitlines()
@@ -724,7 +717,7 @@ def stage_role_apex(logs, snapshot, projections):
             replaced.append(row)
         else:
             kept.append(row)
-    listing = []
+    listing, verified = [], []
     for directory, record in records:
         module = record["module"]
         guest_root = f"/apex/{module}"
@@ -732,8 +725,21 @@ def stage_role_apex(logs, snapshot, projections):
         if target.exists():
             # The base snapshot is a private clone: the projection replaces the module root.
             shutil.rmtree(target)
-        ARTIFACTS["clone"](directory / "tree", target)
-        for line in (directory / "entries.tsv").read_text().splitlines():
+        source = directory / "tree"
+        if source.is_symlink() or not source.is_dir():
+            raise RuntimeError("invalid APEX source tree")
+        ARTIFACTS["clone"](source, target)
+        try:
+            entries = projection["verify_existing"](directory, record, pins, tree=target)
+        except projection["Refused"] as error:
+            raise RuntimeError(f"role APEX projection refused: {error}") from None
+        if module == TETHERING:
+            metadata = (directory / "record.json").read_bytes()
+            if (json.loads(metadata) != record or hashlib.sha256(metadata).hexdigest() != TETHERING_RECORD
+                    or hashlib.sha256(entries).hexdigest() != TETHERING_ENTRIES):
+                raise RuntimeError("tethering projection changed")
+        verified.append((target, record))
+        for line in entries.decode().splitlines():
             kind, path, mode, uid, gid, label, digest = line.split("\t")
             # Each worker admits only its own libraries, by digest and RELRO
             # in publish_connectivity_native, with the mount from the projection.
@@ -750,6 +756,14 @@ def stage_role_apex(logs, snapshot, projections):
                 kept.append(f"file {guest} {digest} {uid} {gid} {mode}")
             kept.append(f"fs {guest} {record['statfs']}")
         listing.append(f"{module}\t{directory / 'container.apex'}")
+    if framework:
+        projection["check_verified_classpaths"](framework / "classpaths.txt", verified)
+    # Re-check revocation and metadata after staging, before publication.
+    current = projection["load_pins"]()
+    for directory, record in records:
+        projection["check_record_pins"](record, current)
+        if json.loads((directory / "record.json").read_text()) != record:
+            raise RuntimeError("APEX identity changed during staging")
     manifest.write_text("\n".join(kept) + "\n")
     (logs / "replaced-base-apex.txt").write_text("".join(f"{row}\n" for row in replaced))
     role_list = logs / "role-apex.tsv"
@@ -840,10 +854,10 @@ def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=Fals
     return {"AETHER_TEST_AOSP_PROFILE": str(granted)}
 
 
-def stage_apex_inventory(logs, snapshot, archive, role_apex=()):
+def stage_apex_inventory(logs, snapshot, archive, role_apex=(), framework=None):
     rows, env = [ART_APEX], {}
     if role_apex:
-        roles, role_list = stage_role_apex(logs, snapshot, role_apex)
+        roles, role_list = stage_role_apex(logs, snapshot, role_apex, framework)
         rows += roles
         env["AETHER_TEST_ROLE_APEX"] = str(role_list)
         env.pop("AETHER_TEST_TETHERING_APEX", None)
@@ -2743,12 +2757,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
     env.pop("AETHER_VERIFIED_FRAMEWORK_CACHE", None)
     if apex_archive:
-        env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex))
+        env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex, framework))
     if aosp_profile:
         env.update(stage_aosp_profile(snapshot, aosp_profile.resolve(), system_providers, module_metadata, fused_location))
-    if role_apex and framework:
-        projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
-        projection["check_classpaths"](framework / "classpaths.txt", role_apex)
     with ExitStack() as stack:
         preview = input_peer = None
         if visual_launch:

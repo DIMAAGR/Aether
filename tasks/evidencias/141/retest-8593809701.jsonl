@@ -1,0 +1,6 @@
+{"number": 6, "name": "v6-policy", "component": "M06 › Autorização", "contract": "Assinaturas, identidade, revogação e saturação", "status": "APPROVED", "reason": "", "seconds": 3.481, "log": "v6-policy.log"}
+{"number": 12, "name": "v6-store-layout", "component": "M06 › Instalações › layout", "contract": "Volume privado e base assinada", "status": "APPROVED", "reason": "", "seconds": 0.002, "log": "v6-store-layout.log"}
+{"number": 10, "name": "v6-store-counter", "component": "M06 › Instalações › counter", "contract": "Volume privado e base assinada", "status": "APPROVED", "reason": "", "seconds": 0.002, "log": "v6-store-counter.log"}
+{"number": 22, "name": "v6-build", "component": "M06 › CLI", "contract": "Preparar executável e apresentador", "status": "APPROVED", "reason": "", "seconds": 0.22, "log": "v6-build.log"}
+{"number": 23, "name": "v6-public", "component": "M06 › CLI", "contract": "Counter instalado pelo package ID", "status": "APPROVED", "reason": "", "seconds": 13.71, "log": "v6-public.log"}
+{"number": 43, "name": "v6-loss-distinct", "component": "M06 › Recuperação de falhas", "contract": "Counter + Layout", "status": "APPROVED", "reason": "", "seconds": 91.553, "log": "v6-loss-distinct.log"}

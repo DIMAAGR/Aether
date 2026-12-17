@@ -1,0 +1,22 @@
+{"variant": "A", "ms": 293.139958, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 160.302208, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 209.071959, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 190.505208, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 191.498916, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 148.315958, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 145.253167, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 204.302958, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 192.651041, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 150.245917, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 154.203041, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 198.606041, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 201.006542, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 155.309917, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 150.279292, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 195.001625, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 191.006959, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 149.836083, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "B", "ms": 149.591833, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "ms": 316.087166, "sha256": "2bdb52549f86f697ef3c4d1268c97760c6742f5fa6015ba71c9713e4851f7edb", "payload_bytes": 172818088}
+{"variant": "A", "n": 10, "median_ms": 196.803833, "min_ms": 190.505208, "max_ms": 316.087166}
+{"variant": "B", "n": 10, "median_ms": 150.2626045, "min_ms": 145.253167, "max_ms": 209.071959}

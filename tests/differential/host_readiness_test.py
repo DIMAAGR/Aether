@@ -1,7 +1,9 @@
 """Darwin subgates in isolation. No APK, no sandbox exceptions."""
 from contextlib import ExitStack
-import socket
+import hashlib
+import json
 import os
+import socket
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import runpy
@@ -29,6 +31,49 @@ class Readiness(unittest.TestCase):
         self.addCleanup(child.wait, 2)
         self.addCleanup(child.kill)
         return child
+
+    def test_private_apex_validation(self):
+        root = self.path.parent
+        api = runpy.run_path(str(domain["ROOT"] / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
+        verify, refused = api["verify_existing"], api["Refused"]
+        source, tree = root / "published", root / "private"
+        source.mkdir()
+        tree.mkdir()
+        cert = dict(container_certificate="cert", payload_key="key")
+        pins = {"fixture": dict(state="active", **cert)}
+        digest = hashlib.sha256(b"container").hexdigest()
+        record = dict(module="fixture", hashtree_root="root", container_sha256=digest, **cert)
+        (source / "container.apex").write_bytes(b"container")
+        (source / "record.json").write_text(json.dumps(record))
+        entry = "dir\t/\t0755\t0\t0\tlabel\t-\nfile\t/x\t0644\t0\t0\tlabel\t"
+        data = (entry + hashlib.sha256(b"jar").hexdigest() + "\n").encode()
+        (source / "entries.tsv").write_bytes(data)
+        (tree / "x").write_bytes(b"jar")
+        def check():
+            return verify(source, record, pins, tree=tree)
+        self.assertEqual(check(), data)
+        pins["fixture"]["state"] = "revoked"
+        self.assertRaises(refused, check)
+        pins["fixture"]["state"] = "active"
+        (source / "container.apex").write_bytes(b"corrupt")
+        self.assertRaises(refused, check)
+        (source / "container.apex").write_bytes(b"container")
+        (tree / "extra").touch()
+        self.assertRaises(refused, check)
+        (tree / "extra").unlink()
+        (tree / "x").write_bytes(b"other")
+        self.assertRaises(refused, check)
+        (tree / "x").unlink()
+        (tree / "x").symlink_to(self.path)
+        self.assertRaises(refused, check)
+        (tree / "x").unlink()
+        (tree / "x").write_bytes(b"jar")
+        (source / "entries.tsv").write_bytes(data + data)
+        self.assertRaises(refused, check)
+        (source / "entries.tsv").write_bytes(data)
+        self.assertEqual(check(), data)
+        self.path.write_text("/apex/fixture/missing.jar\n/other.jar\n")
+        self.assertRaises(refused, api["check_verified_classpaths"], self.path, [(tree, record)])
 
     def test_angle_withdrawal_and_peek(self):
         for request in (b"", b"D", b"?", b"DI"):
