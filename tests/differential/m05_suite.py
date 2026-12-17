@@ -106,6 +106,14 @@ def recover(path, store):
             "incomplete import recovery")
 
 
+def prepare_args(case, store, apk, digest):
+    return [sys.executable, HERE / "binder-domain.py",
+            *(ROOT / "src/core/app/activity.args").read_text().split(),
+            "--logs", case / "logs", "--prepare-user", "--launch-mode", "direct",
+            "--reopen-users", "--keystore", "reopen", "--user-store", store,
+            "--window-manager-boundary", BOUNDARY, "--launch-activity", apk, digest]
+
+
 def prepare(path, store, apk=APK, digest=DIGEST, *, flags=FLAGS):
     initial = custody(store)
     secure = store / "data/system/users/0/settings_secure.xml"
@@ -113,11 +121,7 @@ def prepare(path, store, apk=APK, digest=DIGEST, *, flags=FLAGS):
         previous = secure.read_bytes()
         path.mkdir(exist_ok=True)
         case = path / str(n)
-        command(case, [sys.executable, HERE / "binder-domain.py",
-                       *(ROOT / "src/core/app/activity.args").read_text().split(),
-                       "--logs", case / "logs", "--prepare-user", "--launch-mode", "direct",
-                       "--reopen-users", "--keystore", "reopen", "--user-store", store,
-                       "--window-manager-boundary", BOUNDARY, "--launch-activity", apk, digest], flags)
+        command(case, prepare_args(case, store, apk, digest), flags)
         if digest != DIGEST:
             client = (case / "logs/installer.stdout").read_text()
             name = store.name.split("-")[1]

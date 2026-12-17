@@ -7,24 +7,35 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
-/// One subscription for the caller's unreaped child. The status always comes
-/// from waitpid via Child. No other thread may reap this child.
-pub(crate) fn wait_for_exit(
+#[cfg(feature = "keystore")]
+fn terminate_child(child: &mut Child) -> io::Result<()> {
+    if child.try_wait()?.is_some() {
+        return Ok(());
+    }
+    let pid = i32::try_from(child.id()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    if pid <= 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // SAFETY: the caller exclusively owns this unreaped Child. An exit
+    // racing with kill cannot release the PID until the caller waits.
+    if unsafe { libc::kill(pid, libc::SIGTERM) } == -1 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ESRCH) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+/// Watch only an owned, unreaped child. Token zero is reserved for exit.
+/// None means that the registration succeeded. A child already reaped
+/// during registration returns its final status instead.
+pub(crate) fn watch_child(
+    queue: &ReadQueue,
     child: &mut Child,
+    start: Instant,
     timeout: Duration,
-    pipes: [BorrowedFd<'_>; 2],
-    mut capture: impl FnMut(usize, &[u8]),
 ) -> io::Result<Option<ExitStatus>> {
-    let start = Instant::now();
-    let queue = ReadQueue::new()?;
-    for (index, fd) in pipes.iter().copied().enumerate() {
-        set_nonblocking(fd, true)?;
-        queue.change(fd, Some(index))?;
-    }
-    if timeout.is_zero() {
-        return child.try_wait();
-    }
-    let mut buffer = [0u8; 16384];
     let change = libc::kevent {
         ident: child.id() as _,
         filter: libc::EVFILT_PROC,
@@ -62,14 +73,14 @@ pub(crate) fn wait_for_exit(
             registration_retries -= 1;
             let left = timeout.saturating_sub(start.elapsed());
             if left.is_zero() {
-                return child.try_wait();
+                return Err(io::ErrorKind::TimedOut.into());
             }
             std::thread::sleep(left.min(Duration::from_millis(1)));
             if let Some(status) = child.try_wait()? {
                 return Ok(Some(status));
             }
             if start.elapsed() >= timeout {
-                return Ok(None);
+                return Err(io::ErrorKind::TimedOut.into());
             }
             continue;
         }
@@ -77,9 +88,59 @@ pub(crate) fn wait_for_exit(
             return Err(error);
         }
         if start.elapsed() >= timeout {
-            return Ok(None);
+            return Err(io::ErrorKind::TimedOut.into());
         }
     }
+    Ok(None)
+}
+
+/// One subscription for the caller's unreaped child. The status always comes
+/// from waitpid via Child. No other thread may reap this child.
+pub(crate) fn wait_for_exit<const N: usize>(
+    child: &mut Child,
+    timeout: Duration,
+    pipes: [BorrowedFd<'_>; N],
+    capture: impl FnMut(usize, &[u8]),
+) -> io::Result<Option<ExitStatus>> {
+    watch_and_wait(child, timeout, pipes, capture, |_| Ok(()))
+}
+
+/// Arm NOTE_EXIT before signalling. A service may exit immediately on
+/// SIGTERM while Darwin still has no status available to waitpid.
+#[cfg(feature = "keystore")]
+pub(crate) fn terminate_and_wait(
+    child: &mut Child,
+    timeout: Duration,
+) -> io::Result<Option<ExitStatus>> {
+    if let Some(status) = child.try_wait()? {
+        return Ok(Some(status));
+    }
+    watch_and_wait(child, timeout, [], |_, _| {}, terminate_child)
+}
+
+fn watch_and_wait<const N: usize>(
+    child: &mut Child,
+    timeout: Duration,
+    pipes: [BorrowedFd<'_>; N],
+    mut capture: impl FnMut(usize, &[u8]),
+    registered: impl FnOnce(&mut Child) -> io::Result<()>,
+) -> io::Result<Option<ExitStatus>> {
+    let start = Instant::now();
+    let queue = ReadQueue::new()?;
+    for (index, fd) in pipes.iter().copied().enumerate() {
+        set_nonblocking(fd, true)?;
+        queue.change(fd, Some(index))?;
+    }
+    if timeout.is_zero() {
+        return child.try_wait();
+    }
+    let mut buffer = [0u8; 16384];
+    match watch_child(&queue, child, start, timeout) {
+        Ok(None) => {}
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => return child.try_wait(),
+        other => return other,
+    }
+    registered(child)?;
     // Close the race with an exit before subscription, including zombies.
     if let Some(status) = child.try_wait()? {
         return Ok(Some(status));
@@ -282,15 +343,20 @@ pub(crate) fn entropy(dst: &mut [u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Convert a time in Mach units, such as a process start, to nanoseconds.
 #[allow(deprecated)] // libc points to mach2, which the project does not use.
-pub(crate) fn absolute_to_nanos(absolute: u64) -> std::io::Result<u64> {
+fn mach_scale() -> io::Result<[u32; 2]> {
     let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
     // SAFETY: the output is live and has the type the call fills.
     if unsafe { libc::mach_timebase_info(&mut base) } != libc::KERN_SUCCESS || base.denom == 0 {
         return Err(std::io::Error::other("unidade de tempo Mach indisponível"));
     }
-    let nanos = u128::from(absolute) * u128::from(base.numer) / u128::from(base.denom);
+    Ok([base.numer, base.denom])
+}
+
+/// Convert a time in Mach units, such as a process start, to nanoseconds.
+pub(crate) fn absolute_to_nanos(absolute: u64) -> std::io::Result<u64> {
+    let [numer, denom] = mach_scale()?;
+    let nanos = u128::from(absolute) * u128::from(numer) / u128::from(denom);
     u64::try_from(nanos).map_err(std::io::Error::other)
 }
 
@@ -406,9 +472,106 @@ pub(crate) unsafe fn thread_precedence(key: usize, update: Option<i32>) -> Resul
     Ok(importance)
 }
 
+/// Transfer one private control endpoint only to the immediate child.
+#[cfg(feature = "keystore")]
+pub(crate) fn inherit_adapter_endpoint(
+    command: &mut std::process::Command,
+    endpoint: std::os::unix::net::UnixStream,
+) {
+    let fd = inherit_private_fd(command, endpoint.into());
+    command.arg(fd.to_string());
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) fn inherit_private_fd(
+    command: &mut std::process::Command,
+    endpoint: std::os::fd::OwnedFd,
+) -> std::os::fd::RawFd {
+    use std::os::{fd::AsRawFd, unix::process::CommandExt};
+    let fd = endpoint.as_raw_fd();
+    // SAFETY: the owned endpoint stays alive inside Command until spawn returns.
+    // After fork, only async-signal-safe fcntl and errno access run. The parent
+    // retains CLOEXEC. On failure spawn tears down the child and drops its copy.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(endpoint.as_raw_fd(), libc::F_SETFD, 0) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    fd
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) struct ChildUsage {
+    pub(crate) timebase: [u32; 2],
+    pub(crate) usage: libc::rusage_info_v2,
+    pub(crate) task: Option<libc::proc_taskinfo>,
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) fn child_usage(child: &mut Child) -> io::Result<ChildUsage> {
+    // This supervisor is the only reaper. An unreaped child retains its PID
+    // throughout these synchronous Darwin calls, including a concurrent exit.
+    if child.try_wait()?.is_some() {
+        return Err(io::Error::from_raw_os_error(libc::ESRCH));
+    }
+    let pid = child.id() as libc::pid_t;
+    let timebase = mach_scale()?;
+    let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
+    let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
+    let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
+    // SAFETY: V2 writes a rusage_info_v2, not a pointer to another allocation.
+    if unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, usage.as_mut_ptr().cast()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the exact byte count is checked before reading task information.
+    let valid = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTASKINFO,
+            0,
+            task.as_mut_ptr().cast(),
+            size,
+        )
+    } == size;
+    if child.try_wait()?.is_some() {
+        return Err(io::Error::from_raw_os_error(libc::ESRCH));
+    }
+    Ok(ChildUsage {
+        timebase,
+        // SAFETY: proc_pid_rusage returned success for this V2 buffer.
+        usage: unsafe { usage.assume_init() },
+        // SAFETY: valid requires exactly one complete proc_taskinfo.
+        task: valid.then(|| unsafe { task.assume_init() }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn terminate_owned_child_preserves_status() -> io::Result<()> {
+        use std::process::Command;
+        let limit = Duration::from_secs(3);
+        let mut done = Command::new("/usr/bin/true").spawn()?;
+        let status = done.wait()?;
+        assert_eq!(terminate_and_wait(&mut done, limit)?, Some(status));
+        for _ in 0..24 {
+            let mut child = Command::new("/bin/sleep").arg("3").spawn()?;
+            assert!(terminate_and_wait(&mut child, Duration::ZERO)?.is_none());
+            let result = terminate_and_wait(&mut child, limit);
+            if !matches!(result, Ok(Some(_))) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            assert_eq!(result?.and_then(|s| s.signal()), Some(libc::SIGTERM));
+        }
+        Ok(())
+    }
 
     #[test]
     fn precedence_update_preserves_the_other_live_threads_policy() {

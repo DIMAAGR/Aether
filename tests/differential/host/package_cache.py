@@ -9,7 +9,7 @@ import stat
 PROFILE = "1ce6380c7efeecfc6ae7c22be1634b994e7c54c814e341646bae3dcfe21dd662"
 VERSION = "63ba151acd04f3de1b4002feb8c2ef0bbbcbf66f"
 FRAMEWORK_CACHE = ("framework-res.apk-16-1571809725", "b57495e1b1b14fa2ed1d2635119bf0a8e04aaca42bc732356e5971c17ea3f47a")
-PINS = Path(__file__).with_suffix(".lock")
+PINS = Path(__file__).resolve().parents[3] / "src/core/app/activity/package_cache.lock"
 
 
 def private_cache(stack, volume):

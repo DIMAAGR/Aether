@@ -48,11 +48,42 @@ fn output(cmd: &str, argv: &[&str]) -> String {
         .map(|o| clean(&String::from_utf8_lossy(&o.stdout)))
         .unwrap_or_else(|| "—".into())
 }
+fn release_label(cli: Option<&str>) -> String {
+    let own = env!("CARGO_PKG_VERSION");
+    match cli.filter(|v| crate::release::valid(v) && *v != own) {
+        Some(v) => format!(
+            "v{} · dashboard v{}",
+            crate::release::label(v),
+            crate::release::label(own)
+        ),
+        None => format!("v{}", crate::release::label(own)),
+    }
+}
+
+#[test]
+fn dashboard_tracks_runtime() {
+    let own = env!("CARGO_PKG_VERSION");
+    let root = include_str!("../../../../Cargo.toml");
+    assert!(
+        root.lines()
+            .any(|line| line == format!(r#"version = "{own}""#))
+    );
+    assert_eq!(release_label(Some(own)), release_label(None));
+    assert_eq!(release_label(Some("bad\nvalue")), release_label(None));
+    assert_eq!(
+        release_label(Some("0.0.1+12")),
+        format!(
+            "v0.0.1 (build 12) · dashboard v{}",
+            crate::release::label(own)
+        )
+    );
+}
+
 pub fn metadata() -> String {
     let git = output("git", &["status", "--porcelain"]);
     format!(
-        "v{}  {}@{}{}  {} {}",
-        std::env::var("AETHER_CLI_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into()),
+        "{}  {}@{}{}  {} {}",
+        release_label(std::env::var("AETHER_CLI_VERSION").ok().as_deref()),
         output("git", &["branch", "--show-current"]),
         output("git", &["rev-parse", "--short", "HEAD"]),
         if git.is_empty() { "" } else { " *" },

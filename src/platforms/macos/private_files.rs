@@ -151,7 +151,7 @@ pub(crate) fn open_directory(dir: &File, name: &[u8]) -> io::Result<File> {
     Ok(file)
 }
 
-fn path_of(file: &File) -> io::Result<Vec<u8>> {
+pub(crate) fn path_of(file: &File) -> io::Result<Vec<u8>> {
     let mut path = vec![0_u8; libc::PATH_MAX as usize];
     // SAFETY: F_GETPATH writes at most PATH_MAX bytes to a live buffer.
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } < 0 {
@@ -476,6 +476,48 @@ pub(crate) fn readonly_snapshot(dir: &File, bytes: &[u8]) -> io::Result<File> {
     writer.write_all(bytes)?;
     drop(writer);
     Ok(reader)
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) fn clone_file(source: &File, dir: &File, name: &[u8]) -> io::Result<()> {
+    let name = component(name)?;
+    if !source.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // SAFETY: the source file, directory and checked name remain live and
+    // borrowed. A new file is created exclusively and no FD is transferred.
+    if unsafe { libc::fclonefileat(source.as_raw_fd(), dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Clone a private tree on the same APFS volume. Never overwrite a prior session.
+#[cfg(feature = "keystore")]
+pub(crate) fn clone_directory(
+    parent: &File,
+    source: &[u8],
+    destination: &File,
+    name: &[u8],
+) -> io::Result<()> {
+    let source = component(source)?;
+    let name = component(name)?;
+    let _directory = directory_at(parent, &source)?;
+    // SAFETY: both descriptors and checked, NUL-terminated single components
+    // remain live through this synchronous call. No descriptor is transferred.
+    if unsafe {
+        libc::clonefileat(
+            parent.as_raw_fd(),
+            source.as_ptr(),
+            destination.as_raw_fd(),
+            name.as_ptr(),
+            0,
+        )
+    } != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Pin a CoW snapshot so truncating the staging file cannot cause SIGBUS.

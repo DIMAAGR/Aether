@@ -1,0 +1,252 @@
+//! Fixed role APEX profile. The laboratory checks the protobuf exports and
+//! signing identities before freezing the input hashes in role_apex.lock.
+//! Any change, including revocation, requires repeating that verification.
+use super::*;
+use app_snapshot::source;
+use private_files as files;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+const LOCK: &str = include_str!("role_apex.lock");
+const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
+const MODULES: [&str; 4] = [
+    "com.android.permission",
+    "com.android.extservices",
+    "com.android.adservices",
+    "com.android.tethering",
+];
+
+fn pinned(root: &File, path: &str, expected: &str) -> io::Result<()> {
+    system_profile::verify(&source(root, path)?, expected)
+}
+fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<String> {
+    // Open only named directories from the pinned inventory. Compare complete
+    // child lists as well, so additional unlisted files and links are rejected.
+    let mut children: BTreeMap<&str, Vec<(Vec<u8>, bool)>> = BTreeMap::new();
+    let mut rows = String::new();
+    for line in text.lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [kind, path, mode, uid, gid, label, digest] = fields[..] else {
+            return Err(BAD.into());
+        };
+        if !path.starts_with('/') || !matches!(kind, "file" | "dir") {
+            return Err(BAD.into());
+        }
+        if path != "/" {
+            let (parent, leaf) = path.rsplit_once('/').ok_or(BAD)?;
+            children
+                .entry(parent)
+                .or_default()
+                .push((leaf.as_bytes().to_vec(), kind == "dir"));
+        }
+        if kind == "dir" {
+            children
+                .entry(if path == "/" { "" } else { path })
+                .or_default();
+        } else {
+            pinned(tree, path, digest)?;
+        }
+        if module == MODULES[3] && kind == "file" && path.starts_with("/lib64/") {
+            if (mode, uid, gid, label) != ("0644", "1000", "1000", "u:object_r:system_lib_file:s0")
+            {
+                return Err(BAD.into());
+            }
+            continue;
+        }
+        if label != "u:object_r:system_file:s0" {
+            return Err(BAD.into());
+        }
+        let suffix = if path == "/" { "" } else { path };
+        let guest = format!("/apex/{module}{suffix}");
+        if kind == "dir" {
+            writeln!(rows, "dir {guest} {uid} {gid} {mode}").unwrap()
+        } else {
+            writeln!(rows, "file {guest} {digest} {uid} {gid} {mode}").unwrap()
+        }
+        writeln!(rows, "fs {guest} {stat}").unwrap();
+    }
+    if !children.contains_key("") {
+        return Err(BAD.into());
+    }
+    for (dir, mut expected) in children {
+        let mut current = tree.try_clone()?;
+        for part in dir.split('/').skip(1) {
+            current = files::open_directory(&current, part.as_bytes())?;
+        }
+        let mut actual = files::entries(&current)?;
+        actual.sort();
+        expected.sort();
+        if expected != actual {
+            return Err(BAD.into());
+        }
+    }
+    Ok(rows)
+}
+
+fn write_new(root: &File, name: &[u8], data: &str) -> io::Result<()> {
+    files::open(root, name, false, true, true)?.write_all(data.as_bytes())
+}
+fn replace(root: &File, name: &[u8], data: &str) -> io::Result<()> {
+    let mut file = files::open(root, name, false, true, false)?;
+    if !file.metadata()?.is_file() || file.metadata()?.nlink() != 1 {
+        return Err(BAD.into());
+    }
+    file.set_len(0)?;
+    file.write_all(data.as_bytes())
+}
+
+fn inventory() -> (String, String) {
+    let mut tsv = String::new();
+    let mut xml = String::from("<?xml version='1.0' encoding='utf-8'?>\n<apex-info-list>");
+    for module in std::iter::once("com.android.art").chain(MODULES) {
+        let path = format!("/system/apex/{module}.apex");
+        writeln!(tsv, "{module}\t352090000\t{path}").unwrap();
+        write!(xml,r#"<apex-info moduleName="{module}" modulePath="{path}" preinstalledModulePath="{path}" versionCode="352090000" versionName="" isFactory="true" isActive="true" provideSharedApexLibs="false" />"#).unwrap();
+    }
+    xml.push_str("</apex-info-list>");
+    (tsv, xml)
+}
+pub(super) fn stage(logs: &Path) -> io::Result<()> {
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = File::open(checkout)?;
+    let mut lines = LOCK.lines();
+    let identities = lines.next().ok_or(BAD)?;
+    let classpaths = lines.next().ok_or(BAD)?;
+    let check = || -> io::Result<()> {
+        pinned(
+            &root,
+            "/tests/fixtures/aosp-profile/apex-tools/identities.tsv",
+            identities,
+        )?;
+        pinned(
+            &root,
+            "/target/differential/aet-030-alarm-upstream/assets-clock/classpaths.txt",
+            classpaths,
+        )
+    };
+    check()?;
+    let base = checkout.join("target/store/apex");
+    let store = package_cache::directory(&base)?;
+    let parent = package_cache::directory(logs)?;
+    let session = files::open_directory(&parent, b"session")?;
+    let apex = files::open_directory(&session, b"apex")?;
+    let (tsv, xml) = inventory();
+    let mut text = String::new();
+    source(&session, "/manifest.txt")?.read_to_string(&mut text)?;
+    let mut kept = String::new();
+    let mut old = String::new();
+    let mut listed = false;
+    for line in text.lines() {
+        let path = line.split_ascii_whitespace().nth(1).ok_or(BAD)?;
+        if path == "/apex/apex-info-list.xml" {
+            if listed || !line.starts_with("file ") {
+                return Err(BAD.into());
+            }
+            listed = true;
+            writeln!(kept, "file {path} {}", sha256_hex(xml.as_bytes())).unwrap();
+        } else if path
+            .strip_prefix("/apex/")
+            .and_then(|p| p.split('/').next())
+            .is_some_and(|name| MODULES.contains(&name))
+        {
+            writeln!(old, "{line}").unwrap();
+        } else {
+            writeln!(kept, "{line}").unwrap();
+        }
+    }
+    if !listed {
+        return Err(BAD.into());
+    }
+    let mut roles = String::new();
+    let mut records = Vec::new();
+    for module in MODULES {
+        let fields: Vec<_> = lines.next().ok_or(BAD)?.split_ascii_whitespace().collect();
+        let [name, id, record, hash, container, stat] = fields[..] else {
+            return Err(BAD.into());
+        };
+        if name != module {
+            return Err(BAD.into());
+        }
+        let dir = files::open_directory(&store, id.as_bytes())?;
+        pinned(&dir, "/record.json", record)?;
+        pinned(&dir, "/container.apex", container)?;
+        let mut list = Vec::new();
+        source(&dir, "/entries.tsv")?
+            .take(1024 * 1024 + 1)
+            .read_to_end(&mut list)?;
+        if sha256_hex(&list) != hash {
+            return Err(BAD.into());
+        }
+        // The base contains empty lib64 stubs only. Refuse unexpected contents.
+        if module != MODULES[0] {
+            let stub = files::open_directory(&apex, module.as_bytes())?;
+            files::remove_directory(&stub, b"lib64")?;
+            files::remove_directory(&apex, module.as_bytes())?;
+        }
+        files::clone_directory(&dir, b"tree", &apex, module.as_bytes())?;
+        let tree = files::open_directory(&apex, module.as_bytes())?;
+        kept.push_str(&entries(
+            &tree,
+            module,
+            stat,
+            std::str::from_utf8(&list).map_err(|_| BAD)?,
+        )?);
+        writeln!(
+            roles,
+            "{module}\t{}",
+            base.join(id).join("container.apex").display()
+        )
+        .unwrap();
+        records.push((id, record));
+    }
+    if lines.next().is_some() {
+        return Err(BAD.into());
+    }
+    for (id, record) in records {
+        pinned(
+            &files::open_directory(&store, id.as_bytes())?,
+            "/record.json",
+            record,
+        )?;
+    }
+    check()?;
+    replace(&apex, b"apex-info-list.xml", &xml)?;
+    replace(&session, b"manifest.txt", &kept)?;
+    write_new(&parent, b"replaced-base-apex.txt", &old)?;
+    write_new(&parent, b"role-apex.tsv", &roles)?;
+    write_new(&parent, b"projected-apex.tsv", &tsv)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_extra_or_changed_files() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let path = std::env::temp_dir().join(format!("apex-{:x}", u128::from_le_bytes(nonce)));
+        fs::create_dir(&path)?;
+        let dir = File::open(&path)?;
+        let entry = path.join("file");
+        fs::write(&entry, b"ok")?;
+        let text = format!(
+            "dir\t/\t0755\t1000\t1000\tu:object_r:system_file:s0\t-\nfile\t/file\t0644\t1000\t1000\tu:object_r:system_file:s0\t{}",
+            sha256_hex(b"ok")
+        );
+        let validate = |s: &str| entries(&dir, MODULES[0], "fs", s);
+        assert!(validate(&text).is_ok());
+        assert!(validate(&text.replace("system_file", "system_lib_file")).is_err());
+        fs::write(&entry, b"no")?;
+        assert!(validate(&text).is_err());
+        fs::rename(&entry, path.join("extra"))?;
+        fs::write(&entry, b"ok")?;
+        assert!(validate(&text).is_err());
+        fs::remove_file(&entry)?;
+        fs::rename(path.join("extra"), path.join("other"))?;
+        symlink("other", &entry)?;
+        fs::remove_file(path.join("other"))?;
+        assert!(validate(&text).is_err());
+        fs::remove_dir_all(path)
+    }
+}

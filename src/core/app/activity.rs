@@ -84,7 +84,19 @@ fn visual_environment(name: &str, app: VisualFixture) -> bool {
         .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+mod app_snapshot;
+mod app_worker;
+mod binder_domain;
+mod binder_policy;
+mod boot_files;
 mod catalog;
+mod diagnostics;
+mod package_cache;
+mod readiness;
+mod role_apex;
+mod snapshot;
+mod system_profile;
+mod trace_match;
 mod visual;
 mod visual_request;
 pub use visual::{
@@ -224,6 +236,7 @@ fn session(
         && std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref());
     #[cfg(not(feature = "counter-audit"))]
     let audit = false;
+    let mut observations = Vec::new();
     if hosted {
         let asset = (
             Path::new(concat!(env!("OUT_DIR"), "/aether-window")),
@@ -244,30 +257,29 @@ fn session(
         }
         command
             .arg("-I")
-            .arg("src/core/app/activity/hosted.py")
+            .arg("tools/android_session/hosted.py")
             .arg(std::env::current_exe()?)
-            .arg(window)
-            .arg(match logging {
-                LaunchLogs::Off => "off".to_owned(),
-                LaunchLogs::Only { err, warn, policy } => [
-                    err.then_some("err"),
-                    warn.then_some("warn"),
-                    policy.then_some("policy"),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(","),
-                LaunchLogs::Full => "full".to_owned(),
-            });
+            .arg(window);
+        // Independent channels for the main, UI and installer supervisors.
+        for _ in 0..3 {
+            let (supervisor, adapter) = UnixStream::pair()?;
+            process::inherit_adapter_endpoint(&mut command, adapter);
+            observations.push(supervisor);
+        }
     } else {
         command.arg("tests/differential/binder-domain.py");
     }
+    let scratch = if hosted && logging != LaunchLogs::Full {
+        Some(diagnostics::Scratch::create(&logs, &mut command)?)
+    } else {
+        None
+    };
+    let session_logs = scratch.as_ref().map_or(logs.as_path(), |s| &s.work);
     command
         .current_dir(checkout)
         .args(PROFILE.split_ascii_whitespace())
         .arg("--logs")
-        .arg(&logs)
+        .arg(session_logs)
         .arg("--user-store")
         .arg(store)
         .stdin(Stdio::null());
@@ -397,8 +409,38 @@ fn session(
             format!("{start},{resolved},{}", uptime_ns()?),
         );
     }
+    let cache = std::sync::Arc::new(std::sync::OnceLock::new());
+    let evaluator = if hosted {
+        snapshot::create(session_logs, snapshot::Role::System)?;
+        system_profile::stage(session_logs)?;
+        role_apex::stage(session_logs)?;
+        boot_files::stage(session_logs, &phase)?;
+        Some(binder_policy::Evaluator::prepare(
+            &phase,
+            scratch.as_ref(),
+            &command,
+            client,
+            digest,
+            cache.clone(),
+        )?)
+    } else {
+        None
+    };
     let mut worker = command.spawn()?;
     drop(command);
+    let mut observations = observations.into_iter();
+    let mut monitors = Vec::new();
+    if let Some(evaluator) = evaluator {
+        let control = observations.next().expect("hosted observation channel");
+        let logs = session_logs.to_owned();
+        let store = store.to_owned();
+        monitors.push(std::thread::spawn(move || {
+            evaluator.supervise(control, &logs, &store)
+        }));
+    }
+    for channel in observations {
+        monitors.push(std::thread::spawn(move || readiness::serve(channel)));
+    }
     let authorized = if let Some((mut channel, dir, id, visual)) = admission {
         match visual {
             Some(request) => {
@@ -406,7 +448,20 @@ fn session(
                     Phase::Preview(_, Some(launch)) => launch.entry.send(&mut channel),
                     _ => Ok(()),
                 };
-                setup.and_then(|()| request.authorize(&mut channel, store, &dir, &id))
+                setup.and_then(|()| {
+                    request.authorize(
+                        &mut channel,
+                        store,
+                        &dir,
+                        &id,
+                        hosted.then_some(visual_request::Hosted {
+                            logs: session_logs,
+                            cache: cache.as_ref(),
+                            counter_text: audit
+                                && std::env::var("AETHER_COUNTER_TEXT").as_deref() == Ok("1"),
+                        }),
+                    )
+                })
             }
             None => admit(&mut channel, store, &dir, &id)
                 .map(|()| visual_request::VisualOutcome::Complete),
@@ -415,6 +470,17 @@ fn session(
         Ok(visual_request::VisualOutcome::Complete)
     };
     let result = worker.wait()?;
+    let mut observed = Ok(());
+    for monitor in monitors {
+        let outcome = monitor
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("session monitor failed")));
+        observed = observed.and(outcome);
+    }
+    if let Some(scratch) = scratch {
+        scratch.finish(&logs, logging, result.success() && observed.is_ok())?;
+    }
+    observed?;
     Ok(authorized? == visual_request::VisualOutcome::Complete && result.success())
 }
 

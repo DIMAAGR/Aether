@@ -1084,3 +1084,11 @@ Uma alteração de ordem mantém o trabalho total. Trocar o monólito por um coo
 ### Aplicação do ADR 077 ao Pós-M06
 
 Em 16/12/2026, a [saída do Pós-M06](../research/consolidacao-pos-m06.md#saída-do-pós-m06) exige as frentes 134 a 147, consolidadas pelas AET-119, 125, 132 e 130. O M07 permanece bloqueado. O caminho público de Canvas delega o primeiro pedido EGL ao provedor isolado por canal. Um perfil com capacidades conhecidas pode dispensar um serviço por configuração upstream após revisão do consumidor. Não extrapolar para APKs externos, outros usuários ou outras gerações. A ausência de despacho em uma captura não autoriza remover serviços. Reverter o recorte em nova sessão se surgir um consumidor, uma recusa indevida ou perda de isolamento.
+
+## ADR 078 — Versão e número de build do Aether
+
+**Decisão aprovada em 17/12/2026.** A CLI e o dashboard exibiam 0.1.0 desde as primeiras provas. Identificar a entrega no campo package.version do Cargo.toml da raiz, em MAJOR.MINOR.PATCH+N. Iniciar em `0.6.0+1` pelo M06 concluído. O 1 inaugura a contagem explícita. Nenhum número foi atribuído retroativamente. O pacote do dashboard acompanha a raiz, com verificação automatizada de igualdade.
+
+Incrementar N uma vez por entrega executável distinta que se disponibiliza para uso ou validação compartilhada, inclusive uma nova candidata da mesma versão. Nunca reiniciar N. Incrementar PATCH ao entregar correções compatíveis, MINOR ao entregar uma capacidade pública nova ou consolidar um marco, zerando PATCH. Reservar 1.0 para o primeiro contrato público estável. Após a estabilização, incompatibilidades públicas incrementam MAJOR. Documentação, testes isolados e recompilações da mesma entrega não alteram o identificador.
+
+**Alternativas e consequências.** Data, contagem de commits e contador em build.rs variam com relógio, clone e máquina. O valor versionado torna a recompilação reproduzível, exige revisar os dois manifestos e lockfiles e não substitui o hash Git ou o diário de validação. A CLI informa sua versão ao dashboard. Execução direta usa a versão compilada. Na divergência, identificar também o dashboard. Rever ao implantar um pipeline de distribuição que reserve números de maneira atômica.

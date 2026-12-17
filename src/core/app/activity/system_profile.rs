@@ -1,0 +1,154 @@
+//! Fixed system packages for the hosted product. Only the two worker grants
+//! come from the product without wallpaper. All other pins stay independent.
+use super::*;
+use app_snapshot::{relative, source};
+use std::{collections::BTreeSet, os::unix::fs::PermissionsExt};
+
+const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
+const GRANTS: [(&str, &str); 2] = [
+    (
+        "/system/framework/framework-res.apk",
+        "3e20b77d0299136c6a02f6877f32ff57c4483bc7954abcccf2c1dea006c19a5d",
+    ),
+    (
+        "/system/etc/selinux/plat_mac_permissions.xml",
+        "0d8ff3383e2791b17c41e34e1b436d26ade495bde9448e520eb54295e7957dc0",
+    ),
+];
+const STORE: [(&str, &str); 4] = [
+    (
+        "/product/app/ModuleMetadata/ModuleMetadata.apk",
+        "e427b8accb17e86459b72d79ecbfddf287a91d0b1f60c50894c5a0aff5145187",
+    ),
+    (
+        "/system/framework/com.android.location.provider.jar",
+        "72127cc4f0afcc1e99453ab79f618e81cf5e80e922f1d01009d17478bc25bb1e",
+    ),
+    (
+        "/system/etc/permissions/com.android.location.provider.xml",
+        "4ec4ab50c51a27a1be9d2dbe9209f35e86a0af73716aef89ff48158c5a6e338d",
+    ),
+    (
+        "/system/priv-app/FusedLocation/FusedLocation.apk",
+        "b13abf2fbe3d7c382fb08f7f4b9ee6112d152072808053b25f77c46518250808",
+    ),
+];
+
+fn geometry(text: &str) -> io::Result<&str> {
+    let mut rows = text
+        .lines()
+        .filter_map(|row| row.strip_prefix("fs /system/lib64/libbase.so "));
+    let value = rows.next().ok_or(BAD)?;
+    if rows.next().is_some() || value.len() != 240 || !value.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(BAD.into());
+    }
+    Ok(value)
+}
+pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
+    let mut bytes = Vec::new();
+    const MAX: u64 = 64 * 1024 * 1024;
+    file.take(MAX + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX || sha256_hex(&bytes) != digest {
+        return Err(BAD.into());
+    }
+    Ok(())
+}
+pub(super) fn stage(logs: &Path) -> io::Result<()> {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let profiles = base.join("m05-aosp-profile");
+    let system = package_cache::directory(&profiles.join(package_cache::SYSTEM))?;
+    let product = package_cache::directory(&profiles.join(package_cache::PRODUCT))?;
+    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let out = private_files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let mut text = String::new();
+    source(&out, "/manifest.txt")?.read_to_string(&mut text)?;
+    let stat = geometry(&text)?;
+    for (path, digest) in GRANTS {
+        verify(&source(&product, path)?, digest)?;
+    }
+    let mut dirs = BTreeSet::new();
+    let mut manifest = private_files::open_for_append(&out, b"manifest.txt", false)?;
+    writeln!(manifest, "dir /apex 0 0 0755")?;
+    let mut publish = |guest: &str, digest: &str, stored: bool| -> io::Result<()> {
+        let file = if stored {
+            source(&store, &format!("/{}/{digest}", &digest[..2]))?
+        } else {
+            source(&system, guest)?
+        };
+        let (parent, name) = relative(&out, guest, true)?;
+        private_files::clone_file(&file, &parent, name.as_bytes())?;
+        let copy = source(&out, guest)?;
+        verify(&copy, digest)?;
+        if stored {
+            copy.set_permissions(fs::Permissions::from_mode(0o644))?;
+        }
+        for (end, _) in guest.match_indices('/').skip(1) {
+            let dir = &guest[..end];
+            if !matches!(dir, "/system" | "/system/framework") && dirs.insert(dir.to_owned()) {
+                writeln!(manifest, "dir {dir} 0 0 0755\nfs {dir} {stat}")?;
+            }
+        }
+        writeln!(
+            manifest,
+            "file {guest} {digest} 0 0 0644\nfs {guest} {stat}"
+        )
+    };
+    for row in package_cache::PINS.lines() {
+        let mut fields = row.split_ascii_whitespace();
+        publish(
+            &format!("/{}", fields.next().ok_or(BAD)?),
+            fields.next().ok_or(BAD)?,
+            false,
+        )?;
+    }
+    publish(
+        "/system/etc/permissions/privapp-permissions-platform.xml",
+        "a1c5e0729f570d5ea234019446508133b96f167399081118b9db26eaec092955",
+        false,
+    )?;
+    for (guest, digest) in STORE {
+        publish(guest, digest, true)?;
+    }
+    for guest in [
+        "/data/misc/apexdata/com.android.permission",
+        "/data/misc_de/0/apexdata/com.android.permission",
+        "/data/misc/critical-events",
+        "/data/rollback",
+        "/data/rollback-history",
+        "/data/rollback-observer",
+    ] {
+        let (parent, name) = relative(&out, guest, true)?;
+        private_files::make_directory(&parent, name.as_bytes())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unique_geometry() {
+        let line = format!("fs /system/lib64/libbase.so {}", "a".repeat(240));
+        assert!(geometry(&line).is_ok());
+        for bad in [
+            "".to_string(),
+            format!("{line}\n{line}"),
+            format!("{line}0"),
+            line.replace('a', "z"),
+        ] {
+            assert!(geometry(&bad).is_err());
+        }
+    }
+    #[test]
+    fn rejects_wrong_grant() -> io::Result<()> {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/app/activity/package_cache.lock");
+        verify(
+            &File::open(&path)?,
+            &sha256_hex(package_cache::PINS.as_bytes()),
+        )?;
+        assert!(verify(&File::open(path)?, GRANTS[0].1).is_err());
+        Ok(())
+    }
+}

@@ -1,0 +1,243 @@
+//! Per-boot files for the signed hosted profile. Installation never exposes
+//! the graphics HAL and provisioning has no preview surface.
+use super::*;
+use app_snapshot::{relative, source};
+use private_files as files;
+use std::collections::BTreeSet;
+const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
+
+fn create(root: &File, path: &str, bytes: &[u8]) -> io::Result<()> {
+    let (dir, name) = relative(root, path, true)?;
+    files::open(&dir, name.as_bytes(), false, true, true)?.write_all(bytes)
+}
+
+fn empty_area() -> Vec<u8> {
+    let mut area = vec![0; 128 * 1024];
+    // Bionic prop_area header, root node and dirty backup.
+    for (slot, value) in area
+        .chunks_exact_mut(4)
+        .zip([112u32, 0, 0x504f5250, 0xfc6ed0ab])
+    {
+        slot.copy_from_slice(&value.to_le_bytes());
+    }
+    area
+}
+
+fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> {
+    let framework = package_cache::directory(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/differential/aet-030-alarm-upstream/assets-clock"),
+    )?;
+    let path = |name: &str| format!("/dev/__properties__/u:object_r:{name}:s0");
+    for (name, digest) in [
+        (
+            "fingerprint_prop",
+            "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6",
+        ),
+        (
+            "build_vendor_prop",
+            "ad2230d3173964bfca84b7006984b4021bfdeed77cdabbd3bb31b9ee2673989a",
+        ),
+    ] {
+        let bytes = snapshot::read_area(&framework, name.as_bytes())?;
+        if sha256_hex(&bytes) != digest {
+            return Err(BAD.into());
+        }
+        let guest = path(name);
+        create(root, &guest, &bytes)?;
+        writeln!(manifest, "file {guest} {digest} 0 0")?;
+    }
+    let area = empty_area();
+    let mut names = vec![
+        "system_prop",
+        "debug_prop",
+        "dalvik_runtime_prop",
+        "timezone_prop",
+        "binder_cache_system_server_prop",
+        "default_prop",
+    ];
+    if launch {
+        let status = path("init_service_status_private_prop");
+        create(root, &status, &area)?;
+        writeln!(manifest, "file {status} {} 0 0", sha256_hex(&area))?;
+        names.extend([
+            "config_prop",
+            "bootanim_system_prop",
+            "boot_status_prop",
+            "exported3_system_prop",
+            "camera_config_prop",
+        ]);
+    }
+    names.extend(["retaildemo_prop", "crashrecovery_prop", "system_lmk_prop"]);
+    let mut list = String::new();
+    for name in names {
+        let guest = path(name);
+        if matches!(name, "debug_prop" | "dalvik_runtime_prop" | "timezone_prop") {
+            if source(root, &guest)?.metadata()?.len() != area.len() as u64 {
+                return Err(BAD.into());
+            }
+        } else {
+            create(root, &guest, &area)?;
+        }
+        list.push_str(&guest);
+        list.push('\n');
+    }
+    create(root, "/mutable-properties.txt", list.as_bytes())
+}
+
+// Both inputs are compiled, fixed VINTF fragments. Preserve the exact
+// whitespace of the original HALs, excluding the outer fragment envelope.
+fn compose(base: &str, fragment: &str) -> io::Result<String> {
+    let offset = base.find("<manifest ").ok_or(BAD)?;
+    let manifest = base[offset..]
+        .trim_end()
+        .strip_suffix("</manifest>")
+        .ok_or(BAD)?;
+    let offset = fragment.find("<hal ").ok_or(BAD)?;
+    let hals = fragment[offset..]
+        .trim_end()
+        .strip_suffix("</manifest>")
+        .ok_or(BAD)?;
+    Ok(format!(
+        "<?xml version='1.0' encoding='utf-8'?>\n{manifest}{hals}</manifest>"
+    ))
+}
+
+fn mounts(text: &str) -> io::Result<String> {
+    let mut set = BTreeSet::new();
+    for row in text.lines().filter(|s| s.starts_with("fs ")) {
+        let fields: Vec<_> = row.split_ascii_whitespace().collect();
+        let ["fs", path, geometry] = fields[..] else {
+            return Err(BAD.into());
+        };
+        let data = path == "/data/system";
+        let mount = if data {
+            "/data".to_string()
+        } else if path.starts_with("/system/") {
+            "/system".to_string()
+        } else if let Some(path) = path.strip_prefix("/apex/") {
+            let module = path
+                .split('/')
+                .next()
+                .filter(|s| !s.is_empty() && !matches!(*s, "." | ".."))
+                .ok_or(BAD)?;
+            format!("/apex/{module}")
+        } else {
+            continue;
+        };
+        if geometry.len() != 240
+            || !geometry.bytes().all(|b| b.is_ascii_hexdigit())
+            || !geometry.starts_with("53ef000000000000")
+            || (!data && u8::from_str_radix(&geometry[160..162], 16).map_err(|_| BAD)? & 1 == 0)
+        {
+            return Err(BAD.into());
+        }
+        let name = mount.rsplit('/').next().ok_or(BAD)?;
+        let access = if data { "rw" } else { "ro" };
+        set.insert(format!("{name} {mount} ext4 {access} 0 0\n"));
+    }
+    if !set.contains("data /data ext4 rw 0 0\n") || !set.contains("system /system ext4 ro 0 0\n") {
+        return Err(BAD.into());
+    }
+    Ok(set.into_iter().collect())
+}
+
+pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<()> {
+    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let mut manifest = files::open_for_append(&root, b"manifest.txt", false)?;
+    properties(&root, &mut manifest, !matches!(phase, Phase::Install))?;
+    let data = files::open_directory(&root, b"data")?;
+    files::make_directory(&data, b"system")?;
+    writeln!(manifest, "dir /data/system 1000 1000")?;
+    create(
+        &root,
+        "/data/system/ifw/aether.xml",
+        include_bytes!("../../../../tests/fixtures/system-server/intent-firewall.xml"),
+    )?;
+    source(&root, "/apex/com.android.i18n/etc/icu/icudt75l.dat")?;
+    writeln!(manifest, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
+    let capture =
+        include_str!("../../../../tests/fixtures/system-server/data-system-statfs.android15");
+    if sha256_hex(capture.as_bytes())
+        != "8dd55617b758b245571d849c99754c0174e8cae3c26c72db279df436ffbe55dc"
+    {
+        return Err(BAD.into());
+    }
+    let mut geometry = capture.trim().to_owned();
+    let flags = u8::from_str_radix(&geometry[160..162], 16).map_err(|_| BAD)?;
+    geometry.replace_range(160..162, &format!("{:02x}", flags | 1));
+    writeln!(manifest, "fs /data/system {geometry}")?;
+    let keystore = include_str!(
+        "../../../../tests/fixtures/system-server/android.system.keystore2-service.xml"
+    );
+    if sha256_hex(keystore.as_bytes())
+        != "d6b3ec8fd3bff9f57fb0c845843b0bab6221368b9e9819f1cabdb45c56064be9"
+    {
+        return Err(BAD.into());
+    }
+    let system = compose(
+        include_str!("../../../../tests/fixtures/system-server/istats-framework-manifest.xml"),
+        keystore,
+    )?;
+    let health = include_str!("../../../../tests/fixtures/health/device-manifest.xml");
+    let vendor = if matches!(phase, Phase::Preview(..)) {
+        compose(
+            health,
+            include_str!("../../../../tests/fixtures/graphics-buffer/manifest.xml"),
+        )?
+    } else {
+        health.to_owned()
+    };
+    for (path, xml) in [
+        ("/system/etc/vintf/manifest.xml", system),
+        ("/vendor/etc/vintf/manifest.xml", vendor),
+    ] {
+        create(&root, path, xml.as_bytes())?;
+        writeln!(manifest, "file {path} {}", sha256_hex(xml.as_bytes()))?;
+    }
+    let mut text = String::new();
+    source(&root, "/manifest.txt")?.read_to_string(&mut text)?;
+    let payload = mounts(&text)?;
+    create(&root, "/proc/mounts", payload.as_bytes())?;
+    writeln!(
+        manifest,
+        "file /proc/mounts {} 0 0",
+        sha256_hex(payload.as_bytes())
+    )
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mount_grants() {
+        let mut stat =
+            include_str!("../../../../tests/fixtures/system-server/data-system-statfs.android15")
+                .trim()
+                .to_owned();
+        stat.replace_range(160..162, "07");
+        let text = format!("fs /data/system {stat}\nfs /system/a {stat}\nfs /system/b {stat}");
+        assert_eq!(
+            mounts(&text).unwrap(),
+            "data /data ext4 rw 0 0\nsystem /system ext4 ro 0 0\n"
+        );
+        for bad in [
+            text.replace("53ef", "0000"),
+            text.replace(&stat, &stat[..80]),
+            text.replace("/data/system", "/other"),
+            text.replace(&stat, &format!("{}06{}", &stat[..160], &stat[162..])),
+        ] {
+            assert!(mounts(&bad).is_err());
+        }
+    }
+    #[test]
+    fn zero_area() {
+        let bytes = empty_area();
+        assert_eq!(bytes.len(), 131072);
+        assert_eq!(
+            sha256_hex(&bytes),
+            "6a6058a32e3198e19809b9929e8a378d1a4cc029fde0d223793574175d4297c2"
+        );
+        assert_eq!(bytes[0], 112);
+        assert!(bytes[16..].iter().all(|b| *b == 0));
+    }
+}

@@ -10,6 +10,7 @@ use std::{
 #[derive(Default)]
 pub struct State {
     pub run: Run,
+    pub details: crate::details::Details,
     pub names: Vec<String>,
     pub history: History,
     pub tasks: Vec<Row>,
@@ -88,6 +89,7 @@ impl State {
     }
     pub fn select(&mut self, tab: usize) {
         self.tab = tab;
+        self.details = Default::default();
         self.pos = 0;
         self.offset = 0;
         self.focus = 0;
@@ -100,12 +102,23 @@ impl State {
         self.pending.clear()
     }
     pub fn refresh(&mut self) -> bool {
-        if !self.pinned
-            && !self.picker
-            && !self.editing
-            && self.overlay.is_empty()
-            && self.follow_latest(discover())
-        {
+        if self.picker || self.pinned {
+            let names = discover();
+            if names != self.names {
+                let selected = self
+                    .picker
+                    .then(|| self.rows().get(self.pos).map(|r| r.key.clone()))
+                    .flatten();
+                self.names = names;
+                if let Some(key) = selected
+                    && let Some(index) = self.rows().iter().position(|r| r.key == key)
+                {
+                    self.pos = index;
+                }
+                self.refresh_current();
+                return true;
+            }
+        } else if !self.editing && self.overlay.is_empty() && self.follow_latest(discover()) {
             return true;
         }
         self.refresh_current()
@@ -127,6 +140,7 @@ impl State {
     fn refresh_current(&mut self) -> bool {
         let before = self.run.exit;
         let mut changed = self.run.refresh();
+        changed |= self.details.poll();
         if before != self.run.exit {
             self.index()
         }
@@ -253,7 +267,7 @@ impl State {
     }
     pub fn overview(&self) -> Vec<Row> {
         let mut items = vec![Row::new(
-            format!("{}  ·  {:.1}s", self.run.name, self.run.elapsed),
+            format!("{}  ·  {:.1}s", self.run.name, self.run.displayed_elapsed()),
             self.run.status(),
             format!(
                 "{}  ·  rodada —\n{}\n{} eventos inválidos",
@@ -283,13 +297,14 @@ impl State {
         }
         let mut slow = self.run.cases.iter().collect::<Vec<_>>();
         slow.sort_by(|a, b| {
-            (b["status"] == "FAILED")
-                .cmp(&(a["status"] == "FAILED"))
+            (b["status"] == "RUNNING")
+                .cmp(&(a["status"] == "RUNNING"))
+                .then_with(|| (b["status"] == "FAILED").cmp(&(a["status"] == "FAILED")))
                 .then_with(|| seconds(b).total_cmp(&seconds(a)))
         });
         for v in slow.into_iter().take(6) {
             let mut r = self.case(v);
-            r.title = format!("  {:.2}s · {}", seconds(v), field(v, "contract"));
+            r.title = format!("  {:.2}s · {}", self.case_seconds(v), field(v, "contract"));
             items.push(r)
         }
         items.extend(self.perf.iter().take(4).cloned());
@@ -297,6 +312,14 @@ impl State {
             items.push(Row::new(entry, "", entry))
         }
         items
+    }
+    fn case_seconds(&self, v: &Value) -> f64 {
+        if v["status"] == "RUNNING"
+            && let Some(start) = v["elapsed"].as_f64()
+        {
+            return (self.run.displayed_elapsed() - start).max(0.);
+        }
+        seconds(v)
     }
     fn case(&self, v: &Value) -> Row {
         let k = field(v, "name");
@@ -306,7 +329,7 @@ impl State {
             field(v, "component"),
             field(v, "contract"),
             k,
-            seconds(v),
+            self.case_seconds(v),
             field(v, "reason"),
             file.display()
         );
@@ -340,7 +363,7 @@ impl State {
                     "{}  {}  {:.2}s",
                     v["number"],
                     field(v, "contract"),
-                    seconds(v)
+                    self.case_seconds(v)
                 ),
                 field(v, "status"),
                 detail,

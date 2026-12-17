@@ -159,6 +159,8 @@ pub struct Run {
     pub cases: Vec<Value>,
     pub feed: std::collections::VecDeque<String>,
     pub elapsed: f64,
+    // Presentation only. Never write an estimated duration to the journal.
+    pub clock: Option<std::time::Instant>,
     pub exit: Option<i64>,
     pub tail: Tail,
 }
@@ -167,11 +169,13 @@ impl Run {
         Path::new(ROOT).join(&self.name)
     }
     pub fn refresh(&mut self) -> bool {
-        let (reset, ev) = self.tail.poll(&self.path().join("events.jsonl"));
+        let journal = self.path().join("events.jsonl");
+        let (reset, ev) = self.tail.poll(&journal);
         if reset {
             self.cases.clear();
             self.feed.clear();
             self.exit = None;
+            self.clock = None;
             self.elapsed = 0.
         }
         let redraw = reset || !ev.is_empty();
@@ -218,7 +222,24 @@ impl Run {
                 self.cases.push(v)
             }
         }
-        redraw
+        if redraw {
+            self.clock =
+                if self.exit.is_none() && self.cases.iter().any(|v| v["status"] == "RUNNING") {
+                    let age = journal
+                        .metadata()
+                        .ok()
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.elapsed().ok())
+                        .unwrap_or_default();
+                    std::time::Instant::now().checked_sub(age)
+                } else {
+                    None
+                };
+        }
+        redraw || self.clock.is_some()
+    }
+    pub fn displayed_elapsed(&self) -> f64 {
+        self.elapsed + self.clock.map_or(0., |start| start.elapsed().as_secs_f64())
     }
     pub fn status(&self) -> String {
         match self.exit {

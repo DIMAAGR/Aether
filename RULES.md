@@ -79,3 +79,9 @@ Uma busca por imports pode assinalar caminhos proibidos e dependências circular
 ### Constantes da ABI Linux
 
 O módulo privado `subsystems/linux/errno.rs` define EFAULT, EBADF e EACCES como valores positivos da ABI. Cada handler aplica o sinal no retorno ao convidado e preserva a precedência das validações. Números de syscall usados por um único handler ficam com seu dono. O dispatcher e a integração de encerramento compartilham MUNMAP, pois os dois interpretam a mesma operação. Os oráculos diferenciais mantêm valores independentes. [Decisão e verificação da AET-110](tasks/110-responsabilidades-linux.md)
+
+## Versão e build
+
+Seguir o [ADR 078](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether). Antes de entregar, avaliar se houve nova capacidade pública ou marco (MINOR), correção compatível (PATCH) ou nova candidata da mesma versão. Incrementar o número global depois de `+` uma vez por entrega executável distinta. Não reiniciar a contagem nem incrementá-la por compilação local, documentação ou testes isolados. Registrar o motivo no histórico da tarefa.
+
+Usar `package.version` do Cargo.toml da raiz como referência. Sincronizar o manifesto de tests/support/dashboard e os dois Cargo.lock. Verificar a CLI com `aether --version`, o dashboard direto e `aether dashboard`, inclusive em terminal compacto. Conservar revisão Git e identificação do lote separadas da versão.

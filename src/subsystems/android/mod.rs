@@ -1,6 +1,8 @@
 //! Contratos e artefatos do Android: pacotes APK e seus componentes.
 
 pub mod audio;
+#[cfg(feature = "keystore")]
+mod binary_xml;
 pub(crate) mod binder;
 pub mod display;
 pub mod gatekeeper;
@@ -16,6 +18,8 @@ pub mod package;
 #[doc(hidden)]
 pub mod properties;
 pub(crate) mod suspend_blocker;
+#[cfg(feature = "keystore")]
+pub(crate) mod user_settings;
 
 #[doc(hidden)]
 pub use binder::host_service::artd::observe_artd;

@@ -46,3 +46,31 @@ Em Tasks, filtrar com / e o ID, confirmar com Enter e abrir os detalhes com Tab.
 Validação em terminal local com AET-036, leitura de 2/2 e saída por q em 123854.sNkIzznK. O primeiro controle de saída não drenava o PTY. Corrigida a leitura no controle. Sete testes Rust de Dashboard em 123812.5F1s9Ozf e Clippy com avisos fatais em 123819.gpOAmhXG. A leitura do journal também confirmou troca para 9a45c93418 em um painel que já estava aberto.
 
 Ao digitar um ID completo na aba Tasks, a busca seleciona a própria tarefa. Corrigido o caso em que AET-032 aparecia antes de AET-036 por mencionar essa dependência. Busca por texto continua disponível. Verificação final em 130110.zS4jNoRq com AET-036 concluída, 2/2. Oito testes unitários em 130054.IGoSqG1F e Clippy em 130103.WDpJXAkT passaram.
+
+## Versão e build · ADR 078
+
+Primeira identificação pós-M06, 0.6.0+1. Conferir CLI e dashboard tanto em execução direta quanto via CLI, com e sem terminal. Testar divergência entre os binários, campos inválidos e manifestos desalinhados. Preservar seleção de abas, navegação, versão do aplicativo convidado e referência Git.
+
+17/12/2026 · Aether 0.6.0 (build 1) inaugura a numeração explícita da entrega após M06. [ADR 078](../docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether). O dashboard compacto mostra #1 quando falta espaço. Se o painel e a CLI divergirem, a identificação completa inclui as duas versões. A sessão interativa monitora POLLHUP no macOS para encerrar quando o terminal desaparece. O processo do painel não possui a bateria.
+
+Validação sobre 5be65da com alterações locais. A primeira asserção de divergência omitiu um parêntese na expectativa. Corrigida para comparar a linha inteira. Dashboard 11/11 em 104717.YWKCXc3v, Clippy 104721.hCsPwQg5 e CLI 1/1 em 104110.FVTdgWaX. Teste com PTY, abas, compacto, inline, SIGTERM e perda de terminal em 104808.CrNa4ET9. A execução inicial com PTY já saía com 1, sem reproduzir o consumo observado nos processos antigos. O teste de desconexão mede saída em até três segundos. CLI, painel direto e painel via CLI conferidos em 104840.LITLVvat, 104840.XxcFeDEv, 104840.mbeZqRxB, 104840.uvTlSqbH.
+
+Reproduzir com `cargo test --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target`, `cargo build --locked --release --manifest-path tests/support/dashboard/Cargo.toml --target-dir target`, `cargo build --locked --release --features keystore` e `python3 tests/support/dashboard/terminal_test.py d7dbdc0b51` no checkout com o lote preservado.
+
+17/12 · 0.6.0+2 pela supervisão Binder. Painel 11/11 (110104.7BwwhnHq), PTY 110135.FyV49Jsh, CLI e painel nas duas rotas exibiram build 2.
+
+### Atualização dos testes ao vivo
+
+Observação em 17/12. Run::refresh lê events.jsonl ao receber linhas completas. O relógio parava no último evento até o próximo resultado e um teste RUNNING usava o tempo final ainda ausente. A aba Tests deve acompanhar um lote criado depois da abertura, mostrar avanço durante períodos sem eventos e congelar no resultado registrado. Preservar a escolha explícita de histórico e exibir como retomar. Validar em terminal isolado, sem escrever na campanha observada, com lote inicial, troca, caso em andamento e encerramento. Reverter somente a apresentação e a descoberta se houver divergência. Manter os registros originais.
+
+**0.6.1+3 · 17/12/2026.** Correção compatível no painel. O seletor aberto agora redescobre lotes preservando a seleção pelo nome. Escolher o lote mais novo volta ao vivo. Escolher um antigo ou abrir com --run fixa a consulta e mostra o atalho `a` no rodapé. Tests acompanha a primeira linha em execução até navegação manual. O painel estima o tempo entre eventos a partir da modificação do diário e do relógio monotônico. Um diário abandonado sem exit pode continuar indicando tempo estimado e sem sinal. Somente o executor confirma tempos e resultados. A descoberta acompanha os lotes com events.jsonl. Um comando cargo test avulso não publica esse diário.
+
+Sobre 5be65da, macOS 27.0 arm64, rustc 1.100.1. Clippy 110653.0nvEb2Vg, 13/13 Rust 110655.RKhj1KT7, binários release 110657.ST1tDXjp e 110703.iuN8txYx. No primeiro ensaio 110726.8gdiCqQj ratatui omitiu letras que já estavam na tela. Usar nomes de teste com todas as células diferentes. `python3 tests/support/dashboard/terminal_test.py cf36516bab` passou em 110753.x0TgkCrL com quatro lotes isolados, inclusive chegada durante o seletor, histórico fixado, volta ao vivo e nova troca. PTY real 110820.T5vlMceK com `target/release/aether dashboard --tab Tests` aberto em cf36516bab e `target/release/aether test local --only panel --only runner` em outro processo. O painel exibiu runner de d7bc26930e sem tecla, 2/2 aprovados. O estado anterior do terminal do usuário não foi capturado.
+
+### Lista de testes internos em Detalhes
+
+17/12, 5be65da. O usuário quer preservar os casos principais na primeira coluna. O lote 6bc88f927a tem 29 casos e 390 registros em unit/tests.jsonl ignorados pelo leitor do painel. O caso 45 de fc594ea453 contém cinco sessões com activation.jsonl, que são eventos, sem veredito individual. Na versão 0.6.2+5 ler incrementalmente os filhos do caso selecionado em Tests, rotular eventos e resultados separadamente, manter o total externo, o histórico e a rolagem independente. Negar diretórios fora da raiz, aguardar linhas completas e zerar na troca. Verificar contagens com lotes reais e testar caso em andamento em PTY, Home/End, troca, histórico, listas longas, estados ignorados e falhas.
+
+0.6.2+5, macOS 27 arm64, Rust 1.100.1. 14/14 em 113536.Aav8Eq6U e Clippy em 113539.LURhseXb. PTY 146×36 em 113559.pGy4dBqr recebeu dois filhos sem evento do caso pai. Em 113633.fXEmCzGB o terminal real renderizou 390 testes no caso 28 de 6bc88f927a e 380 etapas de cinco sessões no 45 de fc594ea453. Enter ou Tab entra em Detalhes. Setas, PgUp/PgDn, Home e End percorrem a lista, i abre o histórico e Esc volta. Sem registros individuais preserva o texto original. Eventos de sessão só para v6-public e v6-temporary. A lista é limitada a 8192 testes ou 1638 eventos por sessão, com + em caso de corte.
+
+No build 8 o cabeçalho de Tests conta os casos do lote sem os agrupadores. Regressão 14/14 em 114824.qxTGyUah, Clippy 114825.sVAE93XD e PTY 114826.i2GqPxdd.

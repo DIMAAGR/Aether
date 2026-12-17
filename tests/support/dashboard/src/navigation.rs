@@ -22,6 +22,9 @@ pub fn handle(s: &mut State, e: Event) -> bool {
                     .position(|a| a.contains((m.column, m.row).into()))
                 {
                     s.focus = i;
+                    if i == 1 {
+                        s.details.click(m.column, m.row)
+                    }
                     s.scroll = 0;
                     if i == 0 && m.row > s.areas[0].y {
                         s.pos = s.offset + (m.row - s.areas[0].y - 1) as usize;
@@ -126,6 +129,25 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             s.focus = (s.focus + if k == Tab { 1 } else { 2 }) % 3;
             s.scroll = 0
         }
+        Char('i') if s.tab == 1 => {
+            s.overlay = format!("{}\n{}\n{}", r.title, r.state, r.detail);
+            s.scroll = 0
+        }
+        Up | Down | PageUp | PageDown | Home | End
+            if s.focus == 1 && !s.details.items.is_empty() =>
+        {
+            let pos = s.details.cursor;
+            let last = s.details.items.len() - 1;
+            s.details.cursor = match k {
+                Up => pos.saturating_sub(1),
+                Down => pos + 1,
+                PageUp => pos.saturating_sub(10),
+                PageDown => pos + 10,
+                Home => 0,
+                _ => last,
+            }
+            .min(last);
+        }
         Up | Down | PageUp | PageDown | Home | End if s.focus > 0 => scroll(s, k),
         Up | Down | PageUp | PageDown | Home | End => {
             s.follow = false;
@@ -141,6 +163,8 @@ pub fn handle(s: &mut State, e: Event) -> bool {
         }
         Char('a') => {
             s.pinned = false;
+            s.follow = true;
+            s.notice = "Ao vivo".into();
             s.picker = false;
             s.follow_latest(discover());
         }
@@ -150,7 +174,8 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             s.picker = true
         }
         Enter if s.picker && !r.key.is_empty() => {
-            s.pinned = true;
+            // Selecting the current batch resumes automatic discovery.
+            s.pinned = s.names.first() != Some(&r.key);
             s.attach(r.key);
             s.select(1)
         }

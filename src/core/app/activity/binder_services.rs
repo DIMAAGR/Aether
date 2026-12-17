@@ -1,0 +1,286 @@
+//! Each worker receives one private Binder client and only its named grants.
+//! No process identifiers or executable paths are accepted from the adapter.
+use super::*;
+
+pub(super) struct Profile {
+    marker: u8,
+    name: &'static str,
+    program: &'static str,
+    flags: &'static [&'static str],
+}
+
+enum State {
+    Pending(Box<Command>, std::path::PathBuf, Profile),
+    Active(Running, Option<grants::Settings>),
+}
+
+pub(super) struct Service {
+    pub(super) control: UnixStream,
+    state: State,
+}
+
+impl Service {
+    pub(super) fn profile(role: &str) -> Option<Profile> {
+        let (marker, name, program, flags): (_, _, _, &'static [&str]) = match role {
+            "servicemanager" => (b'M', "manager", "binder-service-manager", &[]),
+            "apexd" => (b'E', "provider", "apex-service", &["apexd", "-"]),
+            "hal_health_default" => (b'H', "health", "health", &[]),
+            "gatekeeperd" => (b'D', "gatekeeper", "gatekeeperd", &[]),
+            "keystore" => (b'S', "keystore", "keystore", &[]),
+            "lmkd" => (b'L', "lmkd", "lmkd", &[]),
+            "installd" => (b'I', "installd", "installd", &[]),
+            "vold" => (b'V', "vold", "vold", &[]),
+            "netd" => (b'N', "netd", "netd", &["--dnsresolver"]),
+            "audioserver" => (b'A', "audio", "audioserver", &["--parameters"]),
+            "hal_graphics_allocator_default" => {
+                (b'G', "graphics-allocator", "graphics-allocator", &[])
+            }
+            _ => return None,
+        };
+        Some(Profile {
+            marker,
+            name,
+            program,
+            flags,
+        })
+    }
+
+    pub(super) fn prepare(
+        spec: Profile,
+        parent: &Command,
+        logs: &Path,
+        control: UnixStream,
+        client: UnixStream,
+    ) -> io::Result<Self> {
+        control.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let mut command = Command::new(parent.get_program());
+        command
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .arg("__hosted");
+        for (key, value) in parent.get_envs() {
+            if let Some(value) = value {
+                command.env(key, value);
+            } else {
+                command.env_remove(key);
+            }
+        }
+        if matches!(spec.name, "manager" | "provider") {
+            command
+                .args(["linux-launch", spec.program, "--no-trace"])
+                .env_remove("AETHER_VERIFIED_FRAMEWORK_CACHE")
+                .env("AETHER_TEST_SESSION_PROPERTIES", logs.join("session"));
+            if spec.name == "manager" {
+                command.arg("remote");
+            } else {
+                let archive = PROFILE
+                    .lines()
+                    .find_map(|line| line.strip_prefix("--apex-archive "))
+                    .ok_or(io::ErrorKind::InvalidData)?;
+                command
+                    .env(
+                        "AETHER_TEST_PROJECTED_APEX",
+                        Path::new(env!("CARGO_MANIFEST_DIR")).join(archive),
+                    )
+                    .env("AETHER_TEST_ROLE_APEX", logs.join("role-apex.tsv"))
+                    .env(
+                        "AETHER_TEST_APEX_INVENTORY",
+                        logs.join("projected-apex.tsv"),
+                    )
+                    .env("AETHER_TEST_TETHERING_APEX", "1");
+            }
+        } else {
+            command.arg(spec.program);
+        }
+        process::inherit_adapter_endpoint(&mut command, client);
+        command.args(spec.flags).stdin(Stdio::piped());
+        Ok(Self {
+            control,
+            state: State::Pending(Box::new(command), logs.to_owned(), spec),
+        })
+    }
+
+    pub(super) fn manager_grants(
+        &mut self,
+        notify: OwnedFd,
+        address: UnixStream,
+        properties: UnixStream,
+    ) -> io::Result<()> {
+        let State::Pending(command, _, spec) = &mut self.state else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        if spec.name != "manager" {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let fd = process::inherit_private_fd(command, notify);
+        command.arg(fd.to_string());
+        process::inherit_adapter_endpoint(command, address);
+        process::inherit_adapter_endpoint(command, properties);
+        Ok(())
+    }
+
+    pub(super) fn advance(&mut self, grants: &grants::Session) -> io::Result<bool> {
+        match &mut self.state {
+            State::Pending(command, logs, spec) => {
+                let mut marker = [0];
+                self.control.read_exact(&mut marker)?;
+                if marker[0] != spec.marker {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                grants.configure(spec.name, command, &mut self.control, logs)?;
+                command
+                    .stdout(log(logs, &format!("{}.stdout", spec.name))?)
+                    .stderr(log(logs, &format!("{}.stderr", spec.name))?);
+                let settings = if spec.name == "installd" && grants.reopen {
+                    Some(grants.settings(logs)?)
+                } else {
+                    None
+                };
+                let child = Running(command.spawn()?);
+                self.control.write_all(&child.0.id().to_le_bytes())?;
+                self.state = State::Active(child, settings);
+                Ok(false)
+            }
+            State::Active(child, settings) => {
+                let mut op = [0];
+                self.control.read_exact(&mut op)?;
+                match op[0] {
+                    b'U' => {
+                        settings
+                            .take()
+                            .ok_or(io::ErrorKind::InvalidInput)?
+                            .verify(grants, &mut self.control)?;
+                        Ok(false)
+                    }
+                    b'T' if settings.is_some() => Err(io::ErrorKind::PermissionDenied.into()),
+                    action => request(&mut self.control, child, true, action),
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn request(
+    control: &mut UnixStream,
+    child: &mut Running,
+    service: bool,
+    action: u8,
+) -> io::Result<bool> {
+    let status = match action {
+        b'P' => child.0.try_wait()?,
+        b'W' => process::wait_for_exit(&mut child.0, Duration::from_secs(12), [], |_, _| {})?,
+        b'T' if service => process::terminate_and_wait(&mut child.0, Duration::from_secs(12))?,
+        b'K' => {
+            child.0.kill()?;
+            process::wait_for_exit(&mut child.0, Duration::from_secs(3), [], |_, _| {})?
+        }
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    };
+    if let Some(status) = status {
+        let result = status
+            .code()
+            .unwrap_or_else(|| -status.signal().unwrap_or(1));
+        control.write_all(&result.to_le_bytes())?;
+        return if (service && result == -libc::SIGTERM) || (!service && status.success()) {
+            Ok(true)
+        } else {
+            Err(io::Error::other(format!("Binder child: {status}")))
+        };
+    }
+    if action != b'P' {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    control.write_all(&i32::MAX.to_le_bytes())?;
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_manager_receives_readiness_descriptors() -> io::Result<()> {
+        for role in ["servicemanager", "apexd"] {
+            let (client, _server) = UnixStream::pair()?;
+            let (owner, _peer) = UnixStream::pair()?;
+            let mut service = Service::prepare(
+                Service::profile(role).unwrap(),
+                &Command::new("unused"),
+                Path::new("unused"),
+                owner,
+                client,
+            )?;
+            let [notify, _] = fd_events::pipe(true)?;
+            let (address, properties) = UnixStream::pair()?;
+            let result = service.manager_grants(notify, address, properties);
+            assert_eq!(result.is_ok(), role == "servicemanager");
+            let State::Pending(command, _, _) = service.state else {
+                unreachable!()
+            };
+            let args = command.get_args().collect::<Vec<_>>();
+            if role == "servicemanager" {
+                assert_eq!(args[4], "remote");
+                assert_eq!(args.len(), 9);
+                assert!(
+                    args[5..]
+                        .iter()
+                        .all(|fd| fd.to_str().unwrap().parse::<i32>().is_ok())
+                );
+            } else {
+                assert_eq!(args[5], "apexd");
+                assert_eq!(args[6], "-");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dormant_role_cannot_start_a_different_service() -> io::Result<()> {
+        assert!(Service::profile("system_server").is_none());
+        let (client, _server) = UnixStream::pair()?;
+        let (owner, mut peer) = UnixStream::pair()?;
+        let mut service = Service::prepare(
+            Service::profile("hal_health_default").unwrap(),
+            &Command::new("unused"),
+            Path::new("unused"),
+            owner,
+            client,
+        )?;
+        peer.write_all(b"N")?;
+        assert_eq!(
+            service
+                .advance(&grants::Session::default())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn service_is_started_once_and_collected_by_its_owner() -> io::Result<()> {
+        for marker in *b"HT" {
+            let (control, mut peer) = UnixStream::pair()?;
+            let child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+            let mut service = Service {
+                control,
+                state: State::Active(child, None),
+            };
+            peer.write_all(&[marker])?;
+            if marker == b'H' {
+                assert_eq!(
+                    service
+                        .advance(&grants::Session::default())
+                        .unwrap_err()
+                        .kind(),
+                    io::ErrorKind::InvalidData
+                );
+            } else {
+                assert!(service.advance(&grants::Session::default())?);
+                let mut response = [0; 4];
+                peer.read_exact(&mut response)?;
+                assert_eq!(i32::from_le_bytes(response), -libc::SIGTERM);
+            }
+        }
+        Ok(())
+    }
+}

@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import runpy
 
-named_records = runpy.run_path(str(Path(__file__).resolve().parents[2] / "src/core/app/activity/binary_xml.py"))["named_records"]
+named_records = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tests/differential/host/binary_xml.py"))["named_records"]
 
 
 def records(data, *, secure=True):

@@ -15,7 +15,7 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    fn pinned(app: VisualFixture, owner: [u8; 16]) -> io::Result<Self> {
+    pub(super) fn pins(app: VisualFixture) -> io::Result<(&'static str, &'static str)> {
         let mut pins = CERTIFICATES.lines().filter_map(|row| {
             let mut parts = row.split_ascii_whitespace();
             let hash = parts.next()?;
@@ -39,6 +39,10 @@ impl Entry {
         if pins.next().is_some() {
             return Err(DENIED.into());
         }
+        Ok((signer, component))
+    }
+    fn pinned(app: VisualFixture, owner: [u8; 16]) -> io::Result<Self> {
+        let (signer, component) = Self::pins(app)?;
         Ok(Self {
             owner,
             app,

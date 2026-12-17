@@ -1,0 +1,166 @@
+//! The CLI owns the evaluator until broker withdrawal. The adapter can request
+//! its preselected phase once, but cannot choose an executable or policy file.
+use super::*;
+use crate::platforms::unix_rights;
+use std::{
+    os::fd::{AsFd, OwnedFd},
+    process::Child,
+};
+
+pub(super) struct Evaluator {
+    command: Command,
+    phase: u8,
+    domain: binder_domain::Domain,
+}
+
+pub(super) struct Running(pub(super) Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Only this guard reaps the child. Child::kill is a no-op after wait.
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+impl Running {
+    fn finish(mut self, timeout: Duration) -> io::Result<()> {
+        let status = process::wait_for_exit(&mut self.0, timeout, [], |_, _| {})?
+            .ok_or(io::ErrorKind::TimedOut)?;
+        if !status.success() {
+            return Err(io::Error::other(format!("check-policy: {status}")));
+        }
+        Ok(())
+    }
+}
+
+impl Evaluator {
+    pub(super) fn prepare(
+        phase: &Phase,
+        scratch: Option<&diagnostics::Scratch>,
+        adapter: &Command,
+        client: &Path,
+        digest: &str,
+        cache: std::sync::Arc<std::sync::OnceLock<bool>>,
+    ) -> io::Result<Self> {
+        let domain = binder_domain::Domain::prepare(phase, adapter, client, digest, cache)?;
+        let phase = match phase {
+            Phase::Install => b'I',
+            Phase::Prepare => b'P',
+            Phase::Preview(_, Some(_)) => b'V',
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        };
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let source = root.join("target/differential/aet-029/uapi/source");
+        let mut command = Command::new(source.join("check-policy"));
+        command
+            .current_dir(root)
+            .arg(source.join("policy/precompiled_sepolicy"))
+            .arg("--socket")
+            .stdin(Stdio::null());
+        for (key, value) in adapter.get_envs() {
+            if let Some(value) = value {
+                command.env(key, value);
+            } else {
+                command.env_remove(key);
+            }
+        }
+        if let Some(scratch) = scratch {
+            command.stdout(Stdio::null()).stderr(scratch.host_log()?);
+        }
+        Ok(Self {
+            command,
+            phase,
+            domain,
+        })
+    }
+
+    pub(super) fn supervise(
+        mut self,
+        mut control: UnixStream,
+        logs: &Path,
+        store: &Path,
+    ) -> io::Result<()> {
+        let mut phase = [0];
+        control.read_exact(&mut phase)?;
+        if phase[0] != self.phase {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let (client, server) = UnixStream::pair()?;
+        process::inherit_adapter_endpoint(&mut self.command, server);
+        let child = Running(self.command.spawn()?);
+        drop(self.command);
+        let client = crate::android::binder::visual_property_policy(client, self.phase == b'I')?;
+        // The adapter only receives the management channel, never the policy.
+        let (owner, remote) = UnixStream::pair()?;
+        unix_rights::send_marked_file(control.as_fd(), &File::from(OwnedFd::from(remote)))?;
+        let broker = self.domain.launch(owner, client, logs, store)?;
+        let monitor = std::thread::spawn(move || broker.supervise());
+        let observed = readiness::serve(control);
+        monitor
+            .join()
+            .map_err(|_| io::Error::other("broker monitor failed"))??;
+        observed?;
+        child.finish(Duration::from_secs(3))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mismatched_phase_cannot_start_evaluator() {
+        let (one, mut two) = UnixStream::pair().unwrap();
+        two.write_all(b"V").unwrap();
+        let pending = Evaluator::prepare(
+            &Phase::Install,
+            None,
+            &Command::new("unused"),
+            Path::new("counter.apk"),
+            VisualFixture::Counter.digest(),
+            Default::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            pending
+                .supervise(one, Path::new("."), Path::new("."))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(
+            Evaluator::prepare(
+                &Phase::Open,
+                None,
+                &Command::new("unused"),
+                Path::new("counter.apk"),
+                VisualFixture::Counter.digest(),
+                Default::default()
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn evaluator_exit_failure_and_timeout_are_distinct() {
+        let launch =
+            |code: &str| Running(Command::new("/bin/sh").args(["-c", code]).spawn().unwrap());
+        launch("exit 0").finish(Duration::from_secs(2)).unwrap();
+        assert_eq!(
+            launch("exit 9")
+                .finish(Duration::from_secs(2))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Other
+        );
+        assert_eq!(
+            launch("exec /bin/sleep 10")
+                .finish(Duration::from_millis(30))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::TimedOut
+        );
+    }
+}

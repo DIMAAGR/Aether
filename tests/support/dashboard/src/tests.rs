@@ -167,3 +167,155 @@ fn task_id_selects_the_checklist_instead_of_dependents() {
     s.query = "buffers".into();
     assert_eq!(s.rows().len(), 1);
 }
+
+#[test]
+fn release_visible_in_compact_header() {
+    let mut state = fixture();
+    state.meta = "v0.6.0 (build 1)  main@abc".into();
+    state.compact = true;
+    for width in [40, 65, 80, 100, 146] {
+        let mut term = Terminal::new(TestBackend::new(width, 12)).unwrap();
+        for tab in 0..6 {
+            state.select(tab);
+            term.draw(|f| views::draw(f, &mut state)).unwrap();
+            let row = term
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .take(width as usize)
+                .map(|c| c.symbol())
+                .collect::<String>();
+            assert!(
+                row.contains("v0.6.0 (build 1)") || row.contains("v0.6.0 #1"),
+                "{row}"
+            );
+            assert!(row.contains(views::TABS[tab]), "{row}");
+        }
+    }
+}
+
+#[test]
+fn running_timer_and_selection_follow_until_navigation_or_completion() {
+    let mut s = fixture();
+    s.select(1);
+    s.follow = true;
+    s.run.elapsed = 8.;
+    s.run.clock = Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+    s.run.cases.push(json!({"name":"active","component":"Local › Lote","contract":"timer","status":"RUNNING","elapsed":5.}));
+    let mut term = Terminal::new(TestBackend::new(145, 16)).unwrap();
+    term.draw(|f| views::draw(f, &mut s)).unwrap();
+    assert_eq!(s.rows()[s.pos].key, "active");
+    assert!(s.run.displayed_elapsed() >= 10.);
+    assert!(!s.rows()[s.pos].title.contains("0.00s"));
+    assert_eq!(s.overview()[2].key, "active");
+    press(&mut s, KeyCode::Up);
+    term.draw(|f| views::draw(f, &mut s)).unwrap();
+    assert_eq!(s.rows()[s.pos].key, "other");
+    assert!(s.run.cases[2].get("seconds").is_none());
+}
+
+#[test]
+fn journal_clock_stops_at_recorded_exit() {
+    let mut run = journal::Run {
+        name: format!("clock-{}", std::process::id()),
+        ..Default::default()
+    };
+    fs::create_dir_all(run.path()).unwrap();
+    let path = run.path().join("events.jsonl");
+    fs::write(
+        &path,
+        b"{\"name\":\"a\",\"status\":\"RUNNING\",\"elapsed\":2}\n",
+    )
+    .unwrap();
+    assert!(run.refresh());
+    assert!(run.refresh());
+    assert!(run.displayed_elapsed() >= 2.);
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    file.write_all(b"{\"name\":\"a\",\"status\":\"APPROVED\",\"seconds\":1.25,\"elapsed\":3.25}\n{\"done\":true,\"exit\":0,\"elapsed\":3.5}\n").unwrap();
+    assert!(run.refresh());
+    assert!(!run.refresh());
+    assert_eq!(run.displayed_elapsed(), 3.5);
+    assert_eq!(run.cases[0]["seconds"], 1.25);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(run.path()).unwrap();
+}
+
+#[test]
+fn nested_results_follow_the_selected_case() {
+    let mut s = State::default();
+    s.select(1);
+    s.run.name = format!("detail-test-{}", std::process::id());
+    s.run
+        .cases
+        .push(json!({"name":"unit","component":"Rust","contract":"Suite","status":"APPROVED"}));
+    s.run.cases.push(
+        json!({"name":"v6-temporary","component":"Rust","contract":"Counter","status":"APPROVED"}),
+    );
+    let dir = s.run.path().join("unit");
+    fs::create_dir_all(&dir).unwrap();
+    let mut file = fs::File::create(dir.join("tests.jsonl")).unwrap();
+    for n in 1..=300 {
+        writeln!(file,"{}",json!({"number":n,"test":format!("inner{n}"),"group":"core","status":if n==1 {"SKIPPED"}else{"APPROVED"}})).unwrap();
+    }
+    let mut term = Terminal::new(TestBackend::new(146, 36)).unwrap();
+    let mut render = |s: &mut State| {
+        term.draw(|f| views::draw(f, s)).unwrap();
+        term.backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>()
+    };
+    s.pos = 1;
+    let first = render(&mut s);
+    assert!(first.contains("2 casos"));
+    assert!(first.contains("1/300") && first.contains("SKIPPED"));
+    assert_eq!(s.rows().len(), 3);
+    press(&mut s, KeyCode::Tab);
+    press(&mut s, KeyCode::End);
+    assert!(render(&mut s).contains("inner300"));
+    write!(
+        file,
+        "{}",
+        json!({"number":300,"test":"last","status":"FAILED"})
+    )
+    .unwrap();
+    s.details.poll();
+    assert_eq!(s.details.items[299].state, "APPROVED");
+    writeln!(file).unwrap();
+    assert!(s.details.poll());
+    assert!(render(&mut s).contains("FAILED"));
+    assert_eq!(s.details.items.len(), 300);
+    press(&mut s, KeyCode::Home);
+    assert!(render(&mut s).contains("1/300"));
+    press(&mut s, KeyCode::Char('i'));
+    assert!(s.overlay.contains("Suite"));
+    press(&mut s, KeyCode::Esc);
+    press(&mut s, KeyCode::Esc);
+    press(&mut s, KeyCode::Down);
+    let dir = s.run.path().join("v6-temporary");
+    let name = "activity-0123456789abcdef0123456789abcdef";
+    fs::create_dir_all(dir.join(name)).unwrap();
+    fs::write(
+        dir.join("stdout.log"),
+        format!(
+            "evidência {}/target/differential/{name}\n",
+            std::env::current_dir().unwrap().display()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join(name).join("activation.jsonl"),
+        "{\"event\":\"session.prepare\"}\n",
+    )
+    .unwrap();
+    let other = render(&mut s);
+    assert!(
+        other.contains("Etapas") && other.contains("session.prepare") && !other.contains("inner1")
+    );
+    s.select(0);
+    assert!(s.details.items.is_empty());
+    fs::remove_dir_all(s.run.path()).unwrap();
+}

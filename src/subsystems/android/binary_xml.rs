@@ -1,0 +1,135 @@
+//! Android ABX. All strings remain opaque modified UTF-8 byte slices.
+use std::{collections::BTreeMap, io};
+
+const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
+pub(super) type Attributes<'a> = BTreeMap<&'a [u8], (u8, &'a [u8])>;
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    strings: Vec<&'a [u8]>,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> io::Result<&'a [u8]> {
+        let (head, rest) = self.bytes.split_at_checked(n).ok_or(INVALID)?;
+        self.bytes = rest;
+        Ok(head)
+    }
+    fn size(&mut self) -> io::Result<usize> {
+        Ok(u16::from_be_bytes(self.take(2)?.try_into().unwrap()) as usize)
+    }
+    fn text(&mut self) -> io::Result<&'a [u8]> {
+        let n = self.size()?;
+        self.take(n)
+    }
+    fn intern(&mut self) -> io::Result<&'a [u8]> {
+        let index = self.size()?;
+        if index != 65535 {
+            return self.strings.get(index).copied().ok_or(INVALID.into());
+        }
+        let s = self.text()?;
+        if self.strings.len() < 65535 {
+            self.strings.push(s);
+        }
+        Ok(s)
+    }
+    fn value(&mut self, kind: u8) -> io::Result<&'a [u8]> {
+        match kind {
+            1 | 12 | 13 => self.take(0),
+            2 | 4 | 5 => self.text(),
+            3 => self.intern(),
+            6 | 7 | 10 => self.take(4),
+            8 | 9 | 11 => self.take(8),
+            _ => Err(INVALID.into()),
+        }
+    }
+}
+
+pub(super) type Records<'a> = BTreeMap<&'a [u8], Attributes<'a>>;
+
+pub(super) fn named_records<'a>(
+    bytes: &'a [u8],
+    element: &[u8],
+    parent: Option<&[u8]>,
+) -> io::Result<Records<'a>> {
+    let mut input = Reader {
+        bytes: bytes.strip_prefix(b"ABX\0").ok_or(INVALID)?,
+        strings: Vec::new(),
+    };
+    let mut stack: Vec<(&[u8], Attributes)> = Vec::new();
+    let mut records = BTreeMap::new();
+    let mut root = false;
+    while !input.bytes.is_empty() {
+        let token = input.take(1)?[0];
+        match token {
+            0x10 if !root => (),
+            0x11 if stack.is_empty() && input.bytes.is_empty() => (),
+            0x32 => {
+                let tag = input.intern()?;
+                if stack.is_empty() {
+                    if parent.is_some_and(|expected| root || tag != expected) {
+                        return Err(INVALID.into());
+                    }
+                    root = true;
+                }
+                if stack.len() >= 256 {
+                    return Err(INVALID.into());
+                }
+                stack.push((tag, BTreeMap::new()));
+            }
+            0x33 => {
+                let (tag, fields) = stack.pop().ok_or(INVALID)?;
+                if input.intern()? != tag {
+                    return Err(INVALID.into());
+                }
+                if tag != element || (parent.is_some() && stack.len() != 1) {
+                    continue;
+                }
+                let name = fields.get(b"name".as_slice()).ok_or(INVALID)?.1;
+                if records.insert(name, fields).is_some() {
+                    return Err(INVALID.into());
+                }
+            }
+            v if v & 15 == 15 => {
+                let name = input.intern()?;
+                let kind = v >> 4;
+                let field = (kind, input.value(kind)?);
+                if stack
+                    .last_mut()
+                    .ok_or(INVALID)?
+                    .1
+                    .insert(name, field)
+                    .is_some()
+                {
+                    return Err(INVALID.into());
+                }
+            }
+            _ => return Err(INVALID.into()),
+        }
+    }
+    if !stack.is_empty() || !root {
+        return Err(INVALID.into());
+    }
+    Ok(records)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn opaque_names_and_duplicate_records() {
+        let prefix = b"ABX\0\x10\x32\xff\xff\0\x01r";
+        let record = b"\x32\xff\xff\0\x01s\x2f\xff\xff\0\x04name\0\x02\xc0\x80\x33\0\x01";
+        let end = b"\x33\0\0\x11";
+        let data = [prefix.as_slice(), record, end].concat();
+        assert!(
+            named_records(&data, b"s", None)
+                .unwrap()
+                .contains_key(b"\xc0\x80".as_slice())
+        );
+        let duplicate = [prefix.as_slice(), record, record, end].concat();
+        assert!(named_records(&duplicate, b"s", None).is_err());
+        assert!(named_records(&data, b"s", Some(b"x")).is_err());
+        assert!(named_records(b"ABX\0\x32\0\x01", b"s", None).is_err());
+    }
+}

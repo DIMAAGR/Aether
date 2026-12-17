@@ -6,10 +6,16 @@ import runpy
 import tempfile
 import unittest
 
-mod = runpy.run_path(str(Path(__file__).resolve().parents[2] / "src/core/app/activity/package_cache.py"))
+mod = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tests/differential/host/package_cache.py"))
 
 
 class Projection(unittest.TestCase):
+    def test_pinned_inventory(self):
+        rows = mod["PINS"].read_text().splitlines()
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            self.assertEqual(len(row.split()), 4)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -17,6 +17,8 @@ mod inventory;
 pub(crate) use inspection::inspect_with_native;
 pub use inspection::{extract_native_library, inspect, inspect_file, read_file};
 mod manifest;
+#[cfg(feature = "keystore")]
+pub(crate) mod settings;
 pub use inventory::{DexFile, Inventory, NativeLibrary};
 
 pub use dex::DexHeader;

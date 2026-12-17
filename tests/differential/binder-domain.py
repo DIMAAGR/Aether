@@ -3,7 +3,7 @@
 from pathlib import Path
 import runpy
 
-_session = runpy.run_path(str(Path(__file__).resolve().parents[2] / "src/core/app/activity/session.py"))
+_session = runpy.run_path(str(Path(__file__).resolve().parents[2] / "tools/android_session/session.py"))
 globals().update({key: value for key, value in _session.items() if not key.startswith("__")})
 
 # Where Aether answers something else than the original on purpose.
@@ -466,7 +466,9 @@ def main():
     if args.reference_properties:
         reference_properties(args.logs)
         return
-    driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"](keystore=bool(args.keystore))
+    driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"](
+        keystore=bool(args.keystore),
+        recovery_fault=args.prepare_user and os.getenv("AETHER_TEST_RECOVERY_FAULT") == "1")
     if args.surface_compositor:
         surface_compositor(driver, args.logs, args.surface_compositor)
         return

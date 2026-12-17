@@ -7,6 +7,8 @@ mod call;
 mod doctor;
 mod exit;
 mod inspect;
+#[path = "../../release.rs"]
+mod release;
 
 /// Argumento que coloca o executável no papel de runner (processo filho).
 const RUNNER_MODE: &str = "__runner";
@@ -158,7 +160,7 @@ pub(crate) fn run() -> ExitCode {
             exit::OK
         }
         Some("-V" | "--version") => {
-            println!("aether {}", env!("CARGO_PKG_VERSION"));
+            println!("aether {}", release::label(env!("CARGO_PKG_VERSION")));
             exit::OK
         }
         Some(other) => usage_error(&format!("comando desconhecido `{other}`")),

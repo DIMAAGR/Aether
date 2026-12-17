@@ -21,7 +21,7 @@ import socket
 import stat
 import subprocess
 import struct
-from threading import Barrier
+from threading import Barrier, Lock
 import time
 import uuid
 import zipfile
@@ -29,12 +29,62 @@ import xml.etree.ElementTree as ET
 
 HOSTED = globals().get("HOSTED")
 LAB = HOSTED is None
-HERE = Path(__file__).resolve().parents[4] / "tests/differential"
-LOCAL = runpy.run_path(str(HERE / "binder-policy.py"))
-ROOT = LOCAL["ROOT"]
-wait_marker = runpy.run_path(str(ROOT / "src/platforms/macos/hosted_log.py"))["wait_marker"]
-inode_identity = runpy.run_path(str(ROOT / "src/platforms/macos/hosted_inode.py"))["inode_identity"]
-ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
+HERE = Path(__file__).resolve().parents[2] / "tests/differential"
+ROOT = HERE.parents[1]
+
+
+def lab_script(path):
+    if not LAB:
+        raise RuntimeError("laboratory script unavailable in hosted session")
+    return runpy.run_path(path)
+
+
+
+if LAB:
+    LOCAL = lab_script(str(HERE / "binder-policy.py"))
+    wait_marker = lab_script(str(HERE / "host/hosted_log.py"))["wait_marker"]
+    inode_identity = lab_script(str(HERE / "host/hosted_inode.py"))["inode_identity"]
+else:
+    def observation(fd, data, timeout):
+        channel = OBSERVERS.get(timeout=timeout)
+        try:
+            channel.settimeout(timeout)
+            if socket.send_fds(channel, [b"\x01"], [fd]) != 1:
+                raise RuntimeError("observation descriptor missing")
+            channel.sendall(data)
+            with channel.makefile("rb") as response:
+                size = int.from_bytes(response.read(2), "little")
+                result = response.read(size)
+                if not 0 < size <= 1024 or len(result) != size:
+                    raise RuntimeError("incomplete observation")
+        except BaseException:
+            channel.close()
+            raise
+        OBSERVERS.put(channel)
+        return result
+
+    def inode_identity(path):
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            result = observation(fd, b"I", 5)
+            if not 0 < len(result) <= 1024:
+                raise OSError("missing or invalid Android inode metadata")
+            return result
+        finally:
+            os.close(fd)
+
+    def wait_marker(worker, path, expected, timeout, suffix, fail_main):
+        marker = expected.encode()
+        flags = int(suffix) | (int(fail_main) << 1)
+        data = struct.pack("<cIIBH", b"W", worker.pid, int(timeout * 1000), flags, len(marker))
+        with path.open("rb") as log:
+            outcome = observation(log.fileno(), data + marker, timeout + 1)
+        if outcome != b"ok":
+            raise RuntimeError(f"{outcome.decode(errors='replace')}: expected {expected!r}, "
+                               f"exit={worker.poll()}; see {path}")
+
+if LAB:
+    ARTIFACTS = lab_script(str(ROOT / "tests/support/artifacts.py"))
 
 
 def activation_event(logs, event, child=None):
@@ -54,7 +104,7 @@ def activation_event(logs, event, child=None):
             entry.update(unavailable="exited", returncode=child.returncode)
     if child is not None and counters:
         # Darwin sys/resource.h, RUSAGE_INFO_V2. Record the raw Mach counters
-        # and timebase. Only sample direct, unreaped children at transitions.
+        # and timebase. Only sample supervised, unreaped children at transitions.
         host = ctypes.CDLL(None, use_errno=True)
         scale = (ctypes.c_uint32 * 2)()
         usage = (ctypes.c_uint64 * 20)()
@@ -87,6 +137,17 @@ def activation_event(logs, event, child=None):
 @contextmanager
 def process(command, descriptors, logs, name, env=None, cwd=ROOT):
     if not LAB and command[0] == HOSTED[0]:
+        if name in HOSTED_SERVICES:
+            marker, program, flags = HOSTED_SERVICES[name]
+            if (len(descriptors) != 1 or command[1:] != [program, str(descriptors[0]), *flags]
+                    or env is not None or cwd != ROOT):
+                raise RuntimeError("unexpected hosted service request")
+            with socket.socket(fileno=os.dup(descriptors[0])) as control:
+                control.settimeout(5)
+                control.sendall(marker)
+                with hosted_worker(control, logs, name) as child:
+                    yield child
+            return
         command = [command[0], "__hosted", *command[1:]]
         if command[2] == "linux-launch" and command[4] != "--no-trace":
             command.insert(4, "--no-trace")
@@ -338,7 +399,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
         pending_angle = None
         sandbox_launch = None
         if os.getenv("AETHER_TEST_SANDBOX_APP") == "1":
-            sandbox_launch = runpy.run_path(str(HERE / "host/hosted_profile.py"))["prepare"](
+            sandbox_launch = lab_script(str(HERE / "host/hosted_profile.py"))["prepare"](
                 running, driver, framework, profile, ARTIFACTS["clone"])
         while True:
             if monitoring:
@@ -462,62 +523,86 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 await_line(service, logs / "graphics-allocator.stderr", "allocator: registered")
                 activation_event(logs, "allocator.ready", service)
                 allocator.set_result(service)
-            ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
-            project_icu_directory(snapshot)
-            project_ui_boot_jars(session, snapshot, role_env)
-            if app or own:
-                ARTIFACTS["clone"](apk, snapshot / "installed.apk", allow_copy=False)
-            else:
-                project_ui_config(session, snapshot)
-            if "AETHER_TEST_TETHERING_APEX" in role_env:
-                # Only the client JNI. The worker checks the digest and RELRO.
-                for name in ("libframework-connectivity-jni.so", "libframework-connectivity-tiramisu-jni.so"):
-                    jni = Path("apex/com.android.tethering/lib64") / name
-                    ARTIFACTS["clone"](session / jni, snapshot / jni, allow_copy=False)
-            areas = stage_readiness_areas(snapshot, artifacts)
-            for area in (ready, serial):
-                (areas / area.name).write_bytes(area.read_bytes())
-            endpoint = app_peer if app else peer
-            fd = endpoint.fileno()
-            env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
-                       AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
-                       AETHER_TEST_BOOT_ID=str((logs / "boot-id").resolve()),
-                       AETHER_TEST_WINDOW_MANAGER_PROFILE=str(profile.resolve()))
-            handles = [fd]
-            if app or own:
+            if not LAB:
+                if not (app and monitoring and visual and core and not sandbox_launch):
+                    raise RuntimeError("unexpected hosted visual worker")
+                core.channel.sendall(core.generation + b"J")
+                if core.channel.recv(1) != b"+":
+                    raise RuntimeError("visual projection refused")
+                if select.select([storage], [], [], 0)[0]:
+                    raise RuntimeError("CE retired while preparing application")
                 gpu, client = [running.enter_context(end) for end in socket.socketpair()]
-                # Install the provider scope *before* the app, even when its
-                # contents are acquired later. EOF must precede provider wait.
                 angle_scope = running.enter_context(ExitStack())
-                if not LAB and app and visual and monitoring:
-                    pending_angle = gpu
-                    activation_event(logs, "angle.pending")
-                else:
-                    acquire_angle(angle_scope, gpu, logs, own)
-                running.callback(client.close)
-                handles.append(client.fileno())
-                env["AETHER_TEST_EGL_FD"] = str(client.fileno())
-                env.update(AETHER_TEST_PROBE_DEVICE_DATA=str(device),
-                           AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq), AETHER_TEST_INSTALLED_HASH=HOME_HASH if own else digest,
-                           AETHER_TEST_INSTALLED_PATH="/" + str(apk.relative_to(user)))
-                if own:
-                    env["AETHER_TEST_HOME_SEQUENCE"] = env.pop("AETHER_TEST_PROBE_SEQUENCE")
-                    del env["AETHER_TEST_PROBE_DATA"]
+                pending_angle = gpu
+                activation_event(logs, "angle.pending")
+                name = "activity-probe"
+                endpoint = app_peer
+                for grant in (endpoint, client):
+                    if socket.send_fds(core.channel, [b"\x01"], [grant.fileno()]) != 1:
+                        raise RuntimeError("incomplete visual grant")
+                controller = running.enter_context(socket.socket(fileno=broker_descriptor(core.channel)))
+                controller.settimeout(5)
+                child = running.enter_context(hosted_worker(controller, logs, name))
+                if core.selector[0] >= 9:
+                    controller.sendall(b"R")
+                    child.stdin = running.enter_context(os.fdopen(broker_descriptor(controller), "wb", buffering=0))
             else:
-                env["AETHER_TEST_SYSTEM_UI_SEQUENCE"] = str(seq)
-            env.update(role_env)
-            command = [driver, "linux-launch", "dex-high-heap", "--no-trace",
-                       "framework", str(framework), "activity-thread"]
-            name = "activity-probe" if app else "home-probe" if own else "android-ui"
-            if app and monitoring and select.select([storage], [], [], 0)[0]:
-                raise RuntimeError("CE retired while preparing application")
-            if (app and visual == "counter.apk" and not LAB
-                    and os.getenv("AETHER_TEST_COUNTER_CLICKS") == "1"
-                    and os.getenv("AETHER_TEST_COUNTER_TEXT") == "1"):
-                env["AETHER_TEST_COUNTER_TEXT"] = "1"
-            if app and sandbox_launch:
-                sandbox_launch(command, handles, env)
-            child = running.enter_context(process(command, handles, logs, name, env))
+                ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+                project_icu_directory(snapshot)
+                project_ui_boot_jars(session, snapshot, role_env)
+                if app or own:
+                    ARTIFACTS["clone"](apk, snapshot / "installed.apk", allow_copy=False)
+                else:
+                    project_ui_config(session, snapshot)
+                if "AETHER_TEST_TETHERING_APEX" in role_env:
+                    # Only the client JNI. The worker checks the digest and RELRO.
+                    for name in ("libframework-connectivity-jni.so", "libframework-connectivity-tiramisu-jni.so"):
+                        jni = Path("apex/com.android.tethering/lib64") / name
+                        ARTIFACTS["clone"](session / jni, snapshot / jni, allow_copy=False)
+                areas = stage_readiness_areas(snapshot, artifacts)
+                for area in (ready, serial):
+                    (areas / area.name).write_bytes(area.read_bytes())
+                endpoint = app_peer if app else peer
+                fd = endpoint.fileno()
+                env = dict(AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
+                           AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(fd),
+                           AETHER_TEST_BOOT_ID=str((logs / "boot-id").resolve()),
+                           AETHER_TEST_WINDOW_MANAGER_PROFILE=str(profile.resolve()))
+                handles = [fd]
+                if app or own:
+                    gpu, client = [running.enter_context(end) for end in socket.socketpair()]
+                    # Install the provider scope *before* the app, even when its
+                    # contents are acquired later. EOF must precede provider wait.
+                    angle_scope = running.enter_context(ExitStack())
+                    if not LAB and app and visual and monitoring:
+                        pending_angle = gpu
+                        activation_event(logs, "angle.pending")
+                    else:
+                        acquire_angle(angle_scope, gpu, logs, own)
+                    running.callback(client.close)
+                    handles.append(client.fileno())
+                    env["AETHER_TEST_EGL_FD"] = str(client.fileno())
+                    env.update(AETHER_TEST_PROBE_DEVICE_DATA=str(device),
+                               AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq), AETHER_TEST_INSTALLED_HASH=HOME_HASH if own else digest,
+                               AETHER_TEST_INSTALLED_PATH="/" + str(apk.relative_to(user)))
+                    if own:
+                        env["AETHER_TEST_HOME_SEQUENCE"] = env.pop("AETHER_TEST_PROBE_SEQUENCE")
+                        del env["AETHER_TEST_PROBE_DATA"]
+                else:
+                    env["AETHER_TEST_SYSTEM_UI_SEQUENCE"] = str(seq)
+                env.update(role_env)
+                command = [driver, "linux-launch", "dex-high-heap", "--no-trace",
+                           "framework", str(framework), "activity-thread"]
+                name = "activity-probe" if app else "home-probe" if own else "android-ui"
+                if app and monitoring and select.select([storage], [], [], 0)[0]:
+                    raise RuntimeError("CE retired while preparing application")
+                if (app and visual == "counter.apk" and not LAB
+                        and os.getenv("AETHER_TEST_COUNTER_CLICKS") == "1"
+                        and os.getenv("AETHER_TEST_COUNTER_TEXT") == "1"):
+                    env["AETHER_TEST_COUNTER_TEXT"] = "1"
+                if app and sandbox_launch:
+                    sandbox_launch(command, handles, env)
+                child = running.enter_context(process(command, handles, logs, name, env))
             if app or own:
                 client.close()
             endpoint.close()
@@ -563,9 +648,170 @@ def supervise_artd(control, driver, framework, logs, env, exits):
                 control.sendall(b"\x01")
 
 
+HOSTED_SERVICES = {
+    "health": (b"H", "health", ()),
+    "netd": (b"N", "netd", ("--dnsresolver",)),
+    "audio": (b"A", "audioserver", ("--parameters",)),
+    "graphics-allocator": (b"G", "graphics-allocator", ()),
+}
+
+
+class HostedWorker:
+    """Only the Core owns and reaps the child. PID is for observation."""
+    def __init__(self, control):
+        self.control = control
+        self.lock = Lock()
+        self.pid = self.number()
+        if self.pid <= 0:
+            raise RuntimeError("invalid Binder PID")
+        self.returncode = None
+
+    def number(self):
+        data = bytearray()
+        while len(data) < 4:
+            chunk = self.control.recv(4 - len(data))
+            if not chunk:
+                raise RuntimeError("incomplete Binder reply")
+            data.extend(chunk)
+        return int.from_bytes(data, "little", signed=True)
+
+    def query(self, op, timeout):
+        with self.lock:
+            return self._query(op, timeout)
+
+    def _query(self, op, timeout):
+        if self.returncode is None:
+            self.control.settimeout(timeout)
+            self.control.sendall(op)
+            result = self.number()
+            if result != 2147483647:
+                self.returncode = result
+            elif op != b"P":
+                raise RuntimeError("unfinished Binder wait")
+        return self.returncode
+
+    def poll(self):
+        return self.query(b"P", 5)
+
+    def verify_settings(self, logs):
+        self.control.settimeout(5)
+        self.control.sendall(b"U")
+        with self.control.makefile("rb") as reply:
+            size = reply.read(2)
+            if len(size) != 2:
+                raise RuntimeError("missing settings verification")
+            length = int.from_bytes(size, "little")
+            changes = reply.read(length)
+            if len(changes) != length:
+                raise RuntimeError("incomplete settings verification")
+        for event in changes.decode("ascii").splitlines():
+            activation_event(logs, event)
+
+    def terminate(self):
+        self.query(b"T", 13)
+
+    def signal_step(self, action):
+        self.control.settimeout(5)
+        self.control.sendall(action)
+        if self.control.recv(1) != b"+":
+            raise RuntimeError("worker refused signal")
+
+    def wait(self, timeout):
+        if self.returncode is not None:
+            return self.returncode
+        if timeout == 60:
+            return self.query(b"W", 61)
+        if timeout != 12:
+            raise ValueError("invalid Binder deadline")
+        return self.query(b"W", timeout + 1)
+
+
+def activate_owned(stack, logs, name, channel, marker, extra=None):
+    # The endpoint is a private one-shot controller for this role, not a
+    # Binder client. The Core supplies the program, identity and storage.
+    channel.settimeout(5)
+    channel.sendall(marker)
+    if extra is not None:
+        if channel.recv(1) != b"+" or socket.send_fds(channel, [b"\x01"], [extra.fileno()]) != 1:
+            raise RuntimeError("incomplete service grant")
+    return stack.enter_context(hosted_worker(channel, logs, name))
+
+
+def broker_descriptor(control):
+    marker, fds, flags, _ = socket.recv_fds(control, 1, 1)
+    try:
+        if marker != b"\x01" or len(fds) != 1 or flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+            raise RuntimeError("missing Binder descriptor")
+        os.set_inheritable(fds[0], False)
+        return fds.pop()
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+@contextmanager
+def hosted_worker(control, logs, name):
+    child = HostedWorker(control)
+    try:
+        activation_event(logs, f"worker.{name}.started", child)
+        yield child
+    except BaseException:
+        # The Core owns every live guard. Disconnecting triggers their cleanup
+        # without replacing the first failure with a secondary broken pipe.
+        control.close()
+        raise
+    else:
+        try:
+            activation_event(logs, f"worker.{name}.before_cleanup", child)
+        finally:
+            forced = child.poll() is None
+            if forced:
+                child.query(b"K", 4)
+        outcome = "kill_requested" if forced else "already_exited"
+        activation_event(logs, f"worker.{name}.{outcome}.reaped", child)
+
+
+def hosted_domain(roles, logs, stack, control, properties, address, artd, activity, signal, preview, input_peer):
+    control.settimeout(5)
+    _, grants, store = properties
+    expected = f"{int(input_peer is not None)}|{','.join(roles)}|{','.join(role for _, role in grants)}\n".encode()
+    with control.makefile("rb", buffering=0) as reader:
+        if store is not None or reader.readline(1024) != expected:
+            raise RuntimeError("unexpected hosted Binder roles")
+    if (artd is not None or address is not None or len(grants) != 4
+            or grants[0] != (None, "system_server") or grants[-1] != (None, "servicemanager")):
+        raise RuntimeError("unexpected manager grants")
+    for endpoint in (preview, input_peer, activity, signal, *(peer for peer, _ in grants[1:-1])):
+        if endpoint is not None and socket.send_fds(control, [b"\x01"], [endpoint.fileno()]) != 1:
+            raise RuntimeError("incomplete Binder grant")
+    clients = [stack.enter_context(socket.socket(fileno=broker_descriptor(control))) for _ in roles]
+    broker = stack.enter_context(hosted_worker(control, logs, "authority"))
+    for endpoint in (preview, input_peer):
+        if endpoint is not None:
+            endpoint.close()
+    return broker, clients, None
+
+
 def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, properties=None,
            display_owner=None, display_control=None, artd_control=None, activity_channel=None, direct=False, preview=None, input_peer=None, package_signal=None, install_no_metrics=False):
-    policy, _ = stack.enter_context(LOCAL["authority"]())
+    if LAB:
+        policy, _ = stack.enter_context(LOCAL["authority"]())
+    else:
+        if install_no_metrics and activity_channel is None and not direct and preview is None:
+            phase = b"I"
+        elif (not install_no_metrics and activity_channel is not None and direct
+              and package_signal is not None):
+            phase = b"P" if preview is None else b"V"
+        else:
+            raise RuntimeError("unknown hosted Binder profile")
+        if (not manager_notify or not properties or not readiness or artd_control is not None
+                or display_owner != 1 or display_control is not None
+                or (preview is None and input_peer is not None)
+                or (install_no_metrics and package_signal is not None)):
+            raise RuntimeError("invalid hosted Binder topology")
+        control = stack.enter_context(ACQUIRE_BROKER(phase))
+        return hosted_domain(roles, logs, stack, control, properties, readiness[0], artd_control,
+                             activity_channel, package_signal, preview, input_peer)
     pairs = [socket.socketpair() for _ in roles]
     for server, client in pairs:
         stack.enter_context(server)
@@ -594,22 +840,22 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
         if (activity_channel is not None or direct or preview is not None or not properties
                 or not readiness or artd_control is None):
             raise RuntimeError("invalid installation property profile")
-        target = "u:r:system_server:s0 u:object_r:default_prop:s0 file"
-        LOCAL["expect"](policy, f"{target} write", 0)
-        for perm in ("read", "open", "getattr", "map"):
-            LOCAL["expect"](policy, f"{target} {perm}", 1)
+        if LAB:
+            target = "u:r:system_server:s0 u:object_r:default_prop:s0 file"
+            LOCAL["expect"](policy, f"{target} write", 0)
+            for perm in ("read", "open", "getattr", "map"):
+                LOCAL["expect"](policy, f"{target} {perm}", 1)
         args.append("--install-no-metrics")
     if activity_channel:
         provision = direct and package_signal is not None and preview is None and not LAB
-        status = "u:r:system_server:s0 u:object_r:init_service_status_private_prop:s0 file"
-        LOCAL["expect"](policy, f"{status} write", 0)
-        for perm in ("read", "open", "getattr", "map"):
-            LOCAL["expect"](policy, f"{status} {perm}", 1)
-            LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
-            if provision or (direct and preview is not None and not LAB):
-                LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:camera_config_prop:s0 file {perm}", 1)
-            for domain in ("system_server", "system_app"):
-                LOCAL["expect"](policy, f"u:r:{domain}:s0 u:object_r:config_prop:s0 file {perm}", 1)
+        if LAB:
+            status = "u:r:system_server:s0 u:object_r:init_service_status_private_prop:s0 file"
+            LOCAL["expect"](policy, f"{status} write", 0)
+            for perm in ("read", "open", "getattr", "map"):
+                LOCAL["expect"](policy, f"{status} {perm}", 1)
+                LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
+                for domain in ("system_server", "system_app"):
+                    LOCAL["expect"](policy, f"u:r:{domain}:s0 u:object_r:config_prop:s0 file {perm}", 1)
         no_metrics = (direct or HOME_PROFILE) and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
         flag = "--direct-activity" if direct else "--system-user-home"
         if provision:
@@ -725,7 +971,7 @@ def stage_role_apex(logs, snapshot, projections, framework=None):
     payload replaces whatever the base image had under /apex/<module>: one
     module never mixes the reference image with the AOSP build. Every node
     keeps the owner and mode the payload records."""
-    projection = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
+    projection = lab_script(str(ROOT / "tests/fixtures/aosp-profile/apex-tools/projection.py"))
     pins = projection["load_pins"]()
     records = []
     for directory in projections:
@@ -826,8 +1072,12 @@ SEAPP_CONTEXTS_DIGEST = "1c11a3948878598e79a798fb2dec66e610fccb8e3d53082c40535ca
 AOSP_PROFILE_GRANTED = ("system/framework/framework-res.apk", "system/etc/selinux/plat_mac_permissions.xml")
 
 
-FUSED = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/fused_location.py"))
-MODULE = runpy.run_path(str(ROOT / "tests/fixtures/aosp-profile/module_metadata.py"))
+if LAB:
+    FUSED = lab_script(str(ROOT / "tests/fixtures/aosp-profile/fused_location.py"))
+    MODULE = lab_script(str(ROOT / "tests/fixtures/aosp-profile/module_metadata.py"))
+else:
+    FUSED = {"PACKAGE": "com.android.location.fused", "DEST": "system/priv-app/FusedLocation/FusedLocation.apk"}
+    MODULE = {"PACKAGE": "com.android.modulemetadata", "DEST": "product/app/ModuleMetadata/ModuleMetadata.apk"}
 
 
 def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=False, fused_location=False):
@@ -920,41 +1170,44 @@ def launch_apex_worker(driver, logs, env, stack, endpoint, program, role, mode, 
 
 
 def start_keystore(driver, logs, stack, peer, root, mode):
-    # The supervisor already holds the environment lock. Never pass the
-    # entire store, Android /data, or access to the identity for writing.
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    with ExitStack() as scope:
-        parent = os.open(root, flags)
-        scope.callback(os.close, parent)
-        if mode == "create":
-            os.mkdir("keystore", 0o700, dir_fd=parent)
-        directory = os.open("keystore", flags, dir_fd=parent)
-        scope.callback(os.close, directory)
-        identity = os.open("identity", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-        scope.callback(os.close, identity)
-        if os.getenv("AETHER_TEST_RECOVER_IMPORT") == "1":
-            files = set(os.listdir(directory))
-            if len(files) != 2 or "owner" not in files or not any(
-                    re.fullmatch(r"stage-[0-9a-f]{32}", name) for name in files):
-                raise RuntimeError("missing interrupted publication")
-        fd = peer.fileno()
-        command = [driver, "keystore", str(fd), str(directory), str(identity), mode]
-        environment = None
-        if os.getenv("AETHER_TEST_INTERRUPT_IMPORT") == "1":
-            if mode != "create" or not root.name.startswith("m05-interrupt-"):
-                raise RuntimeError("interruption requires fresh disposable custody")
-            build = subprocess.check_output(
-                ["cargo", "test", "--locked", "--features", "keystore", "--lib",
-                 "--no-run", "--message-format=json"], cwd=ROOT, text=True)
-            executable, = [row["executable"] for row in map(json.loads, build.splitlines())
-                           if row.get("executable") and row["target"]["name"] == "aether"]
-            command = [executable, "--ignored", "--nocapture", "interrupt_locksettings_import"]
-            environment = dict(os.environ, AETHER_TEST_IMPORT_CHANNEL=str(fd),
-                               AETHER_TEST_IMPORT_DIRECTORY=str(directory),
-                               AETHER_TEST_IMPORT_IDENTITY=str(identity))
-        service = stack.enter_context(process(
-            command, [fd, directory, identity], logs, "keystore", env=environment))
-        peer.close()
+    if LAB:
+        # The supervisor already holds the environment lock. Never pass the
+        # entire store, Android /data, or access to the identity for writing.
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        with ExitStack() as scope:
+            parent = os.open(root, flags)
+            scope.callback(os.close, parent)
+            if mode == "create":
+                os.mkdir("keystore", 0o700, dir_fd=parent)
+            directory = os.open("keystore", flags, dir_fd=parent)
+            scope.callback(os.close, directory)
+            identity = os.open("identity", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            scope.callback(os.close, identity)
+            if os.getenv("AETHER_TEST_RECOVER_IMPORT") == "1":
+                files = set(os.listdir(directory))
+                if len(files) != 2 or "owner" not in files or not any(
+                        re.fullmatch(r"stage-[0-9a-f]{32}", name) for name in files):
+                    raise RuntimeError("missing interrupted publication")
+            fd = peer.fileno()
+            command = [driver, "keystore", str(fd), str(directory), str(identity), mode]
+            environment = None
+            if os.getenv("AETHER_TEST_INTERRUPT_IMPORT") == "1":
+                if mode != "create" or not root.name.startswith("m05-interrupt-"):
+                    raise RuntimeError("interruption requires fresh disposable custody")
+                build = subprocess.check_output(
+                    ["cargo", "test", "--locked", "--features", "keystore", "--lib",
+                     "--no-run", "--message-format=json"], cwd=ROOT, text=True)
+                executable, = [row["executable"] for row in map(json.loads, build.splitlines())
+                               if row.get("executable") and row["target"]["name"] == "aether"]
+                command = [executable, "--ignored", "--nocapture", "interrupt_locksettings_import"]
+                environment = dict(os.environ, AETHER_TEST_IMPORT_CHANNEL=str(fd),
+                                   AETHER_TEST_IMPORT_DIRECTORY=str(directory),
+                                   AETHER_TEST_IMPORT_IDENTITY=str(identity))
+            service = stack.enter_context(process(
+                command, [fd, directory, identity], logs, "keystore", env=environment))
+            peer.close()
+    else:
+        service = activate_owned(stack, logs, "keystore", peer, b"S")
     await_line(service, logs / "keystore.stdout", "keystore: registered")
 
     def shutdown():
@@ -986,27 +1239,30 @@ def start_gatekeeper(driver, logs, stack, peers, volume):
         if (logs / (name + ".stdout")).read_text().strip() != expected:
             raise RuntimeError("unexpected GateKeeper visibility: " + name)
 
-    # Only the dedicated directory crosses the service boundary.
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    misc = os.open(volume / "misc", flags)
-    try:
+    if LAB:
+        # Only the dedicated directory crosses the service boundary.
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        misc = os.open(volume / "misc", flags)
         try:
-            os.mkdir("gatekeeper", 0o700, dir_fd=misc)
-        except FileExistsError:
-            pass
-        directory = os.open("gatekeeper", flags, dir_fd=misc)
-    finally:
-        os.close(misc)
-    try:
-        info = os.fstat(directory)
-        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
-            raise RuntimeError("invalid GateKeeper storage")
-        fd = peer.fileno()
-        service = stack.enter_context(process([driver, "gatekeeperd", str(fd), str(directory)],
-                                              [fd, directory], logs, "gatekeeper"))
-    finally:
-        os.close(directory)
-        peer.close()
+            try:
+                os.mkdir("gatekeeper", 0o700, dir_fd=misc)
+            except FileExistsError:
+                pass
+            directory = os.open("gatekeeper", flags, dir_fd=misc)
+        finally:
+            os.close(misc)
+        try:
+            info = os.fstat(directory)
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise RuntimeError("invalid GateKeeper storage")
+            fd = peer.fileno()
+            service = stack.enter_context(process([driver, "gatekeeperd", str(fd), str(directory)],
+                                                  [fd, directory], logs, "gatekeeper"))
+        finally:
+            os.close(directory)
+            peer.close()
+    else:
+        service = activate_owned(stack, logs, "gatekeeper", peer, b"D")
     await_line(service, logs / "gatekeeper.stdout", "gatekeeper: registered")
     if LAB:
         observe(shell, "shell", "gatekeeper-shell", "not found")
@@ -1027,7 +1283,7 @@ AUDIO_ROLES = ("audioserver", "shell", "shell", "system_server")
 
 def default_audio_volume(data):
     """Select a pinned oracle from the pre-boot input, never the observed count."""
-    settings = runpy.run_path(str(HERE / "secure-settings.py"))["records"](data, secure=False)
+    settings = lab_script(str(HERE / "secure-settings.py"))["records"](data, secure=False)
     values = {name: (fields.get(b"package"), fields.get(b"value"))
               for name, fields in settings.items() if name.startswith(b"volume_music")}
     base = {b"volume_music": ((2, b"android"), (2, b"5"))}
@@ -1391,7 +1647,13 @@ def start_vold(driver, logs, stack, peers, inventory, admission, media=None):
         check_status(launch(intruder, "vold-intruder", inventory), 1, "vold registered by shell")
         if "vold: permission denied" not in (logs / "vold-intruder.stderr").read_text():
             raise RuntimeError("expected Service Manager to refuse vold registration")
-    service = launch(owner, "vold", inventory)
+    if LAB:
+        service = launch(owner, "vold", inventory)
+    else:
+        if media is not None or bool(admission) != (inventory == ["verified-ce"]):
+            raise RuntimeError("invalid hosted storage admission")
+        service = activate_owned(stack, logs, "vold", owner, b"V", admission)
+        print("vold inventory: slot=absent metadata=absent trim-targets=0 CE-policies=0")
     await_line(service, logs / "vold.stdout", "vold: registered")
     if LAB:
         observe("hidden", "shell", 62, "None")
@@ -1489,7 +1751,10 @@ def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receip
         check_status(launch(intruder, "installd-intruder"), 1, "installd registered by another role")
         if "installd: permission denied" not in (logs / "installd-intruder.stderr").read_text():
             raise RuntimeError("the Service Manager did not refuse the intruder")
-    service = launch(owner, "installd")
+    if LAB:
+        service = launch(owner, "installd")
+    else:
+        service = activate_owned(stack, logs, "installd", owner, b"I", receipt.sender if receipt else None)
     if receipt is not None:
         receipt.registered(service)
     else:
@@ -1541,14 +1806,20 @@ def start_health(driver, logs, stack, peers):
 
 def start_lmkd(driver, logs, stack, channel, areas="-", properties=None, script=None, budget=(), name="lmkd"):
     """Run the lmkd of the session until its channel closes."""
-    granted = [end.fileno() for end in (channel, properties, script) if end]
-    number = lambda end: str(end.fileno()) if end else "-"
-    worker = stack.enter_context(process(
-        [driver, "lmkd", number(channel), str(areas), number(properties), number(script),
-         *map(str, budget)], granted, logs, name))
-    for end in (channel, properties, script):
-        if end:
-            end.close()
+    if LAB:
+        granted = [end.fileno() for end in (channel, properties, script) if end]
+        number = lambda end: str(end.fileno()) if end else "-"
+        worker = stack.enter_context(process(
+            [driver, "lmkd", number(channel), str(areas), number(properties), number(script),
+             *map(str, budget)], granted, logs, name))
+        for end in (channel, properties, script):
+            if end:
+                end.close()
+    else:
+        if script or budget or properties is None or name != "lmkd":
+            raise RuntimeError("invalid hosted lmkd request")
+        worker = activate_owned(stack, logs, name, channel, b"L", properties)
+        properties.close()
     await_line(worker, logs / f"{name}.stdout", "lmkd: ready")
     return worker
 
@@ -1593,8 +1864,11 @@ def package_commit_complete(records):
 
 
 def drain_packages(server, logs):
-    server.stdin.write(b"P")
-    server.stdin.flush()
+    if LAB:
+        server.stdin.write(b"P")
+        server.stdin.flush()
+    else:
+        server.signal_step(b"Q")
     await_line(server, logs / "managed.stdout", "headless: package queue drained", 10, suffix=True)
     if server.poll() is not None:
         raise RuntimeError("lost package manager at withdrawal")
@@ -1891,7 +2165,10 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
 
 
 def start_apex_provider(driver, logs, env, stack, provider):
-    service = launch_apex_worker(driver, logs, env, stack, provider, "apex-service", "apexd", "-", "provider")
+    if LAB:
+        service = launch_apex_worker(driver, logs, env, stack, provider, "apex-service", "apexd", "-", "provider")
+    else:
+        service = activate_owned(stack, logs, "provider", provider, b"E")
     await_line(service, logs / "provider.stdout", "apex-service: registered immutable inventory")
     return service
 
@@ -2174,7 +2451,15 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
         events = resources.enter_context(closing(select.kqueue()))
         stalled = None
         if host_input is not None:
-            server_sink = sink = owners[2].stdin.fileno()
+            if LAB:
+                server_sink = owners[2].stdin.fileno()
+            else:
+                # One write end, only for an attached interactive session.
+                server = owners[2].control
+                server.sendall(b"R")
+                server_sink = broker_descriptor(server)
+                resources.callback(os.close, server_sink)
+            sink = server_sink
             worker_sink = owners[0].stdin.fileno() if before_close is not None else None
             if worker_sink is not None:
                 resources.callback(os.set_blocking, worker_sink, os.get_blocking(worker_sink))
@@ -2516,7 +2801,11 @@ def await_storage_dispatch(server, logs):
     # Phase 550 posts H_SYSTEM_READY. Queue behind it, never read CE here.
     # The server checks live vold, then ATMS, display and phase 600 on main idle.
     trace = logs / "managed.stderr"
+    if not LAB:
+        activation_event(logs, "storage.dispatch.wait")
     await_line(server, trace, STORAGE_DISPATCH, 180)
+    if not LAB:
+        activation_event(logs, "storage.dispatch.observed")
     check_alarm_delivery(trace.read_text())
     activation_event(logs, "storage.dispatch.available")
 
@@ -2575,6 +2864,10 @@ def visual_client_request(component, setup):
 def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, ready, serial, mode, component=None, setup=False):
     # No writable system data, property service or privileged credentials.
     activation_event(logs, "launch.prepare" if len(inputs) == 3 else "install.prepare")
+    if not LAB:
+        client = activate_owned(stack, logs, "installer", peer, b"C")
+        activation_event(logs, "shell.spawn", client)
+        return client
     snapshot = logs / "installer-session"
     ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
     areas = stage_readiness_areas(snapshot, artifacts)
@@ -2614,6 +2907,9 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
     if mode in ("event", "window", "direct"):
         def wake_client(_):
             try:
+                if not LAB:
+                    client.signal_step(b"U")
+                    return
                 client.stdin.write(bytes([2 if setup else 1]))
                 client.stdin.flush()
             except (BrokenPipeError, ValueError):
@@ -2624,14 +2920,17 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
     if mode == "direct":
         activation_event(logs, "direct.request")
         request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
-        if visual and not setup:
+        if not LAB:
+            server.signal_step(b"D")
+        elif visual and not setup:
             server.stdin.write(core.selector)
         else:
             if visual:
                 # Provisioning has no visual grant and cannot launch an app.
                 request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
             server.stdin.write(bytes([request]))
-        server.stdin.flush()
+        if LAB:
+            server.stdin.flush()
         if visual:
             await_line(server, logs / "managed.stdout", "headless: storage handler ready with vold", suffix=True)
             activation_event(logs, "storage.handler.ready")
@@ -2653,8 +2952,11 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
                     raise RuntimeError("visual client exited before dispatch")
                 core.couple(inputs[1])
                 activation_event(logs, "core.visual.dispatch")
-                client.stdin.write(bytes([3]))
-                client.stdin.flush()
+                if LAB:
+                    client.stdin.write(bytes([3]))
+                    client.stdin.flush()
+                else:
+                    client.signal_step(b"D")
     try:
         client.wait(timeout=60)
     finally:
@@ -2686,7 +2988,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                        window_manager_profile=None, window_manager_boundary=None, audio_client=False, audio_policy=False, audio_parameters=False, gatekeeper=False, keystore=None, install_activity=None, launch_mode="hosted", companions=False, module_metadata=False, fused_location=False, artd=False, persistent_data=False, artd_verify=False, core=None, setup=False, visual_window=None, component=None, vold=False, netd=False, connectivity_service=False, network_stats=False, dnsresolver=False):
     audio_defaults = False
     logs = logs.resolve()
-    logs.mkdir(mode=0o700, parents=True)
+    if LAB:
+        logs.mkdir(mode=0o700, parents=True)
     activation_event(logs, "session.prepare")
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
     if managed:
@@ -2700,9 +3003,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 raise RuntimeError(f"managed Binder Probe diverged: {name}")
             print(f"{digest} {Path(name).name}")
     snapshot = logs / "session"
-    # Private APFS clone of the read-only base: writes diverge copy-on-write.
-    ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
-    areas = stage_readiness_areas(snapshot, artifacts)
+    if LAB:
+        ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+        areas = stage_readiness_areas(snapshot, artifacts)
+    else:
+        areas = snapshot / "dev/__properties__"
     ready_area = areas / "u:object_r:servicemanager_prop:s0"
     serial_area = areas / "properties_serial"
     system_area = areas / "u:object_r:system_prop:s0"
@@ -2712,7 +3017,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                      and reopen_users and install_activity[1] in VISUAL_FILES and component)
     visual_install = hosted_visual_install(install_activity, launch_mode, reopen_users, LAB)
     install_no_metrics = visual_install and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
-    if property_service:
+    if property_service and not LAB:
+        cache_area = areas / "u:object_r:binder_cache_system_server_prop:s0"
+    elif property_service:
         read_only_areas = {"fingerprint_prop": "544a37b93aea215d563c785f289ee23ba3f56b577fb652bb7335f4f4cbbbc2a6"}
         if native_system_server in ("incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
             read_only_areas["build_vendor_prop"] = "ad2230d3173964bfca84b7006984b4021bfdeed77cdabbd3bb31b9ee2673989a"
@@ -2864,9 +3171,16 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     contract_errors = []
     env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
     env.pop("AETHER_VERIFIED_FRAMEWORK_CACHE", None)
-    if apex_archive:
+    if apex_archive and not LAB:
+        env.update(AETHER_TEST_PROJECTED_APEX=str(apex_archive.resolve()),
+                   AETHER_TEST_APEX_INVENTORY=str(logs / "projected-apex.tsv"),
+                   AETHER_TEST_ROLE_APEX=str(logs / "role-apex.tsv"),
+                   AETHER_TEST_TETHERING_APEX="1")
+    elif apex_archive:
         env.update(stage_apex_inventory(logs, snapshot, apex_archive, role_apex, framework))
-    if aosp_profile:
+    if aosp_profile and not LAB:
+        env["AETHER_TEST_AOSP_PROFILE"] = str(ROOT / "target/m05-aosp-profile/5f2e4511fb96a7293c3745e8af633388fa78a381e6a4b6eeb6f049e9bed6be17")
+    elif aosp_profile:
         env.update(stage_aosp_profile(snapshot, aosp_profile.resolve(), system_providers, module_metadata, fused_location))
     with ExitStack() as stack:
         preview = input_peer = None
@@ -2918,9 +3232,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 window_build = builder.submit(compile_window)
             else:
                 binary = HOSTED[1]
-        address, manager_address = socket.socketpair()
-        stack.enter_context(address)
-        stack.enter_context(manager_address)
+        address = manager_address = None
+        if LAB:
+            address, manager_address = [stack.enter_context(end) for end in socket.socketpair()]
         roles = ("servicemanager", "shell") if LAB else ("servicemanager",)
         if managed or framework:
             roles = (*roles, "system_server" if server else "shell")
@@ -2964,9 +3278,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             roles += ("system_server",) * 3
         properties = None
         if property_service:
-            property_peer, property_client = [
-                stack.enter_context(end) for end in socket.socketpair()
-            ]
+            property_peer = None
+            if LAB:
+                property_peer, property_client = [stack.enter_context(end) for end in socket.socketpair()]
             shell_channels = [
                 [stack.enter_context(end) for end in socket.socketpair()]
                 for _ in range(3 if LAB else 0)
@@ -2980,9 +3294,12 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                           property_store)
         artd_control = None
         if artd:
-            stage_artd_mounts(snapshot, bool(install_activity))
-            artd_control, supervisor = [stack.enter_context(end) for end in socket.socketpair()]
-            manager_peer, control_client = [stack.enter_context(end) for end in socket.socketpair()]
+            if LAB:
+                stage_artd_mounts(snapshot, bool(install_activity))
+            manager_peer = None
+            if LAB:
+                artd_control, supervisor = [stack.enter_context(end) for end in socket.socketpair()]
+                manager_peer, control_client = [stack.enter_context(end) for end in socket.socketpair()]
             properties[1].append((manager_peer, "servicemanager"))
         host_control, broker_control = ([stack.enter_context(end) for end in socket.socketpair()]
                                         if revoke_display else (None, None))
@@ -2996,7 +3313,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 display_owner=roles.index("system_server") if native_system_server in ("private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi") else None)
         if package_signal is not None:
             package_signal.close()
-        if artd:
+        if artd and LAB:
             artd_control.close()
             manager_peer.close()
             pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
@@ -3021,7 +3338,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             broker_control.close()
             host_control.settimeout(3)
         if property_service:
-            property_peer.close()
+            if LAB:
+                property_peer.close()
             for shell_peer, _ in (*lmkd_channels, *shell_channels):
                 shell_peer.close()
         owner, *managed_peers = peers
@@ -3042,7 +3360,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 peer.close()
                 check_status(worker, 0, name + " service " + state)
                 print((logs / (prefix + ".stdout")).read_text().strip())
-        address.close()
+        if LAB:
+            address.close()
         deadline = time.monotonic() + 5
         while serial_area.read_bytes() == initial:
             if broker.poll() is not None or time.monotonic() >= deadline:
@@ -3078,7 +3397,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         else:
             if property_value(initialized[0], b"servicemanager.ready") != b"false":
                 raise RuntimeError("unexpected initial readiness")
-        fd, poll_fd, prop_fd = owner.fileno(), notify.fileno(), manager_address.fileno()
+        if LAB:
+            fd, poll_fd, prop_fd = owner.fileno(), notify.fileno(), manager_address.fileno()
         if failure == "partial":
             args = [driver, "linux-launch", "binder-service-manager", "remote",
                     str(fd), "-1", str(prop_fd)]
@@ -3105,17 +3425,20 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             assert (ready_area.read_bytes(), serial_area.read_bytes()) == initialized
             print(f"binder session: cleanup verified after {failure}")
             return
-        args = [driver, "linux-launch", "binder-service-manager", "remote", *map(str, (fd, poll_fd, prop_fd))]
-        inherited = [fd, poll_fd, prop_fd]
-        if artd:
-            inherited.append(control_client.fileno())
-            args.append(str(control_client.fileno()))
-        manager = stack.enter_context(process(args, inherited, logs, "manager", env))
-        if artd:
-            control_client.close()
-        owner.close()
-        notify.close()
-        manager_address.close()
+        if LAB:
+            args = [driver, "linux-launch", "binder-service-manager", "remote", *map(str, (fd, poll_fd, prop_fd))]
+            inherited = [fd, poll_fd, prop_fd]
+            if artd:
+                inherited.append(control_client.fileno())
+                args.append(str(control_client.fileno()))
+            manager = stack.enter_context(process(args, inherited, logs, "manager", env))
+            if artd:
+                control_client.close()
+            owner.close()
+            notify.close()
+            manager_address.close()
+        else:
+            manager = activate_owned(stack, logs, "manager", owner, b"M")
         if LAB:
             await_line(client, logs / "reader.stdout", "readiness published=true and manager answered")
         else:
@@ -3179,25 +3502,35 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if not stat.S_ISDIR(volume.lstat().st_mode) or stat.S_IMODE(volume.lstat().st_mode) != 0o700:
                     raise RuntimeError("invalid persistent installd volume")
                 if visual_launch and direct and reopen_users and aosp_profile and system_providers:
-                    cache = runpy.run_path(str(Path(__file__).with_name("package_cache.py")))
-                    preserved = cache["preserve"](volume, snapshot, aosp_profile.resolve(),
-                                                  AOSP_PROFILE | SYSTEM_PROVIDERS)
-                    product = Path(env["AETHER_TEST_AOSP_PROFILE"])
-                    if cache["framework_cached"](volume, product):
-                        records = sealed_inventory(user_store)
-                        if not package_commit_complete(records):
-                            raise RuntimeError("incomplete sealed package settings")
-                        framework_unchanged = cache["framework_unchanged"](
-                            user_store, records["/data/system/packages.xml"], product)
-                        env["AETHER_VERIFIED_FRAMEWORK_CACHE"] = "1"
+                    if LAB:
+                        cache = lab_script(str(HERE / "host/package_cache.py"))
+                        preserved = cache["preserve"](volume, snapshot, aosp_profile.resolve(),
+                                                      AOSP_PROFILE | SYSTEM_PROVIDERS)
+                        product = Path(env["AETHER_TEST_AOSP_PROFILE"])
+                        if cache["framework_cached"](volume, product):
+                            records = sealed_inventory(user_store)
+                            if not package_commit_complete(records):
+                                raise RuntimeError("incomplete sealed package settings")
+                            framework_unchanged = cache["framework_unchanged"](
+                                user_store, records["/data/system/packages.xml"], product)
+                            env["AETHER_VERIFIED_FRAMEWORK_CACHE"] = "1"
+                    else:
+                        core.channel.sendall(core.generation + b"C")
+                        decision = core.channel.recv(2, socket.MSG_WAITALL)
+                        if len(decision) != 2 or decision[0] > 4 or decision[1] > 2:
+                            raise RuntimeError("invalid Core package cache decision")
+                        preserved, status = decision
+                        framework_unchanged = status == 2
+                        if status:
+                            env["AETHER_VERIFIED_FRAMEWORK_CACHE"] = "1"
                     if preserved:
                         activation_event(logs, f"platform.directories.preserved.{preserved}")
                 fused_installed = fused_location and (volume / "user_de/0" / FUSED["PACKAGE"]).is_dir()
                 metadata_installed = module_metadata and (volume / "user_de/0" / MODULE["PACKAGE"]).is_dir()
                 secure = volume / "system/users/0/settings_secure.xml"
-                if launch_mode == "direct" and reopen_users and audio_policy:
+                if LAB and launch_mode == "direct" and reopen_users and audio_policy:
                     audio_defaults = default_audio_volume(secure.with_name("settings_system.xml").read_bytes())
-                if reopen_users and system_providers:
+                if LAB and reopen_users and system_providers:
                     previous = secure.read_bytes()
                     if not previous.startswith(b"ABX\x00") or b"android_id" not in previous:
                         raise RuntimeError("missing original secure settings")
@@ -3215,7 +3548,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 raise RuntimeError("missing IVold for protected launch")
             storage, admission = [stack.enter_context(end) for end in socket.socketpair()]
         if vold:
-            inventory = directory_boot(snapshot, volume, bool(install_activity))
+            inventory = directory_boot(snapshot, volume, bool(install_activity)) if LAB else []
             if install_activity and len(install_activity) == 3:
                 if receipt is None and "installd: internal CE layout verified for user 0" not in (
                         logs / "installd.stdout").read_text().splitlines():
@@ -3287,98 +3620,105 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 service = stack.enter_context(process(args, [grant], logs, "provider", env))
                 provider_peer.close()
                 await_line(service, logs / "provider.stdout", "registered upstream Binder endpoint")
-            env = dict(env, AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
-                       AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(peer.fileno()))
-            if framework:
-                args = [driver, "linux-launch", "dex-high-heap", "framework",
-                        str(framework.resolve()), framework_mode]
-            else:
-                args = [driver, "linux-launch", "dex-high-heap", "binder"]
-            if permission_service and native_system_server in ("package-signature", "package-abi"):
-                env["AETHER_TEST_PLATFORM_SCAN"] = "1"
-                (snapshot / "system/framework").mkdir(mode=0o700, exist_ok=fused_location)
-            if permission_service:
-                env["AETHER_TEST_PERMISSION_SERVICE"]="1"
-            if user_store:
-                (snapshot / "data/system/users").mkdir(mode=0o700)
-                (snapshot / "data/system/users/0").mkdir(mode=0o700)
-                env["AETHER_TEST_USER_STORE"] = str(user_store)
-                if reopen_users:
-                    env["AETHER_TEST_REOPEN_USERS"] = "1"
-            if display_storage:
-                env["AETHER_TEST_DISPLAY_STORAGE"] = "1"
-            if package_storage:
-                env["AETHER_TEST_PACKAGE_STORAGE"] = "1"
-                env["AETHER_TEST_DATA_VOLUME"] = str(volume or (logs / "installd-data").resolve())
-                # Candidate cohort only. The volume owner and access checks are
-                # enforced independently by the authenticated worker.
-                env.pop("AETHER_TEST_RECOVERY_INDEX", None)
-                if (volume and user_store and install_activity and install_activity[1] in VISUAL_FILES
-                        and ((not LAB and user_store.name == "volume"
-                              and re.fullmatch(r"temporary-[0-9a-f]{32}", user_store.parent.name))
-                             or (LAB and os.getenv("AETHER_TEST_RECOVERY_INDEX") == "1"
-                                 and VISUAL_FILES[install_activity[1]] == "counter.apk"
-                                 and re.fullmatch(r"m06-counter-[0-9a-f]{10}", user_store.name)))):
-                    env["AETHER_TEST_RECOVERY_INDEX"] = "1"
-                boot = logs / "boot-id"
-                boot.write_text(f"{uuid.uuid4()}\n")
-                env["AETHER_TEST_BOOT_ID"] = str(boot.resolve())
-            env.pop("AETHER_TEST_NETWORK_STATS", None)
-            if network_stats:
-                env["AETHER_TEST_NETWORK_STATS"] = "1"
-            env.pop("AETHER_TEST_COMPANIONS", None)
-            if companions:
-                env["AETHER_TEST_COMPANIONS"] = "1"
-            if connectivity_service:
-                env["AETHER_TEST_CONNECTIVITY_SERVICE"] = "1"
-            if device_config_service:
-                env["AETHER_TEST_DEVICE_CONFIG_SERVICE"] = "1"
-            if alarm_service:
-                env["AETHER_TEST_ALARM_SERVICE"] = "1"
-                if install_activity:
-                    env["AETHER_TEST_SESSION_ALARMS"] = "1"
-            if system_clock_service:
-                device_root = logs / "devices"
-                device_root.mkdir(mode=0o700)
-                env["AETHER_TEST_DEVICE_ROOT"] = str(device_root.resolve())
-            if compiler_properties:
-                env["AETHER_TEST_COMPILER_PROPERTIES"] = "1"
-            if system_server_no_trace:
-                args.insert(3, "--no-trace")
-            inherited = [peer.fileno()]
-            if property_service:
-                inherited.append(property_client.fileno())
-                env["AETHER_TEST_SESSION_PROPERTY_CLIENT_FD"] = str(property_client.fileno())
-            if native_system_server:
-                # Labelling packages.list takes the SELinux JNI on top of the profile.
-                env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
-                    "audio-policy" if audio_policy else
-                    "audio-client" if audio_client else
-                    "window-manager" if window_manager_profile else
-                    "package-clock" if system_clock_service else
-                    "package-vibrator" if vibrator_manager_service else
-                    "package-hint" if hint_manager_service else
-                    "package-settings" if package_storage else native_system_server)
-            if window_manager_profile:
-                env["AETHER_TEST_WINDOW_MANAGER_PROFILE"] = str(window_manager_profile.resolve())
-            if process_cpuset:
-                env["AETHER_TEST_PROCESS_CPUSET"] = "1"
-            revoke_at = time.monotonic() + 7
-            if direct or window_barrier:
-                env["AETHER_TEST_DIRECT_SERVER"] = "1"
-                if install_activity and install_activity[1] in VISUAL_FILES:
-                    env["AETHER_TEST_VISUAL_SERVER"] = "1"
-                    if not LAB and os.environ.get("AETHER_TEST_COUNTER_CLICKS") == "1":
-                        env["AETHER_TEST_COUNTER_CLICKS"] = "1"
-                if os.environ.get("AETHER_TEST_LOCAL_CODECS") == "1":
-                    env["AETHER_TEST_LOCAL_CODECS"] = "1"
             activation_event(logs, "managed.prepare")
-            probe = stack.enter_context(process(args, inherited, logs, "managed", env))
+            if not LAB:
+                probe = activate_owned(stack, logs, "managed", peer, b"B")
+            else:
+                env = dict(env, AETHER_TEST_ANDROID_SNAPSHOT=str(snapshot),
+                           AETHER_TEST_MANAGED_BINDER_CONTEXT_FD=str(peer.fileno()))
+                if framework:
+                    args = [driver, "linux-launch", "dex-high-heap", "framework",
+                            str(framework.resolve()), framework_mode]
+                else:
+                    args = [driver, "linux-launch", "dex-high-heap", "binder"]
+                if permission_service and native_system_server in ("package-signature", "package-abi"):
+                    env["AETHER_TEST_PLATFORM_SCAN"] = "1"
+                    (snapshot / "system/framework").mkdir(mode=0o700, exist_ok=fused_location)
+                if permission_service:
+                    env["AETHER_TEST_PERMISSION_SERVICE"]="1"
+                if user_store:
+                    (snapshot / "data/system/users").mkdir(mode=0o700)
+                    (snapshot / "data/system/users/0").mkdir(mode=0o700)
+                    env["AETHER_TEST_USER_STORE"] = str(user_store)
+                    if reopen_users:
+                        env["AETHER_TEST_REOPEN_USERS"] = "1"
+                if display_storage:
+                    env["AETHER_TEST_DISPLAY_STORAGE"] = "1"
+                if package_storage:
+                    env["AETHER_TEST_PACKAGE_STORAGE"] = "1"
+                    env["AETHER_TEST_DATA_VOLUME"] = str(volume or (logs / "installd-data").resolve())
+                    # Candidate cohort only. The volume owner and access checks are
+                    # enforced independently by the authenticated worker.
+                    env.pop("AETHER_TEST_RECOVERY_INDEX", None)
+                    fault = env.pop("AETHER_TEST_RECOVERY_FAULT", None)
+                    if (volume and user_store and install_activity and install_activity[1] in VISUAL_FILES
+                            and ((not LAB and user_store.name == "volume"
+                                  and re.fullmatch(r"temporary-[0-9a-f]{32}", user_store.parent.name))
+                                 or (LAB and os.getenv("AETHER_TEST_RECOVERY_INDEX") == "1"
+                                     and VISUAL_FILES[install_activity[1]] == "counter.apk"
+                                     and re.fullmatch(r"m06-counter-[0-9a-f]{10}", user_store.name)))):
+                        env["AETHER_TEST_RECOVERY_INDEX"] = "1"
+                        if LAB and setup and reopen_users and fault == "1":
+                            env["AETHER_TEST_RECOVERY_FAULT"] = "1"
+                    boot = logs / "boot-id"
+                    boot.write_text(f"{uuid.uuid4()}\n")
+                    env["AETHER_TEST_BOOT_ID"] = str(boot.resolve())
+                env.pop("AETHER_TEST_NETWORK_STATS", None)
+                if network_stats:
+                    env["AETHER_TEST_NETWORK_STATS"] = "1"
+                env.pop("AETHER_TEST_COMPANIONS", None)
+                if companions:
+                    env["AETHER_TEST_COMPANIONS"] = "1"
+                if connectivity_service:
+                    env["AETHER_TEST_CONNECTIVITY_SERVICE"] = "1"
+                if device_config_service:
+                    env["AETHER_TEST_DEVICE_CONFIG_SERVICE"] = "1"
+                if alarm_service:
+                    env["AETHER_TEST_ALARM_SERVICE"] = "1"
+                    if install_activity:
+                        env["AETHER_TEST_SESSION_ALARMS"] = "1"
+                if system_clock_service:
+                    device_root = logs / "devices"
+                    device_root.mkdir(mode=0o700)
+                    env["AETHER_TEST_DEVICE_ROOT"] = str(device_root.resolve())
+                if compiler_properties:
+                    env["AETHER_TEST_COMPILER_PROPERTIES"] = "1"
+                if system_server_no_trace:
+                    args.insert(3, "--no-trace")
+                inherited = [peer.fileno()]
+                if property_service:
+                    inherited.append(property_client.fileno())
+                    env["AETHER_TEST_SESSION_PROPERTY_CLIENT_FD"] = str(property_client.fileno())
+                if native_system_server:
+                    # Labelling packages.list takes the SELinux JNI on top of the profile.
+                    env["AETHER_TEST_NATIVE_SYSTEM_SERVER_JNI"] = (
+                        "audio-policy" if audio_policy else
+                        "audio-client" if audio_client else
+                        "window-manager" if window_manager_profile else
+                        "package-clock" if system_clock_service else
+                        "package-vibrator" if vibrator_manager_service else
+                        "package-hint" if hint_manager_service else
+                        "package-settings" if package_storage else native_system_server)
+                if window_manager_profile:
+                    env["AETHER_TEST_WINDOW_MANAGER_PROFILE"] = str(window_manager_profile.resolve())
+                if process_cpuset:
+                    env["AETHER_TEST_PROCESS_CPUSET"] = "1"
+                revoke_at = time.monotonic() + 7
+                if direct or window_barrier:
+                    env["AETHER_TEST_DIRECT_SERVER"] = "1"
+                    if install_activity and install_activity[1] in VISUAL_FILES:
+                        env["AETHER_TEST_VISUAL_SERVER"] = "1"
+                        if not LAB and os.environ.get("AETHER_TEST_COUNTER_CLICKS") == "1":
+                            env["AETHER_TEST_COUNTER_CLICKS"] = "1"
+                    if os.environ.get("AETHER_TEST_LOCAL_CODECS") == "1":
+                        env["AETHER_TEST_LOCAL_CODECS"] = "1"
+                probe = stack.enter_context(process(args, inherited, logs, "managed", env))
             activation_event(logs, "managed.spawn", probe)
-            peer.close()
+            if LAB:
+                peer.close()
             if LAB and property_service and launching_activity:
                 timeout_check.result()
-            if property_service:
+            if LAB and property_service:
                 property_client.close()
             if installd_death:
                 await_line(probe, logs / "managed.stderr", "changed; collecting certs")
@@ -3461,13 +3801,19 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if installer is not None and not LAB:
                         await_package_client(installer, logs)
                     if audio_policy and prepare:
+                        if not LAB and installer is not None:
+                            activation_event(logs, "audio.start.wait")
                         await_line(probe, stderr, "StartAudioService took to complete", 180)
+                        if not LAB and installer is not None:
+                            activation_event(logs, "audio.start.observed")
                         transcript = stderr.read_text()
                         start = transcript.index("D SystemServerTiming: StartAudioService\n")
                         end = transcript.index("StartAudioService took to complete", start)
                         if (AUDIO_POLICY_WAIT in transcript or AUDIO_FLINGER_WAIT in transcript
                                 or "Starting com.android.server.audio.AudioService$Lifecycle\n" not in transcript[start:end]):
                             raise RuntimeError("AudioService did not acquire its dependencies on first lookup")
+                        if not LAB and installer is not None:
+                            activation_event(logs, "audio.start.checked")
                     failure_marker = window_manager_boundary
                 elif system_clock_service:
                     failure_marker = ("No implementation found for long com.android.server.input."
@@ -3591,10 +3937,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             print(f"HOME after failed launch: exit={status}", flush=True)
                         except subprocess.TimeoutExpired:
                             print("HOME still active 50s after failed launch", flush=True)
-                    if install_activity and reopen_users and secure.is_file():
+                    if LAB and install_activity and reopen_users and secure.is_file():
                         current = secure.read_bytes()
                         if current != previous:
-                            runpy.run_path(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
+                            lab_script(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
                     # Exercise revocation even when the next boot boundary fails.
                     if keystore:
                         shutdown_keystore()
@@ -3796,7 +4142,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if missing:
                     raise RuntimeError(f"unexpected bootstrap timeout, missing {sorted(missing)}")
                 if expected_timeout in ("power-init-jni", "auto-suspend-jni", "surface-control-jni", "color-space-jni", "display-events-jni", "display-enumeration-jni", "display-charset-jni", "compiler-settings"):
-                    observe = runpy.run_path(str(HERE / "suspend-blocker.py"))["observe"]
+                    observe = lab_script(str(HERE / "suspend-blocker.py"))["observe"]
                     observe(broker.pid, 1)
                 if query_power:
                     check_service("power", "active")
@@ -3918,28 +4264,21 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                         created = "SettingsProvider: Generated and saved new ANDROID_ID"
                         if "InstallSystemProviders took to complete" not in transcript:
                             raise RuntimeError("SettingsProvider did not finish")
-                        if volume and reopen_users:
+                        if volume and reopen_users and not LAB:
+                            installd.verify_settings(logs)
+                        elif volume and reopen_users:
                             current = secure.read_bytes()
                             if recovering:
                                 if created in transcript:
                                     raise RuntimeError("recovery replaced Android identity")
-                                runpy.run_path(str(HERE / "secure-settings.py"))["recovered_defaults"](previous, current, transcript)
+                                lab_script(str(HERE / "secure-settings.py"))["recovered_defaults"](previous, current, transcript)
                             elif setup:
                                 if created in transcript:
                                     raise RuntimeError("provisioning replaced Android identity")
-                                oracle = runpy.run_path(str(HERE / "secure-settings.py"))
-                                before, after = oracle["provision_defaults"](previous, current, transcript)
-                                if not LAB and os.environ.get("AETHER_TEST_ACTIVATION_TRACE") == "1":
-                                    for name, fields in after.items():
-                                        old = before.get(name, {})
-                                        if old != fields:
-                                            # Only the allowlisted defaults just validated above.
-                                            delta = sorted(k.decode("ascii") for k in old.keys() | fields.keys()
-                                                           if old.get(k) != fields.get(k))
-                                            activation_event(logs, "user.settings." + name.decode("ascii")
-                                                             + "." + ",".join(delta))
+                                oracle = lab_script(str(HERE / "secure-settings.py"))
+                                oracle["provision_defaults"](previous, current, transcript)
                             elif created in transcript or current != previous:
-                                runpy.run_path(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
+                                lab_script(str(HERE / "secure-settings.py"))["diagnose"](previous, current)
                                 mismatch = RuntimeError("SettingsProvider replaced the saved secure settings")
                                 if not HOME_PROFILE or created in transcript:
                                     raise mismatch
@@ -4199,7 +4538,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         else:
             manager.kill()
             check_status(manager, -9, "original Service Manager")
-        if artd:
+        if artd and LAB:
             artd_worker.result(timeout=6)
         if LAB:
             check_status(client, 0, "property reader")

@@ -20,7 +20,7 @@ pub fn draw(f: &mut Frame, s: &mut State) {
     s.links.clear();
     let mut x = 10;
     for (i, t) in TABS.iter().enumerate() {
-        let label = if w < 79 && i != s.tab {
+        let label = if w < 103 && i != s.tab {
             format!(" {} ", i + 1)
         } else {
             format!(" {} {t} ", i + 1)
@@ -34,12 +34,19 @@ pub fn draw(f: &mut Frame, s: &mut State) {
             label.fg(DIM)
         });
     }
-    if w >= x + 32 {
+    if w >= x + 20 {
         nav.push(format!("   {}", s.meta).fg(DIM))
     }
     f.render_widget(
-        Paragraph::new(if w < 42 {
-            Line::from(format!(" ◆ Aether  {} {}", s.tab + 1, TABS[s.tab]).fg(CYAN))
+        Paragraph::new(if w < x + 20 {
+            let short = s
+                .meta
+                .split("  ")
+                .next()
+                .unwrap_or("")
+                .replace(" (build ", " #")
+                .replace(')', "");
+            Line::from(format!(" ◆ Aether {short}  {} {}", s.tab + 1, TABS[s.tab]).fg(CYAN))
         } else {
             Line::from(nav)
         }),
@@ -69,7 +76,7 @@ pub fn draw(f: &mut Frame, s: &mut State) {
                 format!(
                     "{} · {:.1}s · {} agentes  {}",
                     s.run.status(),
-                    s.run.elapsed,
+                    s.run.displayed_elapsed(),
                     s.active(),
                     s.run.name
                 )
@@ -79,12 +86,25 @@ pub fn draw(f: &mut Frame, s: &mut State) {
         )
     }
     let rows = s.rows();
+    if s.follow
+        && s.tab == 1
+        && !s.picker
+        && !s.editing
+        && s.focus == 0
+        && s.overlay.is_empty()
+        && let Some(index) = rows.iter().position(|r| r.state == "RUNNING")
+    {
+        s.pos = index;
+    }
     if s.follow && s.tab == 5 && !s.picker {
         s.pos = rows.len().saturating_sub(1)
     }
     s.pos = s.pos.min(rows.len().saturating_sub(1));
     let blank = Row::new("Sem registros", "—", "h  selecionar campanha");
     let r = rows.get(s.pos).unwrap_or(&blank);
+    if s.tab == 1 && !s.picker {
+        s.details.select(&s.run.path(), r);
+    }
     let cols = if w < 100 || s.compact || body.height < 6 {
         1
     } else if w < 140 {
@@ -113,17 +133,19 @@ pub fn draw(f: &mut Frame, s: &mut State) {
     s.areas = parts;
     if parts[0].width > 0 {
         let title = if s.picker { "Campanhas" } else { TABS[s.tab] };
-        let a = panel(
-            f,
-            parts[0],
-            &format!(
+        let heading = if s.tab == 1 && !s.picker {
+            let n = s.run.cases.len();
+            let unit = if n == 1 { "caso" } else { "casos" };
+            format!("{title}  {n} {unit}  {}", s.filter_name())
+        } else {
+            format!(
                 "{title}  {} / {}  {}",
                 if rows.is_empty() { 0 } else { s.pos + 1 },
                 rows.len(),
                 s.filter_name()
-            ),
-            s.focus == 0,
-        );
+            )
+        };
+        let a = panel(f, parts[0], &heading, s.focus == 0);
         s.offset = s
             .offset
             .min(s.pos)
@@ -156,26 +178,30 @@ pub fn draw(f: &mut Frame, s: &mut State) {
             }),
         ])
         .areas(a);
-        let progress = if s.tab == 4 && !s.picker {
-            crate::sources::checklist(&crate::journal::read(&r.file))
+        if !s.details.items.is_empty() {
+            s.details.draw(f, detail, r, s.focus == 1)
         } else {
-            String::new()
-        };
-        let text = format!(
-            "{}\n{}\n\n{}{}\n{}",
-            r.title,
-            r.state,
-            progress,
-            r.detail,
-            r.file.display()
-        );
-        f.render_widget(
-            Paragraph::new(text)
-                .fg(TEXT)
-                .wrap(Wrap { trim: false })
-                .scroll((if s.focus == 1 { s.scroll } else { 0 }, 0)),
-            detail,
-        );
+            let progress = if s.tab == 4 && !s.picker {
+                crate::sources::checklist(&crate::journal::read(&r.file))
+            } else {
+                String::new()
+            };
+            let text = format!(
+                "{}\n{}\n\n{}{}\n{}",
+                r.title,
+                r.state,
+                progress,
+                r.detail,
+                r.file.display()
+            );
+            f.render_widget(
+                Paragraph::new(text)
+                    .fg(TEXT)
+                    .wrap(Wrap { trim: false })
+                    .scroll((if s.focus == 1 { s.scroll } else { 0 }, 0)),
+                detail,
+            );
+        }
         if graph.height > 0 {
             chart(f, graph, &r.samples)
         }
@@ -205,6 +231,12 @@ pub fn draw(f: &mut Frame, s: &mut State) {
     }
     let hint = if s.editing || !s.query.is_empty() {
         format!(" /{}   Esc limpar", s.query)
+    } else if s.pinned && !s.picker && s.notice.is_empty() {
+        if let Some(latest) = s.names.first().filter(|name| **name != s.run.name) {
+            format!(" Lote fixado · a acompanhar o mais recente  {latest}")
+        } else {
+            format!(" Lote fixado · a voltar ao vivo  {}", s.run.name)
+        }
     } else if !s.notice.is_empty() {
         format!(" {}", s.notice)
     } else {

@@ -12,6 +12,12 @@ pub(super) enum VisualOutcome {
     OwnerLost,
 }
 
+pub(super) struct Hosted<'a> {
+    pub logs: &'a Path,
+    pub cache: &'a std::sync::OnceLock<bool>,
+    pub counter_text: bool,
+}
+
 pub(super) struct VisualRequest {
     app: VisualFixture,
     interactive: bool,
@@ -164,6 +170,7 @@ impl VisualRequest {
         root: &Path,
         volume: &File,
         owner: &[u8; 16],
+        expected_pid: Option<i32>,
     ) -> io::Result<VisualOutcome> {
         let read = |channel: &mut UnixStream, expected| -> io::Result<(u8, i32)> {
             let mut frame = [0; 21];
@@ -172,6 +179,7 @@ impl VisualRequest {
             if frame[..16] != self.generation
                 || !(frame[16] == expected || (expected != b'A' && frame[16] == b'L'))
                 || pid <= 0
+                || expected_pid.is_some_and(|expected| pid != expected)
                 || self.installed.metadata()?.nlink() != 1
             {
                 return Err(DENIED.into());
@@ -207,6 +215,7 @@ impl VisualRequest {
         root: &Path,
         volume: &File,
         owner: &[u8; 16],
+        hosted: Option<Hosted<'_>>,
     ) -> io::Result<VisualOutcome> {
         // Planning is not admission. Only the final reply allows the app worker.
         channel.write_all(&self.generation)?;
@@ -217,6 +226,18 @@ impl VisualRequest {
         channel.write_all(&[selector])?;
         let mut receipt = [0; 17];
         channel.read_exact(&mut receipt)?;
+        if let Some(Hosted { logs, cache, .. }) = &hosted {
+            // The adapter holds the volume lock here. Accept no paths, hashes
+            // or time values from it. This receipt never authorizes a launch.
+            self.check_dispatch(&receipt, b'C')?;
+            verify_owner(root, volume, owner)?;
+            let decision = package_cache::prepare(volume, *owner, logs)?;
+            cache
+                .set(decision[1] != 0)
+                .map_err(|_| io::ErrorKind::PermissionDenied)?;
+            channel.write_all(&decision)?;
+            channel.read_exact(&mut receipt)?;
+        }
         self.check_dispatch(&receipt, selector)?;
         verify_owner(root, volume, owner)?;
         channel.write_all(&[3])?;
@@ -224,8 +245,45 @@ impl VisualRequest {
         channel.read_exact(&mut proof)?;
         self.check_storage(volume, proof)?;
         admit(channel, root, volume, owner)?;
+        if let Some(host) = hosted {
+            let mut stage = [0; 17];
+            channel.read_exact(&mut stage)?;
+            self.check_dispatch(&stage, b'J')?;
+            app_snapshot::create(host.logs, &self.installed)?;
+            channel.write_all(b"+")?;
+            let seq = u64::from_le_bytes(proof[16..24].try_into().unwrap());
+            self.check_storage(volume, proof)?;
+            verify_owner(root, volume, owner)?;
+            let app = app_worker::Worker::start(
+                channel,
+                &host,
+                root,
+                &self.installed,
+                self.app,
+                seq,
+                self.interactive,
+            )?;
+            let pid = app.id();
+            return std::thread::scope(|scope| {
+                let worker = scope.spawn(move || app.supervise());
+                let result = if self.interactive {
+                    self.supervise_finish(channel, root, volume, owner, Some(pid))
+                } else {
+                    Ok(VisualOutcome::Complete)
+                };
+                if result.is_err() {
+                    let _ = channel.shutdown(std::net::Shutdown::Both);
+                }
+                let collected = worker
+                    .join()
+                    .map_err(|_| io::Error::other("visual worker monitor failed"))?;
+                let outcome = result?;
+                collected?;
+                Ok(outcome)
+            });
+        }
         if self.interactive {
-            return self.supervise_finish(channel, root, volume, owner);
+            return self.supervise_finish(channel, root, volume, owner, None);
         }
         Ok(VisualOutcome::Complete)
     }
@@ -295,6 +353,7 @@ mod tests {
             "lost-before-attach",
             "lost-other-pid",
             "lost-generation",
+            "wrong-child",
         ] {
             fixture(|root, volume, plan| {
                 let owner = [7; 16];
@@ -331,7 +390,13 @@ mod tests {
                 if fault == "retired" {
                     private_files::remove(volume, b"identity")?;
                 }
-                let result = plan.supervise_finish(&mut core, root, volume, &owner);
+                let result = plan.supervise_finish(
+                    &mut core,
+                    root,
+                    volume,
+                    &owner,
+                    Some(if fault == "wrong-child" { 32 } else { 31 }),
+                );
                 match fault {
                     "" => assert_eq!(result?, VisualOutcome::Complete),
                     "lost" | "lost-after-finish" => assert_eq!(result?, VisualOutcome::OwnerLost),
@@ -450,7 +515,10 @@ mod tests {
         fixture(|root, volume, plan| {
             let (mut core, mut adapter) = UnixStream::pair()?;
             adapter.shutdown(std::net::Shutdown::Write)?;
-            assert!(plan.authorize(&mut core, root, volume, &[0; 16]).is_err());
+            assert!(
+                plan.authorize(&mut core, root, volume, &[0; 16], None)
+                    .is_err()
+            );
             drop(core);
             let mut output = Vec::new();
             adapter.read_to_end(&mut output)?;

@@ -1,0 +1,304 @@
+//! Only publish selected diagnostics once the session has joined its workers.
+use super::*;
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::PathBuf;
+
+pub(super) struct Scratch {
+    root: PathBuf,
+    pub(super) work: PathBuf,
+}
+
+// Android projections include read-only APEX directories. Only prepare
+// directories in this session after worker teardown. Never change a file
+// (which may be shared with the store), or follow a link outside the tree.
+fn prepare_removal(dir: &File, owner: &fs::Metadata) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = dir.metadata()?;
+    if meta.dev() != owner.dev() || meta.uid() != owner.uid() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    if meta.mode() & 0o700 != 0o700 {
+        dir.set_permissions(fs::Permissions::from_mode(0o700))?;
+    }
+    for (name, directory) in private_files::entries(dir)? {
+        if directory {
+            prepare_removal(&private_files::open_directory(dir, &name)?, owner)?;
+        }
+    }
+    Ok(())
+}
+
+impl Scratch {
+    fn cleanup(&self) -> io::Result<()> {
+        match fs::remove_dir_all(&self.root) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                let dir = File::options()
+                    .read(true)
+                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .open(&self.root)?;
+                prepare_removal(&dir, &dir.metadata()?)?;
+                fs::remove_dir_all(&self.root)
+            }
+            result => result,
+        }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if let Err(error) = self.cleanup() {
+            eprintln!("aether: limpeza de diagnóstico: {error}");
+        }
+    }
+}
+
+fn category(line: &str) -> Option<&'static str> {
+    if line.starts_with("policy ") || line.starts_with("avc:") {
+        return Some("policy");
+    }
+    let mut fields = line.split_ascii_whitespace();
+    let date = fields.next()?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if date.len() == 5
+        && date
+            .split_once('-')
+            .is_some_and(|(m, d)| m.len() == 2 && digits(m) && digits(d))
+        && fields
+            .next()
+            .is_some_and(|s| s.bytes().all(|b| b.is_ascii_digit() || b":.".contains(&b)))
+        && fields.next().is_some_and(digits)
+        && fields.next().is_some_and(digits)
+    {
+        return match fields.next()? {
+            "E" | "F" => Some("err"),
+            "W" => Some("warn"),
+            _ => None,
+        };
+    }
+    let severity = |word: &str| match word
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()?
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "error" | "erro" | "fatal" | "panic" => Some("err"),
+        "warning" | "warn" => Some("warn"),
+        _ => None,
+    };
+    fields.next().and_then(severity).or_else(|| severity(date))
+}
+
+fn tail(path: &Path) -> String {
+    let mut data = Vec::new();
+    let Ok(mut file) = File::open(path) else {
+        return String::new();
+    };
+    let start = file.metadata().map_or(0, |m| m.len().saturating_sub(512));
+    if file.seek(SeekFrom::Start(start)).is_err() || file.take(512).read_to_end(&mut data).is_err()
+    {
+        return String::new();
+    }
+    String::from_utf8_lossy(&data).into_owned()
+}
+
+fn printable(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control() && (!c.is_whitespace() || *c==' ')
+        && !matches!(*c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')).collect()
+}
+
+impl Scratch {
+    pub(super) fn create(dest: &Path, command: &mut Command) -> io::Result<Self> {
+        let root = dest.with_extension("scratch");
+        fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let scratch = Self {
+            work: root.join("session"),
+            root,
+        };
+        command.stderr(
+            File::options()
+                .append(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(scratch.root.join("host.stderr"))?,
+        );
+        Ok(scratch)
+    }
+
+    pub(super) fn host_log(&self) -> io::Result<File> {
+        File::options()
+            .append(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(self.root.join("host.stderr"))
+    }
+
+    pub(super) fn finish(&self, dest: &Path, mode: LaunchLogs, success: bool) -> io::Result<()> {
+        let host = self.root.join("host.stderr");
+        let mut reason = String::new();
+        if !success {
+            reason = printable(tail(&host).lines().last().unwrap_or("session failed"));
+            let prefix = "presentation failed or revoked at ";
+            if let Some((_, suffix)) = tail(&self.work.join("preview.stdout")).rsplit_once(prefix) {
+                let id: String = suffix.chars().take_while(char::is_ascii_digit).collect();
+                if !id.is_empty() {
+                    reason.push_str(&format!(" ({prefix}{id})"));
+                }
+            }
+            eprintln!("{reason}");
+        }
+        let LaunchLogs::Only { err, warn, policy } = mode else {
+            return Ok(());
+        };
+        let source = if self.work.is_dir() {
+            fs::rename(host, self.work.join("host.stderr"))?;
+            &self.work
+        } else {
+            &self.root
+        };
+        let mut paths = fs::read_dir(source)?.collect::<io::Result<Vec<_>>>()?;
+        paths.sort_by_key(|p| p.file_name());
+        fs::DirBuilder::new().mode(0o700).create(dest)?;
+        let output = dest.join("filtered.log");
+        let mut file = File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&output)?;
+        let mut emit = |text: String| {
+            eprintln!("{text}");
+            writeln!(file, "{text}")
+        };
+        for entry in paths {
+            let path = entry.path();
+            if !entry.file_type()?.is_file() || path.extension().is_none_or(|s| s != "stderr") {
+                continue;
+            }
+            let name = printable(&path.file_stem().unwrap_or_default().to_string_lossy());
+            let input = File::options()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(path)?;
+            for record in BufReader::new(input).split(b'\n') {
+                let bytes = record?;
+                let line = String::from_utf8_lossy(&bytes);
+                if let Some(key) = category(&line) {
+                    if (key == "err" && err)
+                        || (key == "warn" && warn)
+                        || (key == "policy" && policy)
+                    {
+                        emit(format!("[{key}] {name} {}", printable(&line)))?;
+                    }
+                }
+            }
+        }
+        if err && !success {
+            emit(format!("[err] supervisor {reason}"))?;
+        }
+        eprintln!("log {}", output.display());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cleans_readonly_projection_without_following_links() -> io::Result<()> {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("outside-{:x}", u128::from_ne_bytes(id)));
+        fs::DirBuilder::new().mode(0o500).create(&dest)?;
+        let scratch = Scratch::create(&dest, &mut Command::new("unused"))?;
+        fs::create_dir(&scratch.work)?;
+        symlink(&dest, scratch.work.join("outside"))?;
+        fs::write(scratch.work.join("projection"), b"data")?;
+        fs::set_permissions(&scratch.work, fs::Permissions::from_mode(0o500))?;
+        drop(scratch);
+        assert!(!dest.with_extension("scratch").exists());
+        assert_eq!(dest.metadata()?.mode() & 0o777, 0o500);
+        fs::remove_dir(dest)
+    }
+
+    #[test]
+    fn categories() {
+        for (level, expected) in [
+            ("E", Some("err")),
+            ("F", Some("err")),
+            ("W", Some("warn")),
+            ("I", None),
+        ] {
+            assert_eq!(
+                category(&format!(
+                    "12-16 09:00:00.012  1392   14 {level} Runtime: error warning"
+                )),
+                expected
+            );
+        }
+        assert_eq!(category("policy av: caller target"), Some("policy"));
+        assert_eq!(category("no failures"), None);
+        assert_eq!(category("host FATAL: failed"), Some("err"));
+    }
+
+    #[test]
+    fn failure_and_off() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+        let scratch = Scratch::create(&dest, &mut Command::new("unused"))?;
+        fs::create_dir(&scratch.work)?;
+        fs::write(
+            scratch.work.join("preview.stdout"),
+            "presentation failed or revoked at 92\n",
+        )?;
+        fs::write(scratch.root.join("host.stderr"), "aether run: failed\n")?;
+        scratch.finish(&dest, LaunchLogs::Off, false)?;
+        assert!(!dest.exists());
+        scratch.finish(
+            &dest,
+            LaunchLogs::Only {
+                err: true,
+                warn: false,
+                policy: false,
+            },
+            false,
+        )?;
+        assert_eq!(
+            fs::read_to_string(dest.join("filtered.log"))?,
+            "[err] supervisor aether run: failed (presentation failed or revoked at 92)\n"
+        );
+        fs::remove_dir_all(dest)
+    }
+
+    #[test]
+    fn retention() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+        let mut command = Command::new("unused");
+        let scratch = Scratch::create(&dest, &mut command)?;
+        drop(command);
+        fs::create_dir(&scratch.work)?;
+        fs::write(
+            scratch.work.join("worker.stderr"),
+            "error: bad\nwarning: notice\npolicy av: check\n",
+        )?;
+        scratch.finish(
+            &dest,
+            LaunchLogs::Only {
+                err: true,
+                warn: false,
+                policy: false,
+            },
+            true,
+        )?;
+        assert_eq!(
+            fs::read_to_string(dest.join("filtered.log"))?,
+            "[err] worker error: bad\n"
+        );
+        assert_eq!(dest.metadata()?.mode() & 0o777, 0o700);
+        drop(scratch);
+        assert!(!dest.with_extension("scratch").exists());
+        fs::remove_dir_all(dest)
+    }
+}

@@ -1,7 +1,7 @@
 """Offline checks on the public run profile. No Android process is needed."""
 import contextlib
-import io
 from pathlib import Path
+from queue import Queue
 import runpy
 import socket
 import struct
@@ -9,16 +9,110 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-HOST = ROOT / "src/core/app/activity"
-LOG = runpy.run_path(str(HOST / "hosted.py"))
+HOST = ROOT / "tools/android_session"
 
 
 class Launch(unittest.TestCase):
+    def test_cleanup_retains_original_failure(self):
+        summary = runpy.run_path(str(HOST / "hosted.py"))["failure_summary"]
+        try:
+            try:
+                raise RuntimeError("first")
+            finally:
+                raise BrokenPipeError("cleanup")
+        except BrokenPipeError as error:
+            self.assertEqual(summary(error), "RuntimeError first -> BrokenPipeError cleanup")
+
+    def test_no_test_script_loader_in_hosted_session(self):
+        session = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
+        self.assertNotIn("ARTIFACTS", session)
+        with self.assertRaisesRegex(RuntimeError, "laboratory script unavailable"):
+            session["lab_script"]("missing.py")
+
+    def test_service_flags_are_fixed_before_request(self):
+        session = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
+        with contextlib.ExitStack() as stack:
+            core, adapter = map(stack.enter_context, socket.socketpair())
+            fd = adapter.fileno()
+            with self.assertRaisesRegex(RuntimeError, "unexpected hosted service"):
+                stack.enter_context(session["process"](["worker", "netd", str(fd)], [fd], None, "netd"))
+            core.setblocking(False)
+            with self.assertRaises(BlockingIOError):
+                core.recv(1)
+
+    def test_broker_refuses_mismatched_plan_before_grants(self):
+        session = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
+        with contextlib.ExitStack() as stack:
+            core, adapter = map(stack.enter_context, socket.socketpair())
+            core.sendall(b"0|system_server,servicemanager|lmkd\n")
+            with self.assertRaisesRegex(RuntimeError, "unexpected hosted Binder roles"):
+                session["hosted_domain"](("servicemanager", "system_server"), None, stack,
+                                         adapter, (None, [(core, "lmkd")], None), core,
+                                         core, None, None, None, None)
+            core.setblocking(False)
+            with self.assertRaises(BlockingIOError):
+                core.recv(1)
+
+    def test_disconnect_preserves_first_failure(self):
+        session = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
+        with contextlib.ExitStack() as stack:
+            core, adapter = map(stack.enter_context, socket.socketpair())
+            core.sendall(struct.pack("<i", 1))
+            core.close()
+            with tempfile.TemporaryDirectory() as logs:
+                with self.assertRaisesRegex(RuntimeError, "original"):
+                    with session["hosted_worker"](adapter, Path(logs), "manager"):
+                        raise RuntimeError("original")
+            self.assertEqual(adapter.fileno(), -1)
+
+    def test_broker_rejects_partial_pid(self):
+        session = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
+        with contextlib.ExitStack() as stack:
+            core, adapter = map(stack.enter_context, socket.socketpair())
+            core.sendall(b"\x01")
+            core.shutdown(socket.SHUT_WR)
+            with self.assertRaisesRegex(RuntimeError, "incomplete Binder reply"):
+                session["HostedWorker"](adapter)
+
+    def test_one_broker_handoff_restores_observer(self):
+        request = runpy.run_path(str(HOST / "hosted.py"))["broker_request"]
+        with contextlib.ExitStack() as stack:
+            core, adapter = map(stack.enter_context, socket.socketpair())
+            server, client = map(stack.enter_context, socket.socketpair())
+            observers = Queue()
+            observers.put(adapter)
+            acquire = request(observers)
+            socket.send_fds(core, [b"\x01"], [client.fileno()])
+            policy = stack.enter_context(acquire(b"P"))
+            self.assertEqual(core.recv(1), b"P")
+            self.assertFalse(policy.get_inheritable())
+            client.close()
+            policy.sendall(b"x")
+            self.assertEqual(server.recv(1), b"x")
+            self.assertIs(observers.get_nowait(), adapter)
+            with self.assertRaisesRegex(RuntimeError, "already requested"):
+                acquire(b"V")
+
+    def test_missing_broker_retires_control(self):
+        request = runpy.run_path(str(HOST / "hosted.py"))["broker_request"]
+        with contextlib.ExitStack() as stack:
+            core, adapter = map(stack.enter_context, socket.socketpair())
+            observers = Queue()
+            observers.put(adapter)
+            acquire = request(observers)
+            core.sendall(b"\x00")
+            with self.assertRaisesRegex(RuntimeError, "missing private"):
+                acquire(b"I")
+            self.assertTrue(observers.empty())
+            self.assertEqual(adapter.fileno(), -1)
+
     def test_profile(self):
         normal = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
         lab = runpy.run_path(str(ROOT / "tests/differential/binder-domain.py"))
         self.assertFalse(normal["LAB"])
         self.assertTrue(lab["LAB"])
+        self.assertNotIn("LOCAL", normal)
+        self.assertIn("LOCAL", lab)
         for key in ("HEALTH", "INSTALLD", "AUDIO", "NETD", "VOLD", "GATEKEEPER"):
             roles = normal[key + "_ROLES"]
             self.assertEqual(normal["owners"](roles), roles[:1])
@@ -134,23 +228,7 @@ class Launch(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     resolve(header + tampered)
 
-    def test_categories(self):
-        pick = LOG["category"]
-        prefix = "12-16 09:00:00.012  1392   14 "
-        for level, expected in [("E", "err"), ("F", "err"), ("W", "warn"), ("I", None)]:
-            self.assertEqual(pick(prefix + level + " Runtime: error warning"), expected)
-        self.assertEqual(pick("policy av: caller target"), "policy")
-        self.assertIsNone(pick("no failures"))
-
-    def test_retention(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "worker.stderr").write_text("error: bad\nwarning: notice\npolicy av: check\n")
-            dest = root / "selected"
-            with contextlib.redirect_stderr(io.StringIO()):
-                LOG["publish"](root, dest, {"err"}, None)
-            self.assertEqual((dest / "filtered.log").read_text(), "[err] worker error: bad\n")
-            self.assertEqual(dest.stat().st_mode & 0o777, 0o700)
+    # Category and retention cases moved with their implementation to diagnostics.rs.
 
 
 if __name__ == "__main__":

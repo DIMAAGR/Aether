@@ -1,7 +1,10 @@
 mod commands;
+mod details;
 mod images;
 mod journal;
 mod navigation;
+#[path = "../../../../src/release.rs"]
+mod release;
 mod sources;
 mod state;
 mod theme;
@@ -33,6 +36,38 @@ impl Drop for Restore {
         let _ = disable_raw_mode();
     }
 }
+// On Darwin the event reader can keep retrying EOF inside poll after
+// the terminal disappears. Watch hangup independently, never read input
+// here. This process is only the UI, not the owner of a test run.
+#[cfg(target_os = "macos")]
+fn watch_terminal() -> io::Result<()> {
+    use std::os::fd::{AsFd, AsRawFd};
+    let terminal = io::stdin().as_fd().try_clone_to_owned()?;
+    std::thread::Builder::new()
+        .name("terminal-hangup".into())
+        .spawn(move || {
+            let mut fd = libc::pollfd {
+                fd: terminal.as_raw_fd(),
+                events: libc::POLLHUP,
+                revents: 0,
+            };
+            loop {
+                // SAFETY: the dedicated descriptor and writable single record
+                // stay live across poll. No callback or pointer is retained.
+                let result = unsafe { libc::poll(&mut fd, 1, -1) };
+                if result < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                if result > 0 && fd.revents & libc::POLLHUP != 0 {
+                    // The controlling terminal has gone. No screen can be restored.
+                    std::process::exit(0);
+                }
+                break;
+            }
+        })?;
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let mut args = args.as_slice();
@@ -43,6 +78,13 @@ fn main() -> io::Result<()> {
         if cmd == "dashboard" {
             args = &args[1..]
         }
+    }
+    if matches!(args, [flag] if flag == "--version" || flag == "-V") {
+        println!(
+            "aether-dashboard {}",
+            release::label(env!("CARGO_PKG_VERSION"))
+        );
+        return Ok(());
     }
     let mut name = None;
     let mut compact = false;
@@ -102,6 +144,8 @@ fn main() -> io::Result<()> {
         }
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    watch_terminal()?;
     let stop = Arc::new(AtomicBool::new(false));
     for sig in [
         signal_hook::consts::SIGTERM,

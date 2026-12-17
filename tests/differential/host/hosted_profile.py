@@ -10,7 +10,7 @@ import tempfile
 
 PROFILE = runpy.run_path(str(Path(__file__).with_name("runner_profile.py")))
 ROOT = PROFILE["ROOT"]
-identity = runpy.run_path(str(ROOT / "src/platforms/macos/hosted_inode.py"))["inode_identity"]
+identity = runpy.run_path(str(ROOT / "tests/differential/host/hosted_inode.py"))["inode_identity"]
 
 
 def prepare(stack, driver, framework, profile, clone_file):
