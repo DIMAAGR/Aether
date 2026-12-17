@@ -13,6 +13,7 @@ mod artd;
 mod child_sample;
 #[path = "installer.rs"]
 mod installer;
+pub(super) use installer::DispatchGate;
 #[path = "managed.rs"]
 mod managed;
 

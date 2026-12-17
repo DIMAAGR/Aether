@@ -14,6 +14,45 @@ pub(super) fn wait(
     fail_main: bool,
     deadline: Instant,
 ) -> io::Result<()> {
+    wait_for(
+        log,
+        pid,
+        marker,
+        if suffix {
+            Match::Suffix
+        } else {
+            Match::Contains
+        },
+        fail_main,
+        deadline,
+    )
+}
+
+enum Match {
+    Contains,
+    Suffix,
+    Exact,
+}
+
+pub(super) fn resolved(log: &mut File, pid: u32, marker: &[u8]) -> io::Result<()> {
+    wait_for(
+        log,
+        pid,
+        marker,
+        Match::Exact,
+        true,
+        Instant::now() + Duration::from_secs(12),
+    )
+}
+
+fn wait_for(
+    log: &mut File,
+    pid: u32,
+    marker: &[u8],
+    mode: Match,
+    fail_main: bool,
+    deadline: Instant,
+) -> io::Result<()> {
     if marker.is_empty() || marker.contains(&b'\n') || pid == 0 || !log.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -55,10 +94,10 @@ pub(super) fn wait(
             if part.len() == bytes.len() {
                 continue;
             }
-            let ready = if suffix {
-                line.trim_ascii_end().ends_with(marker)
-            } else {
-                search.found(&line)
+            let ready = match mode {
+                Match::Exact => line == marker,
+                Match::Suffix => line.trim_ascii_end().ends_with(marker),
+                Match::Contains => search.found(&line),
             };
             if ready {
                 return Ok(());

@@ -221,3 +221,7 @@ cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-d
 ```
 
 Para novas tentativas, usar os dois diretórios emitidos pela CLI. Restam recusas integradas de PM e AMS, instalação e a matriz de desempenho.
+
+[Plano do build 23](148-sessao-rust.md#resolução-e-despacho-sem-retransmissão-no-build-23) · espera de PM e envio direto do despacho no Core.
+
+[Resultado do build 23](148-sessao-rust.md#resultado-do-build-23) · despacho direto em Rust, três aberturas verificadas. Ganho de latência global inconclusivo.

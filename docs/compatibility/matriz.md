@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-135/136/146/148 · build 23](../../tasks/148-sessao-rust.md#resultado-do-build-23) · resolução pelo supervisor e despacho direto nos dois perfis. CLI temporária e instalada no controle JNI, instalada na feature Rust.
+
 [AET-135/136/146/148 · build 22](../../tasks/135-cliente.md#resultado-do-build-22) · despacho com titular e inode confirmados no supervisor. Counter instalado nas duas rotas. Remoção e troca de arquivo em fixture local.
 
 [AET-135/136/146/148 · build 21](../../tasks/135-cliente.md#resultado-do-build-21) · duas aberturas Rust e duas ART com os mesmos seis pedidos do shell. [Consulta inicial alinhada em nova execução](../../tasks/135-cliente.md#consulta-imediata-verificada). Negativas integradas pendentes.

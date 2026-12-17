@@ -82,3 +82,7 @@ Antes de selecionar uma otimização do runner, reaproveitar as contagens por sy
 [Plano do build 22](135-cliente.md#vínculo-direto-do-despacho-no-build-22) · decisão do Core no supervisor e validação offline independente das duas rotas.
 
 [Resultado do build 22](135-cliente.md#resultado-do-build-22) · decisão direta entre supervisores Rust, 32/32 processos recolhidos. O adaptador ainda transmite U e D.
+
+[Plano do build 23](148-sessao-rust.md#resolução-e-despacho-sem-retransmissão-no-build-23) · espera de PM e envio direto do despacho no Core.
+
+[Resultado do build 23](148-sessao-rust.md#resultado-do-build-23) · despacho direto em Rust, três aberturas verificadas. Ganho de latência global inconclusivo.

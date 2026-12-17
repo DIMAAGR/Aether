@@ -1,7 +1,60 @@
 //! The private shell worker receives only its Binder client, package inputs
 //! and an independent read-only property projection. No volume FD crosses.
 use super::*;
-use std::path::PathBuf;
+use std::{
+    io::{Seek, SeekFrom},
+    path::PathBuf,
+    process::ChildStdin,
+    sync::{Arc, Mutex, OnceLock, Weak},
+};
+
+const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
+
+struct Shell {
+    child: Running,
+    input: ChildStdin,
+    step: Step,
+    trace: bool,
+    logs: PathBuf,
+}
+
+// Only the installer owns the shell. A disconnected supervisor cannot
+// leave a queued dispatch or transfer the pipe to the adapter.
+#[derive(Default, Clone)]
+pub(in crate::core::app::activity) struct DispatchGate(Arc<OnceLock<Weak<Mutex<Shell>>>>);
+
+impl DispatchGate {
+    fn arm(&self, shell: &Arc<Mutex<Shell>>) -> io::Result<()> {
+        self.0.set(Arc::downgrade(shell)).map_err(|_| DENIED.into())
+    }
+
+    pub(in crate::core::app::activity) fn send(
+        &self,
+        verify: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        let live = self.0.get().and_then(Weak::upgrade).ok_or(DENIED)?;
+        let mut guard = live.lock().map_err(|_| DENIED)?;
+        let Shell {
+            child,
+            input,
+            step,
+            trace,
+            logs,
+        } = &mut *guard;
+        let byte = step.signal(b'D')?;
+        if child.0.try_wait()?.is_some() {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        verify()?;
+        if *trace {
+            child_sample::dispatch(logs)?;
+            child_sample::record(logs, child, "worker.installer.before_dispatch")?;
+        }
+        input.write_all(&[byte])?;
+        *step = Step::Complete;
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
@@ -9,6 +62,7 @@ enum Step {
     Prepare,
     Launch,
     Dispatch,
+    Consumed,
     Complete,
 }
 impl Step {
@@ -16,7 +70,7 @@ impl Step {
         let (next, byte) = match (*self, op) {
             (Self::Prepare, b'U') => (Self::Complete, 2),
             (Self::Launch, b'U') => (Self::Dispatch, 1),
-            (Self::Dispatch, b'D') => (Self::Complete, 3),
+            (Self::Dispatch, b'D') => (Self::Consumed, 3),
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         };
         *self = next;
@@ -25,7 +79,7 @@ impl Step {
 }
 
 pub(super) struct Plan {
-    dispatch: visual_request::DispatchGate,
+    dispatch: DispatchGate,
     trace: bool,
     input: PathBuf,
     app: VisualFixture,
@@ -34,7 +88,7 @@ pub(super) struct Plan {
 
 impl Plan {
     pub(super) fn new(
-        dispatch: visual_request::DispatchGate,
+        dispatch: DispatchGate,
         phase: &Phase,
         client: &Path,
         digest: &str,
@@ -125,6 +179,7 @@ impl Plan {
             trace: self.trace,
             command,
             component,
+            package: self.app.package(),
             step: self.step,
             control,
             logs: logs.into(),
@@ -133,11 +188,12 @@ impl Plan {
 }
 
 pub(super) struct Client {
-    dispatch: visual_request::DispatchGate,
+    dispatch: DispatchGate,
     native: bool,
     trace: bool,
     command: Command,
     component: &'static str,
+    package: &'static str,
     step: Step,
     control: UnixStream,
     logs: PathBuf,
@@ -151,7 +207,8 @@ impl Client {
             trace,
             mut command,
             component,
-            mut step,
+            package,
+            step,
             mut control,
             logs,
         } = self;
@@ -164,8 +221,22 @@ impl Client {
         if !native {
             snapshot::create(&logs, snapshot::Role::Installer)?;
         }
+        let output = log(&logs, "installer.stdout")?;
+        let mut resolution = if step == Step::Launch {
+            let file = File::options()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(logs.join("installer.stdout"))?;
+            let (a, b) = (file.metadata()?, output.metadata()?);
+            if !a.is_file() || (a.dev(), a.ino()) != (b.dev(), b.ino()) {
+                return Err(DENIED.into());
+            }
+            Some(file)
+        } else {
+            None
+        };
         command
-            .stdout(log(&logs, "installer.stdout")?)
+            .stdout(output)
             .stderr(log(&logs, "installer.stderr")?);
         let mut child = Running(command.spawn()?);
         drop(command);
@@ -184,42 +255,63 @@ impl Client {
             input.write_all(&frame)?;
         }
         control.write_all(&child.0.id().to_le_bytes())?;
+        let shell = Arc::new(Mutex::new(Shell {
+            child,
+            input,
+            step,
+            trace,
+            logs,
+        }));
         loop {
+            // Never hold this lock across the wait for the next adapter request.
             control.read_exact(&mut op)?;
+            let mut guard = shell.lock().map_err(|_| DENIED)?;
+            let Shell {
+                child,
+                input,
+                step,
+                trace,
+                logs,
+            } = &mut *guard;
             let status = match op[0] {
                 b'P' => child.0.try_wait()?,
-                b'W' => {
+                b'W' if matches!(*step, Step::Install | Step::Complete) => {
                     process::wait_for_exit(&mut child.0, Duration::from_secs(60), [], |_, _| {})?
                 }
-                b'U' | b'D' => {
-                    let byte = step.signal(op[0])?;
-                    if trace {
-                        child_sample::record(
-                            &logs,
-                            &mut child,
-                            if op[0] == b'U' {
-                                "worker.installer.before_unlock"
-                            } else {
-                                "worker.installer.before_dispatch"
-                            },
-                        )?;
+                b'U' | b'R'
+                    if matches!((*step, op[0]), (Step::Launch, b'R') | (Step::Prepare, b'U')) =>
+                {
+                    let byte = step.signal(b'U')?;
+                    if *trace {
+                        child_sample::record(logs, child, "worker.installer.before_unlock")?;
                     }
-                    if op[0] == b'D' {
-                        dispatch.forward(&mut input, byte)?;
-                    } else {
-                        input.write_all(&[byte])?;
+                    // A preflight record cannot satisfy post-unlock resolution.
+                    if let Some(file) = resolution.as_mut() {
+                        file.seek(SeekFrom::End(0))?;
                     }
+                    input.write_all(&[byte])?;
+                    if op[0] == b'R' {
+                        let mut file = resolution.take().ok_or(DENIED)?;
+                        let marker =
+                            format!("PackageManager resolved {package}/{component} uid=10009");
+                        readiness::resolved(&mut file, child.0.id(), marker.as_bytes())?;
+                        if child.0.try_wait()?.is_some() {
+                            return Err(io::ErrorKind::BrokenPipe.into());
+                        }
+                        dispatch.arm(&shell)?;
+                    }
+                    drop(guard);
                     control.write_all(b"+")?;
                     continue;
                 }
-                _ => return Err(io::ErrorKind::PermissionDenied.into()),
+                _ => return Err(DENIED.into()),
             };
             if let Some(status) = status {
                 let result = status
                     .code()
                     .unwrap_or_else(|| -status.signal().unwrap_or(1));
                 control.write_all(&result.to_le_bytes())?;
-                return if status.success() && matches!(step, Step::Install | Step::Complete) {
+                return if status.success() && matches!(*step, Step::Install | Step::Complete) {
                     Ok(())
                 } else {
                     Err(io::Error::other(format!("installer {step:?}: {status}")))
@@ -239,7 +331,7 @@ mod tests {
     #[test]
     fn control_order_alone_cannot_release_dispatch_to_child() -> io::Result<()> {
         use std::os::unix::fs::DirBuilderExt;
-        for ops in [b"CD".as_slice(), b"CUD", b"CUU", b"CU"] {
+        for ops in [b"CD".as_slice(), b"CU", b"CW"] {
             let mut id = [0; 16];
             process::entropy(&mut id)?;
             let logs = std::env::temp_dir().join(format!("shell-{:032x}", u128::from_ne_bytes(id)));
@@ -256,6 +348,7 @@ mod tests {
                 trace: false,
                 command,
                 component: "unused",
+                package: "pkg",
                 step: Step::Launch,
                 control,
                 logs: logs.clone(),
@@ -265,17 +358,136 @@ mod tests {
             let error = client.serve().unwrap_err();
             let mut replies = Vec::new();
             adapter.read_to_end(&mut replies)?;
-            assert_eq!(replies.len(), if ops == b"CD" { 4 } else { 5 });
-            assert_eq!(
-                error.kind(),
-                if ops == b"CU" {
-                    io::ErrorKind::UnexpectedEof
-                } else {
-                    io::ErrorKind::PermissionDenied
-                }
-            );
+            assert_eq!(replies.len(), 4);
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
             let bytes = fs::read(logs.join("installer.stdout"))?;
-            assert!(bytes.is_empty() || bytes == [1]);
+            assert!(bytes.is_empty());
+            fs::remove_dir_all(logs)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn resolution_precedes_one_core_dispatch_and_requires_live_supervision() -> io::Result<()> {
+        use std::os::unix::fs::DirBuilderExt;
+        for fault in [
+            "ok",
+            "owner",
+            "cancel",
+            "external",
+            "early_wait",
+            "uid",
+            "class",
+            "prefix",
+            "partial",
+            "exit",
+            "stale",
+        ] {
+            let mut id = [0; 16];
+            process::entropy(&mut id)?;
+            let logs =
+                std::env::temp_dir().join(format!("resolve-{:032x}", u128::from_ne_bytes(id)));
+            fs::DirBuilder::new().mode(0o700).create(&logs)?;
+            let (control, mut adapter) = UnixStream::pair()?;
+            adapter.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let dispatch = DispatchGate::default();
+            let marker = "PackageManager resolved pkg/Activity uid=10009";
+            let mut command = Command::new("/bin/sh");
+            command
+                .current_dir(&logs)
+                .env_clear()
+                .stdin(Stdio::piped())
+                .args([
+                    "-c",
+                    r#"
+                if [ "$1" = stale ]; then printf '%s\n' "$2"; fi
+                printf 'ready\n'
+                /bin/dd bs=1 count=1 of=unlock 2>/dev/null
+                case "$1" in
+                  uid) printf 'PackageManager resolved pkg/Activity uid=10010\n'; exit 1;;
+                  class) printf 'PackageManager resolved pkg/Other uid=10009\n'; exit 1;;
+                  prefix) printf 'wrong %s\n' "$2"; exit 1;;
+                  partial) printf '%s' "$2"; exit 1;;
+                  stale) exit 1;;
+                  exit) printf '%s\n' "$2"; exit 1;;
+                esac
+                printf '%s\n' "$2"
+                exec /bin/dd bs=1 count=1 of=dispatch 2>/dev/null
+            "#,
+                    "fixture",
+                    fault,
+                    marker,
+                ]);
+            let client = Client {
+                dispatch: dispatch.clone(),
+                native: true,
+                trace: false,
+                command,
+                component: "Activity",
+                package: "pkg",
+                step: Step::Launch,
+                control,
+                logs: logs.clone(),
+            };
+            let thread = std::thread::spawn(move || client.serve());
+            adapter.write_all(b"C")?;
+            let mut raw = [0; 4];
+            adapter.read_exact(&mut raw)?;
+            let pid = u32::from_le_bytes(raw);
+            readiness::resolved(
+                &mut File::open(logs.join("installer.stdout"))?,
+                pid,
+                b"ready",
+            )?;
+            assert!(dispatch.send(|| Ok(())).is_err());
+            adapter.write_all(b"R")?;
+            let mut ack = [0; 1];
+            let confirmed = adapter.read_exact(&mut ack).is_ok();
+            if matches!(fault, "uid" | "class" | "prefix" | "partial" | "stale") {
+                assert!(!confirmed, "{fault}");
+            } else if fault != "exit" {
+                assert!(confirmed, "{fault}");
+                assert_eq!(ack, *b"+");
+                assert_eq!(fs::read(logs.join("unlock"))?, [1]);
+                assert!(
+                    !logs.join("dispatch").exists()
+                        || fs::metadata(logs.join("dispatch"))?.len() == 0
+                );
+                match fault {
+                    "ok" => {
+                        dispatch.send(|| Ok(()))?;
+                        assert!(dispatch.send(|| Ok(())).is_err());
+                        adapter.write_all(b"W")?;
+                        adapter.read_exact(&mut raw)?;
+                        assert_eq!(raw, [0; 4]);
+                    }
+                    "owner" => {
+                        assert!(dispatch.send(|| Err(DENIED.into())).is_err());
+                        assert!(dispatch.send(|| Ok(())).is_err());
+                    }
+                    "external" => adapter.write_all(b"D")?,
+                    "early_wait" => adapter.write_all(b"W")?,
+                    _ => (),
+                }
+            } else if confirmed {
+                adapter.write_all(b"W")?;
+            }
+            drop(adapter);
+            let result = thread.join().unwrap();
+            assert_eq!(result.is_ok(), fault == "ok", "{fault}");
+            assert!(dispatch.send(|| Ok(())).is_err());
+            let bytes = fs::read(logs.join("dispatch")).or_else(|e| {
+                if e.kind() == io::ErrorKind::NotFound {
+                    Ok(vec![])
+                } else {
+                    Err(e)
+                }
+            })?;
+            assert_eq!(
+                bytes,
+                if fault == "ok" { vec![3] } else { vec![] },
+                "{fault}"
+            );
             fs::remove_dir_all(logs)?;
         }
         Ok(())

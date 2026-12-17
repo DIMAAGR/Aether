@@ -373,13 +373,15 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 
-[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.4 (build 22)**. Tests follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
+[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.4 (build 23)**. Tests follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
 
 [Counter performance](tasks/147-painel.md#resultado-do-build-18) · Use `aether dashboard --run <id> --tab Performance` to inspect the selected batch offline. The installed and temporary routes show separate times to visual attachment and first Metal presentation, alongside sampled CPU, memory, worker cleanup and dropped drawables.
 
 [Worker attribution](tasks/146-escala.md#resultado-do-build-19) reports each process separately. CPU, wakeups and disk deltas require paired samples from the same process lifetime. A dash indicates missing evidence.
 
-[Visual dispatch](tasks/135-cliente.md#resultado-do-build-22) now requires a live Core decision and a second check of the installed file and volume owner. The Rust launch_cost reader matched seven Counter recordings and rejected seven incomplete copies.
+[Rust supervision](tasks/148-sessao-rust.md#resultado-do-build-23) now checks the PackageManager resolution and sends the final dispatch signal directly. Installed and temporary Counter launches passed the selective CLI checks. The hosted adapter still observes user unlock and coordinates the session.
+
+[Visual dispatch](tasks/135-cliente.md#resultado-do-build-22) requires a live Core decision and a second check of the installed file and volume owner. The Rust launch_cost reader matched seven Counter recordings and rejected seven incomplete copies.
 
 [Immediate service lookup](tasks/135-cliente.md#consulta-imediata-verificada) matched both Android service requests in a follow-up run. Missing services stop this experimental client.
 

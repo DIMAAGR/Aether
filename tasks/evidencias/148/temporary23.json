@@ -1,0 +1,26 @@
+[
+  {
+    "event": "activity.spawn",
+    "count": 1
+  },
+  {
+    "event": "core.visual.dispatch",
+    "count": 1
+  },
+  {
+    "event": "session.readiness.withdrawn",
+    "count": 4
+  },
+  {
+    "event": "user.login.committed",
+    "count": 4
+  },
+  {
+    "event": "worker.installer.before_dispatch",
+    "count": 1
+  },
+  {
+    "event": "worker.installer.before_unlock",
+    "count": 4
+  }
+]

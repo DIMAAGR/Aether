@@ -44,11 +44,25 @@ pub(super) fn record(logs: &Path, child: &mut Running, event: &str) -> io::Resul
     };
     // Only fixed phase strings and numeric measurements enter this JSON.
     // One O_APPEND write shares the stream with the remaining observers.
-    let mut line = format!(
+    let line = format!(
         r#"{{"event":"{event}","monotonic_ns":{start},"pid":{},{counters},"sample_end_ns":{}}}"#,
         child.0.id(),
         uptime_ns()?
     );
+    append(logs, line)
+}
+
+pub(super) fn dispatch(logs: &Path) -> io::Result<()> {
+    append(
+        logs,
+        format!(
+            r#"{{"event":"core.visual.dispatch","monotonic_ns":{}}}"#,
+            uptime_ns()?
+        ),
+    )
+}
+
+fn append(logs: &Path, mut line: String) -> io::Result<()> {
     line.push('\n');
     let mut trace = File::options()
         .append(true)

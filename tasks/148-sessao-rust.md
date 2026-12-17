@@ -155,3 +155,32 @@ Em 17/12 o mantenedor priorizou a retomada do desempenho. Integrar gradualmente 
 [Plano do build 22](135-cliente.md#vínculo-direto-do-despacho-no-build-22) · decisão do Core no supervisor e validação offline independente das duas rotas.
 
 [Resultado do build 22](135-cliente.md#resultado-do-build-22) · decisão direta entre supervisores Rust, 32/32 processos recolhidos. O adaptador ainda transmite U e D.
+
+### Resolução e despacho sem retransmissão no build 23
+
+Base f9d9a07, AET-135/136/146/148. session.py:2941–2961 aguarda o desbloqueio observado, envia U, pede ao Core por SCM_RIGHTS que espere a linha de resolução e consulta P. Após couple, a rotina registra core.visual.dispatch e devolve D ao supervisor. VisualRequest::authorize já verifica a resposta da geração e do seletor. O adaptador ainda escolhe quando retransmitir. O plano DEX e o cliente Rust já imprimem a identidade confirmada antes de ler o byte 3. Manter o diferencial LAB com seus próprios sinais.
+
+No perfil hospedado trocar o pedido U de abertura por R, preservando U para preparo. O dono de installer.rs abre antes do spawn um leitor do mesmo inode da saída, usa readiness::wait com prazo de 12 s, kqueue e PID do filho, confere pacote, classe do catálogo, UID e vida antes de confirmar R. Compartilhar referência fraca ao filho e pipe, por sessão, somente após confirmação. Em authorize, o Core verifica o dono e o código novamente e escreve o byte 3 diretamente, consumindo a fase sob exclusão. Mover o marcador do despacho para Rust e conservar amostras e prazos. O bloqueio não cobre a leitura do socket do adaptador. Recusar D externo, W antes da decisão, perda do filho, EOF, ausência da linha, mudança do titular e repetição. Não criar thread, serviço, canal ou nova política. A referência fraca não prolonga a vida do filho. Um novo socket e sondagem para aguardar D duplicariam o caminho de observação atual.
+
+Validar com filho local programado, incluindo linha de identidade incorreta, EOF parcial, saída após resolução, duas tentativas de despacho e suspensão entre R e couple. Conferir as duas aberturas reais, ordens no launch_cost e v6-public no controle, regressão local do adaptador, painel, Clippy, fmt e quadro. Registrar custos sem aprovar latência. Reverter o adaptador e executável juntos. Confirmar o efeito na abertura temporária com preparo isolado. M06/M05/M00 integrais permanecem no encerramento.
+
+### Resultado do build 23
+
+17/12/2026, macOS 27 ARM64, Rust 1.100.1 e Counter assinado Android 15. [CLI e cliente de laboratório](evidencias/148/build23.sha256) 0.6.4+23. Após observar o desbloqueio, o adaptador pede resolução. O supervisor Rust fixa o leitor da saída antes do spawn e descarta registros anteriores ao pedido. Somente uma linha completa e exata de pacote, classe e UID do catálogo, com o cliente ainda vivo, arma a referência fraca. O Core confere o recibo da geração, titular e APK instalado e escreve diretamente o byte 3 no pipe. O adaptador já não espera a linha de PM, consulta o PID nessa etapa ou retransmite D. A instalação e o preparo não adquirem o despacho. O diferencial conserva sua sequência original.
+
+52 testes na seleção Rust experimental e 58 no controle com casos em comum, 14 do adaptador, sete do perfil gráfico, 29 do painel. Em onze cenários com processo local, somente o caso válido recebeu 3 uma vez. Exercitados perda de dono, desconexão, comando externo, espera adiantada, UID, classe, prefixo, linha incompleta, saída e linha antiga. Clippy e formatação dos dois pacotes, quadro e diff passaram. Esses casos usam respostas programadas. A remoção via PM real e a recusa de AMS em sessão continuam abertas.
+
+[Lote seletivo b9708032b5](evidencias/148/b9708032b5.jsonl) 3/3 em 67,8127 s, incluindo o build, CLI pública e temporária. [Cronologia](evidencias/148/counter23.jsonl) e [contagens do temporário](evidencias/148/temporary23.json). Uma instalação, três preparos sem lançamento e uma abertura. O oráculo JNI original confirmou a sequência. [Três aberturas](evidencias/148/launch23.jsonl) com oito apresentações cada e 16 filhos recolhidos por abertura, sem encerramento forçado. No instalado, CPU do shell até D e tempo até Metal, em ms, foram 6,326 e 9707,741 para [Rust](evidencias/141/native23-load.jsonl), 387,186 e 9696,848 para [ART](evidencias/141/control23-load.jsonl). Studio apareceu nas duas coletas. Diferença de 10,893 ms a mais no tempo total do candidato neste par, sem evidência de ganho fim a fim. A feature continua desligada por padrão.
+
+Logs locais run-20261217-141207.hJlRBLP8 até 141254.AEchI0Rs. Abertura experimental 141319.15YDpaZV, controle restaurado 141336.jrtP67z3, lote 141402.TR627tUC e verificações 141528.vrB5jXcT a 141535.azQPGZSI.
+
+```sh
+cargo test --locked --features native-launch-client --lib -- --include-ignored host_service binder::offers core::app::activity
+cargo build --release --locked --features native-launch-client
+cp -n target/release/aether target/release/aether-native-23
+target/release/aether-native-23 run dev.aether.probes.counter -l --hold 1
+cargo build --release --locked --features keystore
+target/release/aether test m06 --only v6-public --only v6-temporary
+cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example counter_cost -- target/differential/suites/m06/*b9708032b5
+cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example launch_cost -- target/differential/activity-9e869f51* target/differential/suites/m06/*b9708032b5/{v6-public/activity-e3d17c5f*,v6-temporary/activity-eadfc2c2*}
+```

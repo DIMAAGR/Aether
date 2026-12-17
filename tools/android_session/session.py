@@ -711,7 +711,7 @@ class HostedWorker:
         self.query(b"T", 13)
 
     def signal_step(self, action):
-        self.control.settimeout(5)
+        self.control.settimeout(13 if action == b"R" else 5)
         self.control.sendall(action)
         if self.control.recv(1) != b"+":
             raise RuntimeError("worker refused signal")
@@ -2944,8 +2944,14 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
             await_line(server, logs / "managed.stdout",
                        "headless: observed USER_UNLOCKED for user 0", 45, suffix=True)
             activation_event(logs, "user.unlock.observed")
-            wake_client(None)
-            if not setup:
+            if not LAB and not setup:
+                # The Core observes PM on its own pinned log, then writes
+                # dispatch directly while processing this generation receipt.
+                client.signal_step(b"R")
+                core.couple(inputs[1])
+            else:
+                wake_client(None)
+            if LAB and not setup:
                 pkg = installed_package(inputs)
                 target = core.component or ("dev.aether.visualprobes." + Path(visual).stem.capitalize() + "Activity")
                 await_line(client, logs / "installer.stdout",
@@ -2954,11 +2960,8 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
                     raise RuntimeError("visual client exited before dispatch")
                 core.couple(inputs[1])
                 activation_event(logs, "core.visual.dispatch")
-                if LAB:
-                    client.stdin.write(bytes([3]))
-                    client.stdin.flush()
-                else:
-                    client.signal_step(b"D")
+                client.stdin.write(bytes([3]))
+                client.stdin.flush()
     try:
         client.wait(timeout=60)
     finally:
