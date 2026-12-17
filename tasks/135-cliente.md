@@ -21,3 +21,31 @@ Em da68e588 o shell nasceu em 3894,981 ms e possuía ambos os proxies em 4759,82
 ## Cliente visual síncrono
 
 Em 16/12, o caminho de lançamento das quatro fixtures assinadas passou a omitir publicação e carga de libaether_framework_queue.so e a construir apenas o Intent MAIN necessário. A instalação, o Activity Probe e o serviço conservam suas dependências próprias. O DEX foi recompilado com a toolchain fixada e o digest foi atualizado no build e no carregador. [Teste seletivo](evidencias/135/slice-2d86c3908b.jsonl) do Counter confirmou a carga Binder, ausência do adaptador da fila, apresentação e revogação. [Consultas](evidencias/135/interest-2d86c3908b.log) confirmam procura de package e activity pelo shell. Não foi eliminada a segunda VM. Validar os outros consumidores na próxima consolidação.
+
+## O que o cliente realmente espera
+
+[Quatro aberturas públicas](evidencias/135/overlap.jsonl) do Counter instalado, revisões distintas. Para reproduzir, nos quatro diretórios v6-public usar activation.jsonl, installer.stdout e managed.stdout da mesma geração. Cada interval_ms mede desde a chave anterior, começando em managed.spawn. O campo first só aparece preenchido se o inventário da revisão foi arquivado. Os valores null não indicam ausência de transação.
+
+| Lote | Shell até wait.end | Proxies até observar armazenamento | Armazenamento até pedido | Sinal e consulta AMS | Unlock observado até despacho Core |
+|---|---:|---:|---:|---:|---:|
+| de553a3d8e | 2802,078 | 1091,566 | 0,624 | 1492,475 | 185,780 |
+| eea5477955 | 2738,998 | 907,807 | 0,386 | 1082,503 | 292,685 |
+| fee3d7114d | 2798,643 | 96,808 | 103,740 | 552,087 | 298,936 |
+| 2d86c3908b | 2731,777 | 581,030 | 0,482 | 1043,368 | 263,987 |
+
+Milissegundos. A coluna do sinal mede waitNs de InstallActivityProbe:149–167, incluindo a leitura bloqueante no pipe e uma consulta depois dela. As outras usam relógio do supervisor. A coleta sequencial em session.py:3294–3336 pode observar armazenamento já pronto. Não somar as colunas. Em dois casos o supervisor registrou o fim da espera pelo shell depois de activity.spawn. A espera final não governa o spawn. A janela de 186–299 ms inclui consulta AMS, nova resolução pelo PM, nova conferência de assinatura, observação e acoplamento. Separar esses trechos antes de atribuir custo à VM.
+
+## Fronteira de substituição do shell
+
+[Proxies e códigos extraídos](evidencias/135/shell-proxy.txt) pelo dexdump -d 36.1.0 do framework.jar com SHA-256 na primeira linha. Em cada Stub ler TRANSACTION_* e em Stub$Proxy reter as instruções invoke dos quatro métodos. [Fontes conferidas](evidencias/135/base-r1.sha256) do frameworks/base android-15.0.0_r1, core/java/android/{app,content,content/pm} e services/core/java/com/android/server/{wm,firewall}. As consultas de descritor não autenticam sozinhas o emissor.
+
+| Interface e código | Entrada efetiva | Resposta obrigatória após readException |
+|---|---|---|
+| IPackageManager 169 | pacote, SHA-256 do certificado, CERT_INPUT_SHA256 | booleano verdadeiro antes e depois da espera |
+| IPackageManager 11 | ComponentName tipado, flags long, usuário 0 | ActivityInfo anulável. Flags zero antes e depois. Consulta adicional com ambos os flags de Direct Boot só para diagnóstico e vínculo do UID |
+| IActivityManager 114 | usuário 0, FLAG_AND_UNLOCKED | falso e depois verdadeiro no controle frio. Nenhum polling no visual |
+| IActivityManager 140 | caller nulo, com.android.shell, feature nula, Intent tipado, tipo, resultTo e resultWho nulos, dois zeros, profiler e opções nulos, usuário 0 | inteiro. Zero requer confirmação independente da execução |
+
+O Intent visual tem MAIN, LAUNCHER, componente explícito e flags 0x10080000. Intent.java:12158–12206 usa String8, URI, flags estendidos, categorias e campos opcionais. Uma projeção parcial de ActivityInfo por offsets seria insegura. Em ActivityInfo:2132,2259, ComponentInfo:234–257 e PackageItemInfo:460,492 há herança e campos variáveis. ApplicationInfo:2034,2132 permite referências compactadas no Parcel. Reutilizar os leitores upstream como controle. Avaliar separadamente uma projeção restrita no PM autenticando o chamador e uma leitura Rust limitada à ABI verificada. Recusar revisão, objeto, exceção, tamanho ou referência desconhecidos. Uma projeção no servidor precisa demonstrar os mesmos filtros de visibilidade e autorização do shell. Não executar o pedido dentro do principal de system_server.
+
+A promoção exige igualdade de argumentos e efeitos em lançamento válido, certificado trocado, usuário parado ainda com CE disponível, componente substituído, assinatura expirada durante espera, geração revogada antes de 140 e recusa interna com retorno externo zero. Preservar o pacote do chamador e a identidade Binder de UID 2000, sem delegar credenciais ao APK. Comparar CPU e memória do shell e o delta real até spawn sob a mesma carga.
