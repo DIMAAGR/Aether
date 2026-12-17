@@ -1,0 +1,26 @@
+[package]
+name = "aether-studio"
+version = "0.6.2+10"
+edition = "2024"
+rust-version = "1.89"
+description = "Aplicativo administrativo do Aether para macOS"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+aether-admin = { path = "../admin" }
+async-channel = "2"
+futures = { version = "0.3", default-features = false }
+gpui = { version = "0.3.0", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSRunningApplication", "libc"] }
+serde_json = "1"
+unicode-segmentation = "1"
+
+[profile.release]
+debug = 0
+strip = "debuginfo"
+incremental = true
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
