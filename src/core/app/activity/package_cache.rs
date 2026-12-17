@@ -30,17 +30,19 @@ pub(super) struct Setup {
     pub(super) owner: [u8; 16],
     app: VisualFixture,
     installed: File,
+    version: fs::Metadata,
 }
 
 impl Setup {
     pub(super) fn new(volume: File, app: VisualFixture) -> io::Result<Self> {
         let owner = identity(&volume)?;
-        let installed = visual_request::verified_code(&volume, app)?;
+        let (installed, version) = visual_request::verified_code(&volume, app)?;
         Ok(Self {
             volume,
             owner,
             app,
             installed,
+            version,
         })
     }
 
@@ -51,13 +53,15 @@ impl Setup {
         decisions: &visual_request::Decisions,
     ) -> io::Result<[u8; 2]> {
         verify_owner(store, &self.volume, &self.owner)?;
-        let current = visual_request::verified_code(&self.volume, self.app)?.metadata()?;
+        let (_, current) = visual_request::verified_code(&self.volume, self.app)?;
+        same_version(&self.version, &current)?;
         let original = self.installed.metadata()?;
         if (current.dev(), current.ino()) != (original.dev(), original.ino()) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let result = decisions.cache_decision(&self.volume, self.owner, logs)?;
         verify_owner(store, &self.volume, &self.owner)?;
+        same_version(&self.version, &self.installed.metadata()?)?;
         Ok(result)
     }
 }
@@ -100,6 +104,10 @@ fn matches(cache: &File, name: &str, expected: &str, modified: SystemTime) -> io
 
 fn unchanged(cache: &File, name: &str, before: &fs::Metadata) -> io::Result<()> {
     let after = private_files::open(cache, name.as_bytes(), true, false, false)?.metadata()?;
+    same_version(before, &after)
+}
+
+pub(super) fn same_version(before: &fs::Metadata, after: &fs::Metadata) -> io::Result<()> {
     let key = |m: &fs::Metadata| {
         (
             m.dev(),
@@ -114,7 +122,7 @@ fn unchanged(cache: &File, name: &str, before: &fs::Metadata) -> io::Result<()> 
             m.mtime_nsec(),
         )
     };
-    if key(before) != key(&after) {
+    if key(before) != key(after) {
         return Err(INVALID.into());
     }
     Ok(())
@@ -133,26 +141,154 @@ fn apk(root: &File, relative: &str) -> io::Result<(File, File)> {
     Ok((dir, file))
 }
 
-fn preserve(cache: &File, source: &File, snapshot: &File, row: &str) -> io::Result<bool> {
-    let mut fields = row.split_ascii_whitespace();
-    let [path, digest, name, expected] = std::array::from_fn(|_| fields.next().unwrap());
-    let (origin, original) = apk(source, path)?;
-    let (dest, copy) = apk(snapshot, path)?;
-    if private_files::entries(&origin)?.len() != 1 || private_files::entries(&dest)?.len() != 1 {
-        return Ok(false);
-    }
-    let modified = origin
-        .metadata()?
-        .modified()?
-        .max(original.metadata()?.modified()?);
-    system_profile::verify(&copy, digest)?;
-    if !matches(cache, name, expected, modified)? {
-        return Ok(false);
-    }
-    dest.set_times(FileTimes::new().set_modified(modified))?;
-    Ok(true)
+// No APK bytes are visible before the locked decision. Keep open handles
+// across the adapter handoff so an unlinked inode cannot be recycled.
+struct Package {
+    guest: String,
+    digest: String,
+    cache_name: String,
+    cache_digest: String,
+    source: File,
+    version: fs::Metadata,
+    origin: fs::Metadata,
+    single: bool,
+    dest: File,
+    empty: fs::Metadata,
 }
 
+pub(super) struct Pending {
+    system: std::path::PathBuf,
+    snapshot: File,
+    manifest: fs::Metadata,
+    deferred: Vec<u8>,
+    packages: Vec<Package>,
+}
+
+fn session(logs: &Path) -> io::Result<File> {
+    private_files::open_directory(&directory(logs)?, b"session")
+}
+
+impl Pending {
+    pub(super) fn new(logs: &Path, deferred: Vec<u8>) -> io::Result<Self> {
+        let system = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/m05-aosp-profile")
+            .join(SYSTEM);
+        Self::bind(logs, &system, PINS, deferred)
+    }
+
+    fn bind(logs: &Path, system: &Path, pins: &str, deferred: Vec<u8>) -> io::Result<Self> {
+        let snapshot = session(logs)?;
+        let manifest = app_snapshot::source(&snapshot, "/manifest.txt")?.metadata()?;
+        let root = directory(system)?;
+        let mut packages = Vec::new();
+        for row in pins.lines() {
+            let fields: Vec<_> = row.split_ascii_whitespace().collect();
+            let [path, digest, name, expected] = fields[..] else {
+                return Err(INVALID.into());
+            };
+            let guest = format!("/{path}");
+            let (origin, source) = apk(&root, path)?;
+            let (dest, _) = app_snapshot::relative(&snapshot, &guest, false)?;
+            if !private_files::entries(&dest)?.is_empty() {
+                return Err(INVALID.into());
+            }
+            packages.push(Package {
+                guest,
+                digest: digest.into(),
+                cache_name: name.into(),
+                cache_digest: expected.into(),
+                version: source.metadata()?,
+                source,
+                origin: origin.metadata()?,
+                single: private_files::entries(&origin)?.len() == 1,
+                empty: dest.metadata()?,
+                dest,
+            });
+        }
+        Ok(Self {
+            system: system.into(),
+            snapshot,
+            manifest,
+            deferred,
+            packages,
+        })
+    }
+
+    fn check(&self, logs: &Path) -> io::Result<()> {
+        let current = session(logs)?;
+        same_version(&self.snapshot.metadata()?, &current.metadata()?)?;
+        unchanged(&current, "manifest.txt", &self.manifest)?;
+        let root = directory(&self.system)?;
+        for p in &self.packages {
+            let (origin, name) = app_snapshot::relative(&root, &p.guest, false)?;
+            same_version(&p.origin, &origin.metadata()?)?;
+            unchanged(&origin, &name, &p.version)?;
+            let (dest, _) = app_snapshot::relative(&current, &p.guest, false)?;
+            same_version(&p.dest.metadata()?, &dest.metadata()?)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn prepare(
+        self,
+        volume: &File,
+        owner: [u8; 16],
+        logs: &Path,
+        cold: bool,
+    ) -> io::Result<[u8; 2]> {
+        self.check(logs)?;
+        let cache = if cold {
+            None
+        } else {
+            optional(cache_dir(volume).map(Some))?
+        };
+        let mut count = 0;
+        let mut copies = Vec::new();
+        for p in &self.packages {
+            same_version(&p.empty, &p.dest.metadata()?)?;
+            let (_, name) = p.guest.rsplit_once('/').ok_or(INVALID)?;
+            private_files::clone_file(&p.source, &p.dest, name.as_bytes())?;
+            let copy = app_snapshot::source(&self.snapshot, &p.guest)?;
+            let version = copy.metadata()?;
+            if version.nlink() != 1 {
+                return Err(INVALID.into());
+            }
+            system_profile::verify(&copy, &p.digest)?;
+            if let Some(cache) = &cache {
+                let modified = p.origin.modified()?.max(p.version.modified()?);
+                if p.single && optional(matches(cache, &p.cache_name, &p.cache_digest, modified))? {
+                    p.dest.set_times(FileTimes::new().set_modified(modified))?;
+                    count += 1;
+                }
+            }
+            copies.push((p, name, version, p.dest.metadata()?));
+        }
+        let status = match cache {
+            Some(cache) => framework_status(volume, owner, &cache)?,
+            None => 0,
+        };
+        self.check(logs)?;
+        for (p, name, version, parent) in copies {
+            same_version(&parent, &p.dest.metadata()?)?;
+            unchanged(&p.dest, name, &version)?;
+            if private_files::entries(&p.dest)?.len() != 1 {
+                return Err(INVALID.into());
+            }
+        }
+        // Atomic rename keeps early readers on the complete initial manifest.
+        let mut manifest = Vec::new();
+        app_snapshot::source(&self.snapshot, "/manifest.txt")?
+            .take(LIMIT + 1)
+            .read_to_end(&mut manifest)?;
+        if manifest.len() as u64 > LIMIT || !manifest.ends_with(b"\n") {
+            return Err(INVALID.into());
+        }
+        unchanged(&self.snapshot, "manifest.txt", &self.manifest)?;
+        manifest.extend_from_slice(&self.deferred);
+        private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)?;
+        Ok([count, status])
+    }
+}
 fn optional<T: Default>(result: io::Result<T>) -> io::Result<T> {
     match result {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
@@ -185,23 +321,13 @@ fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result
     Ok(time.map(u128::from) == Some(millis))
 }
 
-pub(super) fn prepare(volume: &File, owner: [u8; 16], logs: &Path) -> io::Result<[u8; 2]> {
-    let Some(cache) = optional(cache_dir(volume).map(Some))? else {
-        return Ok([0, 0]);
-    };
+fn framework_status(volume: &File, owner: [u8; 16], cache: &File) -> io::Result<u8> {
     let profiles = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-aosp-profile");
-    let source = directory(&profiles.join(SYSTEM))?;
-    let logs = directory(logs)?;
-    let snapshot = private_files::open_directory(&logs, b"session")?;
-    let mut count = 0;
-    for row in PINS.lines() {
-        count += u8::from(optional(preserve(&cache, &source, &snapshot, row))?);
-    }
     let product = directory(&profiles.join(PRODUCT))?;
     let (_, file) = apk(&product, "system/framework/framework-res.apk")?;
     let modified = file.metadata()?.modified()?;
     let cached = optional(matches(
-        &cache,
+        cache,
         "framework-res.apk-16-1571809725",
         "b57495e1b1b14fa2ed1d2635119bf0a8e04aaca42bc732356e5971c17ea3f47a",
         modified,
@@ -211,13 +337,90 @@ pub(super) fn prepare(volume: &File, owner: [u8; 16], logs: &Path) -> io::Result
     } else {
         0
     };
-    Ok([count, status])
+    Ok(status)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::{DirBuilderExt, symlink};
+
+    #[test]
+    fn locked_publication_requires_original_generation_even_without_cache() -> io::Result<()> {
+        for fault in [
+            "absent", "cold", "digest", "remove", "update", "swap", "parent", "occupied", "link",
+            "manifest",
+        ] {
+            let mut id = [0; 16];
+            process::entropy(&mut id)?;
+            let root =
+                std::env::temp_dir().join(format!("projection-{:x}", u128::from_ne_bytes(id)));
+            fs::DirBuilder::new().mode(0o700).create(&root)?;
+            let volume = directory(&root)?;
+            private_files::publish(&volume, b"identity", &id, false)?;
+            let manifest = root.join("session/manifest.txt");
+            let source = root.join("system/app/base.apk");
+            let dest = root.join("session/system/app/base.apk");
+            fs::create_dir_all(source.parent().unwrap())?;
+            fs::create_dir_all(dest.parent().unwrap())?;
+            fs::write(&manifest, b"original\n")?;
+            fs::write(&source, b"original")?;
+            let hash = sha256_hex(if fault == "digest" {
+                b"modified"
+            } else {
+                b"original"
+            });
+            let pins = format!("system/app/base.apk {hash} entry unused");
+            let pending =
+                Pending::bind(&root, &root, &pins, b"file /system/app/base.apk\n".to_vec())?;
+            assert_eq!(fs::read(&manifest)?, b"original\n");
+            assert!(!dest.try_exists()?);
+            match fault {
+                "remove" => fs::remove_file(&source)?,
+                "update" => {
+                    let time = source.metadata()?.modified()?;
+                    fs::write(&source, b"modified")?;
+                    File::open(&source)?.set_modified(time)?;
+                }
+                "swap" => {
+                    fs::rename(&source, root.join("previous"))?;
+                    fs::write(&source, b"original")?;
+                }
+                "parent" => {
+                    let dir = dest.parent().unwrap();
+                    fs::rename(dir, root.join("previous"))?;
+                    fs::create_dir(dir)?;
+                }
+                "occupied" => fs::write(&dest, b"private")?,
+                "link" => symlink(&source, &dest)?,
+                "manifest" => fs::write(&manifest, b"modified")?,
+                "cold" => {
+                    assert_eq!(pending.prepare(&volume, id, &root, true)?, [0, 0]);
+                    assert_eq!(fs::read(&dest)?, b"original");
+                    fs::remove_dir_all(root)?;
+                    continue;
+                }
+                _ => (),
+            }
+            let decisions = visual_request::Decisions::default();
+            decisions.bind_packages(pending)?;
+            let decision = decisions.cache_decision(&volume, id, &root);
+            if fault == "absent" {
+                assert_eq!(decision?, [0, 0]);
+                assert_eq!(
+                    fs::read(&manifest)?,
+                    b"original\nfile /system/app/base.apk\n"
+                );
+                assert_eq!(fs::read(&dest)?, b"original");
+            } else {
+                assert!(decision.is_err(), "{fault}");
+                assert!(decisions.cache.get().is_none());
+            }
+            assert!(decisions.cache_decision(&volume, id, &root).is_err());
+            fs::remove_dir_all(root)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn refuse_cache_replacement_or_in_place_change() -> io::Result<()> {
@@ -246,8 +449,11 @@ mod tests {
         fs::DirBuilder::new().mode(0o700).create(&root)?;
         let volume = directory(&root)?;
         private_files::publish(&volume, b"identity", &id, false)?;
+        fs::create_dir(root.join("session"))?;
+        fs::write(root.join("session/manifest.txt"), b"fixture\n")?;
         for _ in 0..2 {
             let decisions = visual_request::Decisions::default();
+            decisions.bind_packages(Pending::bind(&root, &root, "", Vec::new())?)?;
             let mut wrong = id;
             wrong[0] ^= 1;
             assert!(decisions.cache_decision(&volume, wrong, &root).is_err());

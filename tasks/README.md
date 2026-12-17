@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Build 26 · publicação dos APKs sob lock](141-reuso.md#resultado-do-build-26) · CLI 3/3 em 9317699a29. AET-141 segue aberta.
+
 [Build 25 · cache verificado nos preparos](141-reuso.md#resultado-do-build-25) · lote seletivo 3/3 após repetição isolada do temporário. Intermitência de áudio registrada na AET-140. AET-141 segue em avaliação.
 
 [Build 24 · prontidão no Core](134-prontidao.md#resultado-do-build-24) · lote seletivo 3/3. Confirmação do desbloqueio em Rust, três preparos e um lançamento na execução temporária.

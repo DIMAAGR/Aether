@@ -192,3 +192,7 @@ cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-d
 ## Integração no build 25
 
 [AET-141](141-reuso.md#resultado-do-build-25). O Rust vincula a decisão de cache ao catálogo e à geração de preparo. A saída bem-sucedida do shell é confirmada no supervisor antes da criação do app. O adaptador ainda solicita o serviço, interpreta a previsão para o oráculo e espera a aquisição de PM e AMS. Migração incremental em andamento. Controle ART preservado.
+
+## Integração no build 26
+
+[AET-141](141-reuso.md#resultado-do-build-26). O Core retém os descritores de origem, os destinos privados e as linhas do manifesto até a decisão de preparo ou abertura. Os consumidores antecipados recebem um manifesto coerente sem os quatro APKs adiados. Nenhum caminho, digest ou novo comando vem do adaptador. A coordenação do lock e a verificação das coletas observadas continuam no adaptador.

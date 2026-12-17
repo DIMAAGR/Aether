@@ -52,7 +52,7 @@ pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
     }
     Ok(())
 }
-pub(super) fn stage(logs: &Path) -> io::Result<()> {
+pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
     let profiles = base.join("m05-aosp-profile");
     let system = package_cache::directory(&profiles.join(package_cache::SYSTEM))?;
@@ -65,21 +65,24 @@ pub(super) fn stage(logs: &Path) -> io::Result<()> {
     for (path, digest) in GRANTS {
         verify(&source(&product, path)?, digest)?;
     }
+    let mut deferred = Vec::new();
     let mut dirs = BTreeSet::new();
     let mut manifest = private_files::open_for_append(&out, b"manifest.txt", false)?;
     writeln!(manifest, "dir /apex 0 0 0755")?;
-    let mut publish = |guest: &str, digest: &str, stored: bool| -> io::Result<()> {
-        let file = if stored {
-            source(&store, &format!("/{}/{digest}", &digest[..2]))?
-        } else {
-            source(&system, guest)?
-        };
+    let mut publish = |guest: &str, digest: &str, stored: bool, defer: bool| -> io::Result<()> {
         let (parent, name) = relative(&out, guest, true)?;
-        private_files::clone_file(&file, &parent, name.as_bytes())?;
-        let copy = source(&out, guest)?;
-        verify(&copy, digest)?;
-        if stored {
-            copy.set_permissions(fs::Permissions::from_mode(0o644))?;
+        if !defer {
+            let file = if stored {
+                source(&store, &format!("/{}/{digest}", &digest[..2]))?
+            } else {
+                source(&system, guest)?
+            };
+            private_files::clone_file(&file, &parent, name.as_bytes())?;
+            let copy = source(&out, guest)?;
+            verify(&copy, digest)?;
+            if stored {
+                copy.set_permissions(fs::Permissions::from_mode(0o644))?;
+            }
         }
         for (end, _) in guest.match_indices('/').skip(1) {
             let dir = &guest[..end];
@@ -87,10 +90,10 @@ pub(super) fn stage(logs: &Path) -> io::Result<()> {
                 writeln!(manifest, "dir {dir} 0 0 0755\nfs {dir} {stat}")?;
             }
         }
-        writeln!(
-            manifest,
-            "file {guest} {digest} 0 0 0644\nfs {guest} {stat}"
-        )
+        // Early Binder workers open every advertised file. Keep both rows
+        // private until all four verified copies are ready for SystemServer.
+        let output: &mut dyn Write = if defer { &mut deferred } else { &mut manifest };
+        writeln!(output, "file {guest} {digest} 0 0 0644\nfs {guest} {stat}")
     };
     for row in package_cache::PINS.lines() {
         let mut fields = row.split_ascii_whitespace();
@@ -98,15 +101,17 @@ pub(super) fn stage(logs: &Path) -> io::Result<()> {
             &format!("/{}", fields.next().ok_or(BAD)?),
             fields.next().ok_or(BAD)?,
             false,
+            defer_packages,
         )?;
     }
     publish(
         "/system/etc/permissions/privapp-permissions-platform.xml",
         "a1c5e0729f570d5ea234019446508133b96f167399081118b9db26eaec092955",
         false,
+        false,
     )?;
     for (guest, digest) in STORE {
-        publish(guest, digest, true)?;
+        publish(guest, digest, true, false)?;
     }
     for guest in [
         "/data/misc/apexdata/com.android.permission",
@@ -119,7 +124,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<()> {
         let (parent, name) = relative(&out, guest, true)?;
         private_files::make_directory(&parent, name.as_bytes())?;
     }
-    Ok(())
+    Ok(deferred)
 }
 
 #[cfg(test)]

@@ -133,3 +133,44 @@ p95 por posto, nestes tamanhos o máximo. As leituras acima são do convidado at
 Reprodução com os binários identificados acima. Executar `target/release/aether test m06 --only v6-public --only v6-temporary` e os blocos de `target/release/aether run dev.aether.probes.counter -l --hold 1` com o controle nas posições 2 e 3. Para cada bloco na ordem das sessões, executar `sh tasks/evidencias/141/reuse.sh <diretórios>` e `cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example launch_cost -- <diretórios>`. Em tasks/evidencias/141 executar `jq -nce -f compare25.jq {installed,timings}25{r,f,g,h,i}.jsonl` com expansão de chaves.
 
 Próximo trabalho na AET-141. Avaliar a segunda verificação dos quatro APKs já clonados por system_profile, sem aceitar troca de arquivo, de conteúdo no mesmo inode ou do manifesto. Examinar o custo em bytes de todas as fronteiras. O fechamento exige invalidação de atualização e remoção sob concorrência, paridade integrada, comparação sem instrumentação e critérios comuns. Não declarar ganho de latência global.
+
+## Plano do build 26 · base 3ae77c3
+
+Em activity::session, system_profile::stage publica quatro clones e hashes antes de role_apex::stage e boot_files::stage. Estes completam o manifesto, sem ler os quatro APKs. No perfil hospedado session.py:3504–3568 trava o volume e solicita C (Preview) ou o preparo de installd (Prepare). Só depois managed::Plan libera o servidor. package_cache::preserve repete o SHA para decidir sobre o mtime do diretório. Os 13.365.440 bytes incluem blobs do cache que continuam obrigatórios. Comparar a soma system + cache, sem atribuir o total ao trabalho duplicado.
+
+Reservar diretórios e linhas do manifesto, reter descritores de origem e destino por geração após boot_files, clonar exclusivamente e autenticar no pedido sob lock. Conferir manifesto, origem, diretórios e cópias novamente no fim da decisão. Recusar alteração, troca concorrente, remoção, links, dono divergente e replay. Cache ausente, vencido, incorreto ou desligado exige publicação íntegra e scanner. Instalação e LAB conservam a ordem anterior. Evitar confiar só em timestamps ou mover o lock para outro processo. Falha descarta a geração antes de managed. Reversão conjunta no Core para dupla conferência em nova sessão.
+
+Matriz no mesmo Mac com os pins de package_cache.lock e Counter instalado e temporário. Exercitar os negativos acima, as duas features, dashboard e PTY, contrato do adaptador, abertura nativa, v6-public e v6-temporary. Cinco blocos quente/frio/frio/renovação/quente. Exigir quatro hashes a menos no total quente, zero perda de integridade no frio, mesmas decisões, leituras, faltas, entrega Metal e drenagem registradas. Critérios globais de desempenho permanecem na consolidação.
+
+### Correção da publicação do manifesto
+
+No primeiro lote, 63 e 69 testes Rust passaram, mas a abertura nativa 1ed045a3 e os dois casos de b270e9f572 falharam antes do cache. Os processos manager de 1ed045a3, 4cd30200 e eef7c152 registraram ENOENT. A investigação inicial não considerou que tests/differential/bionic_resources.rs::publish_snapshot_except abre e lê todo file anunciado para cada consumidor antecipado. O preparo de mounts usa o conjunto de partições, que já contém /system. Reter também as linhas file e fs dos quatro arquivos no Core. Depois de conferir as cópias e a versão original do manifesto, publicar a versão completa por rename atômico antes de responder ao adaptador. Os leitores anteriores permanecem com a versão inicial coerente. Conservar a verificação integral de cada entrada pelo consumidor.
+
+### Controle de repouso e repetição
+
+A seletiva nativa d86ce3cb e 95bc1f6bb2 passaram após publicar o manifesto completo. Repetição da matriz com 77a35e86, 9356214bee 3/3 e PTY aprovados. Primeira série de medições d–h com 20/25 aberturas concluídas. [Tentativas dos blocos incompletos e repetições](evidencias/141/interruptions26.csv). O macOS registrou tela desligada às 17h25min20s, repouso às 17h25min53s, ativações parciais e retorno da tela às 17h41min56s. Em 95e500d7, d29c4684 e 65903d65 o apresentador encerrou na linha 329 sem quadro inicial. Em d256f44e encerrou na 579. Em 81c05d36 o sinal ao worker falhou antes da janela. Os cinco casos tinham recebido a decisão esperada do cache. Não contar as interrupções como sucesso. Para a repetição com janela ativa, impedir repouso ocioso temporariamente com caffeinate -di, sem alterar os timeouts.
+
+Seletiva com duas aberturas quentes, duas frias e renovação. Quatro passaram. Na segunda quente, 48727d3d, managed terminou em linux/binder.rs com publicação de parcel indisponível. O adaptador expirou após 180 s. O espaço chegou a menos de 400 MiB durante o lote. Após limpeza de cache incremental e objetos intermediários, 2,1 GiB livres. A falha não distingue reserva inválida, extensão indisponível ou erro de escrita em android/binder::publish. Não há diagnóstico que permita atribuí-la ao disco. Repetição isolada 3fc7470d aprovada. Manter a intermitência aberta e distinguir o erro de publicação na próxima investigação de Binder. Sem alteração de contratos ou descarte da série interrompida.
+
+## Resultado do build 26
+
+Aether 0.6.4+26. CLI padrão dd080e46fdae4303ff962aa348e2ec6f1299783c0e5e702e695faaf3a2f84666, cliente nativo 15c9e219a29063befef5b212a957f65ad470c212eae6111fe2945dd9c0cf8bde. Em Prepare e Preview o Core verifica cada clone uma vez sob o lock. Vincula a decisão ao volume, à sessão, ao manifesto e aos descritores de cada APK. Confere a versão do código instalado antes do despacho. O scanner ainda opera sem cache. O modo de instalação mantém as 11 verificações iniciais. A substituição do manifesto é atômica. As conferências de versão antes e depois da publicação dos clones não impedem escrita externa posterior.
+
+Após as seletivas, lote de 17h50min47s, 63 testes do perfil nativo, 69 do keystore, 29 do dashboard, adaptador, Clippy, formato, quadro, [cliente nativo e visual](evidencias/141/launch26i.jsonl), [9317699a29](evidencias/141/counter26i.jsonl) 3/3 e terminal virtual com atualização ao vivo. [Prontidão](evidencias/141/readiness26i.jsonl) e [contadores](evidencias/141/reuse26i.jsonl) incluem as três preparações com quatro diretórios preservados. Cada uma manteve a escrita de settings.
+
+[Repetição integral j–n](evidencias/141/summary26.jsonl) com o mesmo protocolo do build 25. 25/25 sessões distintas, apresentação confirmada, 16 processos recolhidos em cada. Nenhuma das 385 amostras de carga registrou aether-studio ou compiladores monitorados. Mac em bateria. Frio significa parser desligado, sem limpeza do cache de páginas do host. Medidas em ms, exceto a apresentação em segundos. p95 por posto.
+
+| Regime | n | Scanner mín / med / p95 | PM med | Leituras APK | Bytes APK e parser | Faltas servidor med | Metal mín / med / p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Frio | 10 | 669 / 678,5 / 686 | 1.906,5 | 110 | 809.000 | 44.885,5 | 12,709 / 13,349 / 22,989 |
+| Renovação | 5 | 236 / 240 / 268 | 1.461 | 50 | 609.132 | 43.287 | 12,248 / 12,879 / 13,612 |
+| Confirmado | 10 | 230 / 235 / 280 | 1.361 | 36 | 600.840 | 43.536 | 12,029 / 12,827 / 14,504 |
+
+[System e cache somados](evidencias/141/hashes26.jsonl). No quente e na renovação, 20 → 16 objetos, 62.282.638 → 49.268.138 bytes de SHA e 983 → 778 chamadas incluindo EOF. Os 350.940 bytes acima do frio correspondem aos blobs verificados. No frio os dois builds processaram 48.917.198 bytes em 764 chamadas. Na mediana quente, duração somada de 206,510 → 156,478 ms e faltas do supervisor de 42 → 49. O custo de vincular os descritores após boot_files está fora desses dois temporizadores. As séries dos builds ocorreram em horários diferentes. A redução determinística de leituras não demonstra ganho global de latência. O tempo até Metal inclui outras etapas e os intervalos se sobrepõem. AET-141 permanece aberta para isolar o custo do consumidor de JARs e DSOs, quantificar CPU exclusiva e verificar invalidação durante a publicação e o aceite integrado.
+
+Reprodução em tasks/evidencias/141 após coletar os blocos como no build 25, incluindo a carga externa por segundo.
+
+```sh
+jq -nce -f compare25.jq {installed,timings}26{j,k,l,m,n}.jsonl
+jq -nce -f hashes26.jq installed{25r,25f,25g,25h,25i,26j,26k,26l,26m,26n}.jsonl
+```

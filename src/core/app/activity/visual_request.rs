@@ -6,12 +6,22 @@ use std::sync::{Arc, OnceLock};
 #[derive(Clone, Default)]
 pub(super) struct Decisions {
     pub trace: bool,
+    pub pending: Arc<std::sync::Mutex<Option<package_cache::Pending>>>,
     pub setup: Option<Arc<package_cache::Setup>>,
     pub cache: Arc<OnceLock<bool>>,
     pub dispatch: binder_domain::DispatchGate,
 }
 
 impl Decisions {
+    pub(super) fn bind_packages(&self, pending: package_cache::Pending) -> io::Result<()> {
+        let mut slot = self.pending.lock().map_err(|_| DENIED)?;
+        if slot.is_some() || self.cache.get().is_some() {
+            return Err(DENIED.into());
+        }
+        *slot = Some(pending);
+        Ok(())
+    }
+
     pub(super) fn cache_decision(
         &self,
         volume: &File,
@@ -22,13 +32,15 @@ impl Decisions {
             return Err(DENIED.into());
         }
         let result = reuse::measure(self.trace, logs, "cache", || {
-            if self.trace
-                && std::env::var_os("AETHER_COUNTER_COLD_SCAN").as_deref() == Some("1".as_ref())
-            {
-                Ok([0, 0])
-            } else {
-                package_cache::prepare(volume, owner, logs)
-            }
+            let pending = self
+                .pending
+                .lock()
+                .map_err(|_| DENIED)?
+                .take()
+                .ok_or(DENIED)?;
+            let cold = self.trace
+                && std::env::var_os("AETHER_COUNTER_COLD_SCAN").as_deref() == Some("1".as_ref());
+            pending.prepare(volume, owner, logs, cold)
         })?;
         self.cache.set(result[1] != 0).map_err(|_| DENIED)?;
         Ok(result)
@@ -56,6 +68,7 @@ pub(super) struct VisualRequest {
     app: VisualFixture,
     interactive: bool,
     generation: [u8; 16],
+    version: fs::Metadata,
     installed: File,
 }
 
@@ -92,7 +105,7 @@ fn installed_file(volume: &File, package: &str) -> io::Result<File> {
     found.ok_or_else(|| DENIED.into())
 }
 
-fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<()> {
+fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<fs::Metadata> {
     const MAX: u64 = 16 * 1024 * 1024;
     let meta = file.metadata()?;
     let owner = volume.metadata()?;
@@ -110,13 +123,14 @@ fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<()> {
     if !sha256_matches(file, meta.len()..=meta.len(), digest)? {
         return Err(DENIED.into());
     }
-    Ok(())
+    package_cache::same_version(&meta, &file.metadata()?)?;
+    Ok(meta)
 }
 
-pub(super) fn verified_code(volume: &File, app: VisualFixture) -> io::Result<File> {
+pub(super) fn verified_code(volume: &File, app: VisualFixture) -> io::Result<(File, fs::Metadata)> {
     let installed = installed_file(volume, app.package())?;
-    verify_apk(&installed, volume, app.digest())?;
-    Ok(installed)
+    let version = verify_apk(&installed, volume, app.digest())?;
+    Ok((installed, version))
 }
 
 impl VisualRequest {
@@ -128,11 +142,12 @@ impl VisualRequest {
     ) -> io::Result<Self> {
         let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
         // Installed code only. Never open CE application data during preparation.
-        let installed = verified_code(volume, app)?;
+        let (installed, version) = verified_code(volume, app)?;
         Ok(Self {
             app,
             interactive,
             generation,
+            version,
             installed,
         })
     }
@@ -169,6 +184,7 @@ impl VisualRequest {
         verify_owner(root, volume, owner)?;
         let current = installed_file(volume, self.app.package())?.metadata()?;
         let pinned = self.installed.metadata()?;
+        package_cache::same_version(&self.version, &current)?;
         if pinned.nlink() != 1 || (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
             return Err(DENIED.into());
         }
@@ -397,6 +413,7 @@ mod tests {
                 app,
                 interactive: true,
                 generation,
+                version: installed.metadata()?,
                 installed,
             },
         );
@@ -503,7 +520,7 @@ mod tests {
 
     #[test]
     fn dispatch_gate_requires_same_live_owner_and_code_at_write() -> io::Result<()> {
-        for fault in ["ok", "removed", "renamed", "owner"] {
+        for fault in ["ok", "removed", "renamed", "owner", "updated"] {
             fixture(|root, volume, request| {
                 let owner = [7; 16];
                 private_files::publish(volume, b"identity", &owner, false)?;
@@ -512,6 +529,11 @@ mod tests {
                     request.app.package()
                 ));
                 match fault {
+                    "updated" => {
+                        let old = path.metadata()?.modified()?;
+                        fs::write(&path, b"changed fixture")?;
+                        File::open(&path)?.set_modified(old)?;
+                    }
                     "removed" => fs::remove_file(&path)?,
                     "renamed" => {
                         fs::rename(&path, path.with_extension("old"))?;

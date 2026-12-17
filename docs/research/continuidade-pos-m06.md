@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 3ae77c3. [Build 26](../../tasks/141-reuso.md#resultado-do-build-26). CLI padrão restaurada. AET-141 e 148 em andamento. O primeiro lote b270e9f572 revelou abertura antecipada dos APKs em bionic_resources::publish_snapshot_except pelo manager. Corrigido com manifesto em duas fases. Seletiva 95bc1f6bb2 e repetição 9356214bee aprovadas. Série inicial 20/25 com repouso, seletiva 4/5 e falha de Binder em 48727d3d sem causa isolada. Repetição isolada 3fc7470d passou. Matriz repetida 9317699a29 3/3, nativo, PTY e blocos j–n 25/25. Menos 13.014.500 bytes de SHA na reabertura com cache. Sem aceite de latência. Prosseguir na AET-141 pelo custo de leitura de JARs e DSOs por consumidor e pelo controle de substituição durante a publicação. Conferir bateria e espaço antes de medições visuais. Em Binder distinguir falhas em Receiver::publish sem registrar conteúdo de parcelas. AET-140 mantém áudio em observação. M06/M05/M00 autorizados no encerramento após os pré-requisitos. M07 bloqueado.
+
+## Histórico do build 25
+
 17/12 · Base 27b925a. [AET-141, build 25](../../tasks/141-reuso.md#resultado-do-build-25). CLI padrão restaurada, cache de preparo verificado e confirmação de saída do shell no Core. Primeira bateria 7220ecfd89, seletiva 35fa211a0c, segunda d8f1c58a6b, fixture corrigida e repetida nos dois perfis. Intermitência de áudio em d3dc6c12f0, seletiva 72db322c1b aprovada, matriz completa da tarefa com c004765ed8 3/3 e PTY aprovados. Cinco blocos com 25 aberturas aprovadas, 36 contra 110 leituras de APK no PM. Ainda há 13.365.440 bytes de SHA no cache. AET-141 aberta. Retomar pela duplicação entre system_profile::stage e package_cache::preserve. Não eliminar validação de integridade nem antecipar a próxima tarefa. AET-140 mantém áudio em observação. Medir a fronteira do snapshot e testar troca concorrente, remoção e update. Revisar espaço disponível antes de novos lotes. M06/M05/M00 autorizados exclusivamente no encerramento. M07 bloqueado.
 
 

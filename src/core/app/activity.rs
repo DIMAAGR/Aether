@@ -454,8 +454,9 @@ fn session(
     let mut projection = None;
     let evaluator = if hosted {
         snapshot::create(session_logs, snapshot::Role::System)?;
-        reuse::measure(decisions.trace, session_logs, "system", || {
-            system_profile::stage(session_logs)
+        let defer = matches!(phase, Phase::Prepare | Phase::Preview(_, Some(_)));
+        let deferred = reuse::measure(decisions.trace, session_logs, "system", || {
+            system_profile::stage(session_logs, defer)
         })?;
         projection = Some(reuse::measure(
             decisions.trace,
@@ -464,6 +465,9 @@ fn session(
             || role_apex::stage(session_logs),
         )?);
         boot_files::stage(session_logs, &phase)?;
+        if defer {
+            decisions.bind_packages(package_cache::Pending::new(session_logs, deferred)?)?;
+        }
         Some(binder_policy::Evaluator::prepare(
             &phase,
             scratch.as_ref(),
