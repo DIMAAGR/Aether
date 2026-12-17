@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Build 17 · verificação em blocos](141-reuso.md#verificação-de-artefatos-em-blocos) · memória de leitura limitada e 80/80 resumos conferidos.
+
 [Build 16 · ofertas Binder](135-cliente.md#notificação-do-produtor) · CLI 3/3, cinco intervalos reconciliados. Priorizar início do SystemServer.
 
 [Análise de 25 sessões](134-prontidao.md#decomposição-do-preparo) · 12 preparos conferidos e [durações do Android](135-cliente.md#durações-do-systemserver) separadas dos intervalos do supervisor.
@@ -12,7 +14,7 @@ Prioridade atual · [Abertura e preparo do usuário](134-prontidao.md#resultado-
 
 **Pós-M06 · 17/12/2026** · 1 concluída, 15 em andamento, 2 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [AET-140](140-servicos.md#instalação-visual-e-áudio-lógico) retirou três esperas do instalador e sincronizou o encerramento com a escrita de restrições. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
 
-[AET-148 · Sessão em Rust](148-sessao-rust.md) · Build 14 com [instalado aprovado](evidencias/148/2bd48e055d.jsonl) e [temporário aprovado na repetição](evidencias/148/1bb8f1fc4f.jsonl). SystemServer, processo visual, pacotes e projeção APEX no Core. Ainda falta eliminar Python da orquestração e da execução de testes. [Painel 0.6.2+16](131-dashboard.md#lista-de-testes-internos-em-detalhes) com resultados internos e etapas de sessão em Detalhes.
+[AET-148 · Sessão em Rust](148-sessao-rust.md) · Build 14 com [instalado aprovado](evidencias/148/2bd48e055d.jsonl) e [temporário aprovado na repetição](evidencias/148/1bb8f1fc4f.jsonl). SystemServer, processo visual, pacotes e projeção APEX no Core. Ainda falta eliminar Python da orquestração e da execução de testes. [Painel 0.6.2+17](131-dashboard.md#lista-de-testes-internos-em-detalhes) com resultados internos e etapas de sessão em Detalhes.
 
 [AET-125 · preparação do Counter](125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) · três sessões sem endpoint do APK, 22,01 s agregados. Lote seletivo 49b8b17b0f e M00 aprovados.
 

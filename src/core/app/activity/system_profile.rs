@@ -46,10 +46,8 @@ fn geometry(text: &str) -> io::Result<&str> {
     Ok(value)
 }
 pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
-    let mut bytes = Vec::new();
     const MAX: u64 = 64 * 1024 * 1024;
-    file.take(MAX + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX || sha256_hex(&bytes) != digest {
+    if !sha256_matches(file, 0..=MAX, digest)? {
         return Err(BAD.into());
     }
     Ok(())

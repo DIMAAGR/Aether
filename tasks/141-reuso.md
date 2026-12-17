@@ -64,3 +64,22 @@ Reprodução em zsh enquanto os quatro lotes originais estiverem retidos.
 rustc --edition 2024 -O -D warnings tests/support/readiness_bench.rs -o target/readiness-byte-bench
 target/readiness-byte-bench target/differential/suites/m06/*{684ed2bd37,52a2c2581a,2712b125ce,2bd48e055d}/v6-public/activity-*/managed.stderr
 ```
+
+### Verificação de artefatos em blocos
+
+17/12, investigação a partir de 9dadce6. system_profile::verify lê até 64 MiB mais um byte em Vec antes de calcular SHA-256. role_apex::stage usa o mesmo caminho para os quatro contêineres e para os objetos da árvore clonada. app_snapshot::project e package_cache::preserve repetem a leitura integral. package_cache::matches exige o tamanho original até 1 MiB e visual_request::verify_apk exige tamanho original até 16 MiB. Manter os bytes em boot_files e snapshot quando usados para a própria escrita. Nenhum hash prévio substitui a leitura do descritor atual.
+
+Plano do build 17 com AET-134 e 148. Usar SHA-256 incremental em shared/algorithms/digest.rs, memória de leitura de até 64 KiB, EOF obrigatório, no máximo um byte além do limite, repetição de Interrupted e propagação de falha de E/S. Preservar os limites por chamador, a autorização do volume, os metadados e o erro de cada contrato. Reverter retornando ao Vec nos consumidores afetados se houver divergência. Testar vazio, fronteira de bloco, múltiplos blocos, excesso, truncamento, alteração final, leitura curta e falha. Comparar digest e tempo com controle anterior em ABBA nos quatro contêineres fixados de role_apex.lock, com build otimizado, mesmo Mac e blocos efetivamente lidos. Verificar os caminhos reais da CLI em lote seletivo. Não extrapolar o tamanho do buffer para RSS ou custo global.
+
+[ABBA do build 17](evidencias/141/digest17.jsonl) com macOS 27 ARM64 e rustc 1.100.1 release. Dez leituras de cada contêiner por variante em cinco ciclos, 80/80 hashes iguais aos fixados. Total de 77.618.345 bytes por conjunto. Soma das médias 66,599 → 53,489 ms, redução local de 19,7%. A memória solicitada para o buffer da nova leitura ficou limitada a 65.536 bytes por verificação. [Duas amostras de carga](evidencias/141/digest17-load.jsonl) sem compilador ou Studio observados.
+
+| Contêiner | Mediana anterior em ms | Mediana em blocos | p95 anterior | p95 em blocos |
+|---|---:|---:|---:|---:|
+| adservices | 18,408 | 13,843 | 29,814 | 18,982 |
+| extservices | 22,156 | 18,772 | 33,064 | 29,534 |
+| permission | 16,801 | 13,909 | 29,770 | 36,760 |
+| tethering | 3,993 | 3,433 | 16,022 | 3,748 |
+
+O p95 por posto é o maior valor de dez. Permission teve um máximo maior com blocos. A redução estrutural de memória de leitura independe da dispersão. Sem conclusão de latência global. Reproduzir com `cargo build --locked --release --features keystore --example profile_digest` e `target/release/examples/profile_digest`. Validação seletiva de 54 testes Rust, 14 do dashboard, sete do relatório, Clippy e formatação, logs locais 132529.yE9S6smj a 132640.j2PXkA9w e 132646.JxFNwYQb.
+
+[CLI 74e1313094](evidencias/141/74e1313094.jsonl) · 3/3 em 193,416 s, Counter instalado e temporário, 132654.bsX2Oc9x. [Carga](evidencias/141/counter17-load.jsonl) com compiladores em 166/175 amostras, pico agregado 355,2%. Não atribuir a variação total ao build ou ao Studio.

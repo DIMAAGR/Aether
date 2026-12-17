@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 0ffa96e. [Build 17](../../tasks/141-reuso.md#verificação-de-artefatos-em-blocos), 80 resumos conferidos e CLI seletiva 3/3 sob carga. 3,3 GiB livres. Priorizar reanálise offline de 74e1313094 e de336470b0 para AET-146/147. Evitar atribuição causal ao Studio. Preservar os controles antes da rotação de dez lotes.
+
 17/12 · Base 9dadce6 publicada. [Build 16](../../tasks/135-cliente.md#notificação-do-produtor), 3/3, mais de 99% do trecho até as ofertas precedeu o primeiro registro. Investigar inicialização e custo de memória das verificações. Aprovação específica recebida do mantenedor para M06, M05 e M00 no encerramento quando atendidos os pré-requisitos. Campanha aberta.
 
 17/12 · Base 53f10f0, análise Rust offline do build 15. [25 sessões](../../tasks/134-prontidao.md#decomposição-do-preparo) e [durações de serviços](../../tasks/135-cliente.md#durações-do-systemserver). O novo SystemServer até armazenamento ocupa 69,21–77,88% do preparo final. Próxima investigação conjunta sobre observação monotônica na autoridade antes da notificação e confirmação de estabilidade antes da apresentação. Preservar reabertura, política e canal Binder. Sem alteração do runtime.

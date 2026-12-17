@@ -259,6 +259,8 @@ QGK is an architectural model, not a guest operating system or kernel.
 
 The [post-M06 campaign](docs/roadmap/roadmap.md#prioridade-atual) measures startup, input latency, presentation and idle resources. Cold launch below 500 ms and warm launch below 100 ms remain targets. [Counter traces](tasks/evidencias/135/catalog.jsonl) show the launch client now makes six Java Binder calls instead of eight. Host load varied across runs, so the timing data cannot isolate the effect of that change.
 
+[Build 17 artifact verification](tasks/141-reuso.md#verificação-de-artefatos-em-blocos) streams SHA-256 checks in up to 64 KiB per read. The four locked APEX containers averaged 53.49 ms per set, down from 66.60 ms on the same host.
+
 [Build 16 producer timing](tasks/135-cliente.md#notificação-do-produtor) placed over 99% of the wait for the notification before the first service offer in all five measured sessions.
 
 [Temporary startup breakdown](tasks/134-prontidao.md#decomposição-do-preparo) covers 12 setup sessions. In the four final checks, the interval from SystemServer launch to storage confirmation accounted for 69–78% of setup time.
@@ -371,7 +373,7 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 
-[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.2 (build 16)**. Tests follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
+[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.2 (build 17)**. Tests follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
 
 </details>
 

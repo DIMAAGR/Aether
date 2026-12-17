@@ -73,9 +73,7 @@ fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<()> {
     {
         return Err(DENIED.into());
     }
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
-    file.take(MAX + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != meta.len() || sha256_hex(&bytes) != digest {
+    if !sha256_matches(file, meta.len()..=meta.len(), digest)? {
         return Err(DENIED.into());
     }
     Ok(())

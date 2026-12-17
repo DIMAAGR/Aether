@@ -1,0 +1,10 @@
+{"number": 23, "name": "v6-build", "component": "M06 › CLI", "contract": "Preparar executável e apresentador", "status": "PENDING", "log": "v6-build.log", "elapsed": 0.0002}
+{"number": 24, "name": "v6-public", "component": "M06 › CLI", "contract": "Counter instalado pelo package ID", "status": "PENDING", "log": "v6-public.log", "elapsed": 0.0005}
+{"number": 45, "name": "v6-temporary", "component": "M06 › CLI", "contract": "Counter por caminho · instalar, preparar e liberar", "status": "PENDING", "log": "v6-temporary.log", "elapsed": 0.0006}
+{"name": "v6-build", "status": "RUNNING", "elapsed": 0.001}
+{"number": 23, "name": "v6-build", "component": "M06 › CLI", "contract": "Preparar executável e apresentador", "status": "APPROVED", "reason": "", "seconds": 0.36, "log": "v6-build.log", "elapsed": 0.3613}
+{"name": "v6-public", "status": "RUNNING", "elapsed": 0.362}
+{"number": 24, "name": "v6-public", "component": "M06 › CLI", "contract": "Counter instalado pelo package ID", "status": "APPROVED", "reason": "", "seconds": 44.131, "log": "v6-public.log", "elapsed": 44.4935}
+{"name": "v6-temporary", "status": "RUNNING", "elapsed": 44.5062}
+{"number": 45, "name": "v6-temporary", "component": "M06 › CLI", "contract": "Counter por caminho · instalar, preparar e liberar", "status": "APPROVED", "reason": "", "seconds": 148.903, "log": "v6-temporary.log", "elapsed": 193.4128}
+{"done": true, "exit": 0, "elapsed": 193.416}

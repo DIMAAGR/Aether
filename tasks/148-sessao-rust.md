@@ -141,3 +141,7 @@ Não fechar. Em src/core/app/activity.rs, session ainda inicia Python para a com
 Controle final 0.6.2+14 em 123345. Com PATH=/nonexistent, resolve counter retornou 0, test m06 --help retornou 4 e run counter --hold 1 retornou 3. Os dois últimos registraram ENOENT. Quadro e git diff --check passaram. Nenhum processo da prova permaneceu ativo. Dashboard do usuário preservado.
 
 Em 17/12 o mantenedor priorizou a retomada do desempenho. Integrar gradualmente a AET-148 nas alterações dos componentes envolvidos. Os critérios de aceite permanecem em aberto. [Retomada com a AET-134](134-prontidao.md#resultado-dos-sete-lotes).
+
+### Leitura de arquivos fixados
+
+[AET-141](141-reuso.md#verificação-de-artefatos-em-blocos) · build 17. Leitura incremental Rust em perfil de sistema, APEX, projeção do app, cache e APK instalado. Nenhuma extensão do contrato de admissão. Continuam obrigatórios os testes de sessão sem Python.

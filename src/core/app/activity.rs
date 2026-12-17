@@ -2,7 +2,7 @@
 //! one-shot environment admission. Existing Android workers still run in
 //! the differential backend until their transports move into the runtime.
 use crate::platforms::{private_files, process};
-use crate::shared::algorithms::digest::sha256_hex;
+use crate::shared::algorithms::digest::{sha256_hex, sha256_matches};
 use std::{
     fs::{self, File},
     io::{self, Read, Write},

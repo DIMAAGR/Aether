@@ -46,13 +46,7 @@ fn project(root: &File, out: &File, guest: &str, digest: Option<&str>) -> io::Re
     let (parent, name) = relative(out, guest, true)?;
     private_files::clone_file(&file, &parent, name.as_bytes())?;
     if let Some(expected) = digest {
-        let mut bytes = Vec::new();
-        source(out, guest)?
-            .take(64 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() > 64 * 1024 * 1024 || sha256_hex(&bytes) != expected {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        system_profile::verify(&source(out, guest)?, expected)?;
     }
     Ok(())
 }

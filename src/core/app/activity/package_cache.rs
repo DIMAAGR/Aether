@@ -52,9 +52,7 @@ fn matches(cache: &File, name: &str, expected: &str, modified: SystemTime) -> io
     {
         return Ok(false);
     }
-    let mut bytes = Vec::new();
-    file.take(m.len() + 1).read_to_end(&mut bytes)?;
-    Ok(bytes.len() as u64 == m.len() && sha256_hex(&bytes) == expected)
+    sha256_matches(file, m.len()..=m.len(), expected)
 }
 
 fn apk(root: &File, relative: &str) -> io::Result<(File, File)> {
@@ -82,11 +80,7 @@ fn preserve(cache: &File, source: &File, snapshot: &File, row: &str) -> io::Resu
         .metadata()?
         .modified()?
         .max(original.metadata()?.modified()?);
-    let mut bytes = Vec::new();
-    copy.take(64 * LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > 64 * LIMIT || sha256_hex(&bytes) != digest {
-        return Err(INVALID.into());
-    }
+    system_profile::verify(&copy, digest)?;
     if !matches(cache, name, expected, modified)? {
         return Ok(false);
     }

@@ -1,6 +1,6 @@
 [package]
 name = "aether"
-version = "0.6.2+16"
+version = "0.6.2+17"
 edition = "2024"
 rust-version = "1.85"
 description = "Compatibilidade Android para desktop, começando pelo macOS com Apple Silicon"
@@ -57,3 +57,8 @@ name = "supervision_bench"
 path = "tests/support/supervision_bench.rs"
 harness = false
 test = false
+
+[[example]]
+name = "profile_digest"
+path = "tests/support/profile_digest.rs"
+required-features = ["keystore"]
