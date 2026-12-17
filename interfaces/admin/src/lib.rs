@@ -16,8 +16,11 @@ pub mod history;
 pub mod host;
 pub mod journal;
 pub mod library;
+pub mod records;
 pub mod series;
 pub mod sessions;
+pub mod timeline;
+pub mod watch;
 pub mod workspace;
 
 #[path = "../../../src/release.rs"]
