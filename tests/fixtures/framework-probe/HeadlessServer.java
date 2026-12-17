@@ -270,6 +270,16 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
         }
     }
 
+    private static void awaitPackageWriter(Handler writer) throws Exception {
+        if (writer.getLooper() == Looper.myLooper()) {
+            throw new IllegalStateException("cannot drain the calling queue");
+        }
+        java.util.concurrent.FutureTask<Boolean> fence =
+                new java.util.concurrent.FutureTask<>(() -> true);
+        if (!writer.post(fence)) throw new IllegalStateException("package writer stopped");
+        fence.get(8, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
     // The last observed seal may precede a delayed PMS write. Serialize with
     // the original handler and drain the settings branch of PMS.shutdown().
     // Never wait on the host while holding the package manager lock.
@@ -300,6 +310,13 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
         });
         if (!handler.post(task)) throw new IllegalStateException("package handler stopped");
         boolean written = task.get();
+        // A dequeued WRITE_DIRTY_PACKAGE_RESTRICTIONS no longer appears in
+        // hasMessages(). PMS releases mLock before writing ResilientAtomicFile.
+        // Join the actual writer outside mLock, even when no flush was requested.
+        Handler settings = (Handler) read(read(pm, "mSettings"), "mHandler");
+        awaitPackageWriter(background);
+        if (settings.getLooper() != background.getLooper()) awaitPackageWriter(settings);
+        System.out.println("headless: package writer returned");
         System.out.println("headless: package write requested=" + written);
         System.out.println("headless: package queue drained");
     }

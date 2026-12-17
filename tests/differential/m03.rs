@@ -2479,7 +2479,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     });
                     let probe = verified_classpath_file(
                         &path,
-                        "064fa05b1465e1409bdbb3c2c2a36cfe82714e47119e04e82f17626460b40cb3",
+                        "38c42944e2d2864d1b2b83aeaa29d0c623ad3f6eb959878d9bea07a417d6e2cf",
                     )
                     .or_else(|error| {
                         if visual {

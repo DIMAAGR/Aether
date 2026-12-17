@@ -58,6 +58,13 @@ def check_shell_calls(shell):
             "unexpected PM or AMS proxy switch")
 
 
+def verify_writer_return(session):
+    lines = (session / "managed.stdout").read_text(errors="replace").splitlines()
+    writer, drained = "headless: package writer returned", "headless: package queue drained"
+    require(lines.count(writer) == lines.count(drained) == 1 and lines.index(writer) < lines.index(drained),
+            "package queue acknowledged without writer barrier")
+
+
 def temporary_launch(path):
     apk = WORK / "visual-probes/ref-m05-close4/counter.apk"
     before = set(WORK.glob("temporary-*"))
@@ -65,6 +72,8 @@ def temporary_launch(path):
     require(not set(WORK.glob("temporary-*")) - before, "temporary volume left after launch")
     result = verify_temporary(output, WORK)
     # Keep historical replay independent of the current product choice.
+    for session in result["sessions"][1:]:
+        verify_writer_return(WORK / session)
     install = WORK / result["sessions"][0]
     events = [json.loads(line)["event"] for line in (install / "activation.jsonl").read_text().splitlines()]
     required = ["install.media_metrics.disabled", "audio.prepare", "audio.registered"]
@@ -108,14 +117,15 @@ def verify_temporary(output, directory):
     return dict(sessions=[s.name for s in sessions], metrics=metrics)
 
 
-def public_launch(path):
+def public_launch(path, *, hold=3):
     installation = WORK / "installed-dev.aether.probes.counter"
     if not installation.is_dir():
         raise Blocked("Counter não instalado pela CLI")
-    output = command(path, [CLI, "run", "dev.aether.probes.counter", "-l", "--hold", "3"])
+    output = command(path, [CLI, "run", "dev.aether.probes.counter", "-l", "--hold", str(hold)])
     log, = re.findall(r"^evidência (.+)$", output, re.M)
     require(re.fullmatch(re.escape(str(WORK)) + r"/activity-[a-f0-9]{32}", log), "unknown session")
     session = WORK / log.split("/")[-1]
+    verify_writer_return(session)
     import runpy
     checks = runpy.run_path(str(HERE / "binder-domain.py"))
     trace = (session / "managed.stderr").read_text(errors="replace")
