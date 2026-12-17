@@ -61,6 +61,29 @@ class VisualIdentity(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(a, b, trace)
 
+    def test_interrupted_assistant_migration_requires_exact_proof(self):
+        verify = runpy.run_path(str(HERE / "secure-settings.py"))["validate_recovery_records"]
+        name = b"nas_settings_updated"
+        before = {b"android_id": {b"id": (2, b"1")}, b"accessibility_enabled": {b"id": (2, b"2")}}
+        marker = {b"name": (2, name), b"id": (2, b"3"), b"package": (2, b"android"),
+                  b"value": (2, b"1"), b"defaultValue": (2, b"1"), b"defaultSysSet": (12, b"")}
+        current = before | {name: marker}
+        tag = "NotificationManagerService$NotificationAssistants: "
+        read = "12-16 23:56:39.962 10 10 I " + tag + "Read notification assistant permissions from xml\n"
+        approve = "12-16 23:56:39.966 10 10 D " + tag + "Approving default notification assistant for user 0"
+        proof = read + approve
+        verify(before, current, proof)
+        verify(current, current, "")
+        for trace in ("", read, approve, approve + "\n" + read, read + approve.replace("user 0", "user 1"),
+                      read + approve.replace("10 10", "11 10"), read + approve.replace("10 10", "10 11")):
+            self.assertRaises(ValueError, verify, before, current, trace)
+        for patch in ({b"id": (2, b"1")}, {b"id": (2, b"x")}, {b"package": (2, b"other")},
+                      {b"value": (2, b"0")}, {b"defaultValue": (2, b"0")}, {b"extra": (2, b"")}):
+            self.assertRaises(ValueError, verify, before, current | {name: marker | patch}, proof)
+        self.assertRaises(ValueError, verify, before, current | {b"enabled_notification_assistant": {}}, proof)
+        self.assertRaises(ValueError, verify, current, before, proof)
+        self.assertRaises(ValueError, verify, current, current | {name: marker | {b"id": (2, b"4")}}, proof)
+
     def test_frame_history(self):
         correlate = runpy.run_path(str(HERE / "visual_frames.py"))["correlate"]
         lines = [

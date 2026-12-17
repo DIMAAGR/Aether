@@ -109,10 +109,10 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-136](tasks/136-workers.md) · Reduzir workers por consumidor | Em andamento | — |
 | [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento | — |
 | [AET-138](tasks/138-wal.md) · Conceder WAL privado com revogação | Planejada | — |
-| [AET-139](tasks/139-chaves.md) · Validar autorização e prontidão protegida | Planejada | — |
+| [AET-139](tasks/139-chaves.md) · Validar autorização e prontidão protegida | Em andamento | — |
 | [AET-140](tasks/140-servicos.md) · Extrair serviços e subgates do SystemServer | Em andamento | — |
-| [AET-141](tasks/141-reuso.md) · Eliminar consultas e cargas repetidas | Planejada | — |
-| [AET-142](tasks/142-janelas.md) · Reduzir latência de entrada e geometria | Planejada | [AET-137](tasks/137-gestos.md) |
+| [AET-141](tasks/141-reuso.md) · Eliminar consultas e cargas repetidas | Em andamento | — |
+| [AET-142](tasks/142-janelas.md) · Reduzir latência de entrada e geometria | Em andamento | [AET-137](tasks/137-gestos.md) |
 | [AET-143](tasks/143-quadros.md) · Controlar filas, sincronização e repouso | Planejada | [AET-137](tasks/137-gestos.md) |
 
 ## M07 · Flutter Compatibility · 0%

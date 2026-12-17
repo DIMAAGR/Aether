@@ -5,6 +5,7 @@ modified UTF-8 strings opaque. Only the settings records are compared here,
 after the independent whole-file oracle has already found a mismatch.
 """
 from pathlib import Path
+import re
 import runpy
 
 named_records = runpy.run_path(str(Path(__file__).resolve().parents[2] / "src/core/app/activity/binary_xml.py"))["named_records"]
@@ -30,7 +31,6 @@ def diagnose(before, after):
             # Never print a value, package, tag, or arbitrary guest bytes.
             fields = [field.decode() for field in (b"id", b"package", b"value", b"valueBase64",
                       b"defaultValue", b"tag") if old.get(field) != new.get(field)]
-            import re
             label = name.decode("ascii") if re.fullmatch(rb"[a-z_]{1,80}", name) else "(other)"
             print("settings_secure:", label, "added" if not old else "removed" if not new else "changed", fields)
 
@@ -92,20 +92,58 @@ def provision_defaults(before, after, transcript):
 def recovered_defaults(before, after, transcript):
     """Interrupted first installation only. No change to identity or grants."""
     a, b = records(before), records(after)
-    validate_recovery_records(a, b, transcript)
+    try:
+        validate_recovery_records(a, b, transcript)
+    except ValueError:
+        # Interrupted installation has no app launch. Preserve the same
+        # redacted field-level evidence as the launch path on mismatches.
+        diagnose(before, after)
+        raise
+
+
+def validate_assistant_migration(previous, current, transcript):
+    # Android 15 NotificationManagerService.resetDefaultAssistantsIfNecessary
+    # writes a migration marker before approving the default. It is NOT an
+    # assistant grant. Only a first install interrupted before persistence
+    # can introduce this exact record during recovery.
+    name = b"nas_settings_updated"
+    if name in previous or name not in current:
+        return None
+    fields = current[name]
+    record_id = fields.get(b"id", (0, b""))
+    pattern = (r"^\d+-\d+ \d+:\d+:\d+\.\d+ +(\d+) +(\d+) ([ID]) "
+               r"NotificationManagerService\$NotificationAssistants: (.+)$")
+    reads = set()
+    for pid, tid, level, message in re.findall(pattern, transcript, re.M):
+        if level == "I" and message == "Read notification assistant permissions from xml":
+            reads.add((pid, tid))
+        if ((pid, tid) in reads and level == "D"
+                and message == "Approving default notification assistant for user 0"):
+            break
+    else:
+        raise ValueError("missing notification assistant migration evidence")
+    if (record_id[0] != 2 or not record_id[1].isdigit()
+            or any(other != name and row.get(b"id") == record_id for other, row in current.items())
+            or fields != {b"name": (2, name), b"id": record_id, b"package": (2, b"android"),
+                          b"value": (2, b"1"), b"defaultValue": (2, b"1"), b"defaultSysSet": (12, b"")}):
+        raise ValueError("unexpected notification assistant marker")
+    return name
 
 
 def validate_recovery_records(a, b, transcript):
     # Recovery is still first-user setup. ScheduleConditionProvider may
     # publish the initial empty set before the protector is committed.
     schedule = validate_schedule_default(a, b, transcript)
+    assistant = validate_assistant_migration(a, b, transcript)
     expected_names = set(a) | {b"accessibility_enabled"}
     if schedule is not None:
         expected_names.add(schedule)
+    if assistant is not None:
+        expected_names.add(assistant)
     if b"android_id" not in a or set(b) != expected_names:
         raise ValueError("unexpected recovery inventory")
     for name, fields in b.items():
-        if name == schedule or fields == a.get(name):
+        if name in (schedule, assistant) or fields == a.get(name):
             continue
         if name == b"accessibility_enabled" and name not in a:
             value = b"0"

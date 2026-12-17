@@ -128,10 +128,10 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-136 | [Reduzir workers por consumidor](136-workers.md) | Em andamento | AET-133 |
 | AET-137 | [Localizar a latência do Counter](137-gestos.md) | Em andamento | AET-133 |
 | AET-138 | [Conceder WAL privado com revogação](138-wal.md) | Planejada | AET-133 |
-| AET-139 | [Validar autorização e prontidão protegida](139-chaves.md) | Planejada | AET-133 |
+| AET-139 | [Validar autorização e prontidão protegida](139-chaves.md) | Em andamento | AET-133 |
 | AET-140 | [Extrair serviços e subgates do SystemServer](140-servicos.md) | Em andamento | AET-133 |
-| AET-141 | [Eliminar consultas e cargas repetidas](141-reuso.md) | Planejada | AET-133 |
-| AET-142 | [Reduzir latência de entrada e geometria](142-janelas.md) | Planejada | AET-137 |
+| AET-141 | [Eliminar consultas e cargas repetidas](141-reuso.md) | Em andamento | AET-133 |
+| AET-142 | [Reduzir latência de entrada e geometria](142-janelas.md) | Em andamento | AET-137 |
 | AET-143 | [Controlar filas, sincronização e repouso](143-quadros.md) | Planejada | AET-137 |
 | AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | Journal do executor em lote. Independente do M06 |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |

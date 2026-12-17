@@ -1,0 +1,7 @@
+{"number": 9, "name": "host_readiness_test", "component": "Local › Sessão", "contract": "Identidade e sinais de prontidão do macOS", "status": "APPROVED", "reason": "", "seconds": 0.751, "log": "host_readiness_test.log"}
+{"number": 30, "name": "apk", "component": "APK", "contract": "Hash da fixture", "status": "APPROVED", "reason": "", "seconds": 0.001, "log": "apk.log"}
+{"number": 31, "name": "worker", "component": "ART", "contract": "Build do worker", "status": "APPROVED", "reason": "", "seconds": 0.177, "log": "worker.log"}
+{"number": 32, "name": "interrupt", "component": "Keystore", "contract": "Interrupção da gravação", "status": "APPROVED", "reason": "", "seconds": 28.502, "log": "interrupt.log"}
+{"number": 33, "name": "recover", "component": "Keystore", "contract": "Recuperação da instalação", "status": "FAILED", "reason": "RuntimeError", "seconds": 23.17, "log": "recover.log"}
+{"number": 34, "name": "prepare", "component": "Keystore", "contract": "Estabilidade do usuário", "status": "BLOCKED", "reason": "recover", "seconds": 0.0, "log": "prepare.log"}
+{"number": 35, "name": "reopen", "component": "Keystore", "contract": "Reabrir com o mesmo protetor", "status": "BLOCKED", "reason": "prepare", "seconds": 0.0, "log": "reopen.log"}
