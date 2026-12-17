@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[Pós-M06 · instalador e PackageManager](../../tasks/140-servicos.md#instalação-visual-e-áudio-lógico) · Counter assinado, perfil sem coletor opcional, retorno do escritor antes do recibo e conferência da reserva. Lote seletivo 1a7ed01bf7 aprovado 3/3.
+
 [M06 · 44/44](../../tasks/evidencias/142/m06-fee3d7114d.jsonl) com composição de duas janelas e confirmação de resize por geração. [Recorte posterior do Counter](../../tasks/evidencias/135/slice-2d86c3908b.jsonl) com descritor compartilhado entre fila e cache local e cliente sem fila JNI. Pendente validar a mudança nos demais consumidores e medir memória privada. [PIDs e limites](../../tasks/144-compartilhamento.md).
 
 [Counter · AET-133](../../tasks/133-correlacao-counter.md) · Aplicativo assinado instalado. Dois eventos DOWN/UP por gesto, quatro entregas e valores 0, 1 e 2 verificados na própria camada. [Fronteiras da prova](../research/auditoria-entrada.md). Sem conclusão sobre credenciais, terceiros ou latência de cliques físicos.

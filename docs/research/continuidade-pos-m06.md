@@ -1,8 +1,14 @@
 # Continuidade do Pós-M06
 
-Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 16/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
+Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 17/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
 
 ## Ponto de retomada
+
+**17/12 · Consolidação seletiva e próxima investigação.** [AET-140](../../tasks/140-servicos.md#instalação-visual-e-áudio-lógico) em 43c6bbc e 107d35e. Instalação visual sem busca do coletor ausente e encerramento com retorno da fila de escrita. CLI 1a7ed01bf7 aprovada 3/3, M00 3558b89399 aprovada. Recompilar o DEX visual com sh tests/fixtures/framework-probe/build-direct.sh visual antes de reproduzir em outro checkout. A regressão integral M05/M06 ainda é necessária no próximo ponto transversal.
+
+Investigar agora as três passagens de provision em src/core/app/activity.rs. Somaram 29,15 s de 52,42 s no temporário. Comparar as chaves ABX modificadas, seus escritores e o momento do primeiro desbloqueio com a evidência da AET-125. Uma passagem só pode sair com identidade, autorização, IME, confiança e persistência equivalentes em reabertura. A rota instalada continua dependendo do SystemServer. Uma amostra de 8,56 s não estabelece ganho nessa rota.
+
+## Levantamento anterior
 
 **Fase 1, investigação transversal.** O último lote já estava em validação seletiva ao chegar a instrução permanente. Não iniciar novas implementações até concluir o levantamento e planejar o conjunto. A próxima passagem deve cobrir abertura e autorização, recursos compartilháveis, memória e transporte gráfico em conjunto. Conservar a CLI e o caminho headless. Não pressupor daemon, UID comum ou confiança entre ambientes.
 

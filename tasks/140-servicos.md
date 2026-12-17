@@ -65,3 +65,42 @@ Para AET-119/134/140, verificar política explícita de display hospedado antes 
 ### Origem das tentativas
 
 Android 15 r1, StorageStatsService.java (services/usage) 644–728 condiciona o cálculo a ENABLE_CACHE_QUOTA_CALCULATION e dispara o recálculo sem estado prévio. CacheQuotaStrategy 106–118 solicita o bind. No managed.stderr público 2d86c3908b, 11487 registra o serviço de quota interrompido. ExplicitHealthCheckController 137–178 reconcilia registros mesmo com lista vazia (10743–10744 e 11601–11603). RoleService 298–353 aguarda concessão por até 30 s, mas a falha observada ocorreu em cerca de 8 ms. 369–383 escolhe controlador local ou remoto por versão e flag. PermissionPolicyService 561–655 solicita atualização assíncrona das permissões sensíveis, cancelada para UID -1 em 9184. Não atribuir cada tentativa de processo a um broadcast sem ID causal. Não persistir hash de concessão falha, desativar watchdog ou modificar política global de quota.
+
+## Instalação visual e áudio lógico
+
+No instalador de 2f49410cd9, StartAudioService levou 11.102 ms. O log managed.stderr registra espera por media.audio_policy e duas buscas de media.metrics de cinco segundos cada após falha de leitura da propriedade. O produto público já desativa a coleta opcional na abertura. A instalação ficava fora dessa escolha por não ter canal de Activity.
+
+Matriz de validação antes da bateria
+
+- Isolar a seleção por perfil, digest, modo, reabertura e presença de canal. Preservar o laboratório, a instalação headless e a rota de abertura como controles.
+- Conceder somente a área privada de propriedade necessária, validar política de leitura e exigir armazenamento privado e supervisão. Não abrir Activity nem antecipar reprodução física.
+- Exigir registro de política lógica, início real de AudioService, ausência das buscas e commit do PackageInstaller. Medir separadamente instalação, preparação, janela, encerramento e total com o mesmo Counter. Revalidar a apresentação e a coleta dos filhos.
+
+### Encerramento concorrente do PackageManager
+
+O controle v6-public de cb15d95744 falhou após o recibo de drenagem. Restaram package-restrictions-backup.xml e a reserva, sem o arquivo principal na projeção. Matriz adicional para o escritor de restrições do PM
+
+- Observar o retorno na fila de escrita antes do recibo, inclusive se o Handler já retirou a mensagem. Não manter mLock enquanto aguarda. Preservar o limite externo, a rejeição de morte, a validação do manifesto e a comparação byte a byte das duas cópias.
+- Exercitar protocolo isolado, interrupção, ausência de recibo e novo lançamento pelo catálogo. Após aprovação repetir com instalação temporária e M00.
+
+### Resultado parcial de 17/12/2026
+
+Apple M3, macOS 27, Counter do signed.lock, Android 15 ARM64, javac 25 e D8 36.1.0. [Cinco instalações](evidencias/140/install-audio.jsonl) em ordem de execução. Os dois controles anteriores são históricos, sem alternância nem controle de carga do host.
+
+| Lote | StartAudioService | Esperas por política / métricas | Instalação | Total temporário |
+| --- | ---: | ---: | ---: | ---: |
+| abb139fed6 | 11.105 ms | 1 / 2 | 24,76 s | 59,26 s |
+| 2f49410cd9 | 11.102 ms | 1 / 2 | 23,39 s | 57,49 s |
+| 18129b936e | 85 ms | 0 / 0 | 16,15 s | 52,97 s |
+| cb15d95744 | 70 ms | 0 / 0 | 19,34 s | 59,19 s |
+| 1a7ed01bf7 | 64 ms | 0 / 0 | 13,22 s | 52,42 s |
+
+No diretório v6-temporary, seguir as sessões em ordem no stdout.log. Extrair StartAudioService took to complete de managed.stderr da primeira, contar as buscas por media.audio_policy e media.metrics. Usar os extremos de monotonic_ns em activation.jsonl de cada sessão e os extremos do conjunto. O total inclui três preparações, apresentação, retenção por 1 s e encerramento. Todos os temporários tiveram oito apresentações e 16/16 filhos recolhidos na sessão visual. Não atribuir a variação total ao áudio.
+
+A seleção exige instalação nova de fixture gráfica admitida pelo Core. A propriedade volátil media.metrics.enabled=0 usa o publicador existente e leitura pela política de system_server. O supervisor verifica o valor após o registro legítimo do Service Manager. A instalação continua sem canal de Activity. A reversão consiste em retirar a seleção de instalação em session.py. O caminho de controle ainda existe no laboratório. O framework continua iniciando AudioService e MediaMetricsManagerService. A mudança elimina buscas pelo coletor nativo ausente.
+
+A falha independente no catálogo em cb15d95744 ocorreu com package write requested=false. No Android 15, PackageManagerService.writePendingRestrictions libera mLock antes da escrita e Settings.writePackageRestrictionsLPr também pode enfileirar trabalho. hasMessages não cobre uma mensagem retirada. O DEX visual agora aguarda a passagem pelas filas de escrita após a decisão de flush, fora de mLock, compartilhando uma barreira quando o Looper é o mesmo. O aceite ainda exige os registros protegidos e a projeção final. Não se garante exclusão de futuros produtores.
+
+Reprodução com sh tests/fixtures/framework-probe/build-direct.sh visual e target/release/aether test m06 --only v6-public --only v6-temporary. O digest do servidor em m03.rs e no build deve mudar junto com o DEX em qualquer reversão. Protocolo Java, 18 controles de encerramento e 16 de prontidão passaram. Catálogo isolado 06cb25da1c passou 2/2, seguido do lote 1a7ed01bf7 com 3/3. Até Metal, 10.373 e 8.559 ms respectivamente. Com public_launch(path, hold=12), a fila retornou com requested=false, oito apresentações e 16/16 filhos recolhidos sem retirada forçada (090855.j9E3F0kB). A prova cobre essa decisão sem reproduzir deterministicamente o instante da corrida. Permanecem abertos o desacoplamento do SystemServer, a repetição do provisionamento e a regressão integral M05/M06.
+
+Baseline M00 integral 3558b89399 aprovada (090917.FChWe9rY) após os dois recortes 43c6bbc e 107d35e. O lote final registrou nove apresentações e zero descarte no catálogo, oito apresentações e um descarte no temporário. Também houve um descarte no temporário de controle 2f49410cd9. A [AET-143](143-quadros.md) continua responsável pela fluidez e pelos descartes.

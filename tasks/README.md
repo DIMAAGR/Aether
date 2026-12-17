@@ -2,7 +2,7 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
-**Pós-M06 · 17/12/2026** · 1 concluída, 13 em andamento, 3 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
+**Pós-M06 · 17/12/2026** · 1 concluída, 13 em andamento, 3 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [AET-140](140-servicos.md#instalação-visual-e-áudio-lógico) retirou três esperas do instalador e sincronizou o encerramento com a escrita de restrições. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
 
 [Continuidade](../docs/research/continuidade-pos-m06.md) · [Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · [14 diagramas da AET-133](../docs/research/counter_execution_audit.html) · [19 entregas e dependências](../MARCOS.md)
 
