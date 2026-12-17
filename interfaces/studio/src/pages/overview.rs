@@ -14,7 +14,7 @@ use aether_admin::{
 use gpui::{AnyElement, Context, Div, SharedString, div, prelude::*, px};
 
 /// Title with the link that leads to the full page.
-fn heading(title: &str, note: &str) -> Div {
+pub fn heading(title: &str, note: &str) -> Div {
     row()
         .gap(px(6.))
         .h(px(24.))
@@ -46,17 +46,27 @@ impl Studio {
         let developer = self.prefs.developer;
         let d = &self.data;
         let b = &d.build;
+        let plural = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
         let source = if b.installed.is_none() {
             (
+                "",
                 "aether is not built in this checkout".to_string(),
                 t().amber,
             )
         } else if b.ahead > 0 {
-            (format!("source is {} commits ahead", b.ahead), t().amber)
+            (
+                "source is ",
+                format!("{} ahead", plural(b.ahead, "commit")),
+                t().amber,
+            )
         } else if b.modified > 0 {
-            (format!("{} files modified", b.modified), t().amber)
+            (
+                "source has ",
+                format!("{} modified", plural(b.modified, "file")),
+                t().amber,
+            )
         } else {
-            ("source matches".into(), t().muted)
+            ("", "source matches".into(), t().muted)
         };
         let (version, build) = b
             .installed_parts()
@@ -100,8 +110,8 @@ impl Studio {
                             .font_family(crate::theme::MONO)
                             .text_size(px(11.))
                             .text_color(t().muted)
-                            .child(format!("{} · {} · ", b.revision, b.branch))
-                            .child(div().text_color(source.1).child(source.0)),
+                            .child(format!("{} · {} · {}", b.revision, b.branch, source.0))
+                            .child(div().text_color(source.2).child(source.1)),
                     ),
             )
             .child(div().w(px(1.)).h(px(44.)).mt(px(12.)).bg(t().line))

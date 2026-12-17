@@ -9,8 +9,9 @@ use crate::{
 use aether_admin::{format, release};
 use gpui::{AnyElement, Context, Div, SharedString, div, prelude::*, px};
 
-const SECTIONS: [&str; 7] = [
+const SECTIONS: [&str; 8] = [
     "General",
+    "Layout",
     "Data sources",
     "Resource budget",
     "Notifications",
@@ -101,7 +102,7 @@ impl Studio {
             ("Move in a list", "↑ ↓"),
             ("Settings", "⌘,"),
         ];
-        let general = |this: &Self, cx: &mut Context<Self>| {
+        let general = |cx: &mut Context<Self>| {
             col()
                 .child(title("General"))
                 .child(option(
@@ -160,11 +161,13 @@ impl Studio {
                             cx,
                         )),
                 ))
-                .child(option(
-                    "Sidebar",
-                    "Shows the names of the pages.",
-                    this.switch("sidebar", p.sidebar, |s, v| s.prefs.sidebar = v, cx),
-                ))
+        };
+        let layout = |this: &Self, cx: &mut Context<Self>| {
+            col().child(title("Layout")).child(option(
+                "Sidebar",
+                "Shows the names of the pages. Off, only their icons stay.",
+                this.switch("sidebar", p.sidebar, |s, v| s.prefs.sidebar = v, cx),
+            ))
         };
         let sources = |this: &Self, cx: &mut Context<Self>| {
             let root = this.root.as_ref().map_or("not selected".into(), |r| {
@@ -258,14 +261,15 @@ impl Studio {
         let main = match here {
             0 => col()
                 .gap(px(40.))
-                .child(general(self, cx))
+                .child(general(cx))
                 .child(sources(self, cx))
                 .child(safety(self, cx)),
-            1 => sources(self, cx),
-            2 => budget(self),
-            3 => notes(self, cx),
-            4 => keys(),
-            5 => safety(self, cx),
+            1 => layout(self, cx),
+            2 => sources(self, cx),
+            3 => budget(self),
+            4 => notes(self, cx),
+            5 => keys(),
+            6 => safety(self, cx),
             _ => col()
                 .child(title("About"))
                 .child(pair("Studio", release::label(release::CURRENT), 120.))

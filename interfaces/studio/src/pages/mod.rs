@@ -178,6 +178,14 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.page != Page::Settings && self.data.pending(&self.feeds()) {
+            return empty(
+                "Reading the checkout",
+                "Sessions, tests and documents are read once, then only when their files change.",
+            )
+            .named("reading")
+            .into_any_element();
+        }
         match self.page {
             Page::Overview => self.overview(narrow, cx),
             Page::Applications => self.applications(narrow, cx),

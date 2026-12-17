@@ -181,6 +181,7 @@ fn main() {
             std::process::exit(2);
         }
     };
+    assets::antialias();
     let app = gpui_platform::application().with_assets(assets::Assets);
     // Files arrive from the Finder before or after the window exists.
     let (urls, opened) = async_channel::unbounded::<Vec<String>>();

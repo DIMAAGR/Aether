@@ -76,6 +76,35 @@ impl AssetSource for Assets {
     }
 }
 
+/// GPUI thickens light text to imitate macOS smoothing. The design was drawn
+/// with plain antialiasing, so Studio asks for that in its own preferences. A
+/// value the person has set wins.
+pub fn antialias() {
+    use core_foundation::{
+        base::{CFType, TCFType},
+        number::CFNumber,
+        string::CFString,
+    };
+    use core_foundation_sys::preferences::{
+        CFPreferencesCopyAppValue, CFPreferencesSetAppValue, kCFPreferencesCurrentApplication,
+    };
+    let key = CFString::from_static_string("AppleFontSmoothing");
+    // SAFETY: the key and the domain are valid strings for the whole call. The
+    // copied value follows the create rule, and the wrapper releases it.
+    unsafe {
+        let set =
+            CFPreferencesCopyAppValue(key.as_concrete_TypeRef(), kCFPreferencesCurrentApplication);
+        if !set.is_null() {
+            return drop(CFType::wrap_under_create_rule(set));
+        }
+        CFPreferencesSetAppValue(
+            key.as_concrete_TypeRef(),
+            CFNumber::from(0).as_CFTypeRef(),
+            kCFPreferencesCurrentApplication,
+        );
+    }
+}
+
 pub fn fonts(cx: &App) {
     let fonts: [&[u8]; 6] = [
         include_bytes!("../assets/fonts/Geist-Regular.ttf"),

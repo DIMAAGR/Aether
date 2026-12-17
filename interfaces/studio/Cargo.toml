@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 aether-admin = { path = "../admin" }
 async-channel = "2"
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
 futures = { version = "0.3", default-features = false }
 gpui = { version = "0.3.0", default-features = false, features = ["font-kit"] }
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
