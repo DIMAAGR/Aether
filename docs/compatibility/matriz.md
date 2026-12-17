@@ -1,6 +1,16 @@
 # Matriz de compatibilidade
 
-[WAL privado](../../tasks/138-wal.md#recuperação-do-counter-descartável) · Counter temporário 3d39c1f58d com cinco mapas autorizados em cinco sessões. Laboratório dfb4c2ee8b com preservação e troca de serial. Escopo limitado ao banco de recuperação, sem aprovação de chaves protegidas.
+[AET-134/135/141 · build 15](../../tasks/135-cliente.md#resultado-do-build-15) · Counter assinado, macOS 27 ARM64 e Android 15, [3/3](../../tasks/evidencias/135/5bad193de5.jsonl) com as rotas instalada e temporária. [Busca em bytes](../../tasks/141-reuso.md#resultado-do-build-15) equivalente nas quatro entradas e nas sequências curtas. Sem ampliação do suporte Android.
+
+[AET-138 · concorrência local](../../tasks/138-wal.md#concorrência-e-custo-de-abertura) · SQLite do macOS 3.54.0, dois processos e mapa do Aether em banco sintético, leitura estável, exclusão recíproca, checkpoint, liberação da geração e reabertura aprovados. [AET-134 · CLI](../../tasks/134-prontidao.md#resultado-dos-sete-lotes) · 19 sessões em sete casos aprovados, seis falhas fora da medição. Não amplia o suporte Android.
+
+[AET-148 · build 14](../../tasks/148-sessao-rust.md#registro-de-saída-no-darwin) · macOS 27 ARM64 e Android 15, Counter assinado. [SystemServer](../../tasks/evidencias/148/d8bfef378d.jsonl) e [processo visual](../../tasks/evidencias/148/684ed2bd37.jsonl) passaram nas duas rotas após repetição. [Pacotes do sistema](../../tasks/evidencias/148/52a2c2581a.jsonl) 2/3 com falha no encerramento temporário. [Projeção APEX fixa](../../tasks/evidencias/148/2712b125ce.jsonl) 3/3 sob verificação do Core. A execução sem Python continua pendente. [Instalado aprovado e reconexão ao lmkd no temporário](../../tasks/evidencias/148/2bd48e055d.jsonl). [Repetição seletiva](../../tasks/evidencias/148/1bb8f1fc4f.jsonl) 2/2 com os cinco manifestos equivalentes ao build 12. Intermitência ainda em investigação.
+
+[0.6.0+2 · AET-148](../../tasks/148-sessao-rust.md#resultado-em-0602) · O Core supervisiona a política do Binder na instalação, preparação e abertura. [CLI 3/3](../../tasks/evidencias/148/cf36516bab.jsonl) com Counter. Adaptador Python ainda necessário.
+
+[0.6.0+1 · AET-148](../../tasks/148-sessao-rust.md) · Counter instalado e temporário com cache e prontidão em Rust passaram no [lote seletivo](../../tasks/evidencias/148/a00a1597e5.jsonl) com logs completos. Abertura sem Python pendente e [retenção filtrada](../../tasks/148-sessao-rust.md#controles-adicionais-de-retenção) instável.
+
+[WAL privado](../../tasks/138-wal.md#recuperação-do-counter-descartável) · Counter temporário 3d39c1f58d com cinco mapas autorizados em cinco sessões. Laboratório dfb4c2ee8b com preservação e troca de serial. [Interrupção c0aea7555f](../../tasks/evidencias/138/interruption.jsonl) após o cabeçalho do frame Android, commit anterior preservado e retomada com reconciliação. [Autorização](../../tasks/139-chaves.md#chamadores-em-sessões-completas) ainda falha nos dois chamadores. Escopo limitado ao banco de recuperação, sem aprovação de chaves protegidas.
 
 [Preparação visual sem app](../../tasks/125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) · Counter 49b8b17b0f, aquisição pelo shell sem aguardar o término de StartServices, controle bloqueado, desbloqueio e persistência preservados.
 

@@ -88,3 +88,41 @@ O primeiro v6-temporary em abb139fed6 executou a CLI com código zero, mas o ava
 - Próxima frente com AET-125/134/139. Separar preparação de identidade e gravações de padrões dos efeitos de boot. Estudar como manter os provedores da instalação durante a preparação, sem autorizar despacho do APK nem reutilizar concessão após encerrar a geração. Verificar cópia de reserva, integridade e estabilidade em nova abertura. Não substituir a comprovação de persistência por tempo decorrido.
 
 [Plano de provisionamento sem consumidor gráfico](125-qgk-servicos-sob-demanda.md#provisionamento-visual-sem-consumidor-gráfico) · dependências, controles e matriz compartilhados.
+
+### Cronologia do cliente e armazenamento
+
+Complemento ao [lote da AET-134](134-prontidao.md#resultado-dos-sete-lotes). Medir os subintervalos de package.offers.observed a shell.spawn, package.binder.acquired, storage.dispatch.available e direct.request. O terceiro inclui observação da fase 550 e validação do alarme. Não atribuir a duração inteira ao serviço nem tratar trabalho sobreposto como economia do ART. Exigir ordem e soma exata, sem alterar a barreira.
+
+[Relatório por sessão](evidencias/134/counter-cost.jsonl) · nas quatro aberturas instaladas, após observar as ofertas, 7,96–37,40 ms até shell.spawn, 643,65–1824,19 ms até observar ambos os proxies, mais 1086,22–3416,89 ms até confirmar a disponibilidade do armazenamento e 0,61–10,10 ms até direct.request. Em todos os sete lançamentos aprovados, o intervalo após os proxies até a confirmação de armazenamento excedeu o intervalo entre spawn do shell e observação dos proxies. Investigar a publicação do serviço e a validação de alarme em await_storage_dispatch. A sequência de observação serial não demonstra que a fila ficou disponível nesse instante.
+
+### Separação das esperas de áudio e armazenamento
+
+17/12, build 15 proposto com AET-134/141. Em tools/android_session/session.py a rotina await_package_client observa ambos os proxies após ativar áudio e chaves. exercise_readiness ainda aguarda StartAudioService, relê managed.stderr e verifica a aquisição inicial. await_storage_dispatch aguarda o retorno do callback 550 e relê o arquivo para validar alarmes. Observar em ordem o fim da espera do áudio, o fim da validação, entrada da espera de armazenamento, retorno do marcador e disponibilidade validada. Preservar os prazos, a autoridade, a ordem e o controle LAB. São observações do supervisor. Nenhuma delas indica sozinha o instante de publicação no Android. Aceitar relatórios históricos sem os cinco marcos, recusar séries parciais, duplicadas e invertidas. Verificar soma exata, abrir Counter instalado e temporário, registrar amostras de carga do Studio e compilações sem gravar argumentos. Reverter retirando os eventos e mantendo os verificadores originais.
+
+#### Resultado do build 15
+
+[CLI seletiva 5bad193de5](evidencias/135/5bad193de5.jsonl), 3/3 em 97,876 s, macOS 27 ARM64, Android 15, Counter assinado. [Relatório em nanossegundos](evidencias/135/preflight15.jsonl). Os seis componentes somam exatamente storage_ns e os intervalos principais somam total_ns nas duas rotas. O relatório dos sete lotes anteriores permaneceu idêntico byte a byte. O leitor Rust rejeita marcos parciais, duplicados ou invertidos.
+
+| Observação do supervisor em ms | Instalado | Temporário, sessão visual |
+|---|---:|---:|
+| Antes da espera de áudio | 0,351 | 0,197 |
+| Espera por StartAudioService | 1341,005 | 397,552 |
+| Validação do áudio | 3,700 | 0,861 |
+| Antes da espera de armazenamento | 0,253 | 0,070 |
+| Espera pelo retorno da fase 550 | 2638,174 | 736,498 |
+| Validação de alarme | 25,017 | 1,313 |
+| Total após aquisição dos proxies | 4008,501 | 1136,491 |
+
+As duas esperas respondem por mais de 99% desse trecho. Incluem leitura, escalonamento e gravação dos eventos. A próxima investigação deve separar a produção dos marcos no SystemServer da observação no supervisor, começando pelas ofertas de PM e AMS, depois áudio e fase 550. Preservar aquisição Binder, validação de alarme e os dois eventos de áudio. A orquestração em Python ainda em uso recebeu somente os marcos de diagnóstico.
+
+[Carga por segundo](evidencias/141/counter15-load.jsonl) com 93 amostras, 34 com aether-studio (pico 57,8% de CPU e 122496 KiB RSS) concentradas nas primeiras 39, duas com ferramentas de compilação (pico agregado 16,7%). O monitor identifica executáveis, sem associar builds a projetos. Uma execução por rota, com trabalho diferente e carga variável, não mede o efeito do Studio. Repetir o mesmo perfil em condições comparáveis antes de concluir ganho global.
+
+Reprodução com release do build 15. Substituir o identificador pela nova execução. Evidências locais 125725.G8ZuXMJG, 125908.yrvgVo4H e 125923.FCQwOeli.
+
+```sh
+target/release/aether test m06 --only v6-public --only v6-temporary
+cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example counter_cost -- target/differential/suites/m06/*5bad193de5
+jq -se 'length==2 and all(.[]; .status=="APPROVED" and (.intervals | ((.storage_detail|length)==6 and (.storage_detail|add)==.storage_ns and (del(.storage_detail,.total_ns)|add)==.total_ns)))' tasks/evidencias/135/preflight15.jsonl
+```
+
+A última verificação usa a cópia do relatório preservada nesta entrega.

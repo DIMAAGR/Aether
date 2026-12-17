@@ -100,7 +100,7 @@ Cada tarefa abaixo herda estes critérios. Preparar implementação e matriz com
 
 ## Saída do Pós-M06
 
-O [quadro gerado](../../MARCOS.md) conta 19 entregas. A [AET-133](../../tasks/133-correlacao-counter.md) é a referência concluída. O cenário público c9fe61fcb2 levou 8.414,516 ms do preparo até spawn e 11.020,965 ms da entrada da CLI à apresentação. As duas origens diferem. Fixar os controles da AET-118 sem exigir sua expansão antecipada. AET-043 e 116 coordenam a medição de todas as frentes. Incorporar as decisões de cache da 044, substituições da 129 e custos de ART e runner na 141.
+O [quadro gerado](../../MARCOS.md) conta 20 entregas com a [migração da sessão para Rust](../../tasks/148-sessao-rust.md). A [AET-133](../../tasks/133-correlacao-counter.md) é a referência concluída. O cenário público c9fe61fcb2 levou 8.414,516 ms do preparo até spawn e 11.020,965 ms da entrada da CLI à apresentação. As duas origens diferem. Fixar os controles da AET-118 sem exigir sua expansão antecipada. AET-043 e 116 coordenam a medição de todas as frentes. Incorporar as decisões de cache da 044, substituições da 129 e custos de ART e runner na 141.
 
 ```mermaid
 flowchart LR

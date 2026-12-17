@@ -2,11 +2,17 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
-**Pós-M06 · 17/12/2026** · 1 concluída, 14 em andamento, 2 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [AET-140](140-servicos.md#instalação-visual-e-áudio-lógico) retirou três esperas do instalador e sincronizou o encerramento com a escrita de restrições. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
+[Build 15 · 3/3 na CLI](135-cliente.md#resultado-do-build-15) · [Busca em Rust](141-reuso.md#resultado-do-build-15) e tempos de áudio e armazenamento verificados. Próximo passo é medir a publicação de PM e AMS e a confirmação de estabilidade do usuário.
+
+Prioridade atual · [Abertura e preparo do usuário](134-prontidao.md#resultado-dos-sete-lotes), [cliente e armazenamento](135-cliente.md#cronologia-do-cliente-e-armazenamento) e [concorrência do WAL](138-wal.md#concorrência-e-custo-de-abertura). AET-148 segue incremental nas frentes de desempenho.
+
+**Pós-M06 · 17/12/2026** · 1 concluída, 15 em andamento, 2 em investigação e 2 planejadas. [AET-133](133-correlacao-counter.md) estabelece a referência. [AET-135](135-cliente.md#abertura-temporária-e-instalada) validou as duas rotas da CLI e mantém a retirada do ART auxiliar em aberto. [AET-140](140-servicos.md#instalação-visual-e-áudio-lógico) retirou três esperas do instalador e sincronizou o encerramento com a escrita de restrições. [Próximas entregas](../docs/roadmap/roadmap.md#prioridade-atual).
+
+[AET-148 · Sessão em Rust](148-sessao-rust.md) · Build 14 com [instalado aprovado](evidencias/148/2bd48e055d.jsonl) e [temporário aprovado na repetição](evidencias/148/1bb8f1fc4f.jsonl). SystemServer, processo visual, pacotes e projeção APEX no Core. Ainda falta eliminar Python da orquestração e da execução de testes. [Painel 0.6.2+15](131-dashboard.md#lista-de-testes-internos-em-detalhes) com resultados internos e etapas de sessão em Detalhes.
 
 [AET-125 · preparação do Counter](125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) · três sessões sem endpoint do APK, 22,01 s agregados. Lote seletivo 49b8b17b0f e M00 aprovados.
 
-[Continuidade](../docs/research/continuidade-pos-m06.md) · [Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · [14 diagramas da AET-133](../docs/research/counter_execution_audit.html) · [19 entregas e dependências](../MARCOS.md)
+[Continuidade](../docs/research/continuidade-pos-m06.md) · [Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · [14 diagramas da AET-133](../docs/research/counter_execution_audit.html) · [20 entregas e dependências](../MARCOS.md)
 
 **Campanha pós-M06 em andamento.** [146 componentes e cinco operações](116-coordenacao-otimizacoes.md#fronteira-transitiva-por-operação) · [Catálogo e retirada de pacotes](125-qgk-servicos-sob-demanda.md#catálogo-local-do-quickcore--primeira-entrega) · [Autorização de encerramento](119-substituicao-seletiva-componentes.md#propriedade-do-encerramento-visual-por-sessão). SystemServer, PM, WMS e o desbloqueio Android continuam necessários para executar os APKs.
 
@@ -143,7 +149,8 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-145 | [Comparar transporte e apresentação de buffers](145-transporte.md) | Em investigação | AET-137, AET-143 |
 | AET-146 | [Medir escala, responsividade e pressão de memória](146-escala.md) | Planejada | AET-133, AET-144, AET-145 |
 | AET-147 | [Integrar evidências do Pós-M06 ao painel e à CLI](147-painel.md) | Planejada | AET-133, AET-146 |
-| AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | Journal do executor em lote. Independente do M06 |
+| AET-148 | [Migrar a sessão para Rust](148-sessao-rust.md) | Em andamento | AET-135 |
+| AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | [Versão e build](131-dashboard.md#versão-e-build--adr-078) conferidos na CLI e no painel. Journal do executor em lote. Independente do M06 |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Concluída | AET-037 |
 | AET-092 | [Investigar a publicação de código sob Hardened Runtime](092-publicacao-codigo-hardened-runtime.md) | Concluída | [AET-037](037-perfil-runner-macos.md) |

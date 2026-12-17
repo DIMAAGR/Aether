@@ -112,3 +112,15 @@ Baseline M00 integral 3558b89399 aprovada (090917.FChWe9rY) após os dois recort
 [Counter 49b8b17b0f e 3d39c1f58d](evidencias/138/counter.jsonl) · a primeira preparação em ambos os volumes registrou 38 erros de coluna duplicada, incluindo steps_record_table. O SystemServer.java Android 15 r1, linhas 2990–2992, inicia HealthConnectManagerService incondicionalmente. O jar de 427050 bytes integra a projeção de m03. Não atribuir o custo do banco ao tempo total sem observar a thread e a dependência.
 
 AET-140 com AET-125 e AET-141. Correlacionar publicação, consultas, callbacks de usuário, migrações e primeira utilização em apps de controle. Verificar se o serviço participa de permissões ou jobs antes de abrir o APK. Testar a retirada da composição em perfil explícito e preservar a implementação original para consumidores legítimos. Exigir nenhuma migração sem consumidor, nenhuma oferta fictícia, mesmos resultados de resolução e isolamento e reversão para o controle. Medir por fase com a mesma fixture e separar ganho no caminho crítico de CPU em paralelo.
+
+[Lote de laboratório](138-wal.md#queda-do-escritor-android). Medir separadamente duração síncrona de construção, retorno do callback onUnlockedUser e intervalo até os diagnósticos de coluna duplicada, identificando a thread. Não atribuir a duração das migrações ao construtor. Sem retirada de serviço neste lote.
+
+17/12 · [Medição por thread](evidencias/138/services.jsonl). Executar `python3 tests/differential/recovery_services.py target/differential/recovery-{dfb4c2ee8b,c0aea7555f}` em zsh. Dez preparações completas. SystemServerTiming para HealthConnectManagerService entre 21 e 37 ms e retorno do callback onUnlockedUser entre 3 e 11 ms. Só a primeira preparação de cada volume registrou os 38 diagnósticos de coluna duplicada. O primeiro apareceu 47 e 49 ms após o retorno, em outra thread. Intervalos de log não medem o custo da migração nem demonstram ganho com retirada. Serviço preservado.
+
+AET-148 · 105016.A0sUaA7h registrou um único screen_state=on em vez de dois na rota instalada filtrada. A repetição passou. Preservar os dois eventos e conferir a ordem dos parâmetros e da retirada de AudioSystem em nova captura. [Controles](148-sessao-rust.md#controles-adicionais-de-retenção).
+
+### Controle na CLI
+
+No lote de [intervalos da CLI](134-prontidao.md#intervalos-da-cli-com-o-core-integrado), separar o início de HealthConnectManagerService dos callbacks por usuário. Verificar se o custo observado justifica investigar sua retirada antes do caminho até package.offers.observed. Preservar o serviço e a checagem dos eventos de áudio.
+
+[Sete lotes](evidencias/134/counter-cost.jsonl) · início de Health Connect de 22 a 126 ms nas quatro aberturas instaladas e de 28 a 149 ms nas quinze sessões temporárias. Apenas o marcador do início, sem somar callbacks ou atribuir ganho. Manter serviço e priorizar o intervalo entre o spawn do SystemServer e a publicação de package e activity.

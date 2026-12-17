@@ -43,3 +43,24 @@ Medir bytes por objeto, origem e geração. Só consolidar leituras se a mesma r
 FrameworkProbe.main:315–345 resolve nove classes de boot e valida a hierarquia. prefetchServerClasses:55–101 confere os dois classpaths, obtém o loader de ZygoteInit e antecipa os JARs standalone. Além disso valida quatro classes com inicialização desativada e loaders filhos distintos. checkServerClasses:104–115 confere AMS, ATMS, PM e as interfaces Binder. O supervisor ainda exige a linha de verificação de propriedade em session.py:3485–3488. NetworkStatsServiceInitializer, StatsCompanion, RebootReadinessManagerService e ProfilingService aparecem iniciados mais tarde no [inventário](evidencias/125/activation-2d86c3908b.tsv).
 
 Separar o controle de hierarquia das restrições de propriedade do loader, digest e namespace. Retirar Class.forName sem eliminar um consumidor posterior pode só deslocar o custo. Manter a referência ZygoteInit e comprovar pai, isolamento entre filhos, classe sombreada recusada e ausência de carga anterior ao consumo. Avaliar a eliminação de reboot e profiling no solicitante antes de otimizar seu prefetch. A opção -Ximage aponta deliberadamente para no-boot.art em m03.rs:1973. Classificar essa indisponibilidade à parte da ZipException ao consultar o DEX cru.
+
+## Busca de prontidão do servidor
+
+17/12, candidata 0.6.2+15. AET-134/135/141, AET-148 incremental. Em core/app/activity/readiness.rs cada espera lê registros completos e testa todas as janelas do tamanho do marcador. O perfil visual examina managed.stderr desde o início para StartAudioService e para o retorno de StorageManagerService na fase 550. Não reutilizar offsets entre consumidores. Comparar a busca por janelas com str::contains sobre UTF-8 válido e preservar a busca por bytes nas entradas opacas. Manter sufixo, limite, prazo e erro anterior ao marco. Ensaiar os dois marcadores em ordem ABBA em logs preservados, comparar o índice da primeira linha e exigir redução local antes de manter. Negativas com bytes inválidos, linha curta, ausência, sobreposição, limite e divisão de bloco. Não atribuir ao boot a economia local. Reverter a função se o controle divergir. [Matriz integrada](135-cliente.md#separação-das-esperas-de-áudio-e-armazenamento).
+
+Primeira alternativa recusada sob carga. [Ensaio UTF-8](evidencias/141/trace-utf8-loaded.jsonl) em 125327.saLC8ZNn, três amostras com cinco processos de compilação e 178,1–294,2% de CPU agregada. Média por par de buscas de 6,037 ms no controle e 16,130 ms com validação UTF-8. Repetir sem compilação e comparar a alternativa de Boyer–Moore–Horspool em bytes. Preparar a tabela uma vez por espera. Rejeitar se qualquer posição divergir do controle em linhas reais ou no conjunto exaustivo curto. Preservar controle para marcadores curtos e limitar a tabela à duração da espera.
+
+### Resultado do build 15
+
+macOS 27 ARM64, rustc 1.100.1 com otimização. A conversão UTF-8 também perdeu na [repetição](evidencias/141/utf8-repeat.jsonl) e no [ensaio com menor carga](evidencias/141/utf8-quiet.jsonl), neste último 2,983 → 9,518 ms. O Core passou a usar Boyer–Moore–Horspool diretamente nos bytes em trace_match.rs. A busca por janelas continua para sequências de até três bytes. Sufixos, leitura por blocos, prazos e encerramento do produtor continuam sob responsabilidade de readiness.rs.
+
+Quatro arquivos em memória, dois prefixos por par, cinco ciclos ABBA com cinco pares por amostra. As primeiras linhas encontradas coincidiram em 200 pares por variante em cada execução. A média por par caiu de 3,373 para 1,369 ms [com compiladores observados](evidencias/141/byte.jsonl) e de 1,981 para 0,862 ms [na repetição](evidencias/141/byte-repeat.jsonl), economia local de 1,12 ms (56,5%). A [amostra da repetição](evidencias/141/byte-repeat-load.jsonl) não detectou compiladores. A amostragem por segundo pode perder processos breves. O ensaio exclui E/S e espera pelo Android.
+
+O teste exaustivo comparou 260.096 pares de sequências binárias curtas. Passaram também bytes opacos e marcador dividido entre blocos. Lote seletivo de 17/12 com 50 testes Rust do Core, 14 de lançamento, 14 do painel e 4 do relatório, além do terminal em PTY, Clippy e builds release. CLI, painel e encaminhamento pela CLI exibiram 0.6.2 (build 15). Logs locais de 125522.mJh7hLmT a 125705.HD4FBYVx.
+
+Reprodução em zsh enquanto os quatro lotes originais estiverem retidos.
+
+```sh
+rustc --edition 2024 -O -D warnings tests/support/readiness_bench.rs -o target/readiness-byte-bench
+target/readiness-byte-bench target/differential/suites/m06/*{684ed2bd37,52a2c2581a,2712b125ce,2bd48e055d}/v6-public/activity-*/managed.stderr
+```

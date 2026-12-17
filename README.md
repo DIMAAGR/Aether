@@ -259,6 +259,10 @@ QGK is an architectural model, not a guest operating system or kernel.
 
 The [post-M06 campaign](docs/roadmap/roadmap.md#prioridade-atual) measures startup, input latency, presentation and idle resources. Cold launch below 500 ms and warm launch below 100 ms remain targets. [Counter traces](tasks/evidencias/135/catalog.jsonl) show the launch client now makes six Java Binder calls instead of eight. Host load varied across runs, so the timing data cannot isolate the effect of that change.
 
+[Build 15 startup measurements](tasks/135-cliente.md#resultado-do-build-15) separate audio and storage waits from checks in the supervisor. [Rust byte search](tasks/141-reuso.md#resultado-do-build-15) saved 1.12 ms per pair of searches in a replay of four logs. End-to-end launch improvements remain unverified.
+
+[Counter startup analysis](tasks/134-prontidao.md#resultado-dos-sete-lotes) found that installation and user setup accounted for 76–84% of elapsed time from session preparation to app attachment in three successful temporary launches. [SQLite concurrency checks](tasks/138-wal.md#concorrência-e-custo-de-abertura) verified reader isolation, checkpoint contention and release of the mapped WAL index using two macOS SQLite processes and a disposable database.
+
 Aether aims to execute applications with as little compatibility overhead as possible.
 
 Instead of treating every guest instruction as an operation that requires translation, Aether focuses on adapting specific incompatibilities between Android and the host.
@@ -343,6 +347,10 @@ cargo build --release --locked --features keystore
 
 [QuickCore ownership](tasks/evidencias/125/README.md) covers offline launcher resolution for the four pinned fixtures, supervised finish and explicit loss of an admitted Activity. Android still provides package policy, unlock, task management and window placement.
 
+The [Rust session migration](tasks/148-sessao-rust.md) covers Binder, artd, installer clients, SystemServer, the app process, property snapshots, Android binary XML, package validation and log readiness. [Both Counter launch paths](tasks/evidencias/148/2712b125ce.jsonl) passed with native system packages and verification of four role APEX modules in build 12. Build 13 adds per-boot properties, hardware service declarations and the artd mount list. Build 14 registers for process exit before stopping services on macOS. [Installed Counter](tasks/evidencias/148/2bd48e055d.jsonl) passed. [Temporary Counter](tasks/evidencias/148/1bb8f1fc4f.jsonl) passed on retry after an unexpected lmkd reconnect. Launch orchestration and development test campaigns still require Python.
+
+The [Counter recovery test](tasks/138-wal.md#resultado-da-interrupção-no-android) preserved the previous SQLite commit after interrupting an Android WAL write. [Three CLI checks](tasks/evidencias/138/cli-d7dbdc0b51.jsonl) passed for the build, installed Counter and temporary Counter. Keystore authorization remains open.
+
 [Post-M06 campaign](docs/research/continuidade-pos-m06.md) · [Worker ownership](tasks/144-compartilhamento.md) · [Graphics transport](tasks/145-transporte.md) · [Measurement matrix](tasks/146-escala.md). The [44-case graphical run](tasks/evidencias/142/m06-fee3d7114d.jsonl) predates the [focused Counter validation](tasks/evidencias/135/slice-2d86c3908b.jsonl). Replay recorded frames, OCR and pixels without opening windows with `python3 tests/differential/visual_replay.py`.
 
 [Live resize checks](tasks/142-janelas.md) use `./target/release/aether test m06 --only v6-resize` for offscreen coverage and `--only v6-layout` for the Android fixture. During a geometry change the previous frame temporarily fills the window and its edges can be cropped until the new frame arrives.
@@ -359,7 +367,7 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 
-[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates.
+[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.2 (build 15)**. Tests follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
 
 </details>
 
@@ -367,6 +375,7 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 
 - Mac with Apple Silicon.
 - Rust toolchain.
+- Python 3.11 for the current Android session adapter and differential tools. [Rust migration](tasks/148-sessao-rust.md).
 - Xcode Command Line Tools.
 - Android NDK r28c for building test fixtures.
 
@@ -442,9 +451,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 147 | 69 | 19 | 2 | 18 | 34 | 0 | 5 |
+| 148 | 69 | 20 | 2 | 18 | 34 | 0 | 5 |
 
-Overall `█████████░░░░░░░░░░░` 47% (69/147)
+Overall `█████████░░░░░░░░░░░` 47% (69/148)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -457,7 +466,7 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| Pós-M06 · Segunda campanha | `█░░░░░░░░░░░░░░░░░░░` 5% (1/19) |
+| Pós-M06 · Segunda campanha | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
@@ -614,6 +623,7 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-089](tasks/089-testes-flutter-e-ci.md) · [#92](https://github.com/DIMAAGR/Aether/issues/92) | Run Flutter and Aether tests in CI | Conditional |
 | [AET-131](tasks/131-dashboard.md) · [#136](https://github.com/DIMAAGR/Aether/issues/136) | Build the Rust engineering dashboard | In progress |
 | [AET-147](tasks/147-painel.md) · [#152](https://github.com/DIMAAGR/Aether/issues/152) | Connect post-M06 evidence to the dashboard and CLI | Planned |
+| [AET-148](tasks/148-sessao-rust.md) | Migrate Android session supervision to Rust | In progress |
 
 </details>
 

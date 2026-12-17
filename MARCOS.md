@@ -4,7 +4,7 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: Pós-M06 · Segunda campanha** — 5% (1 de 19 tarefas)
+**Marco atual: Pós-M06 · Segunda campanha** — 5% (1 de 20 tarefas)
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **Pós-M06 · Segunda campanha** ← atual | `█░░░░░░░░░░░░░░░░░░░` 5% | 1 de 19 |
+| **Pós-M06 · Segunda campanha** ← atual | `█░░░░░░░░░░░░░░░░░░░` 5% | 1 de 20 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 11 |
@@ -108,7 +108,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-135](tasks/135-cliente.md) · Retirar o ART auxiliar do lançamento | Em andamento | — |
 | [AET-136](tasks/136-workers.md) · Reduzir workers por consumidor | Em andamento | — |
 | [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento | — |
-| [AET-138](tasks/138-wal.md) · Conceder WAL privado com revogação | Em investigação | — |
+| [AET-138](tasks/138-wal.md) · Conceder WAL privado com revogação | Em andamento | — |
 | [AET-139](tasks/139-chaves.md) · Validar autorização e prontidão protegida | Em andamento | — |
 | [AET-140](tasks/140-servicos.md) · Extrair serviços e subgates do SystemServer | Em andamento | — |
 | [AET-141](tasks/141-reuso.md) · Eliminar consultas e cargas repetidas | Em andamento | — |
@@ -118,6 +118,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-145](tasks/145-transporte.md) · Comparar transporte e apresentação de buffers | Em investigação | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
 | [AET-146](tasks/146-escala.md) · Medir escala, responsividade e pressão de memória | Planejada | [AET-144](tasks/144-compartilhamento.md), [AET-145](tasks/145-transporte.md) |
 | [AET-147](tasks/147-painel.md) · Integrar evidências do Pós-M06 ao painel e à CLI | Planejada | [AET-146](tasks/146-escala.md) |
+| [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Em andamento | [AET-135](tasks/135-cliente.md) |
 
 ## M07 · Flutter Compatibility · 0%
 

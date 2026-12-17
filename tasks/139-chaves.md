@@ -72,3 +72,15 @@ InstallReceipt compara o registro com o volume, exige o processo vivo, compara a
 - Baseline integral M00 via target/release/aether test baseline aprovada em 4a76485648 (222844.yJbCZBIz). As baterias integrais de M05 e M06 permanecem para a consolidação transversal.
 
 [Dependência de armazenamento em avaliação](138-wal.md#lote-privado-de-mapeamento-e-retirada) · conferir separadamente as exceções de KeyStoreAuthorization.onDeviceUnlocked e a abertura SQLite durante os controles. A disponibilidade de CE não comprova o aceite da autorização pelo Keystore.
+
+## Chamadores em sessões completas
+
+[Lote de laboratório](138-wal.md#queda-do-escritor-android). Medir exceções por chamada direta de KeyStoreAuthorization.java:94, separando TrustManagerService de LockSettingsService e preservando origens desconhecidas. Comparar com o endpoint ausente e a transição do usuário. Uma linha de pilha repetida não conta como nova chamada. Não registrar argumentos nem alterar autorização.
+
+17/12 · [Dez preparações completas](evidencias/138/services.jsonl) de dfb4c2ee8b e c0aea7555f. Cada uma contém duas exceções de referência nula em onDeviceUnlocked, uma via TrustManagerService.notifyKeystoreOfDeviceLockState e outra via LockSettingsService.unlockKeystore. Nenhuma origem desconhecida. A exceção persiste após recuperar o WAL. Falta provar publicação e autorização do endpoint e testar recusa por identidade e revogação. Não inferir acesso a chaves do desbloqueio do usuário.
+
+### Controle na CLI
+
+No lote de [intervalos da CLI](134-prontidao.md#intervalos-da-cli-com-o-core-integrado), contar apenas mensagens de referência nula de IKeystoreAuthorization.onDeviceUnlocked, por sessão e separadas dos erros SQLite do índice. Verificar a hipótese de persistência após a concessão do WAL. Sem ler valores de chaves nem alterar o controle de acesso.
+
+[Sete lotes](evidencias/134/counter-cost.jsonl) · nos quatro instalados aprovados, quatro erros de mmap por sessão e duas mensagens de referência nula por sessão. Nos três temporários aprovados, as quinze sessões registraram um mapa cada, nenhum erro de mmap e 27 mensagens de referência nula ao todo, uma por instalação e duas por preparo ou abertura. O controle de autorização continua bloqueado independentemente do WAL.
