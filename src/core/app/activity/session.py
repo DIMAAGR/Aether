@@ -304,6 +304,29 @@ def angle_requested(gpu):
     return bool(gpu.recv(1, socket.MSG_PEEK))
 
 
+def acknowledge_boot(control, user, logs, boot_notice):
+    if not boot_notice.done():
+        records = sealed_inventory(user)
+        previous = records.get(USER_ZERO) or records.get(USER_ZERO + ".backup")
+        if not previous:
+            raise RuntimeError("missing protected user before boot")
+        activation_event(logs, "zygote.boot_completed")
+        boot_notice.set_result(previous)
+    control.sendall(struct.pack("<i", 0))
+
+
+def supervise_setup(control, user, logs, boot_notice):
+    # The setup session has no application endpoint or launch authority.
+    while frame := control.recv(32, socket.MSG_WAITALL):
+        if len(frame) != 32:
+            raise RuntimeError("truncated setup notification")
+        if frame == bytes(32):
+            acknowledge_boot(control, user, logs, boot_notice)
+        else:
+            control.sendall(struct.pack("<i", -1))
+            raise RuntimeError("unexpected process request during setup")
+
+
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
                  session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage, core, setup, receipt=None):
     # One process grant per profile. Neither paths nor executable arguments are
@@ -354,14 +377,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 if peer is not None and peer.fileno() >= 0:
                     peer.close()
                 # AMS calls onBootComplete only after this acknowledgement.
-                if not boot_notice.done():
-                    records = sealed_inventory(user)
-                    previous = records.get(USER_ZERO) or records.get(USER_ZERO + ".backup")
-                    if not previous:
-                        raise RuntimeError("missing protected user before boot")
-                    activation_event(logs, "zygote.boot_completed")
-                    boot_notice.set_result(previous)
-                control.sendall(struct.pack("<i", 0))
+                acknowledge_boot(control, user, logs, boot_notice)
                 continue
             seq, *inodes = struct.unpack("<4Q", frame)
             visual = VISUAL_FILES.get(digest)
@@ -584,22 +600,25 @@ def domain(driver, roles, logs, stack, manager_notify=False, readiness=None, pro
             LOCAL["expect"](policy, f"{target} {perm}", 1)
         args.append("--install-no-metrics")
     if activity_channel:
+        provision = direct and package_signal is not None and preview is None and not LAB
         status = "u:r:system_server:s0 u:object_r:init_service_status_private_prop:s0 file"
         LOCAL["expect"](policy, f"{status} write", 0)
         for perm in ("read", "open", "getattr", "map"):
             LOCAL["expect"](policy, f"{status} {perm}", 1)
             LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:default_prop:s0 file {perm}", 1)
-            if direct and preview is not None and not LAB:
+            if provision or (direct and preview is not None and not LAB):
                 LOCAL["expect"](policy, f"u:r:system_server:s0 u:object_r:camera_config_prop:s0 file {perm}", 1)
             for domain in ("system_server", "system_app"):
                 LOCAL["expect"](policy, f"u:r:{domain}:s0 u:object_r:config_prop:s0 file {perm}", 1)
         no_metrics = (direct or HOME_PROFILE) and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
         flag = "--direct-activity" if direct else "--system-user-home"
-        if direct and preview is not None and not LAB:
+        if provision:
+            flag = "--direct-provision"
+        elif direct and preview is not None and not LAB:
             flag = "--direct-visual"
         args.extend((flag + ("-no-metrics" if no_metrics else ""), str(activity_channel.fileno())))
         extra.append(activity_channel.fileno())
-        if flag == "--direct-visual":
+        if flag in ("--direct-visual", "--direct-provision"):
             args.append(str(package_signal.fileno()))
             extra.append(package_signal.fileno())
     if properties:
@@ -2689,6 +2708,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     system_area = areas / "u:object_r:system_prop:s0"
     launching_activity = bool(install_activity and len(install_activity) == 3)
     visual_launch = bool(launching_activity and not setup and install_activity[1] in VISUAL_FILES)
+    provision = bool(not LAB and setup and launching_activity and launch_mode == "direct"
+                     and reopen_users and install_activity[1] in VISUAL_FILES and component)
     visual_install = hosted_visual_install(install_activity, launch_mode, reopen_users, LAB)
     install_no_metrics = visual_install and os.getenv("AETHER_TEST_NO_MEDIA_METRICS") == "1"
     if property_service:
@@ -2728,7 +2749,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             # Private, initially empty area. Only the supervisor can write,
             # and the product choice is write-once before service publication.
             product = ["default_prop", "config_prop", "bootanim_system_prop", "boot_status_prop", "exported3_system_prop"]
-            if visual_launch and not LAB:
+            if provision or (visual_launch and not LAB):
                 product.append("camera_config_prop")
             for context in product:
                 with (areas / f"u:object_r:{context}:s0").open("xb") as area:
@@ -2796,7 +2817,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             # Project only the HALs composed for this session.
             guest = "/vendor/etc/vintf/manifest.xml"
             payload = (ROOT / "tests/fixtures/health/device-manifest.xml").read_bytes()
-            if install_activity and len(install_activity) == 3:
+            if launching_activity and not provision:
                 device = ET.fromstring(payload)
                 fragment = ET.parse(ROOT / "tests/fixtures/graphics-buffer/manifest.xml")
                 device.extend(fragment.findall("hal"))
@@ -2924,7 +2945,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                              "home-probe" if launch_mode in ("transient", "window") else "android-ui")
                 if visual_launch:
                     roles = (*roles, "hal_graphics_allocator_default", "visual-" + Path(VISUAL_FILES[install_activity[1]]).stem)
-                else:
+                elif not provision:
                     roles = (*roles, "activity-probe")
             roles = (*roles, "shell")
         if netd:
@@ -2966,7 +2987,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         host_control, broker_control = ([stack.enter_context(end) for end in socket.socketpair()]
                                         if revoke_display else (None, None))
         package_wait, package_signal = ([stack.enter_context(end) for end in socket.socketpair()]
-                                        if visual_launch and not LAB else (None, None))
+                                        if provision or (visual_launch and not LAB) else (None, None))
         with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
             broker, peers, notify = domain(
                 driver, roles, logs, stack, manager_notify=True,
@@ -3216,18 +3237,22 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             install_peer = managed_peers.pop()
             if ui_control is not None:
                 ui_control.close()
-                app_peer = managed_peers.pop()
+                app_peer = None if provision else managed_peers.pop()
                 ui_peer = None if direct else managed_peers.pop()
                 allocator_peer = None if direct and not visual_launch else managed_peers.pop()
                 allocator = Future()
                 launched = Future()
                 app_started = Future()
-                ui_task = ui_pool.submit(supervise_ui, ui_requests, driver, framework.resolve(), logs,
-                                         ui_peer, user_store.resolve(), ready_area, serial_area, artifacts,
-                                         window_manager_profile, snapshot,
-                                         {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
-                                                              "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
-                                         app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage, core, setup, receipt)
+                if provision:
+                    activation_event(logs, "user.setup.control")
+                    ui_task = ui_pool.submit(supervise_setup, ui_requests, user_store.resolve(), logs, boot_notice)
+                else:
+                    ui_task = ui_pool.submit(supervise_ui, ui_requests, driver, framework.resolve(), logs,
+                                             ui_peer, user_store.resolve(), ready_area, serial_area, artifacts,
+                                             window_manager_profile, snapshot,
+                                             {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
+                                                                  "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
+                                             app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage, core, setup, receipt)
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)
@@ -3393,7 +3418,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     stderr = logs / "managed.stderr"
                     # No WMS, UI, boot callback or unlocked storage for preflight.
                     # The shell cannot advance past its private input until coupled.
-                    if visual_launch and direct and reopen_users:
+                    if provision or (visual_launch and direct and reopen_users):
                         if LAB:
                             await_package_services(probe, stderr)
                             activation_event(logs, "package.preflight.ready")
@@ -3484,7 +3509,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             activation_event(logs, "managed.after.shell", probe)
                         if early_dispatch:
                             trace = (logs / "managed.stderr").read_text()
-                            if LAB:
+                            if LAB or provision:
                                 verify_service_evidence(trace, failure_marker)
                                 activation_event(logs, "managed.services.observed", probe)
                             else:
@@ -3714,7 +3739,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 contract_errors.append(error)
                     stop_ui()
                     if setup:
-                        app_peer.close()
+                        if app_peer is not None:
+                            app_peer.close()
                         if app_started.done() or (logs / "activity-probe.stdout").exists():
                             raise RuntimeError("application started during setup")
                     if observe_locked:

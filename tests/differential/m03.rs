@@ -718,6 +718,8 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                         | "--system-user-home-no-metrics"
                         | "--direct-activity"
                         | "--direct-activity-no-metrics"
+                        | "--direct-provision"
+                        | "--direct-provision-no-metrics"
                         | "--direct-visual"
                         | "--direct-visual-no-metrics"
                 ) =>
@@ -725,7 +727,8 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                 if !descriptors.insert(fd.parse::<i32>()?) {
                     return Err("duplicate Activity launch channel".into());
                 }
-                let (offers, rest) = if flag.starts_with("--direct-visual") {
+                let provision = flag.starts_with("--direct-provision");
+                let (offers, rest) = if provision || flag.starts_with("--direct-visual") {
                     let [signal, tail @ ..] = rest else {
                         return Err("missing visual scheduling endpoint".into());
                     };
@@ -738,7 +741,12 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
                 };
                 (
                     Some(if let Some(signal) = offers {
-                        aether::linux::ActivityLaunch::Visual(inherited_policy_stream(fd)?, signal)
+                        let channel = inherited_policy_stream(fd)?;
+                        if provision {
+                            aether::linux::ActivityLaunch::Provision(channel, signal)
+                        } else {
+                            aether::linux::ActivityLaunch::Visual(channel, signal)
+                        }
                     } else if flag.starts_with("--direct-activity") {
                         aether::linux::ActivityLaunch::Direct(inherited_policy_stream(fd)?)
                     } else {

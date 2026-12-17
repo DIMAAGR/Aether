@@ -65,6 +65,28 @@ def verify_writer_return(session):
             "package queue acknowledged without writer barrier")
 
 
+def verify_setup_profile(session):
+    events = [json.loads(line)["event"] for line in (session / "activation.jsonl").read_text().splitlines()]
+    order = ["user.setup.control", "package.offers.observed", "shell.spawn", "package.binder.acquired",
+             "storage.dispatch.available", "direct.request", "storage.handler.ready",
+             "activity.idle.confirmed", "user.unlock.observed", "shell.wait.end",
+             "managed.services.observed", "user.setup", "package.drained", "user.login.committed"]
+    require([event for event in events if event in order] == order, "setup acquisition order")
+    require(not any(event.startswith(("core.visual.", "activity.spawn", "worker.allocator.")) for event in events)
+            and not any((session / name).exists() for name in
+                        ("preview.stdout", "graphics-allocator.stdout", "activity-probe.stdout")),
+            "application resources allocated during setup")
+    trace = (session / "managed.stderr").read_text(errors="replace")
+    require("CameraServiceProxy" not in trace, "camera proxy during provisioning")
+    shell = (session / "installer.stderr").read_text(errors="replace")
+    calls = re.findall(r"Java code calling transact on (0x[0-9a-f]+) .* with code (\d+)$", shell, re.M)
+    require([int(code) for _, code in calls] == [169, 11, 11, 114, 114, 11, 169],
+            "unexpected provisioning transaction")
+    pm, am = calls[0][0], calls[3][0]
+    require(pm != am and [proxy for proxy, _ in calls] == [pm, pm, pm, am, am, pm, pm],
+            "provisioning proxy changed")
+
+
 def temporary_launch(path):
     apk = WORK / "visual-probes/ref-m05-close4/counter.apk"
     before = set(WORK.glob("temporary-*"))
@@ -74,6 +96,8 @@ def temporary_launch(path):
     # Keep historical replay independent of the current product choice.
     for session in result["sessions"][1:]:
         verify_writer_return(WORK / session)
+    for session in result["sessions"][1:-1]:
+        verify_setup_profile(WORK / session)
     install = WORK / result["sessions"][0]
     events = [json.loads(line)["event"] for line in (install / "activation.jsonl").read_text().splitlines()]
     required = ["install.media_metrics.disabled", "audio.prepare", "audio.registered"]

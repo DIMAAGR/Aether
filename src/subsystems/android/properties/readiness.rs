@@ -19,6 +19,7 @@ pub(crate) enum SessionProduct {
     Framework,
     SystemHome,
     Direct,
+    Provision,
     Visual(VisualFixture),
 }
 
@@ -49,6 +50,10 @@ impl Readiness {
         match product {
             SessionProduct::Framework => {}
             SessionProduct::SystemHome => session.system_user_home(&self.property.publisher)?,
+            SessionProduct::Provision => {
+                session.direct_product(&self.property.publisher)?;
+                session.without_camera_provider(&self.property.publisher)?;
+            }
             SessionProduct::Direct | SessionProduct::Visual(_) => {
                 session.direct_product(&self.property.publisher)?;
                 if let SessionProduct::Visual(app) = product {

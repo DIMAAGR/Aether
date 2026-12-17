@@ -328,10 +328,50 @@ fn visual_product_requires_one_reviewed_consumer() {
     }
 }
 
+fn provisioning_roles(roles: impl Iterator<Item = BinderFixturePrincipal>) -> bool {
+    use BinderFixturePrincipal::*;
+    let mut server = false;
+    let mut shell = false;
+    for role in roles {
+        match role {
+            SystemServer if !server => server = true,
+            Shell if !shell => shell = true,
+            SystemServer | Shell | ActivityProbe | VisualProbe(_) | HomeProbe | SystemUi
+            | GraphicsAllocator => return false,
+            _ => {}
+        }
+    }
+    server && shell
+}
+
+#[test]
+fn provisioning_has_no_application_or_allocator() {
+    use BinderFixturePrincipal::*;
+    let valid = [ServiceManager, SystemServer, Shell];
+    assert!(provisioning_roles(valid.into_iter()));
+    for role in [
+        SystemServer,
+        Shell,
+        ActivityProbe,
+        HomeProbe,
+        SystemUi,
+        GraphicsAllocator,
+        VisualProbe(crate::android::visual_fixture::VisualFixture::Counter),
+    ] {
+        assert!(!provisioning_roles(valid.into_iter().chain([role])));
+    }
+    assert!(!provisioning_roles([Shell].into_iter()));
+    assert!(!provisioning_roles([SystemServer].into_iter()));
+}
+
 /// The launch channel and product HOME policy are independent.
 #[doc(hidden)]
 pub enum ActivityLaunch {
     Direct(std::os::unix::net::UnixStream),
+    Provision(
+        std::os::unix::net::UnixStream,
+        std::os::unix::net::UnixStream,
+    ),
     Visual(
         std::os::unix::net::UnixStream,
         std::os::unix::net::UnixStream,
@@ -365,6 +405,12 @@ pub unsafe fn supervise_session_with_display(
     let (areas, private_userdata, launch, no_metrics) = storage;
     let (product, control) = match launch {
         None => (SessionProduct::Framework, None),
+        Some(ActivityLaunch::Provision(channel, offers)) => {
+            if !provisioning_roles(participants.iter().map(|p| p.1)) {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            (SessionProduct::Provision, Some((channel, Some(offers))))
+        }
         Some(ActivityLaunch::Visual(channel, offers)) => {
             let Some(app) =
                 visual_product(participants.iter().map(|p| p.1)).filter(|_| display.is_some())

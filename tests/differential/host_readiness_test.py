@@ -186,6 +186,41 @@ class Readiness(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 domain["await_package_client"](child, logs)
 
+    def test_setup_channel_rejects_process_and_truncated_frames(self):
+        from concurrent.futures import Future
+        for frame in (bytes(31), b"\x01" + bytes(31)):
+            notice = Future()
+            with ExitStack() as stack:
+                server, client = [stack.enter_context(end) for end in socket.socketpair()]
+                client.sendall(frame)
+                client.shutdown(socket.SHUT_WR)
+                with self.assertRaises(RuntimeError):
+                    domain["supervise_setup"](server, self.path, self.path, notice)
+                self.assertFalse(notice.done())
+                if len(frame) == 32:
+                    self.assertEqual(client.recv(4), b"\xff" * 4)
+
+    def test_setup_boot_requires_protected_user(self):
+        from concurrent.futures import Future
+        from unittest.mock import patch
+        ack = domain["acknowledge_boot"]
+        notice = Future()
+        with ExitStack() as stack:
+            server, client = [stack.enter_context(end) for end in socket.socketpair()]
+            client.settimeout(1)
+            records = {}
+            with patch.dict(ack.__globals__, sealed_inventory=lambda _: records,
+                            activation_event=lambda *_: None):
+                with self.assertRaises(RuntimeError):
+                    ack(server, self.path, self.path, notice)
+                self.assertFalse(notice.done())
+                records[domain["USER_ZERO"]] = ("sealed", 1, 0o771)
+                client.sendall(bytes(32))
+                client.shutdown(socket.SHUT_WR)
+                domain["supervise_setup"](server, self.path, self.path, notice)
+                self.assertEqual(notice.result(timeout=1), records[domain["USER_ZERO"]])
+                self.assertEqual(client.recv(4), bytes(4))
+
     def test_setup_is_distinct_from_launch_and_lab(self):
         pack = domain["visual_client_request"]
         name = "dev.aether.visualprobes.CounterActivity"
