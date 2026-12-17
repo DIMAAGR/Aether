@@ -477,6 +477,15 @@ pub fn admit_binder_service_manager_fixture(
     Ok(())
 }
 
+/// Snapshot already published names for visual worker diagnostics only.
+#[doc(hidden)]
+pub fn observe_visual_files(closure: &str) {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .observe_visual_files(closure);
+}
+
 /// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.
 /// O compositor usa esta interface para fornecer recursos de uma sessão.
 pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Result<()> {

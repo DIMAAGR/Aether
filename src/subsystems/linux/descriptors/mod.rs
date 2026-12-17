@@ -176,6 +176,10 @@ impl Descriptors {
             .transpose()
     }
 
+    pub(super) fn observe_visual_files(&self, closure: &str) {
+        super::scan_io::visual::enable(self.exports.keys().map(Vec::as_slice), closure);
+    }
+
     pub(super) fn inherit_streams(&mut self) -> std::io::Result<()> {
         for stream in crate::platforms::process::inherited_streams()? {
             let fd = stream.number;
@@ -866,6 +870,9 @@ impl Descriptors {
                 },
             },
         );
+        if flags & O_PATH == 0 {
+            super::scan_io::visual::opened(canonical);
+        }
         self.notify_file(&self.opened[&number], super::inotify::OPEN);
         Ok(i64::from(number))
     }

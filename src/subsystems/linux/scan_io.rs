@@ -1,5 +1,6 @@
-//! Diagnostic totals for the single SystemServer worker, enabled only on
-//! framework publication. No filenames or file contents leave the worker.
+//! Diagnostic totals for SystemServer and visual workers.
+//! No filenames or file contents leave the worker.
+pub(super) mod visual;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
@@ -38,14 +39,20 @@ fn group(name: &[u8]) -> Option<usize> {
 }
 
 pub(super) fn record(name: &[u8], length: usize, mapped: bool) {
+    visual::record(name, length, mapped);
     if ACTIVE.load(Relaxed)
         && let Some(i) = group(name)
     {
-        let c = &COUNTERS[i];
+        COUNTERS[i].record(length, mapped);
+    }
+}
+
+impl Counts {
+    fn record(&self, length: usize, mapped: bool) {
         let (calls, bytes) = if mapped {
-            (&c.maps, &c.mapped)
+            (&self.maps, &self.mapped)
         } else {
-            (&c.reads, &c.bytes)
+            (&self.reads, &self.bytes)
         };
         calls.fetch_add(1, Relaxed);
         bytes.fetch_add(length as u64, Relaxed);
@@ -55,6 +62,7 @@ pub(super) fn record(name: &[u8], length: usize, mapped: bool) {
 // This is a sample, never a readiness signal. The normal supervisor
 // independently checks the writer barrier and the completed line.
 pub(super) fn sample(fd: i32, bytes: &[u8]) {
+    visual::sample(fd, bytes);
     if !ACTIVE.load(Relaxed) {
         return;
     }

@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-141 · build 29](../../tasks/141-reuso.md#resultado-do-build-29) · Android 15 ARM64, Counter. Catálogo com ordem, pinos e origens preservados. CLI 988d18dee8 3/3, nativo 22697b50, mesmos acessos nas três rotas e coleta completa. Sem aceite de desempenho global.
+
 [AET-141/148 · build 28](../../tasks/141-reuso.md#resultado-do-build-28) · Android 15 ARM64, Counter hospedado. CLI d1395216fd 3/3 e cliente nativo fac2b7fb aprovados. SHA integral em blocos de até 64 KiB, 14 conferências dos cinco APEX, três aberturas com coleta de 16 processos cada. Falha gráfica anterior em observação.
 
 [AET-141/148 · build 27](../../tasks/141-reuso.md#resultado-do-build-27) · Android 15 ARM64, Counter hospedado, 8d932b37c1 3/3 e cliente nativo 89839034 aprovados. Service Manager e provedor APEX sem abertura de JARs. Preservados os perfis ART e diferencial. Sem nova execução no Android de referência.

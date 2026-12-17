@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 6aa4871. [Build 29](../../tasks/141-reuso.md#resultado-do-build-29). Catálogo visual indexado. CLI 988d18dee8 e nativa 22697b50 aprovadas, PTY ao vivo, CLI padrão restaurada. Todos os 195 arquivos HWUI e 34 JARs foram mapeados. Tempo até Metal maior nas três rotas, sem atribuição causal. Próxima investigação AET-141 com AET-148. Identificar arquivos por origem, incluindo quatro DEX de provas M03 do snapshot e uma DSO sem acesso, comparar consumidores e custo das aberturas duplicadas de JAR. Manter SHA na publicação RX, RELRO e W^X. Conferir espaço antes de builds. Acompanhar Binder 48727d3d, áudio d3dc6c12f0 e apresentação 8678b4e4. M06/M05/M00 integrais reservados ao encerramento.
+
+## Histórico do build 28
+
 17/12 · Base 8d0e30d. [Build 28](../../tasks/141-reuso.md#resultado-do-build-28). Leitura por blocos e publicação do mesmo descritor. Após falta de espaço, falha no quinto quadro de 8678b4e4 e lacuna de diagnóstico, seletiva aprovada e matriz repetida com sucesso em d1395216fd e fac2b7fb. CLI padrão restaurada. AET-141 e AET-148 abertas. Investigar as 217 bibliotecas e 23 entradas de classes do app em m03.rs e activity-hwui.lock. Comparar aberturas, leituras e mapas por consumidor em sessões frias e quentes, preservando DT_NEEDED, JNI e RELRO. Conferir espaço antes dos builds. Acompanhar Binder 48727d3d, áudio d3dc6c12f0 e apresentação 8678b4e4. Reservar M06/M05/M00 para encerramento.
 
 ## Histórico do build 27

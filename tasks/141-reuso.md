@@ -236,3 +236,36 @@ sh tasks/evidencias/141/artifact_io.sh target/differential/suites/m06/*d1395216f
 ```
 
 AET-141 aberta. Confrontar bibliotecas e classes publicadas com uso real por consumidor antes de propor novas reduções.
+
+## Plano do build 29 · base 6aa4871
+
+No app visual, m03::publish_activity_hwui percorre as 377 linhas de art-images.tsv e procura em 394 linhas de window-manager-files.lock para cada um dos 195 nomes de activity-hwui.lock. Há caminhos com várias versões no catálogo geral. Indexar em uma passagem por catálogo no worker, rejeitar ausência e ambiguidade apenas nos nomes pedidos, preservar ordem, fonte i18n, SHA, RELRO e permissões. Comparar a seleção completa com a busca anterior e medir a pesquisa isolada. Não persistir o índice entre sessões. Reversão local pela seleção anterior.
+
+Aberturas bem-sucedidas em Descriptors::open_inner, leituras entregues em descriptors/mod.rs e mapas em memory/syscalls.rs já têm nome canônico. Antes de launch_worker_with_trace, congelar só para diagnóstico completo do app os nomes exportados de HWUI, outras DSOs, JAR e DEX. Amostrar contagens distintas e totais em streams::write nos marcadores observing e destroyed, sem publicar nomes, sem usar o sinal para decisões. Não inferir dispensabilidade de uma ausência. Manter fechamento DT_NEEDED e controles anteriores.
+
+Matriz do build 28 com inventário das 195 bibliotecas, classes e demais DSOs, grupos disjuntos, aliases, repetição, ausência, ambiguidade, contadores monotônicos e exclusão de caminhos sem exportação. Comparar instalada, temporária e cliente nativo sem assumir cache físico frio. Medir somente a pesquisa de catálogo em pares com resultado idêntico. Manter os controles de publicação, drenagem e PTY.
+
+## Resultado do build 29
+
+Mac ARM64, Android 15, Aether 0.6.4+29, base 6aa4871. [Catálogo](../tests/differential/hwui_catalog.rs) por worker. O [microbenchmark](evidencias/141/catalog.rs) alternou a ordem em [20 pares](evidencias/141/catalog29a.jsonl) com seleção idêntica dos 195 nomes, pinos e fontes. Busca anterior com mediana 2,986 ms, intervalo 2,898–3,239 ms, p95 3,198 ms. Índice com mediana 0,073 ms, intervalo 0,062–0,120 ms, p95 0,084 ms. Percentil por posto superior. A janela inclui montar o índice e selecionar as linhas. Exclui abertura, digest e publicação.
+
+[Contadores do convidado](evidencias/141/visual29a.jsonl) iguais na instalada, temporária e nativa, desde observing até destroyed. A tabela mostra arquivos distintos exportados antes da entrada no convidado e chamadas acumuladas com sucesso. O_PATH excluído das aberturas, EOF incluído nas leituras. O volume mapeado soma comprimentos, inclusive remapeamentos.
+
+| Grupo | Publicados | Abertos | Lidos | Mapeados | Aberturas | Leituras | Bytes lidos | Mapas | Bytes mapeados |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| HWUI | 195 | 195 | 195 | 195 | 195 | 195 | 12.480 | 1.466 | 76.496.896 |
+| Outras bibliotecas | 74 | 73 | 73 | 73 | 75 | 75 | 4.800 | 573 | 45.072.384 |
+| JAR | 34 | 34 | 34 | 34 | 68 | 345 | 2.224.445 | 72 | 70.664.192 |
+| DEX | 5 | 1 | 1 | 1 | 4 | 85 | 10.426 | 3 | 49.152 |
+
+Manter todos os JARs e a cadeia HWUI. O conjunto inclui exports do snapshot além das [verificações do worker](evidencias/141/artifact29a.jsonl). Os grupos agregados não identificam os quatro DEX e a biblioteca sem acesso. A sessão 22697b50 contém quatro DEX de provas M03. Confirmar a correspondência por origem antes de retirar qualquer arquivo. Investigar o custo das 68 aberturas de JAR e do segundo digest por biblioteca em publish_fixed_code sem dispensar verificação de código executável.
+
+Lote iniciado em 191845.Gl7IYnd0. Formatação, Clippy, compilação diferencial, adaptador, 74 casos selecionados com keystore, 68 nativos, 3 sem opcionais, watchdog, 4 do binário por perfil e 29 do dashboard passaram. Seleções sobrepostas. PTY 192325.JcqLcLmM confirmou atualização ao vivo. [Projeções](evidencias/141/projection29a.jsonl), [reuso](evidencias/141/reuse29a.jsonl), [prontidão](evidencias/141/readiness29a.jsonl), [Counter](evidencias/141/counter29a.jsonl) e [abertura](evidencias/141/launch29a.jsonl) aprovados. CLI 988d18dee8 3/3 e cliente nativo 22697b50. Coleta de 16 processos em cada abertura. Instalada, temporária e nativa com 8, 7 e 8 apresentações e 9,679, 9,415 e 11,802 s até Metal, acima do build 28. Nenhum compilador monitorado ou Studio em 83 amostras. Uma tentativa instrumentada por rota não explica a diferença. AET-141 aberta e sem aceite de desempenho integrado.
+
+CLI restaurada eb0bcbfda68bbc7e81c720489e378c8991cda42776cc626a26560b342bb7609a. Nativa c565e0e1a060d0b375d64d8a89363b9705fb3e7785dd8e937c1dbfef35a627f1.
+
+```sh
+rustc --edition 2024 --test -O tasks/evidencias/141/catalog.rs -o target/catalog29
+target/catalog29 --nocapture --test-threads=1
+sh tasks/evidencias/141/visual_io.sh target/differential/suites/m06/*988d18dee8/v6-public/activity-* target/differential/suites/m06/*988d18dee8/v6-temporary/activity-b8bb4908* target/differential/activity-22697b50*
+```

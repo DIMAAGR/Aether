@@ -1127,6 +1127,9 @@ fn publish_mapper(
     Ok(())
 }
 
+#[path = "hwui_catalog.rs"]
+mod hwui_catalog;
+
 fn publish_activity_hwui(
     staged: &std::path::Path,
     snapshot: &std::path::Path,
@@ -1137,29 +1140,14 @@ fn publish_activity_hwui(
     let system = bionic_resources::filesystem(snapshot, "/system/lib64/libbase.so")?;
     let i18n = bionic_resources::filesystem(snapshot, "/apex/com.android.i18n/lib64/libicu.so")?;
     // Only the DT_NEEDED closure, never the server JNI or the whole profile.
-    let catalog = include_str!("../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv");
-    for guest in include_str!("activity-hwui.lock").lines() {
-        let mut matches = catalog
-            .lines()
-            .filter(|line| line.split_ascii_whitespace().last() == Some(guest));
-        let digest = matches
-            .next()
-            .and_then(|line| line.split_ascii_whitespace().next())
-            .ok_or("HWUI sem hash")?;
-        if matches.next().is_some() {
-            return Err("HWUI com hash ambíguo".into());
-        }
+    for (guest, digest, from_window) in hwui_catalog::selected()? {
         let (file, mount) = if guest == "/apex/com.android.i18n/lib64/libandroidicu.so" {
             (staged.join("libandroidicu.so"), i18n)
         } else {
             let name = guest
                 .strip_prefix("/system/lib64/")
                 .ok_or("biblioteca HWUI fora do sistema")?;
-            let path = if include_str!("window-manager-files.lock")
-                .lines()
-                .any(|row| {
-                    row.starts_with("file ") && row.split_ascii_whitespace().nth(1) == Some(guest)
-                }) {
+            let path = if from_window {
                 profile.join("system/lib64").join(name)
             } else {
                 staged.join(name)
@@ -4065,6 +4053,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     }
     println!("sha256: {}", sha256(&bytes));
     bionic_resources::publish_executable(&path, entry)?;
+    if std::env::var_os("AETHER_TEST_ARTIFACT_IO").as_deref() == Some("1".as_ref())
+        && std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some()
+    {
+        aether::linux::observe_visual_files(hwui_catalog::CLOSURE);
+    }
     let resolve = |name: &str| {
         if profile == "binder-service-manager" && name == process::BIONIC_BOOTSTRAP_INTERP {
             return fs::read(artifacts.join("aet-029/uapi/service-manager/linker64")).map(Some);
