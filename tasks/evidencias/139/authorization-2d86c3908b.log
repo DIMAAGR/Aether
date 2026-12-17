@@ -1,0 +1,14 @@
+5773:12-17 00:31:48.429 96577 96577 E SQLiteLog: (5386) os_unix.c:42775: (9) mmap(/data/system/recoverablekeystore.db-shm) -
+5777:12-17 00:31:48.429 96577 96577 E SQLiteLog: (5386) os_unix.c:42775: (9) mmap(/data/system/recoverablekeystore.db-shm) -
+5855:12-17 00:31:48.433 96577 96577 E SQLiteLog: (5386) os_unix.c:42775: (9) mmap(/data/system/recoverablekeystore.db-shm) -
+5859:12-17 00:31:48.433 96577 96577 E SQLiteLog: (5386) os_unix.c:42775: (9) mmap(/data/system/recoverablekeystore.db-shm) -
+9654:12-17 00:31:49.688 96577 96577 W KeyStoreAuthorization: 	at android.security.KeyStoreAuthorization.onDeviceUnlocked(KeyStoreAuthorization.java:94)
+9655:12-17 00:31:49.688 96577 96577 W KeyStoreAuthorization: 	at com.android.server.trust.TrustManagerService.notifyKeystoreOfDeviceLockState(TrustManagerService.java:1112)
+11422:12-17 00:31:50.093 96577    14 W KeyStoreAuthorization: 	at android.security.KeyStoreAuthorization.onDeviceUnlocked(KeyStoreAuthorization.java:94)
+11423:12-17 00:31:50.093 96577    14 W KeyStoreAuthorization: 	at com.android.server.locksettings.LockSettingsService.unlockKeystore(LockSettingsService.java:1518)
+11424:12-17 00:31:50.093 96577    14 W KeyStoreAuthorization: 	at com.android.server.locksettings.LockSettingsService.unlockUserKeyIfUnsecured(LockSettingsService.java:2241)
+11429:12-17 00:31:50.093 96577    14 W KeyStoreAuthorization: 	at com.android.server.am.UserController.onBootComplete(UserController.java:2922)
+11430:12-17 00:31:50.093 96577    14 W KeyStoreAuthorization: 	at com.android.server.am.ActivityManagerService.finishBooting(ActivityManagerService.java:5307)
+11432:12-17 00:31:50.093 96577    14 W KeyStoreAuthorization: 	at com.android.server.wm.WindowManagerService.performEnableScreen(WindowManagerService.java:3961)
+11441:12-17 00:31:50.094 96577    14 I LockSettingsService: Unlocked CE storage for unsecured user 0
+12128:12-17 00:31:50.180 96577    21 V SystemServerTiming: finishUserUnlocked-0 took to complete: 2ms
