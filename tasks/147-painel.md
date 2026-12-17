@@ -1,9 +1,27 @@
 # AET-147 — Integrar evidências do Pós-M06 ao painel e à CLI
 
-**Planejada** · Pós-M06 · AET-133, resultados de AET-146 para aceite.
+**Em andamento** · Pós-M06 · AET-133, resultados de AET-146 para aceite.
 
 ## Critérios de aceite
 
 - Manter docs/research/counter_execution_audit.html e os 14 diagramas históricos. Adicionar navegação para fluxos atual e proposto de dependências, frio, quente, segundo app, processos, subgates, buffers e cópias, entrada, apresentação, encerramento e recuperação. Marcar separadamente leitura, medição, hipótese e decisão. Cada nó aponta a fonte, revisão, linha, função, processo, thread, relógio e evidência quando disponíveis.
 - Em tests/support/dashboard/src/{journal,state,views,widgets}.rs mapear registros por lote e cenário. Preservar JSONL e saída CI. Não acionar o runtime ao consultar. Exibir abertura, custo incremental e comum, memória por classe, workers, serviços, threads, entrada por trecho, cadência e perdas, cópias, IPC, Binder, ART, CPU, GPU, I/O e evolução histórica. Exigir origem, unidade, intervalo e população para comparação.
 - Fixtures com campo ausente, zero observado, lote interrompido, troca de geração, versões antigas, métricas parciais ou pressões incompatíveis. Verificar modo textual, terminal estreito, histórico e troca de lote sem associação incorreta. Nenhuma ausência vira zero ou aprovação. Não mostrar credenciais ou caminhos pessoais. Reversão pela leitura do diário original.
+
+### Leitura do Counter por lote
+
+Investigar em conjunto com 134, 135 e 146. State::index reconstrói séries históricas na troca ou saída, mas sources::performance não lê public.json e temporary.json. m06_suite.py grava sessões e métricas de visual_metrics.py. O relatório Rust counter_cost associa stdout aos diretórios de cada geração. Reaproveitar o mesmo leitor no painel sem disparar comando ou varrer managed.stderr na interface. Priorizar o lote selecionado sobre séries históricas, sem misturar cenários. A ausência de recibo não permite inferir o primeiro quadro a partir da conexão.
+
+Plano de entrega em tests/support/dashboard. Conferir nome de sessão e ordem com stdout, exit do caso, encerramento do lote, arquivos locais regulares e limites de leitura. Exibir tempo monotônico de preparação até a conexão visual, esperas, primeiro recibo Metal separado, workers amostrados e encerrados, footprint máximo por worker, threads, CPU amostrada, apresentações e descartes. CLI textual via dashboard --run ID --tab Performance. Métricas no lote corrente com n=1, sem comparação de pressão. Impedir associação de geração errada e estado residual em troca. Testar ausente, zero real, parcial, interrupção, falha, versões anteriores, reaproveitamento dos relatórios antigos, PTY e tela estreita. Manter os diagramas históricos e os relatórios originais. Reversão pela retirada do leitor da aba.
+
+### Resultado do build 18
+
+0.6.3+18 · macOS 27 ARM64, rustc 1.100.1. Leitor compartilhado entre o relatório e a aba Performance. O painel usa somente os arquivos compactos do lote selecionado. Sem cálculo de ganho entre cargas diferentes. A coluna de tempo corresponde ao primeiro recibo Metal desde o primeiro session.prepare. O temporário inclui a instalação e os preparos do usuário. Medição separada de core.visual.attached. O resumo de memória representa o maior footprint individual amostrado. Os tempos de CPU incluem apenas pares observados. A versão do cabeçalho identifica o leitor atual.
+
+Reproduzir com `target/release/aether dashboard --run 74e1313094 --tab Performance`. Sem terminal, o comando imprime os detalhes. Transcrições abaixo com espaços finais removidos. Logs originais em 133311.EvfTSAtY, 133312.Az8ro2U6 e 133312.sTljkaYm.
+
+- [74e1313094](evidencias/147/74e1313094.txt) · instalado 28016,456 ms até conexão e 37061,971 ms até Metal. Temporário 137297,273 e 142374,605 ms.
+- [5bad193de5](evidencias/147/5bad193de5.txt) · instalado 21456,281 e 30629,648 ms. Temporário 53682,405 e 59078,915 ms.
+- [2bd48e055d](evidencias/147/2bd48e055d.txt) · áudio ausente marcado com travessão. Temporário reprovado sem atribuição de tempo.
+
+Primeira compilação dos testes recusou literal de nanossegundos fora de i32 (133201.4zGWrrEw e 133202.1OEfFObL). Corrigido para u64. 9 testes da biblioteca e 16 da interface aprovados, Clippy, formatação e PTY normal, compacto, inline e troca ao vivo aprovados (133302.K0atIwSS a 133321.TnqAkr1c). Relatório de de336470b0 idêntico byte a byte. Pendentes os fluxos gráficos, métricas das demais classes e a comparação controlada da AET-146.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 9b8a29d. [Build 18](../../tasks/147-painel.md#resultado-do-build-18), Performance por lote e rota na CLI e TUI. 25 testes locais e PTY aprovados, histórico preservado. Restam 2,9 GiB. M06, M05 e M00 autorizados no encerramento. Campanha em andamento, nenhuma promoção a M07. Próxima frente transversal 136/144/146, atribuição de memória por geração, trabalhadores e amostras nos fluxos preservados. Avaliar disponibilidade de pares e controle Android antes de ampliar carga.
+
 17/12 · Base 0ffa96e. [Build 17](../../tasks/141-reuso.md#verificação-de-artefatos-em-blocos), 80 resumos conferidos e CLI seletiva 3/3 sob carga. 3,3 GiB livres. Priorizar reanálise offline de 74e1313094 e de336470b0 para AET-146/147. Evitar atribuição causal ao Studio. Preservar os controles antes da rotação de dez lotes.
 
 17/12 · Base 9dadce6 publicada. [Build 16](../../tasks/135-cliente.md#notificação-do-produtor), 3/3, mais de 99% do trecho até as ofertas precedeu o primeiro registro. Investigar inicialização e custo de memória das verificações. Aprovação específica recebida do mantenedor para M06, M05 e M00 no encerramento quando atendidos os pré-requisitos. Campanha aberta.

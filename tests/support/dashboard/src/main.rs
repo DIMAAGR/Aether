@@ -1,4 +1,5 @@
 mod commands;
+mod counter;
 mod details;
 mod images;
 mod journal;
@@ -141,6 +142,9 @@ fn main() -> io::Result<()> {
         println!("Aether {} {} {}", s.meta, s.run.name, s.run.status());
         for row in s.rows() {
             println!("{}  {}  {}", row.title, row.state, row.file.display());
+            if tab == 3 && row.key == "counter-sample" {
+                println!("{}", row.detail);
+            }
         }
         return Ok(());
     }

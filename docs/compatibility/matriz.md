@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-147 · build 18](../../tasks/147-painel.md#resultado-do-build-18) · leitura offline de três lotes do Counter, incluindo registro incompleto de métricas e falha temporária preservada.
+
 [AET-141/148 · build 17](../../tasks/141-reuso.md#verificação-de-artefatos-em-blocos) · 3/3 na CLI com verificação em blocos e os mesmos limites do APK e dos contêineres.
 
 [AET-134/135 · build 16](../../tasks/135-cliente.md#notificação-do-produtor) · 3/3 instalado e temporário. Sinal após registros do mesmo produtor e verificação de persistência preservados.

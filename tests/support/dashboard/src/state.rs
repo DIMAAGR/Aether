@@ -85,7 +85,8 @@ impl State {
             names.drain(0..i);
         }
         self.history = history(&names);
-        self.perf = performance(&self.history);
+        self.perf = crate::counter::rows(&self.run);
+        self.perf.extend(performance(&self.history));
     }
     pub fn select(&mut self, tab: usize) {
         self.tab = tab;

@@ -1,0 +1,51 @@
+Aether v0.6.3 (build 18)  main@9b8a29d *  macos aarch64 suites/m06/20261217-162654-74e1313094 APPROVED
+Counter · instalado · Metal  37061.971 ms
+suites/m06/20261217-162654-74e1313094 · n=1 · uptime do host
+Preparo → conexão visual  28016.456 ms
+Preparo → primeiro recibo Metal  37061.971 ms
+SystemServer → ofertas  7628.103 ms
+Espera de áudio  4055.881 ms
+Espera de armazenamento  7314.372 ms
+Sessão visual · amostras por processo
+Iniciados  16
+Recolhidos  16
+Forçados  0
+Com duas ou mais amostras  10
+CPU acumulada entre amostras (ms)  21988.29
+Despertares entre amostras  9
+Maior footprint individual (MiB)  132.47
+Máximo de threads por processo  134
+Apresentações  10
+Descartes de drawable  1
+Fonte · activation.jsonl, preview.stdout e resumo do caso
+Counter · temporário · Metal  142374.605 ms
+suites/m06/20261217-162654-74e1313094 · n=1 · uptime do host
+Preparo → conexão visual  137297.273 ms
+Preparo → primeiro recibo Metal  142374.605 ms
+Instalação e preparos prévios  123342.705 ms
+SystemServer → ofertas  8274.868 ms
+Espera de áudio  1218.482 ms
+Espera de armazenamento  1426.404 ms
+Sessão visual · amostras por processo
+Iniciados  16
+Recolhidos  16
+Forçados  0
+Com duas ou mais amostras  10
+CPU acumulada entre amostras (ms)  14727.85
+Despertares entre amostras  29
+Maior footprint individual (MiB)  154.24
+Máximo de threads por processo  132
+Apresentações  7
+Descartes de drawable  1
+Fonte · activation.jsonl, preview.stdout e resumo do caso
+M05 guarded · request_application_ms  19334.11
+M05 guarded · withdrawal_ms  592.54
+M05 guarded · cpu_ms  14857.94
+M05 guarded · footprint_bytes  338076528.00
+M05 guarded · threads  184.00
+M05 guarded · idle_wakeups  2.00
+Warm startup · meta 100 ms  —
+FPS / frame time  —
+Input latency  —
+GPU / pressão de memória  —
+IPC / Binder / ART / syscalls / I/O  —

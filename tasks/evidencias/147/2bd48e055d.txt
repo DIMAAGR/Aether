@@ -1,0 +1,32 @@
+Aether v0.6.3 (build 18)  main@9b8a29d *  macos aarch64 suites/m06/20261217-152816-2bd48e055d FAILED (1)
+Counter · instalado · Metal  23107.279 ms
+suites/m06/20261217-152816-2bd48e055d · n=1 · uptime do host
+Preparo → conexão visual  17282.078 ms
+Preparo → primeiro recibo Metal  23107.279 ms
+SystemServer → ofertas  9495.144 ms
+Espera de áudio  —
+Espera de armazenamento  —
+Sessão visual · amostras por processo
+Iniciados  16
+Recolhidos  16
+Forçados  0
+Com duas ou mais amostras  10
+CPU acumulada entre amostras (ms)  21883.25
+Despertares entre amostras  59
+Maior footprint individual (MiB)  129.28
+Máximo de threads por processo  133
+Apresentações  9
+Descartes de drawable  1
+Fonte · activation.jsonl, preview.stdout e resumo do caso
+Counter · temporário  falhou
+M05 guarded · request_application_ms  19334.11
+M05 guarded · withdrawal_ms  592.54
+M05 guarded · cpu_ms  14857.94
+M05 guarded · footprint_bytes  338076528.00
+M05 guarded · threads  184.00
+M05 guarded · idle_wakeups  2.00
+Warm startup · meta 100 ms  —
+FPS / frame time  —
+Input latency  —
+GPU / pressão de memória  —
+IPC / Binder / ART / syscalls / I/O  —

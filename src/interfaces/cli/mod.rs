@@ -20,7 +20,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether resolve <nome|pacote> (build keystore)
      aether install [--check] <caminho.apk> (build keystore)
      aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold <segundos>] (build keystore)
-     aether dashboard [--compact|--inline] [--run <id>]
+     aether dashboard [--compact|--inline] [--run <id>] [--tab <aba>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
      aether test graphics [--hold <segundos>]
      aether test m06 [--list] [--only <caso> ...]
