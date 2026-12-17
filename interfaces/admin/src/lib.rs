@@ -16,6 +16,7 @@ pub mod history;
 pub mod host;
 pub mod journal;
 pub mod library;
+pub mod meter;
 pub mod records;
 pub mod series;
 pub mod sessions;
