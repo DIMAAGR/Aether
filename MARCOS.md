@@ -104,11 +104,11 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-130](tasks/130-consolidacao-qgk.md) · Consolidar Core e M00–M06 conforme QGK | Em andamento. Primeira campanha encerrada. Segunda em andamento antes de M07 | [AET-043](tasks/043-bench-sessao.md), [AET-044](tasks/044-ativacao-e-cache.md), [AET-118](tasks/118-android-native-stabilization.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md), [AET-132](tasks/132-caminho-run.md), [AET-146](tasks/146-escala.md), [AET-147](tasks/147-painel.md) |
 | [AET-132](tasks/132-caminho-run.md) · Separar a abertura pública do laboratório e medir o custo por etapa | Em andamento | [AET-135](tasks/135-cliente.md), [AET-141](tasks/141-reuso.md) |
 | [AET-133](tasks/133-correlacao-counter.md) · Correlacionar o Counter instalado, dois gestos e apresentação | Concluída | — |
-| [AET-134](tasks/134-prontidao.md) · Separar lançamento e boot global | Em andamento | [AET-139](tasks/139-chaves.md), [AET-140](tasks/140-servicos.md) |
+| [AET-134](tasks/134-prontidao.md) · Separar lançamento e boot global | Em andamento | [AET-138](tasks/138-wal.md), [AET-139](tasks/139-chaves.md), [AET-140](tasks/140-servicos.md) |
 | [AET-135](tasks/135-cliente.md) · Retirar o ART auxiliar do lançamento | Em andamento | — |
 | [AET-136](tasks/136-workers.md) · Reduzir workers por consumidor | Em andamento | — |
 | [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento | — |
-| [AET-138](tasks/138-wal.md) · Conceder WAL privado com revogação | Planejada | — |
+| [AET-138](tasks/138-wal.md) · Conceder WAL privado com revogação | Em investigação | — |
 | [AET-139](tasks/139-chaves.md) · Validar autorização e prontidão protegida | Em andamento | — |
 | [AET-140](tasks/140-servicos.md) · Extrair serviços e subgates do SystemServer | Em andamento | — |
 | [AET-141](tasks/141-reuso.md) · Eliminar consultas e cargas repetidas | Em andamento | — |

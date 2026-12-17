@@ -1,6 +1,6 @@
 # AET-134 — Separar lançamento e boot global
 
-**Em andamento** · Pós-M06 · QuickCore e sessão · depende de AET-133, AET-139, AET-140.
+**Em andamento** · Pós-M06 · QuickCore e sessão · depende de AET-133, AET-138, AET-139, AET-140.
 
 ## Implementação
 

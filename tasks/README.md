@@ -123,11 +123,11 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | --- | --- | --- | --- |
 | AET-132 | [Separar a abertura pública do laboratório e medir o custo por etapa](132-caminho-run.md) | Em andamento | AET-032, AET-135 e AET-141 |
 | AET-133 | [Correlacionar o Counter instalado, dois gestos e apresentação](133-correlacao-counter.md) | Concluída | AET-032, AET-033, instrumentação inicial de 043 e 132 |
-| AET-134 | [Separar lançamento e boot global](134-prontidao.md) | Em andamento | AET-133, AET-139, AET-140 |
+| AET-134 | [Separar lançamento e boot global](134-prontidao.md) | Em andamento | AET-133, AET-138, AET-139, AET-140 |
 | AET-135 | [Retirar o ART auxiliar do lançamento](135-cliente.md) | Em andamento | AET-133 |
 | AET-136 | [Reduzir workers por consumidor](136-workers.md) | Em andamento | AET-133 |
 | AET-137 | [Localizar a latência do Counter](137-gestos.md) | Em andamento | AET-133 |
-| AET-138 | [Conceder WAL privado com revogação](138-wal.md) | Planejada | AET-133 |
+| AET-138 | [Conceder WAL privado com revogação](138-wal.md) | Em investigação | AET-133 |
 | AET-139 | [Validar autorização e prontidão protegida](139-chaves.md) | Em andamento | AET-133 |
 | AET-140 | [Extrair serviços e subgates do SystemServer](140-servicos.md) | Em andamento | AET-133 |
 | AET-141 | [Eliminar consultas e cargas repetidas](141-reuso.md) | Em andamento | AET-133 |

@@ -78,3 +78,7 @@ Após 0948494, [proxies do shell](../../tasks/135-cliente.md#fronteira-de-substi
 ### Após a97593b
 
 A [sequência privada e externa](../../tasks/139-chaves.md#prontidão-privada-e-falha-do-armazenamento-externo) revela uma exceção antes das notificações de usuário de IVold e storaged, inclusive no controle antes do segundo reset. Não remover proteção ou simular MediaStore. [Autoridade e logs](../../tasks/132-caminho-run.md#autoridade-e-mensagens-diagnósticas) e [leituras do APK](../../tasks/141-reuso.md#leituras-de-apk-com-donos-distintos) delimitam onde a integridade deve ser preservada. Próximo levantamento de fase 1 inclui a entrega de identidade a partir de installd, invalidação de concessões e autorização sensível de Keystore. Os resultados continuam derivados das execuções arquivadas.
+
+### WAL após 9f4855a
+
+[Trinta logs distintos](../../tasks/138-wal.md#verificação-de-usuários-interrompida) com falha de reconciliação de seriais no construtor do gerenciador de chaves recuperáveis. AET-138 em investigação, requisito de aceite integrado da prontidão, independente do desenvolvimento da AET-139. Verificar o ciclo de locks na plataforma e o limite de redução do arquivo com páginas vivas. A duração do construtor não indica ganho de segundos. O principal custo continua na composição do servidor antes de package e activity.

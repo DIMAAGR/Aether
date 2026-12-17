@@ -57,3 +57,5 @@ O oráculo de instalação interrompida exige leitura das permissões e aprovaç
 | Troca de geração, diretório ou credencial | Recusar prova antiga mesmo com broadcast já entregue. Nenhum acesso CE antecipado ou após retirada. Repetir com duas sessões e UID Android igual |
 
 Conservar AET-126 e ADR 063 como referência do volume restrito. O candidato terá de separar a aquisição privada dos efeitos externos na origem. Capturar a exceção ou alterar só o verificador direct_storage_order não satisfaz a matriz.
+
+O [erro anterior na reconciliação de usuários](138-wal.md#verificação-de-usuários-interrompida) ocorre inclusive em controles que chegam a RUNNING_UNLOCKED. A investigação de autorização pode prosseguir isolada. Para aceitar a mudança integrada na AET-134, comprovar separadamente reconciliação de serial, autorização da chave, volume ativo e revogação.

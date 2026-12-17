@@ -103,7 +103,7 @@ O [quadro gerado](../../MARCOS.md) conta 19 entregas. A [AET-133](../../tasks/13
 ```mermaid
 flowchart LR
   B[133 · referência] --> K[139 · chaves] & S[140 · serviços] & W[138 · WAL] & P[136 · workers]
-  K & S --> A[134 · prontidão]
+  K & S & W --> A[134 · prontidão]
   A & W & P --> Q[125 · capacidades]
   B --> L[135 · cliente] & C[141 · reuso]
   L & C --> R[132 · execução]
