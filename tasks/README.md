@@ -2,7 +2,7 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
-[Build 21 · cliente Rust experimental](135-cliente.md#resultado-do-build-21) · Counter instalado, 4/4 aberturas com retirada. Carga desigual entre os perfis.
+[Build 21 · cliente Rust experimental](135-cliente.md#resultado-do-build-21) · Counter instalado, 4/4 aberturas com retirada. Carga desigual entre os perfis. [Consulta imediata](135-cliente.md#consulta-imediata-verificada) confirmada em nova abertura.
 
 [Build 20 · retirada](146-escala.md#resultado-do-build-20) · 16/16 filhos com medições pareadas, zero forçados. Intervalo do shell ainda incompleto.
 

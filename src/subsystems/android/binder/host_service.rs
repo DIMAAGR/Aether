@@ -327,27 +327,36 @@ impl HostService {
     // The incoming call owns SLOT. Pin a lookup result before releasing
     // the separate reply slot. ServiceManager still enforces visibility.
     pub(crate) fn lookup(&self, name: &str) -> io::Result<HeldHandle<'_>> {
+        self.lookup_with(name, CHECK_SERVICE)
+    }
+
+    fn lookup_with(&self, name: &str, code: u32) -> io::Result<HeldHandle<'_>> {
         let mut request = Writer::default();
         request.interface("android.os.IServiceManager").string(name);
         let result = self.0.transact_parcel(
             HELD_SLOT,
             SERVICE_MANAGER,
-            CHECK_SERVICE,
+            code,
             &Parcel::new(request.bytes, Vec::new()),
         )?;
-        let held = (|| {
-            let mut r = Reader::with_objects(&result.bytes, &result.offsets);
-            if r.i32()? != 0 {
-                return Err(ErrorKind::PermissionDenied.into());
-            }
-            let handle = r.nullable_handle()?.ok_or(ErrorKind::NotFound)?;
-            if !r.is_empty() {
-                return Err(ErrorKind::InvalidData.into());
-            }
-            self.retain(handle)
-        })();
+        let held = Self::service_handle(&result).and_then(|handle| self.retain(handle));
         self.domain().free_buffer(HELD_SLOT)?;
         held
+    }
+
+    fn service_handle(result: &Parcel) -> io::Result<u32> {
+        let mut r = Reader::with_objects(&result.bytes, &result.offsets);
+        if r.i32()? != 0 {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let handle = r.nullable_handle()?.ok_or(ErrorKind::NotFound)?;
+        if !r.is_empty() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        if handle == 0 {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        Ok(handle)
     }
 
     pub(crate) fn retain(&self, handle: u32) -> io::Result<HeldHandle<'_>> {

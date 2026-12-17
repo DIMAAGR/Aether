@@ -119,3 +119,44 @@ fn requires_both_authorizations_and_rechecks_before_dispatch() {
     assert!(scalar(&[1, 0, 0, 0, 1, 0, 0, 0], 1).is_err());
     assert!(info::check(&[0; 8], "pkg", "Class").is_err());
 }
+
+#[test]
+fn requires_published_remote_service_and_exact_descriptor() {
+    let mut w = Writer::default();
+    w.i32(0);
+    null_binder(&mut w);
+    assert_eq!(
+        HostService::service_handle(&Parcel::new(w.bytes, vec![]))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::NotFound
+    );
+    for (status, handle, listed, extra) in [
+        (0, 0, true, false),
+        (-1, 1, true, false),
+        (0, 1, false, false),
+        (0, 1, true, true),
+        (0, 1, true, false),
+    ] {
+        let mut w = Writer::default();
+        let mut offsets = vec![];
+        w.i32(status).handle(&mut offsets, handle);
+        if !listed {
+            offsets.clear();
+        }
+        if extra {
+            w.i32(0);
+        }
+        let result = HostService::service_handle(&Parcel::new(w.bytes, offsets));
+        assert_eq!(
+            result.ok(),
+            (status == 0 && handle != 0 && listed && !extra).then_some(handle)
+        );
+    }
+    let mut w = Writer::default();
+    w.string(PM);
+    descriptor(&w.bytes, PM).unwrap();
+    assert!(descriptor(&w.bytes, AM).is_err());
+    w.i32(0);
+    assert!(descriptor(&w.bytes, PM).is_err());
+}

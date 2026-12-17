@@ -379,6 +379,8 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 
 [Worker attribution](tasks/146-escala.md#resultado-do-build-19) reports each process separately. CPU, wakeups and disk deltas require paired samples from the same process lifetime. A dash indicates missing evidence.
 
+[Immediate service lookup](tasks/135-cliente.md#consulta-imediata-verificada) matched both Android service requests in a follow-up run. Missing services stop this experimental client.
+
 [Experimental Rust launch client](tasks/135-cliente.md#resultado-do-build-21) completed two installed Counter launches alongside two ART controls. The Rust client used less CPU before dispatch. Studio ran during both controls, so end-to-end timings remain inconclusive. The default build retains the Android client.
 
 [Shutdown sampling](tasks/146-escala.md#resultado-do-build-20) recorded paired observations for all 16 workers in one installed Counter run. Sampled intervals may cover only part of a process lifetime.

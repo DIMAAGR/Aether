@@ -179,3 +179,15 @@ for cli in aether-native-21 aether aether aether-native-21; do
   target/release/"$cli" run dev.aether.probes.counter -l --hold 1
 done
 ```
+
+### Aquisição depois da oferta
+
+Base a9a31e5. Em domain.rs:976–1028, somente após post bem sucedido para o ServiceManager, o broker sinaliza as duas ofertas de SystemServer. parcel.rs:729–771 enfileira no fim. session.py:3778 consome o aviso antes do spawn. O aviso não atesta publicação nem concede acesso. [Android 15 r1, frameworks/native, Apache 2.0](evidencias/135/service-r1.sha256), libs/binder/IServiceManager.cpp:135–141 e 377–448 faz getService primeiro e registra callback se ausente. cmds/servicemanager/ServiceManager.cpp:350–397 aplica canFind nos dois métodos, mas só getService pode solicitar início sob demanda. O perfil requer dois serviços já ofertados, sem inicialização tardia pelo cliente. O observador artd.rs:33–45 trata um serviço sob demanda e tem outro ciclo.
+
+Plano AET-135/136/148. Usar o mesmo pedido inicial do controle para package e activity, sem repetir checkService a cada 10 ms. Restringir o candidato ao caso imediato. Encerrar diante de nulo, ausência, exceção, descritor trocado, handle zero ou dados sobrando. Não reivindicar waitForService geral. Validar resposta sintética, repetir Counter instalado e exigir dois binder-interest com código 1, mesma identidade em U e D, apresentação, retirada e nenhum órfão. Manter semântica de lookup para os outros consumidores. Reversão por compilação comum.
+
+### Consulta imediata verificada
+
+17/12 · [Counter instalado](evidencias/135/get21.jsonl) no mesmo host, toolchain e perfil do build 21. [Onze amostras de carga](evidencias/141/native21get-load.jsonl) sem Studio ou CPU de compilação. A autoridade registrou código 1 para package e activity pelo PID 15762. Os descritores e as seis operações foram confirmados. CPU até D de 5,9515 ms, 1900952 bytes atribuídos em D. Primeiro Metal em 8583,502 ms, oito quadros apresentados, um descarte. 16/16 recolhidos, zero forçados. Ensaio isolado da feature com a CLI comum restaurada, sem promoção.
+
+Reprodução com os comandos anteriores, usando um novo nome aether-native-21-get para a cópia experimental e verificando binder-interest em authority.stderr. Logs locais run-20261217-135627.7VbA4v4b até 135751.xMQa4bUt, 49 testes com a feature, dois de ofertas no controle, Clippy e formatação. Compilação normal 135804.2AhXF2ag, CLI 135828.a8XKOShY, conferência 135845.NDLB6de8. Negativas de resposta exercitadas localmente, falta o ciclo de remoção e recusa em sessão.

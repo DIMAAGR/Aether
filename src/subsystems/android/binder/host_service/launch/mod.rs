@@ -11,24 +11,24 @@ const DENIED: ErrorKind = ErrorKind::PermissionDenied;
 const BAD: ErrorKind = ErrorKind::InvalidData;
 
 fn endpoint<'a>(client: &'a HostService, name: &str, expected: &str) -> io::Result<HeldHandle<'a>> {
-    // The offer is queued, not an acquired reference. Wait for visibility
-    // only until the supervisor's deadline. Do not replace a held proxy.
-    let deadline = Instant::now() + Duration::from_secs(40);
-    let handle = loop {
-        match client.lookup(name) {
-            Err(e) if e.kind() == ErrorKind::NotFound && Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            result => break result?,
-        }
-    };
+    // The two registrations have already been queued by SystemServer.
+    // This profile accepts only the immediate result of waitForService's
+    // initial getService. A missing proxy aborts the launch.
+    const GET_SERVICE: u32 = 1;
+    let handle = client.lookup_with(name, GET_SERVICE)?;
     let bytes = call(client, &handle, DESCRIPTOR, Writer::default())?;
-    let mut reader = Reader::new(&bytes);
+    descriptor(&bytes, expected)?;
+    Ok(handle)
+}
+
+fn descriptor(bytes: &[u8], expected: &str) -> io::Result<()> {
+    let mut reader = Reader::new(bytes);
     if reader.string()? != expected || !reader.is_empty() {
         return Err(DENIED.into());
     }
-    Ok(handle)
+    Ok(())
 }
+
 fn call(
     client: &HostService,
     handle: &HeldHandle<'_>,

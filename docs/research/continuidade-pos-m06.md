@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base a9a31e5. [Consulta imediata](../../tasks/135-cliente.md#consulta-imediata-verificada) validada em Counter. Próximo lote AET-135/136/148, verificar negativas no limite entre cliente e supervisor e automatizar a leitura das tentativas sem alterar o oráculo JNI. Espaço livre oscilando com builds externos. Conferir df antes de sessões. Nenhuma suíte de encerramento iniciada.
+
 17/12 · Base 501755e. [Build 21](../../tasks/135-cliente.md#resultado-do-build-21) experimental, controle padrão restaurado. 4/4 Counter, 64/64 filhos recolhidos. Studio só nos controles. Sem aceite de latência. Próximo lote AET-135/136/148, investigar getService versus checkService em host_service.rs, artd.rs e launch/mod.rs, espera sem sondagem, recusas de PM e AMS sem lançamento, ciclo de vida e oráculo independente. Não substituir a verificação JNI. M06, M05 e M00 autorizados no encerramento. M07 bloqueado.
 
 17/12 · Base 48875ad. [Build 20](../../tasks/146-escala.md#resultado-do-build-20) com 16/16 pares na CLI instalada e 96 testes locais, sem promoção a M07. Próxima frente AET-135/136/146, tempos do cliente no desbloqueio e despacho. installer.rs em Client recebe U e D antes de escrever ao filho. Cruzar com as ofertas do SystemServer, sem antecipar sinal nem usar o dado para autorizar. Examinar custo de ART e serviços antes da primeira oferta. M06, M05, M00 autorizados só ao cumprir pré-requisitos de encerramento.
