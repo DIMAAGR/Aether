@@ -24,3 +24,19 @@
 | Espaçamento de letras nos rótulos | Padrão da fonte | GPUI 0.3 não expõe esse ajuste. |
 | Posição da busca varia por página | Fixa no centro | Evita que o campo salte ao navegar. |
 | Seções do Settings | Acrescenta About | Versão, fontes e licenças. |
+
+## Resultado
+
+17/12/2026 · macOS 27 ARM64, Apple M3, 8 GB. O `.app` abre pelo Finder sobre o checkout principal, com o ícone fornecido pelo mantenedor. Capturas das quinze páginas em [evidencias/161](evidencias/161), comparadas lado a lado com o design.
+
+### Consumo
+
+[44 medições](evidencias/161/consumo.jsonl) de 15 s, uma página por processo, duas rodadas, com outras tarefas no Mac. Sem sessão viva, a maioria das medições do Studio ficou entre 0,01% e 0,24% de CPU, em geral com menos de 1 despertar por segundo, com 31 a 49 MB. Na TUI, até 0,3% de CPU e 7 a 10 MB. Cinco medições do Studio sem sessão passaram de 0,24% (0,54% a 3,96%) e não se repetiram na outra rodada da mesma página. Redesenho por passagem do ponteiro é hipótese, ainda sem confirmação. `measure.py` agora registra a entrada da pessoa para verificá-la.
+
+### Pendente
+
+- Abrir o Counter pelo Studio e pela TUI num caso real e confirmar que fechar a interface mantém a sessão. Até aqui só o teste sem tela, com um `aether` falso, cobre isso.
+- Repetir um caso leve do executor pelo Studio.
+- Repetir a medição de consumo com o registro de entrada.
+- Rodar os testes dos três crates, Clippy, formatação, PTY e M00 depois das últimas mudanças e do rebase.
+- Novo rebase sobre a `main` e incremento de versão no merge, que depende de autorização.
