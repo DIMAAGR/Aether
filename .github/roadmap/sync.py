@@ -118,7 +118,8 @@ def task_body(task, tasks):
     key = task["id"]
     docs = SOURCE + task["path"]
     deps = ", ".join(f"[{dep}]({SOURCE}{tasks[dep]['path']})" for dep in task["dependencies"])
-    state = task["technical_status"]
+    state = re.sub(r"(\]\()((?!https?://|mailto:)[^)]+)(\))",
+                   lambda m: f"]({urljoin(docs, m[2])})", task["technical_status"])
     criterion = task["criteria"]
     details = criterion["text"]
     if details:
@@ -262,7 +263,7 @@ query($owner:String!, $number:Int!, $cursor:String) {
 
 def project_schema(tasks):
     return {
-        "Roadmap status": list(STATUS.values()),
+        "Roadmap status": list(dict.fromkeys(STATUS.values())),
         "Priority": ["Next", "Unranked"],
         "Roadmap milestone": sorted({t["milestones"][0] if t["milestones"] else "Cross-cutting"
                                     for t in tasks.values()}),

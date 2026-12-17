@@ -15,8 +15,8 @@ SOURCE = f"{GITHUB}/blob/main/"
 TASK_ID = re.compile(r"\bAET-\d{3}\b")
 STATUS = {
     "Concluída": "Completed",
-    "Em investigação": "In progress",
     "Em andamento": "In progress",
+    "Em investigação": "Investigating",
     "Planejada": "Planned",
     "Condicional": "Conditional",
     "Bloqueada": "Blocked",
@@ -38,7 +38,7 @@ AREAS = {
     "Migração": "Architecture",
     "Pendência": "Security",
 }
-PERFORMANCE = {42, 43, 44, 64, 71, 86, 88, 90, 103, 115, 116}
+PERFORMANCE = {42, 43, 44, 64, 71, 86, 88, 90, 103, 115, 116, 132, 133, 136, 137, 141, 142, 143, 145, 146}
 ADVANCED = {"Security", "Architecture", "Android Runtime"}
 START = "<!-- aether-roadmap:start -->"
 END = "<!-- aether-roadmap:end -->"
@@ -62,7 +62,7 @@ def criteria(text, key):
     sections = re.split(r"(?m)^## +", text)
     for section in reversed(sections[1:]):
         heading, _, body = section.partition("\n")
-        if re.match(r"(Critérios|Entrega e critérios)", heading, re.I):
+        if re.match(r"(Critérios|Entrega e critérios|Matriz e aceite|Pendências de aceite|Aceite delimitado|Trabalho e aceite|Alternativas e matriz|Matriz comum)", heading, re.I):
             return {"heading": heading, "text": body.strip()}
     checks = [line for line in text.splitlines() if re.match(r"^\s*- \[[ xX]\]", line)]
     if checks:
@@ -97,6 +97,12 @@ def load():
         component = next(value for prefix, value in AREAS.items() if section.startswith(prefix))
         if int(number) in PERFORMANCE:
             component = "Performance"
+        if int(number) in {131, 147}:
+            component = "Developer Tools"
+        elif int(number) in {138, 139}:
+            component = "Security"
+        elif int(number) in {134, 135, 140, 144}:
+            component = "Architecture"
         state = next((value for prefix, value in STATUS.items() if source_state.startswith(prefix)), None)
         if state is None:
             raise ValueError(f"Unknown state for {key}: {source_state}")
@@ -137,8 +143,8 @@ def block(tasks, names, links):
     result = [
         START, "### Task progress", "",
         "Percentages show the share of tracked roadmap tasks completed. They measure the planned work in this catalogue and do not measure product completion or Android compatibility coverage.", "",
-        "| Total | Completed | In progress | Planned | Conditional | Blocked | Deferred |",
-        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         "| " + " | ".join(str(n) for n in (len(tasks), *(counts[s] for s in dict.fromkeys(STATUS.values())))) + " |",
         "", "Overall " + progress(tasks.values()), "",
         f"[GitHub Issues]({GITHUB}/issues) · [GitHub Projects]({project_url}) · [Contributing](CONTRIBUTING.md)", "",

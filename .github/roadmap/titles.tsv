@@ -128,3 +128,20 @@
 128	Protect the LockSettings key per environment
 129	Evaluate further selective replacements
 130	Consolidate QGK across Core and M00–M06
+131	Build the Rust engineering dashboard
+132	Separate public app launches from the test harness and measure each phase
+133	Trace installed Counter gestures through presentation and recovery
+134	Decouple application readiness from global Android boot
+135	Remove the auxiliary ART instance from application launch
+136	Acquire isolated workers only for active consumers
+137	Attribute Counter input latency across the presentation path
+138	Grant and revoke private SQLite WAL mappings
+139	Verify protected storage readiness and Keystore authorization
+140	Extract services and capabilities from SystemServer
+141	Eliminate redundant lookups and loading
+142	Reduce input and window resize latency
+143	Control frame queues, synchronization and idle work
+144	Separate shared infrastructure from private app state
+145	Compare graphics buffer transport and presentation paths
+146	Measure scaling, responsiveness and memory pressure
+147	Connect post-M06 evidence to the dashboard and CLI
