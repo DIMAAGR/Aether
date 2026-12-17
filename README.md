@@ -259,6 +259,8 @@ QGK is an architectural model, not a guest operating system or kernel.
 
 The [post-M06 campaign](docs/roadmap/roadmap.md#prioridade-atual) measures startup, input latency, presentation and idle resources. Cold launch below 500 ms and warm launch below 100 ms remain targets. [Counter traces](tasks/evidencias/135/catalog.jsonl) show the launch client now makes six Java Binder calls instead of eight. Host load varied across runs, so the timing data cannot isolate the effect of that change.
 
+[Temporary startup breakdown](tasks/134-prontidao.md#decomposição-do-preparo) covers 12 setup sessions. In the four final checks, the interval from SystemServer launch to storage confirmation accounted for 69–78% of setup time.
+
 [Build 15 startup measurements](tasks/135-cliente.md#resultado-do-build-15) separate audio and storage waits from checks in the supervisor. [Rust byte search](tasks/141-reuso.md#resultado-do-build-15) saved 1.12 ms per pair of searches in a replay of four logs. End-to-end launch improvements remain unverified.
 
 [Counter startup analysis](tasks/134-prontidao.md#resultado-dos-sete-lotes) found that installation and user setup accounted for 76–84% of elapsed time from session preparation to app attachment in three successful temporary launches. [SQLite concurrency checks](tasks/138-wal.md#concorrência-e-custo-de-abertura) verified reader isolation, checkpoint contention and release of the mapped WAL index using two macOS SQLite processes and a disposable database.

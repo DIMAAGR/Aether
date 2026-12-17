@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-134/135 · análise offline](../../tasks/134-prontidao.md#decomposição-do-preparo) · 25 sessões preservadas, 12 preparos com soma exata. Sem nova execução Android.
+
 [AET-134/135/141 · build 15](../../tasks/135-cliente.md#resultado-do-build-15) · Counter assinado, macOS 27 ARM64 e Android 15, [3/3](../../tasks/evidencias/135/5bad193de5.jsonl) com as rotas instalada e temporária. [Busca em bytes](../../tasks/141-reuso.md#resultado-do-build-15) equivalente nas quatro entradas e nas sequências curtas. Sem ampliação do suporte Android.
 
 [AET-138 · concorrência local](../../tasks/138-wal.md#concorrência-e-custo-de-abertura) · SQLite do macOS 3.54.0, dois processos e mapa do Aether em banco sintético, leitura estável, exclusão recíproca, checkpoint, liberação da geração e reabertura aprovados. [AET-134 · CLI](../../tasks/134-prontidao.md#resultado-dos-sete-lotes) · 19 sessões em sete casos aprovados, seis falhas fora da medição. Não amplia o suporte Android.

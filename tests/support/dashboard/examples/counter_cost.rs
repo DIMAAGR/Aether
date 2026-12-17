@@ -96,15 +96,66 @@ fn timeline(events: &[Value], first: u64) -> io::Result<Value> {
     }
     Ok(intervals)
 }
+const SETUP: [&str; 8] = [
+    "session.prepare",
+    "managed.spawn",
+    "package.offers.observed",
+    "storage.dispatch.available",
+    "direct.request",
+    "user.setup",
+    "user.login.committed",
+    "session.readiness.withdrawn",
+];
+fn setup_cost(trace: &[Value], next: u64) -> io::Result<Value> {
+    let mut end = next;
+    let mut costs = serde_json::Map::new();
+    for name in SETUP.into_iter().rev() {
+        let at = marker(trace, name)?;
+        costs.insert(name.to_owned(), json!(end.checked_sub(at).ok_or(BAD)?));
+        end = at;
+    }
+    Ok(Value::Object(costs))
+}
+
+// Android can change the displayed timezone during boot. Keep only
+// explicitly reported durations, separate from the host monotonic timeline.
+fn service_time(text: &str, times: &mut serde_json::Map<String, Value>) -> io::Result<()> {
+    let Some((name, ms)) = text
+        .split_once(" V SystemServerTiming: ")
+        .and_then(|(_, msg)| msg.split_once(" took to complete: "))
+    else {
+        return Ok(());
+    };
+    if matches!(
+        name,
+        "InitBeforeStartServices"
+            | "StartActivityManager"
+            | "StartPackageManagerService"
+            | "SetSystemProcess"
+    ) {
+        let n = ms
+            .strip_suffix("ms")
+            .ok_or(BAD)?
+            .parse::<u64>()
+            .map_err(|_| BAD)?;
+        if times.contains_key(name) {
+            return Err(BAD.into());
+        }
+        times.insert(name.to_owned(), json!(n));
+    }
+    Ok(())
+}
 fn counts(path: &Path) -> io::Result<Value> {
     if path.canonicalize()? != path || !path.is_file() {
         return Err(BAD.into());
     }
     let (mut mapped, mut rejected, mut missing) = (0, 0, 0);
     let mut health = Vec::new();
+    let mut times = serde_json::Map::new();
     for line in io::BufReader::new(fs::File::open(path)?).split(b'\n') {
         let line = line?;
         let text = String::from_utf8_lossy(&line);
+        service_time(&text, &mut times)?;
         mapped += usize::from(text.contains("recovery-index: mapped shared bytes=32768"));
         rejected += usize::from(
             text.contains("SQLiteLog: (5386)")
@@ -123,7 +174,7 @@ fn counts(path: &Path) -> io::Result<Value> {
         }
     }
     Ok(
-        json!({"mapped":mapped,"index_errors":rejected,"null_authorization":missing,"health_start_ms":health}),
+        json!({"mapped":mapped,"index_errors":rejected,"null_authorization":missing,"health_start_ms":health,"android_ms":times}),
     )
 }
 fn sessions(root: &Path, stdout: &str, temporary: bool) -> io::Result<Vec<PathBuf>> {
@@ -199,6 +250,7 @@ fn report(batch: &Path) -> io::Result<()> {
             let n = paths.len();
             let mut start = None;
             let mut prior = None;
+            let mut setup: Option<Vec<Value>> = None;
             let mut stats: Vec<Value> = Vec::new();
             for (i, p) in paths.iter().enumerate() {
                 let trace = journal(&p.join("activation.jsonl"))?;
@@ -208,6 +260,9 @@ fn report(batch: &Path) -> io::Result<()> {
                 }
                 if let Some(t) = prior {
                     stats[i - 1]["until_next_ns"] = json!(at - t);
+                    if let Some(previous) = setup.take() {
+                        stats[i - 1]["setup_ns"] = setup_cost(&previous, at)?;
+                    }
                 }
                 prior = Some(at);
                 let first = *start.get_or_insert(at);
@@ -224,6 +279,8 @@ fn report(batch: &Path) -> io::Result<()> {
                 stats.push(sample);
                 if i + 1 == n {
                     out["intervals"] = timeline(&trace, first)?;
+                } else if stats[i]["phase"] == "setup" {
+                    setup = Some(trace);
                 }
             }
             out["sessions"] = json!(stats);
@@ -247,6 +304,44 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn setup_ends_at_next_session() {
+        let mut events: Vec<_> = SETUP
+            .iter()
+            .enumerate()
+            .map(|(i, s)| json!({"event":s,"monotonic_ns":10+i}))
+            .collect();
+        let costs = setup_cost(&events, 20).unwrap();
+        assert_eq!(costs["session.readiness.withdrawn"], 3);
+        assert_eq!(
+            costs
+                .as_object()
+                .unwrap()
+                .values()
+                .map(|v| v.as_u64().unwrap())
+                .sum::<u64>(),
+            10
+        );
+        assert!(setup_cost(&events, 16).is_err());
+        events.push(events[2].clone());
+        assert!(setup_cost(&events, 20).is_err());
+        events.pop();
+        events[2]["monotonic_ns"] = json!(14);
+        assert!(setup_cost(&events, 20).is_err());
+        events.remove(2);
+        assert!(setup_cost(&events, 20).is_err());
+    }
+    #[test]
+    fn duration_requires_unique_milliseconds() {
+        let mut times = serde_json::Map::new();
+        let line = "15:57 V SystemServerTiming: StartActivityManager took to complete: 607ms";
+        service_time("unrelated", &mut times).unwrap();
+        assert!(times.is_empty());
+        assert!(service_time(line.trim_end_matches("ms"), &mut times).is_err());
+        service_time(line, &mut times).unwrap();
+        assert_eq!(times["StartActivityManager"], 607);
+        assert!(service_time(line, &mut times).is_err());
+    }
     #[test]
     fn disjoint_intervals_only() {
         let mut events: Vec<_> = STEPS

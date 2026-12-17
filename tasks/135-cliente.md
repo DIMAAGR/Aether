@@ -126,3 +126,9 @@ jq -se 'length==2 and all(.[]; .status=="APPROVED" and (.intervals | ((.storage_
 ```
 
 A última verificação usa a cópia do relatório preservada nesta entrega.
+
+### Durações do SystemServer
+
+17/12, 53f10f0. Em binder/domain.rs e offers.rs a autoridade observa os registros de package e activity do mesmo SystemServer. A notificação única seguida de EOF em await_package_offers é uma indicação de fila. Não registra o instante de publicação. No log instalado de 5bad193de5 InitBeforeStartServices inicia às 12h57 e termina às 15h57 com duração explícita de 3712 ms. Em counter_cost.rs extrair apenas as durações explícitas de inicialização, AMS, PM e SetSystemProcess no mesmo passe de counts. Não somar tempos convidados aos do supervisor. Recusar duração inválida e duplicata, manter ausências sem estimativa. Verificar em conjunto com [preparo](134-prontidao.md#decomposição-do-preparo) sem alterar Binder, ABI ou versão distribuída.
+
+[25 sessões](evidencias/134/setup-cost.jsonl) com as quatro durações presentes em android_ms. Nas cinco aberturas instaladas InitBeforeStartServices variou de 613 a 3712 ms, StartActivityManager de 227 a 1892 ms, StartPackageManagerService de 838 a 2349 ms e SetSystemProcess de 27 a 123 ms. Em 5bad193de5 foram 3712, 607, 1381 e 56 ms, respectivamente. Nenhum desses tempos mede a entrega da notificação. Próximo passo é avaliar uma observação monotônica no produtor, mantendo o protocolo de um byte e EOF.

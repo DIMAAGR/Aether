@@ -55,3 +55,25 @@ cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-d
 [Subintervalos após os proxies](135-cliente.md#separação-das-esperas-de-áudio-e-armazenamento) · em 17/12 preservar os controles e decompor storage_ns antes de alterar a prontidão. [Busca local](141-reuso.md#busca-de-prontidão-do-servidor) sem mudar o contrato Android.
 
 Build 15 · [seis sessões em duas rotas](evidencias/135/preflight15.jsonl). Da primeira preparação a core.visual.attached, 21,456 s no instalado, dos quais 13,610 s entre managed.spawn e package.offers.observed. No temporário, 53,682 s, dos quais 45,747 s (85,2%) em instalação e três preparações anteriores à sessão visual. O terceiro preparo levou 8,300 s até a próxima sessão e registrou zero alterações após nove e três. Investigar o custo de confirmar estabilidade mantendo a prova de persistência. A conexão visual precede a apresentação do primeiro quadro. [Espera e carga concorrente](135-cliente.md#resultado-do-build-15).
+
+### Decomposição do preparo
+
+17/12, 53f10f0. Antes de mudar o runtime, ampliar counter_cost.rs para dividir cada preparo temporário até o próximo session.prepare. Usar managed.spawn, package.offers.observed, storage.dispatch.available, direct.request, user.setup, user.login.committed e session.readiness.withdrawn. Medir também o intervalo externo depois da retirada. Recusar ausência, inversão, duplicata e sobreposição com a próxima sessão. Conferir a soma e a preservação dos campos anteriores em oito lotes da CLI. Comparar preparos finais sem alterações. Reverter removendo somente os novos campos do exemplo Rust.
+
+[Relatório de oito lotes](evidencias/134/setup-cost.jsonl) · 25 sessões em nove casos aprovados, seis falhas preservadas sem tempos. Os campos anteriores coincidiram e os oito intervalos somaram exatamente o tempo até a sessão seguinte em 12/12 preparos. Cada chave em setup_ns marca o início do intervalo, na ordem indicada acima, desde session.prepare. O último termina na preparação seguinte.
+
+| Último preparo por ordem de lote aprovado | Duração em s | De managed.spawn a storage.dispatch.available |
+|---|---:|---:|
+| 1 | 11,435 | 74,23% |
+| 2 | 13,619 | 77,25% |
+| 3 | 35,308 | 77,88% |
+| 4 | 8,301 | 69,21% |
+
+Nenhum dos quatro últimos preparos registrou mudança de configuração. Em 5bad193de5 foram 3,548 s até observar as ofertas após managed.spawn e 2,196 s adicionais até validar armazenamento. Depois de retirar a prontidão, 0,538 s até a preparação seguinte. Priorizar o custo do novo SystemServer e investigar se é possível confirmar estabilidade no próximo início visual antes de autorizar a interface. Qualquer proposta precisa manter a reabertura, detectar escrita tardia e impedir apresentação se houver divergência. Nenhuma etapa foi dispensada.
+
+17/12, rustc 1.100.1 no macOS 27 ARM64. 14 testes do painel e seis do exemplo, Clippy e análise offline aprovados. Logs locais 131320.ZI5tXHip, 131322.l1oesusI, 131324.Qos9gost e 131342.qCyX0heo. Reproduzir com os lotes retidos em zsh, depois verificar a cópia de stdout preservada.
+
+```sh
+cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example counter_cost -- target/differential/suites/m06/*{596056d522,684ed2bd37,52a2c2581a,2712b125ce,5fdb6591bc,2bd48e055d,1bb8f1fc4f,5bad193de5}
+jq -se --slurpfile old tasks/evidencias/134/counter-cost.jsonl --slurpfile latest tasks/evidencias/135/preflight15.jsonl '([.[] | if .sessions then .sessions |= map(del(.setup_ns,.android_ms)) else . end] == ($old+$latest)) and ([.[].sessions[]?]| length==25 and all(.[]; (.android_ms|length)==4)) and ([.[].sessions[]?|select(.phase=="setup")]|length==12 and all(.[]; (.setup_ns|length)==8 and (.setup_ns|add)==.until_next_ns))' tasks/evidencias/134/setup-cost.jsonl
+```

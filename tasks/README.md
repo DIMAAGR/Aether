@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Análise de 25 sessões](134-prontidao.md#decomposição-do-preparo) · 12 preparos conferidos e [durações do Android](135-cliente.md#durações-do-systemserver) separadas dos intervalos do supervisor.
+
 [Build 15 · 3/3 na CLI](135-cliente.md#resultado-do-build-15) · [Busca em Rust](141-reuso.md#resultado-do-build-15) e tempos de áudio e armazenamento verificados. Próximo passo é medir a publicação de PM e AMS e a confirmação de estabilidade do usuário.
 
 Prioridade atual · [Abertura e preparo do usuário](134-prontidao.md#resultado-dos-sete-lotes), [cliente e armazenamento](135-cliente.md#cronologia-do-cliente-e-armazenamento) e [concorrência do WAL](138-wal.md#concorrência-e-custo-de-abertura). AET-148 segue incremental nas frentes de desempenho.
