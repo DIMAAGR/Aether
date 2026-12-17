@@ -1,6 +1,6 @@
 window.AETHER_DATA = {
   "snapshot": "2026-12-16",
-  "revision": "ee07337cc60ea5ccb89292ae34f144bd57e48b5f",
+  "revision": "8366388eeceb66a726242b5a47468fa72b2f0c40",
   "apps": [
     {
       "id": "fixture-hello",
@@ -45,7 +45,7 @@ window.AETHER_DATA = {
         "counter-first.png",
         "counter-close.png"
       ],
-      "receipts": 64,
+      "receipts": 95,
       "origin": "Aether",
       "icon": "assets/aether-mark.png",
       "iconSource": "Aether project mark (controlled fixture identifier)"
@@ -69,7 +69,7 @@ window.AETHER_DATA = {
         "input-panel.png",
         "input-close.png"
       ],
-      "receipts": 17,
+      "receipts": 30,
       "origin": "Aether",
       "icon": "assets/aether-mark.png",
       "iconSource": "Aether project mark (controlled fixture identifier)"
@@ -86,14 +86,14 @@ window.AETHER_DATA = {
       "abi": [
         "arm64-v8a"
       ],
-      "reason": "Scrolled from line 1 to lines 8\u201320 in the repeated case.",
+      "reason": "Resized through square, landscape and portrait windows. Scrolled to row 24.",
       "date": "2026-12-16",
       "reports": 1,
       "images": [
         "layout-first.png",
         "layout-close.png"
       ],
-      "receipts": 26,
+      "receipts": 65,
       "origin": "Aether",
       "icon": "assets/aether-mark.png",
       "iconSource": "Aether project mark (controlled fixture identifier)"
@@ -105,7 +105,7 @@ window.AETHER_DATA = {
       "framework": "Android",
       "status": "Untested",
       "kind": "Unavailable artifact",
-      "version": "\u2014",
+      "version": "—",
       "package": "Not resolved",
       "abi": [],
       "minSdk": [],
@@ -271,7 +271,7 @@ window.AETHER_DATA = {
       "framework": "Android",
       "status": "Untested",
       "kind": "Unavailable artifact",
-      "version": "\u2014",
+      "version": "—",
       "package": "Not resolved",
       "abi": [],
       "minSdk": [],
@@ -882,11 +882,11 @@ window.AETHER_DATA = {
       "framework": "Flutter",
       "status": "Untested",
       "kind": "Planned fixture",
-      "version": "\u2014",
-      "package": "\u2014",
+      "version": "—",
+      "package": "—",
       "abi": [],
       "reason": "M07 is not yet validated.",
-      "date": "\u2014",
+      "date": "—",
       "reports": 0,
       "origin": "Aether",
       "icon": "assets/aether-mark.png",
@@ -899,11 +899,11 @@ window.AETHER_DATA = {
       "framework": "Unknown",
       "status": "Untested",
       "kind": "Not tested",
-      "version": "\u2014",
-      "package": "\u2014",
+      "version": "—",
+      "package": "—",
       "abi": [],
       "reason": "No verified execution report.",
-      "date": "\u2014",
+      "date": "—",
       "reports": 0,
       "origin": "External",
       "iconSource": "No verified icon available"
@@ -915,11 +915,11 @@ window.AETHER_DATA = {
       "framework": "Unknown",
       "status": "Untested",
       "kind": "Not tested",
-      "version": "\u2014",
-      "package": "\u2014",
+      "version": "—",
+      "package": "—",
       "abi": [],
       "reason": "No verified execution report.",
-      "date": "\u2014",
+      "date": "—",
       "reports": 0,
       "origin": "External",
       "iconSource": "No verified icon available"
@@ -931,17 +931,27 @@ window.AETHER_DATA = {
       "framework": "Unknown",
       "status": "Untested",
       "kind": "Not tested",
-      "version": "\u2014",
-      "package": "\u2014",
+      "version": "—",
+      "package": "—",
       "abi": [],
       "reason": "No verified execution report.",
-      "date": "\u2014",
+      "date": "—",
       "reports": 0,
       "origin": "External",
       "iconSource": "No verified icon available"
     }
   ],
   "commits": [
+    {
+      "hash": "452d8eb",
+      "date": "2026-12-17",
+      "subject": "Align 147 engineering tasks with the roadmap and publish Post-M06 evidence"
+    },
+    {
+      "hash": "8366388",
+      "date": "2026-12-16",
+      "subject": "Close M06 after 43 graphical cases, 32 M05 cases and the M00 baseline"
+    },
     {
       "hash": "ee07337",
       "date": "2026-12-16",
@@ -972,5 +982,260 @@ window.AETHER_DATA = {
       "date": "2026-12-16",
       "subject": "Composite the authorized Input selection panel over the retained Metal surface"
     }
+  ],
+  "graphics": {
+    "batch": "20261216-153853-f5779874ca",
+    "samples": [
+      {
+        "name": "Hello",
+        "seconds": 14.147,
+        "receipts": 1,
+        "workers": 44
+      },
+      {
+        "name": "Counter",
+        "seconds": 12.415,
+        "receipts": 95,
+        "workers": 44
+      },
+      {
+        "name": "Input",
+        "seconds": 15.367,
+        "receipts": 30,
+        "workers": 44
+      },
+      {
+        "name": "Keyboard",
+        "seconds": 11.762,
+        "receipts": 37,
+        "workers": 44
+      },
+      {
+        "name": "Layout",
+        "seconds": 12.617,
+        "receipts": 65,
+        "workers": 44
+      }
+    ]
+  },
+  "hostOperations": [
+    {
+      "mode": "inode-cli",
+      "median": 11.201,
+      "p95": 23.416
+    },
+    {
+      "mode": "inode-native",
+      "median": 0.135,
+      "p95": 0.344
+    },
+    {
+      "mode": "ready-poll",
+      "median": 32.872,
+      "p95": 35.284
+    },
+    {
+      "mode": "ready-kqueue",
+      "median": 3.195,
+      "p95": 3.386
+    }
+  ],
+  "counterTrials": [
+    {
+      "source": "public-before-cache.jsonl",
+      "variant": "before-cache",
+      "batch": "fdcfac0884",
+      "cached": 11,
+      "system_count": 18,
+      "scan_ms": 650,
+      "first_ms": 15870.113,
+      "drops": 1
+    },
+    {
+      "source": "public-before-cache.jsonl",
+      "variant": "before-cache",
+      "batch": "e2a5e9170d",
+      "cached": 11,
+      "system_count": 18,
+      "scan_ms": 650,
+      "first_ms": 14994.097,
+      "drops": 0
+    },
+    {
+      "source": "public-directory-cache.jsonl",
+      "variant": "directory-cache",
+      "batch": "45d3787281",
+      "cached": 15,
+      "system_count": 18,
+      "scan_ms": 463,
+      "first_ms": 17749.892,
+      "drops": 1
+    },
+    {
+      "source": "public-apfs.jsonl",
+      "variant": "apfs",
+      "batch": "23e3e8277e",
+      "cached": 16,
+      "system_count": 18,
+      "scan_ms": 238,
+      "first_ms": 21284.785,
+      "drops": 0
+    },
+    {
+      "source": "public-renderer.jsonl",
+      "variant": "renderer",
+      "batch": "0059f6924e",
+      "cached": 16,
+      "system_count": 18,
+      "scan_ms": 296,
+      "first_ms": 25221.606,
+      "drops": 6
+    },
+    {
+      "source": "public-preflight.jsonl",
+      "variant": "preflight",
+      "batch": "365d1b02d0",
+      "cached": 16,
+      "system_count": 18,
+      "scan_ms": 231,
+      "first_ms": 17015.436,
+      "drops": 1
+    },
+    {
+      "source": "public-storage-dispatch.jsonl",
+      "variant": "storage-dispatch",
+      "batch": "2aaec0a8a3",
+      "cached": 16,
+      "system_count": 18,
+      "scan_ms": 216,
+      "first_ms": 14120.338,
+      "drops": 1
+    },
+    {
+      "source": "public-focus.jsonl",
+      "variant": "focus",
+      "batch": "c04d30c352",
+      "cached": 16,
+      "system_count": 18,
+      "scan_ms": 225,
+      "first_ms": 13926.652,
+      "drops": 1
+    }
+  ],
+  "postM06": [
+    [
+      "AET-119",
+      "Native window authority",
+      "In progress",
+      124
+    ],
+    [
+      "AET-125",
+      "On-demand capabilities",
+      "In progress",
+      130
+    ],
+    [
+      "AET-130",
+      "Core consolidation",
+      "In progress",
+      135
+    ],
+    [
+      "AET-132",
+      "Public launch path",
+      "In progress",
+      137
+    ],
+    [
+      "AET-133",
+      "Counter execution trace",
+      "Completed",
+      138
+    ],
+    [
+      "AET-134",
+      "Launch without global boot",
+      "In progress",
+      139
+    ],
+    [
+      "AET-135",
+      "Remove auxiliary ART",
+      "In progress",
+      140
+    ],
+    [
+      "AET-136",
+      "Worker activation",
+      "In progress",
+      141
+    ],
+    [
+      "AET-137",
+      "Click latency",
+      "In progress",
+      142
+    ],
+    [
+      "AET-138",
+      "Private WAL and revocation",
+      "Investigating",
+      143
+    ],
+    [
+      "AET-139",
+      "Protected storage and Keystore",
+      "In progress",
+      144
+    ],
+    [
+      "AET-140",
+      "SystemServer dependencies",
+      "In progress",
+      145
+    ],
+    [
+      "AET-141",
+      "Reuse and redundant work",
+      "In progress",
+      146
+    ],
+    [
+      "AET-142",
+      "Input and resizing",
+      "In progress",
+      147
+    ],
+    [
+      "AET-143",
+      "Frame pacing and idle costs",
+      "In progress",
+      148
+    ],
+    [
+      "AET-144",
+      "Service sharing",
+      "Investigating",
+      149
+    ],
+    [
+      "AET-145",
+      "Buffer transport",
+      "Investigating",
+      150
+    ],
+    [
+      "AET-146",
+      "Scaling and memory pressure",
+      "Planned",
+      151
+    ],
+    [
+      "AET-147",
+      "Dashboard and CLI",
+      "Planned",
+      152
+    ]
   ]
 };
