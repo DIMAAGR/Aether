@@ -1,6 +1,6 @@
 [package]
 name = "aether-admin"
-version = "0.6.2+10"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Modelo administrativo compartilhado pelas interfaces do Aether"

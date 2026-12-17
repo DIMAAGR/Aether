@@ -1,11 +1,23 @@
-// Draws the app icon from the project mark: swift icon.swift mark.png icon.icns
+// Fits the supplied artwork to the macOS icon grid: swift icon.swift icon.png icon.icns
 import AppKit
 
-let source = NSImage(contentsOfFile: CommandLine.arguments[1])!
+let art = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))!
 let output = URL(fileURLWithPath: CommandLine.arguments[2])
 let set = FileManager.default.temporaryDirectory
     .appendingPathComponent("aether-\(ProcessInfo.processInfo.processIdentifier).iconset")
 try! FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
+
+// The plate is what the artwork leaves opaque. Apple's grid gives it 824 of 1024.
+var plate = (left: art.pixelsWide, top: art.pixelsHigh, right: 0, bottom: 0)
+for y in 0..<art.pixelsHigh {
+    for x in 0..<art.pixelsWide where art.colorAt(x: x, y: y)!.alphaComponent > 0.5 {
+        plate = (min(plate.left, x), min(plate.top, y), max(plate.right, x + 1), max(plate.bottom, y + 1))
+    }
+}
+let side = CGFloat(max(plate.right - plate.left, plate.bottom - plate.top))
+let middle = CGPoint(
+    x: CGFloat(plate.left + plate.right) / 2,
+    y: CGFloat(art.pixelsHigh) - CGFloat(plate.top + plate.bottom) / 2)
 
 func draw(_ pixels: Int) -> Data {
     let bitmap = NSBitmapImageRep(
@@ -15,18 +27,11 @@ func draw(_ pixels: Int) -> Data {
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
     NSGraphicsContext.current!.imageInterpolation = .high
-    let unit = CGFloat(pixels) / 1024
-    let plate = NSRect(x: 100 * unit, y: 100 * unit, width: 824 * unit, height: 824 * unit)
-    let shape = NSBezierPath(roundedRect: plate, xRadius: 185 * unit, yRadius: 185 * unit)
-    NSGradient(
-        starting: NSColor(srgbRed: 0.078, green: 0.122, blue: 0.208, alpha: 1),
-        ending: NSColor(srgbRed: 0.035, green: 0.059, blue: 0.114, alpha: 1))!
-        .draw(in: shape, angle: -90)
-    let height = 500 * unit
-    let width = height * source.size.width / source.size.height
-    source.draw(in: NSRect(
-        x: (CGFloat(pixels) - width) / 2, y: (CGFloat(pixels) - height) / 2,
-        width: width, height: height))
+    let scale = CGFloat(pixels) * 824 / 1024 / side
+    let center = CGFloat(pixels) / 2
+    art.draw(in: NSRect(
+        x: center - middle.x * scale, y: center - middle.y * scale,
+        width: CGFloat(art.pixelsWide) * scale, height: CGFloat(art.pixelsHigh) * scale))
     NSGraphicsContext.restoreGraphicsState()
     return bitmap.representation(using: .png, properties: [:])!
 }

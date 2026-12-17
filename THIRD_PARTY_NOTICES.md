@@ -35,6 +35,26 @@ Android images or proprietary Google components. The existing collection and
 verification procedure is documented in the provenance register. This source
 inventory does not certify compliance for an arbitrary future binary distribution.
 
+## Aether Studio
+
+The Studio application in `interfaces/studio` embeds or links the following
+works. Their license files are stored next to the assets and copied into the
+bundle.
+
+| Component | License | Notes |
+| --- | --- | --- |
+| [Geist](https://github.com/vercel/geist-font) | OFL-1.1 | Static faces, unmodified. [License](interfaces/studio/assets/fonts/Geist-OFL.txt) |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | OFL-1.1 | Static faces, unmodified. [License](interfaces/studio/assets/fonts/JetBrainsMono-OFL.txt) |
+| [Font Awesome Free 6.7.2](https://fontawesome.com) | CC-BY-4.0 (icons) | SVG icons with the `viewBox` adjusted to a square. [License](interfaces/studio/assets/icons/LICENSE.txt) |
+| [GPUI 0.3.0](https://crates.io/crates/gpui/0.3.0) | Apache-2.0 | Linked. `src/input.rs` adapts its `input` example. |
+
+The other linked crates are listed with exact versions in the Studio
+[Cargo.lock](interfaces/studio/Cargo.lock). On macOS they declare MIT,
+Apache-2.0, BSD-2-Clause, BSD-3-Clause, Zlib,
+Unicode-3.0, Unlicense or MPL-2.0 (`option-ext`, and `cbindgen` at build time
+only). A distributed bundle must carry their individual notices. That work
+belongs to [AET-167](tasks/167-distribuicao-studio.md).
+
 ## Rust dependencies
 
 The following inventory corresponds to the checked-in [Cargo.lock](Cargo.lock).

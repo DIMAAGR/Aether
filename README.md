@@ -123,7 +123,7 @@ Performance advantages over existing Android solutions will only be claimed when
 | Graphics and input | AppKit, Metal, pointer, keyboard, resize and independent window shutdown verified on controlled APKs |
 | Flutter compatibility | 📋 Planned |
 | Application installation | Signed probes on a provisioned environment |
-| Developer tools | [Rust test dashboard](tasks/131-dashboard.md) in development. ADB integration remains planned. |
+| Developer tools | [Rust test dashboard](tasks/131-dashboard.md) and [Aether Studio](tasks/161-aether-studio.md) in development. ADB integration remains planned. |
 
 Implemented capabilities are currently limited to controlled, audited artifacts and the documented compatibility profile.
 
@@ -249,6 +249,7 @@ QGK is an architectural model, not a guest operating system or kernel.
 | C / C++ | Native fixtures, interoperability and upstream components |
 | AOSP | Original Android components and reference behavior |
 | Darwin | Host operating system integration |
+| Ratatui and GPUI | Terminal dashboard and Aether Studio |
 | Flutter | Planned desktop launcher and developer-facing interfaces |
 
 [Explore the architecture →](docs/architecture/arquitetura.md)
@@ -386,6 +387,8 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 [Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.4 (build 30)**. The Tests tab follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
 
 [Verified parser cache](tasks/141-reuso.md#resultado-do-build-25) · The Rust supervisor checks the installed code and volume before reusing Android package metadata during user preparation. The [selective Counter run](tasks/evidencias/141/c004765ed8.jsonl) passed installation, all three preparation passes and launch. An earlier run missed a display audio callback. The check for both calls remains in place.
+
+[Aether Studio](docs/architecture/interfaces.md) · A native macOS app for managing apps, sessions, tests, performance evidence and project work, built in Rust with GPUI. Run `interfaces/studio/bundle.sh` and open `target/studio/Aether Studio.app`. It reads the same files as the dashboard and asks the CLI to act, so closing it never stops an app. The dashboard gained a Runtime tab (`7`), a command palette (`Ctrl+P`) and confirmed app launch (`x`). [Screenshots and measurements](tasks/161-aether-studio.md#resultado)
 
 [Counter performance](tasks/147-painel.md#resultado-do-build-18) · Use `aether dashboard --run <id> --tab Performance` to inspect the selected batch offline. The installed and temporary routes show separate times to visual attachment and first Metal presentation, alongside sampled CPU, memory, worker cleanup and dropped drawables.
 
@@ -656,6 +659,14 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-131](tasks/131-dashboard.md) · [#136](https://github.com/DIMAAGR/Aether/issues/136) | Build the Rust engineering dashboard | In progress |
 | [AET-147](tasks/147-painel.md) · [#152](https://github.com/DIMAAGR/Aether/issues/152) | Connect post-M06 evidence to the dashboard and CLI | Planned |
 | [AET-148](tasks/148-sessao-rust.md) | Migrate Android session supervision to Rust | In progress |
+| [AET-160](tasks/160-modelo-administrativo.md) | Share one administrative model between the dashboard and Studio | In progress |
+| [AET-161](tasks/161-aether-studio.md) | Build Aether Studio for macOS | In progress |
+| [AET-162](tasks/162-evolucao-tui.md) | Extend the terminal dashboard with Runtime and QGK views | In progress |
+| [AET-163](tasks/163-contrato-instalacoes.md) | Define the contract for listing, resetting and removing installed apps | Planned |
+| [AET-164](tasks/164-contrato-sessoes.md) | Define the contract for publishing and stopping sessions | Planned |
+| [AET-165](tasks/165-contrato-gates.md) | Define the contract for inspecting runtime gates | Planned |
+| [AET-166](tasks/166-contrato-benchmarks.md) | Run one benchmark series from the CLI | Planned |
+| [AET-167](tasks/167-distribuicao-studio.md) | Sign, notarize and distribute Aether Studio | Planned |
 
 </details>
 
@@ -934,6 +945,7 @@ Filesystem, network, IPC, application permissions and third-party APK admission 
 | :--- | :--- |
 | Project vision | [Technical strategy](docs/foundation/estrategia.md) |
 | Architecture | [System architecture](docs/architecture/arquitetura.md) |
+| Administrative interfaces | [CLI, terminal dashboard and Aether Studio](docs/architecture/interfaces.md) |
 | Worker ABI | [Five direct C calls, frame fingerprints and verified worker lifetime](tasks/104-contratos-origem-worker.md) |
 | Supervision and diagnosis | [Public types, API reexports and stability results](tasks/106-contratos-supervisao-diagnostico.md) |
 | ELF loader and runner | [Segment mapping, binding, bounded inputs and streamed reports](tasks/107-estrutura-loader-runner.md) |

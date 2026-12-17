@@ -27,9 +27,8 @@ pub mod workspace;
 #[path = "../../../src/release.rs"]
 mod release_label;
 
-/// Release identity of the interfaces, kept equal to the root manifest.
+/// Release identifiers, in the format of the root manifest.
 pub mod release {
-    pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
     pub fn valid(value: &str) -> bool {
         super::release_label::valid(value)
     }

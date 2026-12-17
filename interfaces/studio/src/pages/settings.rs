@@ -272,7 +272,7 @@ impl Studio {
             6 => safety(self, cx),
             _ => col()
                 .child(title("About"))
-                .child(pair("Studio", release::label(release::CURRENT), 120.))
+                .child(pair("Studio", release::label(crate::version()), 120.))
                 .child(pair("Aether", self.data.build.installed.clone().unwrap_or("open Overview to read it".into()), 120.))
                 .child(pair("Interface", "GPUI 0.3 · Metal", 120.))
                 .child(pair("Fonts", "Geist, JetBrains Mono (OFL 1.1)", 120.))

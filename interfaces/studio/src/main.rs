@@ -54,6 +54,8 @@ pub struct Launch {
     pub page: Option<Page>,
     pub appearance: Option<prefs::Appearance>,
     pub user: bool,
+    /// Opens without taking the keyboard from the application in use.
+    pub background: bool,
     pub size: Option<(f32, f32)>,
     pub state: Vec<String>,
 }
@@ -81,6 +83,7 @@ fn arguments() -> Result<Launch, String> {
                 })
             }
             "--user" => l.user = true,
+            "--background" => l.background = true,
             "--size" => {
                 let v = value()?;
                 let (w, h) = v.split_once('x').ok_or("--size WIDTHxHEIGHT")?;
@@ -91,10 +94,7 @@ fn arguments() -> Result<Launch, String> {
             }
             "--state" => l.state.push(value()?),
             "--version" => {
-                println!(
-                    "aether-studio {}",
-                    aether_admin::release::label(aether_admin::release::CURRENT)
-                );
+                println!("aether-studio {}", aether_admin::release::label(version()));
                 std::process::exit(0);
             }
             // LaunchServices may pass a process serial number.
@@ -103,6 +103,15 @@ fn arguments() -> Result<Launch, String> {
         }
     }
     Ok(l)
+}
+
+/// Studio is delivered with the runtime it administers, so both carry the
+/// version of the root manifest.
+pub fn version() -> &'static str {
+    include_str!("../../../Cargo.toml")
+        .lines()
+        .find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"'))
+        .unwrap_or_default()
 }
 
 /// Path of a `file://` URL that names an APK.
@@ -200,11 +209,13 @@ fn main() {
             }
         })
         .detach();
+        let front = !launch.background;
         let (w, h) = launch.size.unwrap_or((1440., 1024.));
         let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
         let opening = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                focus: front,
                 window_min_size: Some(size(px(820.), px(560.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Aether Studio".into()),
@@ -230,12 +241,18 @@ fn main() {
             }
         })
         .detach();
-        cx.activate(true);
+        if front {
+            cx.activate(true);
+        }
     });
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_version_is_the_runtime_version() {
+        assert!(aether_admin::release::label(super::version()).contains("build "));
+    }
     #[test]
     fn only_local_packages_open() {
         let p = |u: &str| super::package(u).map(|p| p.to_string_lossy().into_owned());

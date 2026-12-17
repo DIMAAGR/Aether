@@ -12,6 +12,8 @@
 
 O subsistema Android reúne as partes de nível mais alto, como ART, bibliotecas de classes, recursos de APK e serviços do framework. O protocolo e o driver Binder são problemas distintos: um serviço Android produz mensagens Binder, enquanto a Linux Personality fornece as operações de transporte esperadas pelo cliente se o caminho escolhido exigir compatibilidade nesse nível. A ponte gráfica liga superfícies e buffers do Android à apresentação nativa. [Visão da pilha Android](../foundation/android.md)
 
+CLI, TUI e Aether Studio são [interfaces administrativas](interfaces.md) sobre o mesmo runtime e não ocupam nenhuma dessas fronteiras.
+
 ## Escolha de implementação por contrato
 
 **Direção estratégica.** Instruções compatíveis podem executar diretamente na CPU. Para cada contrato Android, Host Native First orienta investigar a capacidade nativa do hospedeiro e escolhê-la quando a prova demonstrar equivalência, segurança e custo de integração aceitável. Upstream First orienta a seleção de componentes Android quando eles preservam melhor o comportamento exigido. As duas escolhas podem coexistir na mesma sessão. Implementações próprias atendem a partes do contrato sem alternativa adequada. [ADR 018](../decisions/decisoes.md#adr-018--host-native-first--native-capability-reuse) · [Matriz de reaproveitamento](../compatibility/host-native-first.md)
