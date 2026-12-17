@@ -1,4 +1,4 @@
-use super::mapping::Backing;
+use super::mapping::{Backing, ViewSource};
 use super::{AddressSpace, ImagePurpose, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::residency::ResidentPages;
 use std::{ops::Range, os::unix::fs::MetadataExt};
@@ -90,11 +90,17 @@ impl AddressSpace {
         for mapping in &self.owned {
             let shared = matches!(
                 mapping.backing,
-                Backing::SharedReadOnlyFile | Backing::SharedMemory { .. }
+                Backing::SharedReadOnlyFile | Backing::RecoveryIndex | Backing::SharedMemory { .. }
             );
             let view = if let Some(f) = &mapping.file {
-                let stat = f.file.metadata().map_err(host)?;
-                Map::new(&f.name, f.offset, stat.dev(), stat.ino(), shared)
+                let (dev, ino) = match &f.source {
+                    ViewSource::File(file) => {
+                        let stat = file.metadata().map_err(host)?;
+                        (stat.dev(), stat.ino())
+                    }
+                    ViewSource::Index { key, .. } => *key,
+                };
+                Map::new(&f.name, f.offset, dev, ino, shared)
             } else {
                 Map::new(b"", 0, 0, 0, shared)
             };

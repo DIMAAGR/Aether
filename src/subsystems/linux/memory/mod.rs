@@ -15,6 +15,8 @@ use super::Pending;
 use crate::platforms::memory::{anonymous, protection_at};
 use std::ops::Range;
 
+// First SQLite WAL index block, two guest pages on this profile.
+pub(super) const RECOVERY_INDEX_BYTES: u64 = 32 * 1024;
 mod mapping;
 use mapping::{Backing, Mapping};
 pub(super) use mapping::{FileMapping, MappingSource};
@@ -116,7 +118,7 @@ impl AddressSpace {
                     .is_some_and(|end| end <= mapping.range.end)
                 && mapping.backing == Backing::BinderReceiver
                 && mapping.file.as_ref().is_some_and(|view| {
-                    std::sync::Arc::ptr_eq(&view.file, file)
+                    matches!(&view.source, mapping::ViewSource::File(source) if std::sync::Arc::ptr_eq(source, file))
                         && view
                             .offset
                             .checked_add((address - mapping.range.start) as u64)

@@ -637,6 +637,15 @@ pub fn grant_data_volume(root: std::fs::File) -> std::io::Result<()> {
         .grant_volume(root)
 }
 
+/// Opt in only after SystemServer admission on a disposable volume.
+#[doc(hidden)]
+pub fn grant_recovery_index() -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_recovery_index()
+}
+
 /// Private, single-consumer link to the session's default display provider.
 #[doc(hidden)]
 pub fn grant_probe_display(stream: std::os::unix::net::UnixStream) -> std::io::Result<()> {

@@ -1,6 +1,6 @@
 //! Mapeamento Darwin de dados a partir de um objeto de arquivo já aberto.
 use super::{Protection, page_size};
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
 use std::{fs::File, io};
 
 pub(crate) fn lock_exclusive(file: BorrowedFd<'_>) -> io::Result<()> {
@@ -11,7 +11,25 @@ pub(crate) fn lock_exclusive(file: BorrowedFd<'_>) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "keystore")]
+/// Exclusive ownership of a volume writer, shared with its live mappings.
+/// Closing an individual duplicate does not establish synchronous withdrawal.
+#[derive(Debug)]
+pub(crate) struct WriterLease(File);
+
+impl WriterLease {
+    pub(crate) fn acquire(root: &File) -> io::Result<Self> {
+        let pin = root.try_clone()?;
+        lock_exclusive(pin.as_fd())?;
+        Ok(Self(pin))
+    }
+}
+
+impl Drop for WriterLease {
+    fn drop(&mut self) {
+        unlock(self.0.as_fd());
+    }
+}
+
 pub(crate) fn unlock(file: BorrowedFd<'_>) {
     // SAFETY: the descriptor remains live through flock. Closing the last
     // descriptor also releases the lock if explicit unlock fails.

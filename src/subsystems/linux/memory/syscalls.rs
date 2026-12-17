@@ -1,4 +1,4 @@
-use super::mapping::{Backing, FileMapping, FileView, MappingSource};
+use super::mapping::{Backing, FileMapping, FileView, MappingSource, ViewSource};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at, protections};
 use crate::platforms::thread_pointer::publish_fixed_code;
@@ -102,6 +102,48 @@ impl AddressSpace {
 
                     Some(file)
                 }
+                Some(MappingSource::RecoveryIndex {
+                    file,
+                    lease,
+                    name,
+                    key,
+                }) => {
+                    if flags != MAP_SHARED || prot != PROT_READ | PROT_WRITE {
+                        return Ok(-EACCES);
+                    }
+                    if offset != 0 || len != super::RECOVERY_INDEX_BYTES {
+                        return Ok(-EINVAL);
+                    }
+                    // SAFETY: an admitted, fully allocated range on a pinned
+                    // inode. No fixed placement or execution. The lease guards
+                    // against shrinking through every split until last unmap.
+                    let start = unsafe {
+                        file::map(
+                            file.as_fd(),
+                            None,
+                            len as usize,
+                            0,
+                            true,
+                            Protection::ReadWrite,
+                        )
+                    }
+                    .map_err(host)?;
+                    if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+                        eprintln!("recovery-index: mapped shared bytes={len}");
+                    }
+                    self.insert(
+                        start..start + len as usize,
+                        Backing::RecoveryIndex,
+                        None,
+                        Some(FileView {
+                            _credit: None,
+                            name,
+                            offset,
+                            source: ViewSource::Index { _lease: lease, key },
+                        }),
+                    );
+                    return Ok(start as i64);
+                }
                 Some(MappingSource::Binder(binder)) => {
                     return self.map_binder_receiver(
                         args,
@@ -145,7 +187,7 @@ impl AddressSpace {
             _credit: None,
             name: f.name.clone(),
             offset,
-            file: Arc::clone(&f.file),
+            source: ViewSource::File(Arc::clone(&f.file)),
         });
         let exec_file = file.is_some() && prot == PROT_READ | PROT_EXEC;
         let at = if fixed {
@@ -217,7 +259,7 @@ impl AddressSpace {
                         // The segment of data follows, and may begin in the same
                         // page of the file.
                         matches!(m.backing, Backing::Relro { .. })
-                            && m.file.as_ref().is_some_and(|f| Arc::ptr_eq(&f.file, &file))
+                            && m.file.as_ref().is_some_and(|f| matches!(&f.source, ViewSource::File(source) if Arc::ptr_eq(source, &file)))
                     })
                 {
                     return Err(Pending("mmap do PT_LOAD com RELRO diverge do recorte"));
@@ -310,7 +352,7 @@ impl AddressSpace {
                 _credit: view.credit,
                 name: Arc::from(view.name),
                 offset: 0,
-                file: view.memory,
+                source: ViewSource::File(view.memory),
             }),
         );
         Ok(start as i64)
@@ -354,7 +396,7 @@ impl AddressSpace {
             _credit: None,
             name: Arc::from(binder.device()),
             offset: 0,
-            file: Arc::clone(&backing),
+            source: ViewSource::File(Arc::clone(&backing)),
         };
         self.insert(
             start..start + len,

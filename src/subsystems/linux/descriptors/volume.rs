@@ -3,6 +3,7 @@
 //! Each inode carries its Android identity. Every call is checked against it
 //! the way Linux does: permission bits first, then the session's SELinux
 //! policy. The paths other grants own keep their own rules and come first.
+mod recovery;
 use super::{
     Content, Descriptor, Descriptors, FileResource, O_CLOEXEC, O_DIRECTORY, O_LARGEFILE,
     O_NOFOLLOW, O_PATH,
@@ -101,6 +102,7 @@ pub(super) enum Backing {
 
 pub(super) struct Volume {
     root: File,
+    recovery: RefCell<recovery::Index>,
     apk_reader: bool,
     filesystem: [u8; 120],
     policy: Policy,
@@ -410,6 +412,7 @@ impl Volume {
         )?;
         let file = open_host(parent, name, flags)?;
         if flags & O_TRUNC != 0 {
+            self.recovery.borrow().allow_resize(&file, 0)?;
             file.set_len(0).map_err(host)?;
         }
         Ok(file)
@@ -710,6 +713,11 @@ impl Descriptors {
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
             domain.access_vector(tid, label, class)
         });
+        if !apk_reader {
+            // An old writer may still own mapped fragments. All writable
+            // admissions (including fallback profiles) honor the same lock.
+            crate::platforms::memory::file::lock_exclusive(std::os::fd::AsFd::as_fd(&root))?;
+        }
         self.attach_volume(root, filesystem, policy, apk_reader)
     }
 
@@ -739,6 +747,7 @@ impl Descriptors {
         Identity::of(&root)?;
         self.volume = Some(Volume {
             root,
+            recovery: RefCell::default(),
             apk_reader,
             filesystem,
             policy,
@@ -1341,6 +1350,12 @@ impl Descriptors {
             if length > MAX_FILE_SIZE {
                 return Err(EFBIG);
             }
+            self.volume
+                .as_ref()
+                .ok_or(EIO)?
+                .recovery
+                .borrow()
+                .allow_resize(&resource.file, length)?;
             resource.file.set_len(length).map_err(host)?;
             Ok(0)
         };

@@ -1189,7 +1189,7 @@ impl Descriptors {
             .resource(number)
             .is_some_and(|f| f.private_mode.is_some())
         {
-            return None;
+            return self.recovery_mapping(number);
         }
         let file = self.resolve_io(number)?;
         Some(super::memory::MappingSource::File(
@@ -1293,6 +1293,7 @@ impl Descriptors {
             }
         }
         let descriptor = self.opened.remove(&number)?;
+        self.release_recovery_locks(&descriptor);
         self.notify_file(
             &descriptor,
             if descriptor.status_flags & 3 != 0 {

@@ -12,6 +12,7 @@ pub(super) enum Backing {
     Anonymous,
     PrivateFile,
     SharedReadOnlyFile,
+    RecoveryIndex,
     BinderReceiver,
     ExecutableFile,
     Relro { sealed: bool },
@@ -21,6 +22,12 @@ pub(super) enum Backing {
 pub(in crate::subsystems::linux) enum MappingSource {
     File(FileMapping),
     ApkSnapshot(Result<FileMapping, i64>),
+    RecoveryIndex {
+        file: Arc<File>,
+        lease: Arc<crate::platforms::memory::file::WriterLease>,
+        name: Arc<[u8]>,
+        key: (u64, u64),
+    },
     Binder(Arc<Mutex<OpenFile>>),
     SharedMemory(Arc<crate::subsystems::linux::ashmem::Region>),
 }
@@ -32,12 +39,23 @@ pub(in crate::subsystems::linux) struct FileMapping {
 }
 
 #[derive(Clone, Debug)]
+pub(super) enum ViewSource {
+    File(Arc<File>),
+    // Darwin retains the mapped vnode. Do not retain a second open
+    // description: its later close could revoke unrelated SQLite locks.
+    Index {
+        _lease: Arc<crate::platforms::memory::file::WriterLease>,
+        key: (u64, u64),
+    },
+}
+
+#[derive(Clone, Debug)]
 pub(super) struct FileView {
     // A split mapping keeps this charge until both fragments are unmapped.
     pub(super) _credit: Option<Arc<File>>,
     pub(super) name: Arc<[u8]>,
     pub(super) offset: u64,
-    pub(super) file: Arc<File>,
+    pub(super) source: ViewSource,
 }
 
 #[derive(Debug)]
@@ -56,6 +74,7 @@ impl AddressSpace {
                 && matches!(
                     m.backing,
                     Backing::BinderReceiver
+                        | Backing::RecoveryIndex
                         | Backing::ExecutableFile
                         | Backing::Relro { sealed: true }
                 )

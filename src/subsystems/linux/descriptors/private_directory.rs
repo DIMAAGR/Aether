@@ -1294,6 +1294,207 @@ mod module_state_tests {
         fs::remove_dir(root).unwrap();
     }
 
+    const INDEX: &[u8] = b"/data/system/recoverablekeystore.db-shm";
+
+    fn recovery_volume() -> (std::path::PathBuf, Descriptors, i32) {
+        let root = scratch();
+        let system = root.join("system");
+        fs::create_dir(&system).unwrap();
+        for path in [&root, &system] {
+            crate::subsystems::android::inode::Identity {
+                uid: SYSTEM_UID,
+                gid: SYSTEM_UID,
+                mode: 0o771,
+                label: SYSTEM_DATA.label.into(),
+            }
+            .record(&File::open(path).unwrap())
+            .unwrap();
+        }
+        let mut table = Descriptors::new();
+        table.attach_test_volume(File::open(&root).unwrap(), u32::MAX);
+        let fd = table.volume_open(INDEX, 0x42, 0o600).unwrap().unwrap() as i32;
+        assert!(fd >= 3);
+        assert_eq!(table.volume_truncate(fd, 32768), Some(0));
+        table.grant_recovery_index().unwrap();
+        (root, table, fd)
+    }
+
+    #[test]
+    fn recovery_index_close_releases_posix_locks_across_processes() {
+        use crate::platforms::private_files::{LockKind, RecordLock};
+        use crate::subsystems::linux::memory::AddressSpace;
+        let lock = RecordLock {
+            kind: LockKind::Exclusive,
+            whence: 0,
+            start: 120,
+            length: 1,
+            pid: 0,
+        };
+        const CHILD: &str = "AETHER_TEST_INDEX_LOCK_CHILD";
+        if let Some(path) = std::env::var_os(CHILD) {
+            let file = File::open(path).unwrap();
+            let conflict = lock.conflict(&file).unwrap();
+            assert_eq!(
+                conflict.kind == LockKind::Exclusive,
+                std::env::var("AETHER_TEST_LOCK_EXPECTED").unwrap() == "true"
+            );
+            return;
+        }
+        let (root, mut table, fd) = recovery_volume();
+        let query = |expected: bool| {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg("recovery_index_close_releases_posix_locks_across_processes")
+                .env(CHILD, root.join("system/recoverablekeystore.db-shm"))
+                .env("AETHER_TEST_LOCK_EXPECTED", expected.to_string())
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success()
+                    && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+                "{result:?}"
+            );
+        };
+        let mut space = AddressSpace::new();
+        let alias = table.dup_record(fd, 9, true).unwrap() as i32;
+        table.volume_lock(fd, lock, false).unwrap().unwrap();
+        let addr = space
+            .map([0, 32768, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+            .unwrap();
+        assert!(addr > 0);
+        query(true);
+        assert_eq!(table.close(alias), 0);
+        query(false);
+        table.volume_lock(fd, lock, false).unwrap().unwrap();
+        assert_eq!(space.munmap([addr as u64, 32768, 0, 0, 0, 0]), Ok(0));
+        query(true);
+        assert_eq!(table.close(fd), 0);
+        query(false);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recovery_index_pins_the_last_fragment_and_preserves_shared_bytes() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, mut table, fd) = recovery_volume();
+        let mut space = AddressSpace::new();
+        let other = table.volume_open(INDEX, 2, 0).unwrap().unwrap() as i32;
+        let mut map = |n: i32, size, prot, flags, offset| {
+            space.map([0, size, prot, flags, n as u64, offset], |n| {
+                table.mapping_source(n)
+            })
+        };
+        assert_eq!(map(fd, 32768, 5, 1, 0), Ok(-13));
+        assert_eq!(map(fd, 32768, 3, 0x11, 0), Ok(-13));
+        assert_eq!(map(fd, 32768, 3, 2, 0), Ok(-13));
+        assert_eq!(map(fd, 32768, 3, 1, 16384), Ok(-22));
+        assert_eq!(map(fd, 16384, 3, 1, 0), Ok(-22));
+        assert_eq!(map(fd, 65536, 3, 1, 0), Ok(-22));
+        let a = map(fd, 32768, 3, 1, 0).unwrap();
+        let b = map(other, 32768, 3, 1, 0).unwrap();
+        assert!(a > 0 && b > 0 && a != b);
+        let (a, b) = (a as u64, b as u64);
+        assert_eq!(space.mprotect([a, 32768, 5, 0, 0, 0]), Ok(-13));
+        assert_eq!(space.map([a, 32768, 3, 0x32, 0, 0], |_| None), Ok(-13));
+        assert!(space.mremap([a, 32768, 65536, 1, 0, 0]).is_err());
+        // SAFETY: two live RW views of a private scratch inode, no Rust reference aliases them.
+        assert!(unsafe { copy::write(a as usize + 16384, b"wal") });
+        let mut bytes = [0; 3];
+        assert!(copy::read(b as usize + 16384, &mut bytes));
+        assert_eq!(&bytes, b"wal");
+        assert_eq!(table.close(fd), 0);
+        assert_eq!(space.munmap([b, 32768, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([a, 16384, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(other, 0), Some(-16));
+        assert_eq!(table.volume_open(INDEX, 0x202, 0), Ok(Some(-16)));
+        assert_eq!(space.munmap([a + 16384, 16384, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(other, 0), Some(0));
+        assert!(table.mapping_source(other).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recovery_index_excludes_other_generations_until_unmap() {
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, table, fd) = recovery_volume();
+        let mut space = AddressSpace::new();
+        let a = space
+            .map([0, 32768, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+            .unwrap();
+        assert!(a > 0);
+        let mut second = Descriptors::new();
+        second.attach_test_volume(File::open(&root).unwrap(), u32::MAX);
+        assert!(second.grant_recovery_index().is_err());
+        drop(table);
+        assert!(second.grant_recovery_index().is_err());
+        assert_eq!(space.munmap([a as u64, 32768, 0, 0, 0, 0]), Ok(0));
+        second.grant_recovery_index().unwrap();
+        assert!(second.grant_recovery_index().is_err());
+        let mut artd = Descriptors::new();
+        artd.attach_test_apk_reader(File::open(&root).unwrap());
+        assert!(artd.grant_recovery_index().is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recovery_index_rechecks_name_owner_mode_links_and_policy() {
+        let (root, mut table, fd) = recovery_volume();
+        let path = root.join("system/recoverablekeystore.db-shm");
+        let other = root.join("system/alias");
+        assert!(table.mapping_source(fd).is_some());
+        let ro = table.volume_open(INDEX, 0, 0).unwrap().unwrap() as i32;
+        assert!(table.mapping_source(ro).is_none());
+        fs::hard_link(&path, &other).unwrap();
+        assert!(table.mapping_source(fd).is_none());
+        fs::remove_file(&other).unwrap();
+        fs::rename(&path, &other).unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(table.mapping_source(fd).is_none());
+        fs::remove_file(&path).unwrap();
+        fs::copy(&other, &path).unwrap();
+        assert!(table.mapping_source(fd).is_none());
+        fs::remove_file(&path).unwrap();
+        fs::rename(&other, &path).unwrap();
+        let file = File::open(&path).unwrap();
+        let owner = crate::subsystems::android::inode::Identity::of(&file).unwrap();
+        for gid in [10009, SYSTEM_UID] {
+            crate::subsystems::android::inode::Identity {
+                gid,
+                mode: 0o660,
+                ..owner.clone()
+            }
+            .record(&file)
+            .unwrap();
+            assert_eq!(table.mapping_source(fd).is_some(), gid == SYSTEM_UID);
+        }
+        for (uid, mode, label) in [
+            (10009, 0o600, SYSTEM_DATA.label),
+            (1000, 0o664, SYSTEM_DATA.label),
+            (1000, 0o666, SYSTEM_DATA.label),
+            (1000, 0o600, DEVICE.label),
+        ] {
+            crate::subsystems::android::inode::Identity {
+                uid,
+                mode,
+                label: label.into(),
+                ..owner.clone()
+            }
+            .record(&file)
+            .unwrap();
+            assert!(table.mapping_source(fd).is_none());
+        }
+        owner.record(&file).unwrap();
+        drop(table);
+        for bit in [6, 10] {
+            let mut denied = Descriptors::new();
+            denied.attach_test_volume(File::open(&root).unwrap(), u32::MAX ^ (1 << bit));
+            denied.grant_recovery_index().unwrap();
+            let fd = denied.volume_open(INDEX, 2, 0).unwrap().unwrap() as i32;
+            assert!(fd >= 3 && denied.mapping_source(fd).is_none());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn private_wal_index_needs_a_distinct_mapping_grant() {
         // AET-125 reproducer. Opening a volume file and even having file:map

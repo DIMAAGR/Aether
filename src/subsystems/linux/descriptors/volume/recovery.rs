@@ -1,0 +1,158 @@
+//! One revocable mapping grant for the SystemServer recovery database.
+//! The descriptor table serializes admission with both ways to truncate.
+//! Descriptor closure retires POSIX locks, but not an existing VMA.
+use super::*;
+use crate::platforms::memory::file::WriterLease;
+use crate::subsystems::linux::memory::{MappingSource, RECOVERY_INDEX_BYTES};
+
+const PATH: &[u8] = b"/data/system/recoverablekeystore.db-shm";
+const LABEL: &str = "u:object_r:system_data_file:s0";
+const EBUSY: i64 = -16;
+
+#[derive(Default)]
+pub(super) struct Index {
+    inode: (u64, u64),
+    lease: Option<Arc<WriterLease>>,
+}
+
+impl Index {
+    pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
+        if self
+            .lease
+            .as_ref()
+            .is_some_and(|lease| Arc::strong_count(lease) > 1)
+            && length < RECOVERY_INDEX_BYTES
+            && inode(file)? == self.inode
+        {
+            return Err(EBUSY);
+        }
+        Ok(())
+    }
+}
+
+impl Volume {
+    fn index_lease(&self, resource: &FileResource) -> Outcome<Arc<WriterLease>> {
+        let entry = self.status(PATH)?;
+        let file = &resource.file;
+        let metadata = file.metadata().map_err(host)?;
+        let key = (metadata.dev(), metadata.ino());
+        let id = Identity::of(file).map_err(host)?;
+        if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+            eprintln!(
+                "recovery-index: bytes={} links={} mode={:o} owner={} label={} binding={}",
+                metadata.len(),
+                metadata.nlink(),
+                id.mode,
+                id.uid == UID && id.gid == UID,
+                id.label == LABEL,
+                (entry.metadata.dev(), entry.metadata.ino()) == key
+                    && resource.observed_inode == Some(key)
+            );
+        }
+        if !metadata.is_file()
+            || metadata.nlink() != 1
+            || metadata.len() != RECOVERY_INDEX_BYTES
+            || entry.metadata.dev() != key.0
+            || entry.metadata.ino() != key.1
+            || resource.observed_inode != Some(key)
+            || id.uid != UID
+            || id.gid != UID
+            // Android creates the sidecar with umask 077, then reopens it
+            // with the database group bits. Both principals must be system.
+            || !matches!(id.mode, 0o600 | 0o660)
+            || metadata.mode() & 0o077 != 0
+            || metadata.uid() != self.root.metadata().map_err(host)?.uid()
+            || id.label != LABEL
+        {
+            return Err(EACCES);
+        }
+        self.require(LABEL, FILE, READ | WRITE | OPEN | MAP | GETATTR | LOCK)?;
+        let mut state = self.recovery.borrow_mut();
+        let lease = state.lease.as_ref().ok_or(EACCES)?;
+        if Arc::strong_count(lease) > 1 && key != state.inode {
+            return Err(EBUSY);
+        }
+        let lease = Arc::clone(lease);
+        state.inode = key;
+        Ok(lease)
+    }
+}
+
+impl Descriptors {
+    pub(in crate::subsystems::linux) fn grant_recovery_index(&mut self) -> io::Result<()> {
+        let volume = self.volume.as_mut().ok_or(io::ErrorKind::NotFound)?;
+        if volume.apk_reader || volume.recovery.get_mut().lease.is_some() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        // Only grant_volume can install a non-artd volume outside unit tests.
+        // No second writer generation, even if the first FD table is gone.
+        volume.recovery.get_mut().lease = Some(Arc::new(WriterLease::acquire(&volume.root)?));
+        Ok(())
+    }
+
+    pub(in crate::subsystems::linux::descriptors) fn recovery_mapping(
+        &self,
+        number: i32,
+    ) -> Option<MappingSource> {
+        let descriptor = self.opened.get(&number)?;
+        if descriptor.name == PATH && std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+            eprintln!(
+                "recovery-index: descriptor flags={:x} granted={}",
+                descriptor.status_flags,
+                self.volume
+                    .as_ref()
+                    .is_some_and(|v| v.recovery.borrow().lease.is_some())
+            );
+        }
+        if descriptor.name != PATH || descriptor.status_flags & (3 | O_APPEND | O_PATH) != 2 {
+            return None;
+        }
+        let volume = self.volume.as_ref()?;
+        volume.recovery.borrow().lease.as_ref()?;
+        let resource = self.volume_file(number, true)?.ok()?;
+        let lease = volume
+            .index_lease(resource)
+            .inspect_err(|errno| {
+                if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+                    eprintln!("recovery-index: rejected errno={errno}");
+                }
+            })
+            .ok()?;
+        Some(MappingSource::RecoveryIndex {
+            key: resource.observed_inode?,
+            file: Arc::clone(&resource.file),
+            lease,
+            name: Arc::from(PATH),
+        })
+    }
+
+    pub(in crate::subsystems::linux::descriptors) fn release_recovery_locks(
+        &self,
+        descriptor: &Descriptor,
+    ) {
+        if descriptor.name != PATH || descriptor.status_flags & O_PATH != 0 {
+            return;
+        }
+        let Content::File(resource) = &descriptor.content else {
+            return;
+        };
+        if !resource.in_volume()
+            || !self
+                .volume
+                .as_ref()
+                .is_some_and(|v| v.recovery.borrow().lease.is_some())
+        {
+            return;
+        }
+        // F_SETLK locks belong to the process, so closing *any* guest
+        // descriptor for the inode must release them, even when mapped.
+        let _ = RecordLock {
+            kind: LockKind::None,
+            whence: 0,
+            start: 0,
+            length: 0,
+            pid: 0,
+        }
+        .set(&resource.file);
+    }
+}
