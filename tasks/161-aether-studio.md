@@ -31,12 +31,12 @@
 
 ### Consumo
 
-[44 medições](evidencias/161/consumo.jsonl) de 15 s, uma página por processo, duas rodadas, com outras tarefas no Mac. Sem sessão viva, a maioria das medições do Studio ficou entre 0,01% e 0,24% de CPU, em geral com menos de 1 despertar por segundo, com 31 a 49 MB. Na TUI, até 0,3% de CPU e 7 a 10 MB. Cinco medições do Studio sem sessão passaram de 0,24% (0,54% a 3,96%) e não se repetiram na outra rodada da mesma página. Redesenho por passagem do ponteiro é hipótese, ainda sem confirmação. `measure.py` agora registra a entrada da pessoa para verificá-la.
+[44 medições](evidencias/161/consumo.jsonl) de 15 s, uma página por processo, duas rodadas, com outras tarefas no Mac. Sem sessão viva, a maioria das medições do Studio ficou entre 0,01% e 0,24% de CPU, em geral com menos de 1 despertar por segundo, com 31 a 49 MB. Na TUI, até 0,3% de CPU e 7 a 10 MB. Cinco medições do Studio sem sessão passaram de 0,24% (0,54% a 3,96%) e não se repetiram na outra rodada da mesma página. Redesenho por passagem do ponteiro é hipótese, ainda sem confirmação. `measure.py` agora registra a entrada da pessoa para verificá-la. A página Logs filtrava e copiava até 6000 registros a cada redesenho. Agora reaproveita a lista até que os registros ou os filtros mudem. O efeito sobre os picos ainda não foi medido.
 
 ### Pendente
 
 - Abrir o Counter pelo Studio e pela TUI num caso real e confirmar que fechar a interface mantém a sessão. Até aqui só o teste sem tela, com um `aether` falso, cobre isso.
 - Repetir um caso leve do executor pelo Studio.
 - Repetir a medição de consumo com o registro de entrada.
-- Rodar os testes dos três crates, Clippy, formatação, PTY e M00 depois das últimas mudanças e do rebase.
+- Rodar o teste PTY e a M00. Em 17/12/2026, depois do rebase sobre a 0.6.4+30, passaram os testes do Studio (19), do admin (35) e do dashboard (13 + 22), além do Clippy sem avisos e da formatação. Os testes de tela exigem `debug_assertions`, porque os nomes que procuram só existem com elas no GPUI 0.3. Em release, falham sem defeito do Studio.
 - Novo rebase sobre a `main` e incremento de versão no merge, que depende de autorização.
