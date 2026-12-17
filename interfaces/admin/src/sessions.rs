@@ -4,7 +4,7 @@
 //! directory is kept as `activity-<id>`, and the executor moves it into its
 //! case. Reading never starts, renews or delays a session.
 use crate::{
-    host,
+    format, host,
     journal::{ROOT, clean, id},
     workspace::unix,
 };
@@ -434,7 +434,10 @@ pub enum Level {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
+    /// Clock of the host. The guest changes its own time zone during boot.
     pub time: String,
+    /// Milliseconds since the epoch. Lines without a clock inherit it.
+    pub at: u64,
     pub level: Level,
     /// Worker, test case or interface that produced the line.
     pub source: String,
@@ -450,6 +453,7 @@ pub struct Line {
 pub fn line(source: &str, text: &str, file: &Path, number: usize) -> Line {
     let mut l = Line {
         time: String::new(),
+        at: 0,
         level: Level::Info,
         source: source.into(),
         pid: String::new(),
@@ -523,6 +527,32 @@ fn redact(text: &str) -> String {
     text.into()
 }
 
+/// Milliseconds since midnight of `hh:mm:ss.mmm`.
+fn of_day(time: &str) -> Option<u64> {
+    let (clock, ms) = time.split_once('.').unwrap_or((time, "0"));
+    let mut p = clock.split(':').map(|n| n.parse::<u64>().ok());
+    let (h, m, s) = (p.next()??, p.next()??, p.next()??);
+    Some(((h * 60 + m) * 60 + s) * 1000 + ms.get(..3).unwrap_or(ms).parse::<u64>().ok()?)
+}
+
+/// Moment of a guest clock reading, given the previous line of the same file.
+/// The first lines use the zone of the host and the rest the zone of the guest.
+fn place(day: u64, last: u64, end: u64) -> u64 {
+    const DAY: i64 = 86_400_000;
+    const SLACK: i64 = 60_000;
+    const QUARTER: i64 = 900_000;
+    let (day, last, end) = (day as i64, last as i64, end as i64);
+    let host = of_day(&format::time(last as u64 / 1000))
+        .map_or(0, |h| h as i64 - last / 1000 * 1000 % DAY);
+    let found = [0, host]
+        .into_iter()
+        .flat_map(|zone| [-1, 0, 1].map(|n| (last / DAY + n) * DAY + day - zone))
+        .filter(|at| *at >= last - SLACK && *at <= end.saturating_add(SLACK))
+        .min();
+    // Any other zone is a whole number of quarters of an hour away.
+    found.unwrap_or_else(|| last - SLACK + (day - last + SLACK).rem_euclid(QUARTER)) as u64
+}
+
 /// Last `limit` lines of each worker of one session, in time order.
 pub fn logs(session: &Session, limit: usize) -> Vec<Line> {
     let mut lines = Vec::new();
@@ -543,10 +573,24 @@ pub fn logs(session: &Session, limit: usize) -> Vec<Line> {
         if !id(&name) {
             continue;
         }
-        lines.extend(tail(&file, &name, limit));
+        let end = file
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(unix)
+            .unwrap_or(u64::MAX / 2000);
+        let mut last = session.started * 1000;
+        lines.extend(tail(&file, &name, limit).into_iter().map(|mut l| {
+            if let Some(day) = of_day(&l.time) {
+                last = place(day, last, end * 1000);
+                l.time = format!("{}.{:03}", format::time(last / 1000), last % 1000);
+            }
+            l.at = last;
+            l
+        }));
     }
-    // Lines without a clock keep their file order, before the dated ones.
-    lines.sort_by(|a, b| a.time.cmp(&b.time));
+    lines.retain(|l| !l.text.is_empty());
+    // Stable, so the lines of one worker keep the order of their file.
+    lines.sort_by_key(|l| l.at);
     lines
 }
 
@@ -623,6 +667,29 @@ bad
             "request failed token=[redacted] next"
         );
         assert_eq!(line("x", "ready", p, 1).level, Level::Info);
+    }
+
+    #[test]
+    fn guest_zone_changes_do_not_move_a_line() {
+        // 2026-12-17 12:14:10 UTC, whatever the zone of the host.
+        let start = 1_797_509_650_000;
+        let end = start + 40_000;
+        let utc = of_day("12:14:13.201").unwrap();
+        assert_eq!(place(utc, start, end), start + 3_201);
+        let host = of_day(&format::time(start / 1000 + 4)).unwrap();
+        assert_eq!(place(host, start + 3_201, end), start + 4_000);
+        // A third zone, 45 minutes past the hour.
+        assert_eq!(
+            place(of_day("17:59:20.500").unwrap(), start, end),
+            start + 10_500
+        );
+        // Midnight in between.
+        let late = 1_797_551_990_000;
+        assert_eq!(
+            place(of_day("00:00:05").unwrap(), late, late + 60_000),
+            late + 15_000
+        );
+        assert_eq!(of_day("—"), None);
     }
 
     #[test]
