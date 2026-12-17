@@ -79,6 +79,25 @@ impl Volume {
 }
 
 impl Descriptors {
+    #[cfg(feature = "recovery-fault")]
+    pub(super) fn interrupt_recovery_frame(&self, fd: i32, offset: Option<u64>) {
+        let Some(at) = offset else { return };
+        if self.opened[&fd].name != b"/data/system/recoverablekeystore.db-wal"
+            || !self
+                .volume
+                .as_ref()
+                .is_some_and(|v| v.recovery.borrow().lease.is_some())
+            || std::env::var_os("AETHER_TEST_RECOVERY_FAULT").as_deref()
+                != Some(std::ffi::OsStr::new("1"))
+        {
+            return;
+        }
+        eprintln!("recovery-index: interrupt after frame header offset={at}");
+        // SAFETY: Darwin _exit takes only an integer, terminates every thread in
+        // this disposable worker and deliberately skips SQLite and Rust cleanup.
+        unsafe { libc::_exit(43) }
+    }
+
     pub(in crate::subsystems::linux) fn grant_recovery_index(&mut self) -> io::Result<()> {
         let volume = self.volume.as_mut().ok_or(io::ErrorKind::NotFound)?;
         if volume.apk_reader || volume.recovery.get_mut().lease.is_some() {

@@ -1,0 +1,4 @@
+{"batch": "c0aea7555f", "stage": "discover", "sessions": 3, "integrity": "ok", "checkpoint": true, "removed_absent": true, "generation": 41}
+{"batch": "c0aea7555f", "stage": "retain", "sessions": 1, "integrity": "ok", "checkpoint": true, "removed_absent": true, "generation": 41}
+{"batch": "c0aea7555f", "stage": "interrupt", "offset": 8272, "partial_bytes": 24, "previous_commit": true, "exclusive": true, "apk": false}
+{"batch": "c0aea7555f", "stage": "replace", "sessions": 1, "integrity": "ok", "checkpoint": true, "removed_absent": true, "generation": null}

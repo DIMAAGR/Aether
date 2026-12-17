@@ -1248,6 +1248,10 @@ impl Descriptors {
             written.map(|count| count as i64).map_err(host)
         };
         let outcome = settle(write());
+        #[cfg(feature = "recovery-fault")]
+        if outcome == 24 && bytes.len() == 24 {
+            self.interrupt_recovery_frame(fd, offset);
+        }
         if outcome > 0 {
             self.notify_file(&self.opened[&fd], inotify::MODIFY);
         }

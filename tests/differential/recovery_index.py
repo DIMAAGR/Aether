@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -11,7 +12,7 @@ import tempfile
 import uuid
 from contextlib import closing, contextmanager
 
-from m05_suite import FLAGS, ROOT, WORK, custody, install_visual, prepare, require
+from m05_suite import FLAGS, ROOT, WORK, command, custody, install_visual, prepare, prepare_args, require
 
 PROFILE = (*FLAGS, "RECOVERY_INDEX")
 # SQLite v7 UserMetadataEntry column order from RecoverableKeyStoreDbHelper.
@@ -83,6 +84,29 @@ def main():
     exercise(batch, store, digest)
 
 
+def interrupt(case, store, digest, owner, serial):
+    with offline(store, owner) as db:
+        committed = Path(str(db) + "-wal").read_bytes()
+    command(case, prepare_args(case, store, WORK / "visual-probes/ref-m05-close4", digest),
+            (*PROFILE, "RECOVERY_FAULT"), expected=1)
+    logs = case / "logs"
+    check_logs(logs)
+    trace = (logs / "managed.stderr").read_text(errors="replace")
+    markers = re.findall(r"recovery-index: interrupt after frame header offset=(\d+)", trace)
+    require(len(markers) == 1 and not list(logs.glob("activity-probe.*")), "wrong fault boundary")
+    offset = int(markers[0])
+    with offline(store, owner) as db:
+        wal = Path(str(db) + "-wal").read_bytes()
+        page_size = int.from_bytes(committed[8:12], "big")
+        require(page_size in (512, 1024, 2048, 4096, 8192, 16384, 32768, 65536)
+                and offset == len(committed) and (offset - 32) % (24 + page_size) == 0
+                and wal[:offset] == committed and len(wal) == offset + 24
+                and wal[offset+8:offset+16] == committed[16:24], "expected incomplete WAL frame")
+        require(rows(db) == [(0, 41, serial, 0), (10, 71, 943, 0)], "lost committed metadata")
+    print(json.dumps(dict(stage="interrupt", offset=offset, partial_bytes=24,
+                          previous_commit=True, exclusive=True, apk=False)), flush=True)
+
+
 def exercise(batch, store, digest):
     owner = custody(store)
     serial = -1
@@ -105,6 +129,8 @@ def exercise(batch, store, digest):
                 require(file.resolve() == file and file.is_file() and file.stat().st_nlink == 1
                         and not file.stat().st_mode & 0o077, "unsafe fixture file")
                 subprocess.run(["/usr/bin/xattr", "-ws", label, identity.decode(), file], check=True)
+        if stage == "replace":
+            interrupt(batch / "interrupt", store, digest, owner, serial)
         path = batch / stage
         prepare(path, store, WORK / "visual-probes/ref-m05-close4", digest, flags=PROFILE)
         for case in path.iterdir():

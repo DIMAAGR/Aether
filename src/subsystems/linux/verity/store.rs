@@ -319,6 +319,29 @@ impl IntegrityEnvironment {
             .map(|(name, record)| (name.as_slice(), record.object, record.mode))
     }
 
+    /// Require the same committed object under both names. An in-flight
+    /// recovery copy prevents reuse even if the bytes happen to be equal.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn check_replicas(
+        &self,
+        name: &[u8],
+        reserve: &[u8],
+        backup: &[u8],
+        mode: u32,
+    ) -> io::Result<()> {
+        let first = self.entries.get(name).ok_or_else(invalid)?;
+        let other = self.entries.get(reserve).ok_or_else(invalid)?;
+        if first.mode != mode
+            || other.mode != mode
+            || first.object.inode != other.object.inode
+            || first.object.measurement != other.object.measurement
+            || self.entries.contains_key(backup)
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
     /// Returns only bytes that were verified in the same buffer.
     pub fn read(&self, name: &[u8]) -> io::Result<Vec<u8>> {
         let record = self.entries.get(name).ok_or(io::ErrorKind::NotFound)?;

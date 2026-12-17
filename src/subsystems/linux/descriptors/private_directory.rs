@@ -1296,6 +1296,129 @@ mod module_state_tests {
 
     const INDEX: &[u8] = b"/data/system/recoverablekeystore.db-shm";
 
+    #[test]
+    fn recovery_index_coordinates_live_sqlite_clients() {
+        use crate::platforms::private_files::{LockKind, RecordLock};
+        use crate::subsystems::linux::memory::AddressSpace;
+        use std::{
+            io::{BufRead, BufReader, Write},
+            os::{fd::OwnedFd, unix::net::UnixStream},
+            path::PathBuf,
+            process::{Child, Command, Stdio},
+            time::Duration,
+        };
+
+        struct Directory(PathBuf);
+        impl Drop for Directory {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        struct Client(Child, BufReader<UnixStream>);
+        impl Client {
+            fn query(&mut self, sql: &str) -> String {
+                // The answer synchronizes the two transactions without sleeps.
+                writeln!(
+                    self.0.stdin.as_mut().unwrap(),
+                    "{sql}\n.print END\n.output stdout"
+                )
+                .unwrap();
+                let mut output = String::new();
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(self.1.read_line(&mut line).unwrap(), 0, "{sql}");
+                    if line == "END\n" {
+                        return output.trim_end().to_owned();
+                    }
+                    output.push_str(&line);
+                }
+            }
+            fn finish(mut self) {
+                drop(self.0.stdin.take());
+                assert!(self.0.wait().unwrap().success());
+            }
+        }
+        impl Drop for Client {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let (root, mut table, fd) = recovery_volume();
+        let dir = Directory(root);
+        let open = || {
+            let (input, output) = UnixStream::pair().unwrap();
+            input
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let child = Command::new("/usr/bin/sqlite3")
+                .args(["-batch", "-bail", "-init", "/dev/null"])
+                .arg(dir.0.join("system/recoverablekeystore.db"))
+                .stdin(Stdio::piped())
+                .stdout(Stdio::from(OwnedFd::from(output)))
+                .spawn()
+                .unwrap();
+            Client(child, BufReader::new(input))
+        };
+        let mut writer = open();
+        assert_eq!(writer.query("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(n INTEGER); INSERT INTO t VALUES(41);"), "wal\n0");
+        let mut reader = open();
+        assert_eq!(reader.query("BEGIN; SELECT n FROM t;"), "41");
+        let mut space = AddressSpace::new();
+        let addr = space
+            .map([0, 32768, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+            .unwrap();
+        assert!(addr > 0);
+        let lock = RecordLock {
+            kind: LockKind::Exclusive,
+            whence: 0,
+            start: 120,
+            length: 1,
+            pid: 0,
+        };
+        assert_eq!(writer.query("BEGIN IMMEDIATE; UPDATE t SET n=42;"), "");
+        let owner = table.volume_lock(fd, lock, true).unwrap().unwrap();
+        assert_eq!(owner.kind, LockKind::Exclusive);
+        assert_eq!(owner.pid as u32, writer.0.id());
+        assert!(matches!(
+            table.volume_lock(fd, lock, false),
+            Some(Err(-11 | -13))
+        ));
+        assert_eq!(reader.query("SELECT n FROM t;"), "41");
+        assert_eq!(writer.query("COMMIT;"), "");
+        assert_eq!(reader.query("SELECT n FROM t;"), "41");
+        assert!(
+            writer
+                .query("PRAGMA wal_checkpoint(TRUNCATE);")
+                .starts_with("1|")
+        );
+        assert_eq!(reader.query("COMMIT; SELECT n FROM t;"), "42");
+        table.volume_lock(fd, lock, false).unwrap().unwrap();
+        assert!(
+            writer
+                .query("PRAGMA wal_checkpoint(TRUNCATE);")
+                .starts_with("1|")
+        );
+        assert_eq!(table.volume_truncate(fd, 0), Some(-16));
+        assert_eq!(table.close(fd), 0);
+        assert_eq!(writer.query("PRAGMA wal_checkpoint(TRUNCATE);"), "0|0|0");
+        let mut next = Descriptors::new();
+        next.attach_test_volume(File::open(&dir.0).unwrap(), u32::MAX);
+        drop(table);
+        assert!(next.grant_recovery_index().is_err());
+        assert_eq!(space.munmap([addr as u64, 32768, 0, 0, 0, 0]), Ok(0));
+        next.grant_recovery_index().unwrap();
+        reader.finish();
+        writer.finish();
+        let mut reopened = open();
+        assert_eq!(
+            reopened.query("PRAGMA integrity_check; SELECT n FROM t;"),
+            "ok\n42"
+        );
+        reopened.finish();
+    }
+
     fn recovery_volume() -> (std::path::PathBuf, Descriptors, i32) {
         let root = scratch();
         let system = root.join("system");
