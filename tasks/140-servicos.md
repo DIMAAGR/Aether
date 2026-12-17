@@ -23,3 +23,31 @@ Android 15 r1, SystemServer.java, startOtherServices, linhas 1456 e 2023. A prop
 [Primeiro despacho por código](evidencias/144/consumers.log), sessão 2d86c3908b. Os 22 códigos de política e oito de flinger partiram de system_server. A primeira chamada 51 chegou 987,374 ms depois da oferta. Em src/subsystems/android/audio/mod.rs:17–20 os códigos 51, 52, 53 e 80 correspondem ao registro do cliente, callbacks de porta, callbacks de volume e lista de estratégias. [SystemServer:2262](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/java/com/android/server/SystemServer.java#2262) inicia AudioService.Lifecycle. O [trecho StartAudioService](evidencias/144/audio.log) foi de 49 ms inclusivos no managed.stderr:6531–6611. O framework também reportou setParameters -19. A [AET-056](056-audio-dispositivos.md) distingue construção de política e saída física.
 
 Desacoplar a publicação lógica da instalação de observadores, topologia, volume e uso de dispositivo por aplicativo. Garantir estado inicial legítimo antes do primeiro callback, morte do listener, cancelamento concorrente, revogação de captura e última saída. Não remover a oferta porque o APK não reproduz áudio. Não interpretar -19 como sucesso. Comparar perfis sem hardware e com uso real autorizado. O cliente do Counter também aparece em connectivity 32. Investigar o motivo da chamada com a revisão AIDL correspondente antes de remover descoberta, sem autorizar tráfego.
+
+## Ativação e demanda do Counter instalado em 2d86c3908b
+
+[Perfil público](evidencias/125/counter-2d86c3908b.jsonl) · [Inventário](evidencias/125/inventory-2d86c3908b.jsonl) · [146 componentes](evidencias/125/activation-2d86c3908b.tsv) · [37 chaves de despacho do APK](evidencias/125/dispatch-2d86c3908b.tsv).
+
+De session.prepare até activity.spawn foram 6.574,557 ms. Da solicitação até Metal foram 8.628,120 ms. StartServices cobre 3.172 ms inclusivos e contém os 839 ms de StartPackageManagerService. A diferença entre esses intervalos não mede o ganho de remover SystemServer.
+
+| Alcance em closure.tsv | Componentes | Starting | Com callbacks | Boot | Usuário | Callbacks registrados antes de Start proc |
+|---|---:|---:|---:|---:|---:|---:|
+| Alguma das cinco operações | 24 | 11 | 13 | 85 | 51 | 123 |
+| Fora da projeção | 122 | 114 | 119 | 744 | 476 | 1.101 |
+
+A fonte indica o ponto de composição candidato no Android 15 r1, inclusive caminhos condicionais. SystemService é classe base. O cruzamento usa o nome externo antes de `$` sem colisões nesta sessão, as contagens de vizinhos de [services-r1](evidencias/125/services-r1.jsonl) e os rótulos de [closure](evidencias/125/closure.tsv). As somas de entradas e saídas conferem com as 223 relações. Cada linha de starts indica o número em managed.stderr. Contar em callbacks cada término por classe, separando OnBootPhase de ssm.on*. Comparar a linha de término com a linha 12973 de ActivityManager, PID 96577, anúncio do processo 96597. Os 132 registros posteriores são onCompletedEventUser de desbloqueio. A ordem no log não mede bloqueio, CPU nem instante exato do spawn supervisionado. Há callbacks vazios e trabalho concorrente.
+
+SystemServer.java cria diretamente PM em 1248, entrada em 1609 e WMS em 1625. CameraServiceProxy e TextClassificationManagerService têm guardas de produto. Dos sete com callbacks sem Starting, DomainVerification, Overlay, Resources, SensorPrivacy e Font entram como instâncias. PackageInstaller e Staging entram por [composição interna do PM](141-reuso.md#instalador-em-reabertura). Uma política baseada só em Starting perderia esses efeitos.
+
+### Contratos observados fora da projeção
+
+As 37 chaves são primeiros despachos por oferta, remetente e código para 13 nomes. Não cobrem todas as chamadas, respostas ou objetos retornados. Reproduzir com service_inventory.py conforme [procedimento](evidencias/125/README.md), filtrar first.app e cruzar code com os valores estáticos TRANSACTION_* de cada Stub em dexdump 36.1.0 dos dois JARs fixados no TSV. Para as oito chaves nativas conferir display/surface_flinger.rs:28–41 e graphics_allocator.rs:149–198, incluindo consulta de interface e versão. Os tempos em µs seguem o relógio do domínio Binder. since_offer_us inclui o tempo em que o APK ainda não existia.
+
+| Serviço e origem plausível no framework | Recorte por consumidor e prova necessária |
+|---|---|
+| network_management 31, StrictMode.java:2106–2125 | Configura política de tráfego em claro do próprio UID. Preservar rejeição, auditoria, isolamento e alteração de política. SystemServer:2006 cria esse serviço fora das 146 entradas. Não excluir a proteção ao reduzir conectividade |
+| connectivity 32, ActivityThread.java:7384–7399 e ConnectivityManager.java:3733–3752 | Configuração inicial do proxy. Conferir rede vinculada, proxy ausente, troca e restrição por ambiente. A tolerância do framework à ausência em pré-boot não autoriza ignorar configuração existente |
+| voiceinteraction 51, Activity.java:1771–1786, 2065, 2213, 2616, 2849 | Notificação de evento com token. Separar observação de Activity de ativação de sessão de voz. Comparar sequência, listener tardio, morte e ausência de assistente. Não adquirir microfone |
+| accessibility 3, 19, 25, 26 | Registro de cliente, timeout recomendado, espessura e cor do foco. Preservar configuração inicial, atualizações, contraste e morte do cliente. Não deduzir ausência de demanda de uma tela simples |
+
+As pilhas individuais não foram coletadas. Validar as origens por amostragem e respostas antes de substituir os provedores. O conjunto mínimo precisa combinar Binder, chamadas locais, JNI e efeitos obrigatórios. Não usar os 24 componentes como lista de admissão ou os 1.101 callbacks como economia garantida.

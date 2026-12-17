@@ -64,3 +64,7 @@ No Android 15 de referência, UserController.finishUserUnlocked exige CE já dis
 ### Workers e serviços lógicos
 
 [Mapa por PID](../../tasks/136-workers.md#atribuição-pública-na-revisão-0828d3f) atualizado. [Áudio](../../tasks/140-servicos.md#áudio-e-conectividade-no-counter-público) ainda acionado pelo sistema. Correlacionar duração efetivamente amostrada e duração até coleta antes de estimar qualquer economia. Priorizar o caminho de managed, a transição do usuário, os 5 quadros intermediários e a composição repetida no segundo APK. No levantamento restante, identificar no código o acionador de cada uma das 146 entradas do inventário, completar leitura dos componentes e classificar os vínculos ainda inferidos. Não fechar por contagem de testes.
+
+### Demanda observada em 2d86c3908b
+
+[Fronteira estática e Binder](../../tasks/140-servicos.md#ativação-e-demanda-do-counter-instalado-em-2d86c3908b) cruzada com 146 locais ou classes de composição e 37 chaves do APK. O grafo omite inclusive NetworkManagementService. Revisar os objetos Binder retornados, chamadas locais e JNI antes de reduzir o conjunto. [Recuperação de instalações](../../tasks/141-reuso.md#instalador-em-reabertura) e [identidade do produtor](../../tasks/144-compartilhamento.md#limite-de-confiança-do-alocador) limitam reuso. A fase 1 continua aberta. A seguir rastrear controle de propriedade entre domínio, autoridade de janelas, compositor e apresentação, e dependências da autorização do lançamento. Não promover mudanças com base em ausência de eventos.
