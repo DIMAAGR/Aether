@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const VISUAL_CLIENT_SHA: &str = "5e13edc24b3d7963664a816bbe29bbfefa2fcf77d5d36232418e1a7c7a8431c6";
+const VISUAL_CLIENT_SHA: &str = "3dc0902a3fe48248c515a369645461987db9d8c4dd0cda63262fb0ba358860a5";
 const SERIAL_CLIENT_SHA: &str = "ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2";
 const DIRECT_CLIENT_SHA: &str = "be2494cd46bc58e9ab0480d39dfb71b58a50694ddaf6fb9fd3870e76c7b15045";
 const HOME_INSTALL_CLIENT_SHA: &str =
@@ -1544,6 +1544,15 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         String::new()
     };
+    let visual_digest = if launch_activity {
+        std::env::var("AETHER_TEST_VISUAL_DIGEST").unwrap_or_default()
+    } else {
+        signed_digest.clone()
+    };
+    let shell_fixture = include_str!("../fixtures/visual-probes/signed.lock")
+        .lines()
+        .filter_map(|line| line.split_once("  "))
+        .find_map(|(digest, name)| (digest == visual_digest).then_some(name));
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
     let home_app = std::env::var_os("AETHER_TEST_HOME_SEQUENCE").is_some();
@@ -2892,7 +2901,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
                 if queue_probe
                     || dispatch_probe
-                    || (activity_thread_probe && ui_start.is_none())
+                    || (activity_thread_probe
+                        && ui_start.is_none()
+                        && !(launch_activity && shell_fixture.is_some()))
                     || server_bootstrap_probe
                 {
                     let library = artifacts.join("framework-probe/libaether_framework_queue.so");
@@ -3313,15 +3324,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         };
                         // Only the four signed, pinned SDK fixtures may select the visual
                         // installer. The shell receives a verified read-only FD, never a path.
-                        let visual_digest = if launch_activity {
-                            std::env::var("AETHER_TEST_VISUAL_DIGEST").unwrap_or_default()
-                        } else {
-                            signed_digest.clone()
-                        };
-                        let visual = include_str!("../fixtures/visual-probes/signed.lock")
-                            .lines()
-                            .filter_map(|line| line.split_once("  "))
-                            .find_map(|(digest, name)| (digest == visual_digest).then_some(name));
+                        let visual = shell_fixture;
                         let mode = match (visual, mode, launch_activity) {
                             (None, _, _) => mode,
                             (Some("hello.apk"), "hosted", false)

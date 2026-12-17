@@ -983,6 +983,10 @@ impl Authority {
         } else {
             None
         };
+        let lookup = self
+            .first_use
+            .as_ref()
+            .and_then(|_| FirstUse::lookup(target.principal, code, &parcel));
         let sender = (endpoint.pid, endpoint.principal);
         parcel.transfer(endpoint, source.tid, &target, |file| {
             if file {
@@ -1014,7 +1018,7 @@ impl Authority {
                 gate.observe(sender.0, name);
             }
             if let Some(trace) = &self.first_use {
-                trace.dispatched(sender, target.pid, node.binder, code, offer);
+                trace.dispatched(sender, target.pid, node.binder, code, offer, lookup);
             }
         }
         result.map(|()| target)

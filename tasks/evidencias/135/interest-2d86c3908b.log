@@ -1,0 +1,17 @@
+binder-interest us=2260757 pid=96577 role=system_server name=window code=2
+binder-interest us=2453299 pid=96577 role=system_server name=activity code=2
+binder-interest us=2656371 pid=96577 role=system_server name=package code=2
+binder-offer us=3493004 pid=96582 name=android.service.gatekeeper.IGateKeeperService
+binder-interest us=3933228 pid=96577 role=system_server name=SurfaceFlinger code=1
+binder-interest us=3947926 pid=96580 role=shell name=package code=1
+binder-interest us=4032254 pid=96577 role=system_server name=vold code=2
+binder-interest us=4152290 pid=96577 role=system_server name=netd code=2
+binder-interest us=4233397 pid=96580 role=shell name=activity code=1
+binder-interest us=4536433 pid=96577 role=system_server name=SurfaceFlinger code=2
+binder-interest us=4623537 pid=96577 role=system_server name=gatekeeper code=2
+binder-interest us=5698493 pid=96577 role=system_server name=gatekeeper code=1
+binder-interest us=5701217 pid=96577 role=system_server name=keystore code=2
+binder-interest us=7363932 pid=96597 role=dev.aether.probes.counter name=activity code=2
+binder-interest us=7953878 pid=96597 role=dev.aether.probes.counter name=SurfaceFlinger code=1
+binder-interest us=7959285 pid=96569 role=surfaceflinger name=window code=2
+binder-interest us=7959498 pid=96569 role=surfaceflinger name=inputflinger code=2

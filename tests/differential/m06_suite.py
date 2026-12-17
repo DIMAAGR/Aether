@@ -65,6 +65,9 @@ def public_launch(path):
     from graphics_profile import preflight, public_sample
     from visual_ownership import focus_delivery
     authority = (session / "authority.stderr").read_text(errors="replace")
+    shell = (session / "installer.stderr").read_text(errors="replace")
+    require("libaether_framework_binder.so" in shell and "libaether_framework_queue.so" not in shell,
+            "unexpected JNI adapter set for synchronous launch")
     focus_delivery(authority)
     require("surfaceflinger: bootFinished observed" in authority, "missing upstream boot notification")
     require("StartWindowManagerService" in trace and "CameraServiceProxy" not in trace
@@ -200,11 +203,13 @@ def plan():
                                     "equal_window_contents_do_not_transfer_an_ack_between_generations",
                                     "stale_or_ambiguous_targets_cannot_inherit_focus",
                                     "input_waits_only_for_the_exact_scene_and_listener_update",
+                                    "resize_in_the_scene_publication_turn_waits_for_its_own_ack",
                                     "keyboard_requires_ordered_key_pairs_and_preserves_shift"]),
         "producer": ("Isolamento", ["producer_context_cannot_be_transferred_between_packages",
                                     "graphics_producer_is_bound_to_live_buffer_layer_and_window_identity",
                                     "revocation_is_local_even_with_identical_layer_and_owner_numbers"]),
         "buffer": ("Buffers e sincronização", ["visual_credit_waits_for_the_last_reference_and_home_stays_cumulative",
+                                              "allocation_owns_one_descriptor_until_last_frame_retires",
                                               "finish_waits_for_admitted_frames_and_is_delivered_once",
                                               "only_a_complete_matching_receipt_can_advance_the_display"]),
         "panel": ("Composição", ["panel_requires_live_matching_producer_above_latched_input",

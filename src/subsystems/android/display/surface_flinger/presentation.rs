@@ -10,6 +10,7 @@ use std::{
     collections::VecDeque,
     fs::File,
     io::{Read, Write},
+    sync::Arc,
 };
 
 const INITIAL: [i32; 2] = [1200, 2667];
@@ -33,10 +34,10 @@ fn resize(message: i64, producer: u32) -> Option<([i32; 2], [u8; 13])> {
     Some(([w, h], packet))
 }
 
-type Credit = Option<std::sync::Arc<File>>;
+type Credit = Option<Arc<File>>;
 struct Cached {
     size: [i32; 2],
-    file: File,
+    file: Arc<File>,
     credit: Credit,
 }
 // Update IDs are monotonic and unique inside this SurfaceFlinger. A
@@ -89,7 +90,7 @@ pub(super) struct Queue {
     pub(super) generation: i32,
     cache: BTreeMap<u64, Cached>,
     producer: i32,
-    frames: VecDeque<(Frame, File)>,
+    frames: VecDeque<(Frame, Arc<File>)>,
     previous: Option<(u64, i64)>,
     in_flight: Option<i64>,
     receipt: [u8; 8],
@@ -209,12 +210,14 @@ impl Queue {
                 {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                let file = reader.try_clone()?;
+                // The Binder loan ends with this call. Own one read-only
+                // descriptor per allocation, independently of frame count.
+                let file = Arc::new(reader.try_clone()?);
                 self.cache.insert(
                     frame.buffer,
                     Cached {
                         size,
-                        file: reader.try_clone()?,
+                        file: Arc::clone(&file),
                         credit: credit.clone(),
                     },
                 );
@@ -226,7 +229,7 @@ impl Queue {
                     .filter(|entry| entry.size == size)
                     .ok_or(io::ErrorKind::PermissionDenied)?;
                 credit = entry.credit.clone();
-                entry.file.try_clone()?
+                Arc::clone(&entry.file)
             };
             // Android can return to a previous allocation without sending
             // its descriptor again. Keep at most three size sets per layer.
@@ -240,7 +243,7 @@ impl Queue {
             }
             file
         } else {
-            source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?
+            Arc::new(source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?)
         };
         self.charges.insert(frame.buffer, credit);
         self.frames.push_back((frame, file));
@@ -827,6 +830,24 @@ mod tests {
         assert!(q.frames[0].1.metadata().is_ok());
         q.frames.clear();
         assert!(q.enqueue(frame(2, 3), None).is_err());
+    }
+
+    #[test]
+    fn allocation_owns_one_descriptor_until_last_frame_retires() {
+        let mut q = Queue::new(&frame(7, 1));
+        let reader = File::open("/dev/null").unwrap();
+        q.enqueue(frame(7, 1), Some(&reader)).unwrap();
+        drop(reader);
+        let file = Arc::downgrade(&q.cache[&7].file);
+        assert!(Arc::ptr_eq(&q.frames[0].1, &q.cache[&7].file));
+        q.frames.clear();
+        q.previous = Some((8, 2));
+        q.enqueue(frame(7, 3), None).unwrap();
+        assert!(Arc::ptr_eq(&q.frames[0].1, &q.cache[&7].file));
+        assert!(q.evict(q.listener, 7));
+        assert!(q.frames[0].1.metadata().is_ok());
+        q.frames.clear();
+        assert!(file.upgrade().is_none());
     }
 
     #[test]

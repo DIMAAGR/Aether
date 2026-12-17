@@ -45,7 +45,12 @@ public final class InstallActivityProbe {
                 // AndroidRuntime registers these before main on Android.
                 System.load("/system/lib64/libaether_framework_binder.so");
                 System.load("/system/lib64/libaether_framework_asset_manager.so");
-                System.load("/system/lib64/libaether_framework_queue.so");
+                // The visual launch client makes synchronous Binder calls
+                // on the shell thread. Only installation and controls need
+                // the MessageQueue adapter in this process.
+                if (!mode.equals("direct") || PACKAGE.equals(appPackage)) {
+                    System.load("/system/lib64/libaether_framework_queue.so");
+                }
                 args = new String[]{args[0].equals("launch") ? "launch" : "fd:" + args[0], args[1]};
             }
             if (args.length == 2 && args[0].equals("launch")) {
@@ -201,10 +206,12 @@ public final class InstallActivityProbe {
         if (visual && (info.applicationInfo.uid != 10009 || System.in.read() != 3)) {
             throw new SecurityException("visual dispatch not admitted");
         }
-        Intent intent = new Intent(pkg + ".RUN", Uri.parse("aether-probe://activity/open"))
-                .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra("probe", "first");
-        if (!PACKAGE.equals(pkg)) {
+        Intent intent;
+        if (PACKAGE.equals(pkg)) {
+            intent = new Intent(pkg + ".RUN", Uri.parse("aether-probe://activity/open"))
+                    .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("probe", "first");
+        } else {
             intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         }
