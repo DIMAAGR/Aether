@@ -33,6 +33,16 @@ HERE = Path(__file__).resolve().parents[2] / "tests/differential"
 ROOT = HERE.parents[1]
 
 
+def check_volume_lease(store, lease):
+    fd, dev, ino = lease
+    root = store.lstat()
+    data = (store / "data").lstat()
+    if (os.get_inheritable(fd) or not stat.S_ISDIR(root.st_mode)
+            or not os.path.samestat(os.fstat(fd), root)
+            or not stat.S_ISDIR(data.st_mode) or (data.st_dev, data.st_ino) != (dev, ino)):
+        raise RuntimeError("hosted volume changed")
+
+
 def lab_script(path):
     if not LAB:
         raise RuntimeError("laboratory script unavailable in hosted session")
@@ -3507,19 +3517,22 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         volume = None
         framework_unchanged = False
         if user_store:
-            user_store = user_store.resolve()
-            if not reopen_users:
-                user_store.mkdir(mode=0o700)
-                for sub in ("anchor", "objects"):
-                    (user_store / sub).mkdir(mode=0o700)
-            if persistent_data:
-                # Also serialize installd, which starts before IntegrityEnvironment opens.
-                lock = os.open(user_store, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-                stack.callback(os.close, lock)
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                volume = user_store / "data"
+            if LAB:
+                user_store = user_store.resolve()
                 if not reopen_users:
-                    volume.mkdir(mode=0o700)
+                    user_store.mkdir(mode=0o700)
+                    for sub in ("anchor", "objects"):
+                        (user_store / sub).mkdir(mode=0o700)
+            else:
+                check_volume_lease(user_store, VOLUME_LEASE)
+            if persistent_data:
+                volume = user_store / "data"
+                if LAB:
+                    lock = os.open(user_store, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    stack.callback(os.close, lock)
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if not reopen_users:
+                        volume.mkdir(mode=0o700)
                 if not stat.S_ISDIR(volume.lstat().st_mode) or stat.S_IMODE(volume.lstat().st_mode) != 0o700:
                     raise RuntimeError("invalid persistent installd volume")
                 if visual_launch and direct and reopen_users and aosp_profile and system_providers:

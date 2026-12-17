@@ -1,5 +1,6 @@
 """Offline checks on the public run profile. No Android process is needed."""
 import contextlib
+import os
 from pathlib import Path
 from queue import Queue
 import runpy
@@ -13,6 +14,33 @@ HOST = ROOT / "tools/android_session"
 
 
 class Launch(unittest.TestCase):
+    def test_volume_lease_rejects_changed_identity_and_inheritance(self):
+        check = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})["check_volume_lease"]
+        with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as stack:
+            root = Path(directory) / "volume"
+            data = root / "data"
+            data.mkdir(parents=True)
+            fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+            stack.callback(os.close, fd)
+            lease = fd, data.stat().st_dev, data.stat().st_ino
+            check(root, lease)
+            os.set_inheritable(fd, True)
+            with self.assertRaises(RuntimeError):
+                check(root, lease)
+            os.set_inheritable(fd, False)
+            data.rename(root / "old")
+            data.symlink_to(root / "old")
+            with self.assertRaises(RuntimeError):
+                check(root, lease)
+            data.unlink()
+            data.mkdir()
+            with self.assertRaises(RuntimeError):
+                check(root, lease)
+            root.rename(root.with_name("before"))
+            root.symlink_to(root.with_name("before"))
+            with self.assertRaises(RuntimeError):
+                check(root, lease)
+
     def test_cache_receipt_is_bounded_and_precedes_pid(self):
         session = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
         receive = session["package_cache_decision"]

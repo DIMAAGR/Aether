@@ -293,7 +293,7 @@ impl VisualRequest {
             logs, decisions, ..
         }) = &hosted
         {
-            // The adapter holds the volume lock here. Accept no paths, hashes
+            // The Core holds the volume lock here. Accept no paths, hashes
             // or time values from it. This receipt never authorizes a launch.
             self.check_dispatch(&receipt, b'C')?;
             verify_owner(root, volume, owner)?;

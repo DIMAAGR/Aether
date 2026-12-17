@@ -115,6 +115,7 @@ mod system_profile;
 mod trace_match;
 mod visual;
 mod visual_request;
+mod volume;
 pub use visual::{
     LaunchLogs, check_visual_source, install_visual, launch_visual, launch_visual_with_logs,
     resolve_visual,
@@ -168,9 +169,10 @@ fn execute(
             &digest,
             fixture.map_or(Phase::Open, |_| Phase::Preview(hold, None)),
             LaunchLogs::Full,
+            None,
         );
     }
-    provision(&workspace, &store, &client, &digest, LaunchLogs::Full)
+    provision(&workspace, &store, &client, &digest, LaunchLogs::Full, None)
 }
 
 fn user_directory(volume: &File) -> io::Result<File> {
@@ -202,18 +204,38 @@ fn provision(
     client: &Path,
     digest: &str,
     logging: LaunchLogs,
+    lease: Option<&volume::Lease>,
 ) -> io::Result<bool> {
-    if !session(workspace, store, client, digest, Phase::Install, logging)? {
+    if !session(
+        workspace,
+        store,
+        client,
+        digest,
+        Phase::Install,
+        logging,
+        lease,
+    )? {
         return Ok(false);
     }
     // Android publishes its input and trust defaults only upon first unlock.
     // Never start the app or repeat PackageInstaller to settle these writes.
-    let directory = File::open(store)?;
+    let directory = match lease {
+        Some(lease) => lease.binding.checked(store)?,
+        None => File::open(store)?,
+    };
     let initial = identity(&directory)?;
     let user = user_directory(&directory)?;
     for _ in 0..3 {
         let previous = settings_snapshot(store, &directory, &initial, &user)?;
-        if !session(workspace, store, client, digest, Phase::Prepare, logging)? {
+        if !session(
+            workspace,
+            store,
+            client,
+            digest,
+            Phase::Prepare,
+            logging,
+            lease,
+        )? {
             return Ok(false);
         }
         let current = settings_snapshot(store, &directory, &initial, &user)?;
@@ -254,6 +276,7 @@ fn session(
     digest: &str,
     phase: Phase,
     logging: LaunchLogs,
+    lease: Option<&volume::Lease>,
 ) -> io::Result<bool> {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut generation = [0; 16];
@@ -262,6 +285,9 @@ fn session(
     // Only the public visual launch uses the prebuilt host. The diagnostic
     // activity command retains its own instrumentation and negative cohort.
     let hosted = digest != APK && !matches!(phase, Phase::Preview(_, None));
+    if hosted != lease.is_some() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let mut command = Command::new("python3");
     #[cfg(feature = "counter-audit")]
     let audit = logging == LaunchLogs::Full
@@ -305,6 +331,10 @@ fn session(
         }
     } else {
         command.arg("tests/differential/binder-domain.py");
+    }
+    if let Some(lease) = lease {
+        lease.binding.checked(store)?;
+        lease.inherit(&mut command)?;
     }
     let scratch = if hosted && logging != LaunchLogs::Full {
         Some(diagnostics::Scratch::create(&logs, &mut command)?)
@@ -369,7 +399,7 @@ fn session(
         ..Default::default()
     };
     let admission = if phase == Phase::Install {
-        if store.try_exists()? {
+        if !hosted && store.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         if !hosted {
@@ -452,7 +482,7 @@ fn session(
         );
     }
     let mut projection = None;
-    let evaluator = if hosted {
+    let evaluator = if let Some(lease) = lease {
         snapshot::create(session_logs, snapshot::Role::System)?;
         let defer = matches!(phase, Phase::Prepare | Phase::Preview(_, Some(_)));
         let deferred = reuse::measure(decisions.trace, session_logs, "system", || {
@@ -468,27 +498,33 @@ fn session(
         if defer {
             decisions.bind_packages(package_cache::Pending::new(session_logs, deferred)?)?;
         }
-        Some(binder_policy::Evaluator::prepare(
-            &phase,
-            scratch.as_ref(),
-            &command,
-            client,
-            digest,
-            decisions.clone(),
-        )?)
+        Some((
+            lease.binding,
+            binder_policy::Evaluator::prepare(
+                &phase,
+                scratch.as_ref(),
+                &command,
+                client,
+                digest,
+                decisions.clone(),
+            )?,
+        ))
     } else {
         None
     };
+    if let Some(lease) = lease {
+        lease.binding.checked(store)?;
+    }
     let mut worker = command.spawn()?;
     drop(command);
     let mut observations = observations.into_iter();
     let mut monitors = Vec::new();
-    if let Some(evaluator) = evaluator {
+    if let Some((binding, evaluator)) = evaluator {
         let control = observations.next().expect("hosted observation channel");
         let logs = session_logs.to_owned();
         let store = store.to_owned();
         monitors.push(std::thread::spawn(move || {
-            evaluator.supervise(control, &logs, &store)
+            evaluator.supervise(control, &logs, &store, binding)
         }));
     }
     for channel in observations {
@@ -537,6 +573,9 @@ fn session(
         scratch.finish(&logs, logging, result.success() && observed.is_ok())?;
     }
     observed?;
+    if let Some(lease) = lease {
+        lease.binding.checked(store)?;
+    }
     Ok(authorized? == visual_request::VisualOutcome::Complete && result.success())
 }
 

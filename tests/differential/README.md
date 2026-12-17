@@ -2,6 +2,8 @@
 
 [M06](../../tasks/evidencias/118/lote-m06.md) · Preparar o observador gráfico com `sh tests/fixtures/binder-uapi/build.sh --visual-reader` e o DEX com `sh tests/fixtures/framework-probe/build-direct.sh visual`. `aether test m06 --list` descobre os casos. `aether test m06` usa as instalações e referências locais. `--only v6-counter` seleciona o ramo e as dependências. `--failed` seleciona falhas e bloqueios do último lote concluído que contém casos v6. Sem ocorrências, informa a ausência e sai sem abrir Android. `--list` combina com ambas as opções. Depois do aceite específico repetir o M06 integral, M05 e M00. Consulte `aether dashboard --tab Tests`.
 
+As referências locais do Activity Probe ficam em `target/differential/references/m05/`. O README local identifica o volume CE, a instalação anterior e a captura inicial no Android. Preserve cada árvore privada com seus metadados. Os dois diretórios `activity-installer-{unlock,qgk}-030` continuam na raiz por serem entradas dos scripts.
+
 Os lotes ficam em `target/differential/suites/{m00,m05,m06,aet073,aet118}/AAAAMMDD-HHMMSS-id` (UTC). A retenção global mantém os dez lotes concluídos mais recentes entre todos os grupos, além dos incompletos e dos fixados com um arquivo `.keep` na raiz do lote. Ao terminar, os logs de sessões com retirada confirmada ficam no diretório do caso, ao lado de `stdout.log`. Os caminhos brutos do stdout registram a localização no momento da execução. O replay visual procura antes a cópia arquivada. Instalações, credenciais, referências e caches ficam fora da rotação. Para importar resultados antigos com o laboratório parado, executar `python3 tests/support/suite_store.py --migrate`.
 
 Com um Hello instalado, `aether test visual --early-close m06-hello-<geração>` testa dois pedidos de fechar antes da primeira apresentação. Use o identificador local de dez dígitos hexadecimais. O dashboard aceita repetir esse caso isoladamente. O ensaio normal do Layout também verifica a última geometria solicitada antes do primeiro recibo. [Reprodução e resultados](../../tasks/evidencias/118/primeiro-quadro.md)
@@ -1028,7 +1030,7 @@ Com o ambiente CE e a fixture assinada já provisionados conforme a receita ante
 ```sh
 AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1 \
   sh tests/differential/session-companions.sh \
-  target/differential/aet-030-activity-ce-71cf0281 \
+  target/differential/references/m05/activity_probe_credential_encrypted \
   'D SystemServerTiming: UpdateWatchdogTimeout' reopen \
   target/differential/activity-installer-unlock-030 \
   6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 launch
@@ -1062,7 +1064,7 @@ cmp "$ref/activity-probe.apk" "$out/activity-probe.apk"
 "$d8" --min-api 35 --output "$out" "$out/InstallActivityProbe.class"
 shasum -a 256 "$out/classes.dex" "$out/activity-probe.apk"
 export AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1
-sh tests/differential/session-companions.sh target/differential/aet-030-activity-ce-71cf0281 \
+sh tests/differential/session-companions.sh target/differential/references/m05/activity_probe_credential_encrypted \
   'D SystemServerTiming: UpdateWatchdogTimeout' reopen "$out" \
   6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 launch-app
 ```
@@ -1204,7 +1206,7 @@ PYTHONPATH=target/bench/stage2/elf-tools python3 tests/fixtures/system-server/lo
 cargo test --release --locked --features keystore --test differential --no-run
 caffeinate -i env AETHER_TEST_FIRST_USE=1 AETHER_TEST_LOCAL_CODECS=1 \
   python3 tests/differential/startup_lab.py target/direct-local.jsonl --pairs 2 \
-  --direct target/differential/aet-030-activity-ce-71cf0281 target/differential/activity-installer-qgk-030
+  --direct target/differential/references/m05/activity_probe_credential_encrypted target/differential/activity-installer-qgk-030
 ```
 
 Em modo direto cada repetição executa um comando. Para a referência remota retirar AETHER_TEST_LOCAL_CODECS e mudar o nome de saída. Retirar AETHER_TEST_FIRST_USE para medir sem o observador Binder. Conservar os resultados com falha. Uma sessão sem retirada de prontidão não tem intervalo final para startup_breakdown.py. Comparar os controles originais de HOME no volume próprio. Não misturar tempos com instalação, recompilação ou restauração de outro volume.

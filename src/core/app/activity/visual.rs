@@ -69,12 +69,12 @@ fn reserve(dir: &Path) -> io::Result<Reservation> {
 
 fn resolve_locked(
     reservation: &Reservation,
-    lease: &Reservation,
+    lease: &volume::Lease,
     app: VisualFixture,
 ) -> io::Result<catalog::Entry> {
     let name = format!("{}.apk", app.stem());
     let (bytes, _) = private_files::read_object(&reservation.0, name.as_bytes(), 16 * 1024 * 1024)?;
-    catalog::Entry::resolve(&reservation.0, &lease.0, app, &bytes)
+    catalog::Entry::resolve(&reservation.0, &lease.root, app, &bytes)
 }
 
 /// Resolve an installed, approved launcher without starting Android or opening CE.
@@ -84,42 +84,38 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
     let dir = installed(&workspace()?, app);
     let reservation = reserve(&dir)?;
     let store = dir.join("volume");
-    let lease = reserve(&store)?;
-    visual_request::verified_code(&lease.0, app)?;
+    let lease = volume::Lease::acquire(&reservation.0, false)?;
+    lease.binding.checked(&store)?;
+    visual_request::verified_code(&lease.root, app)?;
     let entry = resolve_locked(&reservation, &lease, app)?;
     Ok(format!("{}/{}", app.package(), entry.component))
 }
 
 fn open(
-    root: &Path,
     dir: &Path,
+    reservation: &Reservation,
+    lease: &volume::Lease,
     app: VisualFixture,
     hold: u16,
     logs: LaunchLogs,
     start: Option<i64>,
 ) -> io::Result<bool> {
-    if !dir.symlink_metadata()?.is_dir() {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
     let store = dir.join("volume");
+    lease.binding.checked(&store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
-    // Serialize CLI launches before the expensive host bootstrap. The
-    // supervisor still owns the separate volume lock and admission checks.
-    let reservation = reserve(dir)?;
-    // Older clients lock only the volume. Release this probe before
-    // starting the supervisor, which must acquire its own exclusive lock.
-    let entry = resolve_locked(&reservation, &reserve(&store)?, app)?;
+    let entry = resolve_locked(reservation, lease, app)?;
     let marks = match start {
         Some(start) => Some((start, uptime_ns()?)),
         None => None,
     };
     session(
-        root,
+        &workspace()?,
         &store,
         &client,
         app.digest(),
         Phase::Preview(Some(hold), Some(Launch { entry, marks })),
         logs,
+        Some(lease),
     )
 }
 
@@ -151,7 +147,9 @@ pub fn launch_visual_with_logs(target: &str, hold: u16, logs: LaunchLogs) -> io:
                 ),
             ));
         }
-        return open(&root, &dir, app, hold, logs, start);
+        let reservation = reserve(&dir)?;
+        let lease = volume::Lease::acquire(&reservation.0, false)?;
+        return open(&dir, &reservation, &lease, app, hold, logs, start);
     }
     create(Path::new(target), Some(hold), logs)
 }
@@ -177,21 +175,30 @@ fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<b
         installed(&root, app)
     };
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    let pinned = File::open(&dir)?;
+    let reservation = reserve(&dir)?;
+    let pinned = &reservation.0;
     let result = (|| {
         let filename = format!("{}.apk", app.stem());
-        private_files::publish(&pinned, filename.as_bytes(), &bytes, false)?;
+        private_files::publish(pinned, filename.as_bytes(), &bytes, false)?;
         let store = dir.join("volume");
-        if !provision(&root, &store, &dir.join(filename), app.digest(), logs)? {
+        let lease = volume::Lease::acquire(pinned, true)?;
+        if !provision(
+            &root,
+            &store,
+            &dir.join(filename),
+            app.digest(),
+            logs,
+            Some(&lease),
+        )? {
             return Ok(false);
         }
-        let volume = private_files::open_directory(&pinned, b"volume")?;
+        let volume = lease.binding.checked(&store)?;
         visual_request::verified_code(&volume, app)?;
         let owner = identity(&volume)?;
-        private_files::publish(&pinned, b"identity", &owner, false)?;
-        catalog::Entry::resolve(&pinned, &volume, app, &bytes)?;
+        private_files::publish(pinned, b"identity", &owner, false)?;
+        catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
         if let Some(hold) = temporary {
-            open(&root, &dir, app, hold, logs, None)
+            open(&dir, &reservation, &lease, app, hold, logs, None)
         } else {
             println!("{} instalado. Use aether run {}", app.package(), app.stem());
             Ok(true)

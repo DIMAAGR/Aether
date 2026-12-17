@@ -6,6 +6,7 @@ pub(super) struct Supervisor {
     control: UnixStream,
     logs: PathBuf,
     store: PathBuf,
+    binding: volume::Binding,
     program: OsString,
     env: Vec<(OsString, Option<OsString>)>,
     trace: bool,
@@ -14,11 +15,18 @@ pub(super) struct Supervisor {
 }
 
 impl Supervisor {
-    pub(super) fn new(parent: &Command, control: UnixStream, logs: &Path, store: &Path) -> Self {
+    pub(super) fn new(
+        parent: &Command,
+        control: UnixStream,
+        logs: &Path,
+        store: &Path,
+        binding: volume::Binding,
+    ) -> Self {
         Self {
             control,
             logs: logs.into(),
             store: store.into(),
+            binding,
             program: parent.get_program().into(),
             env: parent
                 .get_envs()
@@ -106,6 +114,7 @@ impl Supervisor {
             .stdin(Stdio::piped())
             .stdout(log(&self.logs, &format!("{name}.stdout"))?)
             .stderr(log(&self.logs, &format!("{name}.stderr"))?);
+        self.binding.checked(&self.store)?;
         let mut child = Running(command.spawn()?);
         drop(command);
         self.event(&mut child, "started")?;
@@ -159,6 +168,7 @@ mod tests {
             control,
             Path::new("."),
             Path::new("."),
+            Default::default(),
         );
         let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
         assert!(process::child_usage(&mut child.0)?.timebase[1] > 0);
@@ -182,6 +192,7 @@ mod tests {
                 control,
                 Path::new("."),
                 Path::new("."),
+                Default::default(),
             );
             if bad {
                 unix_rights::send_marked_file(peer.as_fd(), &File::open("/dev/null")?)?;

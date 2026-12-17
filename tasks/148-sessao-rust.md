@@ -208,3 +208,21 @@ O [leitor Rust do worker](141-reuso.md#resultado-do-build-28) verifica e entrega
 ## Integração no build 30
 
 A [seleção dos DEX de sessão](141-reuso.md#resultado-do-build-30) fica no publicador Rust hospedado. O controle diferencial não usa o filtro. A composição do adaptador e a posse do lock do volume ainda estão pendentes.
+
+## Plano do build 31 · base 3ed0ca0
+
+Em visual.rs::open, reserve(dir) protege clientes novos, mas a reserva de volume é temporária e termina depois de resolve_locked. O adaptador em session.py:3510–3524 cria a raiz, anchor, objects e data ou reabre o caminho e adquire flock não bloqueante após iniciar o gerenciador. O intervalo anterior inclui leitura de catálogo, preparação de APEX e criação do processo. O cliente legado só conhece o lock de volume. O Core deve adquirir a mesma trava antes da resolução ou da criação dos subdiretórios, mantê-la entre instalação e preparações e encerrar após a coleta. Preservar a reserva do diretório do aplicativo e os locks independentes de verity, data e WAL.
+
+Usar diretórios privados do usuário, operações relativas sem seguir links e identidade de raiz e data por dispositivo e inode. Fixar a mesma identidade antes do spawn, nas concessões Binder e no retorno. Em vez de soltar a reserva e tentar recuperar a exclusividade depois, herdar no adaptador uma duplicata do descritor bloqueado, sem novo flock nem LOCK_UN, com fechamento em exec para descendentes. Preservar a cópia até o fim do adaptador inclusive se o pai morrer. LAB mantém a criação e o lock existentes. Reverter juntos a preparação Rust e a entrada do adaptador.
+
+Matriz do build 30 mais instalação exclusiva, reabertura, rejeição de concorrente que só abre volume, exclusão entre preparações, troca de raiz ou data, link, modo incorreto, falha de spawn, encerramento de pai ou adaptador, descritor sem herança para o próximo exec e liberação final. Repetir a recusa de concessão WAL sem autorização e os testes de recuperação e concorrência locais de AET-138. Validar também abertura com logs desligados e concorrência externa durante a apresentação. Sem promover WAL instalado nem alterar os contratos públicos.
+
+## Resultado do build 31
+
+Aether 0.6.4, build 31. Mudou o protocolo interno de entrega do volume ao adaptador. A CLI mantém a reserva do aplicativo e a trava do volume desde a resolução até a coleta. O adaptador recebe uma duplicata que fecha no próximo exec. A prova local de saída antecipada do pai simula o fechamento da cópia após spawn. LAB conserva seu fluxo. O adaptador ainda supervisiona o boot e o encerramento. Tarefa aberta.
+
+Em 17/12/2026, macOS Apple Silicon e Counter Android 15, a primeira matriz iniciada em 194014.5sDsv7WJ aprovou 8a08c365c3 e a sessão nativa 8da32fa1. Faltou espaço ao compilar o dashboard em 194212.etW7zwXU. O executável ainda indicava build 30. Após a limpeza, recompilação seletiva 194950.uFKO7aVb, versões e PTY 194955.YJq3QHA9 passaram.
+
+Na repetição a partir de 195045.2ofo2oNd, passaram os recortes Rust com keystore (77), nativo (71), sem features (3), hospedados (5 em cada configuração), recuperação (40), dashboard (13 e 16), adaptador, auditorias e PTY 195339.BDvm04vh. CLI padrão restaurada. Lote db42dfba65 com build, v6-public e v6-temporary aprovados, nativo cd24dbb403 aprovado. Os [três lançamentos](evidencias/148/launch31b.jsonl) tiveram 16 coletas cada. O [Counter](evidencias/148/counter31b.jsonl) manteve quatro erros de índice no instalado e zero no temporário. Sem promoção do WAL ou conclusão de ganho de tempo sob carga concorrente.
+
+Compilar o [controle de concorrência](evidencias/148/lease.rs) com `rustc --edition 2024 -D warnings tasks/evidencias/148/lease.rs -o target/lease31`. Executar pelo executor de lote com Counter instalado. Nos lotes 2230fff5c0 e e6ed457a11, uma trava legada impediu a resolução, a execução visual bloqueou a segunda CLI e a resolução voltou a funcionar após a saída. [Amostras](evidencias/148/lease31.jsonl) de 274 e 414 tentativas sem lacuna observada. Abertura sem logs aprovada em 3f456777b5 e 22ce6dbbbd. Testes do executor em 195444.fwcP4QW4. Evidências brutas locais com prefixo run-20261217- nos logs de aether-context-tools.

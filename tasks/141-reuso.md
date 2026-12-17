@@ -294,3 +294,7 @@ target/session_snapshot30 target/differential/suites/m06/*e5de2a9b87/v6-*/activi
 sh tasks/evidencias/141/visual_files.sh target/differential/suites/m06/*e5de2a9b87/v6-public/activity-* target/differential/suites/m06/*e5de2a9b87/v6-temporary/activity-d4e78d73* target/differential/activity-935e2dbd*
 sh tasks/evidencias/141/resolve_dso.sh tasks/evidencias/141/files30a.jsonl
 ```
+
+[Build 31 · plano da trava de volume](148-sessao-rust.md#plano-do-build-31--base-3ed0ca0). Vincular catálogo, preparo e reuso à mesma reserva, manter a validação dos pinos e verificar os inventários de sete sessões.
+
+[Resultado do build 31](148-sessao-rust.md#resultado-do-build-31) · Exclusividade do volume validada. O contraste entre WAL instalado e temporário permanece.

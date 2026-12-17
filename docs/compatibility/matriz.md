@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-138/141/148 · build 31](../../tasks/148-sessao-rust.md#resultado-do-build-31) · Counter Android 15 ARM64 em macOS. CLI db42dfba65 3/3, nativo cd24dbb403 e concorrência aprovados. O WAL instalado continua com quatro erros de índice, o temporário com zero.
+
 [AET-141/148 · build 30](../../tasks/141-reuso.md#resultado-do-build-30) · Android 15 ARM64, Counter, CLI e5de2a9b87 3/3 e nativo 935e2dbd. Um DEX exposto no app, mesma utilização de arquivos, três coletas completas. Recusa WAL do controle instalado preservada.
 
 [AET-141 · build 29](../../tasks/141-reuso.md#resultado-do-build-29) · Android 15 ARM64, Counter. Catálogo com ordem, pinos e origens preservados. CLI 988d18dee8 3/3, nativo 22697b50, mesmos acessos nas três rotas e coleta completa. Sem aceite de desempenho global.

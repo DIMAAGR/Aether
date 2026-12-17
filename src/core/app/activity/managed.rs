@@ -152,6 +152,7 @@ impl Plan {
         mut self,
         logs: &Path,
         store: &Path,
+        binding: volume::Binding,
         client: UnixStream,
         properties: UnixStream,
         control: UnixStream,
@@ -179,6 +180,8 @@ impl Plan {
         }
         Server {
             plan: self,
+            store: store.into(),
+            binding,
             logs: logs.into(),
             control,
         }
@@ -186,6 +189,8 @@ impl Plan {
 }
 
 pub(super) struct Server {
+    store: PathBuf,
+    binding: volume::Binding,
     plan: Plan,
     logs: PathBuf,
     control: UnixStream,
@@ -293,6 +298,8 @@ impl Server {
                     trace,
                 },
             logs,
+            store,
+            binding,
             mut control,
         } = self;
         let mut op = [0];
@@ -312,6 +319,7 @@ impl Server {
             .then(|| log_reader(&logs, "managed.stdout", &output))
             .transpose()?;
         command.stdout(output).stderr(log(&logs, "managed.stderr")?);
+        binding.checked(&store)?;
         let mut child = Running(command.spawn()?);
         drop(command);
         if trace {
@@ -474,6 +482,8 @@ mod tests {
                 trace: false,
             },
             logs: PathBuf::new(),
+            store: PathBuf::new(),
+            binding: Default::default(),
             control,
         };
         peer.write_all(b"B")?;

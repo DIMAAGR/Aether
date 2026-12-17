@@ -129,9 +129,11 @@ impl Domain {
         policy: UnixStream,
         logs: &Path,
         store: &Path,
+        binding: volume::Binding,
     ) -> io::Result<Broker> {
         control.set_read_timeout(Some(Duration::from_secs(5)))?;
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
+        binding.checked(store)?;
         // Compare the complete, ordered plan before granting any endpoint.
         let plan = format!(
             "{}|{}|{}\n",
@@ -161,7 +163,7 @@ impl Domain {
         let (compiler, endpoint) = UnixStream::pair()?;
         command.arg("--artd-control");
         process::inherit_adapter_endpoint(command, endpoint);
-        let artd = artd::Supervisor::new(command, compiler, logs, store);
+        let artd = artd::Supervisor::new(command, compiler, logs, store, binding);
         if let Some(flag) = self.launch {
             command.arg(flag);
             for _ in 0..2 {
@@ -225,7 +227,7 @@ impl Domain {
             let client = if role == "system_server" {
                 let (owner, remote) = UnixStream::pair()?;
                 let (plan, properties) = system.take().ok_or(io::ErrorKind::InvalidData)?;
-                managed = Some(plan.bind(logs, store, client, properties, owner));
+                managed = Some(plan.bind(logs, store, binding, client, properties, owner));
                 remote
             } else if role == "shell" {
                 let (owner, remote) = UnixStream::pair()?;
@@ -267,6 +269,7 @@ impl Domain {
             grants: grants::Session {
                 setup: self.setup,
                 store: store.to_owned(),
+                binding,
                 reopen: self.launch.is_some(),
                 app: self.app,
             },

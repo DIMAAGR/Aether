@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub(super) struct Session {
     pub(super) setup: Option<visual_request::Decisions>,
     pub(super) store: PathBuf,
+    pub(super) binding: volume::Binding,
     pub(super) reopen: bool,
     pub(super) app: Option<VisualFixture>,
 }
@@ -34,12 +35,7 @@ fn grant(command: &mut Command, file: File) {
 
 impl Session {
     fn volume(&self) -> io::Result<File> {
-        private(
-            File::options()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
-                .open(&self.store)?,
-        )
+        self.binding.checked(&self.store)
     }
 
     pub(super) fn configure(
@@ -304,13 +300,16 @@ mod tests {
         let mut id = [0; 16];
         process::entropy(&mut id)?;
         let store = std::env::temp_dir().join(format!("aether-{:032x}", u128::from_le_bytes(id)));
-        let gate = store.join("data/misc/gatekeeper");
+        fs::DirBuilder::new().mode(0o700).create(&store)?;
+        let lease = volume::Lease::acquire(&File::open(&store)?, true)?;
+        let gate = store.join("volume/data/misc/gatekeeper");
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(gate.parent().unwrap())?;
         let session = Session {
-            store: store.clone(),
+            store: store.join("volume"),
+            binding: lease.binding,
             ..Session::default()
         };
         let (mut control, _client) = UnixStream::pair()?;

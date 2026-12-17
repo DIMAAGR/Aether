@@ -82,6 +82,7 @@ impl Evaluator {
         mut control: UnixStream,
         logs: &Path,
         store: &Path,
+        binding: volume::Binding,
     ) -> io::Result<()> {
         let mut phase = [0];
         control.read_exact(&mut phase)?;
@@ -96,7 +97,7 @@ impl Evaluator {
         // The adapter only receives the management channel, never the policy.
         let (owner, remote) = UnixStream::pair()?;
         unix_rights::send_marked_file(control.as_fd(), &File::from(OwnedFd::from(remote)))?;
-        let broker = self.domain.launch(owner, client, logs, store)?;
+        let broker = self.domain.launch(owner, client, logs, store, binding)?;
         let monitor = std::thread::spawn(move || broker.supervise());
         let observed = readiness::serve(control);
         monitor
@@ -125,7 +126,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             pending
-                .supervise(one, Path::new("."), Path::new("."))
+                .supervise(one, Path::new("."), Path::new("."), Default::default())
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::PermissionDenied

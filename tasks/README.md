@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Build 31 · volume hospedado](148-sessao-rust.md#resultado-do-build-31) · AET-148 em andamento. A CLI Rust mantém a exclusividade durante a abertura. Dois ensaios de concorrência, 688 amostras sem lacuna observada.
+
 [Build 30 · DEX da sessão](141-reuso.md#resultado-do-build-30) · 17 publicações hospedadas conferidas, com quatro DEX de laboratório omitidos por processo. AET-141 e AET-148 abertas.
 
 [Build 29 · catálogo visual](141-reuso.md#resultado-do-build-29) · Counter usou as 195 bibliotecas HWUI e os 34 JARs em três aberturas. AET-141 em andamento.

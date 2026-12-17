@@ -1,5 +1,5 @@
 //! Reuse the parser cache only for the pinned system packages on this product.
-//! Run after the adapter locks the volume, before installd or SystemServer opens it.
+//! Run after the Core locks the volume, before installd or SystemServer opens it.
 use super::*;
 use crate::android::package::settings;
 use crate::linux::verity::IntegrityEnvironment;
@@ -24,7 +24,7 @@ pub(super) fn directory(path: &Path) -> io::Result<File> {
 }
 
 // Retain the same directory and code through the handoff to installd.
-// The adapter holds its exclusive volume lock before requesting this grant.
+// The Core holds its exclusive volume lock before requesting this grant.
 pub(super) struct Setup {
     volume: File,
     pub(super) owner: [u8; 16],

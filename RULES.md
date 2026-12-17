@@ -85,3 +85,9 @@ O módulo privado `subsystems/linux/errno.rs` define EFAULT, EBADF e EACCES como
 Seguir o [ADR 078](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether). Antes de entregar, avaliar se houve nova capacidade pública ou marco (MINOR), correção compatível (PATCH) ou nova candidata da mesma versão. Incrementar o número global depois de `+` uma vez por entrega executável distinta. Não reiniciar a contagem nem incrementá-la por compilação local, documentação ou testes isolados. Registrar o motivo no histórico da tarefa.
 
 Usar `package.version` do Cargo.toml da raiz como referência. Sincronizar o manifesto de tests/support/dashboard e os dois Cargo.lock. Verificar a CLI com `aether --version`, o dashboard direto e `aether dashboard`, inclusive em terminal compacto. Conservar revisão Git e identificação do lote separadas da versão.
+
+## Organização de target/differential
+
+Seguir a [regra de retenção das suítes](tests/differential/README.md). Usar o executor de lotes para as campanhas, inclusive diagnósticos avulsos com logs completos. Gravar em `suites/<grupo>/AAAAMMDD-HHMMSS-id/<caso>/` com data UTC. Arquivar as sessões referenciadas pelo stdout do caso somente após a retirada confirmada dos processos. Não acumular pastas `activity-<id>` nem `aet-030-window-manager-verified-<id>` na raiz.
+
+Manter **dez lotes concluídos no total**, somando todos os grupos. Preservar os incompletos e os fixados com `.keep` fora dessa contagem. Usar a rotação de tests/support/suite_store.py. Instalações, credenciais, referências e caches ficam fora da rotação. Separar as referências locais em `references/<marco>/<nome_descritivo>` e documentar seu uso. Preservar caminhos de entrada fixos até migrar os consumidores.
