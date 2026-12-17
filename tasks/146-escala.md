@@ -52,3 +52,20 @@ jq -se 'def close($a;$b): (($a-$b)|fabs)<0.0051; (.[0:6]|map(.metrics)) as $expe
 ```
 
 Clippy inicialmente pediu simplificação de condição aninhada em 133603.ZpaDcKTX. Após correção, 27 testes, Clippy, versões, relatório idêntico, PTY, saída textual, formatação e reconciliação aprovados de 133648.T9nlCFlt a 133703.Qq21C8xA. Rótulos de origem e coleta conferidos na repetição 133720.mHhGjCUl a 133725.X2arIDoJ.
+
+### Cobertura da retirada
+
+17/12, base 48875ad. Build 20, [serviços hospedados](136-workers.md#observação-antes-da-retirada). Reprocessar os seis registros do build 19 e exigir relatório idêntico. Na CLI instalada, comparar os 16 iniciados com os recolhidos, verificar amostras antes da retirada de gatekeeper, keystore, provider, installd, vold e preview. Exigir 16 pares e zero encerramento forçado. Aumento de cobertura muda a população dos deltas. Não comparar diretamente os totais de CPU com versões anteriores. Prova seletiva para resolver a incerteza da ordem real de callbacks.
+
+### Resultado do build 20
+
+[4e8b2edfa1](evidencias/146/4e8b2edfa1.jsonl) · 2/2, macOS 27 ARM64 e Rust 1.100.1, Counter instalado Android 15. [Leitura por processo](evidencias/146/counter20.txt) sem espaços finais. Os 16 filhos tiveram pelo menos duas amostras, contra dez nas seis sessões anteriores. Todos recolhidos, zero forçados. Verificados seis PIDs distintos com start_ticks e footprint nos novos eventos. [Carga](evidencias/141/counter20-load.jsonl) sem compiladores e sem Studio nas 16 observações. 10778,245 ms de session.prepare ao primeiro recibo Metal. Um descarte de drawable. Os intervalos cobertos de CPU incluem 7007,010 ms do SystemServer, 1337,313 do app e 399,043 do apresentador. A cobertura ainda é parcial. O shell viveu cerca de 3340 ms mas os dois registros de CPU distam só 5,186 ms.
+
+Logs locais de 133948.avOS0hEf a 134039.xFQGsAGT com 55 testes de Core, 14 de lançamento e 27 do painel, Clippy e replay anterior idêntico. CLI e reconciliação em 134053.lHgvCVoG e 134114.{gTRoPBW0,S9wVn2BO,MjFrwRMF}.
+
+```sh
+target/release/aether test m06 --only v6-public
+jq -e '.metrics | .started==16 and .reaped==16 and .forced==0 and .unmatched==0 and .sampled_workers==16 and .withdrawn==true and .revoked==true' target/differential/suites/m06/*4e8b2edfa1/v6-public/public.json
+jq -se '[.[]|select(.event|test("^worker\\.(vold|provider|installd|gatekeeper|keystore)\\.before_stop$|^worker\\.preview\\.before_close$"))] | length==6 and (map(.pid)|unique|length)==6 and all(.[]; .start_ticks>0 and .footprint_bytes>0)' target/differential/suites/m06/*4e8b2edfa1/v6-public/activity-*/activation.jsonl
+target/release/aether dashboard --run 4e8b2edfa1 --tab Performance
+```

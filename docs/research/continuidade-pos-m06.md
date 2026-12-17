@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 48875ad. [Build 20](../../tasks/146-escala.md#resultado-do-build-20) com 16/16 pares na CLI instalada e 96 testes locais, sem promoção a M07. Próxima frente AET-135/136/146, tempos do cliente no desbloqueio e despacho. installer.rs em Client recebe U e D antes de escrever ao filho. Cruzar com as ofertas do SystemServer, sem antecipar sinal nem usar o dado para autorizar. Examinar custo de ART e serviços antes da primeira oferta. M06, M05, M00 autorizados só ao cumprir pré-requisitos de encerramento.
+
 17/12 · Base 39f2702. [Build 19](../../tasks/146-escala.md#resultado-do-build-19) com 96 processos, 27 testes e seis resumos reconciliados. Dez de 16 filhos com pares por sessão. Falta segunda amostra de seis papéis, inclusive preview. Investigar a coleta em Rust em uma transição existente antes do encerramento, sem polling. Campanha aberta e M07 bloqueado.
 
 17/12 · Base 9b8a29d. [Build 18](../../tasks/147-painel.md#resultado-do-build-18), Performance por lote e rota na CLI e TUI. 25 testes locais e PTY aprovados, histórico preservado. Restam 2,9 GiB. M06, M05 e M00 autorizados no encerramento. Campanha em andamento, nenhuma promoção a M07. Próxima frente transversal 136/144/146, atribuição de memória por geração, trabalhadores e amostras nos fluxos preservados. Avaliar disponibilidade de pares e controle Android antes de ampliar carga.

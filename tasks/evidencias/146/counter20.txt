@@ -1,0 +1,96 @@
+Aether v0.6.3 (build 20)  main@48875ad *  macos aarch64 suites/m06/20261217-164053-4e8b2edfa1 APPROVED
+Counter · instalado · Metal  10778.245 ms
+suites/m06/20261217-164053-4e8b2edfa1 · n=1 · uptime do host
+Preparo → conexão visual  8794.491 ms
+Preparo → primeiro recibo Metal  10778.245 ms
+SystemServer → ofertas  4871.187 ms
+Espera de áudio  660.029 ms
+Espera de armazenamento  717.163 ms
+Sessão visual · amostras por processo
+Iniciados  16
+Recolhidos  16
+Forçados  0
+Com duas ou mais amostras  16
+CPU acumulada entre amostras (ms)  9598.81
+Despertares entre amostras  48
+Maior footprint individual (MiB)  194.11
+Máximo de threads por processo  132
+Apresentações  8
+Descartes de drawable  1
+Fonte · activation.jsonl, preview.stdout e resumo do caso
+Processos · origem no preparo visual · máximos individuais em bytes
+authority · n=3 · início 17.678 ms · coleta 14368.703 ms
+  Footprint 4194808 · residente 9093120 · threads 28
+  Intervalo 14267.360 ms · CPU 236.752 ms · despertares 25
+  Leitura 1773568 B · escrita 0 B
+manager · n=2 · início 49.438 ms · coleta 14368.622 ms
+  Footprint 12928104 · residente 7979008 · threads 1
+  Intervalo 14235.187 ms · CPU 268.357 ms · despertares 0
+  Leitura 75452416 B · escrita 0 B
+installd · n=2 · início 253.598 ms · coleta 14368.471 ms
+  Footprint 2179480 · residente 4603904 · threads 1
+  Intervalo 14107.912 ms · CPU 41.818 ms · despertares 0
+  Leitura 204800 B · escrita 0 B
+vold · n=2 · início 267.314 ms · coleta 14368.291 ms
+  Footprint 1819032 · residente 4423680 · threads 1
+  Intervalo 14093.703 ms · CPU 4.292 ms · despertares 0
+  Leitura 4096 B · escrita 0 B
+netd · n=2 · início 272.405 ms · coleta 14368.211 ms
+  Footprint 1802648 · residente 4243456 · threads 1
+  Intervalo 14012.543 ms · CPU 3.988 ms · despertares 0
+  Leitura 0 B · escrita 0 B
+lmkd · n=2 · início 277.575 ms · coleta 14368.110 ms
+  Footprint 2113968 · residente 4554752 · threads 2
+  Intervalo 14007.263 ms · CPU 4.995 ms · despertares 0
+  Leitura 20480 B · escrita 0 B
+health · n=2 · início 283.346 ms · coleta 14368.030 ms
+  Footprint 1966488 · residente 5079040 · threads 1
+  Intervalo 14001.402 ms · CPU 5.289 ms · despertares 0
+  Leitura 0 B · escrita 0 B
+provider · n=2 · início 289.179 ms · coleta 14367.954 ms
+  Footprint 17810344 · residente 5963776 · threads 1
+  Intervalo 14072.763 ms · CPU 236.331 ms · despertares 0
+  Leitura 74371072 B · escrita 0 B
+managed · n=4 · início 562.867 ms · coleta 14367.852 ms
+  Footprint 203542344 · residente 193396736 · threads 132
+  Intervalo 13722.293 ms · CPU 7007.010 ms · despertares 19
+  Leitura 494968832 B · escrita 2019328 B
+installer · n=2 · início 5444.655 ms · coleta 8784.476 ms
+  Footprint 196728 · residente 163840 · threads 1
+  Intervalo 5.186 ms · CPU 0.032 ms · despertares 0
+  Leitura 81920 B · escrita 0 B
+audio · n=3 · início 5451.524 ms · coleta 14367.768 ms
+  Footprint 1999256 · residente 6586368 · threads 1
+  Intervalo 8903.783 ms · CPU 24.636 ms · despertares 0
+  Leitura 225280 B · escrita 0 B
+gatekeeper · n=2 · início 5465.618 ms · coleta 14367.681 ms
+  Footprint 1802648 · residente 4374528 · threads 1
+  Intervalo 8885.361 ms · CPU 6.074 ms · despertares 0
+  Leitura 4096 B · escrita 0 B
+keystore · n=2 · início 5475.804 ms · coleta 14367.574 ms
+  Footprint 2867728 · residente 6307840 · threads 2
+  Intervalo 8874.377 ms · CPU 17.410 ms · despertares 0
+  Leitura 1933312 B · escrita 0 B
+graphics-allocator · n=3 · início 8771.480 ms · coleta 14317.474 ms
+  Footprint 1819032 · residente 6553600 · threads 1
+  Intervalo 5512.791 ms · CPU 5.470 ms · despertares 0
+  Leitura 4096 B · escrita 0 B
+activity-probe · n=6 · início 8793.994 ms · coleta 14317.308 ms
+  Footprint 147572920 · residente 126386176 · threads 9
+  Intervalo 5247.305 ms · CPU 1337.313 ms · despertares 0
+  Leitura 242876416 B · escrita 0 B
+preview · n=2 · início 8797.268 ms · coleta 14036.926 ms
+  Footprint 43369264 · residente 45711360 · threads 9
+  Intervalo 5151.956 ms · CPU 399.043 ms · despertares 4
+  Leitura 95879168 B · escrita 0 B
+M05 guarded · request_application_ms  19334.11
+M05 guarded · withdrawal_ms  592.54
+M05 guarded · cpu_ms  14857.94
+M05 guarded · footprint_bytes  338076528.00
+M05 guarded · threads  184.00
+M05 guarded · idle_wakeups  2.00
+Warm startup · meta 100 ms  —
+FPS / frame time  —
+Input latency  —
+GPU / pressão de memória  —
+IPC / Binder / ART / syscalls / I/O  —

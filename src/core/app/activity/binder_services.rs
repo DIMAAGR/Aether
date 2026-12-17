@@ -17,6 +17,7 @@ enum State {
 pub(super) struct Service {
     pub(super) control: UnixStream,
     state: State,
+    stop_sample: Option<(std::path::PathBuf, &'static str)>,
 }
 
 impl Service {
@@ -95,6 +96,13 @@ impl Service {
         command.args(spec.flags).stdin(Stdio::piped());
         Ok(Self {
             control,
+            stop_sample: (matches!(
+                spec.name,
+                "installd" | "provider" | "gatekeeper" | "keystore" | "vold"
+            ) && parent.get_envs().any(|(key, value)| {
+                key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
+            }))
+            .then(|| (logs.to_owned(), spec.name)),
             state: State::Pending(Box::new(command), logs.to_owned(), spec),
         })
     }
@@ -152,6 +160,23 @@ impl Service {
                         Ok(false)
                     }
                     b'T' if settings.is_some() => Err(io::ErrorKind::PermissionDenied.into()),
+                    b'T' => {
+                        let observed = self
+                            .stop_sample
+                            .take()
+                            .map(|(logs, name)| {
+                                child_sample::record(
+                                    &logs,
+                                    child,
+                                    &format!("worker.{name}.before_stop"),
+                                )
+                            })
+                            .transpose();
+                        // Reap even if the diagnostic destination disappeared.
+                        let done = request(&mut self.control, child, true, b'T')?;
+                        observed?;
+                        Ok(done)
+                    }
                     action => request(&mut self.control, child, true, action),
                 }
             }
@@ -264,6 +289,7 @@ mod tests {
             let mut service = Service {
                 control,
                 state: State::Active(child, None),
+                stop_sample: None,
             };
             peer.write_all(&[marker])?;
             if marker == b'H' {
@@ -282,5 +308,46 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn stop_sample_precedes_reap_even_if_log_is_missing() -> io::Result<()> {
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let root =
+            std::env::temp_dir().join(format!("child-sample-{:x}", u128::from_le_bytes(nonce)));
+        fs::create_dir(&root)?;
+        let path = root.join("activation.jsonl");
+        for available in [false, true] {
+            if available {
+                File::create_new(&path)?;
+            }
+            let (control, mut peer) = UnixStream::pair()?;
+            let child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+            let pid = child.0.id();
+            let mut s = Service {
+                control,
+                state: State::Active(child, None),
+                stop_sample: Some((root.clone(), "provider")),
+            };
+            peer.write_all(b"T")?;
+            let result = s.advance(&grants::Session::default());
+            let mut response = [0; 4];
+            peer.set_read_timeout(Some(Duration::from_secs(2)))?;
+            peer.read_exact(&mut response)?;
+            assert_eq!(i32::from_le_bytes(response), -libc::SIGTERM);
+            if available {
+                assert!(result?);
+                let line = fs::read_to_string(&path)?;
+                assert_eq!(line.lines().count(), 1);
+                assert!(line.contains("worker.provider.before_stop"));
+                assert!(line.contains(&format!(r#""pid":{pid},"#)));
+                assert!(line.contains("start_ticks"));
+            } else {
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+            }
+        }
+        fs::remove_file(path)?;
+        fs::remove_dir(root)
     }
 }

@@ -9,6 +9,8 @@ use std::os::{
 
 #[path = "artd.rs"]
 mod artd;
+#[path = "child_sample.rs"]
+mod child_sample;
 #[path = "installer.rs"]
 mod installer;
 #[path = "managed.rs"]

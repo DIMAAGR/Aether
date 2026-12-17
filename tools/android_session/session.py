@@ -2578,6 +2578,8 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     core.lifecycle(b"A", app, logs)
 
     def observe_close():
+        if not LAB:
+            activation_event(logs, "worker.preview.before_close", view)
         # Differential-only loss of the actual guest before any finish request.
         # Never accept a PID from the test driver or signal the healthy peer.
         if (LAB and os.getenv("AETHER_LAB_LOSE_GUEST") == "1" and title in {"Counter", "Layout"}

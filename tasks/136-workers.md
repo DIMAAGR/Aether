@@ -68,3 +68,9 @@ Antes de selecionar uma otimização do runner, reaproveitar as contagens por sy
 17/12 sobre 39f2702. A CLI preserva início e coleta de cada filho em activation.jsonl. O resumo visual_metrics.summarize agrupa por pid e start_ticks e soma somente o primeiro e último contador. worker_inventory.group exige PID e nome únicos, sem reutilização. Reproduzir em Rust sem consulta a processos vivos. Validar início e coleta antes de publicar por filho e conferir contagem com o resumo. [Matriz](146-escala.md#atribuição-por-processo).
 
 [Build 19 · 96 processos](146-escala.md#resultado-do-build-19) em seis sessões. Dez dos 16 filhos por sessão com pares observados. Próximo passo é ampliar a cobertura dos processos vivos antes da retirada.
+
+### Observação antes da retirada
+
+17/12, 48875ad. AET-136/146/148. Em binder_services.rs o comando T de cada serviço hospedado pede terminate_and_wait ao dono do Child. O adaptador só emite before_cleanup depois de receber o status. Cinco serviços ficam sem segunda amostra. O apresentador ainda é filho do adaptador, que já recebeu a mensagem de fechamento em supervise_preview antes do término de observe_close. Registrar ali a amostra da prévia hospedada. Extrair do artd.rs a emissão Rust restrita aos filhos do Core e reutilizá-la em T depois de validar settings, somente no diagnóstico completo, sem alterar o sinal ou consumir concessão. Usar no máximo uma escrita por registro e garantir coleta mesmo em erro. Sem consulta periódica. Verificar nome fixo, PID, leitura antes de SIGTERM, diagnóstico desligado, serviço recusado, arquivo ausente, saída e coleta. Reverter os pontos de emissão se houver perda de controle. Matriz em [AET-146](146-escala.md#cobertura-da-retirada).
+
+[Build 20](146-escala.md#resultado-do-build-20) · 16/16 pares, antes eram dez. O teste do arquivo ausente confirmou SIGTERM e coleta pelo Core mesmo com falha de escrita. Aguardar o controle de dois consumidores e custo residual antes de concluir.
