@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::{
     collections::HashMap,
     fs::{self, File},
-    io::{BufRead, BufReader, Read},
+    io::{self, Read},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -380,6 +380,18 @@ pub fn discover(with_batches: bool) -> Vec<PathBuf> {
     dated.into_iter().map(|(_, p)| p).collect()
 }
 
+/// Directories of runs that started and have no journal yet. Watching them
+/// is how an interface notices the first event.
+pub fn opening() -> Vec<PathBuf> {
+    subdirs(Path::new(ROOT))
+        .into_iter()
+        .filter(|d| named(d, "activity-") && d.extension().is_some_and(|e| e == "scratch"))
+        .filter(|d| d.metadata().and_then(|m| m.modified()).is_ok_and(recent))
+        .flat_map(|d| [d.join("session"), d])
+        .filter(|d| d.is_dir() && !d.join(JOURNAL).exists())
+        .collect()
+}
+
 /// Parsed sessions, reused while the journal has not changed.
 #[derive(Default)]
 pub struct Sessions {
@@ -630,29 +642,77 @@ pub fn logs(session: &Session, limit: usize) -> Vec<Line> {
     lines
 }
 
+/// Bytes of a file that can hold the lines an interface keeps.
+const WINDOW: u64 = 1 << 20;
+
+/// Last `limit` lines that are not empty, with their number in the file.
 pub fn tail(file: &Path, source: &str, limit: usize) -> Vec<Line> {
-    let Ok(f) = File::open(file) else {
-        return vec![];
-    };
-    let mut kept = std::collections::VecDeque::new();
-    for (n, raw) in BufReader::new(f.take(16 << 20)).split(b'\n').enumerate() {
-        let Ok(raw) = raw else { break };
-        if raw.is_empty() {
-            continue;
-        }
-        if kept.len() == limit {
-            kept.pop_front();
-        }
-        kept.push_back((n + 1, raw));
-    }
-    kept.into_iter()
-        .map(|(n, raw)| line(source, &String::from_utf8_lossy(&raw), file, n))
+    let (first, bytes) = window(file).unwrap_or_default();
+    let lines: Vec<_> = bytes
+        .split(|b| *b == b'\n')
+        .enumerate()
+        .filter(|(_, raw)| !raw.is_empty())
+        .collect();
+    lines[lines.len().saturating_sub(limit)..]
+        .iter()
+        .map(|(n, raw)| line(source, &String::from_utf8_lossy(raw), file, first + n))
         .collect()
+}
+
+/// End of the file and the number of its first whole line. What comes before
+/// is only counted, so a long log costs no allocation per line.
+fn window(file: &Path) -> io::Result<(usize, Vec<u8>)> {
+    let mut f = File::open(file)?;
+    let mut left = f.metadata()?.len().saturating_sub(WINDOW);
+    let cut = left > 0;
+    let mut number = 1;
+    let mut chunk = vec![0; if cut { 1 << 16 } else { 0 }];
+    while left > 0 {
+        let size = chunk.len().min(left as usize);
+        let n = f.read(&mut chunk[..size])?;
+        if n == 0 {
+            break;
+        }
+        number += chunk[..n].iter().filter(|b| **b == b'\n').count();
+        left -= n as u64;
+    }
+    let mut bytes = Vec::new();
+    f.take(2 * WINDOW).read_to_end(&mut bytes)?;
+    if cut {
+        // The window starts inside a line.
+        let end = bytes.iter().position(|b| *b == b'\n').unwrap_or(0);
+        bytes.drain(..=end.min(bytes.len().saturating_sub(1)));
+        number += 1;
+    }
+    Ok((number, bytes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tail_numbers_lines_of_a_long_file() {
+        let path = std::env::temp_dir().join(format!("aether-tail-{}", std::process::id()));
+        let mut text: String = (1..=90_000).map(|n| format!("plain line {n}\n")).collect();
+        text += "\nlast";
+        assert!(text.len() as u64 > WINDOW);
+        fs::write(&path, &text).unwrap();
+        let lines = tail(&path, "x", 3);
+        let seen: Vec<_> = lines.iter().map(|l| (l.number, l.text.as_str())).collect();
+        assert_eq!(
+            seen,
+            [
+                (89_999, "plain line 89999"),
+                (90_000, "plain line 90000"),
+                (90_002, "last")
+            ]
+        );
+        fs::write(&path, "a\nb\n").unwrap();
+        assert_eq!(tail(&path, "x", 9)[1].number, 2);
+        fs::remove_file(&path).unwrap();
+        assert!(tail(&path, "x", 9).is_empty());
+    }
 
     const JOURNAL: &str = r#"{"event":"session.prepare","monotonic_ns":1000000}
 {"event":"worker.vold.started","monotonic_ns":3000000,"pid":7,"timebase":[125,3],"user_ticks":24,"system_ticks":0,"threads":2,"footprint_bytes":10,"start_ticks":99}

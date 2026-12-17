@@ -9,13 +9,14 @@ use aether_admin::{
     host,
     journal::{self, ROOT, Run, TASKS},
     library::{self, Document},
+    meter::{Live, Meter},
     records::{self, Record},
     series::{self, Series},
-    sessions::{Session, Sessions},
+    sessions::{self, Session, Sessions},
     workspace::{self, Build, Commit, Release},
 };
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -221,42 +222,6 @@ impl Want {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Process {
-    pub name: String,
-    pub pid: i32,
-    /// Needs two samples.
-    pub cpu: Option<f32>,
-    pub usage: host::Usage,
-    pub descriptors: usize,
-    pub threads: Vec<host::Thread>,
-}
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Live {
-    pub processes: Vec<Process>,
-    /// Percent of one core, one value per sample.
-    pub cpu: VecDeque<f32>,
-    /// Bytes per second.
-    pub io: f64,
-}
-impl Live {
-    pub fn now(&self) -> Option<f32> {
-        self.cpu.back().copied()
-    }
-    pub fn footprint(&self) -> u64 {
-        self.processes.iter().map(|p| p.usage.footprint).sum()
-    }
-    pub fn resident(&self) -> u64 {
-        self.processes.iter().map(|p| p.usage.resident).sum()
-    }
-    pub fn threads(&self) -> u32 {
-        self.processes.iter().map(|p| p.usage.threads).sum()
-    }
-    pub fn descriptors(&self) -> usize {
-        self.processes.iter().map(|p| p.descriptors).sum()
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Own {
     pub memory: u64,
@@ -360,8 +325,7 @@ pub struct Collector {
     history: Arc<History>,
     board: Arc<Board>,
     stamp: Option<std::time::SystemTime>,
-    previous: HashMap<i32, (u64, u64, Instant)>,
-    usage: HashMap<String, Live>,
+    meter: Meter,
     own: Option<(host::Usage, Instant)>,
     /// Epoch in which each slow feed was read last, and when.
     done: HashMap<Feed, (u64, Instant)>,
@@ -370,7 +334,6 @@ pub struct Collector {
 }
 
 const RECENT: usize = 48;
-const POINTS: usize = 60;
 
 impl Collector {
     /// First read of the feed for this acquisition.
@@ -550,56 +513,8 @@ impl Collector {
     }
 
     fn sample(&mut self, want: &Want) -> Change {
-        let now = Instant::now();
-        let mut seen = HashMap::new();
-        let mut all = HashMap::new();
-        for s in self.sessions.live() {
-            let mut live = self.usage.remove(&s.id).unwrap_or_default();
-            live.processes.clear();
-            live.io = 0.;
-            for w in s.running() {
-                if !host::alive(w.pid, w.start) {
-                    continue;
-                }
-                let Some(u) = host::usage(w.pid) else {
-                    continue;
-                };
-                let disk = u.disk_read + u.disk_write;
-                let mut cpu = None;
-                if let Some((before, bytes, at)) = self.previous.get(&w.pid) {
-                    let span = now.duration_since(*at).as_secs_f64().max(0.05);
-                    cpu = Some((u.cpu_ns.saturating_sub(*before) as f64 / 1e7 / span) as f32);
-                    live.io += disk.saturating_sub(*bytes) as f64 / span;
-                }
-                seen.insert(w.pid, (u.cpu_ns, disk, now));
-                live.processes.push(Process {
-                    name: w.name.clone(),
-                    pid: w.pid,
-                    cpu,
-                    descriptors: host::descriptors(w.pid),
-                    threads: if want.threads.contains(&w.pid) {
-                        host::threads(w.pid)
-                    } else {
-                        vec![]
-                    },
-                    usage: u,
-                });
-            }
-            live.processes.sort_by(|a, b| {
-                let load = |p: &Process| p.cpu.unwrap_or(0.);
-                load(b).total_cmp(&load(a)).then(a.pid.cmp(&b.pid))
-            });
-            if live.processes.iter().any(|p| p.cpu.is_some()) {
-                live.cpu
-                    .push_back(live.processes.iter().filter_map(|p| p.cpu).sum());
-            }
-            if live.cpu.len() > POINTS {
-                live.cpu.pop_front();
-            }
-            all.insert(s.id.clone(), live);
-        }
-        self.previous = seen;
-        self.usage = all.clone();
+        self.meter.sample(self.sessions.live(), &want.threads);
+        let all = self.meter.usage.clone();
         Box::new(move |d| d.usage = all)
     }
 
@@ -655,6 +570,7 @@ impl Collector {
             all.push(self.run.path().join("events.jsonl"));
         }
         let feeds = want.feeds();
+        all.extend(sessions::opening());
         for s in self.sessions.live() {
             all.push(s.path.clone());
             all.push(s.path.join("activation.jsonl"));
