@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-135/136/146/148 · build 21](../../tasks/135-cliente.md#resultado-do-build-21) · duas aberturas Rust e duas ART com os mesmos seis pedidos do shell. Consulta inicial distinta e negativas integradas pendentes.
+
 [AET-136/146 · build 20](../../tasks/146-escala.md#resultado-do-build-20) · Counter instalado, 16 pares com retirada normal e recibo Metal confirmado.
 
 [AET-136/144/146/147 · build 19](../../tasks/146-escala.md#resultado-do-build-19) · seis sessões reprocessadas, 96 vidas reconciliadas. Cobertura parcial de CPU e I/O.

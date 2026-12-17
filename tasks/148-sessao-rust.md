@@ -147,3 +147,7 @@ Em 17/12 o mantenedor priorizou a retomada do desempenho. Integrar gradualmente 
 [AET-141](141-reuso.md#verificação-de-artefatos-em-blocos) · build 17. Leitura incremental Rust em perfil de sistema, APEX, projeção do app, cache e APK instalado. Nenhuma extensão do contrato de admissão. Continuam obrigatórios os testes de sessão sem Python.
 
 [Build 20](146-escala.md#resultado-do-build-20) · artd e os cinco serviços reutilizam o emissor Rust child_sample.rs. A prévia continua sob o adaptador e recebeu apenas a chamada de diagnóstico no fechamento. A migração da supervisão visual segue pendente.
+
+[Cliente do build 21](135-cliente.md#candidato-isolado-para-a-abertura-instalada) · conferir os intervalos de CPU junto dos sinais do Core em processo separado. Manter registro do cliente ART como controle.
+
+[Resultado do build 21](135-cliente.md#resultado-do-build-21) · 64 filhos recolhidos em quatro aberturas. Cliente experimental em Rust, supervisão do adaptador ainda em Python.

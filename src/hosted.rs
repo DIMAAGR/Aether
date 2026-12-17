@@ -32,6 +32,21 @@ pub(crate) fn run() -> ExitCode {
         return ExitCode::from(2);
     };
     match role.as_str() {
+        #[cfg(feature = "native-launch-client")]
+        "launch-client" => {
+            let [channel, digest] = rest else {
+                return ExitCode::from(2);
+            };
+            match m03::inherited_policy_stream(channel)
+                .and_then(|stream| Ok(aether::activity::launch_client(stream, digest)?))
+            {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("launch-client: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "binder-domain" => m03::broker(rest),
         "keystore" => m03::keystore(rest),
         "gatekeeperd" => m03::gatekeeper(rest),

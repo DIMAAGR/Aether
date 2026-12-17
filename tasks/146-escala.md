@@ -69,3 +69,7 @@ jq -e '.metrics | .started==16 and .reaped==16 and .forced==0 and .unmatched==0 
 jq -se '[.[]|select(.event|test("^worker\\.(vold|provider|installd|gatekeeper|keystore)\\.before_stop$|^worker\\.preview\\.before_close$"))] | length==6 and (map(.pid)|unique|length)==6 and all(.[]; .start_ticks>0 and .footprint_bytes>0)' target/differential/suites/m06/*4e8b2edfa1/v6-public/activity-*/activation.jsonl
 target/release/aether dashboard --run 4e8b2edfa1 --tab Performance
 ```
+
+[Cliente do build 21](135-cliente.md#candidato-isolado-para-a-abertura-instalada) · conferir os intervalos de CPU junto dos sinais do Core em processo separado. Manter registro do cliente ART como controle.
+
+[Resultado do build 21](135-cliente.md#resultado-do-build-21) · 64 filhos recolhidos em quatro aberturas. Cliente experimental em Rust, supervisão do adaptador ainda em Python.

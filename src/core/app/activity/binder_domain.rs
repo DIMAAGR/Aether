@@ -93,7 +93,14 @@ impl Domain {
         }
         Ok(Self {
             managed: managed::Plan::new(&command, phase, digest, cache)?,
-            installer: installer::Plan::new(phase, client, digest)?,
+            installer: installer::Plan::new(
+                phase,
+                client,
+                digest,
+                adapter
+                    .get_envs()
+                    .any(|(k, v)| k == "AETHER_TEST_ACTIVATION_TRACE" && v == Some("1".as_ref())),
+            )?,
             command,
             roles,
             launch,

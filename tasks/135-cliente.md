@@ -146,3 +146,36 @@ target/release/aether test m06 --only v6-public --only v6-temporary
 cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example counter_cost -- target/differential/suites/m06/*de336470b0
 jq -se 'length==2 and all(.[];.status=="APPROVED" and ( ([.sessions[-1].offers | del(.first)[]]|add)==.intervals.offers_ns ) and all(.sessions[]|select(.phase=="setup"); (.offers|del(.first)|add)==.setup_ns["managed.spawn"]))' tasks/evidencias/135/offers16.jsonl
 ```
+
+### Candidato isolado para a abertura instalada
+
+17/12, base 501755e. AET-135/136/146/148. Em Client::serve o processo do shell só entrega a identidade após autorização do catálogo. O cliente DEX confirma os dois descritores e realiza 169, 11 (declaração com ambos os flags de Direct Boot), 114 após U, 11 sem flags, 169 novamente e 140 após D. A negociação preliminar não autoriza o acesso. O resultado zero ainda depende de criação, attach, apresentação e retirada sob supervisão do Core. [Contrato dos proxies](#fronteira-de-substituição-do-shell). Consultados os [backends AIDL](https://source.android.com/docs/core/architecture/aidl/aidl-backends), fontes conferidas de [frameworks/base r1](evidencias/135/base-r1.sha256) e [valores de Parcel](evidencias/135/parcel-r1.sha256), Apache 2.0. Usar o protocolo Java do framework da fixture, sem vincular libbinder privada ao macOS. No perfil ARM64 a representação é little endian, alinhamento de quatro bytes, String8 nas estruturas e UTF-16 para a interface e ComponentName. Não aceitar objetos, FDs, exceções ou referências compactadas na resposta de ActivityInfo.
+
+Plano do build 21. Feature de laboratório native-launch-client desligada na entrega comum. Substituir somente Step::Launch do processo separado, manter instalação e preparo originais. Receber o mesmo único endpoint Binder do Core, credenciais de shell determinadas pela autoridade, digest e componente fixos pelo catálogo, pipe com U e D na ordem, sem volume, política ou segredo. Usar HostClient, manter ambos os handles até o fim e recusar descriptor divergente. Interpretar a estrutura inteira do perfil fixado e falhar fechado para variantes desconhecidas. Testar troca de assinatura e UID, componente, Direct Boot, recusa do usuário ou AMS, ordem, cancelamento, payload truncado, campos a mais e tamanho inválido. Marcar CPU do cliente após aceitar U e D antes de escrever, sob diagnóstico em ambos os perfis. Confrontar a cadeia com a mesma instalação do Counter por execução direta e com o diário da autoridade. A suíte pública ainda exige o controle JNI, não modificar esse oráculo para aprovar o experimento. Reversão pelo build normal sem a feature. Promoção depende da matriz completa, mesmas recusas, menos CPU, paridade em reabertura e ausência de processo órfão.
+
+### Resultado do build 21
+
+17/12/2026 · macOS 27 ARM64, Rust 1.100.1, Counter instalado, Android 15. [Quatro aberturas em ordem de execução](evidencias/135/client21.jsonl). CPU do PID desde worker.installer.started até antes de D, pelo relógio do host. Memória física atribuída no ponto D. Última coluna desde session.prepare até o primeiro recibo Metal.
+
+| Cliente e carga | CPU ms | Bytes em D | Até spawn do cliente ms | Metal ms |
+| --- | ---: | ---: | ---: | ---: |
+| [Rust A](evidencias/141/native21a-load.jsonl) | 6,8131 | 1933720 | 3939,561 | 8766,066 |
+| [ART A](evidencias/141/control21a-load.jsonl) | 495,4977 | 35505832 | 6618,543 | 17375,441 |
+| [ART B](evidencias/141/control21b-load.jsonl) | 775,8678 | 36636232 | 6487,014 | 24384,415 |
+| [Rust B](evidencias/141/native21b-load.jsonl) | 5,8400 | 1917336 | 4153,902 | 9716,506 |
+
+Studio apareceu só nos controles, até 53,5% e 35% de CPU, e houve compilação no segundo. A diferença antes do spawn já supera dois segundos. Custo observado do cliente menor nas duas amostras Rust. Ganho de latência global inconclusivo. Cada tentativa exibiu sete ou oito quadros com um descarte, 16/16 processos recolhidos, nenhum forçado, término do preview com zero, retirada e revogação. SystemServer terminou por sinal 15 do supervisor, sem inferência de boot completo.
+
+A autoridade confirmou por PID os dois descritores, 169, 11, 114 e 140. Os rastros de transação de cada cliente confirmaram a repetição de 11 e 169 nos mesmos proxies. A consulta inicial foi checkService (2) em Rust e getService (1) via waitForService em Java. Alinhar essa consulta e testar indisponibilidade antes de promover. Os testes locais cobrem negativas simuladas e truncamento em cada byte. Faltam negativas integradas, instalação e remoção, regimes completos e comparação Android. Manter o controle na CLI normal.
+
+Logs locais run-20261217-135003.1fObX1Zl até 135022.etqbtjMA com 45 testes, um ignorado, Clippy e build experimental. Controle de 135103.PfDQJEtX a 135239.JOWy60Tb com 55 testes Rust, 14 do adaptador e 27 do painel. Sessões 135048.4RtQDukV, 135243.cV2EQePm, 135306.omc1l9UQ, 135339.P17qzCor. Conferência em 135410.Ef0Ih2uS com visual_metrics.summarize, verify_owner, require_cleanup, autoridade e pares de proxies.
+
+```sh
+cargo test --locked --features native-launch-client --lib -- host_service::launch core::app::activity
+cargo build --release --locked --features native-launch-client
+cp -n target/release/aether target/release/aether-native-21
+cargo build --release --locked --features keystore
+for cli in aether-native-21 aether aether aether-native-21; do
+  target/release/"$cli" run dev.aether.probes.counter -l --hold 1
+done
+```

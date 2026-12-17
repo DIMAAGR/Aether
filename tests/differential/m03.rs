@@ -947,7 +947,7 @@ fn check_hosted_profile(outside: &std::path::Path) -> Result<(), Box<dyn std::er
     Ok(())
 }
 
-fn inherited_policy_stream(
+pub(super) fn inherited_policy_stream(
     value: &str,
 ) -> Result<std::os::unix::net::UnixStream, Box<dyn std::error::Error>> {
     Ok(inherited_binder_fd(value)?.into())

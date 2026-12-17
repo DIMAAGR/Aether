@@ -25,13 +25,14 @@ impl Step {
 }
 
 pub(super) struct Plan {
+    trace: bool,
     input: PathBuf,
     app: VisualFixture,
     step: Step,
 }
 
 impl Plan {
-    pub(super) fn new(phase: &Phase, client: &Path, digest: &str) -> io::Result<Self> {
+    pub(super) fn new(phase: &Phase, client: &Path, digest: &str, trace: bool) -> io::Result<Self> {
         let app = VisualFixture::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
         let mut input = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target/differential/framework-probe/direct/client");
@@ -47,7 +48,12 @@ impl Plan {
             Phase::Preview(_, Some(launch)) if launch.entry.app == app => Step::Launch,
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         };
-        Ok(Self { input, app, step })
+        Ok(Self {
+            trace,
+            input,
+            app,
+            step,
+        })
     }
 
     pub(super) fn bind(
@@ -65,41 +71,49 @@ impl Plan {
             .ok_or(io::ErrorKind::InvalidData)?;
         let mut command = Command::new(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, endpoint.into());
-        command
-            .current_dir(root)
-            .env_clear()
-            .args([
-                "__hosted",
-                "linux-launch",
-                "dex-high-heap",
-                "--no-trace",
-                "framework",
-            ])
-            .arg(root.join(framework))
-            .arg(if direct {
-                "launch-activity"
-            } else {
-                "install-activity"
-            })
-            .env(
-                "AETHER_TEST_ANDROID_SNAPSHOT",
-                logs.join("installer-session"),
-            )
-            .env("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD", fd.to_string())
-            .env(
-                "AETHER_TEST_LAUNCH_MODE",
-                if direct { "direct" } else { "hosted" },
-            )
-            .env("AETHER_TEST_ACTIVITY_INPUT", self.input)
-            .env(
-                "AETHER_TEST_ACTIVITY_HASH",
-                if direct { signer } else { self.app.digest() },
-            )
-            .stdin(Stdio::piped());
-        if direct {
-            command.env("AETHER_TEST_VISUAL_DIGEST", self.app.digest());
+        let native = cfg!(feature = "native-launch-client") && self.step == Step::Launch;
+        command.current_dir(root).env_clear().stdin(Stdio::piped());
+        if native {
+            command
+                .args(["__hosted", "launch-client"])
+                .arg(fd.to_string())
+                .arg(self.app.digest());
+        } else {
+            command
+                .args([
+                    "__hosted",
+                    "linux-launch",
+                    "dex-high-heap",
+                    "--no-trace",
+                    "framework",
+                ])
+                .arg(root.join(framework))
+                .arg(if direct {
+                    "launch-activity"
+                } else {
+                    "install-activity"
+                })
+                .env(
+                    "AETHER_TEST_ANDROID_SNAPSHOT",
+                    logs.join("installer-session"),
+                )
+                .env("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD", fd.to_string())
+                .env(
+                    "AETHER_TEST_LAUNCH_MODE",
+                    if direct { "direct" } else { "hosted" },
+                )
+                .env("AETHER_TEST_ACTIVITY_INPUT", self.input)
+                .env(
+                    "AETHER_TEST_ACTIVITY_HASH",
+                    if direct { signer } else { self.app.digest() },
+                );
+            if direct {
+                command.env("AETHER_TEST_VISUAL_DIGEST", self.app.digest());
+            }
         }
         Ok(Client {
+            native,
+            trace: self.trace,
             command,
             component,
             step: self.step,
@@ -110,6 +124,8 @@ impl Plan {
 }
 
 pub(super) struct Client {
+    native: bool,
+    trace: bool,
     command: Command,
     component: &'static str,
     step: Step,
@@ -120,6 +136,8 @@ pub(super) struct Client {
 impl Client {
     pub(super) fn serve(self) -> io::Result<()> {
         let Self {
+            native,
+            trace,
             mut command,
             component,
             mut step,
@@ -132,14 +150,16 @@ impl Client {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
-        snapshot::create(&logs, snapshot::Role::Installer)?;
+        if !native {
+            snapshot::create(&logs, snapshot::Role::Installer)?;
+        }
         command
             .stdout(log(&logs, "installer.stdout")?)
             .stderr(log(&logs, "installer.stderr")?);
         let mut child = Running(command.spawn()?);
         drop(command);
         let mut input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        if step != Step::Install {
+        if step != Step::Install && !native {
             if component.is_empty()
                 || component.len() > 512
                 || !component.is_ascii()
@@ -162,6 +182,17 @@ impl Client {
                 }
                 b'U' | b'D' => {
                     let byte = step.signal(op[0])?;
+                    if trace {
+                        child_sample::record(
+                            &logs,
+                            &mut child,
+                            if op[0] == b'U' {
+                                "worker.installer.before_unlock"
+                            } else {
+                                "worker.installer.before_dispatch"
+                            },
+                        )?;
+                    }
                     input.write_all(&[byte])?;
                     control.write_all(b"+")?;
                     continue;
