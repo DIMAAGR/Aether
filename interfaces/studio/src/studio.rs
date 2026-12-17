@@ -109,6 +109,13 @@ pub struct Inputs {
 /// Live sessions, and the last batch with whether it was running.
 type Known = (HashSet<String>, Option<(String, bool)>);
 
+/// Base records, the filter that was applied and its result.
+pub type LogsCache = (
+    std::sync::Arc<Vec<Record>>,
+    (Option<Source>, u8, String),
+    std::sync::Arc<Vec<Record>>,
+);
+
 pub struct Studio {
     pub page: Page,
     pub trail: Vec<Page>,
@@ -128,6 +135,8 @@ pub struct Studio {
     pub lines: UniformListScrollHandle,
     /// Records of the last drawn list, to follow only what grows.
     pub tail: usize,
+    /// The filtered Logs list and what it was made from.
+    pub shown_logs: Option<LogsCache>,
     pub chosen: usize,
     focus: FocusHandle,
     collector: Arc<Mutex<Collector>>,
@@ -240,6 +249,7 @@ impl Studio {
             scroll: ScrollHandle::new(),
             lines: UniformListScrollHandle::new(),
             tail: 0,
+            shown_logs: None,
             chosen: 0,
             focus: cx.focus_handle(),
             collector: Arc::default(),

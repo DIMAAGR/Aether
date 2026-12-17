@@ -28,16 +28,29 @@ fn key(r: &Record) -> (std::path::PathBuf, usize, u64) {
 }
 
 impl Studio {
-    /// Records after every filter. A paused view keeps its own copy.
-    fn lines(&self, cx: &Context<Self>) -> Vec<Record> {
+    /// Records after every filter. A paused view keeps its own copy. The
+    /// result is kept until the records or a filter change, so a redraw
+    /// from the pointer does not filter and copy the journal again.
+    fn lines(&mut self, cx: &Context<Self>) -> Arc<Vec<Record>> {
         let needle = self.inputs.logs.read(cx).text().to_lowercase();
-        let all = self.view.paused.as_ref().unwrap_or(&self.data.logs);
-        all.iter()
-            .filter(|r| self.view.source.is_none_or(|s| r.source == s))
-            .filter(|r| r.severity.rank() >= self.view.severity)
-            .filter(|r| r.matches(&needle))
-            .cloned()
-            .collect()
+        let all = self.view.paused.as_ref().unwrap_or(&self.data.logs).clone();
+        let key = (self.view.source, self.view.severity, needle);
+        if let Some((base, k, list)) = &self.shown_logs
+            && Arc::ptr_eq(base, &all)
+            && *k == key
+        {
+            return list.clone();
+        }
+        let list: Arc<Vec<Record>> = Arc::new(
+            all.iter()
+                .filter(|r| key.0.is_none_or(|s| r.source == s))
+                .filter(|r| r.severity.rank() >= key.1)
+                .filter(|r| r.matches(&key.2))
+                .cloned()
+                .collect(),
+        );
+        self.shown_logs = Some((all, key, list.clone()));
+        list
     }
     pub fn move_record(&mut self, by: i32, cx: &mut Context<Self>) {
         let list = self.lines(cx);
@@ -57,7 +70,7 @@ impl Studio {
     }
 
     pub fn logs(&mut self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
-        let list = Arc::new(self.lines(cx));
+        let list = self.lines(cx);
         let at = self
             .view
             .record
