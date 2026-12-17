@@ -1,6 +1,6 @@
 # AET-143 — Controlar filas, sincronização e repouso
 
-**Planejada** · Pós-M06 · Compositor e Metal · depende de AET-137.
+**Em andamento** · Pós-M06 · Compositor e Metal · depende de AET-137.
 
 ## Implementação
 

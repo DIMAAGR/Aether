@@ -1,0 +1,24 @@
+# AET-144 — Separar infraestrutura comum de estado privado
+
+**Em investigação** · Pós-M06 · QuickCore, Binder e memória · referência AET-133, aceite após AET-136.
+
+## O que já se sabe
+
+[368 vidas de workers](evidencias/144/workers.jsonl) nos registros activation.jsonl. Lote público 2d86c3908b com Counter e quatro pares de laboratório fee3d7114d, incluindo perda do segundo produtor. São 16 processos públicos e 44 por ambiente do laboratório, incluindo controles. Cada par inicia dois managed distintos. Os máximos observados abaixo não são simultâneos nem constituem soma de memória privada.
+
+| Sessão | PID managed | Footprint máximo observado em MiB | Threads observadas no máximo | PID APK | MiB do APK | Threads do APK |
+|---|---:|---:|---:|---:|---:|---:|
+| Público Counter | 96577 | 129,0 | 132 | 96597 | 76,1 | 10 |
+| Counter A | 94543 | 144,7 | 134 | 94561 | 77,5 | 11 |
+| Counter B | 94637 | 218,1 | 133 | 94657 | 77,3 | 10 |
+| Counter com Layout | 94739 | 155,9 | 135 | 94776 | 77,4 | 10 |
+| Layout | 94833 | 144,2 | 133 | 94860 | 76,0 | 10 |
+
+Reprodução com tests/differential/worker_inventory.py. Aplicar group a cada activation.jsonl de v6-public e v6-{same,distinct,loss,loss-distinct} nos lotes acima. Para cada PID chamar measurements com o primeiro monotonic_ns da sessão. Conservar origin_ns, ciclo, observações, delta e max_observed. A ausência de delta indica amostragem insuficiente. Não deduzir que os filhos do laboratório existam na rota pública.
+
+## Trabalho e aceite
+
+1. Cruzar src/core/app/activity/session.py (exercise_readiness, stage_role_apex, prepare_installer) com src/core/app/activity/{catalog,visual_request}.rs e src/subsystems/android/binder/domain.rs. Medir a composição efetiva e identificar quais páginas do ART, boot classpath, framework, ELF, DEX, APEX e caches o macOS já compartilha por objeto mapeado, proteção e geração. Registrar ausência de boot image no perfil imageless.
+2. Comparar reabertura da mesma projeção imutável por descritor somente leitura com clones individuais. Chavear por versão, digest, ABI e política. Validar assinatura e identidade na aquisição. Mutações, updates, links, rollback e troca de geração devem invalidar a aquisição sem invalidar o leitor anterior autorizado além da sua concessão.
+3. Avaliar serviço comum apenas no mesmo domínio com concessões por consumidor. Separar autoridade de credenciais, heaps, UID, permissões, Binder, dados CE/DE, foco, gráficos, Activities e revogação. Entre ambientes independentes começar somente com páginas públicas verificadas. Avaliar áudio, Metal, ANGLE e falha do provedor. Exigir ADR para nova autoridade de processo. Sem daemon antecipado.
+4. Exercitar duas aquisições, cancelamento durante preparação, falha na inicialização, saída em ambas as ordens, morte, pressão, expiração e reativação. Exigir zero acesso entre ambientes, independência do sobrevivente, zero órfãos após último OUT e redução de trabalho e footprint incremental contra controle sob mesma pressão. Reverter à composição privada por geração. Matriz de custo na AET-146.

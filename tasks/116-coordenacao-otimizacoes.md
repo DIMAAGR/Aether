@@ -1,6 +1,6 @@
 # AET-116 — Coordenar otimizações medidas nas trilhas existentes
 
-[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Acompanhar o grafo das AET-134 a 143. Cada redução requer validação própria antes da integração.
+[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Acompanhar o grafo das AET-134 a 147. Cada redução requer validação própria antes da integração.
 
 Cruzar [ofertas e callbacks](evidencias/125/README.md) por geração. Separar a eliminação de trabalho da variação de carga e observar dependências internas antes de retirar outros serviços.
 

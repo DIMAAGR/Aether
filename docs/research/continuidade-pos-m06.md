@@ -34,3 +34,21 @@ sh tests/fixtures/framework-probe/build-direct.sh visual
 ```
 
 Os dois últimos comandos são de consolidação, em sequência. O último inclui M00. Para reconstituir o lote 2d86c3908b usar target/differential/suites/m06/20261217-003100-2d86c3908b e o registro local de evidence-run 20261216-213059.7HzLfFhG. Nenhum trabalho em segundo plano é necessário à retomada.
+
+## Última passagem de investigação
+
+A revisão 0828d3f contém o recorte seletivo iniciado antes da instrução permanente. O [inventário de pares](../../tasks/144-compartilhamento.md) identifica 368 vidas supervisionadas em nove sessões. Os dois PIDs com 133 e 135 threads em Counter + Layout pertencem a managed. A captura não mede o custo marginal das páginas. AET-144 a 147 ampliam o quadro de 15 para 19 entregas. AET-133 permanece a única entrega integralmente encerrada desse conjunto.
+
+**Sequência da leitura pendente.** Completar os arquivos e respectivos chamadores antes de declarar a investigação encerrada. Manter os apontamentos de versão das [auditorias de serviços](auditoria-servicos.md), [workers](auditoria-workers.md) e [entrada](auditoria-entrada.md).
+
+| Frente | Ponto de partida no código | Prova ainda ausente |
+|---|---|---|
+| 134, 139, 140 | session.py:2514 complete_installer, HeadlessServer.java:93 onIdle, Android 15 UserController.java:721–854 | Isolar o efeito de cada transição e diferenciar retirada CE de simples demora de broadcast |
+| 135, 132 | session.py:2481 prepare_installer, InstallActivityProbe.java launch e start, visual_request.rs:115 check_dispatch | Comparar todas as chamadas e erros do cliente UID 2000 com AIDL e Parcelable da revisão, inclusive troca de assinatura durante espera |
+| 136, 144 | session.py:2581 exercise_readiness, binder/domain.rs, worker_inventory.py:20 group | Obter composição pública do segundo app e custo por página. Rastrear áudio lógico, Gatekeeper, saúde, netd, lmkd e linguagem de cada callback |
+| 138, 139 | descriptors/volume.rs, descriptors/mod.rs mapping_source, memory/syscalls.rs map, IVold e Keystore | Identidade do inode, concorrência dos locks, truncamento, checkpoint e revogação sem liberar MAP_SHARED genericamente |
+| 141 | session.py:692 stage_role_apex, m03.rs, PackageManagerService, libcore ClassPathURLStreamHandler | Diferenciar falta de recurso e erro estrutural de arquivo. Medir delta semântico de settings com e sem mudança de pacote |
+| 119, 137, 142, 143, 145 | presentation.rs present_next, frame_reader.h aether_packet, android_window.swift receive e draw, HeadlessServer.visualInput | Correlacionar gesto, listener, invalidação, desenho, quadros, mapa, GPU, escala e encerramento. Comparar variantes A–D |
+| 146, 147, 130 | visual_cohort.py pair, graphics_profile.py, tests/support/dashboard/src, counter_board.py | Escala sob pressão, fontes e relógios comparáveis, representação de indisponibilidade, atualização dos diagramas gerados sem perder os 14 anteriores |
+
+No Android 15 de referência, UserController.finishUserUnlocked exige CE já disponível e estado corrente do usuário antes de mudar para RUNNING_UNLOCKED. Atualiza UserManagerInternal, termina o progresso, inicia persistentes e instala provedores antes do broadcast. Observar USER_UNLOCKED é distinto de conceder CE. A substituição do gatilho precisa preservar esses efeitos para consumidores que os exijam. O preflight de InstallActivityProbe exige o componente bloqueado no primeiro acesso. Isso também precisa de um caso legítimo para ambiente já autorizado antes de compartilhar infraestrutura. Não eliminar a segunda verificação de identidade.

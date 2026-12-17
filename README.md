@@ -322,6 +322,8 @@ No comparative application performance advantage has been established yet.
 
 [QuickCore ownership](tasks/evidencias/125/README.md) covers offline launcher resolution for the four pinned fixtures, supervised finish and explicit loss of an admitted Activity. Android still provides package policy, unlock, task management and window placement.
 
+[Post-M06 campaign](docs/research/continuidade-pos-m06.md) · [Worker ownership](tasks/144-compartilhamento.md) · [Graphics transport](tasks/145-transporte.md) · [Measurement matrix](tasks/146-escala.md). The [44-case graphical run](tasks/evidencias/142/m06-fee3d7114d.jsonl) predates the [focused Counter validation](tasks/evidencias/135/slice-2d86c3908b.jsonl). Replay recorded frames, OCR and pixels without opening windows with `python3 tests/differential/visual_replay.py`.
+
 [Live resize checks](tasks/142-janelas.md) use `./target/release/aether test m06 --only v6-resize` for offscreen coverage and `--only v6-layout` for the Android fixture. During a geometry change the previous frame temporarily fills the window and its edges can be cropped until the new frame arrives.
 
 [Post-M06 exit criteria](docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) keep M07 gated on structural and interactive performance. The installed [Counter](tasks/136-workers.md) used 16 supervised child processes, down from 17, with ANGLE acquired on demand. The [text classifier](tasks/140-servicos.md) was omitted for reviewed label-only profiles. [Gesture measurements](tasks/137-gestos.md) distinguish immediate and spaced clicks. SystemServer, user readiness and the launch VM remain on the path.
@@ -426,7 +428,7 @@ Overall `██████████░░░░░░░░░░` 48% (63/1
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| Pós-M06 · Segunda campanha | `█░░░░░░░░░░░░░░░░░░░` 7% (1/15) |
+| Pós-M06 · Segunda campanha | `█░░░░░░░░░░░░░░░░░░░` 5% (1/19) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |

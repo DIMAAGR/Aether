@@ -92,9 +92,13 @@ Intercalar controle e candidato no mesmo Mac, APK, estado de volume, política, 
 
 Cada tarefa abaixo herda estes critérios. Preparar implementação e matriz completas antes dos testes longos. Usar grupos por serviço, contrato e consumidor, paralelismo só com isolamento, builds verificados reutilizáveis, falhas independentes continuando e dependentes bloqueados. Registrar por caso JSONL, logs, esperado, obtido, causa, ambiente, artefatos e revisão. Corrigir em conjunto, repetir afetados, integração e M00. Comparar AOSP, M05 protegido e M06 fixado, incluindo assinatura, autorização, DE e CE, isolamento, persistência, ciclo, visual, entrada, dois apps, revogação e encerramento. Um ganho sem paridade reprova. Reverter por capacidade em sessão nova após retirar concessões e confirmar a recuperação. Nunca recuar permissões ou reaproveitar tokens para manter o candidato.
 
+## Frentes transversais
+
+[Continuidade](continuidade-pos-m06.md) · [Compartilhamento](../../tasks/144-compartilhamento.md) · [Transporte](../../tasks/145-transporte.md) · [Metas e escala](../../tasks/146-escala.md) · [Painel e CLI](../../tasks/147-painel.md). A decisão por um serviço comum ou apresentador integrado depende de isolamento e comparação contra a composição atual. Preservar a execução headless e evitar dependência antecipada de daemon.
+
 ## Saída do Pós-M06
 
-O [quadro gerado](../../MARCOS.md) conta 15 entregas. A [AET-133](../../tasks/133-correlacao-counter.md) é a referência concluída. O cenário público c9fe61fcb2 levou 8.414,516 ms do preparo até spawn e 11.020,965 ms da entrada da CLI à apresentação. As duas origens diferem. Fixar os controles da AET-118 sem exigir sua expansão antecipada. AET-043 e 116 coordenam a medição de todas as frentes. Incorporar as decisões de cache da 044, substituições da 129 e custos de ART e runner na 141.
+O [quadro gerado](../../MARCOS.md) conta 19 entregas. A [AET-133](../../tasks/133-correlacao-counter.md) é a referência concluída. O cenário público c9fe61fcb2 levou 8.414,516 ms do preparo até spawn e 11.020,965 ms da entrada da CLI à apresentação. As duas origens diferem. Fixar os controles da AET-118 sem exigir sua expansão antecipada. AET-043 e 116 coordenam a medição de todas as frentes. Incorporar as decisões de cache da 044, substituições da 129 e custos de ART e runner na 141.
 
 ```mermaid
 flowchart LR
@@ -106,7 +110,10 @@ flowchart LR
   B --> I[137 · gestos]
   I --> F[142 · foco e geometria] & G[143 · apresentação]
   F & G --> J[119 · janelas]
-  Q & R & J --> T[130 · consolidação]
+  P --> H[144 · infraestrutura comum] --> Q
+  G --> D[145 · transporte] --> J
+  H & D --> E[146 · escala] --> N[147 · painel]
+  Q & R & J & E & N --> T[130 · consolidação]
   T --> V{Aceite integrado}
   V -->|aprovado| X[Expandir controles da 118 antes do M07]
   V -->|falha| Y[Reabrir origem no Pós-M06]

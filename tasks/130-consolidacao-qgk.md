@@ -1,6 +1,6 @@
 # AET-130 — Consolidação operacional do Core ao M06
 
-[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Integrar AET-119, 125 e 132 com todas as AET-134 a 143. O controle de AET-133 permanece obrigatório.
+[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Integrar AET-119, 125 e 132 com todas as AET-134 a 147. O controle de AET-133 permanece obrigatório.
 
 [ADR 077](../docs/decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação) · Consolidar a seleção do Core, as concessões por consumidor e a retirada por geração. [Cortes e pendências](evidencias/125/README.md).
 
