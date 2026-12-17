@@ -28,3 +28,9 @@ Reprodução com tests/differential/worker_inventory.py. Aplicar group a cada ac
 Em 0828d3f, graphics_allocator.rs:11–14,83–108,149–198 distingue o produtor visual por UID 10009 e contexto SELinux. Mantém saldo e sockets pendentes na instância e recupera créditos por EOF na próxima aquisição visual. display/window_authority.rs:104–129 também verifica 10009, pacote do canal, PID autorizado, camada e fila. O mesmo UID local pode ocorrer nos dois ambientes. Preservar a fronteira de domínio atual até que cada operação seja ligada à identidade admitida, geração do domínio e proprietário da concessão. Não ampliar a lista de UIDs para compartilhar o worker.
 
 Para AET-119/145, comparar dois ambientes com o mesmo UID convidado e gerações diferentes. Trocar entre eles handle, camada, canal, recibo e descritor. Exigir recusa sem alteração de saldo ou foco do vizinho. Esgotar a cota de um, fechar com quadros em voo, confirmar retirada depois da última referência e reabrir com geração nova. Controlar EOF tardio e PID reciclado. O segundo consumidor precisa continuar a apresentar e receber entrada autorizada durante a revogação do primeiro.
+
+### Consumo por processo na composição pública
+
+17/12, 39f2702. O inventário de 368 vidas inclui oito sessões de pares de laboratório com 44 filhos por ambiente. Os diretórios dos pares saíram da rotação. Não estimar custo incremental a partir da subtração de picos nem atribuir memória comum por igualdade de digest. Comparar separadamente os papéis de managed, installer, activity-probe, autoridade e apresentador nas rotas da CLI. [Matriz](146-escala.md#atribuição-por-processo). A migração do orquestrador moveu exercise_readiness para tools/android_session/session.py.
+
+[Build 19 · 96 processos](146-escala.md#resultado-do-build-19) em seis sessões. Dez dos 16 filhos por sessão com pares observados. Próximo passo é ampliar a cobertura dos processos vivos antes da retirada.

@@ -62,3 +62,9 @@ De 93,63% a 94,31% da CPU do servidor observada entre seu spawn e o pedido de t�
 Antes de selecionar uma otimização do runner, reaproveitar as contagens por syscall e por operação de [memória convidada](../docs/engineering/backend-memoria-convidada.md) em managed separado do APK e do cliente. Verificar as contribuições de clock_gettime, validação de páginas, cópia, logs e IPC por fase. Não extrapolar a composição das microfixtures para o servidor. O vmmap -summary de af42 não conserva as bases ELF para simbolicar a captura. Coletar mapeamento por geração do próprio processo no instante das pilhas, sem acesso à memória de outros aplicativos.
 
 [Plano de provisionamento sem consumidor gráfico](125-qgk-servicos-sob-demanda.md#provisionamento-visual-sem-consumidor-gráfico) · dependências, controles e matriz compartilhados.
+
+### Atribuição no Counter
+
+17/12 sobre 39f2702. A CLI preserva início e coleta de cada filho em activation.jsonl. O resumo visual_metrics.summarize agrupa por pid e start_ticks e soma somente o primeiro e último contador. worker_inventory.group exige PID e nome únicos, sem reutilização. Reproduzir em Rust sem consulta a processos vivos. Validar início e coleta antes de publicar por filho e conferir contagem com o resumo. [Matriz](146-escala.md#atribuição-por-processo).
+
+[Build 19 · 96 processos](146-escala.md#resultado-do-build-19) em seis sessões. Dez dos 16 filhos por sessão com pares observados. Próximo passo é ampliar a cobertura dos processos vivos antes da retirada.

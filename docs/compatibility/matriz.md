@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-136/144/146/147 · build 19](../../tasks/146-escala.md#resultado-do-build-19) · seis sessões reprocessadas, 96 vidas reconciliadas. Cobertura parcial de CPU e I/O.
+
 [AET-147 · build 18](../../tasks/147-painel.md#resultado-do-build-18) · leitura offline de três lotes do Counter, incluindo registro incompleto de métricas e falha temporária preservada.
 
 [AET-141/148 · build 17](../../tasks/141-reuso.md#verificação-de-artefatos-em-blocos) · 3/3 na CLI com verificação em blocos e os mesmos limites do APK e dos contêineres.

@@ -1,4 +1,5 @@
 //! Offline report for completed M06 journals. No worker or APK is launched.
+mod workers;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -424,6 +425,9 @@ pub fn sample(batch: &Path, case: &str) -> io::Result<Value> {
                 && let Some(ns) = receipt(&preview, &trace, first)
             {
                 result["presentation_ns"] = json!(ns);
+            }
+            if let Ok(rows) = workers::replay(&trace, &summary["metrics"]) {
+                result["workers"] = json!(rows);
             }
             result["metrics"] = summary["metrics"].clone();
             return Ok(result);

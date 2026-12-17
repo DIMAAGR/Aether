@@ -25,3 +25,7 @@ Reproduzir com `target/release/aether dashboard --run 74e1313094 --tab Performan
 - [2bd48e055d](evidencias/147/2bd48e055d.txt) · áudio ausente marcado com travessão. Temporário reprovado sem atribuição de tempo.
 
 Primeira compilação dos testes recusou literal de nanossegundos fora de i32 (133201.4zGWrrEw e 133202.1OEfFObL). Corrigido para u64. 9 testes da biblioteca e 16 da interface aprovados, Clippy, formatação e PTY normal, compacto, inline e troca ao vivo aprovados (133302.K0atIwSS a 133321.TnqAkr1c). Relatório de de336470b0 idêntico byte a byte. Pendentes os fluxos gráficos, métricas das demais classes e a comparação controlada da AET-146.
+
+[Build 19 proposto](146-escala.md#atribuição-por-processo) · expor por papel os intervalos observados no Counter selecionado, sem somar RSS ou máximos individuais. Evitar leitura por quadro, cruzamento de geração e divulgação de caminhos. Validar saída textual e navegação em terminal estreito.
+
+[Build 19 · 96 processos](146-escala.md#resultado-do-build-19) em seis sessões. Dez dos 16 filhos por sessão com pares observados. Próximo passo é ampliar a cobertura dos processos vivos antes da retirada.

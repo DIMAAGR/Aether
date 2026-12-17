@@ -116,7 +116,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 | [AET-143](tasks/143-quadros.md) · Controlar filas, sincronização e repouso | Em andamento | [AET-137](tasks/137-gestos.md) |
 | [AET-144](tasks/144-compartilhamento.md) · Separar infraestrutura comum de estado privado | Em investigação | [AET-136](tasks/136-workers.md) |
 | [AET-145](tasks/145-transporte.md) · Comparar transporte e apresentação de buffers | Em investigação | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
-| [AET-146](tasks/146-escala.md) · Medir escala, responsividade e pressão de memória | Planejada | [AET-144](tasks/144-compartilhamento.md), [AET-145](tasks/145-transporte.md) |
+| [AET-146](tasks/146-escala.md) · Medir escala, responsividade e pressão de memória | Em investigação | [AET-144](tasks/144-compartilhamento.md), [AET-145](tasks/145-transporte.md) |
 | [AET-147](tasks/147-painel.md) · Integrar evidências do Pós-M06 ao painel e à CLI | Em andamento | [AET-146](tasks/146-escala.md) |
 | [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Em andamento | [AET-135](tasks/135-cliente.md) |
 

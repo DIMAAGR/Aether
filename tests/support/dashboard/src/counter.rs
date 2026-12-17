@@ -62,6 +62,39 @@ fn render(batch: &str, label: &str, data: &Value) -> Row {
         lines.push(format!("{label}  {value}"));
     }
     lines.push("Fonte · activation.jsonl, preview.stdout e resumo do caso".into());
+    if let Some(workers) = data["workers"].as_array() {
+        lines.push("Processos · origem no preparo visual · máximos individuais em bytes".into());
+        for worker in workers {
+            let role = worker["role"].as_str().unwrap_or("—");
+            let value = |key: &str| number(&worker[key]);
+            lines.push(format!(
+                "{} · n={} · início {} · coleta {}",
+                role,
+                value("samples"),
+                ms(&worker["spawn_ns"]),
+                ms(&worker["reap_ns"])
+            ));
+            lines.push(format!(
+                "  Footprint {} · residente {} · threads {}",
+                value("footprint_bytes"),
+                value("resident_bytes"),
+                value("threads")
+            ));
+            lines.push(format!(
+                "  Intervalo {} · CPU {} · despertares {}",
+                ms(&worker["wall_ns"]),
+                ms(&worker["cpu_ns"]),
+                value("idle_wakeups")
+            ));
+            lines.push(format!(
+                "  Leitura {} B · escrita {} B",
+                value("disk_read"),
+                value("disk_write")
+            ));
+        }
+    } else {
+        lines.push("Atribuição por processo indisponível".into());
+    }
     Row {
         key: "counter-sample".into(),
         ..Row::new(
