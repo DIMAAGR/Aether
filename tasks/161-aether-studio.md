@@ -36,6 +36,7 @@
 ### Pendente
 
 - Abrir o Counter pelo Studio e pela TUI num caso real e confirmar que fechar a interface mantém a sessão. Até aqui só o teste sem tela, com um `aether` falso, cobre isso.
+  - Tentativa em 17/12/2026, às 20:10, com o Studio instalado em `/Applications`, sobre o checkout principal. O Studio iniciou `aether run dev.aether.probes.counter` em grupo de processos próprio. O runtime terminou em segundos com `RuntimeError invalid Core package cache decision`, e o Studio mostrou a falha numa notificação com o log `target/dashboard/studio-run-*.log`. O binário fora compilado a partir de alterações ainda sem commit no checkout. A suíte `m06 --only v6-public --only v6-temporary` de outra frente começou no mesmo minuto e mede o consumo do Studio. As duas execuções se sobrepuseram, então a causa da falha não está isolada. O critério continua sem verificação. Repetir com o checkout parado e um `aether` de revisão conhecida.
 - Repetir um caso leve do executor pelo Studio.
 - Repetir a medição de consumo com o registro de entrada.
 - Rodar o teste PTY e a M00. Em 17/12/2026, depois do rebase sobre a 0.6.4+30, passaram os testes do Studio (19), do admin (35) e do dashboard (13 + 22), além do Clippy sem avisos e da formatação. Os testes de tela exigem `debug_assertions`, porque os nomes que procuram só existem com elas no GPUI 0.3. Em release, falham sem defeito do Studio.
