@@ -219,11 +219,7 @@ pub(super) struct Settings {
 
 impl Session {
     fn user_directory(&self) -> io::Result<File> {
-        let mut dir = self.volume()?;
-        for part in [b"data".as_slice(), b"system", b"users", b"0"] {
-            dir = private_files::open_directory(&dir, part)?;
-        }
-        Ok(dir)
+        user_directory(&self.volume()?)
     }
     pub(super) fn settings(&self, logs: &Path) -> io::Result<Settings> {
         let directory = self.user_directory()?;

@@ -225,3 +225,7 @@ Para novas tentativas, usar os dois diretórios emitidos pela CLI. Restam recusa
 [Plano do build 23](148-sessao-rust.md#resolução-e-despacho-sem-retransmissão-no-build-23) · espera de PM e envio direto do despacho no Core.
 
 [Resultado do build 23](148-sessao-rust.md#resultado-do-build-23) · despacho direto em Rust, três aberturas verificadas. Ganho de latência global inconclusivo.
+
+[Plano do build 24](134-prontidao.md#sequência-observada-no-build-24) · observação da prontidão do SystemServer pelo Core e confirmação de persistência após saída.
+
+[Resultado do build 24](134-prontidao.md#resultado-do-build-24) · Core observa armazenamento, idle e desbloqueio e acorda o cliente. O adaptador conserva a coordenação geral.

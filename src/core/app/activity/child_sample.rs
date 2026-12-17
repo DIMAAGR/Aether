@@ -52,13 +52,10 @@ pub(super) fn record(logs: &Path, child: &mut Running, event: &str) -> io::Resul
     append(logs, line)
 }
 
-pub(super) fn dispatch(logs: &Path) -> io::Result<()> {
+pub(super) fn mark(logs: &Path, event: &'static str) -> io::Result<()> {
     append(
         logs,
-        format!(
-            r#"{{"event":"core.visual.dispatch","monotonic_ns":{}}}"#,
-            uptime_ns()?
-        ),
+        format!(r#"{{"event":"{event}","monotonic_ns":{}}}"#, uptime_ns()?),
     )
 }
 

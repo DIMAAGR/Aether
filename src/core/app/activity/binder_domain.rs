@@ -49,6 +49,18 @@ pub(super) fn log(logs: &Path, name: &str) -> io::Result<File> {
         .open(logs.join(name))
 }
 
+fn log_reader(logs: &Path, name: &str, output: &File) -> io::Result<File> {
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(logs.join(name))?;
+    let (a, b) = (file.metadata()?, output.metadata()?);
+    if !a.is_file() || (a.dev(), a.ino()) != (b.dev(), b.ino()) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(file)
+}
+
 impl Domain {
     pub(super) fn prepare(
         phase: &Phase,
@@ -92,17 +104,12 @@ impl Domain {
                 command.env_remove(key);
             }
         }
+        let trace = adapter.get_envs().any(|(key, value)| {
+            key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
+        });
         Ok(Self {
-            managed: managed::Plan::new(&command, phase, digest, decisions.cache)?,
-            installer: installer::Plan::new(
-                decisions.dispatch,
-                phase,
-                client,
-                digest,
-                adapter
-                    .get_envs()
-                    .any(|(k, v)| k == "AETHER_TEST_ACTIVATION_TRACE" && v == Some("1".as_ref())),
-            )?,
+            managed: managed::Plan::new(&command, phase, digest, decisions.clone(), trace)?,
+            installer: installer::Plan::new(decisions.dispatch, phase, client, digest, trace)?,
             command,
             roles,
             launch,

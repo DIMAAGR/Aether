@@ -711,7 +711,7 @@ class HostedWorker:
         self.query(b"T", 13)
 
     def signal_step(self, action):
-        self.control.settimeout(13 if action == b"R" else 5)
+        self.control.settimeout(95 if action == b"V" else 5)
         self.control.sendall(action)
         if self.control.recv(1) != b"+":
             raise RuntimeError("worker refused signal")
@@ -2902,66 +2902,61 @@ def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, r
 def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, interactive, core=None):
     visual = VISUAL_FILES.get(inputs[1])
     launch = len(inputs) == 3
-    if mode == "direct":
-        await_line(client, logs / "installer.stdout", "direct: signed component waiting for user", suffix=True)
-        if client.poll() is not None:
-            raise RuntimeError("direct client exited before unlock")
-    if mode in ("event", "window", "direct"):
-        def wake_client(_):
-            try:
-                if not LAB:
-                    client.signal_step(b"U")
+    if not LAB and mode == "direct":
+        # The hosted supervisor owns the server sequence and the client's
+        # readiness, unlock and resolution signals for this generation.
+        server.signal_step(b"V")
+        if not setup:
+            core.couple(inputs[1])
+    elif LAB:
+        if mode == "direct":
+            await_line(client, logs / "installer.stdout", "direct: signed component waiting for user", suffix=True)
+            if client.poll() is not None:
+                raise RuntimeError("direct client exited before unlock")
+        if mode in ("event", "window", "direct"):
+            def wake_client(_):
+                try:
+                    client.stdin.write(bytes([2 if setup else 1]))
+                    client.stdin.flush()
+                except (BrokenPipeError, ValueError):
+                    # Exited or closed. The checked shell status remains authoritative.
                     return
-                client.stdin.write(bytes([2 if setup else 1]))
-                client.stdin.flush()
-            except (BrokenPipeError, ValueError):
-                # Exited or closed. The checked shell status remains authoritative.
-                return
-        if not (mode == "direct" and visual):
-            boot_notice.add_done_callback(wake_client)
-    if mode == "direct":
-        activation_event(logs, "direct.request")
-        request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
-        if not LAB:
-            server.signal_step(b"D")
-        elif visual and not setup:
-            server.stdin.write(core.selector)
-        else:
-            if visual:
-                # Provisioning has no visual grant and cannot launch an app.
-                request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
-            server.stdin.write(bytes([request]))
-        if LAB:
-            server.stdin.flush()
-        if visual:
-            await_line(server, logs / "managed.stdout", "headless: storage handler ready with vold", suffix=True)
-            activation_event(logs, "storage.handler.ready")
-        await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
-        if visual:
-            activation_event(logs, "activity.idle.confirmed")
-            # UserController dispatches the protected broadcast after the real
-            # state transition. Keep Zygote's receipt for storage supervision.
-            await_line(server, logs / "managed.stdout",
-                       "headless: observed USER_UNLOCKED for user 0", 45, suffix=True)
-            activation_event(logs, "user.unlock.observed")
-            if not LAB and not setup:
-                # The Core observes PM on its own pinned log, then writes
-                # dispatch directly while processing this generation receipt.
-                client.signal_step(b"R")
-                core.couple(inputs[1])
+            if not (mode == "direct" and visual):
+                boot_notice.add_done_callback(wake_client)
+        if mode == "direct":
+            activation_event(logs, "direct.request")
+            request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
+            if visual and not setup:
+                server.stdin.write(core.selector)
             else:
+                if visual:
+                    # Provisioning has no visual grant and cannot launch an app.
+                    request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
+                server.stdin.write(bytes([request]))
+            server.stdin.flush()
+            if visual:
+                await_line(server, logs / "managed.stdout", "headless: storage handler ready with vold", suffix=True)
+                activation_event(logs, "storage.handler.ready")
+            await_line(server, logs / "managed.stdout", "headless: main idle, phase 600, no resumed activity", suffix=True)
+            if visual:
+                activation_event(logs, "activity.idle.confirmed")
+                # UserController dispatches the protected broadcast after the real
+                # state transition. Keep Zygote's receipt for storage supervision.
+                await_line(server, logs / "managed.stdout",
+                           "headless: observed USER_UNLOCKED for user 0", 45, suffix=True)
+                activation_event(logs, "user.unlock.observed")
                 wake_client(None)
-            if LAB and not setup:
-                pkg = installed_package(inputs)
-                target = core.component or ("dev.aether.visualprobes." + Path(visual).stem.capitalize() + "Activity")
-                await_line(client, logs / "installer.stdout",
-                           f"PackageManager resolved {pkg}/{target} uid=10009", suffix=True)
-                if client.poll() is not None:
-                    raise RuntimeError("visual client exited before dispatch")
-                core.couple(inputs[1])
-                activation_event(logs, "core.visual.dispatch")
-                client.stdin.write(bytes([3]))
-                client.stdin.flush()
+                if not setup:
+                    pkg = installed_package(inputs)
+                    target = core.component or ("dev.aether.visualprobes." + Path(visual).stem.capitalize() + "Activity")
+                    await_line(client, logs / "installer.stdout",
+                               f"PackageManager resolved {pkg}/{target} uid=10009", suffix=True)
+                    if client.poll() is not None:
+                        raise RuntimeError("visual client exited before dispatch")
+                    core.couple(inputs[1])
+                    activation_event(logs, "core.visual.dispatch")
+                    client.stdin.write(bytes([3]))
+                    client.stdin.flush()
     try:
         client.wait(timeout=60)
     finally:

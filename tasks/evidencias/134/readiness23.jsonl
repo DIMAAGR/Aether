@@ -1,0 +1,6 @@
+{"session":"activity-9e869f5102eeec9c90f943947fbc2b44","setup":false,"storage_ns":33564292,"idle_ns":435688083,"unlock_ns":401724125,"notify_ns":145708,"changed":[]}
+{"session":"activity-e3d17c5f1ba819c0e062639927b8a380","setup":false,"storage_ns":27871542,"idle_ns":426404500,"unlock_ns":302262208,"notify_ns":122583,"changed":[]}
+{"session":"activity-5e53c58c6484f8573108c4cd1b420f5c","setup":true,"storage_ns":33191667,"idle_ns":370717916,"unlock_ns":252439792,"notify_ns":155167,"changed":[]}
+{"session":"activity-a1ababe5bf9860625e56fb88a7d7874f","setup":true,"storage_ns":30986375,"idle_ns":534199125,"unlock_ns":245004542,"notify_ns":172875,"changed":["default_device_input_method","default_input_method","input_methods_subtype_history","selected_input_method_subtype","selected_spell_checker","selected_spell_checker_subtype","snoozed_schedule_condition_provider","trust_agents_initialized","zen_settings_updated"]}
+{"session":"activity-eadfc2c2636418e7f8fe6d0439d24461","setup":false,"storage_ns":27043292,"idle_ns":355814250,"unlock_ns":299722541,"notify_ns":118959,"changed":[]}
+{"session":"activity-faf6630f977f4d845a582584ac226ef0","setup":true,"storage_ns":35780125,"idle_ns":367486583,"unlock_ns":268667958,"notify_ns":140459,"changed":["default_device_input_method","input_methods_subtype_history","zen_settings_updated"]}

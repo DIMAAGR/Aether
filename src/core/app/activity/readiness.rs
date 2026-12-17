@@ -57,11 +57,34 @@ fn wait_for(
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let search = trace_match::Marker::new(marker);
+    observe(log, pid, None, deadline, |line, _| {
+        let ready = match mode {
+            Match::Exact => line == marker,
+            Match::Suffix => line.trim_ascii_end().ends_with(marker),
+            Match::Contains => search.found(line),
+        };
+        if !ready && fail_main && line.starts_with(b"Exception in thread \"main\" ") {
+            return Err(io::Error::other("main terminated before readiness"));
+        }
+        Ok(ready)
+    })
+}
+
+// Consume every complete record, including multiple milestones in one read.
+// The caller may reset the deadline only on a proved transition.
+pub(super) fn observe(
+    log: &mut File,
+    pid: u32,
+    cancel: Option<&UnixStream>,
+    mut deadline: Instant,
+    mut receive: impl FnMut(&[u8], &mut Instant) -> io::Result<bool>,
+) -> io::Result<()> {
+    use std::io::Seek;
     let mut line = Vec::new();
     let mut buffer = [0u8; 65536];
     let mut watch: Option<Watch> = None;
     let mut exited = false;
-    let mut offset = 0;
+    let mut offset = log.stream_position()?;
     while Instant::now() < deadline {
         let n = log.read(&mut buffer)?;
         if n == 0 {
@@ -74,7 +97,7 @@ fn wait_for(
                     return Err(io::ErrorKind::InvalidData.into());
                 }
             } else {
-                match Watch::new(log, pid) {
+                match Watch::new(log, pid, cancel.map(AsFd::as_fd)) {
                     Ok(queue) => watch = Some(queue),
                     Err(e) if e.raw_os_error() == Some(libc::ESRCH) => exited = true,
                     Err(e) => return Err(e),
@@ -94,16 +117,8 @@ fn wait_for(
             if part.len() == bytes.len() {
                 continue;
             }
-            let ready = match mode {
-                Match::Exact => line == marker,
-                Match::Suffix => line.trim_ascii_end().ends_with(marker),
-                Match::Contains => search.found(&line),
-            };
-            if ready {
+            if receive(&line, &mut deadline)? {
                 return Ok(());
-            }
-            if fail_main && line.starts_with(b"Exception in thread \"main\" ") {
-                return Err(io::Error::other("main terminated before readiness"));
             }
             line.clear();
         }

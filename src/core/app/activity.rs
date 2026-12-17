@@ -171,6 +171,29 @@ fn execute(
     provision(&workspace, &store, &client, &digest, LaunchLogs::Full)
 }
 
+fn user_directory(volume: &File) -> io::Result<File> {
+    let mut dir = private_files::open_directory(volume, b"data")?;
+    for part in [b"system".as_slice(), b"users", b"0"] {
+        dir = private_files::open_directory(&dir, part)?;
+    }
+    Ok(dir)
+}
+
+fn settings_snapshot(
+    store: &Path,
+    volume: &File,
+    owner: &[u8; 16],
+    user: &File,
+) -> io::Result<Vec<u8>> {
+    verify_owner(store, volume, owner)?;
+    let current = user_directory(volume)?.metadata()?;
+    let pinned = user.metadata()?;
+    if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(private_files::read_object(user, b"settings_secure.xml", 1 << 20)?.0)
+}
+
 fn provision(
     workspace: &Path,
     store: &Path,
@@ -185,16 +208,14 @@ fn provision(
     // Never start the app or repeat PackageInstaller to settle these writes.
     let directory = File::open(store)?;
     let initial = identity(&directory)?;
-    let secure = store.join("data/system/users/0/settings_secure.xml");
+    let user = user_directory(&directory)?;
     for _ in 0..3 {
-        let previous = fs::read(&secure)?;
+        let previous = settings_snapshot(store, &directory, &initial, &user)?;
         if !session(workspace, store, client, digest, Phase::Prepare, logging)? {
             return Ok(false);
         }
-        if identity(&File::open(store)?)? != initial {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        if fs::read(&secure)? == previous {
+        let current = settings_snapshot(store, &directory, &initial, &user)?;
+        if current == previous {
             return Ok(true);
         }
     }
@@ -507,6 +528,39 @@ mod tests {
         for bad in ["", ".", "..", "A", "a/b", "/tmp", "x.y", "a b"] {
             assert!(!valid_name(bad));
         }
+    }
+
+    #[test]
+    fn settings_stability_is_bound_to_volume_and_user_directory() -> io::Result<()> {
+        use std::os::unix::fs::{DirBuilderExt, symlink};
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let base = std::env::temp_dir().join(format!("user-{:032x}", u128::from_ne_bytes(nonce)));
+        fs::DirBuilder::new().mode(0o700).create(&base)?;
+        let dir = base.join("data/system/users/0");
+        fs::create_dir_all(&dir)?;
+        let volume = File::open(&base)?;
+        let owner = [7; 16];
+        private_files::publish(&volume, b"identity", &owner, false)?;
+        let user = user_directory(&volume)?;
+        let name = b"settings_secure.xml";
+        let check = || settings_snapshot(&base, &volume, &owner, &user);
+        private_files::publish(&user, name, b"initial", false)?;
+        assert_eq!(check()?, b"initial");
+        private_files::publish(&user, name, b"late write", true)?;
+        assert_eq!(check()?, b"late write");
+        private_files::publish(&user, name, &vec![0; (1 << 20) + 1], true)?;
+        assert!(check().is_err());
+        fs::remove_file(dir.join("settings_secure.xml"))?;
+        symlink(base.join("identity"), dir.join("settings_secure.xml"))?;
+        assert!(check().is_err());
+        fs::remove_file(dir.join("settings_secure.xml"))?;
+        private_files::publish(&user, name, b"same", false)?;
+        fs::rename(&dir, dir.with_extension("old"))?;
+        fs::create_dir(&dir)?;
+        private_files::publish(&File::open(&dir)?, name, b"same", false)?;
+        assert_eq!(check().unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        fs::remove_dir_all(base)
     }
 
     #[test]

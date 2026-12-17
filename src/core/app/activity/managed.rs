@@ -25,8 +25,8 @@ impl Step {
 
     fn advance(&mut self, op: u8) -> io::Result<u8> {
         let (next, command) = match (&*self, op) {
-            (Self::Select(n @ 9..=12), b'D') => (Self::Window, *n),
-            (Self::Select(n), b'D') => (Self::Drain, *n),
+            (Self::Select(n @ 9..=12), b'V') => (Self::Window, *n),
+            (Self::Select(n), b'V') => (Self::Drain, *n),
             (Self::Window | Self::Drain, b'Q') => (Self::Stop, b'P'),
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         };
@@ -39,6 +39,8 @@ pub(super) struct Plan {
     command: Command,
     step: Step,
     cache: Option<Arc<OnceLock<bool>>>,
+    dispatch: DispatchGate,
+    trace: bool,
 }
 
 fn recovery(store: &Path) -> bool {
@@ -61,7 +63,8 @@ impl Plan {
         parent: &Command,
         phase: &Phase,
         digest: &str,
-        cache: Arc<OnceLock<bool>>,
+        decisions: visual_request::Decisions,
+        trace: bool,
     ) -> io::Result<Self> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let option = |prefix: &str| {
@@ -131,7 +134,7 @@ impl Plan {
                 let window = matches!(phase, Phase::Preview(Some(_), _));
                 (
                     Step::Select(app.tag() as u8 + 3 + 4 * u8::from(window)),
-                    matches!(phase, Phase::Preview(..)).then_some(cache),
+                    matches!(phase, Phase::Preview(..)).then_some(decisions.cache),
                 )
             }
             _ => return Err(io::ErrorKind::InvalidInput.into()),
@@ -140,6 +143,8 @@ impl Plan {
             command,
             step,
             cache,
+            dispatch: decisions.dispatch,
+            trace,
         })
     }
 
@@ -213,6 +218,69 @@ fn prepare(logs: &Path) -> io::Result<()> {
     )
 }
 
+const STAGES: [(&[u8], &str, u64); 3] = [
+    (
+        b"headless: storage handler ready with vold",
+        "storage.handler.ready",
+        12,
+    ),
+    (
+        b"headless: main idle, phase 600, no resumed activity",
+        "activity.idle.confirmed",
+        12,
+    ),
+    (
+        b"headless: observed USER_UNLOCKED for user 0",
+        "user.unlock.observed",
+        45,
+    ),
+];
+
+// The pinned SystemServer posts idle after storage readiness and registers
+// the receiver on its main queue before requesting the boot transition.
+fn wait_for_user(
+    file: &mut File,
+    pid: u32,
+    control: &UnixStream,
+    mut mark: impl FnMut(&'static str) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::time::Instant;
+    let mut next = 0;
+    let until = |index: usize| Instant::now() + Duration::from_secs(STAGES[index].2);
+    readiness::observe(file, pid, Some(control), until(0), |line, deadline| {
+        if line.starts_with(b"Exception in thread \"main\" ") {
+            return Err(io::Error::other("main terminated before unlock"));
+        }
+        if let Some(index) = STAGES.iter().position(|stage| stage.0 == line) {
+            if index != next {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            mark(STAGES[index].1)?;
+            next += 1;
+            if next == STAGES.len() {
+                return Ok(true);
+            }
+            *deadline = until(next);
+        }
+        Ok(false)
+    })?;
+    let state = fd_events::poll(
+        &[fd_events::Interest {
+            fd: control.as_fd(),
+            read: true,
+            write: false,
+        }],
+        Some(Duration::ZERO),
+    )?;
+    if state
+        .iter()
+        .any(|r| r.read || r.hangup || r.invalid || r.error)
+    {
+        return Err(io::ErrorKind::ConnectionAborted.into());
+    }
+    Ok(())
+}
+
 impl Server {
     pub(super) fn serve(self) -> io::Result<()> {
         let Self {
@@ -221,6 +289,8 @@ impl Server {
                     mut command,
                     mut step,
                     cache,
+                    dispatch,
+                    trace,
                 },
             logs,
             mut control,
@@ -237,9 +307,11 @@ impl Server {
             command.env("AETHER_VERIFIED_FRAMEWORK_CACHE", "1");
         }
         prepare(&logs)?;
-        command
-            .stdout(log(&logs, "managed.stdout")?)
-            .stderr(log(&logs, "managed.stderr")?);
+        let output = log(&logs, "managed.stdout")?;
+        let mut reader = matches!(step, Step::Select(_))
+            .then(|| log_reader(&logs, "managed.stdout", &output))
+            .transpose()?;
+        command.stdout(output).stderr(log(&logs, "managed.stderr")?);
         let mut child = Running(command.spawn()?);
         drop(command);
         control.write_all(&child.0.id().to_le_bytes())?;
@@ -265,13 +337,37 @@ impl Server {
                     }
                 }
                 action => {
+                    use std::io::{Seek, SeekFrom};
                     let byte = step.advance(action)?;
+                    if action == b'V' {
+                        dispatch.preflight()?;
+                        reader
+                            .as_mut()
+                            .ok_or(io::ErrorKind::InvalidData)?
+                            .seek(SeekFrom::End(0))?;
+                        if trace {
+                            child_sample::mark(&logs, "direct.request")?;
+                        }
+                    }
                     child
                         .0
                         .stdin
                         .as_mut()
                         .ok_or(io::ErrorKind::BrokenPipe)?
                         .write_all(&[byte])?;
+                    if action == b'V' {
+                        let mut file = reader.take().ok_or(io::ErrorKind::InvalidData)?;
+                        wait_for_user(&mut file, child.0.id(), &control, |event| {
+                            if trace {
+                                child_sample::mark(&logs, event)?;
+                            }
+                            Ok(())
+                        })?;
+                        if child.0.try_wait()?.is_some() {
+                            return Err(io::ErrorKind::BrokenPipe.into());
+                        }
+                        dispatch.unlock()?;
+                    }
                     control.write_all(b"+")?;
                 }
             }
@@ -283,11 +379,75 @@ impl Server {
 mod tests {
     use super::*;
     #[test]
+    fn milestones_in_one_read_are_ordered_and_complete() -> io::Result<()> {
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let path = std::env::temp_dir().join(format!("server-{:032x}", u128::from_ne_bytes(nonce)));
+        let (control, _owner) = UnixStream::pair()?;
+        let mut file = File::create_new(&path)?;
+        for (order, complete) in [
+            ("012", true),
+            ("021", true),
+            ("0012", true),
+            ("12", true),
+            ("012", false),
+            ("01", true),
+        ] {
+            use std::io::Seek;
+            file.set_len(0)?;
+            file.rewind()?;
+            for (i, n) in order.bytes().enumerate() {
+                file.write_all(STAGES[(n - b'0') as usize].0)?;
+                if complete || i + 1 != order.len() {
+                    file.write_all(b"\n")?;
+                }
+            }
+            let mut child = Command::new("/usr/bin/true").spawn()?;
+            let mut seen = vec![];
+            let result = wait_for_user(&mut File::open(&path)?, child.id(), &control, |event| {
+                seen.push(event);
+                Ok(())
+            });
+            child.wait()?;
+            if complete && order == "012" {
+                result?;
+                assert_eq!(seen, STAGES.map(|s| s.1));
+            } else {
+                assert!(result.is_err(), "{order}");
+                assert!(!seen.contains(&"user.unlock.observed"));
+            }
+        }
+        fs::remove_file(path)
+    }
+
+    #[test]
+    fn controller_loss_cancels_server_wait() -> io::Result<()> {
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let path = std::env::temp_dir().join(format!("cancel-{:032x}", u128::from_ne_bytes(nonce)));
+        let mut file = File::create_new(&path)?;
+        let (control, owner) = UnixStream::pair()?;
+        let mut child = Running(Command::new("/bin/sleep").arg("3").spawn()?);
+        let close = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            drop(owner)
+        });
+        let result = wait_for_user(&mut file, child.0.id(), &control, |_| {
+            panic!("unexpected stage")
+        });
+        close.join().unwrap();
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::ConnectionAborted);
+        assert!(child.0.try_wait()?.is_none());
+        fs::remove_file(path)
+    }
+
+    #[test]
     fn input_is_one_shot_and_interactive_only() -> io::Result<()> {
         for n in 5..=12 {
             let mut step = Step::Select(n);
+            assert!(step.advance(b'D').is_err());
             assert!(step.window_input().is_err());
-            assert_eq!(step.advance(b'D')?, n);
+            assert_eq!(step.advance(b'V')?, n);
             assert_eq!(step.window_input().is_ok(), n >= 9);
             assert!(step.window_input().is_err());
             assert_eq!(step.advance(b'Q')?, b'P');
@@ -304,6 +464,8 @@ mod tests {
                 command: Command::new("unused"),
                 step: Step::Select(10),
                 cache: Some(Default::default()),
+                dispatch: Default::default(),
+                trace: false,
             },
             logs: PathBuf::new(),
             control,
@@ -327,11 +489,11 @@ mod tests {
         assert!(!recovery(Path::new("temporary-probe/volume")));
         let mut step = Step::Select(6);
         assert!(step.advance(b'Q').is_err());
-        assert_eq!(step.advance(b'D').unwrap(), 6);
-        assert!(step.advance(b'D').is_err());
+        assert_eq!(step.advance(b'V').unwrap(), 6);
+        assert!(step.advance(b'V').is_err());
         assert_eq!(step.advance(b'Q').unwrap(), b'P');
         assert_eq!(step, Step::Stop);
         assert!(step.advance(b'Q').is_err());
-        assert!(step.advance(b'D').is_err());
+        assert!(step.advance(b'V').is_err());
     }
 }

@@ -184,3 +184,7 @@ target/release/aether test m06 --only v6-public --only v6-temporary
 cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example counter_cost -- target/differential/suites/m06/*b9708032b5
 cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example launch_cost -- target/differential/activity-9e869f51* target/differential/suites/m06/*b9708032b5/{v6-public/activity-e3d17c5f*,v6-temporary/activity-eadfc2c2*}
 ```
+
+[Plano do build 24](134-prontidao.md#sequência-observada-no-build-24) · observação da prontidão do SystemServer pelo Core e confirmação de persistência após saída.
+
+[Resultado do build 24](134-prontidao.md#resultado-do-build-24) · Core observa armazenamento, idle e desbloqueio e acorda o cliente. O adaptador conserva a coordenação geral.

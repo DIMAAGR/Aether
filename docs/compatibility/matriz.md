@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-134/135/148 · build 24](../../tasks/134-prontidao.md#resultado-do-build-24) · sequência de prontidão em Rust nos dois clientes e estabilidade do usuário após três preparos. O controle instalado foi mais rápido neste par.
+
 [AET-135/136/146/148 · build 23](../../tasks/148-sessao-rust.md#resultado-do-build-23) · resolução pelo supervisor e despacho direto nos dois perfis. CLI temporária e instalada no controle JNI, instalada na feature Rust.
 
 [AET-135/136/146/148 · build 22](../../tasks/135-cliente.md#resultado-do-build-22) · despacho com titular e inode confirmados no supervisor. Counter instalado nas duas rotas. Remoção e troca de arquivo em fixture local.
