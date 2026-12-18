@@ -289,9 +289,9 @@ mod tests {
 
     #[test]
     fn fixtures_keep_their_tags_and_lead_the_registry() {
-        let fixtures: Vec<_> = AdmittedApp::all().take(5).collect();
+        let fixtures: Vec<_> = AdmittedApp::all().take(VisualFixture::ALL.len()).collect();
         let tags: Vec<_> = fixtures.iter().map(|a| a.tag()).collect();
-        assert_eq!(tags, [2, 3, 4, 5, 6]);
+        assert_eq!(tags, [2, 3, 4, 5, 6, 7]);
         for fixture in VisualFixture::ALL {
             let app = fixture.app();
             assert_eq!(AdmittedApp::from_digest(app.digest()), Some(app));
@@ -307,8 +307,8 @@ mod tests {
     #[test]
     fn a_reviewed_row_admits_a_third_party_app_after_the_fixtures() {
         let rows = parse(SIGNED, VERIFIED, &format!("# reviewed\n\n{APP}\n")).unwrap();
-        let app = &rows[5];
-        assert_eq!(rows.len(), 6);
+        let app = &rows[VisualFixture::ALL.len()];
+        assert_eq!(rows.len(), VisualFixture::ALL.len() + 1);
         assert_eq!(app.package, "org.fossify.math");
         assert_eq!(app.version, 10);
         assert_eq!(app.target_sdk, 36);

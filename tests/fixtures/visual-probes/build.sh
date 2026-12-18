@@ -1,6 +1,7 @@
 #!/bin/sh
-# Produce five independent APKs using only Android SDK APIs. Isolation adds
-# one arm64 JNI library, stored and 16 KiB aligned, loaded from the APK.
+# Produce six independent APKs using only Android SDK APIs. Isolation adds
+# two arm64 JNI libraries and Media one, stored and 16 KiB aligned, loaded
+# from the APK.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
@@ -12,13 +13,13 @@ out="$here/build"
 mkdir -p "$out"
 ndk=$(ls -d "$sdk"/ndk/29.* | tail -1)
 clang="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang"
-for label in Hello Counter Input Layout Isolation; do
+for label in Hello Counter Input Layout Isolation Media; do
     probe=$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')
     stage="$work/$probe"
     mkdir -p "$stage/classes" "$stage/dex"
     sed -e "s/@PACKAGE@/dev.aether.probes.$probe/" -e "s/@LABEL@/$label Probe/" \
         -e "s/@ACTIVITY@/${label}Activity/" "$here/AndroidManifest.xml.in" > "$stage/AndroidManifest.xml"
-    if [ "$label" = Isolation ]; then
+    if [ "$label" = Isolation ] || [ "$label" = Media ]; then
         sed -i '' 's/<application /<application android:extractNativeLibs="false" /' "$stage/AndroidManifest.xml"
     fi
     "$tools/aapt2" link -I "$platform" --manifest "$stage/AndroidManifest.xml" \
@@ -27,7 +28,7 @@ for label in Hello Counter Input Layout Isolation; do
     javac --release 11 -cp "$platform" -d "$stage/classes" \
         "$here/src/dev/aether/visualprobes/${label}Activity.java"
     "$tools/d8" --release --min-api 35 --lib "$platform" --output "$stage/dex" \
-        "$stage/classes/dev/aether/visualprobes/${label}Activity.class"
+        "$stage/classes/dev/aether/visualprobes/${label}Activity"*.class
     (
         cd "$stage/dex"
         touch -t 198001010000 classes.dex
@@ -44,6 +45,17 @@ for label in Hello Counter Input Layout Isolation; do
             cd "$stage/native"
             touch -t 198001010000 lib lib/arm64-v8a lib/arm64-v8a/*.so
             zip -q -X -D -0 "$stage/base.apk" lib/arm64-v8a/libaetherdarwin.so lib/arm64-v8a/libaetherisolation.so
+        )
+    fi
+    if [ "$label" = Media ]; then
+        mkdir -p "$stage/native/lib/arm64-v8a"
+        "$clang" --target=aarch64-linux-android35 -shared -fPIC -O2 -Wall -Werror \
+            -ffile-prefix-map="$here"=. -Wl,-z,max-page-size=16384 -Wl,--build-id=none -Wl,-s \
+            -o "$stage/native/lib/arm64-v8a/libaethermedia.so" "$here/jni/media.c"
+        (
+            cd "$stage/native"
+            touch -t 198001010000 lib lib/arm64-v8a lib/arm64-v8a/*.so
+            zip -q -X -D -0 "$stage/base.apk" lib/arm64-v8a/libaethermedia.so
         )
     fi
     "$tools/zipalign" -f -P 16 4 "$stage/base.apk" "$out/$probe-unsigned.apk"

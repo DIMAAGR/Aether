@@ -200,10 +200,11 @@ class VisualIdentity(unittest.TestCase):
         with (ROOT / "tasks/evidencias/069-referencia.tsv").open() as stream:
             entries = list(csv.DictReader(stream, delimiter="\t"))
         # Four fixtures with an Android reference control, plus the host-only
-        # isolation probe (AET-149), which has no Android counterpart.
+        # isolation probe (AET-149) and the media probe (AET-153), whose
+        # reference run is still pending.
         reference = {"hello.apk", "counter.apk", "input.apk", "layout.apk"}
-        self.assertEqual(set(PINS.values()), reference | {"isolation.apk"})
-        self.assertEqual(len(PINS), 5)
+        self.assertEqual(set(PINS.values()), reference | {"isolation.apk", "media.apk"})
+        self.assertEqual(len(PINS), 6)
         verified = (DOMAIN["VISUAL_ROOT"] / "verified.lock").read_text().splitlines()
         self.assertEqual(len(verified), len(PINS))
         for digest, name in PINS.items():
@@ -234,8 +235,8 @@ class VisualIdentity(unittest.TestCase):
                 scope["ADMITTED"] = table
                 table.write_text(f"# reviewed\n\n{app}\n")
                 rows = scope["admitted_rows"]()
-                self.assertEqual(list(rows)[:5], list(PINS))
-                self.assertEqual(list(rows).index(app.split()[0]) + 2, 7)
+                self.assertEqual(list(rows)[:len(PINS)], list(PINS))
+                self.assertEqual(list(rows).index(app.split()[0]) + 2, 2 + len(PINS))
                 self.assertEqual(rows[app.split()[0]], app.split(" "))
                 for bad in (app.replace(" 10 ", " 10 x "), f"{app}\n{app}", app.removesuffix(" 36"),
                             app.replace(" 36", " 036"), app.replace(" 36", " 0"),

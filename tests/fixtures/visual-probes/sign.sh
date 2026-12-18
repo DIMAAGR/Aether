@@ -1,7 +1,8 @@
 #!/bin/sh
-# Sign the isolation probe with its own local authority, as the four lab
-# fixtures were: EC P-384, v1 signer VISUAL-P, v3 and v4. `init` creates the
-# authority once under the Git directory; signing never creates or rotates it.
+# Sign a locally built probe (isolation by default, or media) with its own
+# local authority, as the four lab fixtures were: EC P-384, v1 signer
+# VISUAL-P, v3 and v4. `init` creates the authority once under the Git
+# directory; signing never creates or rotates it.
 # The signed APK is pinned by digest in signed.lock and by signer in
 # verified.lock. ECDSA is randomized, so re-signing changes the digest.
 set -eu
@@ -21,6 +22,8 @@ if [ "${1:-}" = init ]; then
     mv "$staged" "$auth"
     exit 0
 fi
+label=${1:-isolation}
+case "$label" in isolation | media) ;; *) echo "usage: sign.sh [init | isolation | media]" >&2; exit 2 ;; esac
 test -f "$auth/fixture.p12"
 out="$root/target/differential/visual-probes/ref-m05-close4"
 mkdir -p "$out"
@@ -29,8 +32,8 @@ trap 'rm -rf "$work"' EXIT
 "$tools/apksigner" sign --ks "$auth/fixture.p12" --ks-pass "file:$auth/password" \
     --ks-key-alias visual-probe --v1-signer-name VISUAL-P --v1-signing-enabled true \
     --v2-signing-enabled false --v3-signing-enabled true --v4-signing-enabled true \
-    --min-sdk-version 35 --out "$work/isolation.apk" "$here/build/isolation-unsigned.apk" 2>/dev/null
-test ! -e "$out/isolation.apk"
-mv "$work/isolation.apk.idsig" "$out/isolation.apk.idsig"
-mv "$work/isolation.apk" "$out/isolation.apk"
-shasum -a 256 "$out/isolation.apk"
+    --min-sdk-version 35 --out "$work/$label.apk" "$here/build/$label-unsigned.apk" 2>/dev/null
+test ! -e "$out/$label.apk"
+mv "$work/$label.apk.idsig" "$out/$label.apk.idsig"
+mv "$work/$label.apk" "$out/$label.apk"
+shasum -a 256 "$out/$label.apk"

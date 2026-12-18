@@ -75,8 +75,12 @@ Fontes: lote fixado acima, `pmset -g log` do host, DEX do `services.jar` e do `f
 
 - [x] Ler no AOSP r1 quem cria `MediaPlayer` na `BackgroundThread` e o `native_init` (18/12, acima).
 - [x] Achar o gatilho: o carregador do Mac, ligado durante a sessão (`pmset`).
-- [ ] P1 e P3: instrumento e fixture `media`.
+- [x] P1 e P3: fixture `media` (build 50). O sexto probe é reproduzível (unsigned fbb95dad…, signed 162dd29f…, assinante a038bf7f… da autoridade local). A sonda JNI lê as relocações do `libmedia_jni` e informa qual objeto atende cada auxiliar.
+  - **Resultado no processo de app** (lote `aet118/20261218-210425-38914bca37`, fixado): `class=UnsatisfiedLinkError` (`dlopen failed: library "libmedia_jni.so" not found`), `runtimes=1`, `player=NoClassDefFoundError`.
+  - O perfil do app não tem o JNI de mídia: lacuna nova e anterior à H4. Todo app que use `MediaPlayer` falha na inicialização da classe.
+  - No SystemServer, a H4 segue pela semântica do linker do Bionic: busca no grupo global e depois no grupo local do `libmedia_jni`, que contém o `libandroid_runtime` e não a biblioteca de Binder do Aether.
 - [ ] P2: gatilho determinístico em auditoria.
-- [ ] P4: dono único dos auxiliares de Binder, conforme P1.
+- [ ] P4: substituído pela decisão do mantenedor de 18/12: uma única implementação de Binder e Parcel por processo. Ver [AET-156](156-binder-jni-canonico.md). As alternativas (a) e (c) foram descartadas, porque redirecionar símbolos ou inicializar as duas cópias esconde a origem.
+- [ ] P6: JNI de mídia no perfil do app, depois da AET-156 e com decisão do mantenedor sobre o serviço de reprodução (ADR 071).
 - [ ] P5: `media.player` ausente, se H5 se confirmar.
 - [ ] Validação em lote: matriz, auditorias, fixture antes e depois, sessão com o gatilho.

@@ -220,9 +220,10 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-150 | [Reduzir o custo da camada Linux no caminho do ART](150-camada-linux.md) | Em andamento. Build 44 concluído | AET-133, AET-134, AET-144 |
 | AET-151 | [Ler antecipadamente o classpath do ART](151-leitura-antecipada-classpath.md) | Encerrada sem ganho (hipótese refutada) | AET-150 |
 | AET-152 | [Latência de interação: cliques e digitação](152-latencia-de-interacao.md) | Pausada pelo mantenedor depois do build 49 (C11 adotado). Restante na AET-155 | AET-137, AET-143 |
-| AET-153 | [Queda do SystemServer em `MediaPlayer.native_setup`](153-mediaplayer-system-server.md) | Investigação concluída. Gatilho: carregador do Mac. Hipótese principal: auxiliares de Binder em duas cópias. Plano P1–P5 | AET-152, AET-154 |
+| AET-153 | [Queda do SystemServer em `MediaPlayer.native_setup`](153-mediaplayer-system-server.md) | Gatilho: carregador do Mac. Causa: Binder e Parcel em duas cópias, e a correção vai pela AET-156. Fixture `media` no build 50 achou o JNI de mídia ausente no app | AET-152, AET-154, AET-156 |
 | AET-154 | [Catálogo progressivo de compatibilidade](154-catalogo-de-compatibilidade.md) | Aberta. Frente paralela, fora dos critérios de saída | AET-062, AET-118, AET-149, AET-153 |
 | AET-155 | [Latência em interação contínua](155-latencia-continua.md) | Futura, sem início autorizado | AET-152 |
+| AET-156 | [Uma implementação canônica de JNI do framework por processo](156-binder-jni-canonico.md) | Fase 1, investigação (ADR 080) | AET-153, ADR 039 |
 | AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | [Versão e build](131-dashboard.md#versão-e-build--adr-078) conferidos na CLI e no painel. Journal do executor em lote. Independente do M06 |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Concluída | AET-037 |

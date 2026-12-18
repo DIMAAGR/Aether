@@ -1104,3 +1104,15 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 **Primeira prova, build 36.** O worker visual criado pelo Core roda confinado em produção, com falha fechada e eficácia conferida por um connect de loopback que precisa receber EPERM. Matriz 41/42 com uma falha só de formatação, custo de 11,8 a 14,8 ms por abertura e abertura dentro da dispersão do build 35. [Resultado](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36).
 
 **Consequências e revisão.** `sandbox_init` é API pública deprecada e o SBPL não tem contrato estável, então os controles positivos e negativos entram na matriz de cada build. Rever se o macOS retirar a API, se um controle negativo passar, se o custo de abertura exceder a dispersão sem perfil ou se o perfil exigir concessão ampla. [Levantamento](../research/isolamento-hospedado.md) · [AET-149](../../tasks/149-confinamento-hospedado.md)
+
+## ADR 080 — Uma implementação canônica de JNI do framework por processo
+
+**Decisão do mantenedor em 18/12/2026.** Nenhum processo hospedado mantém duas implementações de Binder, Parcel ou de outro JNI do framework, nem inicializando as duas, nem redirecionando símbolos entre elas. O `libandroid_runtime` original fixado é a implementação canônica e o único dono do estado JNI do processo, com a identidade e a ABI que o Android espera. As bibliotecas do Aether ficam só com a integração: associar a única VM (ADR 039), chamar os registros originais e iniciar o pool de threads do `libbinder`. O caminho até a UAPI Binder mediada continua único.
+
+**Motivo.** As cópias compiladas de `android_util_Binder.cpp`, `android_os_Parcel.cpp`, `android_os_MessageQueue.cpp`, `android_util_AssetManager.cpp` e de outras fontes existiam porque o `AndroidRuntime::mJavaVM` ficava nulo fora de `startVm`. O ADR 039 resolveu isso. Com as duas cópias carregadas, cada biblioteca original liga às próprias funções, e as do Aether às delas. Em 18/12 o `libmedia_jni` usou os offsets nulos do `Parcel` original e derrubou o SystemServer ([AET-153](../../tasks/153-mediaplayer-system-server.md)).
+
+**Alternativas descartadas.** Exportar a cópia do Aether como global ou visível ao namespace `system` mantém um fork do upstream e deixa o JNI interno do `libandroid_runtime` ligado à cópia original. Inicializar também os offsets originais cria dois donos do estado de `BinderProxy` e `JavaBBinder`. As duas escondem a origem.
+
+**Execução.** Incremental, pela [AET-156](../../tasks/156-binder-jni-canonico.md). Cada incremento traz um verificador de dono único, diferenciais, matriz e medidas de inicialização, memória e desempenho. Remover ou mudar uma prova da M03 ou da baseline M00 exige ADR próprio. Substitutos de bibliotecas que não são carregadas (`libandroid_servers`, `libalarm_jni`) entram depois dos duplicados reais, e suas adaptações de comportamento passam a ser contrato da camada Linux.
+
+**Revisão.** Rever se um registro original exigir um recurso que o perfil não concede, se o custo de carga do `libandroid_runtime` nas provas superar a dispersão medida ou se o binário fixado mudar.

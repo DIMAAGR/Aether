@@ -147,7 +147,12 @@ pub(crate) fn serve_readiness(
 fn omit_text_classifier(app: AdmittedApp) -> bool {
     matches!(
         app.fixture(),
-        Some(VisualFixture::Hello | VisualFixture::Counter | VisualFixture::Isolation)
+        Some(
+            VisualFixture::Hello
+                | VisualFixture::Counter
+                | VisualFixture::Isolation
+                | VisualFixture::Media
+        )
     )
 }
 
@@ -157,6 +162,7 @@ fn classifier_is_preserved_for_editing_layout_and_third_parties() {
     assert!(omit_text_classifier(Hello.app()));
     assert!(omit_text_classifier(Counter.app()));
     assert!(omit_text_classifier(Isolation.app()));
+    assert!(omit_text_classifier(Media.app()));
     assert!(!omit_text_classifier(Input.app()));
     assert!(!omit_text_classifier(Layout.app()));
     assert!(

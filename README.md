@@ -270,6 +270,13 @@ Results are checked by pixel digest because this host's text recognition failed 
 
 [Build 43](tasks/149-confinamento-hospedado.md#build-43--lista-de-aplicativos) adds `aether list apps [--json]`. It lists every admitted app (SDK fixtures and reviewed third-party rows) with its version, origin and installation state. An install counts as committed only when its launcher record, published last, exists. The command takes no lock, so an open app stays open. Interfaces such as the engineering Studio and future `.app` launchers can read this list instead of parsing the admission files.
 
+**Build 50 · fixture `media` ([AET-153](tasks/153-mediaplayer-system-server.md)).**
+
+- Sexto probe SDK, `dev.aether.probes.media`, assinado pela autoridade local da fixture de isolamento. Uma sonda JNI informa qual biblioteca atende cada auxiliar de Binder que o `libmedia_jni` importa. Depois, num thread próprio, cria um `MediaPlayer` com um arquivo silencioso do app, sem nunca tocar.
+- **Resultado no app:** o perfil não tem o `libmedia_jni.so`, e o `MediaPlayer` falha na inicialização da classe.
+- **Queda esporádica do SystemServer:** o gatilho foi ligar o carregador do Mac, que faz o Android tocar o som de carga. A causa vem de o processo ter duas implementações de Binder e Parcel. A consolidação numa única, a original, segue pela [AET-156](tasks/156-binder-jni-canonico.md) ([ADR 080](docs/decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo)).
+- As cinco fixtures anteriores continuam com os mesmos digests.
+
 **Build 49 · apresentador sem vsync na janela ([AET-152](tasks/152-latencia-de-interacao.md#build-49--lote-1-apresentação)).**
 
 - Em janela, o `CAMetalLayer` deixa de esperar o próprio vsync, porque o WindowServer compõe a superfície inteira. Em tela cheia o vsync volta, para não haver tearing.

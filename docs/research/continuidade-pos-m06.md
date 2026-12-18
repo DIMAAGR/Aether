@@ -6,6 +6,15 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 18h40 · **Build 50 e nova decisão do mantenedor ([ADR 080](../decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo)):** uma implementação canônica de JNI do framework por processo, a do `libandroid_runtime` original. Frente nova: [AET-156](../../tasks/156-binder-jni-canonico.md), em fase 1.
+
+- **Inventário:** Binder e Parcel, MessageQueue, AssetManager e ClassLoaderFactory são cópias exportadas que coexistem com o original. Debug, FileObserver e a política do HWUI são cópias internas. Os substitutos de `libandroid_servers` e `libalarm_jni` vêm depois.
+- **Build 50:** sexta fixture `media` (AET-153 P3). No app, o `libmedia_jni` não existe no perfil.
+- **Próximo:**
+  1. Concluir a fase 1 da AET-156: registros por classe em execução, custo do `libandroid_runtime` nas provas da M03 e `startReg` contra o registro seletivo.
+  2. Plano final e I0 (verificador e linha de base).
+  3. AET-154: janelas secundárias da calculadora, só leitura, em paralelo.
+
 18/12, 18h10 · **[AET-153](../../tasks/153-mediaplayer-system-server.md#investigação-18122026-só-leitura), investigação concluída.** O gatilho foi o carregador do Mac, ligado às 16:25:23 (`pmset`). O `Notifier` toca o som de carga pela `BackgroundThread`, passando por `Ringtone` e `MediaPlayer`. Hipótese principal (H4): o `libmedia_jni` liga `parcelForJavaObject` à cópia do `libandroid_runtime` fixado, cujos offsets nunca foram inicializados, porque o Aether registra `Parcel` e `Binder` a partir da própria cópia compilada. Se for isso, apps de mídia também caem. Plano P1–P5 na tarefa. **Próximo:** P1 e P3 (instrumento `dladdr` e fixture `media`), depois P2 (gatilho de carregador em auditoria).
 
 **AET-154:** o arquivo da Uptodown era a própria loja e foi descartado. O Fossify Music Player 1.8.6 veio da F-Droid, com o mesmo assinante da calculadora. A variante do AOSP Music fica com o mantenedor: a da imagem é um stub.
