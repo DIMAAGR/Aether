@@ -5,11 +5,41 @@ use super::{
     binder_policy::Running,
     *,
 };
-use crate::platforms::unix_rights;
+use crate::platforms::{confinement, unix_rights};
 use std::os::{
     fd::{AsFd, OwnedFd},
     unix::{ffi::OsStrExt, process::ExitStatusExt},
 };
+
+/// The worker applies this profile to itself before loading the linker.
+pub(super) const CONFINEMENT: &str = "AETHER_HOST_CONFINEMENT";
+
+/// QuickCore grants of one visual worker (ADR 079). Verified artifacts are
+/// read-only. Other sessions, other environments, suite logs and external
+/// APK copies are denied. This session's logs are readable and only the
+/// app's own private data directories are writable.
+fn profile(
+    root: &Path,
+    logs: &Path,
+    store: &Path,
+    package: &str,
+) -> io::Result<confinement::Profile> {
+    let canonical = |path: &Path| path.canonicalize();
+    let target = canonical(&root.join("target"))?;
+    let differential = target.join("differential");
+    let mut profile = confinement::Profile::new();
+    profile.read(&target)?;
+    profile.deny_prefix(&differential.join("activity-"))?;
+    profile.deny_prefix(&differential.join("installed-"))?;
+    profile.deny(&differential.join("suites"))?;
+    profile.deny(&differential.join("external"))?;
+    profile.read(&canonical(logs)?)?;
+    let store = canonical(store)?;
+    profile.write(&store.join("data/data").join(package))?;
+    profile.write(&store.join("data/user_de/0").join(package))?;
+    profile.prefix(&crate::platforms::memory::file::temporary_directory()?.join("aether-vm."))?;
+    Ok(profile)
+}
 
 pub(super) struct Worker {
     child: Running,
@@ -47,6 +77,7 @@ impl Worker {
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        let profile = profile(root, logs, store, app.package())?;
         let binder = stream(channel)?;
         let egl = stream(channel)?;
         let mut command = Command::new(std::env::current_exe()?);
@@ -85,6 +116,7 @@ impl Worker {
             .env("AETHER_TEST_PROBE_SEQUENCE", sequence.to_string())
             .env("AETHER_TEST_INSTALLED_HASH", app.digest())
             .env("AETHER_TEST_INSTALLED_PATH", guest)
+            .env(CONFINEMENT, profile.text())
             .stdin(Stdio::piped())
             .stdout(log(logs, "activity-probe.stdout")?)
             .stderr(log(logs, "activity-probe.stderr")?);
@@ -145,5 +177,81 @@ impl Worker {
             }
             self.control.write_all(&i32::MAX.to_le_bytes())?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grants_deny_other_environments_and_write_only_app_data() -> io::Result<()> {
+        let mut id = [0; 8];
+        process::entropy(&mut id)?;
+        let root = std::env::temp_dir()
+            .canonicalize()?
+            .join(format!("aether-grants-{:016x}", u64::from_le_bytes(id)));
+        let logs = root.join("target/differential/activity-0123.scratch/session");
+        let store = root.join("target/differential/installed-dev.aether.probes.counter/volume");
+        fs::create_dir_all(&logs)?;
+        fs::create_dir_all(&store)?;
+        let text = profile(&root, &logs, &store, "dev.aether.probes.counter")?
+            .text()
+            .to_owned();
+        fs::remove_dir_all(&root)?;
+        let target = root.join("target");
+        let differential = target.join("differential");
+        let line = |rule: &str, filter: &str, path: &Path| {
+            format!("({rule} ({filter} \"{}\"))", path.display())
+        };
+        let order = |a: &str, b: &str| text.find(a).unwrap() < text.find(b).unwrap();
+        let read_target = line("allow file-read*", "subpath", &target);
+        let deny = line(
+            "deny file-read* file-write*",
+            "prefix",
+            &differential.join("installed-"),
+        );
+        let own_data = line(
+            "allow file-read* file-write*",
+            "subpath",
+            &store.join("data/data/dev.aether.probes.counter"),
+        );
+        // Later SBPL rules win: the denial follows the broad read and the
+        // app's own grants follow the denial.
+        assert!(order(&read_target, &deny) && order(&deny, &own_data));
+        for denied in ["activity-", "installed-"] {
+            assert!(text.contains(&line(
+                "deny file-read* file-write*",
+                "prefix",
+                &differential.join(denied)
+            )));
+        }
+        for denied in ["suites", "external"] {
+            assert!(text.contains(&line(
+                "deny file-read* file-write*",
+                "subpath",
+                &differential.join(denied)
+            )));
+        }
+        assert!(text.contains(&line("allow file-read*", "subpath", &logs)));
+        let writes: Vec<_> = text
+            .lines()
+            .filter(|l| l.contains("file-write*") && l.starts_with("(allow"))
+            .collect();
+        // The app's two private directories and its anonymous backings.
+        assert_eq!(writes.len(), 3, "{writes:#?}");
+        assert!(
+            writes
+                .iter()
+                .any(|l| l.contains("/data/user_de/0/dev.aether.probes.counter\""))
+        );
+        assert!(
+            writes
+                .iter()
+                .any(|l| l.contains("(prefix") && l.contains("/aether-vm.\""))
+        );
+        assert!(text.contains("(allow file-read* file-write-data (literal \"/dev/null\"))"));
+        assert!(!text.contains(&store.join("data/system").display().to_string()));
+        Ok(())
     }
 }

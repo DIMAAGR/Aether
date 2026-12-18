@@ -25,5 +25,6 @@ step native-snapshot "projection$SUF.jsonl" target/native_snapshot32 $DIRS
 step launch-cost "launch$SUF.jsonl" cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example launch_cost -- $VIS
 step readiness "readiness$SUF.jsonl" jq -nce -f tasks/evidencias/134/readiness.jq $ACTS
 step counter-cost "counter$SUF.jsonl" cargo run --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target --example counter_cost -- "$V6"
+step confinement "confinement$SUF.jsonl" sh tasks/evidencias/149/confinement.sh $VIS
 step pty "" python3 tests/support/dashboard/terminal_test.py "$(basename "$V6" | sed 's/.*-//')"
 echo done >> "$OUT"

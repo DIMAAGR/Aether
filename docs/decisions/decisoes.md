@@ -1101,4 +1101,6 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 
 **Alternativas.** App Sandbox por entitlements exige bundle e assinatura por worker, deixa contêiner residual, conflita com Hardened Runtime no ELF copiado e exigia clonar recursos a cada abertura. Broker residente ou máquina virtual contrariam este ADR e o ADR 076.
 
+**Primeira prova, build 36.** O worker visual criado pelo Core roda confinado em produção, com falha fechada e eficácia conferida por um connect de loopback que precisa receber EPERM. Matriz 41/42 com uma falha só de formatação, custo de 11,8 a 14,8 ms por abertura e abertura dentro da dispersão do build 35. [Resultado](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36).
+
 **Consequências e revisão.** `sandbox_init` é API pública deprecada e o SBPL não tem contrato estável, então os controles positivos e negativos entram na matriz de cada build. Rever se o macOS retirar a API, se um controle negativo passar, se o custo de abertura exceder a dispersão sem perfil ou se o perfil exigir concessão ampla. [Levantamento](../research/isolamento-hospedado.md) · [AET-149](../../tasks/149-confinamento-hospedado.md)

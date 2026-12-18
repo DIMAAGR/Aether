@@ -1,5 +1,6 @@
 //! Backend Darwin.
 
+pub(crate) mod confinement;
 pub(crate) mod core_foundation;
 pub(crate) mod fd_events;
 pub(crate) mod idle_sleep;

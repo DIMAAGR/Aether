@@ -4116,6 +4116,19 @@ pub(super) fn child(args: &[String]) -> ExitCode {
         [flag, rest @ ..] if flag == "--no-trace" => (rest, false),
         _ => (rest, true),
     };
+    // Before the snapshot, the linker or any guest code (ADR 079).
+    #[cfg(feature = "keystore")]
+    match aether::activity::confine_worker() {
+        Ok(Some(spent)) => eprintln!(
+            "confinement: applied in {:.3} ms",
+            spent.as_secs_f64() * 1e3
+        ),
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("erro: confinamento do host: {error}");
+            return ExitCode::from(4);
+        }
+    }
     match launch(profile, rest, trace) {
         Ok(result) => {
             println!("retorno: {result}");

@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base f7aedea. [Build 36](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36). Worker visual confinado em produção pelo perfil do Core (platforms/macos/confinement.rs, app_worker.rs::profile, m03::child). Matriz 41/42 com formatação repetida e aprovada, CLI 7dbcc98411 3/3, nativo d766902eef, 11,8 a 14,8 ms por abertura. Próximo: build 37 da AET-149, com controles negativos originados no código nativo de um APK de teste próprio (open externo, symlink, connect, fork e svc direto), repetidos com dois apps e duas sessões. Depois, artd e dex2oat (38), admissão genérica (39) e calculadora (40). Estreitar a leitura de target ao conjunto observado quando os controles do convidado existirem. Bateria estática da calculadora entre os builds 38 e 40. Aberto: causa da configuração recusada na 35b. Matrizes com CARGO_INCREMENTAL=0. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 35
+
 17/12 · Base 3903033. [Build 35](../../tasks/148-sessao-rust.md#resultado-do-build-35). packages.list conferido pelo Core, apresentador tolerante a janela coberta, recusa nomeada das configurações do usuário. Matriz final 41/42 com formatação repetida e aprovada, CLI 82a0706ff7 3/3, nativo d6a3bc95a7. Nova frente aprovada pelo mantenedor: [AET-149](../../tasks/149-confinamento-hospedado.md), confinamento genérico do worker hospedado antes de qualquer APK de terceiros ([ADR 079](../decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros), [levantamento](isolamento-hospedado.md)). Próximo: build 36, com inventário das concessões pelo errno da camada Linux, módulo de plataforma com sandbox_init e perfil SBPL composto pelo Core, aplicação antes do linker, falha fechada e custo de abertura medido com e sem o perfil. A bateria estática da calculadora volta entre os builds 38 e 40. Aberto: causa da configuração recusada na 35b. Rodar matrizes com CARGO_INCREMENTAL=0. Espaço livre em torno de 3 GiB. M06/M05/M00 integrais apenas no encerramento.
 
 ## Histórico do build 34

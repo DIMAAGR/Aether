@@ -92,6 +92,21 @@ mod binder_policy;
 mod boot_files;
 mod catalog;
 
+/// Called by a hosted worker before it loads the linker. When the Core
+/// composed a confinement profile for this worker, apply it or fail closed.
+/// Returns the time spent, or None when this worker has no profile.
+pub fn confine_worker() -> io::Result<Option<Duration>> {
+    match std::env::var(app_worker::CONFINEMENT) {
+        Ok(profile) => {
+            // Resolved before confinement, which denies confstr's lookup.
+            crate::platforms::memory::file::temporary_directory()?;
+            crate::platforms::confinement::apply(&profile).map(Some)
+        }
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(_) => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
 #[cfg(feature = "native-launch-client")]
 #[doc(hidden)]
 pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
