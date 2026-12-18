@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Default)]
 pub(super) struct Decisions {
+    pub receipt: install_receipt::Grant,
     pub trace: bool,
     pub pending: Arc<std::sync::Mutex<Option<package_cache::Pending>>>,
     pub setup: Option<Arc<package_cache::Setup>>,
@@ -133,6 +134,44 @@ pub(super) fn verified_code(volume: &File, app: VisualFixture) -> io::Result<(Fi
     Ok((installed, version))
 }
 
+// A setup pass grants no worker. Discard any stale status time only after
+// re-hashing the pinned file and checking the Android label again. Require
+// the named APK to still be that exact version, including ctime.
+pub(super) fn revalidate_setup(
+    volume: &File,
+    app: VisualFixture,
+    pinned: &File,
+    before: &fs::Metadata,
+) -> io::Result<fs::Metadata> {
+    revalidate_code(volume, app, pinned, before, app.digest())
+}
+
+fn revalidate_code(
+    volume: &File,
+    app: VisualFixture,
+    pinned: &File,
+    before: &fs::Metadata,
+    digest: &str,
+) -> io::Result<fs::Metadata> {
+    // The first hash consumed the pinned descriptor's cursor. Use an
+    // independent reader for this pass, matched before and after the read.
+    let named = installed_file(volume, app.package())?;
+    package_cache::same_version(&pinned.metadata()?, &named.metadata()?)?;
+    let current = verify_apk(&named, volume, digest)?;
+    if before.modified()? != current.modified()?
+        || before.len() != current.len()
+        || before.gid() != current.gid()
+    {
+        return Err(DENIED.into());
+    }
+    package_cache::same_version(&current, &pinned.metadata()?)?;
+    package_cache::same_version(
+        &current,
+        &installed_file(volume, app.package())?.metadata()?,
+    )?;
+    Ok(current)
+}
+
 impl VisualRequest {
     pub(super) fn acquire(
         volume: &File,
@@ -191,7 +230,7 @@ impl VisualRequest {
         Ok(())
     }
 
-    fn check_storage(&self, volume: &File, proof: [u8; 56]) -> io::Result<()> {
+    fn check_storage(&self, volume: &File, proof: [u8; 56]) -> io::Result<(u64, u64)> {
         let mut fields = proof[16..]
             .chunks_exact(8)
             .map(|b| u64::from_le_bytes(b.try_into().unwrap()));
@@ -222,7 +261,7 @@ impl VisualRequest {
                 return Err(DENIED.into());
             }
         }
-        Ok(())
+        Ok((ce, de))
     }
 
     // One owner for the admitted window. The adapter supplies observations,
@@ -289,7 +328,7 @@ impl VisualRequest {
         channel.write_all(&[selector])?;
         let mut receipt = [0; 17];
         channel.read_exact(&mut receipt)?;
-        if let Some(Hosted {
+        let witness = if let Some(Hosted {
             logs, decisions, ..
         }) = &hosted
         {
@@ -300,7 +339,15 @@ impl VisualRequest {
             let decision = decisions.cache_decision(volume, *owner, logs)?;
             channel.write_all(&decision)?;
             channel.read_exact(&mut receipt)?;
-        }
+            self.check_dispatch(&receipt, b'I')?;
+            verify_owner(root, volume, owner)?;
+            let witness = decisions.receipt.register(volume)?;
+            channel.write_all(b"I")?;
+            channel.read_exact(&mut receipt)?;
+            Some(witness)
+        } else {
+            None
+        };
         self.check_dispatch(&receipt, selector)?;
         verify_owner(root, volume, owner)?;
         let finished = hosted
@@ -314,7 +361,10 @@ impl VisualRequest {
         channel.write_all(&[3])?;
         let mut proof = [0; 56];
         channel.read_exact(&mut proof)?;
-        self.check_storage(volume, proof)?;
+        let (ce, de) = self.check_storage(volume, proof)?;
+        if let Some(witness) = witness {
+            witness.consume(volume, self.app, ce, de)?;
+        }
         admit(channel, root, volume, owner)?;
         if let Some(host) = hosted {
             let mut stage = [0; 17];
@@ -519,6 +569,48 @@ mod tests {
     }
 
     #[test]
+    fn setup_rechecks_bytes_label_and_binding_before_refreshing_status() -> io::Result<()> {
+        for fault in ["metadata", "content", "label", "renamed", "mtime"] {
+            fixture(|root, volume, plan| {
+                let path = root.join(format!(
+                    "data/app/~~slot/{}-slot/base.apk",
+                    plan.app.package()
+                ));
+                let file = &plan.installed;
+                match fault {
+                    "metadata" => private_files::set_attribute(file, c"aether.test.note", b"test")?,
+                    "label" => private_files::set_attribute(file, INODE, b"changed")?,
+                    "renamed" => {
+                        fs::rename(&path, path.with_extension("old"))?;
+                        fs::write(&path, b"private fixture")?;
+                    }
+                    "mtime" => file.set_modified(std::time::UNIX_EPOCH)?,
+                    _ => {
+                        fs::write(&path, b"changed fixture")?;
+                        file.set_modified(plan.version.modified()?)?;
+                    }
+                }
+                let result = revalidate_code(
+                    volume,
+                    plan.app,
+                    file,
+                    &plan.version,
+                    &sha256_hex(b"private fixture"),
+                );
+                if fault == "metadata" {
+                    let refreshed = result?;
+                    private_files::set_attribute(file, INODE, b"changed")?;
+                    assert!(package_cache::same_version(&refreshed, &file.metadata()?).is_err());
+                } else {
+                    assert!(result.is_err(), "{fault}");
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn dispatch_gate_requires_same_live_owner_and_code_at_write() -> io::Result<()> {
         for fault in ["ok", "removed", "renamed", "owner", "updated"] {
             fixture(|root, volume, request| {
@@ -572,6 +664,45 @@ mod tests {
             ));
             fs::remove_file(path)?;
             assert!(plan.check_dispatch(&receipt, selector).is_err());
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn installd_witness_matches_only_this_volume_and_one_app() -> io::Result<()> {
+        fixture(|root, volume, plan| {
+            let data = root.join("data").metadata()?;
+            let mut frame = b"ICE1".to_vec();
+            frame.extend(data.dev().to_le_bytes());
+            frame.extend(data.ino().to_le_bytes());
+            frame.extend(b"APP1");
+            frame.extend([0x19, 0x27, 0, 0, 35, 0, 0, 0]);
+            frame.extend(13u64.to_le_bytes());
+            frame.extend(17u64.to_le_bytes());
+            frame.extend(b"dev.aether.probes.counter");
+            let check = |record: &[u8], replace: bool| -> io::Result<()> {
+                let grant = install_receipt::Grant::default();
+                let mut sender = grant.issue()?;
+                assert!(grant.issue().is_err());
+                sender.write_all(record)?;
+                drop(sender);
+                let witness = grant.register(volume);
+                assert!(grant.register(volume).is_err());
+                if replace {
+                    fs::rename(root.join("data"), root.join("old"))?;
+                    fs::create_dir(root.join("data"))?;
+                }
+                witness?.consume(volume, plan.app, 13, 17)
+            };
+            check(&frame, false)?;
+            for i in 0..frame.len() {
+                assert!(check(&frame[..i], false).is_err());
+                let mut bad = frame.clone();
+                bad[i] ^= 1;
+                assert!(check(&bad, false).is_err());
+            }
+            assert!(check(&[&frame[..], &frame[20..]].concat(), false).is_err());
+            assert!(check(&frame, true).is_err());
             Ok(())
         })
     }

@@ -33,6 +33,78 @@ pub(super) struct Setup {
     version: fs::Metadata,
 }
 
+fn check_version(label: &str, before: &fs::Metadata, observed: &fs::Metadata) -> io::Result<()> {
+    same_version(before, observed).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "{label} changed (inode={}, length={}, modified={}, status={})",
+                (before.dev(), before.ino()) != (observed.dev(), observed.ino()),
+                before.len() != observed.len(),
+                before.modified().ok() != observed.modified().ok(),
+                (before.ctime(), before.ctime_nsec()) != (observed.ctime(), observed.ctime_nsec())
+            ),
+        )
+    })
+}
+
+// Every field of the version except ctime. On this host a metadata-only
+// ctime change was observed on session files without any change of mode,
+// links, owner, size, mtime or content, and without an attributable writer.
+// Callers that accept such a change must verify the full content again.
+pub(super) fn same_identity(before: &fs::Metadata, after: &fs::Metadata) -> bool {
+    let key = |m: &fs::Metadata| {
+        (
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.nlink(),
+            m.mode(),
+            m.uid(),
+            m.gid(),
+            m.mtime(),
+            m.mtime_nsec(),
+        )
+    };
+    key(before) == key(after)
+}
+
+fn read_limited(mut file: &File) -> io::Result<Vec<u8>> {
+    use std::io::Seek;
+    file.rewind()?;
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT || !bytes.ends_with(b"\n") {
+        return Err(INVALID.into());
+    }
+    Ok(bytes)
+}
+
+// The bound manifest is the only source of published bytes. A later reader
+// of the named file must still see exactly these bytes on the same inode.
+fn check_manifest(
+    label: &str,
+    before: &fs::Metadata,
+    content: &[u8],
+    file: &File,
+) -> io::Result<()> {
+    let observed = file.metadata()?;
+    if same_version(before, &observed).is_ok() {
+        return Ok(());
+    }
+    if !same_identity(before, &observed) {
+        return check_version(label, before, &observed);
+    }
+    let bytes = read_limited(file)?;
+    if bytes != content || same_version(&observed, &file.metadata()?).is_err() {
+        return check_version(label, before, &file.metadata()?).and(Err(io::Error::new(
+            INVALID,
+            format!("{label} content changed"),
+        )));
+    }
+    Ok(())
+}
+
 impl Setup {
     pub(super) fn new(volume: File, app: VisualFixture) -> io::Result<Self> {
         let owner = identity(&volume)?;
@@ -53,15 +125,21 @@ impl Setup {
         decisions: &visual_request::Decisions,
     ) -> io::Result<[u8; 2]> {
         verify_owner(store, &self.volume, &self.owner)?;
-        let (_, current) = visual_request::verified_code(&self.volume, self.app)?;
-        same_version(&self.version, &current)?;
-        let original = self.installed.metadata()?;
-        if (current.dev(), current.ino()) != (original.dev(), original.ino()) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+        let current = visual_request::revalidate_setup(
+            &self.volume,
+            self.app,
+            &self.installed,
+            &self.version,
+        )?;
         let result = decisions.cache_decision(&self.volume, self.owner, logs)?;
         verify_owner(store, &self.volume, &self.owner)?;
-        same_version(&self.version, &self.installed.metadata()?)?;
+        let after = self.installed.metadata()?;
+        if same_version(&current, &after).is_err() {
+            if !same_identity(&current, &after) {
+                check_version("setup APK after cache", &current, &after)?;
+            }
+            visual_request::revalidate_setup(&self.volume, self.app, &self.installed, &current)?;
+        }
         Ok(result)
     }
 }
@@ -140,7 +218,11 @@ struct Package {
 pub(super) struct Pending {
     system: std::path::PathBuf,
     snapshot: File,
+    // Retain the original CLOEXEC file through the atomic publication.
+    // Never reopen an untrusted replacement to obtain the bytes to publish.
+    original: File,
     manifest: fs::Metadata,
+    content: Vec<u8>,
     deferred: Vec<u8>,
     packages: Vec<Package>,
 }
@@ -150,16 +232,28 @@ fn session(logs: &Path) -> io::Result<File> {
 }
 
 impl Pending {
-    pub(super) fn new(logs: &Path, deferred: Vec<u8>) -> io::Result<Self> {
+    pub(super) fn new(logs: &Path, deferred: Vec<u8>, original: File) -> io::Result<Self> {
         let system = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target/m05-aosp-profile")
             .join(SYSTEM);
-        Self::bind(logs, &system, PINS, deferred)
+        Self::bind(logs, &system, PINS, deferred, original)
     }
 
-    fn bind(logs: &Path, system: &Path, pins: &str, deferred: Vec<u8>) -> io::Result<Self> {
+    fn bind(
+        logs: &Path,
+        system: &Path,
+        pins: &str,
+        deferred: Vec<u8>,
+        original: File,
+    ) -> io::Result<Self> {
         let snapshot = session(logs)?;
-        let manifest = app_snapshot::source(&snapshot, "/manifest.txt")?.metadata()?;
+        let manifest = original.metadata()?;
+        if !manifest.is_file() || manifest.nlink() != 1 || manifest.len() > LIMIT {
+            return Err(INVALID.into());
+        }
+        let content = read_limited(&original)?;
+        same_version(&manifest, &original.metadata()?)?;
+        unchanged(&snapshot, "manifest.txt", &manifest)?;
         let root = directory(system)?;
         let mut packages = Vec::new();
         for row in pins.lines() {
@@ -189,7 +283,9 @@ impl Pending {
         Ok(Self {
             system: system.into(),
             snapshot,
+            original,
             manifest,
+            content,
             deferred,
             packages,
         })
@@ -198,7 +294,15 @@ impl Pending {
     fn check(&self, logs: &Path) -> io::Result<()> {
         let current = session(logs)?;
         same_version(&self.snapshot.metadata()?, &current.metadata()?)?;
-        unchanged(&current, "manifest.txt", &self.manifest)?;
+        let named = app_snapshot::source(&current, "/manifest.txt")?;
+        check_manifest("package manifest", &self.manifest, &self.content, &named)?;
+        // The retained descriptor must still name the same inode.
+        check_manifest(
+            "bound manifest",
+            &self.manifest,
+            &self.content,
+            &self.original,
+        )?;
         let root = directory(&self.system)?;
         for p in &self.packages {
             let (origin, name) = app_snapshot::relative(&root, &p.guest, false)?;
@@ -270,14 +374,10 @@ impl Pending {
         self.check(logs)?;
         verify_copies()?;
         // Atomic rename keeps early readers on the complete initial manifest.
-        let mut manifest = Vec::new();
-        app_snapshot::source(&self.snapshot, "/manifest.txt")?
-            .take(LIMIT + 1)
-            .read_to_end(&mut manifest)?;
-        if manifest.len() as u64 > LIMIT || !manifest.ends_with(b"\n") {
-            return Err(INVALID.into());
-        }
-        unchanged(&self.snapshot, "manifest.txt", &self.manifest)?;
+        // Publish the bytes bound before the decision, never a later read.
+        let named = app_snapshot::source(&self.snapshot, "/manifest.txt")?;
+        check_manifest("package manifest", &self.manifest, &self.content, &named)?;
+        let mut manifest = self.content.clone();
         manifest.extend_from_slice(&self.deferred);
         let inode = private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)?;
         let current = session(logs)?;
@@ -344,7 +444,7 @@ fn framework_status(volume: &File, owner: [u8; 16], cache: &File) -> io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{DirBuilderExt, symlink};
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 
     #[test]
     fn locked_publication_requires_original_generation_even_without_cache() -> io::Result<()> {
@@ -359,6 +459,11 @@ mod tests {
             "occupied",
             "link",
             "manifest",
+            "manifest-swap",
+            "manifest-restored-time",
+            "manifest-same-length",
+            "manifest-metadata-only",
+            "manifest-mode",
             "during-swap",
             "during-write",
             "during-remove",
@@ -383,8 +488,13 @@ mod tests {
                 b"original"
             });
             let pins = format!("system/app/base.apk {hash} entry unused");
-            let pending =
-                Pending::bind(&root, &root, &pins, b"file /system/app/base.apk\n".to_vec())?;
+            let pending = Pending::bind(
+                &root,
+                &root,
+                &pins,
+                b"file /system/app/base.apk\n".to_vec(),
+                File::open(&manifest)?,
+            )?;
             assert_eq!(fs::read(&manifest)?, b"original\n");
             assert!(!dest.try_exists()?);
             match fault {
@@ -406,6 +516,32 @@ mod tests {
                 "occupied" => fs::write(&dest, b"private")?,
                 "link" => symlink(&source, &dest)?,
                 "manifest" => fs::write(&manifest, b"modified")?,
+                "manifest-swap" => {
+                    fs::rename(&manifest, root.join("retired"))?;
+                    fs::write(&manifest, b"original\n")?;
+                }
+                "manifest-restored-time" => {
+                    let time = manifest.metadata()?.modified()?;
+                    fs::write(&manifest, b"modified\n")?;
+                    File::open(&manifest)?.set_modified(time)?;
+                }
+                "manifest-same-length" => {
+                    let time = manifest.metadata()?.modified()?;
+                    fs::write(&manifest, b"origina1\n")?;
+                    File::open(&manifest)?.set_modified(time)?;
+                }
+                // Same mode, owner, size, mtime and bytes: only ctime moves.
+                "manifest-metadata-only" => {
+                    let before = manifest.metadata()?;
+                    fs::set_permissions(&manifest, before.permissions())?;
+                    assert!(same_version(&before, &manifest.metadata()?).is_err());
+                    assert!(same_identity(&before, &manifest.metadata()?));
+                }
+                // Always a different mode, whatever the process umask.
+                "manifest-mode" => {
+                    let mode = manifest.metadata()?.mode() & 0o777;
+                    fs::set_permissions(&manifest, fs::Permissions::from_mode(mode ^ 0o040))?;
+                }
                 "during-swap" | "during-write" | "during-remove" => {
                     pending.check(&root)?;
                     let mut reached = false;
@@ -438,7 +574,7 @@ mod tests {
             let decisions = visual_request::Decisions::default();
             decisions.bind_packages(pending)?;
             let decision = decisions.cache_decision(&volume, id, &root);
-            if fault == "absent" {
+            if fault == "absent" || fault == "manifest-metadata-only" {
                 assert_eq!(decision?, [0, 0]);
                 assert_eq!(
                     fs::read(&manifest)?,
@@ -486,7 +622,13 @@ mod tests {
         fs::write(root.join("session/manifest.txt"), b"fixture\n")?;
         for _ in 0..2 {
             let decisions = visual_request::Decisions::default();
-            decisions.bind_packages(Pending::bind(&root, &root, "", Vec::new())?)?;
+            decisions.bind_packages(Pending::bind(
+                &root,
+                &root,
+                "",
+                Vec::new(),
+                File::open(root.join("session/manifest.txt"))?,
+            )?)?;
             let mut wrong = id;
             wrong[0] ^= 1;
             assert!(decisions.cache_decision(&volume, wrong, &root).is_err());

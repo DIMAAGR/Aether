@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base f66714c. [Build 32](../../tasks/148-sessao-rust.md#resultado-do-build-32). O Core emite o canal de installd e consome ICE1 e APP1, sem transcrição pelo adaptador. Mudanças só de ctime sem autor identificado levaram à verificação por identidade estrita e conteúdo integral no preparo e no manifesto. Em falha o Core registra session.core.collected e a coleta do lote move a sessão. Repetição integral 42/42, CLI 04d15c1110 3/3, nativo 8d9d73e7da, concorrência e sem logs aprovados. CLI padrão restaurada. Próximo lote AET-148 com AET-141 e AET-138. Mapear installed_package em session.py:2357 e seus usos em 472, 1955, 2094 e 2941, read_catalog e prepared_catalog contra catalog.rs::Entry::send, para que o pacote venha só do registro do Core fora do LAB. Incluir recuperação interrompida e a sequência de instalação antes de mover a responsabilidade. Preservar LAB e o controle negativo do WAL. Avaliar a remoção dos oito diretórios órfãos de target/differential após registrar seus identificadores. Conferir espaço antes de compilar. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 31
+
 17/12 · Base 3ed0ca0. [Build 31](../../tasks/148-sessao-rust.md#resultado-do-build-31). A CLI mantém a trava do volume em Rust até a coleta. Repetição db42dfba65 aprovada, PTY e concorrência conferidos. Usar o executor também nas provas avulsas e manter dez lotes concluídos no total. Referências privadas em target/differential/references/m05. Próximo passo em AET-148 com AET-141 e AET-138 é mapear InstallReceipt, installed_package e o catálogo Rust, incluindo recuperação interrompida, antes de mover a responsabilidade de instalação. Preservar LAB e o controle negativo do WAL. Demais frentes e encerramento continuam pendentes.
 
 ## Histórico do build 30

@@ -223,6 +223,27 @@ class Launch(unittest.TestCase):
                 request.lost(app, HOST)
                 self.assertEqual(core.recv(21), generation + struct.pack("<ci", b"L", 31))
 
+    def test_installd_requires_core_registration_and_live_service(self):
+        session = runpy.run_path(str(HOST / "session.py"))
+        digest = next(iter(session["VISUAL_FILES"]))
+        generation = bytes(range(16))
+        for reply, status in ((b"I", None), (b"I", 0), (b"", None), (b"+", None)):
+            with contextlib.ExitStack() as stack:
+                core, adapter = map(stack.enter_context, socket.socketpair())
+                core.sendall(generation + bytes([5]) + reply)
+                core.shutdown(socket.SHUT_WR)
+                request = session["VisualRequest"](adapter, digest, False)
+                worker = type("Service", (), {"poll": lambda self: status})()
+                if reply == b"I" and status is None:
+                    request.register_installd(worker)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        request.register_installd(worker)
+                self.assertEqual(adapter.gettimeout(), 5)
+                self.assertEqual(core.recv(98, socket.MSG_WAITALL),
+                                 generation + digest.encode() + bytes([0]) + generation + b"I")
+                self.assertFalse(request.permits(digest))
+
     def test_boot_and_failed_dispatch_cannot_release_worker(self):
         session = runpy.run_path(str(HOST / "session.py"))
         digest = next(iter(session["VISUAL_FILES"]))

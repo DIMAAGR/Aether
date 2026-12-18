@@ -53,7 +53,7 @@ pub(super) fn record(logs: &Path, child: &mut Running, event: &str) -> io::Resul
     append(logs, line)
 }
 
-pub(super) fn mark(logs: &Path, event: &'static str) -> io::Result<()> {
+pub(in crate::core::app::activity) fn mark(logs: &Path, event: &'static str) -> io::Result<()> {
     append(
         logs,
         format!(r#"{{"event":"{event}","monotonic_ns":{}}}"#, uptime_ns()?),

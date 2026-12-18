@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 #[cfg_attr(test, derive(Default))]
 pub(super) struct Session {
+    pub(super) receipt: install_receipt::Grant,
     pub(super) setup: Option<visual_request::Decisions>,
     pub(super) store: PathBuf,
     pub(super) binding: volume::Binding,
@@ -105,7 +106,7 @@ impl Session {
                 }
                 if let Some(app) = self.app {
                     command.arg("--receipt");
-                    extra(control, command)?;
+                    process::inherit_adapter_endpoint(command, self.receipt.issue()?);
                     command.arg(app.package());
                 }
             }

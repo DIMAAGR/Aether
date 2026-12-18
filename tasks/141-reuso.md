@@ -298,3 +298,13 @@ sh tasks/evidencias/141/resolve_dso.sh tasks/evidencias/141/files30a.jsonl
 [Build 31 · plano da trava de volume](148-sessao-rust.md#plano-do-build-31--base-3ed0ca0). Vincular catálogo, preparo e reuso à mesma reserva, manter a validação dos pinos e verificar os inventários de sete sessões.
 
 [Resultado do build 31](148-sessao-rust.md#resultado-do-build-31) · Exclusividade do volume validada. O contraste entre WAL instalado e temporário permanece.
+
+[Plano do build 32](148-sessao-rust.md#plano-do-build-32--comprovantes-de-installd) · Remover a transferência do escritor de installd pelo adaptador e cruzar o registro com os inodes já validados no Core. Não reutilizar o comprovante entre tentativas.
+
+### Falha durante a validação do build 32
+
+b263bcfc2e falhou na entrada do cache, antes da cópia dos quatro APKs, com diretórios de destino ainda vazios. O manifesto de 67005 bytes exibe ctime posterior ao mtime e um atributo de proveniência do macOS. Correlação, sem prova de autoria. Pending::bind guarda a versão depois de boot_files::stage fechar o último escritor. Pending::check rejeita inclusive mudança de ctime. Manter a comparação estrita. Investigar a transição com cliente instalado, preparação temporária, referência do manifesto mantida até a publicação, erro discriminando o estágio e provas negativas com troca e conteúdo alterado de mesmo tamanho e mtime. Não recuperar autorização em caso de erro. Reverter a duração do descritor e a vinculação juntas se não ajudarem. Repetir casos afetados antes da matriz.
+
+O lote 410d8ea677 passou na abertura instalada. Na temporária não chegou a criar reuse-cache.json. O diagnóstico seletivo e80f6e320d isolou uma mudança de ctime do APK entre Setup::new e Setup::decide, com inode, tamanho e mtime estáveis. O responsável pela alteração permanece desconhecido. O APK é integralmente verificado nas duas leituras. No preparo, invalidar a versão anterior e estabelecer uma versão corrente apenas depois de conferir novamente o hash completo dos pins, rótulo, usuário, permissões, links, inode, caminho, volume e mtime. Conferir estabilidade estrita inclusive de ctime durante o hash e a decisão de cache. Não reutilizar uma versão antiga no despacho. Provar recusa de troca, conteúdo alterado com mtime restaurado, rótulo adulterado e modificação posterior à leitura.
+
+[Resultado do build 32](148-sessao-rust.md#resultado-do-build-32) · Mudança só de ctime atribuída a nenhum processo identificado. Identidade estrita e conteúdo integral substituem o ctime como prova de versão no preparo e no manifesto. Repetição 04d15c1110 3/3 e nativo 8d9d73e7da.

@@ -48,18 +48,23 @@ class Storage(unittest.TestCase):
             case.mkdir(parents=True)
             (batch / "events.jsonl").write_text('{"done":true}\n')
             (batch / "results.jsonl").write_text('{"name":"v6-counter","component":"M06"}\n')
-            for i in range(2):
+            terminal = {1: "session.readiness.withdrawn", 2: "session.core.collected"}
+            for i in range(4):
                 session = root / ("activity-" + str(i)*32)
                 session.mkdir()
+                # 3: a failed adapter stopped before any terminal record.
+                event = terminal.get(i, "manager.ready")
                 if i:
-                    (session / "activation.jsonl").write_text('{"event":"session.readiness.withdrawn"}\n')
+                    (session / "activation.jsonl").write_text('{"event":"%s"}\n' % event)
                 with (case / "stdout.log").open("a") as out:
                     print("evidência", session, file=out)
             store.migrate(root)
             new, = store.runs(root)
             self.assertEqual(new.parent.name, "m06")
-            self.assertTrue((new / case.name / session.name).is_dir())
-            self.assertTrue((root / ("activity-" + "0"*32)).is_dir())
+            for i in (1, 2):
+                self.assertTrue((new / case.name / ("activity-" + str(i)*32)).is_dir())
+            for i in (0, 3):
+                self.assertTrue((root / ("activity-" + str(i)*32)).is_dir())
             self.assertFalse(batch.exists())
 
     def test_symlink_root_rejected(self):

@@ -151,7 +151,7 @@ def collect(root, folder):
                         continue
                     if last(src / "activation.jsonl").get("event") in (
                             "session.readiness.withdrawn", "worker.authority.already_exited.reaped",
-                            "worker.authority.kill_requested.reaped"):
+                            "worker.authority.kill_requested.reaped", "session.core.collected"):
                         src.rename(dest)
 
 

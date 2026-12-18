@@ -10,7 +10,7 @@ use std::os::{
 #[path = "artd.rs"]
 mod artd;
 #[path = "child_sample.rs"]
-mod child_sample;
+pub(super) mod child_sample;
 #[path = "installer.rs"]
 mod installer;
 pub(super) use installer::DispatchGate;
@@ -18,6 +18,7 @@ pub(super) use installer::DispatchGate;
 mod managed;
 
 pub(super) struct Domain {
+    receipt: install_receipt::Grant,
     setup: Option<visual_request::Decisions>,
     installer: installer::Plan,
     managed: managed::Plan,
@@ -111,6 +112,7 @@ impl Domain {
         Ok(Self {
             setup: matches!(phase, Phase::Prepare).then(|| decisions.clone()),
             managed: managed::Plan::new(&command, phase, digest, decisions.clone(), trace)?,
+            receipt: decisions.receipt,
             installer: installer::Plan::new(decisions.dispatch, phase, client, digest, trace)?,
             command,
             roles,
@@ -267,6 +269,7 @@ impl Domain {
             control,
             services,
             grants: grants::Session {
+                receipt: self.receipt,
                 setup: self.setup,
                 store: store.to_owned(),
                 binding,

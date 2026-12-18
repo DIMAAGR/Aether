@@ -5,6 +5,7 @@ import runpy
 import socket
 import sys
 import struct
+import time
 from contextlib import ExitStack
 from unittest.mock import Mock
 import tempfile
@@ -18,6 +19,54 @@ domain = runpy.run_path(str(HERE / "binder-domain.py"))
 
 def trace(run):
     return HERE.parents[1] / f"tasks/evidencias/030-activation-{run}.jsonl"
+
+
+# Independent legacy oracle, never loaded by the application.
+class InstallReceipt:
+    """One installed launch per private socket, under the environment lock."""
+    def __init__(self, stack, volume, package):
+        self.channel, self.sender = [stack.enter_context(end) for end in socket.socketpair()]
+        self.package = package
+        self.volume = volume
+        self.worker = None
+        self.used = False
+
+    def read(self, size, timeout):
+        deadline = time.monotonic() + timeout
+        data = bytearray()
+        while len(data) < size:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("incomplete installd receipt")
+            self.channel.settimeout(remaining)
+            part = self.channel.recv(size - len(data))
+            if not part:
+                break
+            data.extend(part)
+        return data
+
+    def registered(self, worker):
+        self.sender.close()
+        info = self.volume.lstat()
+        self.identity = (info.st_dev, info.st_ino)
+        if (self.read(20, 12) != struct.pack("<4sQQ", b"ICE1", *self.identity)
+                or worker.poll() is not None):
+            raise RuntimeError("unverified installd registration or CE volume")
+        self.worker = worker
+
+    def consume(self, package, uid, directory, device):
+        if self.used or self.worker is None:
+            return False
+        self.used = True
+        with self.channel:
+            expected = struct.pack("<4siiQQ", b"APP1", uid, 35,
+                                   directory.lstat().st_ino, device.lstat().st_ino) + package.encode()
+            # createAppData precedes spawn. Require a single record followed by EOF.
+            record = self.read(len(expected) + 1, 1)
+            info = self.volume.lstat()
+            return (record == expected and package == self.package
+                    and (info.st_dev, info.st_ino) == self.identity
+                    and self.worker.poll() is None)
 
 
 class ReceiptTest(unittest.TestCase):
@@ -36,7 +85,7 @@ class ReceiptTest(unittest.TestCase):
                                self.de.stat().st_ino) + b"dev.example"
 
     def channel(self, data, ready=None):
-        receipt = domain["InstallReceipt"](self.scope, self.root, "dev.example")
+        receipt = InstallReceipt(self.scope, self.root, "dev.example")
         receipt.sender.sendall((self.ready if ready is None else ready) + data)
         receipt.registered(self.worker)
         return receipt
@@ -55,7 +104,7 @@ class ReceiptTest(unittest.TestCase):
                 self.channel(b"", data)
 
     def test_silence_has_deadline(self):
-        receipt = domain["InstallReceipt"](self.scope, self.root, "dev.example")
+        receipt = InstallReceipt(self.scope, self.root, "dev.example")
         with self.assertRaises(TimeoutError):
             receipt.read(1, 0.01)
 

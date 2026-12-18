@@ -106,6 +106,7 @@ pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
 }
 
 mod diagnostics;
+mod install_receipt;
 mod package_cache;
 mod readiness;
 mod reuse;
@@ -494,9 +495,13 @@ fn session(
             "apex",
             || role_apex::stage(session_logs),
         )?);
-        boot_files::stage(session_logs, &phase)?;
+        let manifest = boot_files::stage(session_logs, &phase)?;
         if defer {
-            decisions.bind_packages(package_cache::Pending::new(session_logs, deferred)?)?;
+            decisions.bind_packages(package_cache::Pending::new(
+                session_logs,
+                deferred,
+                manifest,
+            )?)?;
         }
         Some((
             lease.binding,
@@ -568,6 +573,15 @@ fn session(
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("session monitor failed")));
         observed = observed.and(outcome);
+    }
+    // A failed adapter leaves cleanup to the Core guards. Every monitor has
+    // joined and reaped its children, so the Core states the terminal event.
+    if hosted
+        && logging == LaunchLogs::Full
+        && !(result.success() && observed.is_ok() && authorized.is_ok())
+        && session_logs.join("activation.jsonl").is_file()
+    {
+        binder_domain::child_sample::mark(session_logs, "session.core.collected")?;
     }
     if let Some(scratch) = scratch {
         scratch.finish(&logs, logging, result.success() && observed.is_ok())?;

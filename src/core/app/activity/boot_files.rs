@@ -142,9 +142,9 @@ fn mounts(text: &str) -> io::Result<String> {
     Ok(set.into_iter().collect())
 }
 
-pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<()> {
+pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
-    let mut manifest = files::open_for_append(&root, b"manifest.txt", false)?;
+    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
     properties(&root, &mut manifest, !matches!(phase, Phase::Install))?;
     let data = files::open_directory(&root, b"data")?;
     files::make_directory(&data, b"system")?;
@@ -203,7 +203,8 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<()> {
         manifest,
         "file /proc/mounts {} 0 0",
         sha256_hex(payload.as_bytes())
-    )
+    )?;
+    Ok(manifest)
 }
 #[cfg(test)]
 mod tests {
