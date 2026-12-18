@@ -91,3 +91,14 @@ A primeira captura falhou no instrumento: o `llvm-objcopy` grava a cópia com o 
 - `AddressSpace::outside` (mod.rs) ainda percorre `owned` linearmente (0,4%). É a mesma técnica, em lote futuro.
 - As linhas do lançador nativo do ART (`aether-system-server-launch`) saem no fuso local do host, e as do logger Java em UTC. O fuso do convidado muda durante o boot. Isso é só observação de diagnóstico, sem efeito nos contratos medidos.
 - Restam a interpretação (23,7%), a abertura e verificação de DEX (13,0%, `adler32_simd_` sozinho com cerca de 12%) e a verificação de métodos (7,9%). São as frentes estruturais do ART: vdex, imagem de boot e Nterp.
+
+## Build 45 · `outside` por janela
+
+18/12/2026, versão 0.6.4+45. `AddressSpace::outside` passou a usar `gaps()`, que começa no primeiro mapeamento que termina depois do início da faixa (`partition_point`) e para no primeiro que começa no fim dela ou depois. Antes, percorria `owned` inteiro. `windowed_gaps_match_the_linear_scan` compara `gaps()` com a varredura anterior em 3000 passos pseudoaleatórios, com faixas que começam e terminam em lacunas, dentro de mapeamentos, nas bordas, antes do primeiro e depois do último, além de faixas vazias.
+
+Validação:
+
+- matriz 45a 52/52 e auditorias 11/11, com o aviso de leitura da [AET-151](151-leitura-antecipada-classpath.md) ainda no build;
+- depois da retirada do aviso, repetição seletiva dos afetados 11/11: fmt, `recovery`, testes de memória, clippy keystore e nativo, build, versão, v6-public, v6-temporary, Counter, diff-check e marcos.
+
+Nenhum ganho de tempo é declarado para esta mudança: a fatia de `outside` era de 0,4%.

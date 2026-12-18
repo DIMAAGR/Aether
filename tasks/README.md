@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Build 45 · `outside` por janela e latência do clique](137-gestos.md#clique-até-a-tela-no-build-45--18122026) · AET-150, AET-151 e AET-137. Clique no Counter até a tela em 182 a 198 ms. Cerca de 150 ms vêm da fila FIFO de quadros, esvaziada a 30 por segundo porque o apresentador mantém um único quadro em voo até o recibo de apresentação. A correção vai para a AET-143. O aviso de leitura do classpath foi retirado, sem ganho. Matriz 45a 52/52, auditorias 11/11, repetição seletiva 11/11.
+
 [Build 44 · busca binária nos mapeamentos do convidado](150-camada-linux.md#resultado-do-build-44) · AET-150. `accessible` de 7,3% para 0,1% da CPU do SystemServer. StartServices de 4926 para 4127 ms e abertura do Counter de 9299 para 8216 ms (medianas de 10 sessões intercaladas por regime), com p95 menor. Matriz 52/52, auditorias 11/11.
 
 [Builds 42 e 43 · bateria funcional da calculadora e lista de aplicativos](149-confinamento-hospedado.md#build-43--lista-de-aplicativos) · AET-149 em andamento. Entrada 7 + 8 = 15, segunda sessão 9 × 8 = 72 e histórico persistido no WAL do próprio app. `aether list apps [--json]`. Matriz 52/52, auditorias 11/11.
@@ -13,6 +15,8 @@
 [Build 36 · worker hospedado confinado](149-confinamento-hospedado.md#resultado-do-build-36) · AET-149 em andamento. Perfil que nega por padrão, composto pelo Core e aplicado antes do linker. Matriz 41/42 com falha só de formatação, 11,8 a 14,8 ms por abertura.
 
 [Build 35 · packages.list no Core](148-sessao-rust.md#resultado-do-build-35) · AET-148 em andamento. Registro do app conferido em Rust, apresentador tolerante a janela coberta e recusa nomeada das configurações do usuário. Matriz final 41/42 com formatação repetida e aprovada.
+
+[AET-151 · leitura antecipada do classpath do ART](151-leitura-antecipada-classpath.md) · Encerrada sem ganho. O aviso `F_RDADVISE` dos jars do classpath não mudou StartServices nem a abertura em sessões intercaladas, com cache quente e com framework.jar e services.jar expulsos. O worker já lê cada jar por inteiro ao conferir o SHA-256. Código retirado. Ficam observados cerca de 44 MiB de pageins das cópias das APEX por sessão e cerca de 1,07 milhão de chamadas Mach em 9 s.
 
 [AET-150 · custo da camada Linux no caminho do ART](150-camada-linux.md) · Build 44 concluído. Busca binária nos mapeamentos do convidado. `accessible` cai de 7,3% para 0,1% da CPU do SystemServer. Em 10 sessões intercaladas por regime, StartServices passa de 4926 para 4127 ms e a abertura do Counter de 9299 para 8216 ms (medianas), com p95 menor. Matriz 44a 52/52, auditorias 11/11. Próximo candidato da camada: `outside`. Frentes estruturais do ART em aberto: vdex, imagem de boot e Nterp.
 
@@ -208,6 +212,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-148 | [Migrar a sessão para Rust](148-sessao-rust.md) | Em andamento | AET-135 |
 | AET-149 | [Confinar o worker hospedado](149-confinamento-hospedado.md) | Em andamento | AET-037, AET-038, AET-039, AET-148 |
 | AET-150 | [Reduzir o custo da camada Linux no caminho do ART](150-camada-linux.md) | Em andamento. Build 44 concluído | AET-133, AET-134, AET-144 |
+| AET-151 | [Ler antecipadamente o classpath do ART](151-leitura-antecipada-classpath.md) | Encerrada sem ganho (hipótese refutada) | AET-150 |
 | AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | [Versão e build](131-dashboard.md#versão-e-build--adr-078) conferidos na CLI e no painel. Journal do executor em lote. Independente do M06 |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Concluída | AET-037 |

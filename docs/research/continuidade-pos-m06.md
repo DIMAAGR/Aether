@@ -6,6 +6,23 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 13h35 · Base 60be23b (build 44 em 12fc0ed e a bateria estática b44 enviados). **Build 45** na árvore: `outside` por janela (AET-150), [AET-151](../../tasks/151-leitura-antecipada-classpath.md) encerrada sem ganho (código retirado) e análise da latência do clique pedida pelo mantenedor ([AET-137](../../tasks/137-gestos.md#clique-até-a-tela-no-build-45--18122026)). Matriz 45a 52/52, auditorias 11/11, repetição seletiva 11/11.
+
+**Clique.** Leva de 182 a 198 ms até a tela. Cerca de 150 ms são fila FIFO esvaziada a 30 quadros por segundo: um quadro em voo até o recibo de apresentação, que chega uns 32 ms depois do commit. O plano está na [AET-143](../../tasks/143-quadros.md#próximo-lote--vazão-do-apresentador-e-latência-do-clique-18122026).
+
+**Regra do mantenedor (18/12, 13h):** depois da análise do clique, voltar às otimizações. A correção da vazão do apresentador é a próxima otimização, a de maior efeito visível.
+
+Lições do dia:
+
+- Fixar com `.keep` os lotes de medição antes de rodar a matriz, porque a retenção de 10 lotes recolheu os lotes do build 44 (os dados derivados estavam commitados).
+- Sessões avulsas pelo executor, nunca `aether run` direto na raiz.
+
+**Próximas ações:**
+
+1. Lote da AET-143, item 1: duas remessas em voo, com o instrumento de cliques antes e depois.
+2. Observações em aberto da AET-151: pageins das APEX e chamadas Mach.
+3. Bateria de APKs externos entre os builds 47 e 49.
+
 18/12, 12h08 · Base dfe2ec6 (builds 42 e 43 commitados e enviados). **Build 44 da [AET-150](../../tasks/150-camada-linux.md#resultado-do-build-44) concluído**, a primeira otimização da camada Linux depois da calculadora, conforme a regra do mantenedor. Busca binária em `AddressSpace::mapping_at` e `remove` por janela. Equivalência pseudoaleatória contra a varredura linear e controles negativos. Matriz 44a 52/52 e auditorias 11/11.
 
 - Medição intercalada ABBA com [interleave.py](../../tasks/evidencias/150/interleave.py): binário `mem43` (memória do dfe2ec6) contra `mem44`, mesma versão. Lote limpo `aet118/20261218-145910-62e129e4f5`, com StartServices de 4926 para 4127 ms e abertura de 9299 para 8216 ms nas medianas, e p95 menor.

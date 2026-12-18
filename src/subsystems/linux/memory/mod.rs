@@ -79,12 +79,16 @@ impl AddressSpace {
         self.check_art_address_space = true;
     }
 
-    fn outside(&self, range: &Range<usize>) -> Result<Outside, Pending> {
+    /// The parts of `range` that no owned mapping covers, in order. Starts at
+    /// the first mapping that ends after `range.start` and stops at the first
+    /// that begins at or after its end, since `owned` is sorted without overlap.
+    fn gaps(&self, range: &Range<usize>) -> Vec<Range<usize>> {
         let mut cursor = range.start;
         let mut gaps = Vec::new();
-        for Mapping { range: owned, .. } in &self.owned {
-            if owned.end <= cursor || owned.start >= range.end {
-                continue;
+        let first = self.owned.partition_point(|m| m.range.end <= range.start);
+        for Mapping { range: owned, .. } in &self.owned[first..] {
+            if owned.start >= range.end {
+                break;
             }
             if owned.start > cursor {
                 gaps.push(cursor..owned.start);
@@ -94,6 +98,11 @@ impl AddressSpace {
         if cursor < range.end {
             gaps.push(cursor..range.end);
         }
+        gaps
+    }
+
+    fn outside(&self, range: &Range<usize>) -> Result<Outside, Pending> {
+        let gaps = self.gaps(range);
         if gaps.is_empty() {
             return Ok(Outside::Nothing);
         }
@@ -350,6 +359,64 @@ mod lookup_tests {
             }
         }
         assert!(!space.owned.is_empty());
+    }
+
+    // The scan `outside` used before build 45, kept as the reference.
+    fn linear_gaps(space: &AddressSpace, range: &Range<usize>) -> Vec<Range<usize>> {
+        let mut cursor = range.start;
+        let mut gaps = Vec::new();
+        for m in &space.owned {
+            if m.range.end <= cursor || m.range.start >= range.end {
+                continue;
+            }
+            if m.range.start > cursor {
+                gaps.push(cursor..m.range.start);
+            }
+            cursor = cursor.max(m.range.end);
+        }
+        if cursor < range.end {
+            gaps.push(cursor..range.end);
+        }
+        gaps
+    }
+
+    #[test]
+    fn windowed_gaps_match_the_linear_scan() {
+        const PAGES: usize = 256;
+        let base = 1 << 32;
+        let mut space = AddressSpace::new();
+        let mut state = 0x2545_f491_4f6c_dd1d;
+        for step in 0..3000 {
+            let start = (next(&mut state) as usize) % PAGES;
+            let len = 1 + (next(&mut state) as usize) % 16;
+            let range = base + start * PAGE_SIZE..base + (start + len).min(PAGES) * PAGE_SIZE;
+            if next(&mut state) % 3 == 0 {
+                space.remove(&range);
+            } else {
+                space.insert(range, Backing::Anonymous, None, None);
+            }
+            // Ranges that start and end in gaps, inside mappings, on their
+            // edges, before the first and after the last, and empty ones.
+            for _ in 0..20 {
+                let a = (next(&mut state) as usize) % (PAGES + 8);
+                let b = a + (next(&mut state) as usize) % 40;
+                let probe =
+                    base - 4 * PAGE_SIZE + a * PAGE_SIZE..base - 4 * PAGE_SIZE + b * PAGE_SIZE;
+                assert_eq!(
+                    space.gaps(&probe),
+                    linear_gaps(&space, &probe),
+                    "step {step} {probe:x?}"
+                );
+            }
+        }
+        // A fully covered range has no gap; an empty range has none either.
+        let page = |n: usize| base + n * PAGE_SIZE;
+        let mut space = AddressSpace::new();
+        space.insert(page(0)..page(4), Backing::Anonymous, None, None);
+        space.insert(page(4)..page(6), Backing::Anonymous, None, None);
+        assert!(space.gaps(&(page(1)..page(6))).is_empty());
+        assert!(space.gaps(&(page(3)..page(3))).is_empty());
+        assert_eq!(space.gaps(&(page(5)..page(8))), [page(6)..page(8)]);
     }
 
     #[test]

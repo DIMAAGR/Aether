@@ -6,7 +6,7 @@ other load) falls on both. One batch of the suite executor
 (target/differential/suites/aet118/..., the performance scenarios group), sessions archived in each case.
 
 usage:
-  interleave.py run <rounds> <label>=<binary> <label>=<binary>
+  interleave.py run <rounds> [--evict <file>[,<file>...]] <label>=<binary> <label>=<binary>
   interleave.py profile <seconds> <label>=<binary>...
   interleave.py report <batch dir>... [--json out.jsonl]
 
@@ -17,6 +17,10 @@ slept is excluded and named: StartServices, timed by the guest's
 elapsedRealtime (BOOTTIME, which counts sleep), exceeds the whole case on
 the executor's monotonic clock (mach_absolute_time, which does not). Per regime it prints n, median, min-max, p95 and the
 median absolute deviation, in ms.
+
+With --evict, every case first drops the host file cache pages of the
+given files (tasks/evidencias/151/evict.py, msync MS_INVALIDATE), so each
+session starts with them cold, as after minutes of idle on an 8 GB Mac.
 
 `profile` opens the Counter once per regime, in the same executor, and
 attributes `sample` of the SystemServer worker (`dex-high-heap`) to guest
@@ -36,12 +40,20 @@ EVIDENCE = ROOT / "tasks/evidencias"
 COUNTER = ["run", "dev.aether.probes.counter", "-l", "--hold", "1"]
 STEPS = ("StartServices", "startBootstrapServices", "startOtherServices",
          "InitBeforeStartServices", "StartPackageManagerService")
+EXTRA = ("readahead_files", "readahead_ms")
 PHASES = ("prepare_to_spawn", "system_server_to_offers", "package_binder",
           "preview_open", "first_frame_ms", "prepare_to_first_frame")
 
 
-def run(rounds, regimes):
+def run(rounds, regimes, evict=()):
     suite = runpy.run_path(str(ROOT / "tests/differential/m05_suite.py"))
+    drop = runpy.run_path(str(EVIDENCE / "151/evict.py"), run_name="evict")["evict"] if evict else None
+
+    def action(path, args):
+        for file in evict:
+            drop(file)
+        return suite["command"](path, args)
+
     store = suite["suite_store"]
     cases = []
     for number in range(rounds):
@@ -49,7 +61,7 @@ def run(rounds, regimes):
         for label, binary in order:
             args = [binary, *COUNTER]
             cases.append(suite["Case"](f"{label}-{number:02d}", "Pós-M06", f"{label}-{number:02d}",
-                                       lambda path, args=args: suite["command"](path, args)))
+                                       lambda path, args=args: action(path, args)))
     destination = store.destination(store.ROOT, "aet118", uuid.uuid4().hex[:10])
     print(destination, flush=True)
     # One case per cohort: the executor runs a cohort's cases in parallel,
@@ -117,6 +129,14 @@ def report(batches, out):
                 for _, name, ms in tree(stderr):
                     if name in STEPS:
                         row.setdefault(name, ms)
+                # AET-151: the SystemServer worker's classpath read-ahead.
+                for line in stderr.read_text(errors="replace").splitlines():
+                    if line.startswith("linux: classpath readahead files="):
+                        files, total = line.split()[3].removeprefix("files=").split("/")
+                        row["readahead_files"] = int(files)
+                        row["readahead_jars"] = int(total)
+                        row["readahead_ms"] = float(line.rsplit("ms=", 1)[1])
+                        break
             if row.get("StartServices", 0) > seconds * 1000:
                 print(f"excluded {case.parent.name}/{case.name}: host slept "
                       f"(StartServices {row['StartServices']} ms, case monotonic {seconds:.0f} s)")
@@ -130,7 +150,7 @@ def report(batches, out):
             rows.append(row)
     if out:
         out.write_text("".join(json.dumps(r) + "\n" for r in rows))
-    for metric in STEPS + PHASES:
+    for metric in STEPS + PHASES + EXTRA:
         for regime in sorted({r["regime"] for r in rows}):
             values = [r[metric] for r in rows if r["regime"] == regime and metric in r]
             if not values:
@@ -143,8 +163,11 @@ def report(batches, out):
 
 def main(argv):
     if argv[:1] == ["run"] and len(argv) >= 4:
-        regimes = [tuple(a.split("=", 1)) for a in argv[2:]]
-        sys.exit(run(int(argv[1]), regimes))
+        rest, evict = argv[2:], ()
+        if rest[:1] == ["--evict"]:
+            evict, rest = tuple(rest[1].split(",")), rest[2:]
+        regimes = [tuple(a.split("=", 1)) for a in rest]
+        sys.exit(run(int(argv[1]), regimes, evict))
     if argv[:1] == ["profile"] and len(argv) >= 3:
         sys.exit(profile(int(argv[1]), [tuple(a.split("=", 1)) for a in argv[2:]]))
     if argv[:1] == ["report"] and len(argv) >= 2:

@@ -39,3 +39,21 @@ Comparar primeiro uma e duas submissões autorizadas com o mesmo transporte, iso
 17/12 · [Controle de retenção AET-148](148-sessao-rust.md#primeira-entrega). Counter instalado com -l --only err --hold 1 registrou revogação em android_window.swift:579 na execução 102855.zuNraQ0B. A repetição passou. Em nova ocorrência, distinguir falha de conclusão GPU de drawable descartado após a última tentativa. Manter exigência de recibo de apresentação.
 
 AET-148 · Recorrência em 105157.fRlpW8wu, build 1, retenção err e janela de 3 s. O caso v6-public de a00a1597e5 com 3 s e logs completos passou. Não há prova de causalidade do filtro. [Controles](148-sessao-rust.md#controles-adicionais-de-retenção).
+
+## Próximo lote · vazão do apresentador e latência do clique (18/12/2026)
+
+Medida do build 45 na [AET-137](137-gestos.md#clique-até-a-tela-no-build-45--18122026): o clique leva de 182 a 198 ms até a tela, dos quais cerca de 150 ms são espera na fila FIFO. Com um único quadro em voo liberado só pelo recibo de apresentação (cerca de 32 ms depois do commit, dois períodos de 60 Hz numa janela macOS), a vazão fica em 30 quadros por segundo, contra o vsync de 60 Hz do app.
+
+Plano, a detalhar antes de implementar:
+
+1. **Duas remessas em voo.**
+   - O apresentador envia uma mensagem nova de conclusão de GPU, a partir da qual o SHM do quadro não é mais lido.
+   - O Rust passa a manter até dois `in_flight` e libera a remessa seguinte nessa conclusão. O crédito do buffer continua retido até o recibo de apresentação, então o reenvio de drawable descartado continua possível sem reutilização precoce.
+   - Os recibos chegam em ordem.
+   - No Swift, `pending`, `retained` e `DisplayReceipt` passam a valer por quadro.
+2. **Travar o mais recente, como o BLAST** (`Layer::setBuffer` → `releasePreviousBuffer` no AOSP 15 r1, local em `target/differential/aet-029/upstream/frameworks-native`).
+   - Um quadro substituído antes de ser enviado volta ao produtor com `onReleaseBuffer`, que o Aether ainda não emite.
+   - Só entra depois do item 1, se a fila ainda se formar.
+3. **Os 32 ms de submissão a apresentação** (`CAMetalLayer` e WindowServer). Só investigar.
+
+Controles da AET-137: 0 → 1 → 2, digitação, conservação de créditos, nenhuma leitura de buffer devolvido, zero apresentação redundante em 30 s estáticos, matriz integral e o instrumento de cliques do protocolo da AET-133 antes e depois.
