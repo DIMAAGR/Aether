@@ -198,8 +198,9 @@ impl VisualRequest {
         {
             return Err(DENIED.into());
         }
-        // HeadlessServer's private selectors 5..8, plus 4 for interactive input.
-        Ok(self.app.tag() as u8 + 3 + 4 * u8::from(self.interactive))
+        // HeadlessServer's private selector 5, or 9 with interactive input.
+        // The package and launcher follow from the pinned catalog record.
+        Ok(5 + 4 * u8::from(self.interactive))
     }
 
     // Separate dispatch to AMS from admission of the actual Zygote worker.
@@ -557,7 +558,7 @@ mod tests {
                 wire[..16].copy_from_slice(&plan.generation);
                 wire[16..80].copy_from_slice(app.digest().as_bytes());
                 wire[80] = 1;
-                assert_eq!(plan.selector(&wire)?, app.tag() as u8 + 7);
+                assert_eq!(plan.selector(&wire)?, 9);
                 for i in [0, 15, 16, 79, 80] {
                     let mut other = wire;
                     other[i] ^= 1;
@@ -649,7 +650,7 @@ mod tests {
     #[test]
     fn dispatch_requires_the_live_plan_after_user_resolution() -> io::Result<()> {
         fixture(|root, _, plan| {
-            let selector = plan.app.tag() as u8 + 7;
+            let selector = 9;
             let mut receipt = [selector; 17];
             receipt[..16].copy_from_slice(&plan.generation);
             plan.check_dispatch(&receipt, selector)?;

@@ -39,21 +39,41 @@ Aether 0.6.4, build 36. Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 1
 
 Limites: a verificação de eficácia e as negativas do teste partem de código Rust do host, não do código nativo do convidado. O worker do instalador, artd e dex2oat continuam sem perfil. O LAB do adaptador Python cria o worker sem o Core e sem perfil. A leitura de target inteiro, menos as áreas negadas, ainda é mais larga que o conjunto observado.
 
-### Build 37 · controles do convidado
+### Replanejamento após o build 36
 
-- [ ] Biblioteca nativa de prova no APK de teste próprio: `open` externo, symlink, `connect`, `fork` e `svc` direto negados, dados privados permitidos.
-- [ ] Repetir com dois aplicativos e duas sessões, com o mesmo appId em ambientes distintos (AET-039).
+17/12/2026. Os controles do convidado precisam de um APK próprio com biblioteca JNI. Um quinto APK esbarra em tabelas fixas das quatro fixtures. HeadlessServer.java mapeia os seletores 5 a 8 e o índice de visualInput para os quatro pacotes. InstallActivityProbe.java aceita só os modos visual-hello, -counter, -input e -layout. m03.rs mapeia os quatro nomes de arquivo para esses modos. session.py tem tabelas de tag, seletor e nomes. O Core calcula o seletor como tag + 3 + 4 × interativo, e uma tag 6 colidiria com o Hello interativo (9). Os dois DEX são fixados em build-direct.sh e m03.rs e se reproduzem com javac 25 e build-tools 36.1.0. Ordem revista:
 
-### Build 38 · artd e dex2oat
+### Build 37 · identidade visual pelo registro do Core
+
+- [x] HeadlessServer: seletores visuais genéricos (5 sem entrada, 9 com entrada) seguidos do pacote em UTF, conferido no PackageManager (UID 10009, instalado e único app do ambiente). Remover a tabela de quatro pacotes.
+- [x] InstallActivityProbe: modo visual único, com o pacote recebido do Core e conferido contra o assinante já exigido. Remover os quatro casos.
+- [x] Core: seletor genérico e quadro do pacote a partir do registro do catálogo. A tag de zygote continua por fixture.
+- [x] m03.rs e session.py: derivar papéis, modos e tabelas de VisualFixture e do registro, sem listas de nomes.
+- [x] Rebuild dos dois DEX com os novos pinos. Matriz e auditorias idênticas às do build 36 nas quatro fixtures.
+
+### Resultado do build 37
+
+Aether 0.6.4, build 37. Em 18/12/2026, macOS 27 Apple Silicon, Counter Android 15, javac 25 e build-tools 36.1.0. O HeadlessServer passa a receber dois seletores visuais, 5 sem entrada e 9 com entrada, seguidos do pacote e do launcher em UTF. Os dois vêm de catalog.rs::Entry::identity, a partir do registro fixado. O servidor confere o pacote no PackageManager com o UID 10009 e usa o launcher no controle do IntentFirewall. O InstallActivityProbe tem um único modo, `visual-<pacote>`, validado. A derivação do launcher por nome ficou restrita às fixtures do SDK no caminho diferencial. m03.rs deriva o modo de VisualFixture e session.py deriva a tag do Zygote da linha do signed.lock. O canal Core–adaptador continua com um byte, e o LAB lê o launcher do verified.lock. DEX servidor b30b5d9c…cc097 e cliente 36da326f…f3d94 foram reproduzidos duas vezes. Testes locais: o quadro de identidade confere pacote e launcher nas quatro fixtures, seletores fora de 5 e 9 são recusados e o adaptador rejeita o seletor trocado (hosted_launch_test 19/19).
+
+Matriz 37a 41/42 na primeira execução. Nativo e4bf01e855, CLI 16475b3c92 3/3 e concorrência 3fa58c9a39 passaram. O volume-off f73d170a89 terminou com "Visual preview input revoked" depois da apresentação, com logs desligados por definição do caso. A abertura passou pelo seletor e pela identidade. Isolado, o caso passou três vezes (5cc7549e5a, 67e0427868, 3cdc174fec). Classificado como intermitência de janela do mesmo grupo do 35a, e não como regressão. Segue aberta. Auditorias 11/11. Início até a abertura de 4,79 a 5,17 s, contra 4,85 a 5,24 s no 36a. Confinamento em 11,6 a 12,4 ms. Houve uma queda do primeiro quadro em cada abertura, recuperada pelo DropRetry. A abertura nativa apresentou 5 quadros, contra 7 no 36a, dentro do hold de 1 s. [Lançamentos](evidencias/148/launch37a.jsonl) · [confinamento](evidencias/148/confinement37a.jsonl) · [Counter](evidencias/148/counter37a.jsonl) · [sessões](evidencias/148/session37a.jsonl).
+
+Preparação do build 38 fora do Rust: tests/fixtures/visual-probes/build.sh gera um quinto APK sem assinatura reproduzível, isolation-unsigned.apk (e0aff93a…c2909). Os quatro anteriores continuam idênticos ao sha256.lock. A biblioteca libaetherisolation.so do NDK 29 fica armazenada sem compressão, alinhada a 16 KiB, com extractNativeLibs=false. A chave das quatro fixtures (e057dfe6…) não está neste host. sign.sh cria uma autoridade própria em .git/aether-visual-isolation-authority-v1, que nunca é rotacionada, e assina com EC P-384, v1 VISUAL-P, v3 e v4. Signed 291ce375…62fa, assinante a038bf7f…7632. Prova avulsa no scratchpad: com o mesmo perfil, `svc #0x80` cru recebeu EPERM em open de /private/etc/hosts, connect a 127.0.0.1:9, kill(pai, 0) e fork. /dev/null e o sinal ao próprio processo foram permitidos.
+
+### Build 38 · controles do convidado
+
+- [ ] Quinto APK próprio, dev.aether.probes.isolation, com biblioteca JNI arm64 alinhada a 16 KiB, sem compressão. Chamadas Darwin cruas (`svc #0x80`) para abrir /private/etc/hosts, conectar a 127.0.0.1:9 e sinalizar o processo pai, todas negadas. Abrir /dev/null permitido. Escrita e leitura nos próprios dados pela Bionic permitidas.
+- [ ] Carregamento de `.so` a partir do APK no ambiente hospedado, pré-requisito da calculadora.
+- [ ] Repetir com dois aplicativos e duas sessões (AET-039).
+
+### Build 39 · artd e dex2oat
 
 - [ ] Mesmo mecanismo: leitura do DEX e escrita somente do artefato de saída.
 
-### Build 39 · admissão genérica
+### Build 40 · admissão genérica
 
-- [ ] Registro de admissão por digest e assinante no lugar da lista fixa de VisualFixture, com resolução de launcher pelo PackageManager, inclusive alias.
-- [ ] Critérios da AET-062 e matriz de compatibilidade.
+- [ ] Registro de admissão por digest e assinante em tempo de execução, no lugar da enumeração em compilação, com resolução de launcher pelo PackageManager, inclusive alias. Critérios da AET-062.
 
-### Build 40 · calculadora
+### Build 41 · calculadora
 
 - [ ] Admitir Fossify Calculator 1.4.0 (7c5443c2…, assinante affdb124…f292).
 - [ ] Bateria funcional: abertura, quadro, entrada, cálculo, persistência, fechamento e reabertura.

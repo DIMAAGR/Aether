@@ -1,8 +1,12 @@
 # Continuidade do Pós-M06
 
-Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 17/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
+Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 18/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
 
 ## Ponto de retomada
+
+18/12 · Base 08efe78. [Build 37](../../tasks/149-confinamento-hospedado.md#resultado-do-build-37). Identidade visual vinda do registro do Core, com seletores 5 e 9 e quadros de pacote e launcher em catalog.rs::Entry::identity e managed.rs. HeadlessServer e InstallActivityProbe ficaram genéricos, e a tag do Zygote é derivada de signed.lock. Novos pinos de DEX em build-direct.sh e m03.rs. Matriz 37a 41/42, com volume-off revogado uma vez e aprovado 3/3 isolado (intermitência de janela aberta, grupo do 35a). Auditorias 11/11. Próximo: build 38, com o quinto APK dev.aether.probes.isolation já gerado e assinado (unsigned e0aff93a…, signed 291ce375…, assinante a038bf7f…, autoridade em .git/aether-visual-isolation-authority-v1, APK em target/differential/visual-probes/ref-m05-close4). Falta acrescentar as linhas em sha256.lock, signed.lock e verified.lock, a variante VisualFixture::Isolation (readiness.rs tem match exaustivo) e os casos visual-install para a quinta fixture. Depois, provar o carregamento de .so do APK hospedado e os controles do convidado com o resultado `isolation:` no log do app. Matrizes com CARGO_INCREMENTAL=0. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 36
 
 17/12 · Base f7aedea. [Build 36](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36). Worker visual confinado em produção pelo perfil do Core (platforms/macos/confinement.rs, app_worker.rs::profile, m03::child). Matriz 41/42 com formatação repetida e aprovada, CLI 7dbcc98411 3/3, nativo d766902eef, 11,8 a 14,8 ms por abertura. Próximo: build 37 da AET-149, com controles negativos originados no código nativo de um APK de teste próprio (open externo, symlink, connect, fork e svc direto), repetidos com dois apps e duas sessões. Depois, artd e dex2oat (38), admissão genérica (39) e calculadora (40). Estreitar a leitura de target ao conjunto observado quando os controles do convidado existirem. Bateria estática da calculadora entre os builds 38 e 40. Aberto: causa da configuração recusada na 35b. Matrizes com CARGO_INCREMENTAL=0. M06/M05/M00 integrais apenas no encerramento.
 

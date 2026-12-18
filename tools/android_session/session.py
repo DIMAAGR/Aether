@@ -298,7 +298,7 @@ class VisualRequest:
             raise RuntimeError("invalid Core session")
         channel.sendall(self.generation + digest.encode("ascii") + bytes([interactive]))
         selector = channel.recv(1)
-        if len(selector) != 1 or selector[0] not in (range(9, 13) if interactive else range(5, 9)):
+        if len(selector) != 1 or selector[0] != (9 if interactive else 5):
             raise RuntimeError("Core refused visual request")
         self.selector = selector
         self.digest = digest
@@ -462,8 +462,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 continue
             seq, *inodes = struct.unpack("<4Q", frame)
             visual = VISUAL_FILES.get(digest)
-            tag = {"hello.apk": 2, "counter.apk": 3, "input.apk": 4, "layout.apk": 5}
-            app = inodes[1:] == [0, tag[visual] if visual else 0]
+            # Zygote's storage tag: 2 plus the fixture's row in signed.lock.
+            app = inodes[1:] == [0, 2 + list(VISUAL_FILES).index(digest) if visual else 0]
             own = inodes[1:] == [0, 1]
             if not app and (mode == "direct" or own != (mode in ("transient", "window"))):
                 control.sendall(struct.pack("<i", -1))
@@ -2417,11 +2417,24 @@ def prepared_catalog(channel, digest):
     return record
 
 
+def visual_identity(digest, component):
+    """HeadlessServer's package and launcher frames (Java writeUTF). Outside
+    LAB both come from the pinned Core record; LAB reads the same pin file."""
+    package = installed_package((None, digest))
+    if component is None and LAB:
+        rows = [row.split() for row in (VISUAL_ROOT / "verified.lock").read_text().splitlines()]
+        found = [row[5] for row in rows if len(row) == 6 and row[0] == digest and row[3] == package]
+        component = found[0] if len(found) == 1 else None
+    if (component is None or not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+", package)
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)+", component)
+            or max(len(package), len(component)) > 255):
+        raise ValueError("visual identity outside the pinned record")
+    return b"".join(len(name).to_bytes(2, "big") + name.encode("ascii") for name in (package, component))
+
+
 def verify_activity(directory, digest):
     if digest in VISUAL_FILES:
         name = VISUAL_FILES[digest]
-        if name not in ("hello.apk", "counter.apk", "input.apk", "layout.apk"):
-            raise ValueError("unknown visual fixture")
         original = name.removesuffix(".apk") + "-unsigned.apk"
         pins = {file: sha for sha, file in map(str.split, (VISUAL_ROOT / "sha256.lock").read_text().splitlines())}
         return verify_fixture(directory / name, digest, VISUAL_ROOT / "build" / original, pins[original],
@@ -2949,11 +2962,11 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
             activation_event(logs, "direct.request")
             request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
             if visual and not setup:
-                server.stdin.write(core.selector)
+                server.stdin.write(core.selector + visual_identity(inputs[1], core.component))
+            elif visual:
+                # Provisioning has no visual grant and cannot launch an app.
+                server.stdin.write(bytes([5]) + visual_identity(inputs[1], None))
             else:
-                if visual:
-                    # Provisioning has no visual grant and cannot launch an app.
-                    request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
                 server.stdin.write(bytes([request]))
             server.stdin.flush()
             if visual:

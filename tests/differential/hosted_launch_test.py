@@ -171,7 +171,13 @@ class Launch(unittest.TestCase):
         session = runpy.run_path(str(HOST / "session.py"))
         digest = next(k for k,v in session["VISUAL_FILES"].items() if v == "counter.apk")
         generation = bytes(range(16))
-        for selector, interactive in ((6, False), (10, True)):
+        for refused, interactive in ((9, False), (5, True)):
+            with contextlib.ExitStack() as stack:
+                core, adapter = map(stack.enter_context, socket.socketpair())
+                core.sendall(generation + bytes([refused]))
+                with self.assertRaises(RuntimeError):
+                    session["VisualRequest"](adapter, digest, interactive)
+        for selector, interactive in ((5, False), (9, True)):
             with contextlib.ExitStack() as stack:
                 core, adapter = map(stack.enter_context, socket.socketpair())
                 core.sendall(generation + bytes([selector]))

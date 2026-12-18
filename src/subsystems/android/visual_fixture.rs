@@ -40,13 +40,14 @@ impl VisualFixture {
             .expect("signed visual fixture digest")
     }
 
+    /// Zygote's storage tag: 2 plus the fixture's row in signed.lock. The
+    /// adapter derives the same value from the same file, never from names.
     pub(crate) fn tag(self) -> u64 {
-        match self {
-            Self::Hello => 2,
-            Self::Counter => 3,
-            Self::Input => 4,
-            Self::Layout => 5,
-        }
+        include_str!("../../../tests/fixtures/visual-probes/signed.lock")
+            .lines()
+            .position(|line| line.ends_with(&format!("  {}.apk", self.stem())))
+            .map(|row| 2 + row as u64)
+            .expect("signed visual fixture row")
     }
 }
 
@@ -57,4 +58,9 @@ fn signed_profiles_are_distinct() {
         assert_eq!(fixture.digest().len(), 64);
     }
     assert!(VisualFixture::from_digest("").is_none());
+    let tags: Vec<_> = VisualFixture::ALL
+        .into_iter()
+        .map(VisualFixture::tag)
+        .collect();
+    assert_eq!(tags, [2, 3, 4, 5]);
 }

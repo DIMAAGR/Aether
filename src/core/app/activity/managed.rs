@@ -25,8 +25,8 @@ impl Step {
 
     fn advance(&mut self, op: u8) -> io::Result<u8> {
         let (next, command) = match (&*self, op) {
-            (Self::Select(n @ 9..=12), b'V') => (Self::Window, *n),
-            (Self::Select(n), b'V') => (Self::Drain, *n),
+            (Self::Select(n @ 9), b'V') => (Self::Window, *n),
+            (Self::Select(n @ 5), b'V') => (Self::Drain, *n),
             (Self::Window | Self::Drain, b'Q') => (Self::Stop, b'P'),
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         };
@@ -38,6 +38,9 @@ impl Step {
 pub(super) struct Plan {
     command: Command,
     step: Step,
+    // Package and launcher frames from the pinned catalog record, written
+    // with the selector. Empty for installation, which selects no app.
+    identity: Vec<u8>,
     cache: Option<Arc<OnceLock<bool>>>,
     dispatch: DispatchGate,
     trace: bool,
@@ -123,8 +126,8 @@ impl Plan {
         ] {
             command.env(format!("AETHER_TEST_{key}"), "1");
         }
-        let (step, cache) = match phase {
-            Phase::Install => (Step::Stop, None),
+        let (step, identity, cache) = match phase {
+            Phase::Install => (Step::Stop, Vec::new(), None),
             Phase::Prepare | Phase::Preview(_, Some(_)) => {
                 let app = VisualFixture::from_digest(digest).ok_or(io::ErrorKind::InvalidData)?;
                 command
@@ -133,7 +136,8 @@ impl Plan {
                     .env("AETHER_TEST_VISUAL_SERVER", "1");
                 let window = matches!(phase, Phase::Preview(Some(_), _));
                 (
-                    Step::Select(app.tag() as u8 + 3 + 4 * u8::from(window)),
+                    Step::Select(if window { 9 } else { 5 }),
+                    catalog::Entry::identity(app)?,
                     Some(decisions.cache),
                 )
             }
@@ -142,6 +146,7 @@ impl Plan {
         Ok(Self {
             command,
             step,
+            identity,
             cache,
             dispatch: decisions.dispatch,
             trace,
@@ -293,6 +298,7 @@ impl Server {
                 Plan {
                     mut command,
                     mut step,
+                    identity,
                     cache,
                     dispatch,
                     trace,
@@ -363,12 +369,13 @@ impl Server {
                             child_sample::mark(&logs, "direct.request")?;
                         }
                     }
-                    child
-                        .0
-                        .stdin
-                        .as_mut()
-                        .ok_or(io::ErrorKind::BrokenPipe)?
-                        .write_all(&[byte])?;
+                    let stdin = child.0.stdin.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
+                    if action == b'V' {
+                        // One write: selector and the record's identity frames.
+                        stdin.write_all(&[&[byte][..], &identity].concat())?;
+                    } else {
+                        stdin.write_all(&[byte])?;
+                    }
                     if action == b'V' {
                         let mut file = reader.take().ok_or(io::ErrorKind::InvalidData)?;
                         wait_for_user(&mut file, child.0.id(), &control, |event| {
@@ -457,7 +464,7 @@ mod tests {
 
     #[test]
     fn input_is_one_shot_and_interactive_only() -> io::Result<()> {
-        for n in 5..=12 {
+        for n in [5, 9] {
             let mut step = Step::Select(n);
             assert!(step.advance(b'D').is_err());
             assert!(step.window_input().is_err());
@@ -476,7 +483,8 @@ mod tests {
         let server = Server {
             plan: Plan {
                 command: Command::new("unused"),
-                step: Step::Select(10),
+                step: Step::Select(9),
+                identity: catalog::Entry::identity(VisualFixture::Counter)?,
                 cache: Some(Default::default()),
                 dispatch: Default::default(),
                 trace: false,
@@ -503,9 +511,12 @@ mod tests {
             "temporary-0123456789abcdef0123456789abcdef/other"
         )));
         assert!(!recovery(Path::new("temporary-probe/volume")));
-        let mut step = Step::Select(6);
+        for n in [4, 6, 10, 12] {
+            assert!(Step::Select(n).advance(b'V').is_err());
+        }
+        let mut step = Step::Select(5);
         assert!(step.advance(b'Q').is_err());
-        assert_eq!(step.advance(b'V').unwrap(), 6);
+        assert_eq!(step.advance(b'V').unwrap(), 5);
         assert!(step.advance(b'V').is_err());
         assert_eq!(step.advance(b'Q').unwrap(), b'P');
         assert_eq!(step, Step::Stop);

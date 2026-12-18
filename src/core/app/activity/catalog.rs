@@ -41,6 +41,22 @@ impl Entry {
         }
         Ok((signer, component))
     }
+    /// The package and launcher frames HeadlessServer reads after its visual
+    /// selector, as Java modified UTF-8 (ASCII only). Taken from the pinned
+    /// record alone, never from the adapter or the application.
+    pub(super) fn identity(app: VisualFixture) -> io::Result<Vec<u8>> {
+        let (_, component) = Self::pins(app)?;
+        let mut frames = Vec::new();
+        for name in [app.package(), component] {
+            if name.is_empty() || name.len() > 255 || !name.is_ascii() {
+                return Err(DENIED.into());
+            }
+            frames.extend_from_slice(&(name.len() as u16).to_be_bytes());
+            frames.extend_from_slice(name.as_bytes());
+        }
+        Ok(frames)
+    }
+
     fn pinned(app: VisualFixture, owner: [u8; 16]) -> io::Result<Self> {
         let (signer, component) = Self::pins(app)?;
         Ok(Self {
@@ -166,6 +182,23 @@ impl Entry {
 mod tests {
     use super::*;
     use std::os::unix::fs::DirBuilderExt;
+
+    #[test]
+    fn identity_frames_carry_the_pinned_package_and_launcher() -> io::Result<()> {
+        for app in VisualFixture::ALL {
+            let frames = Entry::identity(app)?;
+            let (_, component) = Entry::pins(app)?;
+            let mut rest = &frames[..];
+            for name in [app.package(), component] {
+                let (len, tail) = rest.split_at(2);
+                let len = u16::from_be_bytes([len[0], len[1]]) as usize;
+                assert_eq!(&tail[..len], name.as_bytes());
+                rest = &tail[len..];
+            }
+            assert!(rest.is_empty());
+        }
+        Ok(())
+    }
 
     #[test]
     fn catalog_entries_are_bound_to_code_volume_environment_and_policy() -> io::Result<()> {

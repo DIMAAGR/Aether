@@ -41,13 +41,18 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
         return method.invoke(owner);
     }
 
+    // The visual package and launcher come from the Core's catalog record
+    // through the supervisor's private stdin. No application can choose them.
+    private static volatile String visualPackage, visualComponent;
+
+    private static String readName(java.io.DataInputStream in, String pattern) throws java.io.IOException {
+        String name = in.readUTF();
+        if (name.length() > 255 || !name.matches(pattern)) throw new SecurityException("invalid visual identity");
+        return name;
+    }
+
     private static int checkFirewall(Object tasks, String pkg) throws Exception {
-        String component = pkg + ".ProbeActivity";
-        if (!pkg.equals("dev.aether.activityprobe")) {
-            String suffix = pkg.substring("dev.aether.probes.".length());
-            component = "dev.aether.visualprobes." + Character.toUpperCase(suffix.charAt(0))
-                    + suffix.substring(1) + "Activity";
-        }
+        String component = pkg.equals(visualPackage) ? visualComponent : pkg + ".ProbeActivity";
         Object pm = Class.forName("android.app.ActivityThread").getMethod("getPackageManager").invoke(null);
         android.content.pm.ApplicationInfo app = (android.content.pm.ApplicationInfo)
                 Class.forName("android.content.pm.IPackageManager")
@@ -107,7 +112,7 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                 throw new IllegalStateException("services not ready for headless idle");
             }
             int uid = checkFirewall(tasks, pkg);
-            if (pkg.startsWith("dev.aether.probes.")) observeUnlock();
+            if (pkg.equals(visualPackage)) observeUnlock();
             synchronized (read(tasks, "mGlobalLock")) {
                 Object root = read(tasks, "mRootWindowContainer");
                 checkDisplay(root, uid);
@@ -153,10 +158,7 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
             final String pkg;
             switch (request) {
                 case 1: case 3: pkg = "dev.aether.activityprobe"; break;
-                case 5: pkg = "dev.aether.probes.hello"; break;
-                case 6: pkg = "dev.aether.probes.counter"; break;
-                case 7: pkg = "dev.aether.probes.input"; break;
-                case 8: pkg = "dev.aether.probes.layout"; break;
+                case 5: pkg = visualPackage; break;
                 default: throw new SecurityException("unexpected fixture selector");
             }
             Looper main = Looper.getMainLooper();
@@ -175,8 +177,8 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
     // another process, target UID or display. Never wait for InputDispatcher
     // while holding the ATMS global lock.
     // Return true only when withdrawal consumed the drain command itself.
-    private static boolean visualInput(int request) throws Exception {
-        String pkg = "dev.aether.probes." + new String[]{"hello", "counter", "input", "layout"}[request - 5];
+    private static boolean visualInput() throws Exception {
+        String pkg = visualPackage;
         java.io.DataInputStream stream = new java.io.DataInputStream(System.in);
         final boolean trace = Boolean.getBoolean("aether.counter.trace");
         int gesture = 0;
@@ -326,9 +328,17 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
             try {
                 // One private command from the supervisor for direct idle or
                 // the storage barrier alone. It cannot grant storage or start an Activity.
+                // 5 opens the admitted app, 9 also relays its input. Both
+                // carry the package and launcher from the Core's catalog record.
                 int command = System.in.read();
-                int request = command > 8 && command <= 12 ? command - 4 : command;
-                if (request < 1 || request == 4 || request > 8) return;
+                int request = command == 9 ? 5 : command;
+                if (request < 1 || request == 4 || request > 5) return;
+                if (request == 5) {
+                    java.io.DataInputStream identity = new java.io.DataInputStream(System.in);
+                    visualPackage = readName(identity, "[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+");
+                    visualComponent = readName(identity,
+                            "[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_$]*)+");
+                }
                 Object storage = Class.forName("android.os.ServiceManager")
                         .getMethod("getService", String.class).invoke(null, "mount");
                 if (storage == null || !storage.getClass().getName().equals(
@@ -336,7 +346,7 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                         || !((Handler) read(storage, "mHandler")).post(() -> storageReady(storage, request))) {
                     throw new IllegalStateException("no local storage handler");
                 }
-                boolean drainPending = command > 8 && visualInput(request);
+                boolean drainPending = command == 9 && visualInput();
                 if (request >= 5 && (drainPending || System.in.read() == DRAIN_PACKAGES)) {
                     drainPackages();
                 }

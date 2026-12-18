@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const VISUAL_CLIENT_SHA: &str = "aa6b67708d4382124f2a180f9112cceddb891332520c749c6785a22af8f4ce89";
+const VISUAL_CLIENT_SHA: &str = "36da326fcc07341a82f24e65ecee4a6105991855f8770807a0769808a8af3d94";
 const SERIAL_CLIENT_SHA: &str = "ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2";
 const DIRECT_CLIENT_SHA: &str = "be2494cd46bc58e9ab0480d39dfb71b58a50694ddaf6fb9fd3870e76c7b15045";
 const HOME_INSTALL_CLIENT_SHA: &str =
@@ -1901,6 +1901,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ART_ENTRY
     };
     let install_fd;
+    let visual_mode;
     let direct_server = server_bootstrap_probe
         && std::env::var_os("AETHER_TEST_DIRECT_SERVER").as_deref()
             == Some(std::ffi::OsStr::new("1"));
@@ -2403,7 +2404,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     });
                     let probe = verified_classpath_file(
                         &path,
-                        "38c42944e2d2864d1b2b83aeaa29d0c623ad3f6eb959878d9bea07a417d6e2cf",
+                        "b30b5d9c6e95c334afdbd55301a209e7ecb2dc6a2e523b794ffbfdb2032cc097",
                     )
                     .or_else(|error| {
                         if visual {
@@ -3211,14 +3212,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let visual = shell_fixture;
                         let mode = match (visual, mode, launch_activity) {
                             (None, _, _) => mode,
-                            (Some("hello.apk"), "hosted", false)
-                            | (Some("hello.apk"), "direct", true) => "visual-hello",
-                            (Some("counter.apk"), "hosted", false)
-                            | (Some("counter.apk"), "direct", true) => "visual-counter",
-                            (Some("input.apk"), "hosted", false)
-                            | (Some("input.apk"), "direct", true) => "visual-input",
-                            (Some("layout.apk"), "hosted", false)
-                            | (Some("layout.apk"), "direct", true) => "visual-layout",
+                            (Some(file), "hosted", false) | (Some(file), "direct", true) => {
+                                let app = VisualFixture::ALL
+                                    .into_iter()
+                                    .find(|app| file.strip_suffix(".apk") == Some(app.stem()))
+                                    .ok_or("unsupported visual fixture")?;
+                                visual_mode = format!("visual-{}", app.package());
+                                visual_mode.as_str()
+                            }
                             _ => return Err("unsupported visual fixture operation".into()),
                         };
                         let guest = INSTALL_CLIENT.as_bytes();

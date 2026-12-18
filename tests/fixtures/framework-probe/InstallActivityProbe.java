@@ -31,14 +31,16 @@ public final class InstallActivityProbe {
         try {
             String mode = args.length == 3 ? args[2] : "android";
             String appPackage = mode.equals("install-home") ? HOME : PACKAGE;
-            switch (mode) {
-                case "visual-hello":
-                case "visual-counter":
-                case "visual-input":
-                case "visual-layout":
-                    appPackage = "dev.aether.probes." + mode.substring("visual-".length());
-                    mode = args[0].equals("launch") ? "direct" : "hosted";
-                    break;
+            // The hosted launcher selects the visual mode from the Core's
+            // pinned record. The package is still checked against the
+            // pinned signer and UID before any launch.
+            if (mode.startsWith("visual-")) {
+                appPackage = mode.substring("visual-".length());
+                if (appPackage.length() > 255 || !appPackage.matches("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+")
+                        || appPackage.equals(PACKAGE) || appPackage.equals(HOME)) {
+                    throw new SecurityException("invalid visual package");
+                }
+                mode = args[0].equals("launch") ? "direct" : "hosted";
             }
             if (mode.equals("direct") || mode.equals("hosted") || mode.equals("event") || mode.equals("no-home")
                     || mode.equals("install-home") || mode.equals("transient") || mode.equals("window")) {
@@ -116,7 +118,9 @@ public final class InstallActivityProbe {
         if (visual) {
             target = new java.io.DataInputStream(System.in).readUTF();
             if (target.isEmpty()) {
-                // Provisioning and the separate differential route.
+                // Provisioning and the separate differential route, for the
+                // SDK probe fixtures only. Every other app names its launcher.
+                if (!pkg.startsWith("dev.aether.probes.")) throw new SecurityException("missing launcher");
                 String suffix = pkg.substring("dev.aether.probes.".length());
                 target = "dev.aether.visualprobes." + Character.toUpperCase(suffix.charAt(0))
                         + suffix.substring(1) + "Activity";

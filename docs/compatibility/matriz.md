@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-149 · build 37](../../tasks/149-confinamento-hospedado.md#resultado-do-build-37) · Counter Android 15 ARM64 em macOS com identidade visual vinda do registro do Core e worker confinado. CLI 16475b3c92 3/3, nativo e4bf01e855.
+
 [AET-149 · build 36](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36) · Counter Android 15 ARM64 em macOS com o worker visual confinado no host. CLI 7dbcc98411 3/3, nativo d766902eef. APKs de terceiros continuam sem execução.
 
 [AET-148 · build 35](../../tasks/148-sessao-rust.md#resultado-do-build-35) · Counter Android 15 ARM64 em macOS. CLI 82a0706ff7 3/3, nativo d6a3bc95a7. Registro do PackageManager conferido pelo Core em cada sessão hospedada. Fossify Calculator só em inspeção estática, sem execução.
