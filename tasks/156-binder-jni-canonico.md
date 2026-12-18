@@ -283,6 +283,51 @@ A primeira bateria `host` do build 51 aprovou 3 de 8 casos (`suites/m05/20261218
 
 Depois das correções, os casos afetados foram repetidos e o `sandbox` aprovou sozinho. Em seguida o grupo `host` inteiro aprovou 8 de 8.
 
+## I2b · fase 1: o `libandroid_servers` de produção (18/12)
+
+Medido no `libandroid_servers-audio-policy.so` (`dcba4833…`), que o SystemServer público carrega. Receita em [`window-manager-link.json`](../tests/differential/window-manager-link.json), religada por [`link-window-manager.py`](../tests/differential/link-window-manager.py) a partir de um pacote de insumos no store.
+
+- **Tamanho:** 1.088 exportações, das quais **274 duplicam o `libandroid_runtime`** ([lista](evidencias/156/servers-audio-policy-dup-runtime.txt)).
+  - Outras 26 duplicam o `libinputflinger_base` (`VibrationElement`, `InputReaderBase`), 10 o `libinput`, 6 o `libinputflinger` e cerca de 30 outras bibliotecas, com uma ou duas cada.
+- **38 funções `register_*` duplicadas.** No Android quem chama todas é o `AndroidRuntime::startReg` do Zygote, antes do `SystemServer.main`:
+  - HwBinder: `HwBinder`, `HwParcel`, `HwBlob`, `HwRemoteBinder`, `HidlMemory` e `NativeHandle`;
+  - SQLite: `CursorWindow`, `SQLiteConnection`, `SQLiteGlobal`, `SQLiteDebug` e `SQLiteRawStatement`;
+  - entrada e janela: `InputChannel`, `InputEventReceiver`, `InputWindowHandle`, `InputApplicationHandle`, `KeyEvent`, `MotionEvent`, `KeyCharacterMap`, `InputDevice`, `PointerIcon`, `VerifiedKeyEvent`, `VerifiedMotionEvent`, `DisplayViewport`, `SurfaceSession`, `WindowInfosListener` e `TunnelModeEnabledListener`;
+  - demais: `Debug`, `SELinux`, `FileObserver`, `LocalSocketImpl`, `MemoryIntArray`, `ResourceTimer`, `PerformanceHintManager`, `ClassLoaderFactory`, `SensorManager`, `HardwareBuffer`, `GraphicBuffer` e `jni_common`.
+- **27 funções `register_*` próprias.** São `com.android.server.*` do `services/core/jni`, como `InputManager`, `LightsService`, `PowerStatsService`, `SensorService`, `Vibrator*`, `HintManagerService`, `BatteryStatsService`, `OomConnection`, `LowMemDetector`, `CachedAppOptimizer` e `SystemClockTime`, mais os registradores do Aether (`display_*`, `private_display`, `power_init`, `suspend_blockers`, `istats`, `memtrack`, `meminfo`, `verity`, `charset`, `color_space`, `package_abi`, `incfs_signature` e `audio_capabilities`). Esse é o conteúdo legítimo do `libandroid_servers`.
+- **Origem histórica:** as cópias vêm do tempo em que o `mJavaVM` era nulo (antes do ADR 039). Desde então o servers já tem `NEEDED libandroid_runtime.so`. Ele ainda liga contra as cópias `libaether_framework_binder.so` e `libaether_framework_queue.so`.
+- **Fato:** o `libandroid_runtime` fixado exporta `android::AndroidRuntime::startReg(JNIEnv*)`.
+
+### Plano do I2b (fase 2)
+
+1. **Registrador canônico do SystemServer** (`runtime.cpp`, papel `server`): chamar o `AndroidRuntime::startReg` original no lugar da lista de 7 registros, como o Zygote faz.
+   - A ordem atual continua: o Binder canônico é a primeira biblioteca carregada, e os registradores do Aether carregados depois sobrescrevem os natives hospedados.
+   - **A medir:** custo do `startReg` e natives cujo registro falhe no perfil (item "ainda por levantar").
+2. **Receita do servers:** tirar as unidades das 38 funções duplicadas e os objetos `VibrationElement` e `InputReaderBase`. Ligar contra `libinputflinger_base` e contra o `libandroid_runtime`, sem `libaether_framework_*`. Retirar a troca `AndroidRuntime::getJNIEnv()` → `binderFrameworkEnv()` do `build-native.sh` e do `link-window-manager.py`.
+3. **Unidades adaptadas** (`input_window_handle_region.o`, `surface_transaction_shadow.o`, `jni_env.cpp`, `input-hosted.o`): ler cada uma.
+   - Se depende do estado de uma cópia, passa a usar a API exportada do original.
+   - Se só sobrescreve natives hospedados, continua como registrador próprio, registrado depois do `startReg`.
+4. **Ponte:** retirar o `binderFrameworkEnv` do `runtime.cpp` quando nenhuma biblioteca publicada o importar. O oráculo prova isso.
+5. **Seleção:** o SystemServer público passa ao `Role::SystemServer` canônico. Fila e assets passam ao `android::runtime`, e o `libandroid_servers-visual` passa pelo mesmo procedimento.
+
+**Matriz do I2b:**
+
+| Caso | Esperado |
+|---|---|
+| `single_owner.py` | 0 duplicados com o `libandroid_runtime` e 0 imports pendentes no papel `system_server` |
+| Controle negativo | A receita antiga continua acusada |
+| `aether test host` | 8/8 |
+| M06 `v6-*` com janela, `media` e calculadora | Iguais ao build 51 |
+| `media` | O `libmedia_jni` liga `parcelForJavaObject` ao original, sem queda (AET-153) |
+| A/B de StartServices | Custo do `startReg` medido contra o build 51 |
+
+**Riscos:**
+- natives hospedados que hoje entram por cópia e passariam a ser sobrescritos pelo original;
+- ordem de registro;
+- classes ausentes no `startReg`.
+
+**Reversão:** manter os digests do build 51 fixados até o I2b ser aprovado.
+
 ## Origem do problema (fatos e leitura de código)
 
 - O `tests/fixtures/framework-probe/build-queue.sh` compila cópias de fontes do `libandroid_runtime` r1 em bibliotecas próprias. As adaptações são mecânicas:
