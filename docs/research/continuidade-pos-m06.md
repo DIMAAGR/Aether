@@ -6,6 +6,13 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 17h20 · **Nova frente paralela: [AET-154](../../tasks/154-catalogo-de-compatibilidade.md)**, um catálogo de 20 apps reais.
+
+- **Escopo:** não é critério de saída do Pós-M06 e não antecipa o M07.
+- **Regras:** um app novo a cada três builds, sem exceções por app.
+- **Prioridade:** Fossify Calculator até Perfect (janelas secundárias e `packages.xml`), depois Fossify Notes, AOSP Music e OpenCalc. A fixture de `MediaPlayer` acompanha a AET-153.
+- **Alternância:** as otimizações estruturais (AET-152) continuam junto.
+
 18/12, 17h05 · **Build 49** ([AET-152](../../tasks/152-latencia-de-interacao.md#build-49--lote-1-apresentação)): C11 adotado, com vsync da layer desligado em janela e religado em tela cheia. O toque até a tela caiu de 91 para 44,5 ms na mediana, e a parte do Aether para 36,6 ms. O C2a (devolver o buffer na conclusão da cópia da GPU) foi medido sem ganho e revertido.
 
 **I3:** o ART não domina. O app espera o contrato de dois quadros do Android, com o clique postado depois do quadro do estado pressionado.
