@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-148 · build 34](../../tasks/148-sessao-rust.md#resultado-do-build-34) · Counter Android 15 ARM64 em macOS. CLI 15df253a7f 3/3, nativo 3ffde3a150. Instalação hospedada com registro do Core, assinatura verificada pelo PackageInstaller original.
+
 [AET-148 · build 33](../../tasks/148-sessao-rust.md#resultado-do-build-33) · Counter Android 15 ARM64 em macOS. CLI 68277ffb00 3/3, nativo b37746f98a, concorrência e abertura sem logs aprovados. Pacote do registro do Core no preparo e na abertura.
 
 [AET-138/141/148 · build 32](../../tasks/148-sessao-rust.md#resultado-do-build-32) · Counter Android 15 ARM64 em macOS. CLI 04d15c1110 3/3, nativo 8d9d73e7da, concorrência e abertura sem logs aprovados. Comprovante de installd consumido pelo Core. WAL instalado com quatro erros de índice, temporário com zero.

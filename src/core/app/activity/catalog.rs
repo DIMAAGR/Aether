@@ -121,6 +121,34 @@ impl Entry {
         Ok((receiver, setup))
     }
 
+    /// Installation precedes any volume owner and any launcher catalog. Read
+    /// the published copy once, require its pinned digest and manifest, and
+    /// hand the same record as setup to the adapter. It grants no worker.
+    pub(super) fn installation(client: &Path, digest: &str) -> io::Result<UnixStream> {
+        use std::os::unix::fs::OpenOptionsExt;
+        const LIMIT: u64 = 16 * 1024 * 1024;
+        let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(client)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.len() > LIMIT {
+            return Err(DENIED.into());
+        }
+        let mut bytes = Vec::new();
+        file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        if sha256_hex(&bytes) != app.digest() {
+            return Err(DENIED.into());
+        }
+        // The record carries no owner. The volume identity does not exist yet.
+        let entry = Self::pinned(app, [0; 16])?;
+        entry.inspect(&bytes)?;
+        let (mut sender, receiver) = UnixStream::pair()?;
+        entry.send(&mut sender)?;
+        Ok(receiver)
+    }
+
     pub(super) fn send(self, channel: &mut UnixStream) -> io::Result<()> {
         let record = format!(
             "{} {} {} {}",
@@ -170,6 +198,13 @@ mod tests {
             assert!(!root.join("launcher-v1").exists());
             assert!(Entry::preparation(&dir, entry.app.digest()).is_err());
             assert!(Entry::preparation(&dir, "unknown").is_err());
+            let copy = root.join("counter.apk");
+            fs::write(&copy, b"not the pinned APK")?;
+            assert!(Entry::installation(&copy, entry.app.digest()).is_err());
+            assert!(Entry::installation(&copy, "unknown").is_err());
+            std::os::unix::fs::symlink(&copy, root.join("alias.apk"))?;
+            assert!(Entry::installation(&root.join("alias.apk"), entry.app.digest()).is_err());
+            assert!(Entry::installation(&root, entry.app.digest()).is_err());
             Ok(())
         })();
         fs::remove_dir_all(root)?;
@@ -217,6 +252,21 @@ fn catalog_signed_install_reopen_and_retirement() -> io::Result<()> {
             private_files::remove(&dir, NAME)?;
             std::os::unix::fs::symlink("identity", root.join("launcher-v1"))?;
             assert!(Entry::resolve(&dir, &volume, app, &bytes).is_err());
+            // Installation hands the same record as setup, then EOF.
+            let copy = root.join(format!("{}.apk", app.stem()));
+            fs::write(&copy, &bytes)?;
+            let mut installed = Vec::new();
+            Entry::installation(&copy, app.digest())?.read_to_end(&mut installed)?;
+            let (mut sender, mut receiver) = UnixStream::pair()?;
+            entry.send(&mut sender)?;
+            drop(sender);
+            let mut prepared = Vec::new();
+            receiver.read_to_end(&mut prepared)?;
+            assert_eq!(installed, prepared);
+            let mut wrong = bytes.clone();
+            *wrong.last_mut().unwrap() ^= 1;
+            fs::write(&copy, &wrong)?;
+            assert!(Entry::installation(&copy, app.digest()).is_err());
             Ok(())
         })();
         fs::remove_dir_all(&root)?;

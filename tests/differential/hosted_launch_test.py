@@ -317,6 +317,26 @@ class Launch(unittest.TestCase):
             lab["pin_catalog"](digest, package)
         self.assertEqual(lab["installed_package"]((None, digest)), package)
 
+    def test_catalog_reader_by_mode(self):
+        from types import SimpleNamespace as Args
+        digest = (HOST.parents[1] / "tests/fixtures/visual-probes/verified.lock").read_text().split()[0]
+        def mode(**kw):
+            base = dict(install_activity=["apk", digest], launch_activity=None, prepare_user=False,
+                        reopen_users=False, launch_mode="hosted")
+            base.update(kw)
+            return Args(**base)
+        hosted = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
+        reader = hosted["catalog_reader"]
+        self.assertEqual(reader(mode(), False), "prepared")
+        self.assertEqual(reader(mode(prepare_user=True, reopen_users=True, launch_mode="direct"), False), "prepared")
+        launch = mode(launch_activity=["apk", digest], reopen_users=True, launch_mode="direct")
+        self.assertEqual(reader(launch, True), "admission")
+        self.assertEqual(reader(launch, False), "verify")
+        self.assertEqual(reader(mode(install_activity=["apk", "0" * 64]), False), "verify")
+        lab = runpy.run_path(str(HOST / "session.py"))["catalog_reader"]
+        for args, core in ((mode(), False), (launch, True)):
+            self.assertEqual(lab(args, core), "verify")
+
     # Category and retention cases moved with their implementation to diagnostics.rs.
 
 

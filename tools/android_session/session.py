@@ -2397,6 +2397,19 @@ def read_catalog(channel, digest):
     return signer, target, pkg
 
 
+def catalog_reader(args, core_visual):
+    """Which source names the fixture: a Core record on stdin, the admission
+    channel, or the independent LAB and Activity Probe verification."""
+    visual = args.install_activity[1] in VISUAL_FILES
+    if LAB or not visual:
+        return "verify"
+    hosted_install = (not args.launch_activity and not args.prepare_user and not args.reopen_users
+                      and args.launch_mode == "hosted")
+    if hosted_install or args.prepare_user:
+        return "prepared"
+    return "admission" if core_visual else "verify"
+
+
 def prepared_catalog(channel, digest):
     record = read_catalog(channel, digest)
     if channel.recv(1):
@@ -4764,16 +4777,18 @@ def parse_profile():
                        and not os.getenv("AETHER_TEST_ACTIVITY_SHUTDOWN") and not os.getenv("AETHER_TEST_LATE_RESET"))
             if HOME_PROFILE or not (fresh or args.prepare_user or opening):
                 parser.error("visual profile requires isolated installation or user preparation")
-        if not LAB and args.prepare_user and args.install_activity[1] in VISUAL_FILES:
-            # The writer closed before spawn. A setup record has no generation,
-            # request channel or launch grant. PackageInstaller and LAB still
-            # verify the original certificate and unsigned payload independently.
+        reader = catalog_reader(args, core_visual)
+        if reader == "prepared":
+            # The writer closed before spawn. A setup or installation record has
+            # no generation, request channel or launch grant. The Core pinned the
+            # digest and manifest. PackageInstaller verifies the signature at
+            # commit and LAB still runs verify_activity independently.
             with socket.socket(fileno=os.dup(0)) as prepared:
                 with open(os.devnull, "rb") as empty:
                     os.dup2(empty.fileno(), 0)
                 certificate, args.catalog_component, package = prepared_catalog(prepared, args.install_activity[1])
             pin_catalog(args.install_activity[1], package)
-        elif core_visual:
+        elif reader == "admission":
             certificate, args.catalog_component, package = read_catalog(args.core_admission, args.install_activity[1])
             pin_catalog(args.install_activity[1], package)
         else:

@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 44ff8a4. [Build 34](../../tasks/148-sessao-rust.md#resultado-do-build-34). A instalação hospedada recebe o registro do Core e não executa mais apksigner no adaptador. Matriz 42/42, CLI 15df253a7f 3/3, nativo 3ffde3a150. Lotes anteriores saem pela retenção de dez. Os números ficam em tasks/evidencias/148. Espaço livre em torno de 4 GiB, target/debug cresce com o watch do mantenedor. Próximo lote AET-148: com o nome do pacote e a verificação no Core, mapear o restante da instalação no adaptador, complete_installer e as expectativas de PackageManager em session.py:1955 e 2094, e a supervisão de setup em supervise_setup. Avaliar qual etapa pode migrar para Rust sem perder o oráculo LAB. Preservar o controle negativo do WAL. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 33
+
 17/12 · Base 42077bf. [Build 33](../../tasks/148-sessao-rust.md#resultado-do-build-33). Preparo e abertura hospedados usam o pacote fixado do registro do Core. Matriz 42/42 na primeira execução, CLI 68277ffb00 3/3, nativo b37746f98a. Roteiros versionados em tasks/evidencias/148/matrix.sh e audit.sh. O watch de M05 do mantenedor reage a alterações e compila em paralelo, sem remover caches durante sua execução. Próximo lote AET-148: a instalação inicial ainda verifica o APK em Python com apksigner em verify_activity e deriva o pacote. Mapear catalog.rs::Entry::resolve, visual.rs e o caminho de instalação para que o Core envie o registro também na instalação, com recuperação interrompida, sem antecipar a publicação do catálogo antes do commit do PackageInstaller. Preservar LAB e o controle negativo do WAL. Oito diretórios órfãos do build 32 seguem em target/differential. M06/M05/M00 integrais apenas no encerramento.
 
 ## Histórico do build 32

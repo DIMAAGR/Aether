@@ -285,3 +285,27 @@ Aether 0.6.4, build 33. No preparo e na abertura hospedados, o adaptador fixa um
 Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. Matriz do build 32 aprovada na primeira execução, 42/42, com 18 testes do adaptador, inclusive o novo caso de fixação. Nativo b37746f98a, CLI 68277ffb00 3/3, concorrência 421ebe132d e sem logs e08168caad. CLI d57a6cf0ef, nativa 8e9364b1. CLI padrão restaurada. Auditorias 10/10 com os [lançamentos](evidencias/148/launch33a.jsonl), [Counter](evidencias/148/counter33a.jsonl), [sessões](evidencias/148/session33a.jsonl), [projeção](evidencias/148/projection33a.jsonl), [arquivos](evidencias/148/files33a.jsonl), [E/S visual](evidencias/148/visual33a.jsonl), [artefatos](evidencias/148/artifact33a.jsonl), [reuso](evidencias/148/reuse33a.jsonl) e [prontidão](evidencias/148/readiness33a.jsonl). Três aberturas com 16 coletas e 8 a 10 apresentações. WAL instalado com quatro erros de índice, temporário com zero. [Carga](evidencias/148/load33.jsonl) registrada. Nessas amostras e nas do build 32 o campo studio também contou o Visual Studio Code por um erro do amostrador e não indica Android Studio. O [amostrador corrigido](evidencias/148/load.py) só conta Android Studio. O watch de M05 do mantenedor recompilou em paralelo durante parte da série. Sem conclusão de desempenho.
 
 Reproduzir com `sh tasks/evidencias/148/matrix.sh <tsv> <rótulo>` e `sh tasks/evidencias/148/audit.sh <lote-v6> <lote-nativo> <sufixo> <tsv>`.
+
+## Plano do build 34 · registro do Core na instalação
+
+Base 44ff8a4. visual.rs::create lê a origem uma vez, fixa o digest em VisualFixture e publica a cópia antes de provision. activity.rs::session em Phase::Install hospedada não envia registro. main em session.py:4760 chama verify_activity, que confere o hash, o APK base não assinado e executa apksigner do SDK, e o pacote é derivado de signed.lock. O PackageInstaller original verifica a assinatura no commit. O catálogo launcher-v1 só é publicado por Entry::resolve depois do commit e da verificação do código instalado, o que não muda.
+
+Na instalação hospedada, o Core lê a cópia publicada uma vez, confere o digest, aplica Entry::inspect ao manifesto e envia o mesmo registro do preparo pela entrada padrão, sem concessão. O adaptador lê o registro, exige EOF, fixa o pacote e dispensa verify_activity. LAB e o Activity Probe mantêm verify_activity. Falha de inspeção impede o spawn. Não publicar o catálogo antes do commit. Reverter Core e adaptador juntos.
+
+### Subtarefas do build 34
+
+- [x] Entry::installation lê a cópia, confere o digest e o manifesto e devolve o canal com o registro.
+- [x] session envia o registro apenas na instalação hospedada de fixture visual.
+- [x] Adaptador usa prepared_catalog e pin_catalog na instalação hospedada e mantém verify_activity em LAB.
+- [x] Testes Rust com APK alterado, manifesto divergente e registro idêntico ao do preparo.
+- [x] Teste do adaptador para a seleção do leitor por modo.
+- [x] Matriz e auditorias.
+- [x] Registrar resultado, evidências e quadro.
+
+## Resultado do build 34
+
+Aether 0.6.4, build 34. Na instalação hospedada de fixture visual, Entry::installation lê a cópia publicada, confere digest e manifesto e envia pela entrada padrão o mesmo registro do preparo. O adaptador seleciona o leitor por catalog_reader, fixa o pacote e não executa verify_activity nem apksigner. LAB e o Activity Probe mantêm a verificação independente. O catálogo launcher-v1 continua publicado só depois do commit. Tarefa aberta.
+
+Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. Matriz 42/42 na primeira execução, com os testes de catálogo incluindo os quatro APKs assinados e registro idêntico entre instalação e preparo, e 19 testes do adaptador. Nativo 3ffde3a150, CLI 15df253a7f 3/3, concorrência 1bf7900b1b e sem logs 1c41b01086. Nativa 835dbb18. CLI padrão restaurada. Auditorias 10/10 com [lançamentos](evidencias/148/launch34a.jsonl), [Counter](evidencias/148/counter34a.jsonl), [sessões](evidencias/148/session34a.jsonl), [projeção](evidencias/148/projection34a.jsonl), [arquivos](evidencias/148/files34a.jsonl), [E/S visual](evidencias/148/visual34a.jsonl), [artefatos](evidencias/148/artifact34a.jsonl), [reuso](evidencias/148/reuse34a.jsonl), [prontidão](evidencias/148/readiness34a.jsonl) e [carga](evidencias/148/load34.jsonl). Três aberturas com 16 coletas e 7 a 9 apresentações. WAL instalado com quatro erros de índice, temporário com zero.
+
+O trabalho retirado foi medido isoladamente com `python3 tasks/evidencias/148/verify_cost.py 5`: [700,5 a 1811,0 ms, mediana 840,4 ms](evidencias/148/verify34.jsonl) e um processo JVM por instalação. O total do temporário em uma amostra por build variou de 56.664 a 66.104 ms entre os builds 33 e 34, sem conclusão de ganho global.

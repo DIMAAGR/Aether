@@ -413,6 +413,12 @@ fn session(
             "create",
             "--install-activity",
         ]);
+        if hosted {
+            // Same catalog record as setup. The launcher catalog itself is
+            // published only after the PackageInstaller commit is verified.
+            let fd: std::os::fd::OwnedFd = catalog::Entry::installation(client, digest)?.into();
+            command.stdin(Stdio::from(fd));
+        }
         None
     } else {
         if !store.symlink_metadata()?.is_dir() {
