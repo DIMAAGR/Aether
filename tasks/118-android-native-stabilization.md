@@ -27,3 +27,15 @@ Executar a etapa Android Native Compatibility & Stabilization entre M06 e M07. C
 - [ ] Demonstrar no conjunto de fixtures nativas o recorte necessário ao Flutter release inicial, incluindo linking/JNI, ciclo de vida de Activity, superfície, entrada e encerramento. Corrigir qualquer bloqueio crítico nesse recorte ou manter M07 bloqueado. Preservar M00, oráculos de segurança e limitações classificadas dos demais apps.
 
 [Roadmap](../docs/roadmap/roadmap.md#android-native-compatibility--stabilization) · [Aplicativos reais](070-compatibilidade-apps-reais.md) · [Compatibilidade Flutter](050-flutter-apk-release.md)
+
+## Bateria estática de APKs externos
+
+17/12/2026 · Decisão do mantenedor. Sem alterar o ADR 076 nem a AET-062, um APK externo escolhido pelo mantenedor passa por uma bateria estática ao fim de um build novo e depois a cada três a cinco builds, para acompanhar regressões das otimizações. A lista começa com uma calculadora e cresce aos poucos. A execução continua bloqueada até a consolidação e a admissão. [external_battery.sh](evidencias/118/external_battery.sh) copia o APK para um diretório privado, executa inspect, assinatura, doctor e listagem ZIP, exige recusa de install e run com código 3 sem novo ambiente e resume os contratos contra o perfil atual: SDK alvo acima de 35, launcher por activity-alias, DEX, ABIs, alinhamento de 16 KiB e assinante fora dos pinos. Resultados em tasks/evidencias/118/external/<rótulo>.jsonl.
+
+O primeiro candidato recebido, Downloads/F-Droid.apk, era o F-Droid 2.0.3 (org.fdroid.fdroid, SHA-256 dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959) com o disfarce de calculadora como activity-alias inicial. O mantenedor o substituiu por uma calculadora. O ensaio a seco da bateria com ele aprovou os passos e as duas recusas, e sua saída não foi mantida.
+
+### Calculadora · referência no build 34
+
+[calculator-b34.jsonl](evidencias/118/external/calculator-b34.jsonl) · Fossify Calculator 1.4.0, org.fossify.math, versionCode 10, SHA-256 7c5443c22d6d62c67dfe80df33ea9161ff0fa440f92590bcb45d7008b57613ed, assinante affdb124…f292 fora dos pinos. minSdk 26 e targetSdk 36, acima da referência Android 15 (API 35). Um DEX com 5280 classes. 33 Activities e 19 activity-alias. A Activity inicial é o alias SplashActivity.Grey_black, de troca de ícone. Uma biblioteca arm64, libandroidx.graphics.path.so, com três PT_LOAD compatíveis com páginas de 16 KiB. Inspeção, assinatura v-scheme lida, doctor indeterminado (código 7) e ZIP aprovados. install e run recusados com código 3 antes de qualquer ambiente.
+
+Lacunas para uma admissão futura, sem execução nesta fase: o catálogo atual recusa launcher por activity-alias, o assinante não é pinado, o SDK alvo excede a referência e a política de capacidades de terceiros ainda depende da AET-062.
