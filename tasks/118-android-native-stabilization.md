@@ -42,4 +42,8 @@ O primeiro candidato recebido, Downloads/F-Droid.apk, era o F-Droid 2.0.3 (org.f
 
 [calculator-b35.jsonl](evidencias/118/external/calculator-b35.jsonl) · Mesmos resultados do build 34 em todos os passos, mudando só a versão. O roteiro passou a reaproveitar a cópia privada quando o digest confere. Em 17/12 o mantenedor pediu a execução da calculadora e escolheu isolar primeiro: [AET-149](149-confinamento-hospedado.md) e [ADR 079](../docs/decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros). A bateria continua estática até a prova de isolamento efetivo.
 
+### Calculadora · build 38
+
+[calculator-b38.jsonl](evidencias/118/external/calculator-b38.jsonl) · Mesmos resultados do build 35 nos sete passos e no resumo de contratos, mudando só a versão. A instalação e a execução continuam recusadas com exit 3, sem ambiente novo. O build 38 já executa código nativo de APK no worker confinado ([AET-149](149-confinamento-hospedado.md#resultado-do-build-38)). A calculadora traz uma biblioteca arm64 alinhada a 16 KiB, que passa a ter caminho de admissão. A admissão em si espera os builds 40 e 41.
+
 Lacunas para uma admissão futura, sem execução nesta fase: o catálogo atual recusa launcher por activity-alias, o assinante não é pinado, o SDK alvo excede a referência e a política de capacidades de terceiros ainda depende da AET-062.
