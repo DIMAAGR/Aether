@@ -151,7 +151,7 @@ pub(super) struct Plan {
     dispatch: DispatchGate,
     trace: bool,
     input: PathBuf,
-    app: VisualFixture,
+    app: AdmittedApp,
     step: Step,
 }
 
@@ -163,7 +163,7 @@ impl Plan {
         digest: &str,
         trace: bool,
     ) -> io::Result<Self> {
-        let app = VisualFixture::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
+        let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
         let mut input = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target/differential/framework-probe/direct/client");
         let step = match phase {

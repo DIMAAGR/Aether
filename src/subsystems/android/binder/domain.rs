@@ -1275,7 +1275,9 @@ fn profile_lookup_is_specific_to_service_and_package() {
         assert_eq!(
             profile_request(
                 &w.bytes,
-                FixturePrincipal::VisualProbe(crate::android::visual_fixture::VisualFixture::Hello)
+                FixturePrincipal::VisualProbe(
+                    crate::android::visual_fixture::VisualFixture::Hello.app()
+                )
             )
             .unwrap_or(false),
             package == "dev.aether.probes.hello"

@@ -151,8 +151,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
                 && !(uid == 10009
                     && visual_flags(flags)
                     && matches!(occlusion, 0 | 1)
-                    && crate::android::visual_fixture::VisualFixture::ALL
-                        .iter()
+                    && crate::android::admission::AdmittedApp::all()
                         .any(|app| app.package() == package))
             || (!panel && kind != 1)
             || timeout != 5_000_000_000
@@ -244,8 +243,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
         && ((package == "dev.aether.probes.input" && flags == 0x41800208)
             || (package == "dev.aether.activityprobe" && flags == 0)
             || (visual_flags(flags)
-                && crate::android::visual_fixture::VisualFixture::ALL
-                    .iter()
+                && crate::android::admission::AdmittedApp::all()
                     .any(|app| app.package() == package)))
         && !name.is_empty()
         && name.len() <= 512

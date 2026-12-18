@@ -2,7 +2,7 @@
 mod presentation;
 use super::window_authority::WindowAuthority;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
-use crate::android::visual_fixture::VisualFixture;
+use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 use crate::{
     platforms::process::{Clock, clock_time},
     subsystems::android::binder::{
@@ -68,7 +68,7 @@ const NAME_NOT_FOUND: i32 = -2;
 pub(crate) fn serve(
     channel: UnixStream,
     display: DisplayView,
-    preview: Option<(VisualFixture, UnixStream, Option<UnixStream>)>,
+    preview: Option<(AdmittedApp, UnixStream, Option<UnixStream>)>,
 ) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
@@ -148,7 +148,7 @@ impl Listener {
 struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
-    preview: Option<(VisualFixture, UnixStream, Option<UnixStream>)>,
+    preview: Option<(AdmittedApp, UnixStream, Option<UnixStream>)>,
     // WMS can retire animation leashes after the presenter has gone.
     // This scheduling hint never grants presentation or input rights.
     interactive_schedule: bool,

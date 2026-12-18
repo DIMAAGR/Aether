@@ -60,7 +60,34 @@ fn render(path: &Path, inv: &Inventory) -> String {
         } else {
             "activity"
         };
-        line(format!("  {}: {}", element, activity.name.escape_debug()));
+        let target = activity
+            .target_activity
+            .as_deref()
+            .map(|t| format!(" -> {}", t.escape_debug()))
+            .unwrap_or_default();
+        let disabled = if activity.enabled {
+            ""
+        } else {
+            " (desabilitada)"
+        };
+        line(format!(
+            "  {}: {}{target}{disabled}",
+            element,
+            activity.name.escape_debug()
+        ));
+    }
+    line(format!(
+        "componentes: {} service, {} provider, {} receiver",
+        m.services, m.providers, m.receivers
+    ));
+    for permission in &m.permissions {
+        line(format!("  uses-permission: {}", permission.escape_debug()));
+    }
+    if let Some(shared) = &m.shared_user_id {
+        line(format!("sharedUserId: {}", shared.escape_debug()));
+    }
+    for process in &m.processes {
+        line(format!("android:process: {}", process.escape_debug()));
     }
 
     if inv.dex.is_empty() {

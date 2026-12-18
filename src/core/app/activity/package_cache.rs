@@ -28,7 +28,7 @@ pub(super) fn directory(path: &Path) -> io::Result<File> {
 pub(super) struct Setup {
     volume: File,
     pub(super) owner: [u8; 16],
-    app: VisualFixture,
+    app: AdmittedApp,
     installed: File,
     version: fs::Metadata,
 }
@@ -106,7 +106,7 @@ fn check_manifest(
 }
 
 impl Setup {
-    pub(super) fn new(volume: File, app: VisualFixture) -> io::Result<Self> {
+    pub(super) fn new(volume: File, app: AdmittedApp) -> io::Result<Self> {
         let owner = identity(&volume)?;
         let (installed, version) = visual_request::verified_code(&volume, app)?;
         Ok(Self {

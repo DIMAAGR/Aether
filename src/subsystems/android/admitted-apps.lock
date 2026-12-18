@@ -1,0 +1,6 @@
+# Third-party visual apps admitted by the maintainer (AET-062, ADR 076 and 079).
+# One reviewed row per APK, in the format of verified.lock:
+# sha256 file signer package versionCode launcher
+# The launcher is the first enabled MAIN/LAUNCHER component of the manifest,
+# alias included. Rows follow the signed SDK fixtures, so each row's zygote
+# tag is 2 plus its position after them. Never reorder or reuse a row.

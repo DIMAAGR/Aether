@@ -15,7 +15,7 @@ pub enum FixturePrincipal {
     SystemServer,
     SystemUi,
     ActivityProbe,
-    VisualProbe(crate::android::visual_fixture::VisualFixture),
+    VisualProbe(crate::android::admission::AdmittedApp),
     HomeProbe,
     Artd,
     Apexd,

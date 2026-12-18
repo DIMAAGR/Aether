@@ -157,6 +157,32 @@ class VisualIdentity(unittest.TestCase):
                 component = "dev.aether.visualprobes." + step.capitalize() + "Activity"
                 self.assertEqual(verified.count(f"{digest} {name} {signer} {package} 1 {component}"), 1)
 
+    def test_admitted_rows_follow_the_fixtures_like_the_core(self):
+        # The same order as admission.rs: a third-party row takes the tag after the fixtures.
+        scope = DOMAIN["admitted_rows"].__globals__
+        app = ("7c5443c22d6d62c67dfe80df33ea9161ff0fa440f92590bcb45d7008b57613ed org.fossify.math.apk "
+               "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292 org.fossify.math 10 "
+               "org.fossify.math.activities.SplashActivity.Green")
+        original = scope["ADMITTED"]
+        with tempfile.TemporaryDirectory() as temporary:
+            table = Path(temporary) / "admitted-apps.lock"
+            try:
+                scope["ADMITTED"] = table
+                table.write_text(f"# reviewed\n\n{app}\n")
+                rows = scope["admitted_rows"]()
+                self.assertEqual(list(rows)[:5], list(PINS))
+                self.assertEqual(list(rows).index(app.split()[0]) + 2, 7)
+                self.assertEqual(rows[app.split()[0]], app.split(" "))
+                for bad in (app.replace(" 10 ", " 10 x "), f"{app}\n{app}",
+                            app.replace("org.fossify.math ", "dev.aether.probes.math "),
+                            next(iter(open(DOMAIN["VISUAL_ROOT"] / "verified.lock"))).strip()):
+                    table.write_text(bad + "\n")
+                    with self.assertRaises((RuntimeError, ValueError)):
+                        scope["admitted_rows"]()
+            finally:
+                scope["ADMITTED"] = original
+        self.assertEqual(list(scope["admitted_rows"]()), list(scope["VISUAL_ROWS"]))
+
     def test_substitution_and_tampering(self):
         digest, = [key for key, value in PINS.items() if value == "hello.apk"]
         with tempfile.TemporaryDirectory() as temporary:

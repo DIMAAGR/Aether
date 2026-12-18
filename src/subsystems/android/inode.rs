@@ -10,6 +10,7 @@ const ATTRIBUTE: &std::ffi::CStr = c"aether.android.inode";
 const DELETED: &str = "==deleted==";
 /// The names deleted_name makes, as a regex of one component. The sandbox
 /// matcher has no interval operator, so the 32 digits are spelled out.
+#[cfg(feature = "keystore")]
 pub(crate) fn deleted_pattern() -> String {
     format!("{}{DELETED}", "[0-9a-f]".repeat(32))
 }

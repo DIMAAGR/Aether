@@ -96,18 +96,16 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
     }[..];
     // The full package tuple must match. Only the supervisor with the
     // corresponding pinned APK may consume the distinct visual launch tag.
-    let visual = super::visual_fixture::VisualFixture::ALL
-        .into_iter()
-        .find(|app| {
-            head.len() == PROBE.len()
-                && head.iter().zip(PROBE).all(|(given, expected)| {
-                    if let Some(prefix) = expected.strip_suffix("dev.aether.activityprobe") {
-                        given.strip_prefix(prefix) == Some(app.package())
-                    } else {
-                        given == expected
-                    }
-                })
-        });
+    let visual = super::admission::AdmittedApp::all().find(|app| {
+        head.len() == PROBE.len()
+            && head.iter().zip(PROBE).all(|(given, expected)| {
+                if let Some(prefix) = expected.strip_suffix("dev.aether.activityprobe") {
+                    given.strip_prefix(prefix) == Some(app.package())
+                } else {
+                    given == expected
+                }
+            })
+    });
     if (head != PROBE && head != HOME && visual.is_none())
         || native && visual.is_none()
         || bind != "--bind-mount-data-dirs"
@@ -389,10 +387,7 @@ mod admission {
             .map(String::from),
         );
         assert_eq!(probe(&args), Some([11, 42, 0, 0]));
-        for (i, app) in crate::android::visual_fixture::VisualFixture::ALL
-            .into_iter()
-            .enumerate()
-        {
+        for (i, app) in crate::android::admission::AdmittedApp::all().enumerate() {
             let visual: Vec<_> = args
                 .iter()
                 .map(|v| v.replace("dev.aether.activityprobe", app.package()))

@@ -66,7 +66,7 @@ pub(super) struct Hosted<'a> {
 }
 
 pub(super) struct VisualRequest {
-    app: VisualFixture,
+    app: AdmittedApp,
     interactive: bool,
     generation: [u8; 16],
     version: fs::Metadata,
@@ -128,7 +128,7 @@ fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<fs::Metada
     Ok(meta)
 }
 
-pub(super) fn verified_code(volume: &File, app: VisualFixture) -> io::Result<(File, fs::Metadata)> {
+pub(super) fn verified_code(volume: &File, app: AdmittedApp) -> io::Result<(File, fs::Metadata)> {
     let installed = installed_file(volume, app.package())?;
     let version = verify_apk(&installed, volume, app.digest())?;
     Ok((installed, version))
@@ -139,7 +139,7 @@ pub(super) fn verified_code(volume: &File, app: VisualFixture) -> io::Result<(Fi
 // the named APK to still be that exact version, including ctime.
 pub(super) fn revalidate_setup(
     volume: &File,
-    app: VisualFixture,
+    app: AdmittedApp,
     pinned: &File,
     before: &fs::Metadata,
 ) -> io::Result<fs::Metadata> {
@@ -148,7 +148,7 @@ pub(super) fn revalidate_setup(
 
 fn revalidate_code(
     volume: &File,
-    app: VisualFixture,
+    app: AdmittedApp,
     pinned: &File,
     before: &fs::Metadata,
     digest: &str,
@@ -179,7 +179,7 @@ impl VisualRequest {
         interactive: bool,
         generation: [u8; 16],
     ) -> io::Result<Self> {
-        let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
+        let app = AdmittedApp::from_digest(digest).ok_or(DENIED)?;
         // Installed code only. Never open CE application data during preparation.
         let (installed, version) = verified_code(volume, app)?;
         Ok(Self {
@@ -439,7 +439,7 @@ mod tests {
         ));
         fs::DirBuilder::new().mode(0o700).create(&base)?;
         let volume = File::open(&base)?;
-        let app = VisualFixture::Counter;
+        let app = VisualFixture::Counter.app();
         let package = base
             .join("data/app/~~slot")
             .join(format!("{}-slot", app.package()));
@@ -552,7 +552,7 @@ mod tests {
     #[test]
     fn visual_plan_is_generation_package_and_mode_scoped() -> io::Result<()> {
         fixture(|_, _, mut plan| {
-            for app in VisualFixture::ALL {
+            for app in AdmittedApp::all() {
                 plan.app = app;
                 let mut wire = [0; 81];
                 wire[..16].copy_from_slice(&plan.generation);

@@ -101,7 +101,7 @@ impl Registered {
     pub(super) fn consume(
         mut self,
         volume: &File,
-        app: VisualFixture,
+        app: AdmittedApp,
         ce: u64,
         de: u64,
     ) -> io::Result<()> {

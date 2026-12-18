@@ -39,6 +39,23 @@ const TARGET_SDK: AndroidAttr = AndroidAttr {
     name: "targetSdkVersion",
     id: 0x0101_0270,
 };
+// Identificadores públicos conferidos no framework-res do Android 15.
+const SHARED_USER_ID: AndroidAttr = AndroidAttr {
+    name: "sharedUserId",
+    id: 0x0101_000b,
+};
+const ENABLED: AndroidAttr = AndroidAttr {
+    name: "enabled",
+    id: 0x0101_000e,
+};
+const PROCESS: AndroidAttr = AndroidAttr {
+    name: "process",
+    id: 0x0101_0011,
+};
+const TARGET_ACTIVITY: AndroidAttr = AndroidAttr {
+    name: "targetActivity",
+    id: 0x0101_0202,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Manifest {
@@ -48,19 +65,33 @@ pub struct Manifest {
     /// Número da API ou codinome de prévia.
     pub min_sdk: Option<String>,
     pub target_sdk: Option<String>,
-    /// Nome completo da primeira Activity com `MAIN` e `LAUNCHER`.
+    /// Nome completo da primeira Activity ou alias habilitado com `MAIN` e
+    /// `LAUNCHER`. Componentes com `android:enabled="false"` não são
+    /// resolvidos pelo PackageManager.
     pub launcher_activity: Option<String>,
     /// Quantidade de `<activity>` e `<activity-alias>` declaradas.
     pub activities: usize,
     /// Fully qualified Activity and alias declarations. Resolution and launch
     /// authorization depend on the session and are outside static inspection.
     pub activity_declarations: Vec<ActivityDeclaration>,
+    /// Nomes de `<uses-permission>`, na ordem do manifesto.
+    pub permissions: Vec<String>,
+    pub shared_user_id: Option<String>,
+    /// Valores de `android:process` na aplicação e nos componentes.
+    pub processes: Vec<String>,
+    pub services: usize,
+    pub providers: usize,
+    pub receivers: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivityDeclaration {
     pub name: String,
     pub is_alias: bool,
+    /// Falso só para `android:enabled="false"` literal.
+    pub enabled: bool,
+    /// Activity alvo de um alias, com nome completo.
+    pub target_activity: Option<String>,
 }
 
 pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
@@ -84,6 +115,25 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                         package = plain(attributes, "package");
                         manifest.version_code = int(attributes, VERSION_CODE);
                         manifest.version_name = string(attributes, VERSION_NAME);
+                        manifest.shared_user_id = string(attributes, SHARED_USER_ID);
+                    }
+                    (Some("manifest"), "uses-permission") => {
+                        if let Some(permission) = string(attributes, NAME) {
+                            manifest.permissions.push(permission);
+                        }
+                    }
+                    (Some("manifest"), "application") => {
+                        manifest.processes.extend(string(attributes, PROCESS));
+                    }
+                    (Some("application"), "service" | "provider" | "receiver")
+                        if stack.len() == 2 =>
+                    {
+                        manifest.processes.extend(string(attributes, PROCESS));
+                        match name.as_str() {
+                            "service" => manifest.services += 1,
+                            "provider" => manifest.providers += 1,
+                            _ => manifest.receivers += 1,
+                        }
                     }
                     (None, other) => return Err(format!("raiz `{other}`; esperado `manifest`")),
                     (Some("manifest"), "uses-sdk") => {
@@ -93,9 +143,12 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                     (Some("application"), "activity" | "activity-alias") if stack.len() == 2 => {
                         let name_attr = string(attributes, NAME)
                             .ok_or_else(|| format!("<{name}> sem android:name"))?;
+                        manifest.processes.extend(string(attributes, PROCESS));
                         activity = Some(ActivityDeclaration {
                             name: name_attr,
                             is_alias: name == "activity-alias",
+                            enabled: !matches!(find(attributes, ENABLED), Some(Value::Bool(false))),
+                            target_activity: string(attributes, TARGET_ACTIVITY),
                         });
                         activity_is_launcher = false;
                     }
@@ -122,7 +175,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                     }
                     "activity" | "activity-alias" if stack.len() == 2 => {
                         if let Some(declaration) = activity.take() {
-                            if activity_is_launcher && manifest.launcher_activity.is_none() {
+                            if activity_is_launcher
+                                && declaration.enabled
+                                && manifest.launcher_activity.is_none()
+                            {
                                 manifest.launcher_activity = Some(declaration.name.clone());
                             }
                             manifest.activity_declarations.push(declaration);
@@ -146,6 +202,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
         .map(|name| qualify(&manifest.package, &name));
     for activity in &mut manifest.activity_declarations {
         activity.name = qualify(&manifest.package, &activity.name);
+        activity.target_activity = activity
+            .target_activity
+            .take()
+            .map(|name| qualify(&manifest.package, &name));
     }
     manifest.activities = manifest.activity_declarations.len();
     Ok(manifest)
@@ -225,6 +285,225 @@ mod tests {
         assert_eq!(qualify("dev.app", ".Main"), "dev.app.Main");
         assert_eq!(qualify("dev.app", "Main"), "dev.app.Main");
         assert_eq!(qualify("dev.app", "other.pkg.Main"), "other.pkg.Main");
+    }
+
+    enum V {
+        S(&'static str),
+        B(bool),
+    }
+
+    // A tree element: name, android: attributes, children.
+    struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
+
+    const IDS: [(&str, u32); 7] = [
+        ("name", 0x0101_0003),
+        ("sharedUserId", 0x0101_000b),
+        ("enabled", 0x0101_000e),
+        ("process", 0x0101_0011),
+        ("targetActivity", 0x0101_0202),
+        ("versionCode", 0x0101_021b),
+        ("package", 0),
+    ];
+
+    // The attribute names of IDS lead the pool, so the resource map resolves
+    // them by identifier, as aapt2 emits.
+    fn compile(root: &E, package: &str) -> Vec<u8> {
+        fn chunk(kind: u16, header: u16, body: &[u8]) -> Vec<u8> {
+            let mut out = kind.to_le_bytes().to_vec();
+            out.extend(header.to_le_bytes());
+            out.extend(((8 + body.len()) as u32).to_le_bytes());
+            out.extend(body);
+            out
+        }
+        let mut pool: Vec<String> = IDS.iter().map(|(n, _)| n.to_string()).collect();
+        pool.push(ANDROID_NS.into());
+        let mut index = |s: &str, pool: &mut Vec<String>| -> u32 {
+            match pool.iter().position(|p| p == s) {
+                Some(i) => i as u32,
+                None => {
+                    pool.push(s.into());
+                    (pool.len() - 1) as u32
+                }
+            }
+        };
+        let mut nodes = Vec::new();
+        fn walk(
+            e: &E,
+            root: bool,
+            package: &str,
+            pool: &mut Vec<String>,
+            index: &mut dyn FnMut(&str, &mut Vec<String>) -> u32,
+            nodes: &mut Vec<Vec<u8>>,
+        ) {
+            let ns = index(ANDROID_NS, pool);
+            let name = index(e.0, pool);
+            let mut attrs = Vec::new();
+            if root {
+                let (key, value) = (index("package", pool), index(package, pool));
+                attrs.push((u32::MAX, key, value, 0x03u8, value));
+            }
+            for (key, value) in &e.1 {
+                let key = index(key, pool);
+                let (raw, kind, data) = match value {
+                    V::S(v) => {
+                        let i = index(v, pool);
+                        (i, 0x03, i)
+                    }
+                    V::B(b) => (u32::MAX, 0x12, if *b { u32::MAX } else { 0 }),
+                };
+                attrs.push((ns, key, raw, kind, data));
+            }
+            let mut body = vec![0u8; 8]; // line, comment
+            body.extend(u32::MAX.to_le_bytes());
+            body.extend(name.to_le_bytes());
+            body.extend(20u16.to_le_bytes());
+            body.extend(20u16.to_le_bytes());
+            body.extend((attrs.len() as u16).to_le_bytes());
+            body.extend([0u8; 6]);
+            for (ns, key, raw, kind, data) in attrs {
+                body.extend(ns.to_le_bytes());
+                body.extend(key.to_le_bytes());
+                body.extend(raw.to_le_bytes());
+                body.extend(8u16.to_le_bytes());
+                body.extend([0u8, kind]);
+                body.extend(data.to_le_bytes());
+            }
+            nodes.push(chunk(0x0102, 16, &body));
+            for child in &e.2 {
+                walk(child, false, package, pool, index, nodes);
+            }
+            let mut end = vec![0u8; 8];
+            end.extend(u32::MAX.to_le_bytes());
+            end.extend(name.to_le_bytes());
+            nodes.push(chunk(0x0103, 16, &end));
+        }
+        walk(root, true, package, &mut pool, &mut index, &mut nodes);
+        let mut offsets = Vec::new();
+        let mut data = Vec::new();
+        for s in &pool {
+            offsets.extend((data.len() as u32).to_le_bytes());
+            data.extend([s.len() as u8, s.len() as u8]);
+            data.extend(s.as_bytes());
+            data.push(0);
+        }
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        let mut strings = (pool.len() as u32).to_le_bytes().to_vec();
+        strings.extend(0u32.to_le_bytes());
+        strings.extend((1u32 << 8).to_le_bytes());
+        strings.extend((28 + offsets.len() as u32).to_le_bytes());
+        strings.extend(0u32.to_le_bytes());
+        strings.extend(&offsets);
+        strings.extend(&data);
+        let mut map = Vec::new();
+        for (_, id) in &IDS[..IDS.len() - 1] {
+            map.extend(id.to_le_bytes());
+        }
+        let mut body = chunk(0x0001, 28, &strings);
+        body.extend(chunk(0x0180, 8, &map));
+        for node in nodes {
+            body.extend(node);
+        }
+        chunk(0x0003, 8, &body)
+    }
+
+    fn launcher(kind: &'static str, attrs: Vec<(&'static str, V)>) -> E {
+        let filter = E(
+            "intent-filter",
+            vec![],
+            vec![
+                E("action", vec![("name", V::S(ACTION_MAIN))], vec![]),
+                E("category", vec![("name", V::S(CATEGORY_LAUNCHER))], vec![]),
+            ],
+        );
+        E(kind, attrs, vec![filter])
+    }
+
+    #[test]
+    fn a_disabled_alias_is_never_the_launcher() {
+        let app = E(
+            "application",
+            vec![],
+            vec![
+                E("activity", vec![("name", V::S(".Splash"))], vec![]),
+                launcher(
+                    "activity-alias",
+                    vec![
+                        ("name", V::S(".Splash.Grey")),
+                        ("enabled", V::B(false)),
+                        ("targetActivity", V::S(".Splash")),
+                    ],
+                ),
+                launcher(
+                    "activity-alias",
+                    vec![
+                        ("name", V::S(".Splash.Green")),
+                        ("enabled", V::B(true)),
+                        ("targetActivity", V::S(".Splash")),
+                    ],
+                ),
+            ],
+        );
+        let root = E("manifest", vec![], vec![app]);
+        let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+        assert_eq!(
+            manifest.launcher_activity.as_deref(),
+            Some("dev.calc.Splash.Green")
+        );
+        assert_eq!(manifest.activities, 3);
+        let grey = &manifest.activity_declarations[1];
+        assert!(grey.is_alias && !grey.enabled);
+        assert_eq!(grey.target_activity.as_deref(), Some("dev.calc.Splash"));
+        assert!(manifest.activity_declarations[0].enabled);
+        assert!(manifest.shared_user_id.is_none() && manifest.processes.is_empty());
+    }
+
+    #[test]
+    fn records_permissions_processes_shared_user_and_components() {
+        let app = E(
+            "application",
+            vec![("process", V::S(":app"))],
+            vec![
+                launcher(
+                    "activity",
+                    vec![("name", V::S(".Main")), ("process", V::S(":ui"))],
+                ),
+                E(
+                    "service",
+                    vec![("name", V::S(".Sync")), ("process", V::S(":sync"))],
+                    vec![],
+                ),
+                E("provider", vec![("name", V::S(".Init"))], vec![]),
+                E("receiver", vec![("name", V::S(".Boot"))], vec![]),
+                E("receiver", vec![("name", V::S(".Locale"))], vec![]),
+            ],
+        );
+        let root = E(
+            "manifest",
+            vec![("sharedUserId", V::S("android.uid.system"))],
+            vec![
+                E(
+                    "uses-permission",
+                    vec![("name", V::S("android.permission.INTERNET"))],
+                    vec![],
+                ),
+                E("permission", vec![("name", V::S("dev.app.OWN"))], vec![]),
+                app,
+            ],
+        );
+        let manifest = parse(&compile(&root, "dev.app")).unwrap();
+        assert_eq!(manifest.permissions, ["android.permission.INTERNET"]);
+        assert_eq!(
+            manifest.shared_user_id.as_deref(),
+            Some("android.uid.system")
+        );
+        assert_eq!(manifest.processes, [":app", ":ui", ":sync"]);
+        assert_eq!(
+            (manifest.services, manifest.providers, manifest.receivers),
+            (1, 1, 2)
+        );
+        assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
     }
 
     #[test]

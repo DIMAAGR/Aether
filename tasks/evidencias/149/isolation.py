@@ -50,11 +50,17 @@ def main():
     for name, process in peers:
         codes[name] = finish(name, process)
     print(f"exit codes: {codes}")
+    recent = [path for path in SESSIONS.glob("activity-*") if path.stat().st_mtime >= started]
+    # The CLI names a locked screen only when the presenter's failure reaches
+    # it. The presenter's own line is authoritative.
+    if any(codes.values()) and any(
+            "screen_locked=1" in log.read_text(errors="replace").splitlines()
+            for path in recent for log in path.glob("preview.stdout")):
+        LOCKED.append("preview")
     if LOCKED:
         print(f"BLOCKED: macOS screen locked during {LOCKED}")
         raise SystemExit(BLOCKED)
-    sessions = [path for path in SESSIONS.glob("activity-*")
-                if path.stat().st_mtime >= started
+    sessions = [path for path in recent if (path / "activity-probe.stderr").is_file()
                 and PACKAGE in (path / "activity-probe.stderr").read_text(errors="replace")]
     if len(sessions) != 1:
         raise SystemExit(f"expected one isolation session, found {sessions}")

@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use crate::android::visual_fixture::VisualFixture;
+use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 const APK: &str = "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826";
 const PROFILE: &str = include_str!("activity.args");
 
@@ -80,7 +80,7 @@ pub fn window(name: &str, apk: &Path, seconds: u16) -> io::Result<bool> {
     execute(name, apk, false, true, Some(seconds))
 }
 
-fn visual_environment(name: &str, app: VisualFixture) -> bool {
+fn visual_environment(name: &str, app: AdmittedApp) -> bool {
     name.strip_prefix(&format!("m06-{}-", app.stem()))
         .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
 }
@@ -110,7 +110,7 @@ pub fn confine_worker() -> io::Result<Option<Duration>> {
 #[cfg(feature = "native-launch-client")]
 #[doc(hidden)]
 pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
-    let app = VisualFixture::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
+    let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
     let (signer, component) = catalog::Entry::pins(app)?;
     let mut cert = [0; 32];
     for (i, byte) in cert.iter_mut().enumerate() {
@@ -159,7 +159,7 @@ fn execute(
     }
     let digest = sha256_hex(&fs::read(apk)?);
     let fixture = if visual {
-        let app = VisualFixture::from_digest(&digest).ok_or(io::ErrorKind::InvalidInput)?;
+        let app = AdmittedApp::from_digest(&digest).ok_or(io::ErrorKind::InvalidInput)?;
         let expected = format!("{}.apk", app.stem());
         if apk.file_name() != Some(expected.as_ref()) || !visual_environment(name, app) {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -308,7 +308,7 @@ fn session(
     let mut command = Command::new("python3");
     #[cfg(feature = "counter-audit")]
     let audit = logging == LaunchLogs::Full
-        && digest == VisualFixture::Counter.digest()
+        && digest == VisualFixture::Counter.app().digest()
         && matches!(
             phase,
             Phase::Preview(Some(25), Some(Launch { marks: Some(_), .. }))
@@ -607,7 +607,7 @@ fn session(
     }
     // The Core's own proof of PackageManager's record of the admitted app,
     // after every writer exited and before the session logs are retired.
-    let recorded = match VisualFixture::from_digest(digest) {
+    let recorded = match AdmittedApp::from_digest(digest) {
         Some(app) if hosted && result.success() && observed.is_ok() => {
             package_list::verify(session_logs, app)
         }

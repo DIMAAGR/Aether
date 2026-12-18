@@ -295,12 +295,12 @@ pub unsafe fn supervise_session_properties_fixture(
 // SDK fixture, never inferred from a shared UID or a missing Binder lookup.
 fn visual_product(
     roles: impl Iterator<Item = BinderFixturePrincipal>,
-) -> Option<crate::android::visual_fixture::VisualFixture> {
+) -> Option<crate::android::admission::AdmittedApp> {
     use BinderFixturePrincipal::*;
     let mut found = None;
     for role in roles {
         match role {
-            // Every pinned SDK fixture in VisualFixture::ALL was reviewed.
+            // Every admitted app runs without a camera provider (AdmittedApp).
             VisualProbe(app) if found.is_none() => found = Some(app),
             VisualProbe(_) | ActivityProbe | HomeProbe | SystemUi => return None,
             _ => {}
@@ -311,10 +311,10 @@ fn visual_product(
 
 #[test]
 fn visual_product_requires_one_reviewed_consumer() {
-    use crate::android::visual_fixture::VisualFixture;
+    use crate::android::admission::AdmittedApp;
     use BinderFixturePrincipal::*;
     assert_eq!(visual_product([SystemServer].into_iter()), None);
-    for app in VisualFixture::ALL {
+    for app in AdmittedApp::all() {
         let role = VisualProbe(app);
         assert_eq!(
             visual_product([SystemServer, role, Shell].into_iter()),
@@ -355,7 +355,7 @@ fn provisioning_has_no_application_or_allocator() {
         HomeProbe,
         SystemUi,
         GraphicsAllocator,
-        VisualProbe(crate::android::visual_fixture::VisualFixture::Counter),
+        VisualProbe(crate::android::visual_fixture::VisualFixture::Counter.app()),
     ] {
         assert!(!provisioning_roles(valid.into_iter().chain([role])));
     }

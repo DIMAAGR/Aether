@@ -26,7 +26,7 @@ pub(super) struct Domain {
     roles: Vec<String>,
     launch: Option<&'static str>,
     window: bool,
-    app: Option<VisualFixture>,
+    app: Option<AdmittedApp>,
 }
 
 const PROPERTIES: [&str; 4] = ["system_server", "lmkd", "lmkd", "servicemanager"];

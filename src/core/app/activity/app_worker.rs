@@ -59,7 +59,7 @@ impl Worker {
         host: &visual_request::Hosted<'_>,
         store: &Path,
         installed: &File,
-        app: VisualFixture,
+        app: AdmittedApp,
         sequence: u64,
         interactive: bool,
     ) -> io::Result<Self> {
@@ -126,7 +126,7 @@ impl Worker {
             .stdin(Stdio::piped())
             .stdout(log(logs, "activity-probe.stdout")?)
             .stderr(log(logs, "activity-probe.stderr")?);
-        if app == VisualFixture::Counter && host.counter_text {
+        if app.is(VisualFixture::Counter) && host.counter_text {
             command.env("AETHER_TEST_COUNTER_TEXT", "1");
         }
         if host.decisions.trace {

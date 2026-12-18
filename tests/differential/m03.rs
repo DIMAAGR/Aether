@@ -155,7 +155,7 @@ const HOME_INSTALL_CLIENT_SHA: &str =
 const INSTALL_CLIENT_SHA: &str = "8457d4547257f8e6cdd052d788414644b13edabb646677e9c6bc2810ddcdedb1";
 const LEGACY_INSTALL_CLIENT_SHA: &str =
     "19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b";
-use aether::android::visual_fixture::VisualFixture;
+use aether::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -197,8 +197,7 @@ fn binder_fixture_principal(
     match value {
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
         role if role.starts_with("visual-") => {
-            let app = VisualFixture::ALL
-                .into_iter()
+            let app = AdmittedApp::all()
                 .find(|app| role.strip_prefix("visual-") == Some(app.stem()))
                 .ok_or("unknown visual role")?;
             Ok(aether::linux::BinderFixturePrincipal::VisualProbe(app))
@@ -1498,7 +1497,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let visual = std::env::var("AETHER_TEST_INSTALLED_HASH")
         .ok()
         .filter(|_| !home_app)
-        .and_then(|hash| VisualFixture::from_digest(&hash));
+        .and_then(|hash| AdmittedApp::from_digest(&hash));
     let probe_app = home_app || std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
     if probe_app && std::env::var_os("AETHER_TEST_SYSTEM_UI_SEQUENCE").is_some() {
         return Err("conflicting launch profiles".into());
@@ -1926,7 +1925,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     ];
     if activity_thread_probe
         && probe_app
-        && visual == Some(VisualFixture::Counter)
+        && visual.is_some_and(|app| app.is(VisualFixture::Counter))
         && std::env::var_os("AETHER_TEST_COUNTER_TEXT").as_deref()
             == Some(std::ffi::OsStr::new("1"))
     {
@@ -3243,8 +3242,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let mode = match (visual, mode, launch_activity) {
                             (None, _, _) => mode,
                             (Some(file), "hosted", false) | (Some(file), "direct", true) => {
-                                let app = VisualFixture::ALL
-                                    .into_iter()
+                                let app = AdmittedApp::all()
                                     .find(|app| file.strip_suffix(".apk") == Some(app.stem()))
                                     .ok_or("unsupported visual fixture")?;
                                 visual_mode = format!("visual-{}", app.package());

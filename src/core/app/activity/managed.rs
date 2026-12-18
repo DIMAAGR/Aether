@@ -129,7 +129,7 @@ impl Plan {
         let (step, identity, cache) = match phase {
             Phase::Install => (Step::Stop, Vec::new(), None),
             Phase::Prepare | Phase::Preview(_, Some(_)) => {
-                let app = VisualFixture::from_digest(digest).ok_or(io::ErrorKind::InvalidData)?;
+                let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidData)?;
                 command
                     .env("AETHER_TEST_REOPEN_USERS", "1")
                     .env("AETHER_TEST_DIRECT_SERVER", "1")
@@ -484,7 +484,7 @@ mod tests {
             plan: Plan {
                 command: Command::new("unused"),
                 step: Step::Select(9),
-                identity: catalog::Entry::identity(VisualFixture::Counter)?,
+                identity: catalog::Entry::identity(VisualFixture::Counter.app())?,
                 cache: Some(Default::default()),
                 dispatch: Default::default(),
                 trace: false,

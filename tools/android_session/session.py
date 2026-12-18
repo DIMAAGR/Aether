@@ -2361,7 +2361,33 @@ def verify_home(directory):
 
 
 VISUAL_ROOT = ROOT / "tests/fixtures/visual-probes"
-VISUAL_FILES = dict(line.split() for line in (VISUAL_ROOT / "signed.lock").read_text().splitlines())
+ADMITTED = ROOT / "src/subsystems/android/admitted-apps.lock"
+
+
+def admitted_rows():
+    """The Core's admission registry (admission.rs), in the same order: the
+    signed SDK fixtures, then the reviewed third-party rows. Each row is
+    digest, file, signer, package, versionCode and launcher."""
+    pins = [row.split(" ") for row in (VISUAL_ROOT / "verified.lock").read_text().splitlines()]
+    rows = {}
+    for digest, file in map(str.split, (VISUAL_ROOT / "signed.lock").read_text().splitlines()):
+        row, = [pin for pin in pins if pin[:2] == [digest, file]]
+        rows[digest] = row
+    for line in ADMITTED.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        row = line.split(" ")
+        if len(row) != 6 or row[0] in rows or row[3].startswith("dev.aether."):
+            raise RuntimeError("admitted-apps.lock row")
+        rows[row[0]] = row
+    return rows
+
+
+VISUAL_ROWS = admitted_rows()
+VISUAL_FILES = {digest: row[1] for digest, row in VISUAL_ROWS.items()}
+# Only the SDK fixtures are rebuilt from source. A third-party row is pinned
+# by digest and signer alone.
+FIXTURE_FILES = dict(map(str.split, (VISUAL_ROOT / "signed.lock").read_text().splitlines()))
 
 
 # One Core catalog record per adapter process. Outside LAB, preparation and
@@ -2381,8 +2407,8 @@ def installed_package(activity):
         if not activity or activity[1] != CORE_CATALOG["digest"]:
             raise RuntimeError("package outside the pinned Core catalog record")
         return CORE_CATALOG["package"]
-    name = VISUAL_FILES.get(activity[1]) if activity else None
-    return "dev.aether.probes." + Path(name).stem if name else "dev.aether.activityprobe"
+    row = VISUAL_ROWS.get(activity[1]) if activity else None
+    return row[3] if row else "dev.aether.activityprobe"
 
 
 def read_catalog(channel, digest):
@@ -2397,12 +2423,11 @@ def read_catalog(channel, digest):
     if len(data) != size:
         raise ValueError("short catalog record")
     code, signer, pkg, target = data.decode("ascii").split(" ")
-    pins = (VISUAL_ROOT / "verified.lock").read_text().splitlines()
-    # Oracle only: the fixture table must agree before the record is pinned.
-    if (code != digest or digest not in VISUAL_FILES or CORE_CATALOG
-            or pkg != "dev.aether.probes." + Path(VISUAL_FILES[digest]).stem
-            or pins.count(f"{digest} {VISUAL_FILES[digest]} {signer} {pkg} 1 {target}") != 1
-            or not re.fullmatch(r"dev\.aether\.visualprobes\.[A-Za-z]+Activity", target)):
+    row = VISUAL_ROWS.get(digest)
+    # Oracle only: the admission registry must agree before the record is pinned.
+    if (code != digest or row is None or CORE_CATALOG
+            or [signer, pkg, target] != [row[2], row[3], row[5]]
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)+", target)):
         raise ValueError("catalog identity mismatch")
     return signer, target, pkg
 
@@ -2432,10 +2457,9 @@ def visual_identity(digest, component):
     LAB both come from the pinned Core record; LAB reads the same pin file."""
     package = installed_package((None, digest))
     if component is None and LAB:
-        rows = [row.split() for row in (VISUAL_ROOT / "verified.lock").read_text().splitlines()]
-        found = [row[5] for row in rows if len(row) == 6 and row[0] == digest and row[3] == package]
-        component = found[0] if len(found) == 1 else None
-    if (component is None or not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+", package)
+        row = VISUAL_ROWS.get(digest)
+        component = row[5] if row and row[3] == package else None
+    if (component is None or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+", package)
             or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)+", component)
             or max(len(package), len(component)) > 255):
         raise ValueError("visual identity outside the pinned record")
@@ -2443,6 +2467,8 @@ def visual_identity(digest, component):
 
 
 def verify_activity(directory, digest):
+    if digest in VISUAL_FILES and digest not in FIXTURE_FILES:
+        return verify_admitted(directory / VISUAL_FILES[digest], digest)
     if digest in VISUAL_FILES:
         name = VISUAL_FILES[digest]
         original = name.removesuffix(".apk") + "-unsigned.apk"
@@ -2456,11 +2482,7 @@ def verify_activity(directory, digest):
                           {"META-INF/ACTIVITY.EC", "META-INF/ACTIVITY.SF"})
 
 
-def verify_fixture(apk, digest, base, expected, signatures):
-    if hashlib.sha256(apk.read_bytes()).hexdigest() != digest:
-        raise ValueError("unexpected signed APK")
-    if hashlib.sha256(base.read_bytes()).hexdigest() != expected:
-        raise ValueError("unexpected Activity fixture")
+def certificate(apk):
     sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
     output = subprocess.check_output([sdk / "build-tools/36.1.0/apksigner", "verify",
                                       "--min-sdk-version", "35", "--print-certs", apk], text=True)
@@ -2468,6 +2490,25 @@ def verify_fixture(apk, digest, base, expected, signatures):
                if row.startswith("Signer #") and " certificate SHA-256 digest: " in row]
     if len(signer) != 64 or any(c not in "0123456789abcdef" for c in signer):
         raise ValueError("invalid certificate digest")
+    return signer
+
+
+def verify_admitted(apk, digest):
+    """A reviewed third-party row: the exact APK and its pinned signer."""
+    if hashlib.sha256(apk.read_bytes()).hexdigest() != digest:
+        raise ValueError("unexpected admitted APK")
+    signer = certificate(apk)
+    if signer != VISUAL_ROWS[digest][2]:
+        raise ValueError("admitted APK signer differs")
+    return signer
+
+
+def verify_fixture(apk, digest, base, expected, signatures):
+    if hashlib.sha256(apk.read_bytes()).hexdigest() != digest:
+        raise ValueError("unexpected signed APK")
+    if hashlib.sha256(base.read_bytes()).hexdigest() != expected:
+        raise ValueError("unexpected Activity fixture")
+    signer = certificate(apk)
     with zipfile.ZipFile(base) as original, zipfile.ZipFile(apk) as signed:
         entries = set(original.namelist()) | signatures | {"META-INF/MANIFEST.MF"}
         if (len(signed.namelist()) != len(entries) or set(signed.namelist()) != entries
@@ -2616,9 +2657,8 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                     view.stdin.close()  # closing removes this write filter
 
 
-def present_visual(endpoint, app, logs, binary, storage, broker, server, title, hold, host_input, core):
+def present_visual(endpoint, app, logs, binary, storage, broker, server, title, hold, host_input, core, package):
     fd = endpoint.fileno()
-    package = "dev.aether.probes." + title.lower()
 
     core.lifecycle(b"A", app, logs)
 
@@ -2993,7 +3033,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
                 wake_client(None)
                 if not setup:
                     pkg = installed_package(inputs)
-                    target = core.component or ("dev.aether.visualprobes." + Path(visual).stem.capitalize() + "Activity")
+                    target = core.component or VISUAL_ROWS[inputs[1]][5]
                     await_line(client, logs / "installer.stdout",
                                f"PackageManager resolved {pkg}/{target} uid=10009", suffix=True)
                     if client.poll() is not None:
@@ -3011,7 +3051,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
     marker = ("direct: provisioned user without application launch" if setup else
               "PackageInstaller committed " + HOME if mode == "install-home" else
               "no-home: user locked and component unavailable" if mode == "no-home" else
-              f"ActivityManager accepted {installed_package(inputs)}/dev.aether.visualprobes.{Path(visual).stem.capitalize()}Activity" if launch and visual else
+              f"ActivityManager accepted {installed_package(inputs)}/{VISUAL_ROWS[inputs[1]][5]}" if launch and visual else
               "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
               "PackageInstaller committed " + installed_package(inputs))
     if mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines():
@@ -3951,7 +3991,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 else:
                                     try:
                                         present_visual(receiver, app, logs, binary, storage, broker, probe,
-                                                       title, visual_window, host_input, core)
+                                                       title, visual_window, host_input, core,
+                                                       installed_package(install_activity))
                                         core.lifecycle(b"D", app, logs)
                                     except (RuntimeError, BrokenPipeError) as error:
                                         if app.poll() is None:

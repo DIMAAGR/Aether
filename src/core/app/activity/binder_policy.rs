@@ -120,7 +120,7 @@ mod tests {
             None,
             &Command::new("unused"),
             Path::new("counter.apk"),
-            VisualFixture::Counter.digest(),
+            VisualFixture::Counter.app().digest(),
             Default::default(),
         )
         .unwrap();
@@ -137,7 +137,7 @@ mod tests {
                 None,
                 &Command::new("unused"),
                 Path::new("counter.apk"),
-                VisualFixture::Counter.digest(),
+                VisualFixture::Counter.app().digest(),
                 Default::default()
             )
             .is_err()

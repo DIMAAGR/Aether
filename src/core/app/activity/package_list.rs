@@ -63,7 +63,7 @@ fn check(bytes: &[u8], package: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn verify(logs: &Path, app: VisualFixture) -> io::Result<()> {
+pub(super) fn verify(logs: &Path, app: AdmittedApp) -> io::Result<()> {
     let mut dir = package_cache::directory(logs)?;
     for part in [b"session".as_slice(), b"data", b"system"] {
         dir = private_files::open_directory(&dir, part)?;
@@ -152,16 +152,16 @@ mod tests {
         fs::create_dir_all(&system)?;
         let list = system.join("packages.list");
         let result = (|| -> io::Result<()> {
-            assert!(verify(&root, VisualFixture::Counter).is_err());
+            assert!(verify(&root, VisualFixture::Counter.app()).is_err());
             fs::write(&list, SYSTEM.to_owned() + &app(None))?;
-            verify(&root, VisualFixture::Counter)?;
-            assert!(verify(&root, VisualFixture::Hello).is_err());
+            verify(&root, VisualFixture::Counter.app())?;
+            assert!(verify(&root, VisualFixture::Hello.app()).is_err());
             fs::hard_link(&list, root.join("alias"))?;
-            assert!(verify(&root, VisualFixture::Counter).is_err());
+            assert!(verify(&root, VisualFixture::Counter.app()).is_err());
             fs::remove_file(root.join("alias"))?;
             fs::rename(&list, root.join("moved"))?;
             std::os::unix::fs::symlink(root.join("moved"), &list)?;
-            assert!(verify(&root, VisualFixture::Counter).is_err());
+            assert!(verify(&root, VisualFixture::Counter.app()).is_err());
             Ok(())
         })();
         fs::remove_dir_all(&root)?;

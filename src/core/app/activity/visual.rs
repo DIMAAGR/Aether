@@ -5,13 +5,12 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
-fn named(target: &str) -> Option<VisualFixture> {
-    VisualFixture::ALL
-        .into_iter()
+fn named(target: &str) -> Option<AdmittedApp> {
+    AdmittedApp::all()
         .find(|app| target == app.package() || target.eq_ignore_ascii_case(app.stem()))
 }
 
-fn source(path: &Path) -> io::Result<(VisualFixture, Vec<u8>)> {
+fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
     const LIMIT: u64 = 16 * 1024 * 1024;
     if !path.symlink_metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -28,16 +27,16 @@ fn source(path: &Path) -> io::Result<(VisualFixture, Vec<u8>)> {
     }
     let mut bytes = Vec::new();
     file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    let app = VisualFixture::from_digest(&sha256_hex(&bytes)).ok_or_else(|| {
+    let app = AdmittedApp::from_digest(&sha256_hex(&bytes)).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "APK fora do perfil visual assinado",
+            "APK sem linha revisada no registro de admissão (AET-062)",
         )
     })?;
     Ok((app, bytes))
 }
 
-fn installed(root: &Path, app: VisualFixture) -> PathBuf {
+fn installed(root: &Path, app: AdmittedApp) -> PathBuf {
     root.join(format!("installed-{}", app.package()))
 }
 
@@ -70,7 +69,7 @@ fn reserve(dir: &Path) -> io::Result<Reservation> {
 fn resolve_locked(
     reservation: &Reservation,
     lease: &volume::Lease,
-    app: VisualFixture,
+    app: AdmittedApp,
 ) -> io::Result<catalog::Entry> {
     let name = format!("{}.apk", app.stem());
     let (bytes, _) = private_files::read_object(&reservation.0, name.as_bytes(), 16 * 1024 * 1024)?;
@@ -95,7 +94,7 @@ fn open(
     dir: &Path,
     reservation: &Reservation,
     lease: &volume::Lease,
-    app: VisualFixture,
+    app: AdmittedApp,
     hold: u16,
     logs: LaunchLogs,
     start: Option<i64>,
@@ -217,7 +216,7 @@ fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<b
 
 #[test]
 fn aliases_are_explicit_and_paths_are_never_aliases() {
-    for app in VisualFixture::ALL {
+    for app in AdmittedApp::all() {
         assert_eq!(named(app.package()), Some(app));
         assert_eq!(named(&app.stem().to_uppercase()), Some(app));
         assert_eq!(named(&format!("./{}", app.stem())), None);

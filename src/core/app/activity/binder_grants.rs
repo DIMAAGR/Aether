@@ -10,7 +10,7 @@ pub(super) struct Session {
     pub(super) store: PathBuf,
     pub(super) binding: volume::Binding,
     pub(super) reopen: bool,
-    pub(super) app: Option<VisualFixture>,
+    pub(super) app: Option<AdmittedApp>,
 }
 
 fn private(dir: File) -> io::Result<File> {

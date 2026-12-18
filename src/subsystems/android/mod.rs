@@ -1,5 +1,6 @@
 //! Contratos e artefatos do Android: pacotes APK e seus componentes.
 
+pub mod admission;
 pub mod audio;
 #[cfg(feature = "keystore")]
 mod binary_xml;

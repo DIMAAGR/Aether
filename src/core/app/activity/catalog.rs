@@ -3,48 +3,75 @@
 use super::*;
 
 const NAME: &[u8] = b"launcher-v1";
-const CERTIFICATES: &str = include_str!("../../../../tests/fixtures/visual-probes/verified.lock");
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Entry {
     pub owner: [u8; 16],
-    pub app: VisualFixture,
+    pub app: AdmittedApp,
     pub component: &'static str,
     signer: &'static str,
 }
 
-impl Entry {
-    pub(super) fn pins(app: VisualFixture) -> io::Result<(&'static str, &'static str)> {
-        let mut pins = CERTIFICATES.lines().filter_map(|row| {
-            let mut parts = row.split_ascii_whitespace();
-            let hash = parts.next()?;
-            let name = parts.next()?;
-            let signer = parts.next()?;
-            let package = parts.next()?;
-            let version = parts.next()?;
-            let component = parts.next()?;
-            (parts.next().is_none()
-                && package == app.package()
-                && version == "1"
-                && component.starts_with("dev.aether.visualprobes.")
-                && component.ends_with("Activity")
-                && hash == app.digest()
-                && name.strip_suffix(".apk") == Some(app.stem())
-                && signer.len() == 64
-                && signer.bytes().all(|b| b.is_ascii_hexdigit()))
-            .then_some((signer, component))
-        });
-        let (signer, component) = pins.next().ok_or(DENIED)?;
-        if pins.next().is_some() {
-            return Err(DENIED.into());
+/// The admission profile of AET-062 for one reviewed row. Each refusal names
+/// the item. The digest is pinned by the caller and fixes the signer.
+pub(super) fn admit(
+    app: AdmittedApp,
+    inventory: &crate::android::package::Inventory,
+) -> Result<(), &'static str> {
+    let manifest = &inventory.manifest;
+    let launcher = manifest
+        .activity_declarations
+        .iter()
+        .find(|a| Some(&a.name) == manifest.launcher_activity.as_ref());
+    if inventory.sha256 != app.digest() {
+        return Err("digest fora do registro");
+    }
+    if manifest.package != app.package() {
+        return Err("pacote diferente do registro");
+    }
+    if manifest.version_code != Some(app.version()) {
+        return Err("versionCode diferente do registro");
+    }
+    // The first enabled MAIN/LAUNCHER component, as PackageManager resolves
+    // it. ActivityManager resolves an alias to its declared target.
+    match launcher {
+        Some(a) if a.name == app.launcher() && a.enabled => {}
+        _ => return Err("launcher diferente do registro"),
+    }
+    if let Some(target) = launcher.and_then(|a| a.target_activity.as_ref()) {
+        if !manifest
+            .activity_declarations
+            .iter()
+            .any(|a| &a.name == target && !a.is_alias)
+        {
+            return Err("alias do launcher sem Activity alvo declarada");
         }
-        Ok((signer, component))
+    } else if launcher.is_some_and(|a| a.is_alias) {
+        return Err("alias do launcher sem Activity alvo declarada");
+    }
+    if manifest.shared_user_id.is_some() {
+        return Err("sharedUserId");
+    }
+    // One worker per app: every component runs in the package's process.
+    if manifest.processes.iter().any(|p| p != &manifest.package) {
+        return Err("processo além do principal");
+    }
+    if !inventory.native.is_empty() && !inventory.native.iter().any(|l| l.abi == "arm64-v8a") {
+        return Err("código nativo sem arm64-v8a");
+    }
+    Ok(())
+}
+
+impl Entry {
+    /// The reviewed signer and launcher of an admitted row.
+    pub(super) fn pins(app: AdmittedApp) -> io::Result<(&'static str, &'static str)> {
+        Ok((app.signer(), app.launcher()))
     }
     /// The package and launcher frames HeadlessServer reads after its visual
     /// selector, as Java modified UTF-8 (ASCII only). Taken from the pinned
     /// record alone, never from the adapter or the application.
-    pub(super) fn identity(app: VisualFixture) -> io::Result<Vec<u8>> {
+    pub(super) fn identity(app: AdmittedApp) -> io::Result<Vec<u8>> {
         let (_, component) = Self::pins(app)?;
         let mut frames = Vec::new();
         for name in [app.package(), component] {
@@ -57,7 +84,7 @@ impl Entry {
         Ok(frames)
     }
 
-    fn pinned(app: VisualFixture, owner: [u8; 16]) -> io::Result<Self> {
+    fn pinned(app: AdmittedApp, owner: [u8; 16]) -> io::Result<Self> {
         let (signer, component) = Self::pins(app)?;
         Ok(Self {
             owner,
@@ -70,17 +97,7 @@ impl Entry {
     fn inspect(self, bytes: &[u8]) -> io::Result<()> {
         let apk = crate::android::package::inspect(bytes)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?;
-        let manifest = apk.manifest;
-        if apk.sha256 != self.app.digest()
-            || manifest.package != self.app.package()
-            || manifest.launcher_activity.as_deref() != Some(self.component)
-            || manifest.version_code != Some(1)
-            || manifest.activities != 1
-            || manifest.activity_declarations.iter().any(|a| a.is_alias)
-        {
-            return Err(DENIED.into());
-        }
-        Ok(())
+        admit(self.app, &apk).map_err(|item| io::Error::new(DENIED, format!("admissão: {item}")))
     }
 
     // The directory is the index. Reconstruct the closed schema from the
@@ -102,7 +119,7 @@ impl Entry {
     pub(super) fn resolve(
         dir: &File,
         volume: &File,
-        app: VisualFixture,
+        app: AdmittedApp,
         bytes: &[u8],
     ) -> io::Result<Self> {
         let entry = Self::pinned(app, identity(dir)?)?;
@@ -129,7 +146,7 @@ impl Entry {
         volume: &File,
         digest: &str,
     ) -> io::Result<(UnixStream, package_cache::Setup)> {
-        let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
+        let app = AdmittedApp::from_digest(digest).ok_or(DENIED)?;
         let setup = package_cache::Setup::new(volume.try_clone()?, app)?;
         let entry = Self::pinned(app, setup.owner)?;
         let (mut sender, receiver) = UnixStream::pair()?;
@@ -143,7 +160,7 @@ impl Entry {
     pub(super) fn installation(client: &Path, digest: &str) -> io::Result<UnixStream> {
         use std::os::unix::fs::OpenOptionsExt;
         const LIMIT: u64 = 16 * 1024 * 1024;
-        let app = VisualFixture::from_digest(digest).ok_or(DENIED)?;
+        let app = AdmittedApp::from_digest(digest).ok_or(DENIED)?;
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -181,11 +198,115 @@ impl Entry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::android::package::{ActivityDeclaration, Inventory, Manifest, NativeLibrary};
     use std::os::unix::fs::DirBuilderExt;
+
+    fn declared(name: &str, alias: Option<&str>, enabled: bool) -> ActivityDeclaration {
+        ActivityDeclaration {
+            name: name.into(),
+            is_alias: alias.is_some(),
+            enabled,
+            target_activity: alias.map(Into::into),
+        }
+    }
+
+    // An inventory that matches the row: an enabled launcher alias over a
+    // declared Activity, a disabled sibling alias and one arm64 library.
+    fn matching(app: AdmittedApp) -> Inventory {
+        let target = format!("{}.Target", app.package());
+        Inventory {
+            size: 1,
+            sha256: app.digest().into(),
+            entries: 1,
+            manifest: Manifest {
+                package: app.package().into(),
+                version_code: Some(app.version()),
+                launcher_activity: Some(app.launcher().into()),
+                activity_declarations: vec![
+                    declared(&target, None, true),
+                    declared(&format!("{target}.Off"), Some(&target), false),
+                    declared(app.launcher(), Some(&target), true),
+                ],
+                processes: vec![app.package().into()],
+                ..Manifest::default()
+            },
+            dex: vec![],
+            native: vec![NativeLibrary {
+                abi: "arm64-v8a".into(),
+                known_abi: true,
+                path: "lib/arm64-v8a/libx.so".into(),
+                size: 1,
+                stored: true,
+                data_offset: 16384,
+                sha256: String::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn the_admission_profile_names_each_refusal() {
+        let app = VisualFixture::Counter.app();
+        assert_eq!(admit(app, &matching(app)), Ok(()));
+        let refused = |change: &dyn Fn(&mut Inventory)| {
+            let mut inventory = matching(app);
+            change(&mut inventory);
+            admit(app, &inventory).unwrap_err()
+        };
+        assert_eq!(
+            refused(&|i| i.sha256 = "0".repeat(64)),
+            "digest fora do registro"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.package = "dev.other.app".into()),
+            "pacote diferente do registro"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.version_code = Some(2)),
+            "versionCode diferente do registro"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.version_code = None),
+            "versionCode diferente do registro"
+        );
+        let off = format!("{}.Target.Off", app.package());
+        assert_eq!(
+            refused(&|i| i.manifest.launcher_activity = Some(off.clone())),
+            "launcher diferente do registro"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.activity_declarations[2].enabled = false),
+            "launcher diferente do registro"
+        );
+        assert_eq!(
+            refused(&|i| drop(i.manifest.activity_declarations.remove(0))),
+            "alias do launcher sem Activity alvo declarada"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.activity_declarations[2].target_activity = None),
+            "alias do launcher sem Activity alvo declarada"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.shared_user_id = Some("android.uid.system".into())),
+            "sharedUserId"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.processes.push(":remote".into())),
+            "processo além do principal"
+        );
+        assert_eq!(
+            refused(&|i| i.native[0].abi = "x86_64".into()),
+            "código nativo sem arm64-v8a"
+        );
+        let mut plain = matching(app);
+        plain.manifest.activity_declarations = vec![declared(app.launcher(), None, true)];
+        plain.manifest.processes.clear();
+        plain.native.clear();
+        assert_eq!(admit(app, &plain), Ok(()));
+    }
 
     #[test]
     fn identity_frames_carry_the_pinned_package_and_launcher() -> io::Result<()> {
-        for app in VisualFixture::ALL {
+        for app in AdmittedApp::all() {
             let frames = Entry::identity(app)?;
             let (_, component) = Entry::pins(app)?;
             let mut rest = &frames[..];
@@ -211,8 +332,8 @@ mod tests {
         fs::DirBuilder::new().mode(0o700).create(&root)?;
         let result: io::Result<()> = (|| {
             let dir = File::open(&root)?;
-            let entry = Entry::pinned(VisualFixture::Counter, nonce)?;
-            for app in VisualFixture::ALL {
+            let entry = Entry::pinned(VisualFixture::Counter.app(), nonce)?;
+            for app in AdmittedApp::all() {
                 let record = Entry::pinned(app, nonce)?;
                 assert_eq!(
                     record.record(&dir)? == entry.record(&dir)?,
@@ -250,7 +371,7 @@ mod tests {
 #[ignore = "requires the four signed M06 APKs"]
 fn catalog_signed_install_reopen_and_retirement() -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    for app in VisualFixture::ALL {
+    for app in AdmittedApp::all() {
         let mut owner = [0; 16];
         process::entropy(&mut owner)?;
         let root = std::env::temp_dir().join(format!(

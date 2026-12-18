@@ -496,7 +496,7 @@ impl SurfaceFlinger<'_> {
             queue.finish_sent = true;
             return Ok(());
         }
-        if *app == VisualFixture::Input && events.is_some() && queue.previous.is_some() {
+        if app.is(VisualFixture::Input) && events.is_some() && queue.previous.is_some() {
             let idle = queue.frames.is_empty();
             if self.panel.update(
                 scene.input_panel(window),
