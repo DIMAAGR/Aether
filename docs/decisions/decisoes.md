@@ -1151,3 +1151,32 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 - [AET-156](../../tasks/156-binder-jni-canonico.md)
 
 **Revisão.** Quando uma regra impedir um contrato Android demonstrado ou uma medida mostrar custo maior do que a alternativa.
+
+## ADR 082 — Qualidade idiomática de custo zero sobre o QGK
+
+**Decisão do mantenedor em 18/12/2026.** O código do Aether deve ser difícil de usar errado, fácil de expandir e simples de manter, sem custo desnecessário em execução. O QGK continua sendo a arquitetura. Os padrões de projeto servem à implementação dele e não o substituem.
+
+**Princípios permanentes.**
+
+1. **Tipos que expressam invariantes.** Newtypes e value objects para identidades, digests, caminhos, descritores e unidades. `enum` para estados e resultados fechados. Typestate onde a ordem de um ciclo de vida é um contrato. Um estado inválido não deve ser representável.
+2. **Custo zero primeiro.** Preferir:
+   - resolução em compilação;
+   - generics com trait bounds;
+   - `match` estático;
+   - `#[repr(transparent)]`;
+   - referências diretas.
+
+   Heap, `dyn`, locks, wrappers e cópias só entram com necessidade medida.
+3. **Traits só para contratos comportamentais reais**, conforme os critérios do QGK §18. Extension traits para operações coesas sobre tipos externos. Não criar uma trait por struct.
+4. **Padrões como ferramentas idiomáticas.** Factory é um construtor que valida. Strategy é um generic ou um `enum`. Adapter fica na fronteira de plataforma ou ABI. Facade é o `mod.rs`. State é typestate ou `enum`. Builder só quando a construção tem complexidade real. Não importar mecanicamente Dart, Java ou Clean Architecture.
+5. **Uma regra, um lugar.** Validações, conversões, regras de identidade e autorização e sequências de domínio repetidas viram uma operação do dono. Sem registro, gerenciador ou roteador global (ADR 008).
+6. **Erros tipados por dono.** Preservam causa e classificação. RAII e posse para todo recurso.
+7. **Fronteiras explícitas.** Dependências acíclicas pela taxonomia do RULES. FFI e ABI documentadas.
+
+**Aplicação.**
+
+- Cada mudança registra o problema, o invariante, o dono, o custo de execução e memória e os testes.
+- Mudanças no caminho quente exigem comparação do release antes e depois.
+- [AET-157](../../tasks/157-qualidade-arquitetural.md)
+
+**Revisão.** Quando uma medida mostrar custo da abstração no caminho quente, ou quando um princípio entrar em conflito com um contrato Android ou de ABI demonstrado.

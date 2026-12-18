@@ -89,6 +89,16 @@ Seguir as 13 regras do [ADR 081](docs/decisions/decisoes.md#adr-081--regras-perm
 - O laboratório continua como controle independente da produção.
 - Código nativo da ABI Android fica com o subsistema dono do contrato, separado dos módulos Rust do host.
 
+## Qualidade idiomática
+
+Seguir o [ADR 082](docs/decisions/decisoes.md#adr-082--qualidade-idiomática-de-custo-zero-sobre-o-qgk).
+
+- Tipos que tornam estados inválidos irrepresentáveis: newtypes, `enum` e typestate.
+- Abstrações resolvidas em compilação.
+- Traits só para contratos comportamentais reais.
+- Uma regra de validação, conversão, identidade ou autorização tem um único lugar.
+- Heap, `dyn`, locks, wrappers e cópias só entram com necessidade medida. Os padrões de projeto servem ao QGK e não o substituem.
+
 ## Versão e build
 
 Seguir o [ADR 078](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether). Antes de entregar, avaliar se houve nova capacidade pública ou marco (MINOR), correção compatível (PATCH) ou nova candidata da mesma versão. Incrementar o número global depois de `+` uma vez por entrega executável distinta. Não reiniciar a contagem nem incrementá-la por compilação local, documentação ou testes isolados. Registrar o motivo no histórico da tarefa.

@@ -224,6 +224,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-154 | [Catálogo progressivo de compatibilidade](154-catalogo-de-compatibilidade.md) | Aberta. Frente paralela, fora dos critérios de saída | AET-062, AET-118, AET-149, AET-153 |
 | AET-155 | [Latência em interação contínua](155-latencia-continua.md) | Futura, sem início autorizado | AET-152 |
 | AET-156 | [Uma implementação canônica de JNI do framework por processo](156-binder-jni-canonico.md) | Fase 1 refeita sobre a arquitetura real: auditoria da árvore, variantes de produção e de LAB, regras do ADR 081. Lote 1 pausado até a decisão sobre onde ficam os nativos de produção | AET-153, AET-148, ADR 039, ADR 080, ADR 081 |
+| AET-157 | [Qualidade arquitetural idiomática em Rust sobre o QGK](157-qualidade-arquitetural.md) | Fase 1: linha de base e oportunidades iniciais Q1–Q6, princípios no ADR 082 | AET-156, AET-148, ADR 081, ADR 082 |
 | AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | [Versão e build](131-dashboard.md#versão-e-build--adr-078) conferidos na CLI e no painel. Journal do executor em lote. Independente do M06 |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Concluída | AET-037 |
