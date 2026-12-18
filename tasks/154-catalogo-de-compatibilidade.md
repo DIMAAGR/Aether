@@ -46,8 +46,8 @@ A classificação final usa a escala do README: Perfect, Usable, Partial, Boots,
 | 3 | OpenCalc | com.darkempire78.opencalculator | F-Droid 3.2.0 (26426138…) | sim | Inspeção estática de 16/12 |
 | 4 | Markor | net.gsantner.markor | F-Droid 2026.10.0 (c29412e0…) | sim | Inspeção estática de 16/12 |
 | 5 | Fossify Clock | org.fossify.clock | F-Droid 1.6.0 (43cf9f0e…) | sim | Inspeção estática de 16/12 |
-| 6 | Fossify Music Player | org.fossify.musicplayer | F-Droid | não (a obter) | Não testado |
-| 7 | AOSP Music | com.android.music | imagem de referência arm64-v8a-35_r02 (1ae9e773…) | sim (`Music.apk`) | Inspeção estática de 16/12 |
+| 6 | Fossify Music Player | org.fossify.musicplayer | F-Droid 1.8.6, código 19 (bdc2adc4…) | sim (`target/compat`) | Inspeção estática de 18/12, assinante igual ao da Fossify Calculator |
+| 7 | AOSP Music | com.android.music | imagem de referência arm64-v8a-35_r02 (1ae9e773…) | sim (`Music.apk`) | Stub sem launcher (ver procedência abaixo). Variante a decidir |
 | 8 | Fossify Gallery | org.fossify.gallery | F-Droid 1.14.3 (2d330eda…) | sim | Inspeção de 16/12: limite de 16 MiB |
 | 9 | Fossify Calendar | org.fossify.calendar | F-Droid 1.12.2 (2825816d…) | sim | Inspeção estática de 16/12 |
 | 10 | Unitto | (a confirmar) | F-Droid | não | Não testado |
@@ -64,6 +64,19 @@ A classificação final usa a escala do README: Perfect, Usable, Partial, Boots,
 
 Os digests vêm do [inventário de 16/12](evidencias/118/inventory.json). Uma versão mais nova exige conferir de novo a assinatura e o digest.
 
+## Procedência dos APKs de multimídia (18/12/2026, build 49)
+
+Bateria estática (`tasks/evidencias/118/external_battery.sh`), sem executar código do APK. Em todos os casos a instalação e a execução sem linha revisada foram recusadas antes de qualquer worker, sem ambiente novo. Resultados em [external/](evidencias/118/external/).
+
+| Arquivo | Pacote · versão | Assinante | Leitura |
+|---|---|---|---|
+| `uptodown-org.fossify.musicplayer.apk` (011000da…), trazido pelo mantenedor | `com.uptodown` 7.49, alvo 36 | 822b9ca1… | **Não é o Fossify Music Player.** É o instalador da loja Uptodown, com `INSTALL_PACKAGES`, `DELETE_PACKAGES`, `ACCESS_SUPERUSER`, `QUERY_ALL_PACKAGES`, contas e identificador de anúncios. Descartado para o catálogo. [Bateria](evidencias/118/external/fossify-musicplayer-uptodown-b49.jsonl) |
+| `org.fossify.musicplayer_19.apk` (bdc2adc4…), baixado de `f-droid.org/repo` | `org.fossify.musicplayer` 1.8.6, mínimo 26, alvo 36, launcher por alias | **affdb124…, o mesmo da Fossify Calculator admitida** | Procedência conferida. Serviço de reprodução em primeiro plano (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`), `READ_MEDIA_AUDIO`, `MODIFY_AUDIO_SETTINGS`, 2 serviços, 2 provedores, 4 receptores, uma biblioteca ARM64 alinhada a 16 KiB. Alvo acima da API 35 de referência. [Bateria](evidencias/118/external/fossify-musicplayer-b49.jsonl) |
+| `Music.apk` da imagem de referência (1ae9e773…) | `com.android.music` 15, mínimo 35, alvo 30 | a40da80a… (chave da plataforma da imagem) | **Stub:** 10 classes, sem activity de launcher, só `AudioPreview` e `MusicPicker`. É o caminho de `VIEW` de áudio do Android 15, útil como cliente de `MediaPlayer`, mas não um player navegável. [Bateria](evidencias/118/external/aosp-music-reference-b49.jsonl) |
+| `aosp-music.apk` (2715e73f…), trazido pelo mantenedor | `com.ishacker.android.music` 1.3.6, mínimo 9, alvo 25 | de5dfab8… (não fixado) | Port do AOSP Music clássico por terceiro, sem fonte de publicação conferida. Pede `WRITE_SETTINGS` e `SYSTEM_ALERT_WINDOW`. Fica fora da admissão até o mantenedor indicar a origem. [Bateria](evidencias/118/external/aosp-music-b49.jsonl) |
+
+**Questão ao mantenedor:** qual variante ocupa a vaga do AOSP Music. Pode ser o stub da imagem, aberto por intenção `VIEW` de áudio, o port clássico de origem conferida, ou outra.
+
 ## Ordem e cadência
 
 1. **Fossify Calculator até Perfect.** Janelas secundárias (composição de várias camadas, escurecimento, z-order e entrada para a janela focada), recuperação do `packages.xml` e bateria funcional completa.
@@ -78,5 +91,6 @@ Os digests vêm do [inventário de 16/12](evidencias/118/inventory.json). Uma ve
 - [ ] Fossify Calculator: plano e implementação genérica das janelas secundárias.
 - [ ] Fossify Calculator: recuperação do `packages.xml` (matriz da AET-125).
 - [ ] Fossify Calculator: bateria funcional completa e classificação.
+- [x] Procedência dos APKs de multimídia (18/12): Fossify Music Player da F-Droid conferido. O arquivo da Uptodown foi descartado, e a variante do AOSP Music fica em aberto.
 - [ ] Análise prévia de Fossify Notes, AOSP Music e OpenCalc.
 - [ ] Fixture mínima de `MediaPlayer` e leitura do AOSP para a AET-153.
