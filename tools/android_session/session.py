@@ -2354,7 +2354,23 @@ VISUAL_ROOT = ROOT / "tests/fixtures/visual-probes"
 VISUAL_FILES = dict(line.split() for line in (VISUAL_ROOT / "signed.lock").read_text().splitlines())
 
 
+# One Core catalog record per adapter process. Outside LAB, preparation and
+# launch take the package name from it. Installation and LAB keep deriving the
+# fixture name. The fixture table remains a consistency oracle in read_catalog.
+CORE_CATALOG = {}
+
+
+def pin_catalog(digest, package):
+    if CORE_CATALOG or LAB or digest not in VISUAL_FILES:
+        raise RuntimeError("catalog record already pinned or not admitted")
+    CORE_CATALOG.update(digest=digest, package=package)
+
+
 def installed_package(activity):
+    if CORE_CATALOG:
+        if not activity or activity[1] != CORE_CATALOG["digest"]:
+            raise RuntimeError("package outside the pinned Core catalog record")
+        return CORE_CATALOG["package"]
     name = VISUAL_FILES.get(activity[1]) if activity else None
     return "dev.aether.probes." + Path(name).stem if name else "dev.aether.activityprobe"
 
@@ -2372,11 +2388,13 @@ def read_catalog(channel, digest):
         raise ValueError("short catalog record")
     code, signer, pkg, target = data.decode("ascii").split(" ")
     pins = (VISUAL_ROOT / "verified.lock").read_text().splitlines()
-    if (code != digest or digest not in VISUAL_FILES or pkg != installed_package((None, digest))
+    # Oracle only: the fixture table must agree before the record is pinned.
+    if (code != digest or digest not in VISUAL_FILES or CORE_CATALOG
+            or pkg != "dev.aether.probes." + Path(VISUAL_FILES[digest]).stem
             or pins.count(f"{digest} {VISUAL_FILES[digest]} {signer} {pkg} 1 {target}") != 1
             or not re.fullmatch(r"dev\.aether\.visualprobes\.[A-Za-z]+Activity", target)):
         raise ValueError("catalog identity mismatch")
-    return signer, target
+    return signer, target, pkg
 
 
 def prepared_catalog(channel, digest):
@@ -4753,9 +4771,11 @@ def parse_profile():
             with socket.socket(fileno=os.dup(0)) as prepared:
                 with open(os.devnull, "rb") as empty:
                     os.dup2(empty.fileno(), 0)
-                certificate, args.catalog_component = prepared_catalog(prepared, args.install_activity[1])
+                certificate, args.catalog_component, package = prepared_catalog(prepared, args.install_activity[1])
+            pin_catalog(args.install_activity[1], package)
         elif core_visual:
-            certificate, args.catalog_component = read_catalog(args.core_admission, args.install_activity[1])
+            certificate, args.catalog_component, package = read_catalog(args.core_admission, args.install_activity[1])
+            pin_catalog(args.install_activity[1], package)
         else:
             certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])
         if args.launch_activity:

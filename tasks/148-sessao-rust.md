@@ -260,4 +260,28 @@ Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. As [tentativas anteri
 
 Repetição integral 42/42. Formatação, catálogo, checks, recortes Rust com keystore (86) e nativo (80), hospedados, recuperação, Clippy, sete testes Python do perfil, executor com o novo evento terminal, dashboard, auditores, PTY, quadro e git diff --check. Nativo 8d9d73e7da, CLI 04d15c1110 3/3, concorrência b23fba6da3 e sem logs d870070707. CLI e00998937e, nativa 7231902f. CLI padrão restaurada.
 
-Auditorias da repetição: [sessões](evidencias/148/session32e.jsonl), [projeção nativa](evidencias/148/projection32e.jsonl), [arquivos](evidencias/148/files32e.jsonl), [E/S visual](evidencias/148/visual32e.jsonl), [artefatos](evidencias/148/artifact32e.jsonl), [reuso](evidencias/148/reuse32e.jsonl), [prontidão](evidencias/148/readiness32e.jsonl), [lançamentos](evidencias/148/launch32e.jsonl) e [Counter](evidencias/148/counter32e.jsonl). As três aberturas tiveram 16 coletas cada e 7 a 8 apresentações. O WAL instalado manteve quatro erros de índice e o temporário zero, como no build 31. [Carga do host](evidencias/148/load32.jsonl) sem compilação nem Studio durante as sessões da CLI. Na janela da nativa houve processos de build em 27 de 43 amostras. Sem conclusão de desempenho. Os oito diretórios órfãos anteriores à correção continuam em target/differential.
+Auditorias da repetição: [sessões](evidencias/148/session32e.jsonl), [projeção nativa](evidencias/148/projection32e.jsonl), [arquivos](evidencias/148/files32e.jsonl), [E/S visual](evidencias/148/visual32e.jsonl), [artefatos](evidencias/148/artifact32e.jsonl), [reuso](evidencias/148/reuse32e.jsonl), [prontidão](evidencias/148/readiness32e.jsonl), [lançamentos](evidencias/148/launch32e.jsonl) e [Counter](evidencias/148/counter32e.jsonl). As três aberturas tiveram 16 coletas cada e 7 a 8 apresentações. O WAL instalado manteve quatro erros de índice e o temporário zero, como no build 31. [Carga do host](evidencias/148/load32.jsonl) sem compilação durante as sessões da CLI. Na janela da nativa houve processos de build em 27 de 43 amostras. Sem conclusão de desempenho. Os oito diretórios órfãos anteriores à correção continuam em target/differential.
+
+## Plano do build 33 · pacote pelo registro do Core
+
+Base 42077bf. No preparo e na abertura hospedados fora do LAB, catalog.rs::Entry::send envia digest, signer, pacote e componente. session.py::read_catalog:2362 confere o registro contra verified.lock e devolve só signer e componente. O pacote usado depois vem de installed_package:2357, que o deriva de signed.lock em supervise_ui:472, nas expectativas do PackageManager:1955, na verificação de installd:2094 e na espera da resolução:2941 e 2960. A instalação inicial e o LAB não recebem registro e continuam a derivar o nome com verify_activity.
+
+Fixar o registro do Core uma única vez por processo depois de conferi-lo. installed_package passa a devolver o pacote desse registro para o mesmo digest e recusa outro digest enquanto ele estiver fixado. A tabela de fixtures permanece apenas como oráculo de consistência em read_catalog. Instalação e LAB mantêm a derivação. Reverter adaptador e teste juntos.
+
+### Subtarefas do build 33
+
+- [x] read_catalog e prepared_catalog devolvem o pacote do registro, depois das mesmas conferências.
+- [x] Registro fixado uma vez por processo, recusa de segunda fixação e de digest divergente.
+- [x] installed_package usa o pacote do registro fixado e mantém a derivação só sem registro.
+- [x] main fixa o registro no preparo e na abertura hospedados.
+- [x] Testes do adaptador com registro válido, pacote divergente, segunda fixação, digest divergente e ausência de registro.
+- [x] Matriz do build 32.
+- [x] Registrar resultado, evidências e quadro.
+
+## Resultado do build 33
+
+Aether 0.6.4, build 33. No preparo e na abertura hospedados, o adaptador fixa uma vez o registro do Core e passa a usar o pacote dele em installed_package. Outro digest ou segunda fixação são recusados. verified.lock e signed.lock seguem como oráculo em read_catalog. Instalação inicial e LAB mantêm a derivação. O adaptador ainda supervisiona boot e encerramento. Tarefa aberta.
+
+Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. Matriz do build 32 aprovada na primeira execução, 42/42, com 18 testes do adaptador, inclusive o novo caso de fixação. Nativo b37746f98a, CLI 68277ffb00 3/3, concorrência 421ebe132d e sem logs e08168caad. CLI d57a6cf0ef, nativa 8e9364b1. CLI padrão restaurada. Auditorias 10/10 com os [lançamentos](evidencias/148/launch33a.jsonl), [Counter](evidencias/148/counter33a.jsonl), [sessões](evidencias/148/session33a.jsonl), [projeção](evidencias/148/projection33a.jsonl), [arquivos](evidencias/148/files33a.jsonl), [E/S visual](evidencias/148/visual33a.jsonl), [artefatos](evidencias/148/artifact33a.jsonl), [reuso](evidencias/148/reuse33a.jsonl) e [prontidão](evidencias/148/readiness33a.jsonl). Três aberturas com 16 coletas e 8 a 10 apresentações. WAL instalado com quatro erros de índice, temporário com zero. [Carga](evidencias/148/load33.jsonl) registrada. Nessas amostras e nas do build 32 o campo studio também contou o Visual Studio Code por um erro do amostrador e não indica Android Studio. O [amostrador corrigido](evidencias/148/load.py) só conta Android Studio. O watch de M05 do mantenedor recompilou em paralelo durante parte da série. Sem conclusão de desempenho.
+
+Reproduzir com `sh tasks/evidencias/148/matrix.sh <tsv> <rótulo>` e `sh tasks/evidencias/148/audit.sh <lote-v6> <lote-nativo> <sufixo> <tsv>`.

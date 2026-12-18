@@ -283,8 +283,8 @@ class Launch(unittest.TestCase):
                     core.sendall(frame)
                     core.shutdown(socket.SHUT_WR)
                     return session[reader](worker, digest)
-            self.assertEqual(resolve(header + payload), (signer, component))
-            self.assertEqual(resolve(header + payload, "prepared_catalog"), (signer, component))
+            self.assertEqual(resolve(header + payload), (signer, component, package))
+            self.assertEqual(resolve(header + payload, "prepared_catalog"), (signer, component, package))
             with self.assertRaises(ValueError):
                 resolve(header + payload + bytes(16), "prepared_catalog")
             for bad in (b"", b"\xff\xff", header + payload[:-1]):
@@ -294,6 +294,28 @@ class Launch(unittest.TestCase):
                 tampered = payload.replace(token.encode(), b"z"*len(token))
                 with self.assertRaises(ValueError):
                     resolve(header + tampered)
+
+    def test_core_catalog_record_names_the_package_once(self):
+        rows = [r.split() for r in (HOST.parents[1] / "tests/fixtures/visual-probes/verified.lock").read_text().splitlines()]
+        (digest, _, _, package, _, _), (other, *_) = rows[0], rows[1]
+        hosted = {"HOSTED": ("worker", "window")}
+        session = runpy.run_path(str(HOST / "session.py"), init_globals=hosted)
+        derived = session["installed_package"]((None, digest))
+        self.assertEqual(derived, package)
+        with self.assertRaises(RuntimeError):
+            session["pin_catalog"]("0" * 64, package)
+        session["pin_catalog"](digest, "dev.aether.probes.fromcore")
+        # The pinned record, not the fixture table, names the package.
+        self.assertEqual(session["installed_package"]((None, digest)), "dev.aether.probes.fromcore")
+        for activity in ((None, other), None):
+            with self.assertRaises(RuntimeError):
+                session["installed_package"](activity)
+        with self.assertRaises(RuntimeError):
+            session["pin_catalog"](digest, package)
+        lab = runpy.run_path(str(HOST / "session.py"))
+        with self.assertRaises(RuntimeError):
+            lab["pin_catalog"](digest, package)
+        self.assertEqual(lab["installed_package"]((None, digest)), package)
 
     # Category and retention cases moved with their implementation to diagnostics.rs.
 

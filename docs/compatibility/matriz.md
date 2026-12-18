@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-148 · build 33](../../tasks/148-sessao-rust.md#resultado-do-build-33) · Counter Android 15 ARM64 em macOS. CLI 68277ffb00 3/3, nativo b37746f98a, concorrência e abertura sem logs aprovados. Pacote do registro do Core no preparo e na abertura.
+
 [AET-138/141/148 · build 32](../../tasks/148-sessao-rust.md#resultado-do-build-32) · Counter Android 15 ARM64 em macOS. CLI 04d15c1110 3/3, nativo 8d9d73e7da, concorrência e abertura sem logs aprovados. Comprovante de installd consumido pelo Core. WAL instalado com quatro erros de índice, temporário com zero.
 
 [AET-138/141/148 · build 31](../../tasks/148-sessao-rust.md#resultado-do-build-31) · Counter Android 15 ARM64 em macOS. CLI db42dfba65 3/3, nativo cd24dbb403 e concorrência aprovados. O WAL instalado continua com quatro erros de índice, o temporário com zero.

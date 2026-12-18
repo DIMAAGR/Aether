@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Build 33 · pacote pelo Core](148-sessao-rust.md#resultado-do-build-33) · AET-148 em andamento. Preparo e abertura usam o pacote do registro do Core. Matriz 42/42, CLI 68277ffb00 3/3 e nativo b37746f98a.
+
 [Build 32 · comprovante de installd](148-sessao-rust.md#resultado-do-build-32) · AET-148 em andamento. O Core consome ICE1 e APP1 diretamente. Repetição integral 42/42, CLI 04d15c1110 3/3 e nativo 8d9d73e7da.
 
 [Build 31 · volume hospedado](148-sessao-rust.md#resultado-do-build-31) · AET-148 em andamento. A CLI Rust mantém a exclusividade durante a abertura. Dois ensaios de concorrência, 688 amostras sem lacuna observada.
