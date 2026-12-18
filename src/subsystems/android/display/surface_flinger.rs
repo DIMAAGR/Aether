@@ -492,14 +492,25 @@ impl SurfaceFlinger<'_> {
             frame.width,
             frame.height
         );
-        if let Some(queue) = self.pending.get_mut(&id) {
-            queue.enqueue_charged(frame, reader, credit)?;
+        let dropped = if let Some(queue) = self.pending.get_mut(&id) {
+            queue.enqueue_charged(frame, reader, credit)?
         } else {
             let mut queue = Queue::new(&frame);
-            queue.enqueue_charged(frame, reader, credit)?;
+            let dropped = queue.enqueue_charged(frame, reader, credit)?;
             self.binder
                 .watch(queue.listener, PRODUCER_DEATH | id.sequence() as u64)?;
             self.pending.insert(id, queue);
+            dropped
+        };
+        for old in dropped {
+            self.binder
+                .notify_parcel(old.listener, 2, presentation::release(&old))?;
+            eprintln!(
+                "surfaceflinger: dropped layer={} frame={} buffer={} superseded={number}",
+                id.sequence(),
+                old.number,
+                old.buffer
+            );
         }
         eprintln!(
             "surfaceflinger: accepted layer={} generation={generation} pid={producer} frame={number} format={format} stride={stride} acquire=NO_FENCE",

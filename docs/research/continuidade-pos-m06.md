@@ -6,6 +6,17 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 14h26 · Base 1bdb49f (build 45 enviado). **Build 46** ([AET-143](../../tasks/143-quadros.md#resultado-do-build-46)): travar o mais recente com `onReleaseBuffer`. Matriz 46a 52/52 e auditorias 11/11. O clique sem quadros em fluxo caiu para 102–107 ms. Com quadros em fluxo continua em 188–202 ms. Causa medida: o BBQ fica com `previous` e o quadro em voo adquiridos (`max_acquired = 1`), então os quadros novos esperam na fila FIFO do BBQ.
+
+**Próximas ações:**
+
+1. Build 47: liberar o `previous` na trava do sucessor (`onReleaseBuffer`, NO_FENCE e `INVALID_ID` nas estatísticas), como o `releasePendingBuffer` do AOSP em `postComposition`. Repetir o protocolo de cliques e a matriz.
+2. Só depois, se ainda for preciso, duas remessas em voo.
+3. Observações abertas da AET-151.
+4. Bateria de APKs externos entre os builds 47 e 49.
+
+Lotes fixados com `.keep`: m06 `20261218-171435-15e6009121` e `-171358-326f00eb6f` (auditorias), além dos quatro aet118 de cliques.
+
 18/12, 13h35 · Base 60be23b (build 44 em 12fc0ed e a bateria estática b44 enviados). **Build 45** na árvore: `outside` por janela (AET-150), [AET-151](../../tasks/151-leitura-antecipada-classpath.md) encerrada sem ganho (código retirado) e análise da latência do clique pedida pelo mantenedor ([AET-137](../../tasks/137-gestos.md#clique-até-a-tela-no-build-45--18122026)). Matriz 45a 52/52, auditorias 11/11, repetição seletiva 11/11.
 
 **Clique.** Leva de 182 a 198 ms até a tela. Cerca de 150 ms são fila FIFO esvaziada a 30 quadros por segundo: um quadro em voo até o recibo de apresentação, que chega uns 32 ms depois do commit. O plano está na [AET-143](../../tasks/143-quadros.md#próximo-lote--vazão-do-apresentador-e-latência-do-clique-18122026).

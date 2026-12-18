@@ -40,20 +40,81 @@ Comparar primeiro uma e duas submissões autorizadas com o mesmo transporte, iso
 
 AET-148 · Recorrência em 105157.fRlpW8wu, build 1, retenção err e janela de 3 s. O caso v6-public de a00a1597e5 com 3 s e logs completos passou. Não há prova de causalidade do filtro. [Controles](148-sessao-rust.md#controles-adicionais-de-retenção).
 
-## Próximo lote · vazão do apresentador e latência do clique (18/12/2026)
+## Build 46 · travar o mais recente (18/12/2026)
 
-Medida do build 45 na [AET-137](137-gestos.md#clique-até-a-tela-no-build-45--18122026): o clique leva de 182 a 198 ms até a tela, dos quais cerca de 150 ms são espera na fila FIFO. Com um único quadro em voo liberado só pelo recibo de apresentação (cerca de 32 ms depois do commit, dois períodos de 60 Hz numa janela macOS), a vazão fica em 30 quadros por segundo, contra o vsync de 60 Hz do app.
+Origem: medida do build 45 na [AET-137](137-gestos.md#clique-até-a-tela-no-build-45--18122026). O clique leva de 182 a 198 ms até a tela. Cerca de 150 ms são espera na fila FIFO, porque um único quadro em voo, liberado no recibo de apresentação (cerca de 32 ms), limita a vazão a 30 quadros por segundo contra o vsync de 60 Hz do app.
 
-Plano, a detalhar antes de implementar:
+**Fonte AOSP (15 r1, cópia local em `target/differential/aet-029/upstream/frameworks-native`).**
 
-1. **Duas remessas em voo.**
-   - O apresentador envia uma mensagem nova de conclusão de GPU, a partir da qual o SHM do quadro não é mais lido.
-   - O Rust passa a manter até dois `in_flight` e libera a remessa seguinte nessa conclusão. O crédito do buffer continua retido até o recibo de apresentação, então o reenvio de drawable descartado continua possível sem reutilização precoce.
-   - Os recibos chegam em ordem.
-   - No Swift, `pending`, `retained` e `DisplayReceipt` passam a valer por quadro.
-2. **Travar o mais recente, como o BLAST** (`Layer::setBuffer` → `releasePreviousBuffer` no AOSP 15 r1, local em `target/differential/aet-029/upstream/frameworks-native`).
-   - Um quadro substituído antes de ser enviado volta ao produtor com `onReleaseBuffer`, que o Aether ainda não emite.
-   - Só entra depois do item 1, se a fila ainda se formar.
-3. **Os 32 ms de submissão a apresentação** (`CAMetalLayer` e WindowServer). Só investigar.
+- `Layer::setBuffer`: se o estado de desenho já tem um buffer ainda não travado, ele é descartado e devolvido com `callReleaseBufferCallback`. Os callbacks da transação descartada ficam na camada e completam com as estatísticas do quadro travado.
+- `ITransactionCompletedListener.cpp`: `ON_RELEASE_BUFFER` é o código `FIRST_CALL_TRANSACTION + 1`. Os argumentos são `ReleaseCallbackId` (`writeParcelable`: marcador, `bufferId` e `framenumber` como u64), `Fence` achatada (comprimento 4, zero fds, `numFds` 0) e `currentMaxAcquiredBufferCount`.
+- `BLASTBufferQueue::releaseBufferCallbackLocked`: decrementa `mNumAcquired` e chama `acquireNextBufferLocked`, ou seja, o produtor volta a produzir. `transactionCallback` ainda libera, como "fake release", todo quadro submetido mais antigo que o apresentado, o que serve de rede de segurança se uma liberação se perder.
+- O `releaseBufferListener` do `BufferData` é o mesmo binder do listener dos callbacks, o que `scene_wire/drawing.rs` já exige.
 
-Controles da AET-137: 0 → 1 → 2, digitação, conservação de créditos, nenhuma leitura de buffer devolvido, zero apresentação redundante em 30 s estáticos, matriz integral e o instrumento de cliques do protocolo da AET-133 antes e depois.
+**Decisão.** Implementar primeiro o item que segue o AOSP e fica só no Rust: travar o mais recente.
+
+**Alternativa adiada.** Duas remessas em voo no apresentador, com mensagem de GPU concluída e recibo por quadro. Ela muda o protocolo Swift e o tratamento de drawable descartado. Entra só se a medida do build 46 mostrar que a espera pelo quadro em voo ainda domina. A investigação dos 32 ms do `CAMetalLayer` continua separada.
+
+**Riscos e controles.**
+
+| Risco | Controle |
+|---|---|
+| Reutilizar um buffer que o Metal lê | Nunca descartar o quadro da frente: ele pode já ter sido oferecido ao Metal. Só os quadros atrás dele podem ser substituídos. |
+| Perder callbacks | Os callbacks do quadro descartado passam ao quadro novo sem ids duplicados. Acima de 32 callbacks, o quadro novo espera em vez de substituir, como antes (`WouldBlock` em 3). |
+| Liberação malformada | O teste unitário confere byte a byte a parcela, e a fake release do BBQ cobre o pior caso. Na sessão, conferir que a cadência do produtor sobe. |
+| Auditoria aceitar descarte indevido | `visual_frames.py` aceita `dropped` só para quadro enfileirado atrás da frente, ainda não oferecido nem apresentado, e substituído exatamente pelo próximo quadro enfileirado da mesma camada. |
+
+**Reversão.** Retirar `Queue::supersede` e a chamada de liberação. A fila volta a ser FIFO, e o protocolo do apresentador não muda.
+
+**Subtarefas (build 46):**
+
+- [x] `Queue::supersede` em `display/surface_flinger/presentation.rs`. A frente é preservada, os callbacks são mesclados sem duplicar, o crédito é retirado e há o limite de 32.
+- [x] `presentation::release`: parcela `ON_RELEASE_BUFFER`. O chamador em `surface_flinger.rs` envia a liberação no binder do listener (código 2) e registra `surfaceflinger: dropped layer= frame= buffer= superseded=`.
+- [x] Unitários: `only_unoffered_frames_are_superseded_and_their_callbacks_survive`, `a_full_callback_set_waits_instead_of_superseding` e `release_parcel_matches_the_android_15_listener`.
+- [x] Auditoria `tests/differential/visual_frames.py`: registro `dropped` conferido, transições de tamanho contadas na apresentação e campo `dropped`. Teste `test_superseded_frames_are_released_only_behind_the_offered_front` com negativos: frente oferecida, substituto errado, buffer errado, camada errada, quadro descartado apresentado e substituto ausente.
+- [x] Versão 0.6.4+46.
+- [x] Lote:
+  - fmt, clippy, unitários e testes Python.
+  - Matriz da AET-148 (46a) e auditorias.
+  - Protocolo de cliques da AET-133: quatro sessões `counter-audit`, `AETHER_COUNTER_PREPARE` 0,1,1,0, `counter_clicks.py` e `click_path.py`, comparado ao build 45, de 182 a 198 ms.
+  - Contagem de `dropped` e da cadência de chegada.
+  - Digitação no Input, sem perda.
+
+### Resultado do build 46
+
+**Validação.**
+
+- Matriz 46a: 52/52 (`tasks/evidencias/148/matrix.sh`).
+- Auditorias 46a: 11/11 (`tasks/evidencias/148/*46a.jsonl`).
+- Unitários da biblioteca: 463 passaram, 0 falharam.
+- Clippy `--all-targets` limpo nas features keystore e counter-audit, depois de corrigir um lint no teste do build 45 em `linux/memory/mod.rs`, que o lint sem `--all-targets` não pegava.
+- A digitação está coberta pelo passo `calc-input` da matriz.
+
+**Descarte em sessões reais.** `visual_frames.correlate` conferiu as sessões do Counter da matriz e as quatro de cliques:
+
+- 2 ou 3 quadros apresentados e de 5 a 8 descartados por sessão.
+- Todos os descartes passam no contrato novo.
+- Todos ocorrem antes da primeira apresentação.
+
+**Cliques** (protocolo da AET-133, `counter-audit` 0.6.4+46, `AETHER_COUNTER_PREPARE` 0,1,1,0). Lotes aet118 fixados: `20261218-172240-4d5f60ae47`, `-172254-e5ab3f9da1`, `-172308-65c4ed404c` e `-172321-271f4f70ee`. JSON em [b46](evidencias/137/b46/) e decomposição em [click_path.txt](evidencias/137/b46/click_path.txt).
+
+| Situação no clique | Build 45 | Build 46 |
+|---|---|---|
+| Sem quadros em fluxo | 181,8 a 197,8 ms (8/8 com 4 quadros antes) | **102,1 a 106,9 ms** (3 cliques, 1 quadro antes) |
+| Com quadros em fluxo (ripple anterior ou início) | idem | 187,7 a 201,8 ms (5 cliques, 4 quadros antes) |
+
+**Causa do resíduo (medida e fonte).**
+
+- Os quadros chegam ao apresentador com números consecutivos, ou seja, sem descarte durante os cliques.
+- No regime estável, o BBQ mantém dois buffers adquiridos: o exibido (`previous`) e o em voo. Com `max_acquired_buffers(60) = 1`, isso dá `mMaxAcquiredBuffers + 1`. O `BufferQueueConsumer` então não adquire o seguinte, e os quadros do app ficam na fila FIFO interna do BBQ, fora do alcance do descarte no Rust.
+- Os descartes só aconteceram antes da primeira apresentação, quando ainda não há `previous`.
+- Nossa liberação do `previous` chega só no recibo de apresentação do sucessor, cerca de 32 ms depois do envio.
+- No AOSP 15 r1, `Layer::releasePendingBuffer` preenche `previousReleaseCallbackId` em `postComposition` do quadro que travou o sucessor, com uma fence de liberação. A devolução acontece, portanto, no mesmo vsync da trava, não depois da exibição.
+
+**Próximo lote (build 47).** Liberar o `previous` na trava do sucessor, com `onReleaseBuffer` e NO_FENCE. Depois do recibo do quadro anterior não sobra leitor do SHM:
+
+- O comando Metal terminou.
+- O `retained` do Swift passa ao sucessor no recebimento.
+- O redesenho do painel de entrada só ocorre com a fila ociosa, e o Rust espera o recibo do painel antes de enviar o sucessor.
+
+As estatísticas de apresentação passam então a levar `INVALID_ID`. Com o espaço de aquisição liberado, o BBQ entrega o quadro seguinte ao Rust, e o descarte por substituição passa a valer no regime estável. Duas remessas em voo continuam adiadas até essa medida.

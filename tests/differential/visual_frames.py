@@ -11,6 +11,7 @@ def correlate(lines, trace, package, pid):
     popups, owners, draws, auxiliary = set(), set(), set(), {}
     panel_serials, panel_previous = [], {}
     dimensions, groups, transitions = {}, {}, []
+    superseders, dropped = {}, 0
     current_size = "1200x2667"
     layer = previous = None
     for line in lines:
@@ -38,8 +39,24 @@ def correlate(lines, trace, package, pid):
             if key in dimensions:
                 raise ValueError("duplicate canvas")
             dimensions[key] = m[4]
+        elif m := re.fullmatch(r"surfaceflinger: dropped layer=(\d+) frame=(\d+) buffer=(\d+) superseded=(\d+)", line):
+            # Android 15 Layer::setBuffer: only a frame behind the offered
+            # front can be replaced, and only by the very next queued frame.
+            current, frame, buffer, newer = map(int, m.groups())
+            history = auxiliary.get(current) if current in popups else (queued if current == layer else None)
+            front = 0 if current in popups else len(confirmed)
+            if (history is None or (frame, buffer) not in history or newer <= frame
+                    or superseders.get(current, newer) != newer
+                    or history.index((frame, buffer)) <= front
+                    or (current == layer and history.index((frame, buffer)) < len(visible))):
+                raise ValueError("invalid superseded frame")
+            history.remove((frame, buffer))
+            superseders[current] = newer
+            dropped += 1
         elif m := re.fullmatch(r"surfaceflinger: queued layer=(\d+) number=(\d+) id=(\d+)", line):
             current, frame, buffer = map(int, m.groups())
+            if superseders.pop(current, frame) != frame:
+                raise ValueError("superseded by a different frame")
             if current in popups:
                 history = auxiliary.setdefault(current, [])
                 if (not current or current == layer or current not in draws or buffer >> 32 != pid
@@ -59,9 +76,6 @@ def correlate(lines, trace, package, pid):
             if any(buffer in ids for other, ids in groups.items() if other != size):
                 raise ValueError("buffer changed dimensions")
             group.add(buffer)
-            if size != current_size:
-                transitions.append((size, str(frame)))
-                current_size = size
             if len(group) > 3 or len(queued) - len(confirmed) > 3:
                 raise ValueError("queue limit")
         elif m := re.fullmatch(r"surfaceflinger: panel presented layer=(\d+) frame=(\d+) buffer=(\d+) previous=(.+) serial=(\d+)", line):
@@ -87,6 +101,12 @@ def correlate(lines, trace, package, pid):
                 raise ValueError("presentation or release mismatch")
             confirmed.append(frame)
             previous = (buffer, frame)
+            size = dimensions.get((current, frame, buffer), "1200x2667")
+            if size != current_size:
+                transitions.append((size, str(frame)))
+                current_size = size
+    if superseders:
+        raise ValueError("superseding frame never queued")
     receipts = [int(n) for n in re.findall(r"^presented=(\d+) time=[.\d]+$", trace, re.M)]
     if not receipts or receipts != confirmed or visible != confirmed or len(queued) != len(confirmed):
         raise ValueError("unmatched queue, offer or Metal receipt")
@@ -99,7 +119,8 @@ def correlate(lines, trace, package, pid):
             or any(s > len(poses) or not 0 < poses[s-1][1] <= 1 for s in panel_serials)):
         raise ValueError("missing panel receipt")
     return dict(resizes=transitions, panel_frames=len(panel_serials), panel_updates=len(poses), auxiliary_queued_unpresented=sum(map(len, auxiliary.values())),
-                layer=layer, buffers=len(buffers), frames=len(confirmed), previous=len(confirmed)-1)
+                layer=layer, buffers=len(buffers), frames=len(confirmed), previous=len(confirmed)-1,
+                dropped=dropped)
 
 
 def audit(log, name, pid):

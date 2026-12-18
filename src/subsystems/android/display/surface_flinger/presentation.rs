@@ -35,6 +35,9 @@ fn resize(message: i64, producer: u32) -> Option<([i32; 2], [u8; 13])> {
 }
 
 type Credit = Option<Arc<File>>;
+// The drawing parser admits 32 callbacks per transaction. Past that a newer
+// frame waits behind the queued one instead of inheriting its callbacks.
+const SUPERSEDED_CALLBACKS: usize = 32;
 struct Cached {
     size: [i32; 2],
     file: Arc<File>,
@@ -183,16 +186,50 @@ impl Queue {
     }
 
     #[cfg(test)]
-    fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<()> {
+    fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<Vec<Frame>> {
         self.enqueue_charged(frame, source, None)
+    }
+
+    /// Android 15 r1 `Layer::setBuffer`: a buffer that was never latched is
+    /// released as soon as a newer one replaces it, and its transaction
+    /// callbacks complete with the frame that is latched in its place. The
+    /// front frame may already be offered to Metal, so it is never replaced.
+    fn supersede(&mut self, frame: &mut Frame) -> Vec<Frame> {
+        let merged = self
+            .frames
+            .iter()
+            .skip(1)
+            .map(|(f, _)| f.callbacks.len())
+            .sum::<usize>()
+            + frame.callbacks.len();
+        if self.frames.len() < 2 || merged > SUPERSEDED_CALLBACKS {
+            return Vec::new();
+        }
+        let mut callbacks = Vec::with_capacity(merged);
+        let dropped: Vec<Frame> = self
+            .frames
+            .drain(1..)
+            .map(|(mut old, _)| {
+                self.charges.remove(&old.buffer);
+                callbacks.append(&mut old.callbacks);
+                old
+            })
+            .collect();
+        for callback in frame.callbacks.drain(..) {
+            if !callbacks.iter().any(|(id, _)| *id == callback.0) {
+                callbacks.push(callback);
+            }
+        }
+        frame.callbacks = callbacks;
+        dropped
     }
 
     pub(super) fn enqueue_charged(
         &mut self,
-        frame: Frame,
+        mut frame: Frame,
         source: Option<&File>,
         mut credit: Credit,
-    ) -> io::Result<()> {
+    ) -> io::Result<Vec<Frame>> {
         self.check(&frame)?;
         let size = [frame.width, frame.height];
         let file = if frame.format == 2 {
@@ -245,9 +282,10 @@ impl Queue {
         } else {
             Arc::new(source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?)
         };
+        let dropped = self.supersede(&mut frame);
         self.charges.insert(frame.buffer, credit);
         self.frames.push_back((frame, file));
-        Ok(())
+        Ok(dropped)
     }
 
     fn receipt(&mut self, socket: &mut UnixStream) -> io::Result<Option<i64>> {
@@ -275,6 +313,18 @@ impl Queue {
         }
         Ok(Some(value))
     }
+}
+
+// Android 15 r1 ITransactionCompletedListener ON_RELEASE_BUFFER: the
+// ReleaseCallbackId parcelable, Fence::NO_FENCE flattened (CPU writes have
+// completed and Metal never read the buffer) and the acquired buffer count.
+pub(super) fn release(frame: &Frame) -> Parcel {
+    let mut w = Writer::default();
+    w.interface("android.gui.ITransactionComposerListener");
+    w.i32(1).i64(frame.buffer as i64).i64(frame.number);
+    w.i32(4).i32(0).i32(0);
+    w.i32(super::super::vsync::max_acquired_buffers(60));
+    Parcel::new(w.bytes, Vec::new())
 }
 
 fn now() -> io::Result<i64> {
@@ -880,6 +930,74 @@ mod tests {
         }
         q.enqueue(frame(7, 3), None).unwrap();
         assert!(Queue::new(&frame(7, 1)).enqueue(frame(7, 3), None).is_err());
+    }
+
+    #[test]
+    fn only_unoffered_frames_are_superseded_and_their_callbacks_survive() {
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1));
+        assert!(q.enqueue(frame(1, 1), Some(&file)).unwrap().is_empty());
+        assert!(q.enqueue(frame(2, 2), Some(&file)).unwrap().is_empty());
+        // The front frame stays even when it has not been offered yet.
+        let dropped = q.enqueue(frame(3, 3), Some(&file)).unwrap();
+        assert_eq!(dropped.len(), 1);
+        assert_eq!((dropped[0].buffer, dropped[0].number), (2, 2));
+        assert!(dropped[0].callbacks.is_empty());
+        assert!(!q.charges.contains_key(&2));
+        let numbers: Vec<_> = q.frames.iter().map(|(f, _)| f.number).collect();
+        assert_eq!(numbers, [1, 3]);
+        assert_eq!(q.frames[1].0.callbacks, [(2, 0), (3, 0)]);
+        // The released allocation may return at once; a duplicate id does not.
+        q.in_flight = Some(10);
+        let dropped = q
+            .enqueue(
+                Frame {
+                    callbacks: vec![(3, 1), (4, 0)],
+                    ..frame(2, 4)
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(dropped.iter().map(|f| f.number).collect::<Vec<_>>(), [3]);
+        assert_eq!(q.frames[1].0.callbacks, [(2, 0), (3, 0), (4, 0)]);
+        assert_eq!(q.frames[0].0.number, 1);
+        assert!(q.enqueue(frame(1, 5), None).is_err());
+        assert!(q.enqueue(frame(2, 5), None).is_err());
+    }
+
+    #[test]
+    fn a_full_callback_set_waits_instead_of_superseding() {
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1));
+        q.enqueue(frame(1, 1), Some(&file)).unwrap();
+        let many = |buffer, number: i64| Frame {
+            callbacks: (0..20).map(|i| (number * 100 + i, 0)).collect(),
+            ..frame(buffer, number)
+        };
+        q.enqueue(many(2, 2), Some(&file)).unwrap();
+        assert!(q.enqueue(many(3, 3), Some(&file)).unwrap().is_empty());
+        assert_eq!(q.frames.len(), 3);
+        assert_eq!(
+            q.enqueue(frame(4, 4), Some(&file)).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn release_parcel_matches_the_android_15_listener() {
+        let parcel = release(&frame(0x0000_0042_0000_0007, 9));
+        let mut expected = Writer::default();
+        expected.interface("android.gui.ITransactionComposerListener");
+        expected
+            .i32(1)
+            .i64(0x0000_0042_0000_0007)
+            .i64(9)
+            .i32(4)
+            .i32(0)
+            .i32(0);
+        expected.i32(super::super::super::vsync::max_acquired_buffers(60));
+        assert_eq!(parcel.bytes, expected.bytes);
+        assert!(parcel.offsets.is_empty());
     }
 
     #[test]

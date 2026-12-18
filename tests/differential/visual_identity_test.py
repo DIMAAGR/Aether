@@ -104,6 +104,36 @@ class VisualIdentity(unittest.TestCase):
             with self.assertRaises(ValueError):
                 correlate(lines, missing, "app", 1)
 
+    def test_superseded_frames_are_released_only_behind_the_offered_front(self):
+        correlate = runpy.run_path(str(HERE / "visual_frames.py"))["correlate"]
+        a, b, c = 4294967297, 4294967298, 4294967299
+        lines = [
+            f"surfaceflinger: queued layer=9 number=1 id={a}",
+            "surfaceflinger: visible package=app pid=1 layer=9 frame=1",
+            f"surfaceflinger: queued layer=9 number=2 id={b}",
+            f"surfaceflinger: dropped layer=9 frame=2 buffer={b} superseded=3",
+            f"surfaceflinger: queued layer=9 number=3 id={c}",
+            f"surfaceflinger: presented layer=9 frame=1 buffer={a} previous=None",
+            "surfaceflinger: visible package=app pid=1 layer=9 frame=3",
+            f"surfaceflinger: presented layer=9 frame=3 buffer={c} previous=Some(({a}, 1))",
+        ]
+        ack = "presented=1 time=1.1\npresented=3 time=1.2"
+        result = correlate(lines, ack, "app", 1)
+        self.assertEqual((result["frames"], result["dropped"]), (2, 1))
+        for index, line in [
+            (3, f"surfaceflinger: dropped layer=9 frame=1 buffer={a} superseded=3"),
+            (3, f"surfaceflinger: dropped layer=9 frame=2 buffer={b} superseded=4"),
+            (3, f"surfaceflinger: dropped layer=9 frame=2 buffer={c} superseded=3"),
+            (3, f"surfaceflinger: dropped layer=8 frame=2 buffer={b} superseded=3"),
+            (7, f"surfaceflinger: presented layer=9 frame=2 buffer={b} previous=Some(({a}, 1))"),
+        ]:
+            changed = lines.copy()
+            changed[index] = line
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                correlate(changed, ack, "app", 1)
+        with self.assertRaises(ValueError):
+            correlate(lines[:4] + lines[5:6], "presented=1 time=1.1", "app", 1)
+
     def test_popup_requires_own_producer_and_owner(self):
         correlate = runpy.run_path(str(HERE / "visual_frames.py"))["correlate"]
         package = "dev.aether.probes.input"

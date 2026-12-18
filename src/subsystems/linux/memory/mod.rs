@@ -416,7 +416,8 @@ mod lookup_tests {
         space.insert(page(4)..page(6), Backing::Anonymous, None, None);
         assert!(space.gaps(&(page(1)..page(6))).is_empty());
         assert!(space.gaps(&(page(3)..page(3))).is_empty());
-        assert_eq!(space.gaps(&(page(5)..page(8))), [page(6)..page(8)]);
+        let gaps = space.gaps(&(page(5)..page(8)));
+        assert_eq!((gaps.len(), gaps.first()), (1, Some(&(page(6)..page(8)))));
     }
 
     #[test]
