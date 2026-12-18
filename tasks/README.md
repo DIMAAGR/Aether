@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[AET-152 · latência de interação](152-latencia-de-interacao.md) · Pedido do mantenedor: latência interna abaixo de 16 ms (de preferência 8), com perfil por componente e mediana, p95 e p99 de cliques e de digitação. Não há no repositório medida de clique até a tela abaixo de 84 ms. Plano com instrumentos e candidatos, mais a pesquisa do mantenedor.
+
 [Build 47 · liberar o exibido na trava](143-quadros.md#resultado-do-build-47) · AET-143: clique até a tela em 84–98 ms (era 182–198 no build 45), a meta de 30 fps cumprida. [Metas por taxa](143-quadros.md#metas-de-latência-por-taxa-de-quadros-pedido-do-mantenedor-18122026). Matriz 47a 52/52, auditorias 11/11.
 
 [Build 46 · travar o mais recente](143-quadros.md#resultado-do-build-46) · AET-143: quadro substituído antes do Metal volta ao produtor com `onReleaseBuffer`. Clique sem quadros em fluxo 102–107 ms (era 182–198). Com quadros em fluxo segue em 188–202 ms, e a liberação na trava fica para o build 47. Matriz 46a 52/52, auditorias 11/11.
@@ -217,6 +219,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-149 | [Confinar o worker hospedado](149-confinamento-hospedado.md) | Em andamento | AET-037, AET-038, AET-039, AET-148 |
 | AET-150 | [Reduzir o custo da camada Linux no caminho do ART](150-camada-linux.md) | Em andamento. Build 44 concluído | AET-133, AET-134, AET-144 |
 | AET-151 | [Ler antecipadamente o classpath do ART](151-leitura-antecipada-classpath.md) | Encerrada sem ganho (hipótese refutada) | AET-150 |
+| AET-152 | [Latência de interação: cliques e digitação](152-latencia-de-interacao.md) | Planejada. Investigação em andamento | AET-137, AET-143 |
 | AET-131 | [Dashboard de engenharia em Rust](131-dashboard.md) | Em andamento | [Versão e build](131-dashboard.md#versão-e-build--adr-078) conferidos na CLI e no painel. Journal do executor em lote. Independente do M06 |
 | AET-037 | [Definir e testar o perfil de isolamento do runner](037-perfil-runner-macos.md) | Concluída | [AET-003](003-validacao-cli.md) |
 | AET-038 | [Validar isolamento de arquivos e rede](038-isolamento-arquivos-e-rede.md) | Concluída | AET-037 |

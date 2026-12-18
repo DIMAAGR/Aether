@@ -6,6 +6,23 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 15h48 · Base 9460779 (build 47 e a bateria estática b47 enviados). O mantenedor corrigiu o escopo: as taxas de 30, 60 e 120 fps são só referências, e o seletor de taxa (build 48) foi revertido antes do commit. Nova tarefa, a [AET-152](../../tasks/152-latencia-de-interacao.md):
+
+- latência interna abaixo de 16 ms, de preferência abaixo de 8;
+- perfil separado de ART, InputManager, Binder, SurfaceFlinger e Metal;
+- cliques e digitação com mediana, p95 e p99;
+- a pesquisa do mantenedor integrada ao plano (C1 a C9).
+
+O histórico não tem medida de 30 a 60 ms: a fonte foi perguntada ao mantenedor.
+
+**Próximas ações:**
+
+1. I1: linha do tempo única. O `CLOCK_MONOTONIC` do convidado é o do host, e só o apresentador precisa de calibração.
+2. I2: carga estatística de cliques e digitação, com linha de base no build 47.
+3. I3: perfil amostrado do app e do SystemServer.
+4. I4: ponte de atrace no diagnóstico.
+5. Só então os candidatos, como um lote.
+
 18/12, 15h34 · Base a80680f (build 46 enviado). **Build 47** ([AET-143](../../tasks/143-quadros.md#resultado-do-build-47)): o `previous` passa a ser liberado na trava do sucessor. Clique de 84 a 98 ms em 8 de 8 medidas, com a parte do Aether em 52 a 65 ms. Matriz 47a 52/52 e auditorias 11/11.
 
 **Pedido do mantenedor (18/12):** metas por taxa de quadros (30, 60 e 120 fps), registradas na AET-143. A meta de 30 fps está cumprida.
