@@ -1,6 +1,6 @@
 # AET-153 — Queda do SystemServer em `MediaPlayer.native_setup`
 
-**Estado:** aberta, só registro. Achado durante as medidas da [AET-152](152-latencia-de-interacao.md#build-49--lote-1-apresentação). Bloqueia sessões longas de forma esporádica.
+**Estado:** investigação concluída (18/12, fase 1), plano registrado abaixo, implementação não iniciada. Achado durante as medidas da [AET-152](152-latencia-de-interacao.md#build-49--lote-1-apresentação). Frente ativa por decisão do mantenedor (18/12), ligada ao catálogo da [AET-154](154-catalogo-de-compatibilidade.md): Fossify Music Player e AOSP Music dependem do mesmo contrato.
 
 ## Fato observado (18/12/2026, build 49 com `counter-audit`)
 
@@ -12,13 +12,71 @@
 
 ## Leitura e hipóteses
 
-- **Contrato:** o perfil de áudio do M05 não autoriza reprodução (ADR do áudio em [decisoes.md](../docs/decisions/decisoes.md)). Um `MediaPlayer` no SystemServer está fora do contrato.
+- **Contrato:** o perfil de áudio do M05 não autoriza reprodução (ADRs 037 e 071). ~~Um `MediaPlayer` no SystemServer está fora do contrato.~~ Corrigido pela investigação abaixo: criar o `MediaPlayer` é contrato Android normal (o som de carga). O perfil deve recusar a reprodução de forma coerente, não derrubar o processo.
 - **Hipótese H1** (a demonstrar): `fid == null` indica que `MediaPlayer.native_init` não preencheu `fields.context`. A classe teria sido inicializada sem o JNI correspondente.
 - **Hipótese H2:** um serviço do SystemServer agendado na `BackgroundThread` cria o player. Candidatos a conferir: efeitos sonoros, notificação e USB.
 - **Questão aberta:** a syscall 121 vem do caminho de aborto do ART ou do próprio `MediaPlayer`.
 
+## Investigação (18/12/2026, só leitura)
+
+Fontes: lote fixado acima, `pmset -g log` do host, DEX do `services.jar` e do `framework.jar` fixados (digests em `tests/differential/m03.rs`), lidos com `dexdump` do build-tools 35.0.0, e AOSP `android-15.0.0_r1` ([android_media_MediaPlayer.cpp](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/media/jni/android_media_MediaPlayer.cpp), [IMediaDeathNotifier.cpp](https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-15.0.0_r1/media/libmedia/IMediaDeathNotifier.cpp)). Leitura de código não é teste diferencial.
+
+**Fatos medidos.**
+
+- **Gatilho: o carregador do Mac.** O `pmset` registra `Using Batt` às 16:25:20 locais e `Using AC` com `chimeOnAttach` às 16:25:23. São 19:25:23 no relógio UTC do convidado, e a queda vem às 19:25:24,070. Às 19:25:23,878 o `EntropyMixer` atende um broadcast, e ele só escuta `POWER_CONNECTED`, `POWER_DISCONNECTED`, `SHUTDOWN` e `REBOOT`. O serviço de saúde do Aether repassa ao convidado as mudanças de alimentação do host (`kIOPSNotifyAnyPowerSource`, `src/platforms/macos/power_source.rs`).
+- **Raridade:** das 102 sessões guardadas desde 17/12, só esta cria um `MediaPlayer` no SystemServer, e só ela recusa a syscall 121. A queda não é aleatória: depende de ligar o carregador durante a sessão.
+- **Thread 20 é a `BackgroundThread`:** `StorageManagerService.connectStoraged` repete nela via `BackgroundThread.getHandler()`.
+
+**Leitura de código.**
+
+- **Cadeia:**
+  1. `BatteryService` repassa a mudança.
+  2. `PowerManagerService` chama `Notifier.showWiredChargingStarted`, depois `playChargingStartedFeedback`.
+  3. O `mBackgroundExecutor` do `Notifier` é `BackgroundThread.getExecutor()`, passado por `PowerManagerService$Injector.createNotifier`.
+  4. Na `BackgroundThread`, `lambda$playChargingStartedFeedback$8` lê `charging_started_sound` e chama `RingtoneManager.getRingtone(...)` e `Ringtone.play()`.
+  5. O `Ringtone` cria um `MediaPlayer` e chega a `native_setup`.
+  6. No Android de referência, esse é o som normal de carga, e não um caminho fora do contrato.
+- **Outros criadores no SystemServer:**
+  - `SoundEffectsHelper.onPlaySoundEffect` cria um `MediaPlayer` direto, mas roda na própria thread `AS.SfxWorker`;
+  - `DockObserver` usa `Ringtone`.
+- **`native_setup` r1:** `parcelForJavaObject(env, jAttributionSource)` e depois `setMediaPlayer`. São dois `GetLongField`: com `gParcelOffsets.mNativePtr`, do `libandroid_runtime`, e com `fields.context`, do `native_init`. O `<clinit>` do `MediaPlayer` chama `loadLibrary("media_jni")` e `native_init()`. O `JNI_OnLoad` do `libmedia_jni` registra tudo ou falha.
+- **Duas cópias dos auxiliares de Binder:**
+  - O SystemServer e o processo de app registram `android.os.Parcel` e `Binder` a partir de uma cópia compilada pelo Aether: `tests/fixtures/framework-probe/build-queue.sh` gera `libaether_system_server_binder_pool.so` e `libaether_activity_binder_pool.so` a partir de `android_os_Parcel.cpp` e `android_util_Binder.cpp`.
+  - Essas bibliotecas exportam `parcelForJavaObject`, `ibinderForJavaObject` e `javaObjectForIBinder`.
+  - O `libandroid_runtime.so` fixado também está carregado e exporta os mesmos símbolos, mas o `register_android_os_Parcel` dele nunca roda, então os offsets dele ficam nulos.
+  - O `libmedia_jni.so` importa os quatro auxiliares (incluindo `createJavaParcelObject`) e tem o `libandroid_runtime.so` em `NEEDED`.
+  - O nativeloader o carrega pelo namespace `system` (`Load libmedia_jni.so using system ns`), não pelo grupo do lançador.
+- **Syscall 121:** coerente com o caminho de aborto do ART, que despeja as threads. O ADR 040 já viu o 121 depois de um aborto em 832da820. Não é causa.
+- **Depois do `native_setup`:** `setDataSource` chama `getMediaPlayerService()`, que faz `waitForService("media.player")`. O perfil não publica `media.player` (ADR 063).
+
+**Hipóteses.**
+
+- **H4 (principal, a demonstrar):** o `libmedia_jni` liga `parcelForJavaObject` à cópia do `libandroid_runtime`, de offsets nulos. Daí o `fid == null`.
+  - Se for isso, todo `MediaPlayer` em processo hospedado cai, inclusive em apps: Fossify Music Player, o `AudioPreview` do AOSP Music, `Ringtone` e `VideoView`.
+  - Também cai todo JNI fixado que receba `Parcel` ou `IBinder` Java pelos auxiliares, carregado pelo namespace `system`.
+- **H1 (secundária):** `fields.context` nulo. Fica improvável, porque o `<clinit>` sempre roda `native_init`, mas o instrumento distingue as duas.
+- **H5:** depois da correção, `waitForService("media.player")` pode bloquear a `BackgroundThread` (o Watchdog vigia essa thread) ou retornar nulo. O comportamento esperado é o do Android sem serviço de mídia: `setDataSource` falha com `IOException`, o `Ringtone` registra a falha, e não toca nada nem cai.
+
+## Plano (fase 2)
+
+| Item | Comportamento atual | Esperado | Arquivos | Controles |
+|---|---|---|---|---|
+| P1 · instrumento | Sem prova de qual cópia o `libmedia_jni` usa | Em auditoria, `dladdr` do símbolo resolvido no namespace do `libmedia_jni` diz qual biblioteca atende cada auxiliar | sonda JNI da fixture de mídia (P3) | O mesmo instrumento no SystemServer e no app |
+| P2 · gatilho determinístico | Só um carregador físico dispara a cadeia | Hook de teste no serviço de saúde, só em `counter-audit`, que alterna `chargerAcOnline` depois de N segundos. Fora da auditoria não existe | `src/subsystems/android/health/` | Sem o hook, o estado continua o do host |
+| P3 · fixture `media` | Não existe | Sexto probe visual assinado pela autoridade local, que cria `MediaPlayer()`, chama `setDataSource` num arquivo próprio e informa o resultado na tela | `tests/fixtures/visual-probes/`, `signed.lock`, `verified.lock` | Hoje deve cair com `fid == null`. Depois, `IOException` coerente, sem som no host |
+| P4 · dono único dos auxiliares | Duas definições, a do `libandroid_runtime` sem inicializar | Um único dono por processo. Alternativas: (a) tornar a biblioteca de Binder do Aether visível ao namespace `system`, sem cópia nova; (b) registrar `Parcel` e `Binder` pelo próprio `libandroid_runtime` fixado, com a VM já associada como no ADR 039, e retirar a cópia; (c) inicializar também os offsets do `libandroid_runtime` (descartada: dois donos de estado Binder) | `build-queue.sh`, `register_thread_pool.cpp`, carregamento no lançador | Matriz da AET-148, auditorias, P1 a P3, nenhum JNI ligado à cópia nula |
+| P5 · `media.player` ausente | A demonstrar (H5) | Recusa coerente e imediata, sem espera indefinida e sem publicar serviço de mídia. Reprodução real fica para tarefa com autorização própria (ADR 071) | ServiceManager Rust, se H5 se confirmar | Watchdog sem disparo, `Ringtone` nulo, nenhum áudio no host |
+
+**Ordem:** P1 e P3 juntos, depois P2. Implementar P4 só com o resultado de P1. P5 só se H5 se confirmar. Nada específico de app: a correção vale para todo JNI fixado que use os auxiliares de Binder.
+
+**Reversão:** P2 e o instrumento de P1 existem só na auditoria. P4 volta ao carregamento atual em nova sessão.
+
 ## Próximas ações
 
-1. Ler no AOSP r1 quem cria `MediaPlayer` na `BackgroundThread` do SystemServer, e o `native_init` do `libmedia_jni`.
-2. Repetir sessões longas com o mesmo perfil para medir a frequência.
-3. Decidir entre recusar o caminho com erro Android coerente e admiti-lo, com controle negativo. Sem implementação antes disso.
+- [x] Ler no AOSP r1 quem cria `MediaPlayer` na `BackgroundThread` e o `native_init` (18/12, acima).
+- [x] Achar o gatilho: o carregador do Mac, ligado durante a sessão (`pmset`).
+- [ ] P1 e P3: instrumento e fixture `media`.
+- [ ] P2: gatilho determinístico em auditoria.
+- [ ] P4: dono único dos auxiliares de Binder, conforme P1.
+- [ ] P5: `media.player` ausente, se H5 se confirmar.
+- [ ] Validação em lote: matriz, auditorias, fixture antes e depois, sessão com o gatilho.

@@ -6,6 +6,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 18h10 · **[AET-153](../../tasks/153-mediaplayer-system-server.md#investigação-18122026-só-leitura), investigação concluída.** O gatilho foi o carregador do Mac, ligado às 16:25:23 (`pmset`). O `Notifier` toca o som de carga pela `BackgroundThread`, passando por `Ringtone` e `MediaPlayer`. Hipótese principal (H4): o `libmedia_jni` liga `parcelForJavaObject` à cópia do `libandroid_runtime` fixado, cujos offsets nunca foram inicializados, porque o Aether registra `Parcel` e `Binder` a partir da própria cópia compilada. Se for isso, apps de mídia também caem. Plano P1–P5 na tarefa. **Próximo:** P1 e P3 (instrumento `dladdr` e fixture `media`), depois P2 (gatilho de carregador em auditoria).
+
+**AET-154:** o arquivo da Uptodown era a própria loja e foi descartado. O Fossify Music Player 1.8.6 veio da F-Droid, com o mesmo assinante da calculadora. A variante do AOSP Music fica com o mantenedor: a da imagem é um stub.
+
 18/12, 17h40 · **Decisão do mantenedor:** a AET-152 fica pausada com o resultado do build 49. I2 de digitação, I4, C3–C6 e a proposta C12 passam para a [AET-155](../../tasks/155-latencia-continua.md), futura. Frentes ativas: [AET-153](../../tasks/153-mediaplayer-system-server.md) (MediaPlayer, com AOSP Music e Fossify Music Player), o catálogo da AET-154 (calculadora até Perfect) e as demais otimizações do Pós-M06. As próximas ações do build 49 listadas abaixo ficam substituídas por estas.
 
 18/12, 17h20 · **Nova frente paralela: [AET-154](../../tasks/154-catalogo-de-compatibilidade.md)**, um catálogo de 20 apps reais.
