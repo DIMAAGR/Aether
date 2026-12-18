@@ -17,7 +17,7 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 - Proposta da estrutura `android::runtime::{profile, artifacts}`:
   - `bootstrap` não é criado, porque a composição já pertence a `core/app`;
   - `jni/` não é criado em Rust, porque o estado JNI é do código convidado.
-- **Questão ao mantenedor:** onde ficam os nativos de produção. A proposta é `src/subsystems/android/runtime/native/`.
+- **Decisão do mantenedor:** os nativos de produção ficam em `src/subsystems/android/runtime/native/`, junto do dono.
 - Trabalho em andamento fora de commit: `register_runtime.cpp`, modos `runtime-*` do `build-queue.sh` e o guarda em `register_assets.cpp`. As linhas do `art-images.tsv` estão no rascunho da sessão.
 - Próximo: lote A (verificador de dono único, inventário de mapas, medidas de base e remoção do órfão). Ele não depende da decisão.
 

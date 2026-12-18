@@ -112,7 +112,9 @@ Leitura dos predicados de `m03.rs` e dos argumentos de `managed.rs`, `installer.
 | `runtime/bootstrap.rs` | Os argumentos do launcher `aether-*-launch` estão em `managed.rs` e `app_worker.rs` (`core/app`) | **Não criar**. A composição do processo pertence a `core/app` (RULES). |
 | `runtime/jni/vm.rs` e `runtime/jni/registration.rs` | A responsabilidade é do código convidado (`register_runtime.cpp`) | **Não criar em Rust**. A associação da VM e os registros ficam no C++ convidado, que é o único lugar onde existem. |
 
-## Localização proposta dos nativos de produção (questão ao mantenedor)
+## Localização dos nativos de produção
+
+**Decisão do mantenedor (18/12): junto do dono.** O destino é `src/subsystems/android/runtime/native/`. As alternativas abaixo ficam registradas.
 
 **Proposta.** `src/subsystems/android/runtime/native/` com:
 
@@ -320,7 +322,7 @@ O caminho do Binder do Aether continua um só: `libbinder` original sobre a UAPI
 - [x] Inventário inicial de cópias exportadas e de ligação interna (18/12).
 - [x] Fase 1 sobre a arquitetura real: leituras, auditoria da árvore, variantes, fronteira host/convidado, estrutura candidata, QGK e linha de base (18/12).
 - [x] Regras permanentes registradas no ADR 081 (18/12).
-- [ ] Decisão do mantenedor sobre a localização dos nativos de produção.
+- [x] Decisão do mantenedor: nativos de produção em `src/subsystems/android/runtime/native/` (18/12).
 - [ ] Concluir os itens "ainda por levantar" (no lote A).
 - [x] Plano do lote 1 (I1 a I3) com matriz e medidas.
 - [ ] Plano do I4 ao I6 depois do lote 1.
