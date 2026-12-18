@@ -6,6 +6,25 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 17h05 · **Build 49** ([AET-152](../../tasks/152-latencia-de-interacao.md#build-49--lote-1-apresentação)): C11 adotado, com vsync da layer desligado em janela e religado em tela cheia. O toque até a tela caiu de 91 para 44,5 ms na mediana, e a parte do Aether para 36,6 ms. O C2a (devolver o buffer na conclusão da cópia da GPU) foi medido sem ganho e revertido.
+
+**I3:** o ART não domina. O app espera o contrato de dois quadros do Android, com o clique postado depois do quadro do estado pressionado.
+
+**Validação:** matriz 49a 52/52, com a subsequência da calculadora repetida depois de uma perda de foco causada pelo uso do Mac. Auditorias 11/11. Cliques padrão 4/4.
+
+**Achado:** [AET-153](../../tasks/153-mediaplayer-system-server.md), queda esporádica do SystemServer em `MediaPlayer.native_setup`.
+
+**Próximas ações:**
+
+1. I2 de digitação no Input Probe.
+2. I4 (atrace) para a cauda de cerca de 36 ms no p95 de `onDraw` → SF.
+3. C6 (`CAMetalDisplayLink`) para a cauda do macOS.
+4. C4 e C5 para a injeção.
+5. Proposta ao mantenedor, sem implementar:
+   - um período de vsync do convidado menor que o do painel encurtaria os dois quadros do app, de cerca de 25 ms;
+   - isso muda a taxa reportada aos apps e o custo de CPU.
+6. Bateria de APKs externos entre os builds 50 e 52.
+
 18/12, 16h15 · **Build 48, instrumentos da [AET-152](../../tasks/152-latencia-de-interacao.md#decomposição-medida-build-48-cliques)** (só na auditoria). I1 e I2 de cliques prontos: linha do tempo única com calibração interpolada, N cliques com intervalos aleatórios, linhas `timing` do SF e `timeline.py`.
 
 **Medido em 160 cliques:**

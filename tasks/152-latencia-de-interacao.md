@@ -154,6 +154,77 @@ Estado no build 48: I1 e I2 implementados para cliques. A digitação, o I3 e o 
 - **Binder, relay e socket:** menos de 0,5 ms.
 - **SurfaceFlinger Rust:** 5 ms de espera por um quadro em voo, mais picos de até 10 ms ao receber o gesto.
 
+## I3 · perfil amostrado (build 48)
+
+**Captura.** `sample` a 1 ms do worker do Counter e do SystemServer, por 8 s, durante uma rajada de 60 cliques. O lote `aet118/20261218-191403-1c14593682` foi aprovado e fixado. Arquivos: [app](evidencias/152/b48/i3/app.txt), [SystemServer](evidencias/152/b48/i3/system_server.txt), [thread principal](evidencias/152/b48/i3/main_thread.txt) e a [amostra bruta](evidencias/152/b48/i3/app-sample.txt.gz).
+
+**Leitura:**
+
+- **App, thread principal.** Fica ocupada em cerca de 14% das amostras. O resto é espera no Looper (`nativePollOnce`): 4158 amostras.
+  - O maior custo de CPU é `__memmove_aarch64` chamado por `android::nativeLockCanvas`. O `Surface::lock` copia de volta o buffer anterior: cerca de 12,8 MB por quadro.
+  - O interpretador ART fica com cerca de 12% do tempo ocupado.
+- **SystemServer.** Quase ocioso: 559 amostras ocupadas em 138 mil.
+- **Conclusão.** O ART não explica os 46 ms do app. O app passa a maior parte do intervalo esperando.
+- **Contrato Android que explica a espera** (AOSP `android-15.0.0_r1`):
+  - `View.onTouchEvent` posta o `PerformClick` no `ACTION_UP`. O comentário no código diz "This lets other visual state of the view update before click actions start".
+  - `ViewRootImpl.scheduleTraversals` põe uma sync barrier no Looper, que só `doTraversal` remove.
+  - Por isso o clique roda depois do quadro do estado pressionado, e o texto novo espera o vsync seguinte.
+  - São dois quadros do Android por toque. Não serão alterados: isso é comportamento do app no Android de referência.
+
+## Build 49 · lote 1 (apresentação)
+
+**C11 adotado:** `displaySyncEnabled = false` em janela, com vsync de volta em tela cheia. [android_window.swift](../src/platforms/macos/android_window.swift).
+
+- O apresentador instrumentado mantém um controle (`AETHER_COUNTER_DISPLAY_SYNC=1`, só na auditoria) para religar o vsync no mesmo binário.
+- A chave `AETHER_COUNTER_DRAWABLES` foi removida, porque não teve efeito.
+
+**C2a implementado e refutado.** A proposta:
+
+- O apresentador copiava o SHM para memória própria, num command buffer separado.
+- Ao concluir a cópia, mandava um recibo `copied`, e o SurfaceFlinger devolvia o buffer ao produtor antes da apresentação.
+- Houve testes Rust e o contrato `copied` no `visual_frames.py`.
+
+O A/B não mostrou ganho, e o código foi revertido.
+
+**Fatorial intercalado, Counter, 30 cliques por sessão, intervalos de 0 a 400 ms** ([tabelas e pontos](evidencias/152/b49/)):
+
+| Variante | Sessões (cliques) | Total: mediana · p95 · p99 (ms) | Aether (mediana) | macOS: mediana · p95 | `onDraw` → SF: mediana · p95 |
+|---|---:|---:|---:|---:|---:|
+| Base: vsync na layer, sem C2a (A/B do build 48) | 2 (40) | 91,3 · 124,9 · 137,9 | 50,4 | 37,5 · 49,2 | 20,5 · 37,8 |
+| Só C2a (vsync ligado) | 3 (90) | 80,7 · 94,5 · 130,7 | 48,3 | 32,4 · 32,6 | 18,8 · 21,1 |
+| **Só C11** | 6 (180) | **44,5 · 90,4 · 126,8** | **36,6** | **7,6 · 36,3** | 3,7 · 36,2 |
+| C11 + C2a | 4 (120) | 44,5 · 114,4 · 119,8 | 37,2 | 7,6 · 46,0 | 3,9 · 36,7 |
+
+- **O C11 corta cerca de 45 ms da mediana do toque à tela.** O trecho do macOS cai para cerca de 7,6 ms. Com o apresentador mais rápido, a contrapressão sobre o desenho do app também cai na mediana.
+- **O C2a não muda a mediana nem a cauda.** A cauda de `onDraw` → SF, de cerca de 36 ms no p95, persiste com o buffer devolvido cedo. Ela não vem da falta de buffer livre, e a causa fica para o I4.
+- **Cauda do macOS.** Continua em cerca de 10% dos quadros, de 36 a 46 ms. É candidata a `CAMetalDisplayLink` (C6).
+- **Sessões falhas do dia, ambas fora do caminho medido:**
+  - uma queda do SystemServer em `MediaPlayer.native_setup`, registrada na [AET-153](153-mediaplayer-system-server.md);
+  - uma perda de foco da janela automática (`counter failure=focus`), que é do ambiente.
+
+**Validação do build 49.**
+
+- **Matriz 49a: 52/52.** Na primeira passada foram 50.
+  - O `calc-input` falhou em `focus step=3`: o mantenedor estava usando o Mac, e a janela automática perdeu o foco. O `calc-history` dependia dele.
+  - A subsequência da calculadora foi repetida na ordem da matriz, com `script-build`, `calc-input`, `calc-reopen`, `calc-history`, `calc-controls` e `keystore-restore`, e passou toda. O histórico terminou em `7+8 = 15` e `9×8 = 72`.
+- **Auditorias: 11/11.**
+- **Cliques padrão da AET-133** (4 sessões, `PREPARE` 0,1,1,0): [click_path](evidencias/137/b49/click_path.txt).
+  - O segundo clique leva de 38,9 a 49,1 ms. No build 47 eram de 84 a 98 ms.
+  - O primeiro clique leva de 74 a 131 ms, porque ainda há quadros de abertura.
+  - O trecho do macOS fica entre 6 e 9 ms, com um caso de 29,8 ms.
+- **Lotes fixados:** os 4 de cliques (`aet118/20261218-194628-4490bcc33f`, `-194643-d0020c37bf`, `-194656-1553766e96` e `-194708-08354f18a3`) e os 2 da M06 (`m06/20261218-193848-70c0ed651d` e `-193749-adfe0b64c1`).
+
+**Leitura atual por componente** (mediana com C11):
+
+| Componente | Mediana (ms) |
+|---|---:|
+| Entrada até a injeção | 4,5 |
+| App: dois quadros Android, com 13,5 ms até o `setText` e 11,5 de vsync | 30 |
+| SurfaceFlinger | 0,1 |
+| macOS | 7,6 |
+
+Fica abaixo de 8 ms internos só o que não é o app. Os dois quadros do app dependem do vsync do convidado (C3).
+
 ## Pesquisa do mantenedor (18/12/2026)
 
 O mantenedor trouxe técnicas de pipelines gráficos de baixa latência, com referências diretas:
@@ -215,6 +286,14 @@ Cada um entra só com evidência dos instrumentos e controles próprios. O que j
 - [x] Histórico e relógios (este documento).
 - [x] I1 e I2 de cliques: linha do tempo única, N cliques com intervalos aleatórios, calibração de abertura e de fechamento, linhas `timing` do SF e `timeline.py`. Linha de base de 160 cliques e A/B do apresentador (build 48).
 - [ ] I2 de digitação: tecla → quadro com o texto novo no Input Probe.
-- [ ] I3: perfil amostrado das rajadas.
+- [x] I3: perfil amostrado das rajadas (build 48). O ART não domina, e o app espera o contrato de dois quadros do Android.
 - [ ] I4: ponte de atrace no perfil de diagnóstico, com leitura do Zygote antes.
-- [ ] Decomposição por componente e escolha dos candidatos, registrada aqui antes de implementar. A ordem segue a recomendação do mantenedor, ajustada pela evidência.
+- [x] Decomposição por componente e escolha dos candidatos do lote 1 (C11 e C2a).
+- [x] Lote 1, build 49: C11 adotado e C2a refutado e revertido, com A/B intercalado.
+- [x] Lote 1: matriz da AET-148, auditorias e cliques padrão no build 49 (resultado abaixo).
+- [ ] Próximo lote:
+  - I2 de digitação;
+  - I4 para a cauda de `onDraw` → SF;
+  - C6 para a cauda do macOS;
+  - C3 para a fase do vsync do convidado;
+  - C4 e C5 para a injeção.

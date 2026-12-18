@@ -415,11 +415,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         output.framebufferOnly = false
         output.isOpaque = true
         output.drawableSize = CGSize(width: width,height: height)
+        // AET-152: in a window the WindowServer composes whole surfaces, so a
+        // drawable need not wait for the layer's own vsync (about 10 ms
+        // instead of 32 to 49 from commit to glass). Full screen may scan
+        // out directly and turns it back on to never tear.
+        output.displaySyncEnabled = false
         #if AETHER_COUNTER_CLICKS
-        // AET-152 A/B only: presentation variants validated by the Core.
-        let variant = ProcessInfo.processInfo.environment
-        if variant["AETHER_TEST_DISPLAY_SYNC"] == "0" { output.displaySyncEnabled = false }
-        if variant["AETHER_TEST_DRAWABLES"] == "2" { output.maximumDrawableCount = 2 }
+        // A/B control only, validated by the Core.
+        if ProcessInfo.processInfo.environment["AETHER_TEST_DISPLAY_SYNC"] == "1" { output.displaySyncEnabled = true }
         print("layer display_sync=\(output.displaySyncEnabled ? 1 : 0) drawables=\(output.maximumDrawableCount)")
         #endif
         let view = AndroidContent(frame: w.contentLayoutRect)
@@ -454,6 +457,17 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         CATransaction.flush()
         print("window=\(w.windowNumber) source=APK RGBX=1200x2667")
         fflush(stdout)
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        layer?.displaySyncEnabled = true
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        #if AETHER_COUNTER_CLICKS
+        if ProcessInfo.processInfo.environment["AETHER_TEST_DISPLAY_SYNC"] == "1" { return }
+        #endif
+        layer?.displaySyncEnabled = false
     }
 
     func windowDidResize(_ notification: Notification) {

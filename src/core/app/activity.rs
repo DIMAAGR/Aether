@@ -439,11 +439,9 @@ fn session(
                 {
                     command.env("AETHER_TEST_COUNTER_GAP_MS", format!("{low},{high}"));
                 }
-                // AET-152 presentation A/B: vsync-free layer, two drawables.
-                for (key, value) in [("DISPLAY_SYNC", "0"), ("DRAWABLES", "2")] {
-                    if std::env::var(format!("AETHER_COUNTER_{key}")).as_deref() == Ok(value) {
-                        command.env(format!("AETHER_TEST_{key}"), value);
-                    }
+                // AET-152 control: the layer's vsync back on in a window.
+                if std::env::var("AETHER_COUNTER_DISPLAY_SYNC").as_deref() == Ok("1") {
+                    command.env("AETHER_TEST_DISPLAY_SYNC", "1");
                 }
             }
         }

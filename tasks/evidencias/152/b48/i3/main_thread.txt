@@ -1,0 +1,13 @@
+AET-152 I3 · Counter worker, thread principal (Thread_16775376), 8 s de rajada com 60 cliques, build 48 counter-audit.
+Lote fixado: target/differential/suites/aet118/20261218-191403-1c14593682 (APPROVED).
+
+Amostras ocupadas por thread (sem espera): principal 1160, outras 83, 73, 1.
+Espera da principal (folha no kernel, ancestral convidado):
+  4158 kevent    <- android_os_MessageQueue_nativePollOnce (Looper ocioso)
+    60 recvfrom  <- IPCThreadState::transact <- BpSurfaceComposer::setTransactionState
+    43 munmap    <- Gralloc5Mapper::unlock <- GraphicBufferMapper::unlockAsync
+    14 mutexwait <- IPCThreadState::transact <- setTransactionState
+     9 recvfrom  <- BpDisplayEventConnection::requestNextVsync
+Maior custo de CPU: libc.so 0x559d0-0x55a24 = __memmove_aarch64 (laço de cópia grande), 683 amostras,
+  chamador android::nativeLockCanvas (Surface::lock copia de volta o buffer anterior, 12,8 MB por quadro).
+Interpretador ART: cerca de 156 amostras ocupadas (11,8%).
