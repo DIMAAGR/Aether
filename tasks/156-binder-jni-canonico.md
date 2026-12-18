@@ -227,6 +227,32 @@ Commits por lote validado, conforme o ADR 075.
 | `libaether_framework_asset_manager.so` · `libaether_framework_assets.so` | SystemServer, app, provas | 13 · 4 | `android_util_AssetManager`, `ApkAssets`, `StringBlock`, `XmlBlock`, `OverlayConfig`, `android_os_Trace`, `gAssetManagerOffsets` |
 | `libaether_classloader.so` | provas | 1 | `ClassLoaderFactory` |
 
+### Resultado do verificador de dono único no build 50 (lote A)
+
+Verificador: [`single_owner.py`](../tests/differential/single_owner.py), que compara os símbolos dinâmicos exportados com os das 197 bibliotecas originais do perfil. Resultado completo em [single-owner-b50.jsonl](evidencias/156/single-owner-b50.jsonl).
+
+| Papel e biblioteca | Exportados | Duplicados | Forte (código / dados) | Originais atingidos |
+|---|---:|---:|---|---|
+| SystemServer e instalador · `libaether_system_server_binder_pool.so` | 84 | 43 | 32 / 1 | `libandroid_runtime` 40, `_lazy` 3 |
+| SystemServer e instalador · `libaether_framework_queue.so` | 45 | 41 | 32 / 9 | `libandroid_runtime` |
+| Todos · `libaether_framework_asset_manager.so` | 38 | 13 | 11 / 1 | `libandroid_runtime` |
+| SystemServer · **`libandroid_servers-visual.so`** | 1.087 | 362 | 235 / 12 | `libandroid_runtime` 274, `libinputflinger_base` 26, `libinput` 10, outras 30 |
+| App visual · `libaether_visual_worker.so` | 84 | 43 | 32 / 1 | `libandroid_runtime` 40, `_lazy` 3 |
+| App visual · `libaether_classloader.so` | 2 | 1 | 1 / 0 | `libandroid_runtime` |
+| `_process_cpuset`, `_alarm_session`, `_framework_process` | 17, 7, 17 | 0 | — | — |
+
+**Achado novo.** O `system-server/build-native.sh` compila 31 fontes `core/jni` do `libandroid_runtime` dentro do substituto de `libandroid_servers`. Elas aparecem exportadas, não só com ligação interna, enquanto o original também está carregado:
+
+- HwBinder: `android_os_HwBinder`, `HwParcel`, `HwBlob`, `HwRemoteBinder`, `HidlMemory`, `NativeHandle` e `EphemeralStorage`. São vtables de `JHwBinder`, `JHwParcel` e `HwBinderDeathRecipientList` em segunda cópia.
+- SQLite: `SQLiteConnection`, `SQLiteCommon`, `SQLiteDebug`, `SQLiteGlobal`, `SQLiteRawStatement` e `CursorWindow`.
+- `android_os_Debug`, `android_os_SELinux`, `android_net_LocalSocketImpl`, `android_media_AudioSystem` e `android_util_FileObserver`.
+- `android_util_MemoryIntArray`, `android_util_CharsetUtils` e `ResourceTimer`.
+- `ClassLoaderFactory`, `NativeLibraryHelper`, `VerityUtils` e `IncrementalManager`.
+
+Há também a entrada de eventos (`NativeInputEventReceiver`, `NativeInputChannel`, `InputWindowHandle`) e `VibrationElement` do `libinputflinger_base`.
+
+Algumas dessas cópias carregam adaptações do Aether, como verity, biblioteca nativa, charset e incremental. As demais são cópias puras. Entram como **I2b**, logo depois do Binder: o original registra, e o que for adaptação vira contrato Linux ou registro fino de um único native, sem copiar o fonte.
+
 ### Cópias de ligação interna (`.inc`) cujo original também está carregado
 
 O `nm` não as vê. Levantadas pela leitura de `tests/fixtures/system-server/build-native.sh`:
@@ -323,7 +349,10 @@ O caminho do Binder do Aether continua um só: `libbinder` original sobre a UAPI
 - [x] Fase 1 sobre a arquitetura real: leituras, auditoria da árvore, variantes, fronteira host/convidado, estrutura candidata, QGK e linha de base (18/12).
 - [x] Regras permanentes registradas no ADR 081 (18/12).
 - [x] Decisão do mantenedor: nativos de produção em `src/subsystems/android/runtime/native/` (18/12).
-- [ ] Concluir os itens "ainda por levantar" (no lote A).
+- [x] Lote A · verificador estático de dono único e linha de base do build 50 (18/12).
+- [x] Lote A · artefato órfão `libaether_visual_server.so` removido de `target/` (18/12). Não havia gerador nem consumidor.
+- [ ] Lote A · inventário de mapas e de natives registrados numa sessão pública, e medidas de base.
+- [ ] Concluir os itens "ainda por levantar".
 - [x] Plano do lote 1 (I1 a I3) com matriz e medidas.
 - [ ] Plano do I4 ao I6 depois do lote 1.
 - [ ] I0 a I6.
