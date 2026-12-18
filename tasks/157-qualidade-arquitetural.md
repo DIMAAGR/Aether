@@ -83,6 +83,39 @@ A ordem de leitura acompanha o método abaixo.
 - `Retain` com orçamento;
 - contrato de inspeção publicado pelo dono, sem custo sem observador. Este último se coordena com a AET-165 do branch do Studio, sem editar aquele worktree.
 
+### Coordenação com a AET-165 e DRY no próprio QGK (pedido de 18/12)
+
+**Divisão de papéis.**
+
+- A AET-157 fortalece a implementação operacional dentro de cada dono.
+- A [AET-165](../../aether-studio/tasks/165-contrato-gates.md) (branch `interfaces/studio`, preservada e sem edições daqui) observa essa implementação real. Ela não simula estados nem cria uma segunda fonte de verdade.
+- O ponto de contato é um contrato de inspeção **publicado pelo dono**, com os campos que a AET-165 pede: estado, consumidores, política, recurso, geração e motivo de retenção. Hoje o Inspector deriva estados de `activation.jsonl`, e um gate sem evento aparece como não observado.
+- Coordenação: o formato do valor inspecionado é definido aqui, no dono, e versionado. A AET-165 consome. Mudanças nos dois lados passam pelo mantenedor.
+
+**Linha de base da duplicação no QGK:**
+
+- a geração aparece em 20 arquivos de `src`, como `u64` (8), `u32`, `i32` e `AtomicUsize`, sem tipo comum;
+- os clientes são coleções locais (`Vec<Client>` no lmkd, `BTreeMap` no áudio e em `window_authority`);
+- os estados são `enum`s locais (`Phase`, `State`, `BootStatus`, `DeathState`).
+
+**Tipos comuns candidatos.** Ficam em `core/foundation`, que pelo RULES é o lugar de "identidades, estados e invariantes de propriedade". São vocabulário compartilhado, sem autoridade.
+
+| Tipo | Invariante | Quem continua dono |
+|---|---|---|
+| `Generation` (newtype, monotônico, só comparável e avançável pelo dono) | Uma concessão antiga não vale numa geração nova. Não há aritmética livre nem mistura com PID ou UID. | Cada capacidade mantém o próprio contador |
+| `Scope` (`enum`: global, processo, sessão, execução, sob demanda, conforme QGK §13) | O escopo é declarado e não deduzido | O dono declara o seu |
+| `Participation<'o, O>` (guarda RAII genérico; o dono implementa um método de retirada) | Cada Couple tem exatamente um Gate OUT, também em erro e em pânico. OUT não é Free. | O dono decide Free e retenção após o OUT |
+| `Readiness` e `Permanence` (`enum`s de estado da geração e de política, conforme QGK §5) | Pronto não é autorizado. Retido tem orçamento. | O dono transita |
+| `Inspection` (valor puro, montado sob pedido) | Leitura não concede posse nem ativa a capacidade. Custo zero sem observador. | O dono preenche. A AET-165 consome. |
+
+Não entram: registro, gerenciador, `dyn` ou lock compartilhado. Os tipos são genéricos e monomorfizados. Cada dono continua com sua trava e sua decisão.
+
+**Adoção.** Um dono por vez, a partir das linhas integradas da matriz (supervisor, fila Binder, observador de energia, VSync). Para cada adoção:
+
+- testes de dois consumidores, último OUT e geração antiga recusada;
+- inspeção dormente sem ativação;
+- release do caminho quente comparado antes e depois.
+
 ### Testes arquiteturais e comportamentais
 
 | Teste | Garante | Estado |
@@ -199,6 +232,8 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 - [x] Princípios do mantenedor no ADR 082 e no RULES (18/12).
 - [x] Precedência e integração do QGK no ADR 083 e no RULES. Matriz inicial de integração (18/12).
 - [ ] Auditoria de aderência por subsistema com os campos acima.
+- [x] Coordenação com a AET-165 e tipos comuns do QGK propostos (18/12).
+- [ ] Contrato de inspeção versionado com a AET-165 e primeira adoção de `Generation` e `Participation` num dono integrado.
 - [ ] Testes arquiteturais "produção sem `tests/`" e "direção das dependências".
 - [ ] Fase 1 por pilar.
 - [ ] Q1, Q2 e Q3 junto do lote B da AET-156.
