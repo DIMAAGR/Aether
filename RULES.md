@@ -89,6 +89,19 @@ Seguir as 13 regras do [ADR 081](docs/decisions/decisoes.md#adr-081--regras-perm
 - O laboratório continua como controle independente da produção.
 - Código nativo da ABI Android fica com o subsistema dono do contrato, separado dos módulos Rust do host.
 
+## Precedência do QGK
+
+O QGK é a arquitetura fundamental e tem precedência sobre padrões genéricos ([ADR 083](docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk)).
+
+- Uma refatoração não remove garantias operacionais do QGK.
+- Gate IN, Await, Couple, Execute, Gate OUT e Free mantêm suas distinções.
+- Gate OUT não é Free.
+- Disponibilidade, prontidão, inicialização, autorização e residência são conceitos distintos.
+- Nenhuma autoridade local é centralizada só para satisfazer DRY.
+- Nenhum intermediário entra no caminho frequente.
+- Uma capacidade relevante nova só está concluída depois de demonstrar sua integração operacional ao QGK pelos mecanismos que já existem.
+- Mudanças na semântica do QGK exigem aprovação explícita do mantenedor.
+
 ## Qualidade idiomática
 
 Seguir o [ADR 082](docs/decisions/decisoes.md#adr-082--qualidade-idiomática-de-custo-zero-sobre-o-qgk).

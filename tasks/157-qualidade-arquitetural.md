@@ -1,6 +1,6 @@
 # AET-157 — Qualidade arquitetural idiomática em Rust sobre o QGK
 
-**Estado:** fase 1 (investigação) iniciada em 18/12/2026. Pós-M06, frente estrutural, em paralelo com a [AET-156](156-binder-jni-canonico.md) sem interrompê-la. Princípios aprovados: [ADR 082](../docs/decisions/decisoes.md#adr-082--qualidade-idiomática-de-custo-zero-sobre-o-qgk) e [ADR 081](../docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
+**Estado:** fase 1 (investigação) iniciada em 18/12/2026. Pós-M06, frente estrutural, em paralelo com a [AET-156](156-binder-jni-canonico.md) sem interrompê-la. Precedência do QGK: [ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk). Princípios subordinados: [ADR 082](../docs/decisions/decisoes.md#adr-082--qualidade-idiomática-de-custo-zero-sobre-o-qgk) e [ADR 081](../docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
 
 ## Pedido do mantenedor (18/12/2026)
 
@@ -24,6 +24,74 @@
 - Não importar mecanicamente Dart, Java ou Clean Architecture.
 - Não criar trait para toda struct, gerenciador global, heap, `dyn`, lock, wrapper ou cópia só para cumprir um padrão.
 - O QGK continua sendo a arquitetura. Os padrões só melhoram a implementação dele.
+
+## Complemento do mantenedor (18/12): o QGK em primeiro lugar
+
+- O objetivo principal é uma implementação mais madura do QGK. Rust idiomático e menos duplicação são meios.
+- Cada refatoração relevante demonstra, antes e depois, que a aderência ao QGK foi preservada ou melhorada.
+- Mudança de semântica do QGK fica numa proposta separada, que depende de aprovação explícita.
+- Duas auditorias são exigidas:
+  1. aderência operacional por subsistema;
+  2. matriz de integração operacional.
+- Também são exigidos testes arquiteturais e comportamentais que detectem regressões.
+
+### Auditoria de aderência por subsistema (fase 1)
+
+Campos por capacidade:
+
+- identidade, dono e autoridade, escopo, geração;
+- resolução, preparação e prontidão (Await);
+- aquisição e retirada pelo consumidor (Couple e Gate OUT);
+- execução direta;
+- política de permanência;
+- liberação física (Free);
+- invariantes garantidas por tipos e invariantes ainda verificadas em execução;
+- partes do QGK que ainda só existem na documentação.
+
+A ordem de leitura acompanha o método abaixo.
+
+### Matriz inicial de integração operacional (leitura de código e evidências já registradas; a fase 1 completa)
+
+| Capacidade e dono | Estado | Mecanismos QGK existentes | Falta | Prova |
+|---|---|---|---|---|
+| Processo filho · `core/app/supervisor.rs` e `platforms/macos/process.rs` | Integrada | Gate IN no spawn com posse exclusiva de `Child`. Await por `NOTE_EXIT` em kqueue privado com prazo. OUT e Free na coleta, com RAII da fila. | Inspeção sem evento | AET-130, checkpoint 1 |
+| Fila Binder do cliente · `binder/parcel.rs` (`Endpoint`) e `node_refs.rs` (`NodeHold`) | Integrada | Espera por evento fora da trava. Drenagem separa a saída do titular das confirmações `BR_*`. Largar uma cópia cancela só a espera local. | Medir FDs retidos quando todos desistem | AET-130, checkpoint 2, e testes de `parcel.rs` |
+| Observador de energia · `android/health` | Integrada (submódulo) | O primeiro assinante prepara. Aquisição e aviso de morte vêm antes da publicação. A saída retira um assinante. A última saída libera. | Reativação medida | AET-130, checkpoint 3 |
+| Conexão VSync · `display/vsync.rs` | Integrada (recurso) | Vagas limitadas, pedido único, devolução em `Drop`. | Geração de janela (AET-119) | AET-125, auditoria por nível |
+| Domínio Binder · `binder/domain.rs` (`install_context`, `revoke`) | Parcial | Exclusividade com um vencedor. A revogação retira a prontidão. | Posse do ambiente por geração, consumidores concorrentes, retirada sem reúso de credencial | AET-125 |
+| artd · `core/app/activity/artd.rs` | Parcial | Ativação por demanda com geração, coleta e reativação | Cancelamento individual, prazo por solicitante | AET-125 e AET-148, build 7 |
+| Janelas e foco · `display/window_authority.rs` e `surface_flinger.rs` | Parcial | Autoridade por display, trincas com RAII, foco consumido uma vez | Gerações de sessão, janela e display, transferência do WMS | AET-119 |
+| Volume e diretório privado · `linux/descriptors/{volume, private_directory}.rs` | Parcial | Trava exclusiva por ambiente, duplicata herdada, identidade por inode | Concessão por app como valor com geração (Q6) | AET-148, build 31 |
+| Seleção do produto e admissão · `core/app/activity/{catalog, visual_request}.rs` | Parcial | Autoridade do Core antes dos workers (ADR 077), recibo por geração | Concessão tipada consumida por referência | ADR 077 e AET-130 |
+| JNI do framework · `android::runtime` | Em integração | Gate IN no Core (papel resolvido uma vez). Couple em `JNI_OnLoad` com dono único. Execução direta. OUT e Free no fim do processo. | Inventário de natives em execução (I0) | AET-156 |
+| Política de áudio · `android/audio` | Parcial | Fila única por sessão. A retirada libera callbacks e verifica a revogação. | Gatilho de demanda no Core, sem ler logs | AET-130 |
+| Serviços Java do SystemServer | Não integrada | Upstream em bloco | Prontidão por operação e aquisição por consumidor | AET-125, item 9 |
+
+**Mecanismos reutilizáveis:**
+
+- RAII com `release(self)`: `Reservation`, `LoadedImage`, `Attachment`, vaga de VSync.
+- Espera Darwin por evento: kqueue de saída e de escrita em `platforms/macos`.
+- Exclusividade com um vencedor: `install_context`.
+- Drenagem: `NodeHold`.
+- Sinal compartilhado com cancelamento local: `Endpoint`.
+- Eventos de ativação (`activation.jsonl`, `child_sample.rs`), que são a fonte atual do QGK Inspector.
+
+**Ainda não materializados no código:**
+
+- concessão por consumidor como valor com geração (Q6);
+- `Try` com retorno imediato garantido;
+- `Retain` com orçamento;
+- contrato de inspeção publicado pelo dono, sem custo sem observador. Este último se coordena com a AET-165 do branch do Studio, sem editar aquele worktree.
+
+### Testes arquiteturais e comportamentais
+
+| Teste | Garante | Estado |
+|---|---|---|
+| `single_owner.py` | Um único dono por símbolo exportado em cada papel (ADR 080) | Existe (AET-156) |
+| `android::runtime` (unitários) | Cada integração tem digest, caminho e linha RX/RELRO admitida | Existe (AET-156) |
+| Produção sem `tests/` | Nenhum `include_str!`, `#[path]` ou caminho de `tests/` em `src`, com lista de exceções que só diminui | A criar (Q3, AET-148) |
+| Direção das dependências | Sem import proibido entre pilares (RULES) | A criar |
+| Dois consumidores e último OUT | Por capacidade integrada: a saída de um preserva o outro e Free só ocorre depois do último | Parcial (vários donos), completar por linha da matriz |
 
 ## Método
 
@@ -129,5 +197,8 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 
 - [x] Tarefa, linha de base e oportunidades iniciais Q1–Q6 (18/12).
 - [x] Princípios do mantenedor no ADR 082 e no RULES (18/12).
+- [x] Precedência e integração do QGK no ADR 083 e no RULES. Matriz inicial de integração (18/12).
+- [ ] Auditoria de aderência por subsistema com os campos acima.
+- [ ] Testes arquiteturais "produção sem `tests/`" e "direção das dependências".
 - [ ] Fase 1 por pilar.
 - [ ] Q1, Q2 e Q3 junto do lote B da AET-156.

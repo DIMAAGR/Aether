@@ -1154,7 +1154,7 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 
 ## ADR 082 — Qualidade idiomática de custo zero sobre o QGK
 
-**Decisão do mantenedor em 18/12/2026.** O código do Aether deve ser difícil de usar errado, fácil de expandir e simples de manter, sem custo desnecessário em execução. O QGK continua sendo a arquitetura. Os padrões de projeto servem à implementação dele e não o substituem.
+**Decisão do mantenedor em 18/12/2026, subordinada ao [ADR 083](#adr-083--precedência-e-integração-operacional-do-qgk).** O código do Aether deve ser difícil de usar errado, fácil de expandir e simples de manter, sem custo desnecessário em execução. O QGK continua sendo a arquitetura. Os padrões de projeto servem à implementação dele e não o substituem.
 
 **Princípios permanentes.**
 
@@ -1180,3 +1180,34 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 - [AET-157](../../tasks/157-qualidade-arquitetural.md)
 
 **Revisão.** Quando uma medida mostrar custo da abstração no caminho quente, ou quando um princípio entrar em conflito com um contrato Android ou de ABI demonstrado.
+
+## ADR 083 — Precedência e integração operacional do QGK
+
+**Decisão do mantenedor em 18/12/2026.** O QGK é a arquitetura fundamental do Aether. Padrões de projeto, DRY, SOLID, value objects, traits e gerenciamento de estado ficam subordinados a ele (ADR 082). Os recursos idiomáticos do Rust servem para tornar o QGK mais explícito, verificável e difícil de violar. Ele não deve virar só documentação enquanto o código migra para uma arquitetura convencional.
+
+**Regras permanentes.**
+
+1. O QGK tem precedência sobre padrões arquiteturais genéricos quando houver conflito.
+2. Nenhuma refatoração elimina garantias operacionais do QGK só para reduzir código.
+3. Gate IN, Await, Couple, Execute, Gate OUT e Free mantêm suas distinções semânticas quando aplicáveis.
+4. Gate OUT não é destruição física do recurso.
+5. Disponibilidade, prontidão, inicialização, autorização e residência em memória são conceitos distintos.
+6. Uma capacidade sob demanda não vira serviço permanentemente inicializado só para facilitar reúso.
+7. Autoridades locais não são centralizadas só para satisfazer DRY.
+8. Nenhum intermediário obrigatório entra nos caminhos frequentes.
+9. Escopos, políticas de permanência, gerações e ciclos de vida independentes não são eliminados.
+10. Capacidade inativa não é código morto.
+11. O QGK não é substituído por Clean Architecture, Service Locator, contêiner de injeção de dependência ou outro modelo convencional.
+12. Value objects, traits, typestate, ownership, lifetimes, RAII e os demais recursos expressam e protegem as invariantes do QGK.
+13. Uma capacidade relevante só está arquiteturalmente concluída depois de demonstrar sua integração operacional ao QGK. A integração cobre identidade, dono e autoridade, escopo, geração, demanda, dependências, disponibilidade, prontidão, acoplamento, execução direta, permanência, retirada de consumidores, liberação física e inspeção. Funções auxiliares, value objects e operações puramente computacionais não precisam ser Gates.
+14. A integração reutiliza os mecanismos concretos do QGK que já existem no Aether. Quando faltar um mecanismo, a lacuna é registrada e a implementação vai para o dono correto.
+    - A ausência de um mecanismo central não é ausência de QGK.
+    - A descentralização não justifica deixar os conceitos só na documentação.
+    - Não se criam estruturas artificiais só para materializar a nomenclatura.
+15. A observação (QGK Inspector, Aether Studio) lê o estado real do dono. Ela não cria uma segunda fonte de verdade nem custo no caminho frequente quando ninguém observa.
+
+**Mudanças de semântica.** Uma proposta que altere a semântica fundamental do QGK é apresentada separadamente e depende de aprovação explícita do mantenedor.
+
+**Verificação.** Antes e depois de cada refatoração relevante, testes arquiteturais e comportamentais demonstram que a aderência ao QGK foi preservada ou melhorada. [AET-157](../../tasks/157-qualidade-arquitetural.md)
+
+**Revisão.** Só por decisão do mantenedor.
