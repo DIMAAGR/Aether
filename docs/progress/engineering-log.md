@@ -110,6 +110,19 @@ Results are checked by pixel digest because this host's text recognition failed 
 
 [Build 43](../../tasks/149-confinamento-hospedado.md#build-43--lista-de-aplicativos) adds `aether list apps [--json]`. It lists every admitted app (SDK fixtures and reviewed third-party rows) with its version, origin and installation state. An install counts as committed only when its launcher record, published last, exists. The command takes no lock, so an open app stays open. Interfaces such as the engineering Studio and future `.app` launchers can read this list instead of parsing the admission files.
 
+**Build 51 · JNI canônico do framework nos processos de app ([AET-156](../../tasks/156-binder-jni-canonico.md#bateria-do-lote-b-falhas-causas-e-correções-1812)).**
+
+- **O que mudou:**
+  - os processos de app carregam o Binder, o Parcel, a fila, o AssetManager e o ClassLoaderFactory do `libandroid_runtime` original;
+  - os registradores finos ficam em `src/subsystems/android/runtime/native/`;
+  - nenhuma fonte de `frameworks/base` é compilada para esses processos.
+- **Oráculo estático** [`single_owner.py`](../../tests/differential/single_owner.py): 0 símbolos duplicados e 0 imports pendentes nos papéis `app` e `visual_app`. Ele agora também fecha os imports por papel, com controle negativo.
+- **SystemServer e instalador:** continuam no arranjo do build 50.
+  - Carregar o original antes do substituto de `libandroid_servers` dava dois donos ao estado de `InputWindowHandle`, e o SystemServer abortava com `fid == null`.
+  - Esse caminho depende agora de tirar as cópias do `libandroid_servers` (I2b).
+- **Bateria sem janela:** M05 `host` 8/8 e 468 testes da biblioteca.
+- **Pendentes:** casos com janela e A/B contra o build 50.
+
 **Build 50 · fixture `media` ([AET-153](../../tasks/153-mediaplayer-system-server.md)).**
 
 - Sexto probe SDK, `dev.aether.probes.media`, assinado pela autoridade local da fixture de isolamento. Uma sonda JNI informa qual biblioteca atende cada auxiliar de Binder que o `libmedia_jni` importa. Depois, num thread próprio, cria um `MediaPlayer` com um arquivo silencioso do app, sem nunca tocar.

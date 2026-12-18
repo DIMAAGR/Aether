@@ -36,6 +36,8 @@ def prepare(stack, driver, framework, profile, clone_file):
         path = Path("target/differential") / name
         clone(ROOT / path, path)
     clone(ROOT / "target/m05-egl/libGLES.so", "target/m05-egl/libGLES.so")
+    # Canonical framework JNI integrations (android::runtime::HOST_DIRECTORY, AET-156).
+    clone(ROOT / "target/android-runtime", "target/android-runtime")
     fonts = ROOT / "tests/differential/font-assets.lock"
     for digest in {row.split()[0] for row in fonts.read_text().splitlines()}:
         path = Path("target/store/sha256") / digest[:2] / digest

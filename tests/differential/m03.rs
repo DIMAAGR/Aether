@@ -1,7 +1,20 @@
 //! Entradas distintas que exercitam o mesmo runner Bionic do M02.
 use super::{bionic_resources, root, sha256};
+use aether::android::runtime::Role;
 use aether::execution::process::{self, Artifact};
 use std::{fs, process::ExitCode};
+
+/// Host file and digest of a canonical runtime integration (ADR 080, AET-156).
+fn runtime_integration(
+    integration: aether::android::runtime::Integration,
+) -> (std::path::PathBuf, &'static str) {
+    (
+        root()
+            .join(aether::android::runtime::HOST_DIRECTORY)
+            .join(integration.file),
+        integration.sha256,
+    )
+}
 
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
 const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
@@ -1765,6 +1778,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         || system_server_jni
             .as_ref()
             .is_some_and(|(name, _, _)| *name == "libandroid_servers-hwui-policy.so");
+    // The app process loads the pinned libandroid_runtime.so, which then owns
+    // every framework JNI binding it defines (ADR 080, AET-156). SystemServer
+    // waits for I2b: its pinned libandroid_servers*.so still carries copies of
+    // runtime state (InputWindowHandle and 234 other strong symbols), so loading
+    // the original first would give that state two owners. The shell installer
+    // does not load the original and keeps its self-contained Binder pool.
+    let canonical_runtime = ui_start.is_some();
     let framework_launcher = activity_thread_probe || process_name_probe || system_server_launcher;
     let asset_manager_probe = asset_manager_probe
         || hosted_resources_probe
@@ -2444,17 +2464,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     publish_framework_probe(&artifacts)?;
                 }
                 if standalone || probe_app {
-                    let library = artifacts.join("framework-probe/libaether_classloader.so");
-                    let verified = Artifact::Library
-                        .open(
-                            &library,
+                    let (library, digest) = if canonical_runtime {
+                        runtime_integration(aether::android::runtime::CLASS_LOADER)
+                    } else {
+                        (
+                            artifacts.join("framework-probe/libaether_classloader.so"),
                             "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f",
                         )
+                    };
+                    let verified = Artifact::Library
+                        .open(&library, digest)
                         .map_err(|err| format!("ClassLoaderFactory JNI: {err}"))?;
                     let guest = b"/system/lib64/libaether_classloader.so";
+                    let relro = process::art_file_relro(digest)
+                        .ok_or("RELRO de ClassLoaderFactory ausente")?;
                     aether::linux::publish_readonly_file(guest, verified)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
-                    aether::linux::publish_file_relro(guest, 0x8000..0xc000)?;
+                    aether::linux::publish_file_relro(guest, relro)?;
                 }
                 if companions {
                     let art_fs = bionic_resources::filesystem(
@@ -2855,17 +2881,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         && !(launch_activity && shell_fixture.is_some()))
                     || server_bootstrap_probe
                 {
-                    let library = artifacts.join("framework-probe/libaether_framework_queue.so");
-                    let verified = Artifact::Library
-                        .open(
-                            &library,
+                    let (library, digest) = if canonical_runtime {
+                        runtime_integration(aether::android::runtime::QUEUE)
+                    } else {
+                        (
+                            artifacts.join("framework-probe/libaether_framework_queue.so"),
                             "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153",
                         )
+                    };
+                    let verified = Artifact::Library
+                        .open(&library, digest)
                         .map_err(|err| format!("componente JNI da fila: {err}"))?;
                     let queue = FRAMEWORK_QUEUE.as_bytes();
+                    let relro = process::art_file_relro(digest).ok_or("RELRO da fila ausente")?;
                     aether::linux::publish_readonly_file(queue, verified)?;
                     aether::linux::publish_filesystem(queue, system_fs)?;
-                    aether::linux::publish_file_relro(queue, 0x4000..0x8000)?;
+                    aether::linux::publish_file_relro(queue, relro)?;
                 }
                 if binder_probe || dispatch_probe || asset_manager_probe || manifest_probe {
                     if !(activity_thread_probe || server_bootstrap_probe)
@@ -2884,41 +2915,37 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         // Typeface preloads files by path before consuming the shared map.
                         publish_system_assets(include_str!("font-assets.lock"))
                             .map_err(|err| format!("fonts: {err}"))?;
-                        if probe_app && visual.is_some() {
-                            (
-                                "libaether_visual_worker.so",
-                                "13ed7ff1fee443d99de35bd048c5bf73c7d49d8f5be69b0d3c041725bda49db4",
-                            )
-                        } else {
-                            (
-                                "libaether_activity_binder_pool.so",
-                                "b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e",
-                            )
-                        }
+                        runtime_integration(
+                            if probe_app && visual.is_some() {
+                                Role::VisualApp
+                            } else {
+                                Role::App
+                            }
+                            .binder(),
+                        )
                     } else if installer || (server_art_service && aosp_profile.is_some()) {
                         // The installer receives its asynchronous result on this pool.
-                        // SystemServer with the Binder thread pool Zygote starts.
+                        // SystemServer with the Binder thread pool Zygote starts (until I2b).
                         (
-                            "libaether_system_server_binder_pool.so",
+                            artifacts.join("framework-probe/libaether_system_server_binder_pool.so"),
                             "08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15",
                         )
                     } else if server_art_service {
+                        // Laboratory SystemServer without the pool, built from the canonical
+                        // source; it shares the I2b risk of the pinned servers JNI.
                         (
-                            "libaether_system_server_binder.so",
-                            "4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02",
+                            artifacts.join("framework-probe/libaether_runtime_server_direct.so"),
+                            "cbc39a81c76c00be8235d098424164ba85ec53865caf4dcfb0f8254a5aa55372",
                         )
                     } else {
+                        // M03 probes without libandroid_runtime: the copied control.
                         (
-                            "libaether_framework_binder.so",
+                            artifacts.join("framework-probe/libaether_framework_binder.so"),
                             "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
                         )
                     };
                     for (guest, host, digest) in [
-                        (
-                            FRAMEWORK_BINDER,
-                            artifacts.join("framework-probe").join(binder_image),
-                            binder_digest,
-                        ),
+                        (FRAMEWORK_BINDER, binder_image, binder_digest),
                         (
                             "/system/lib64/libhidlbase.so",
                             staged.join("libhidlbase.so"),
@@ -3055,7 +3082,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             aether::linux::publish_filesystem(guest, system_fs)?;
                         }
                     }
-                    let asset_component = if asset_manager_probe || manifest_probe {
+                    let asset_component = if (asset_manager_probe || manifest_probe)
+                        && canonical_runtime
+                    {
+                        let (host, digest) = runtime_integration(aether::android::runtime::ASSETS);
+                        (FRAMEWORK_ASSET_MANAGER, host, digest)
+                    } else if asset_manager_probe || manifest_probe {
                         (
                             FRAMEWORK_ASSET_MANAGER,
                             native.join("libaether_framework_asset_manager.so"),

@@ -6,6 +6,31 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 22h · **Build 51 (AET-156, lote B) validado sem janela, restrito aos processos de app.** Base d3f62a77.
+
+- Nativos de produção em `src/subsystems/android/runtime/native/` e `android::runtime::{Role, integrações}`.
+- Bateria `aether test host`:
+  - a primeira deu 3/8, com três causas independentes;
+  - **causa 1:** a ponte `binderFrameworkEnv` faltava para os `libandroid_servers` fixados. Ela agora repassa ao `AndroidRuntime::getJNIEnv()`;
+  - **causa 2:** o instalador não carrega o `libandroid_runtime`. Ele volta ao pool autocontido;
+  - **causa 3:** dois donos no SystemServer, com `InputWindowHandle` e `fid == null`. O SystemServer volta às bibliotecas do build 50 até o I2b;
+  - o bundle do `sandbox` não clonava `target/android-runtime`, o que foi corrigido;
+  - depois disso: **8/8** em `suites/m05/20261218-220507-dec36b8d31`, fixado;
+  - biblioteca 468/0/5, clippy aprovado.
+- `single_owner.py` agora fecha imports por papel, com controle negativo. Resultados:
+  - `app` e `visual_app`: 0 duplicados e 0 imports pendentes;
+  - SystemServer: igual ao build 50.
+- **Mudança de plano:** o SystemServer canônico depende do I2b. A queda de mídia da AET-153 no SystemServer continua aberta até lá.
+- Pendentes do lote B, com o Mac ocioso:
+  - `aether test m06 --only v6-public --only v6-temporary --only v6-buffer --only v6-focus`;
+  - `media`;
+  - calculadora;
+  - A/B contra `target/ab/aether-b50`.
+- Próximo: I2b, com religação dos `libandroid_servers*` sem as cópias e retirada da ponte, e o SystemServer canônico. Depois, AET-157 fase 1.
+- Tarefas novas da mesma tarde:
+  - AET-157, qualidade arquitetural, com os ADRs 082 e 083 e coordenação com a AET-165 do branch do Studio;
+  - o branch do Studio reserva AET-160 a 167.
+
 18/12, 20h · **AET-156: fase 1 refeita sobre a arquitetura real** (pedido do mantenedor). Base 540a16aa.
 
 - Leituras integrais: RULES, QGK, arquitetura, proposta e migração, AET-125, 130 e 148, ADRs 001, 002, 007, 008, 039, 077, 079 e 080.

@@ -8,6 +8,11 @@ so two exported definitions of one symbol give the process two owners of the
 state behind it (the AET-153 crash). Exit 1 when any production role has an
 overlap, unless --baseline only records the current state.
 
+It also closes the imports of each role: every strong import of a library the
+role publishes must resolve to an original library or to a library of the same
+role. Removing a definition the pinned SystemServer JNI still imports
+(binderFrameworkEnv on build 51) fails here, before any session.
+
 Internal-linkage copies (.inc files) are invisible here; the run-time native
 registration inventory covers them.
 """
@@ -20,30 +25,68 @@ from pathlib import Path
 # Symbols every JNI library may define without owning shared state.
 NEUTRAL = {"JNI_OnLoad", "JNI_OnUnload", "_init", "_fini", "__bss_start", "_end", "_edata"}
 
-# Production roles before AET-156 I1: libraries selected by tests/differential/m03.rs
-# for the public SystemServer (server-bootstrap with the AOSP profile), the
-# installer and the visual app. I1 replaces this table with android-runtime.lock.
+# The shell installer is not a role here: it does not load libandroid_runtime,
+# so its self-contained Binder pool is the only owner in that process (I5).
+# Production roles after AET-156 lot B: the canonical integrations of
+# src/subsystems/android/runtime (target/android-runtime) plus the libraries
+# still built in the laboratory tree (target/differential/framework-probe).
+RUNTIME = "target/android-runtime"
+PROBE = "target/differential/framework-probe"
 ROLES = {
+    # SystemServer keeps the build 50 copies until I2b removes the runtime
+    # state its pinned libandroid_servers*.so duplicates.
     "system_server": [
-        "libaether_system_server_binder_pool.so",
-        "libaether_framework_queue.so",
-        "libaether_framework_asset_manager.so",
-        "libaether_system_server_process_cpuset.so",
-        "libaether_alarm_session.so",
-        "libandroid_servers-visual.so",
+        f"{PROBE}/libaether_system_server_binder_pool.so",
+        f"{PROBE}/libaether_framework_queue.so",
+        f"{PROBE}/libaether_framework_asset_manager.so",
+        f"{PROBE}/libaether_system_server_process_cpuset.so",
+        f"{PROBE}/libaether_alarm_session.so",
+        f"{PROBE}/libandroid_servers-visual.so",
     ],
-    "installer": [
-        "libaether_system_server_binder_pool.so",
-        "libaether_framework_queue.so",
-        "libaether_framework_asset_manager.so",
+    "app": [
+        f"{RUNTIME}/libaether_runtime_activity.so",
+        f"{RUNTIME}/libaether_runtime_queue.so",
+        f"{RUNTIME}/libaether_runtime_assets.so",
+        f"{RUNTIME}/libaether_runtime_classloader.so",
     ],
     "visual_app": [
-        "libaether_visual_worker.so",
-        "libaether_framework_asset_manager.so",
-        "libaether_classloader.so",
-        "libaether_framework_process.so",
+        f"{RUNTIME}/libaether_runtime_visual.so",
+        f"{RUNTIME}/libaether_runtime_assets.so",
+        f"{RUNTIME}/libaether_runtime_classloader.so",
+        f"{PROBE}/libaether_framework_process.so",
     ],
 }
+
+# Pinned libraries the roles publish next to the integrations. They are checked
+# for unresolved imports only: their own exports are the subject of I2b.
+CONSUMERS = {
+    "system_server": [
+        "target/m05-window-manager/layer-profile/libandroid_servers-audio-policy.so",
+    ],
+    "app": [],
+    "visual_app": [],
+}
+
+
+def symbols(nm, library, *flags):
+    output = subprocess.run(
+        [nm, "-D", *flags, "--format=just-symbols", library],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    return {line.split("@")[0] for line in output.split()}
+
+
+def strong_imports(nm, library):
+    output = subprocess.run(
+        [nm, "-D", "--undefined-only", library],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    # Weak imports ("w"/"v") may stay unresolved by design.
+    return {
+        line.split()[-1].split("@")[0]
+        for line in output.splitlines()
+        if line.split() and line.split()[0] == "U"
+    }
 
 
 def exported(nm, library):
@@ -57,8 +100,10 @@ def exported(nm, library):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--nm", type=Path, required=True, help="llvm-nm of the pinned NDK")
-    parser.add_argument("--aether", type=Path, required=True, help="directory of Aether-built libraries")
+    parser.add_argument("--root", type=Path, default=Path("."), help="repository root")
     parser.add_argument("--system", type=Path, required=True, help="profile lib64 with the original libraries")
+    parser.add_argument("--resolve", type=Path, action="append", default=[],
+                        help="extra directory of original libraries for import closure (bionic, ART)")
     parser.add_argument("--baseline", action="store_true", help="record without failing")
     args = parser.parse_args()
 
@@ -71,10 +116,30 @@ def main():
         except subprocess.CalledProcessError:
             continue
 
+    resolvable = set().union(*originals.values()) if originals else set()
+    for directory in args.resolve:
+        for library in sorted(directory.rglob("*.so")):
+            try:
+                resolvable |= symbols(args.nm, library, "--defined-only")
+            except subprocess.CalledProcessError:
+                continue
+
     failed = False
     for role, names in ROLES.items():
+        published = [args.root / name for name in names + CONSUMERS[role]]
+        present = [path for path in published if path.is_file()]
+        defined = set().union(*(symbols(args.nm, path, "--defined-only") for path in present))
+        for path in present:
+            missing = sorted(strong_imports(args.nm, path) - resolvable - defined)
+            failed |= bool(missing)
+            print(json.dumps({
+                "role": role,
+                "library": str(path.relative_to(args.root)),
+                "unresolved": len(missing),
+                "sample": missing[:5],
+            }, sort_keys=True))
         for name in names:
-            path = args.aether / name
+            path = args.root / name
             if not path.is_file():
                 print(json.dumps({"role": role, "library": name, "status": "missing"}))
                 failed = True

@@ -1,0 +1,15 @@
+# Pinned inputs of the Android runtime integration libraries (AET-156).
+# kind  digest-or-revision  path (relative to the input directory named in build.sh)
+ndk 28.2.13676358 -
+file 92d438da7bf79d8a4c4bdf2088e6edd8a42db44cf50cc77afbfb752028f82afe framework:libandroid_runtime.so
+file e166a4efe521d3a1f3d351ad8c5a2b6496bb97695924cfb65f1aca40959fbe96 framework:libhwui.so
+file 6cf17e8f81892df1cf6c04907e7345256689dbc531faac000b7ca1f0e7564b30 system:/system/lib64/libbinder.so
+file 7e390ac59fc4db81b3f4319b41cac9fc5a59ef748a1e01dc2f9e19c6d27ff9a2 system:/system/lib64/libbase.so
+file ccd02e23cd08b837d8d79c389e267f9da62acea0b71acde0ca5524466c1facee system:/system/lib64/libcutils.so
+file f231ef8701b9ae7e2571be5d95568228aaf58934fa778f3811b70f204c08e1e5 system:/system/lib64/libutils.so
+file 80ef3aaea996b8048b5436514696006e18d9e62706ff082d295a10f80e3656ae system:/system/lib64/liblog.so
+file 794eb8fafd7be35da3725e9ec0b15189c6f4f2544f5b78afd8a647dde5b69195 system:/system/lib64/libc++.so
+file 6df58969f29e783cb612b4ca3e27bf6cf8cad08b7415618daa950d406f5556b6 archive:libbase-pin.tar.gz
+git fc7bc8c4bfb4c6095e34ea784509dae56f25b486 headers:system-core
+git 54d3fa266d2123c0b076c646fae60d049311052a headers:system-logging
+git f7274fca5e36082674740bc6c976f73c4578d009 headers:frameworks-native

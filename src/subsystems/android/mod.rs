@@ -18,6 +18,7 @@ pub mod netd;
 pub mod package;
 #[doc(hidden)]
 pub mod properties;
+pub mod runtime;
 pub(crate) mod suspend_blocker;
 #[cfg(feature = "keystore")]
 pub(crate) mod user_settings;

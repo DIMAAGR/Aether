@@ -205,6 +205,84 @@ Outros números:
 
 Commits por lote validado, conforme o ADR 075.
 
+## Lote B (I1–I3), implementação do build 51 (18/12)
+
+**O que mudou:**
+
+- **Nativos de produção** em [`src/subsystems/android/runtime/native/`](../src/subsystems/android/runtime/native/):
+  - [`runtime.cpp`](../src/subsystems/android/runtime/native/runtime.cpp): VM única, Binder, Parcel, Log, SystemClock, SystemProperties, EventLog e ServiceManager originais; extras de activity e visual; pool de threads;
+  - `queue.cpp`, `assets.cpp` e `classloader.cpp`: registradores finos dos originais;
+  - `vm.h`: vínculo único da VM, como no ADR 039;
+  - [`build.sh`](../src/subsystems/android/runtime/native/build.sh) por papel, e `inputs.lock` com os insumos fixados sem ler locks de `tests/`.
+- **Saídas** em `target/android-runtime/`. Nenhuma fonte de `frameworks/base` é compilada. Cada biblioteca exporta só `JNI_OnLoad`, e as três de Binder exportam também a ponte `android::binderFrameworkEnv()` (ver abaixo). O `--as-needed` reduz os `NEEDED` ao necessário. A recompilação é reprodutível.
+
+  | Papel | SHA-256 | Bytes |
+  |---|---|---:|
+  | `server` | `e67cf196…` | 8.792 |
+  | `activity` | `cdf99943…` | 13.104 |
+  | `visual` | `524de121…` | 15.664 |
+  | `queue` | `8ade8240…` | 6.168 |
+  | `assets` | `3ec52230…` | 7.456 |
+  | `classloader` | `52792f3b…` | 6.208 |
+
+  Antes, as cópias somavam 161–175 KB por variante de Binder, 33 KB na fila e 167 KB no AssetManager.
+- **Rust:**
+  - [`android::runtime`](../src/subsystems/android/runtime/mod.rs): `Role` fechado (`SystemServer`, `App`, `VisualApp`) e a tabela única de integrações, que aplica Q3 da AET-157;
+  - os testes verificam digest, caminho e a linha RX/RELRO no `art-images.tsv`, o que aplica Q2: o RELRO sai do catálogo pelo digest, sem os literais `0x4000..0x8000` e `0x8000..0xc000` de antes;
+  - sete linhas novas no `art-images.tsv`.
+- **Seleção no `m03.rs`:**
+  - com `canonical_runtime = ui_start` (o processo do app carrega o `libandroid_runtime`), Binder, fila, AssetManager e ClassLoaderFactory vêm do `android::runtime`;
+  - o SystemServer de produção e o instalador mantêm as bibliotecas do build 50 até o I2b (ver a bateria abaixo);
+  - o SystemServer de laboratório sem perfil AOSP usa `libaether_runtime_server_direct.so` (`cbc39a81…`), compilado pelo `build-queue.sh` a partir do mesmo fonte de produção;
+  - as provas M03 sem o original continuam com as cópias (I5).
+- **Verificador:** [`single_owner.py`](../tests/differential/single_owner.py) dá 0 duplicados e 0 imports pendentes nos papéis `app` e `visual_app`. O SystemServer mantém os duplicados do build 50 até o I2b.
+- **Locais:** clippy com `-D warnings` aprovado, e 468 testes da biblioteca com keystore aprovados.
+
+**Reversão.** Voltar ao commit anterior: os digests das cópias continuam fixados e os modos de build continuam no `build-queue.sh`.
+
+**Para reproduzir o build:**
+
+```
+for r in server activity visual queue assets classloader; do
+  src/subsystems/android/runtime/native/build.sh $r
+done
+```
+
+### Matriz de validação do lote B
+
+| Caso | Esperado | Estado |
+|---|---|---|
+| `aether test host` (reset, reativação, sandbox, duas sessões em paralelo) | Aprovado, sem janela | **8/8** depois de três correções (lote `suites/m05/20261218-220507-dec36b8d31`, fixado) |
+| `cargo test --release --locked --features keystore --lib` | Aprovado | **468** aprovados, 5 ignorados |
+| Clippy com `-D warnings` em todos os alvos | Aprovado | Aprovado |
+| `single_owner.py` com fechamento de imports | 0 duplicados e 0 imports pendentes nos papéis canônicos | **0 e 0** em `app` e `visual_app`. O SystemServer mantém os números do build 50 até o I2b ([single-owner-b51.jsonl](evidencias/156/single-owner-b51.jsonl)) |
+| Controle negativo do oráculo: Binder do servidor sem a ponte | O oráculo acusa o import pendente | Acusa `_ZN7android18binderFrameworkEnvEv` nos dois `libandroid_servers` |
+| `aether test m06 --only v6-public --only v6-temporary --only v6-buffer --only v6-focus` | Aprovado | Aguarda o Mac ocioso |
+| Fixture `media` (`aether run dev.aether.probes.media`) | Os auxiliares ligam ao `libandroid_runtime` e o SystemServer não cai | Aguarda o Mac ocioso |
+| Provas M03 de Binder, fila e assets sem o original | Iguais ao build 50 (cópias inalteradas) | Aguarda |
+| Bateria funcional da calculadora | Igual ao build 50 | Aguarda o Mac ocioso |
+| A/B do build 50 (`target/ab/aether-b50`) contra o 51 | StartServices, abertura do Counter, `phys_footprint`, faltas de página, threads e cliques, intercalados | Aguarda o Mac ocioso |
+| Natives registrados por classe numa sessão (I0 dinâmico) | Nenhum native com dois donos | A instrumentar |
+
+### Bateria do lote B: falhas, causas e correções (18/12)
+
+A primeira bateria `host` do build 51 aprovou 3 de 8 casos (`suites/m05/20261218-214526-f4bb33cfa3`). As falhas tinham três causas independentes, corrigidas em conjunto antes de repetir os casos afetados.
+
+1. **Import pendente.** Os 14 `libandroid_servers*.so` fixados, inclusive o de produção `-audio-policy` (`dcba4833…`) e o `-visual`, importam `android::binderFrameworkEnv()`. O `build-native.sh` renomeia `AndroidRuntime::getJNIEnv()` para esse nome nas cópias de HwBinder e SQLite, e só as cópias antigas de Binder o definiam. O SystemServer caía com `UnsatisfiedLinkError: cannot locate symbol "_ZN7android18binderFrameworkEnvEv"`.
+   - **Correção:** o `runtime.cpp` exporta a ponte, que repassa para `AndroidRuntime::getJNIEnv()` do original e não guarda VM própria. A autoridade continua única. A ponte sai no I2b, quando os `libandroid_servers` forem religados ao nome original.
+   - **Prevenção:** o `single_owner.py` passou a fechar os imports de cada papel. Todo import forte de uma biblioteca publicada deve resolver num original ou noutra biblioteca do mesmo papel. O controle negativo, com um Binder de servidor sem a ponte, acusa exatamente esse símbolo.
+2. **Instalador sem `libandroid_runtime`.** O instalador shell não carrega o original, e o Binder canônico depende dele: `library "libandroid_runtime.so" not found`.
+   - **Correção:** o instalador volta ao pool autocontido (`08dc07e0…`). Nesse processo ele é o único dono, porque o original não está carregado.
+   - A condição `canonical_runtime` errava ao incluir o instalador.
+3. **Dois donos no SystemServer.** Com o original carregado primeiro, pelo Binder canônico, o `libandroid_runtime` liga os próprios símbolos aos originais. As cópias do `libandroid_servers` ligam às delas: `InputWindowHandle` e outros 234 símbolos fortes do I2b. A cópia inicializa o cache de campos e o `SurfaceControl.nativeSetInputWindowInfo` original lê o cache nulo: `JNI DETECTED ERROR IN APPLICATION: fid == null`.
+   - No build 50 o original entrava como dependência do servers, e as referências dele ligavam às cópias. Na prática a cópia era o dono único.
+   - **Correção:** o SystemServer de produção volta às bibliotecas do build 50 até o I2b. O caminho de laboratório sem perfil AOSP mantém o `server_direct` canônico e fica registrado com o mesmo risco.
+   - **Consequência para o plano:** no SystemServer, o I1 depende do I2b. O lote B fica restrito aos processos de app.
+4. **Bundle do sandbox.** O caso `sandbox` monta um bundle clonado com o que o worker confinado pode ler, e ele não incluía o novo `target/android-runtime`. O Zygote recebia EOF e o Android recusava o processo do app.
+   - **Correção:** o `host/hosted_profile.py` clona o diretório. É uma regra genérica, não um caso por app.
+
+Depois das correções, os casos afetados foram repetidos e o `sandbox` aprovou sozinho. Em seguida o grupo `host` inteiro aprovou 8 de 8.
+
 ## Origem do problema (fatos e leitura de código)
 
 - O `tests/fixtures/framework-probe/build-queue.sh` compila cópias de fontes do `libandroid_runtime` r1 em bibliotecas próprias. As adaptações são mecânicas:
@@ -355,4 +433,9 @@ O caminho do Binder do Aether continua um só: `libbinder` original sobre a UAPI
 - [ ] Concluir os itens "ainda por levantar".
 - [x] Plano do lote 1 (I1 a I3) com matriz e medidas.
 - [ ] Plano do I4 ao I6 depois do lote 1.
-- [ ] I0 a I6.
+- [x] Lote B (I1–I3) implementado no build 51 (18/12).
+- [x] Lote B · bateria headless (`host` 8/8, biblioteca, clippy e oráculo com fechamento de imports) depois das correções (18/12).
+- [x] Lote B · guarda `AETHER_CANONICAL_RUNTIME` do `register_assets.cpp` revertida (18/12).
+- [ ] Lote B · casos com janela da matriz (M06, `media`, calculadora) e A/B do build 50, com o Mac ocioso.
+- [ ] I2b: tirar dos `libandroid_servers*` as cópias do `libandroid_runtime` e de `inputflinger_base` e religar ao `AndroidRuntime::getJNIEnv()`. Pré-requisito do SystemServer canônico (I1 no servidor) e da retirada da ponte `binderFrameworkEnv`.
+- [ ] I4 a I6.
