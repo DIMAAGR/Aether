@@ -90,6 +90,43 @@ class Batch(unittest.TestCase):
             self.assertEqual({r["name"]: r["status"] for r in rows},
                              {"policy": "BLOCKED", "app": "BLOCKED", "local": "APPROVED"})
 
+    def test_a_failure_under_a_locked_screen_is_blocked_not_failed(self):
+        def presented(locked):
+            def action(path):
+                (path / "activity-1").mkdir(parents=True)
+                lines = ("screen_locked=1\n" if locked else "") + "presentation failed or revoked at 608\n"
+                (path / "activity-1/preview.stdout").write_text(lines)
+                raise RuntimeError("Visual preview input revoked")
+            return action
+
+        def uncollected(path):
+            # Before suite_store moves it, the session lives where the CLI printed it.
+            session = path.parent / "work" / ("activity-" + "a" * 32)
+            session.mkdir(parents=True)
+            (session / "preview.stdout").write_text("screen_locked=1\n")
+            (path / "case").mkdir(parents=True)
+            (path / "case/stdout.log").write_text(f"evidência {session}\n")
+            raise RuntimeError("exit 3")
+
+        def refused(path):
+            path.mkdir(parents=True)
+            (path / "stderr.log").write_text(
+                "aether run: revoked (presentation failed or revoked at 608) (macOS screen locked)\n"
+                "run: failed to fill whole buffer\n")
+            raise RuntimeError("exit 3")
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("locked", "A", "one", presented(True)),
+                     Case("visible", "B", "two", presented(False)),
+                     Case("named", "C", "four", uncollected),
+                     Case("stderr", "D", "five", refused)],
+                    [Case("after", "A", "three", lambda p: self.fail(), ("locked",))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = [json.loads(line) for line in (root / "results.jsonl").read_text().splitlines()]
+            self.assertEqual({r["name"]: r["status"] for r in rows},
+                             dict(locked="BLOCKED", visible="FAILED", named="BLOCKED", stderr="BLOCKED", after="BLOCKED"))
+
     def test_failure_blocks_only_dependents(self):
         barrier = threading.Barrier(2, timeout=5)
 

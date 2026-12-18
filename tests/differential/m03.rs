@@ -3872,9 +3872,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )?;
             if let Some(root) = std::env::var_os("AETHER_TEST_ARTD_DATA") {
                 use std::os::unix::fs::OpenOptionsExt;
+                // Search only: the confined artd may not list the volume root.
                 let directory = fs::OpenOptions::new()
                     .read(true)
-                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .custom_flags(libc::O_SEARCH | libc::O_NOFOLLOW)
                     .open(root)?;
                 aether::linux::grant_data_volume(directory)?;
             }

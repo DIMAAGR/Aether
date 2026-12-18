@@ -797,6 +797,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if displayed > 0 {
             print("displayed=\(displayed) mean_map_ms=\(mapTotal * 1000 / Double(displayed + (pending == nil ? 0 : 1))) mean_receipt_to_display_ms=\(presentTotal * 1000 / Double(displayed))")
         }
+        // A locked session presents no drawable. Name it, so a revocation
+        // under a locked screen is not read as a guest or runtime failure.
+        if !ok, let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+           session["CGSSessionScreenIsLocked"] as? Bool == true {
+            print("screen_locked=1")
+        }
         print(ok ? "revoked" : "presentation failed or revoked at \(line)")
         fflush(stdout)
         exit(ok ? 0 : 1)

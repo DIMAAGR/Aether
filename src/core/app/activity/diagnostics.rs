@@ -138,11 +138,15 @@ impl Scratch {
         if !success {
             reason = printable(tail(&host).lines().last().unwrap_or("session failed"));
             let prefix = "presentation failed or revoked at ";
-            if let Some((_, suffix)) = tail(&self.work.join("preview.stdout")).rsplit_once(prefix) {
+            let preview = tail(&self.work.join("preview.stdout"));
+            if let Some((_, suffix)) = preview.rsplit_once(prefix) {
                 let id: String = suffix.chars().take_while(char::is_ascii_digit).collect();
                 if !id.is_empty() {
                     reason.push_str(&format!(" ({prefix}{id})"));
                 }
+            }
+            if preview.lines().any(|line| line == "screen_locked=1") {
+                reason.push_str(" (macOS screen locked)");
             }
             eprintln!("{reason}");
         }
@@ -266,6 +270,32 @@ mod tests {
         assert_eq!(
             fs::read_to_string(dest.join("filtered.log"))?,
             "[err] supervisor aether run: failed (presentation failed or revoked at 92)\n"
+        );
+        fs::remove_dir_all(dest)
+    }
+
+    #[test]
+    fn a_revocation_under_a_locked_screen_says_so() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+        let scratch = Scratch::create(&dest, &mut Command::new("unused"))?;
+        fs::create_dir(&scratch.work)?;
+        fs::write(
+            scratch.work.join("preview.stdout"),
+            "screen_locked=1\npresentation failed or revoked at 608\n",
+        )?;
+        fs::write(scratch.root.join("host.stderr"), "aether run: failed\n")?;
+        let only = LaunchLogs::Only {
+            err: true,
+            warn: false,
+            policy: false,
+        };
+        scratch.finish(&dest, only, false)?;
+        assert_eq!(
+            fs::read_to_string(dest.join("filtered.log"))?,
+            "[err] supervisor aether run: failed (presentation failed or revoked at 608) \
+             (macOS screen locked)\n"
         );
         fs::remove_dir_all(dest)
     }

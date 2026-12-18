@@ -14,18 +14,12 @@ use std::os::{
 /// The worker applies this profile to itself before loading the linker.
 pub(super) const CONFINEMENT: &str = "AETHER_HOST_CONFINEMENT";
 
-/// QuickCore grants of one visual worker (ADR 079). Verified artifacts are
-/// read-only. Other sessions, other environments, suite logs and external
-/// APK copies are denied. This session's logs are readable and only the
-/// app's own private data directories are writable.
-fn profile(
-    root: &Path,
-    logs: &Path,
-    store: &Path,
-    package: &str,
-) -> io::Result<confinement::Profile> {
-    let canonical = |path: &Path| path.canonicalize();
-    let target = canonical(&root.join("target"))?;
+/// What every hosted worker of a session may read (ADR 079): verified
+/// artifacts and this session's logs. Other sessions, other environments,
+/// suite logs and external APK copies are denied. Memory backings use the
+/// exclusive temporary prefix. Nothing else is writable.
+pub(super) fn hosted_base(root: &Path, logs: &Path) -> io::Result<confinement::Profile> {
+    let target = root.join("target").canonicalize()?;
     let differential = target.join("differential");
     let mut profile = confinement::Profile::new();
     profile.read(&target)?;
@@ -33,11 +27,23 @@ fn profile(
     profile.deny_prefix(&differential.join("installed-"))?;
     profile.deny(&differential.join("suites"))?;
     profile.deny(&differential.join("external"))?;
-    profile.read(&canonical(logs)?)?;
-    let store = canonical(store)?;
+    profile.read(&logs.canonicalize()?)?;
+    profile.prefix(&crate::platforms::memory::file::temporary_directory()?.join("aether-vm."))?;
+    Ok(profile)
+}
+
+/// QuickCore grants of one visual worker: the hosted base, and only the
+/// app's own private data directories are writable.
+fn profile(
+    root: &Path,
+    logs: &Path,
+    store: &Path,
+    package: &str,
+) -> io::Result<confinement::Profile> {
+    let mut profile = hosted_base(root, logs)?;
+    let store = store.canonicalize()?;
     profile.write(&store.join("data/data").join(package))?;
     profile.write(&store.join("data/user_de/0").join(package))?;
-    profile.prefix(&crate::platforms::memory::file::temporary_directory()?.join("aether-vm."))?;
     Ok(profile)
 }
 

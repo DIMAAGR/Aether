@@ -73,6 +73,35 @@ def render(number, group, title, state, log):
     print(f"{number} | {title:<{room}} | {tag}", flush=True)
 
 
+SESSION = re.compile(r"evidência (/.+/activity-[a-f0-9]{32})")
+
+
+def sessions(path):
+    """Sessions under the case, and those its output names before suite_store collects them."""
+    found = [path]
+    for pattern in ("*/stdout.log", "*/*/stdout.log", "stdout.log"):
+        for log in path.glob(pattern):
+            for line in log.read_text(errors="replace").splitlines():
+                match = SESSION.fullmatch(line.strip())
+                if match and Path(match[1]).is_dir() and not Path(match[1]).is_symlink():
+                    found.append(Path(match[1]))
+    return found
+
+
+def screen_locked(path):
+    # The presenter names a locked macOS session when it revokes, and the CLI
+    # repeats it at the end of its failure line (AET-149).
+    if not path.is_dir():
+        return False
+    for log in [*path.glob("stderr.log"), *path.glob("*/stderr.log")]:
+        if any(line.rstrip().endswith("(macOS screen locked)")
+               for line in log.read_text(errors="replace").splitlines()):
+            return True
+    return any(
+        "screen_locked=1" in log.read_text(errors="replace").splitlines()
+        for folder in sessions(path) for log in folder.rglob("preview.stdout"))
+
+
 def cause(path, error):
     # Record categories only. Never copy application output into the summary.
     for stream in sorted(path.rglob("stderr.log")):
@@ -142,8 +171,14 @@ def run(plan, directory, workers=4, *, numbers=None):
                     print(reason, file=stream)
                 except Exception as error:
                     traceback.print_exc(file=stream)
-                    result = "FAILED"
-                    reason = cause(path, error)
+                    if screen_locked(path):
+                        # An environment prerequisite, never a pass and never a guest failure.
+                        result = "BLOCKED"
+                        reason = "tela do macOS bloqueada durante a apresentação"
+                        print(reason, file=stream)
+                    else:
+                        result = "FAILED"
+                        reason = cause(path, error)
             for item in sorted(path.rglob("*.log")):
                 print(item, file=stream)
             print(result, file=stream)

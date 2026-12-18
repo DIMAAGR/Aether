@@ -88,6 +88,40 @@ impl Profile {
         self.rule("allow file-read*", "subpath", path)
     }
 
+    /// Open `path` and read its metadata and extended attributes, such as a
+    /// directory used as a root, without listing it or reading below it.
+    pub(crate) fn open_entry(&mut self, path: &Path) -> io::Result<&mut Self> {
+        self.rule("allow file-read-metadata file-read-xattr", "literal", path)
+    }
+
+    /// Create, read and unlink entries directly in `dir` whose name matches
+    /// `name`, a regex of one component, such as clones that are unlinked
+    /// before use. No data write is granted, so a clone holds only what the
+    /// process could already read.
+    pub(crate) fn transient_entries(&mut self, dir: &Path, name: &str) -> io::Result<&mut Self> {
+        literal(dir)?;
+        // AppleMatch has no interval operator: a{n} would never match.
+        if name.is_empty() || name.contains(['/', '"', '\\', '\n', '{', '}']) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let escaped: String = dir
+            .to_str()
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .chars()
+            .flat_map(|c| {
+                ".^$*+?()[]{}|"
+                    .contains(c)
+                    .then_some('\\')
+                    .into_iter()
+                    .chain([c])
+            })
+            .collect();
+        self.0.push_str(&format!(
+            "(allow file-read* file-write-create file-write-unlink (regex #\"^{escaped}/{name}$\"))\n"
+        ));
+        Ok(self)
+    }
+
     /// Read and write everything below `path`.
     pub(crate) fn write(&mut self, path: &Path) -> io::Result<&mut Self> {
         self.rule("allow file-read* file-write*", "subpath", path)
@@ -200,6 +234,26 @@ mod tests {
         profile.read(Path::new("/opt/aether/other")).unwrap();
         // Shared ancestors are granted once.
         assert_eq!(profile.text().matches("(literal \"/opt\")").count(), 1);
+    }
+
+    #[test]
+    fn transient_entries_escape_the_directory_and_refuse_intervals() {
+        let mut profile = Profile::new();
+        let dir = Path::new("/opt/a.b+c");
+        profile
+            .transient_entries(dir, "[0-9a-f][0-9a-f]==x==")
+            .unwrap();
+        assert!(profile.text().ends_with(
+            "(allow file-read* file-write-create file-write-unlink (regex #\"^/opt/a\\.b\\+c/[0-9a-f][0-9a-f]==x==$\"))\n"
+        ));
+        for bad in ["", "a/b", "[0-9]{32}", "a\"b", "a\\b"] {
+            assert!(profile.transient_entries(dir, bad).is_err(), "{bad:?}");
+        }
+        assert!(
+            profile
+                .transient_entries(Path::new("relative"), "a")
+                .is_err()
+        );
     }
 
     #[test]

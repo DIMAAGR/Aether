@@ -17,6 +17,10 @@ EXPECTED = ("isolation: hosts=-2 users=-2 null=0 socket=-13 connect=-13 "
             "parent=-1 data=ok darwin=refused")
 PACKAGE = "dev.aether.probes.isolation"
 SESSIONS = pathlib.Path("target/differential")
+# EX_TEMPFAIL: a locked macOS session revokes the preview. Never a pass and
+# never a guest failure.
+BLOCKED = 75
+LOCKED = []
 
 
 def launch(aether, fixture, hold):
@@ -28,6 +32,8 @@ def finish(name, process):
     output, _ = process.communicate()
     for line in output.splitlines():
         print(f"[{name}] {line}")
+    if process.returncode and "(macOS screen locked)" in output:
+        LOCKED.append(name)
     return process.returncode
 
 
@@ -44,6 +50,9 @@ def main():
     for name, process in peers:
         codes[name] = finish(name, process)
     print(f"exit codes: {codes}")
+    if LOCKED:
+        print(f"BLOCKED: macOS screen locked during {LOCKED}")
+        raise SystemExit(BLOCKED)
     sessions = [path for path in SESSIONS.glob("activity-*")
                 if path.stat().st_mtime >= started
                 and PACKAGE in (path / "activity-probe.stderr").read_text(errors="replace")]
