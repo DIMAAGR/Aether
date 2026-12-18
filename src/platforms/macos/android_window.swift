@@ -302,7 +302,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var requested: SIMD2<Int>?
 
     static func main() {
-        #if AETHER_COUNTER_CLICKS
+        #if AETHER_APP_SCRIPT
+        // The script and its evidence directory, both absolute (build 42).
+        guard CommandLine.arguments.count == 7, CommandLine.arguments[5].hasPrefix("/"),
+              CommandLine.arguments[6].hasPrefix("/") else { exit(2) }
+        #elseif AETHER_COUNTER_CLICKS
         guard CommandLine.arguments.count == 6, CommandLine.arguments[3] == "Counter",
               CommandLine.arguments[4] == "25", CommandLine.arguments[5].hasPrefix("/") else { exit(2) }
         #endif

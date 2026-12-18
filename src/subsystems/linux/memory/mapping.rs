@@ -24,7 +24,7 @@ pub(in crate::subsystems::linux) enum MappingSource {
     ApkSnapshot(Result<FileMapping, i64>),
     RecoveryIndex {
         file: Arc<File>,
-        lease: Arc<crate::platforms::memory::file::WriterLease>,
+        pin: Arc<IndexPin>,
         name: Arc<[u8]>,
         key: (u64, u64),
     },
@@ -38,13 +38,22 @@ pub(in crate::subsystems::linux) struct FileMapping {
     pub name: Arc<[u8]>,
 }
 
+/// One admitted shared writable SQLite index view. Every fragment keeps the
+/// volume writer lease, and the file may not shrink below `end`, until the
+/// last fragment is unmapped.
+#[derive(Debug)]
+pub(in crate::subsystems::linux) struct IndexPin {
+    pub(in crate::subsystems::linux) _lease: Arc<crate::platforms::memory::file::WriterLease>,
+    pub(in crate::subsystems::linux) end: u64,
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum ViewSource {
     File(Arc<File>),
     // Darwin retains the mapped vnode. Do not retain a second open
     // description: its later close could revoke unrelated SQLite locks.
     Index {
-        _lease: Arc<crate::platforms::memory::file::WriterLease>,
+        _pin: Arc<IndexPin>,
         key: (u64, u64),
     },
 }

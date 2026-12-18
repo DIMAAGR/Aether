@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Builds 42 e 43 · bateria funcional da calculadora e lista de aplicativos](149-confinamento-hospedado.md#build-43--lista-de-aplicativos) · AET-149 em andamento. Entrada 7 + 8 = 15, segunda sessão 9 × 8 = 72 e histórico persistido no WAL do próprio app. `aether list apps [--json]`. Matriz 52/52, auditorias 11/11.
+
 [Build 38 · código nativo do APK e controles do convidado](149-confinamento-hospedado.md#resultado-do-build-38) · AET-149 em andamento. A sonda de isolamento roda o próprio .so e recebe as respostas do Android de referência. Diretório privado genérico por app. Matriz 44/44, auditorias 11/11.
 
 [Build 37 · identidade visual pelo registro do Core](149-confinamento-hospedado.md#resultado-do-build-37) · AET-149 em andamento. Seletores genéricos 5 e 9, pacote e launcher do registro fixado. Matriz 41/42 com uma intermitência de janela, isolada 3/3.
@@ -10,7 +12,7 @@
 
 [Build 35 · packages.list no Core](148-sessao-rust.md#resultado-do-build-35) · AET-148 em andamento. Registro do app conferido em Rust, apresentador tolerante a janela coberta e recusa nomeada das configurações do usuário. Matriz final 41/42 com formatação repetida e aprovada.
 
-[AET-149 · confinamento do worker hospedado](149-confinamento-hospedado.md) · Em andamento. Isolar o worker que executa o código do APK, de forma genérica, antes da admissão da calculadora. Build 41: a calculadora abre no worker confinado. Falta a bateria funcional (build 42). [ADR 079](../docs/decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros).
+[AET-149 · confinamento do worker hospedado](149-confinamento-hospedado.md) · Em andamento. Isolar o worker que executa o código do APK, de forma genérica, antes da admissão da calculadora. Build 41: a calculadora abre no worker confinado. Build 42: bateria funcional (entrada, cálculo, persistência e reabertura). Build 43: `aether list apps`. Lacunas: janelas secundárias e launchers `.app` (M09). [ADR 079](../docs/decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros).
 
 [Build 34 · instalação sem apksigner no adaptador](148-sessao-rust.md#resultado-do-build-34) · AET-148 em andamento. O Core envia o registro na instalação hospedada. Retira uma JVM e 700–1811 ms de verificação redundante por instalação. Matriz 42/42.
 

@@ -913,6 +913,98 @@ mod module_state_tests {
     }
 
     #[test]
+    fn app_wal_index_maps_shared_regions_of_its_own_private_shm_only() {
+        use crate::subsystems::android::inode::Identity;
+        use crate::subsystems::linux::memory::AddressSpace;
+        use std::os::unix::fs::{FileExt, PermissionsExt};
+        let root = scratch();
+        for name in ["ce", "de"] {
+            let path = root.join(name);
+            fs::create_dir(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+            Identity {
+                uid: 10009,
+                gid: 10009,
+                mode: 0o700,
+                label: "u:object_r:app_data_file:s0:c9,c256,c512,c768".into(),
+            }
+            .record(&File::open(path).unwrap())
+            .unwrap();
+        }
+        let mut table = Descriptors::new();
+        table.attach_test_app_volume(
+            File::open(root.join("ce")).unwrap(),
+            File::open(root.join("de")).unwrap(),
+            "dev.aether.probes.isolation",
+            u32::MAX,
+        );
+        let base = b"/data/user/0/dev.aether.probes.isolation/databases";
+        assert_eq!(table.volume_make_directory(base, 0o771), Ok(Some(0)));
+        let path = |name: &str| [base.as_slice(), b"/", name.as_bytes()].concat();
+        let open = |table: &mut Descriptors, name: &str, flags: u32| {
+            table
+                .volume_open(&path(name), flags, 0o600)
+                .unwrap()
+                .unwrap() as i32
+        };
+        let fd = open(&mut table, "a.db-shm", 0x42);
+        assert_eq!(table.volume_truncate(fd, 65536), Some(0));
+        let mut space = AddressSpace::new();
+        let mut map =
+            |table: &Descriptors, len: u64, prot: u64, flags: u64, fd: i32, offset: u64| {
+                space
+                    .map([0, len, prot, flags, fd as u64, offset], |n| {
+                        table.mapping_source(n)
+                    })
+                    .unwrap()
+            };
+        // One 32 KiB region at a time, inside the file, read-write and shared.
+        assert_eq!(map(&table, 32768, 3, 1, fd, 65536), -22);
+        assert_eq!(map(&table, 16384, 3, 1, fd, 0), -22);
+        assert_eq!(map(&table, 32768, 3, 1, fd, 16384), -22);
+        assert_eq!(map(&table, 32768, 3, 2, fd, 0), -13);
+        assert_eq!(map(&table, 32768, 1, 1, fd, 0), -13);
+        let first = map(&table, 32768, 3, 1, fd, 0);
+        let second = map(&table, 32768, 3, 1, fd, 32768);
+        assert!(first > 0 && second > 0);
+        // SAFETY: both ranges are live 32 KiB read-write mappings owned by space.
+        unsafe {
+            *(first as *mut u8).add(7) = 0x5a;
+            *(second as *mut u8).add(9) = 0xa5;
+        }
+        let host = File::open(root.join("ce/databases/a.db-shm")).unwrap();
+        let mut byte = [0u8];
+        host.read_exact_at(&mut byte, 7).unwrap();
+        assert_eq!(byte[0], 0x5a);
+        host.read_exact_at(&mut byte, 32768 + 9).unwrap();
+        assert_eq!(byte[0], 0xa5);
+        // No shrinking below a mapped view, through either way to truncate.
+        assert_eq!(table.volume_truncate(fd, 32768), Some(-16));
+        assert_eq!(
+            table.volume_open(&path("a.db-shm"), 0x202, 0),
+            Ok(Some(-16))
+        );
+        assert_eq!(space.munmap([first as u64, 32768, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(fd, 32768), Some(-16));
+        assert_eq!(space.munmap([second as u64, 32768, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(fd, 0), Some(0));
+        // Only an own *-shm sidecar, opened read-write, is admitted.
+        let other = open(&mut table, "a.db", 0x42);
+        assert_eq!(table.volume_truncate(other, 32768), Some(0));
+        assert!(table.mapping_source(other).is_none());
+        assert_eq!(table.volume_truncate(fd, 32768), Some(0));
+        let read_only = open(&mut table, "a.db-shm", 0);
+        assert!(table.mapping_source(read_only).is_none());
+        let big = open(&mut table, "b.db-shm", 0x42);
+        assert_eq!(table.volume_truncate(big, 65 * 32768), Some(0));
+        assert!(table.mapping_source(big).is_none());
+        let short = open(&mut table, "c.db-shm", 0x42);
+        assert_eq!(table.volume_truncate(short, 16384), Some(0));
+        assert!(table.mapping_source(short).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn apk_label_comes_from_private_inode_and_requires_getattr() {
         let root = scratch();
         let label = "u:object_r:apk_data_file:s0";

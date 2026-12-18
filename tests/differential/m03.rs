@@ -2887,7 +2887,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         if probe_app && visual.is_some() {
                             (
                                 "libaether_visual_worker.so",
-                                "b8a2d90792afa7fa61d927f5fb645516731e929bc3e9ba10fdac6405b135ebc8",
+                                "13ed7ff1fee443d99de35bd048c5bf73c7d49d8f5be69b0d3c041725bda49db4",
                             )
                         } else {
                             (

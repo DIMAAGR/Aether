@@ -40,6 +40,64 @@ fn installed(root: &Path, app: AdmittedApp) -> PathBuf {
     root.join(format!("installed-{}", app.package()))
 }
 
+/// Installation state of one admitted app, as `aether list apps` reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Installation {
+    Absent,
+    /// A directory without the launcher record: an install never committed.
+    Incomplete,
+    /// The launcher record is published last, after a committed install.
+    Installed,
+}
+
+/// Every admitted app, in registry order, with its installation state.
+/// Read only: no lock (an open app stays open), no Android, no user data.
+pub fn list_apps() -> io::Result<Vec<(AdmittedApp, Installation)>> {
+    let root = workspace()?;
+    AdmittedApp::all()
+        .map(|app| Ok((app, installation(&installed(&root, app))?)))
+        .collect()
+}
+
+fn installation(dir: &Path) -> io::Result<Installation> {
+    let absent = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
+    match dir.symlink_metadata() {
+        Err(e) if absent(&e) => return Ok(Installation::Absent),
+        Err(e) => return Err(e),
+        Ok(m) if !m.is_dir() => return Ok(Installation::Incomplete),
+        Ok(_) => {}
+    }
+    match dir.join("launcher-v1").symlink_metadata() {
+        Ok(m) if m.is_file() => Ok(Installation::Installed),
+        Ok(_) => Ok(Installation::Incomplete),
+        Err(e) if absent(&e) => Ok(Installation::Incomplete),
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn installation_requires_the_launcher_record_published_last() -> io::Result<()> {
+    let root = std::env::temp_dir().join(format!("aether-list-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir(&root)?;
+    let dir = root.join("installed-x");
+    assert_eq!(installation(&dir)?, Installation::Absent);
+    fs::create_dir(&dir)?;
+    assert_eq!(installation(&dir)?, Installation::Incomplete);
+    fs::create_dir(dir.join("launcher-v1"))?;
+    assert_eq!(installation(&dir)?, Installation::Incomplete);
+    fs::remove_dir(dir.join("launcher-v1"))?;
+    std::os::unix::fs::symlink("identity", dir.join("launcher-v1"))?;
+    assert_eq!(installation(&dir)?, Installation::Incomplete);
+    fs::remove_file(dir.join("launcher-v1"))?;
+    fs::write(dir.join("launcher-v1"), b"record")?;
+    assert_eq!(installation(&dir)?, Installation::Installed);
+    let file = root.join("installed-y");
+    fs::write(&file, b"")?;
+    assert_eq!(installation(&file)?, Installation::Incomplete);
+    fs::remove_dir_all(&root)
+}
+
 #[derive(Debug)]
 struct Reservation(File);
 

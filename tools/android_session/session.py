@@ -2697,6 +2697,13 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
         evidence = logs / "clicks"
         evidence.mkdir(mode=0o700)
         args.append(str(evidence))
+    script = None if LAB else os.environ.get("AETHER_TEST_APP_SCRIPT")
+    if script is not None:
+        if not logs.is_absolute() or not Path(script).is_absolute():
+            raise RuntimeError("unexpected app script scope")
+        evidence = logs / "script"
+        evidence.mkdir(mode=0o700)
+        args += [script, str(evidence)]
     if os.environ.get("AETHER_LAB_PAIR") in {"A", "B"}:
         args.append(os.environ["AETHER_LAB_PAIR"])
     with process(args, [fd], logs, "preview") as view:
@@ -2706,6 +2713,10 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     frames = [int(n) for n in re.findall(r"^presented=(\d+) ", output, re.M)]
     if not frames or frames != sorted(set(frames)) or not output.endswith("revoked\n"):
         raise RuntimeError("no ordered presentation from native window")
+    if script is not None:
+        failure = re.findall(r"^script failure=(.+)$", output, re.M)
+        if failure or not re.search(r"^script complete steps=\d+ ", output, re.M):
+            raise RuntimeError(f"app script failed: {failure[0] if failure else 'incomplete'}")
     if app.poll() is not None or select.select([storage], [], [], 0)[0]:
         raise RuntimeError("session retired before Activity finish")
     await_line(server, logs / "managed.stdout", f"visual: finish accepted pid={app.pid}", 5, suffix=True)
@@ -3992,7 +4003,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             elif visual_launch:
                                 app = app_started.result(timeout=15)
-                                title = Path(VISUAL_FILES[install_activity[1]]).stem.capitalize()
+                                # The presenter keys instrument behaviour on the fixture
+                                # names. A third party shows its package unaltered.
+                                title = (Path(VISUAL_FILES[install_activity[1]]).stem.capitalize()
+                                         if install_activity[1] in FIXTURE_FILES
+                                         else installed_package(install_activity))
                                 wait = time.monotonic()
                                 if LAB:
                                     elapsed = window_build.result()

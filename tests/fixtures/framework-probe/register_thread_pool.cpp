@@ -53,6 +53,11 @@ int register_android_view_MotionEvent(JNIEnv*);
 int register_android_view_KeyCharacterMap(JNIEnv*);
 int register_android_view_InputDevice(JNIEnv*);
 int register_android_view_KeyEvent(JNIEnv*);
+int register_android_database_CursorWindow(JNIEnv*);
+int register_android_database_SQLiteConnection(JNIEnv*);
+int register_android_database_SQLiteGlobal(JNIEnv*);
+int register_android_database_SQLiteDebug(JNIEnv*);
+int register_android_database_SQLiteRawStatement(JNIEnv*);
 }
 #endif
 extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
@@ -108,6 +113,18 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
             || android::register_android_view_KeyCharacterMap(input) != 0 || input->ExceptionCheck()
             || android::register_android_view_InputDevice(input) != 0 || input->ExceptionCheck()
             || android::register_android_view_KeyEvent(input) != 0 || input->ExceptionCheck()) return JNI_ERR;
+    // An installed app's SQLite and Room, as AndroidRuntime::startReg
+    // registers them in every Zygote child (AET-149 build 42).
+    int (*const database[])(JNIEnv*) = {
+        android::register_android_database_CursorWindow,
+        android::register_android_database_SQLiteConnection,
+        android::register_android_database_SQLiteGlobal,
+        android::register_android_database_SQLiteDebug,
+        android::register_android_database_SQLiteRawStatement,
+    };
+    for (auto method : database) {
+        if (method(input) != 0 || input->ExceptionCheck()) return JNI_ERR;
+    }
 #endif
 #endif
     // What AndroidRuntime::startReg and AppRuntime::onZygoteInit do before

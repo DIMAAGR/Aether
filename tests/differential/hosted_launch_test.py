@@ -59,6 +59,21 @@ class Launch(unittest.TestCase):
                     self.assertEqual(receive(rx, Path(directory)), status == 2)
                     self.assertEqual(rx.recv(4), b"next")
 
+    def test_app_script_is_an_absolute_regular_bounded_file(self):
+        check = runpy.run_path(str(HOST / "hosted.py"))["app_script"]
+        check(None)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            script = root / "app.script"
+            script.write_text("close\n")
+            check(str(script))
+            (root / "link.script").symlink_to(script)
+            (root / "big.script").write_bytes(b"#" * 65537)
+            for bad in ("app.script", str(root / "missing.script"), str(root / "link.script"),
+                        str(root), str(root / "big.script")):
+                with self.assertRaises(RuntimeError, msg=bad):
+                    check(bad)
+
     def test_cleanup_retains_original_failure(self):
         summary = runpy.run_path(str(HOST / "hosted.py"))["failure_summary"]
         try:

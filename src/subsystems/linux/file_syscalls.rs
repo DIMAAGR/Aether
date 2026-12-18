@@ -771,9 +771,12 @@ pub(super) fn truncate(fd: i32, length: i64) -> Result<i64, Pending> {
 
 pub(super) const GET_LOCK: u32 = 5;
 pub(super) const SET_LOCK: u32 = 6;
+pub(super) const WAIT_LOCK: u32 = 7;
 
-/// F_GETLK and F_SETLK. The lock belongs to the guest process, which is one
-/// process of the host.
+/// F_GETLK, F_SETLK and F_SETLKW. The lock belongs to the guest process,
+/// which is one process of the host. F_SETLKW (androidx ProcessLock, through
+/// FileChannel.lock) returns at once when nothing conflicts, as on Linux. A
+/// real wait would hold the descriptor table, so a conflict stays pending.
 pub(super) fn record_lock(fd: i32, command: u32, address: usize) -> Result<i64, Pending> {
     // struct flock: l_type and l_whence, then l_start, l_len and l_pid.
     let mut bytes = [0; 32];
@@ -791,6 +794,10 @@ pub(super) fn record_lock(fd: i32, command: u32, address: usize) -> Result<i64, 
         .ok_or(Pending("trava de arquivo fora do volume de dados"))?;
     let lock = match answer {
         Ok(lock) => lock,
+        // EAGAIN or EACCES: F_SETLK's conflict, which F_SETLKW would wait out.
+        Err(-11 | -13) if command == WAIT_LOCK => {
+            return Err(Pending("F_SETLKW em conflito: espera não modelada"));
+        }
         Err(errno) => return Ok(errno),
     };
     if !ask {

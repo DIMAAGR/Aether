@@ -134,8 +134,8 @@ mod visual;
 mod visual_request;
 mod volume;
 pub use visual::{
-    LaunchLogs, check_visual_source, install_visual, launch_visual, launch_visual_with_logs,
-    resolve_visual,
+    Installation, LaunchLogs, check_visual_source, install_visual, launch_visual,
+    launch_visual_with_logs, list_apps, resolve_visual,
 };
 
 fn workspace() -> io::Result<std::path::PathBuf> {
@@ -316,6 +316,19 @@ fn session(
         && std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref());
     #[cfg(not(feature = "counter-audit"))]
     let audit = false;
+    // Build 42: a scripted functional battery for any admitted app. Only the
+    // instrumented build carries it; the script is an absolute path read by
+    // the presenter, never by the guest.
+    #[cfg(feature = "counter-audit")]
+    let script = std::env::var_os("AETHER_APP_SCRIPT").filter(|path| {
+        !audit
+            && hosted
+            && logging == LaunchLogs::Full
+            && matches!(phase, Phase::Preview(Some(_), Some(_)))
+            && Path::new(path).is_absolute()
+    });
+    #[cfg(not(feature = "counter-audit"))]
+    let script: Option<std::ffi::OsString> = None;
     let mut observations = Vec::new();
     if hosted {
         let asset = (
@@ -327,6 +340,11 @@ fn session(
             (
                 Path::new(concat!(env!("OUT_DIR"), "/counter-clicks")),
                 include_bytes!(concat!(env!("OUT_DIR"), "/counter-clicks")).as_slice(),
+            )
+        } else if script.is_some() {
+            (
+                Path::new(concat!(env!("OUT_DIR"), "/app-script")),
+                include_bytes!(concat!(env!("OUT_DIR"), "/app-script")).as_slice(),
             )
         } else {
             asset
@@ -393,6 +411,9 @@ fn session(
         command.env("AETHER_TEST_ACTIVATION_TRACE", "1");
         if hosted && matches!(phase, Phase::Preview(..)) {
             command.env("AETHER_TEST_FIRST_USE", "1");
+            if let Some(path) = &script {
+                command.env("AETHER_TEST_APP_SCRIPT", path);
+            }
             if audit {
                 command.env("AETHER_TEST_COUNTER_CLICKS", "1");
                 for key in ["COUNTER_SETTLE", "COUNTER_TEXT"] {

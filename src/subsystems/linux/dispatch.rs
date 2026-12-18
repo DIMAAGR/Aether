@@ -166,7 +166,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         278 => getrandom(args),
         25 if matches!(
             args[1] as u32,
-            super::file_syscalls::GET_LOCK | super::file_syscalls::SET_LOCK
+            super::file_syscalls::GET_LOCK
+                | super::file_syscalls::SET_LOCK
+                | super::file_syscalls::WAIT_LOCK
         ) =>
         {
             super::file_syscalls::record_lock(args[0] as i32, args[1] as u32, args[2] as usize)

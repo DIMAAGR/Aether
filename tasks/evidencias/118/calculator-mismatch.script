@@ -1,0 +1,4 @@
+# Negative control: the digest of 15 on a display that still shows 0.
+wait 1000
+match 0 560 1200 260 99a368b3ce75a55febd0d9824ff86421ddc3de34847996a9cc4b900452f652ac
+close

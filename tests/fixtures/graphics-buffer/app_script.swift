@@ -1,0 +1,349 @@
+// Instrumented presenter only. Never capture the desktop or post global events.
+// AET-149 build 42: a scripted functional battery for any admitted app. The
+// script names drawable pixels, never host coordinates. Taps go through the
+// presenter's own scripted events; checks read the presented drawable.
+#if AETHER_APP_SCRIPT
+import AppKit
+import CryptoKit
+import Metal
+import Vision
+
+private enum Step {
+    case tap(Int, Int)
+    case expect(CGRect, String)
+    case match(CGRect, String)
+    case snapshot(String)
+    case wait(Int)
+    case close
+}
+
+// Per step, counted once Vision is ready. A wait step may last up to 10 s.
+private let deadline = 20.0
+
+private func number(_ text: String, below limit: Int) -> Int? {
+    guard !text.isEmpty, text.count <= 4, text.allSatisfy(\.isASCII), text.allSatisfy(\.isNumber),
+          text == "0" || !text.hasPrefix("0"), let value = Int(text), value < limit else { return nil }
+    return value
+}
+
+/// One step per line: `tap X Y`, `expect X Y W H TEXT[,TEXT...]` (the region's
+/// reading, whitespace removed, contains one of the comma-separated texts),
+/// `match X Y W H SHA256` (the region's sRGB RGBA8 pixels, without OCR),
+/// `snapshot NAME`,
+/// `wait MS` (up to 10000), `close`.
+/// Lines starting with `#` are comments. The last step closes.
+private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
+    var steps: [Step] = []
+    for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        if line.isEmpty || line.hasPrefix("#") { continue }
+        let f = line.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        switch (f[0], f.count) {
+        case ("tap", 3):
+            guard let x = number(f[1], below: width), let y = number(f[2], below: height) else { return nil }
+            steps.append(.tap(x, y))
+        case ("expect", 6):
+            guard let x = number(f[1], below: width), let y = number(f[2], below: height),
+                  let w = number(f[3], below: width + 1), let h = number(f[4], below: height + 1),
+                  w > 0, h > 0, x + w <= width, y + h <= height,
+                  (1...64).contains(f[5].count),
+                  f[5].unicodeScalars.allSatisfy({ (0x21...0x7e).contains($0.value) }) else { return nil }
+            steps.append(.expect(CGRect(x: x, y: y, width: w, height: h), f[5]))
+        case ("match", 6):
+            guard let x = number(f[1], below: width), let y = number(f[2], below: height),
+                  let w = number(f[3], below: width + 1), let h = number(f[4], below: height + 1),
+                  w > 0, h > 0, x + w <= width, y + h <= height, f[5].count == 64,
+                  f[5].unicodeScalars.allSatisfy({ ("0"..."9").contains(Character($0)) || ("a"..."f").contains(Character($0)) })
+            else { return nil }
+            steps.append(.match(CGRect(x: x, y: y, width: w, height: h), f[5]))
+        case ("snapshot", 2):
+            guard (1...32).contains(f[1].count),
+                  f[1].unicodeScalars.allSatisfy({ CharacterSet.lowercaseLetters.contains($0) && $0.isASCII
+                      || ("0"..."9").contains(Character($0)) || $0 == "-" }) else { return nil }
+            steps.append(.snapshot(f[1]))
+        case ("wait", 2):
+            guard let ms = number(f[1], below: 10001), ms > 0 else { return nil }
+            steps.append(.wait(ms))
+        case ("close", 1):
+            steps.append(.close)
+        default:
+            return nil
+        }
+    }
+    guard (1...256).contains(steps.count), case .close = steps.last! else { return nil }
+    return steps
+}
+
+// Each recognition level reads on its own. On this host the accurate
+// model can fail (e5rt error 13) while fast still reads; fail only if both do.
+// Rendering is deterministic for a given font and scale, so a reference
+// digest checks content the OCR cannot read (short numbers on this host).
+private func digest(_ image: CGImage) -> String? {
+    let (w, h) = (image.width, image.height)
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    let drawn: Bool = pixels.withUnsafeMutableBytes { raw in
+        guard let context = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: w * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return true
+    }
+    guard drawn else { return nil }
+    return SHA256.hash(data: pixels).map { String(format: "%02x", $0) }.joined()
+}
+
+private func read(_ image: CGImage) throws -> String {
+    var seen: [String] = []
+    var failure: Error?
+    for level: VNRequestTextRecognitionLevel in [.fast, .accurate] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.recognitionLanguages = ["en-US"]
+        request.usesLanguageCorrection = false
+        do {
+            try VNImageRequestHandler(cgImage: image).perform([request])
+        } catch {
+            failure = error
+            continue
+        }
+        seen.append((request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            .joined().filter { !$0.isWhitespace })
+    }
+    if seen.isEmpty, let failure { throw failure }
+    return seen.joined(separator: "|")
+}
+
+@MainActor
+final class AppScript {
+    private var steps: [Step] = []
+    private var index = 0
+    private var started = 0.0
+    private var finished = false
+    private var buffer: MTLBuffer?
+    private var size = (width: 0, height: 0, pitch: 0)
+    private var last: Data?
+    private var latest: (CGImage, Int64)?
+    private var unread = false
+    private var reading = false
+    private var ocrReady = false
+    private let ocr = DispatchQueue(label: "aether.app-script.ocr", qos: .userInitiated)
+    private let directory = URL(fileURLWithPath: CommandLine.arguments[6], isDirectory: true)
+
+    // The presenter allows one pending drawable. Read the shared copy only
+    // after both command completion and a positive presentation receipt.
+    func encode(_ command: MTLCommandBuffer, _ target: MTLTexture) -> Bool {
+        guard !finished else { return true }
+        guard target.pixelFormat == .bgra8Unorm, target.width > 0, target.height > 0 else { return false }
+        if steps.isEmpty {
+            guard let text = try? String(contentsOfFile: CommandLine.arguments[5], encoding: .utf8),
+                  let parsed = parse(text, width: target.width, height: target.height) else {
+                finished = true
+                print("script failure=malformed")
+                fflush(stdout)
+                return false
+            }
+            steps = parsed
+            started = CACurrentMediaTime()
+            print("script steps=\(steps.count) drawable=\(target.width)x\(target.height)")
+            // Vision loads its models on first use; do it before the first check.
+            ocr.async {
+                let begin = CACurrentMediaTime()
+                if let context = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
+                   let blank = context.makeImage() {
+                    _ = try? read(blank)
+                }
+                print("script ocr_ready_ms=\(Int((CACurrentMediaTime() - begin) * 1000))")
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.ready() } }
+            }
+        }
+        let pitch = (target.width * 4 + 255) / 256 * 256
+        if size != (target.width, target.height, pitch) {
+            size = (target.width, target.height, pitch)
+            buffer = target.device.makeBuffer(length: pitch * target.height, options: .storageModeShared)
+        }
+        guard let buffer, let copy = command.makeBlitCommandEncoder() else { return false }
+        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                  sourceSize: MTLSize(width: target.width, height: target.height, depth: 1),
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: pitch,
+                  destinationBytesPerImage: pitch * target.height)
+        copy.endEncoding()
+        return true
+    }
+
+    func presented(_ window: NSWindow, frame: Int64, time: TimeInterval) {
+        guard !finished, time > 0, let buffer else { return }
+        let pixels = Data(bytes: buffer.contents(), count: buffer.length)
+        guard pixels != last else { return }
+        last = pixels
+        let flags = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
+        guard let provider = CGDataProvider(data: pixels as CFData),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = CGImage(width: size.width, height: size.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: size.pitch, space: space, bitmapInfo: flags, provider: provider,
+                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { fail(window, "drawable"); return }
+        // A check reads only a frame that differs from the one it last read.
+        latest = (image, frame)
+        unread = true
+        if !reading { run(window) }
+    }
+
+    private weak var window: NSWindow?
+
+    // Steps start once Vision is ready, so its first load is not counted.
+    private func ready() {
+        ocrReady = true
+        arm()
+        if let window { run(window) }
+    }
+
+    private func arm() {
+        let current = index
+        DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self] in
+            guard let self, let window = self.window, !self.finished, self.index == current else { return }
+            self.fail(window, "timeout step=\(current + 1)")
+        }
+    }
+
+    private func run(_ window: NSWindow) {
+        self.window = window
+        while ocrReady, !finished, !reading, index < steps.count, let (image, frame) = latest {
+            let step = index + 1
+            switch steps[index] {
+            case .tap(let x, let y):
+                guard tap(window, x, y, id: step) else { fail(window, "focus step=\(step)"); return }
+                print("script step=\(step) tap x=\(x) y=\(y) frame=\(frame) at_ms=\(ms())")
+                // Later taps and checks wait for a frame drawn after this
+                // tap; a wait step does not.
+                unread = false
+                advance(window)
+                if index < steps.count, case .wait = steps[index] { continue }
+                return
+            case .snapshot(let name):
+                guard let hash = save(image, "\(step)-\(name)") else { fail(window, "snapshot step=\(step)"); return }
+                print("script step=\(step) snapshot=\(name) frame=\(frame) sha256=\(hash) at_ms=\(ms())")
+                advance(window)
+            case .match(let region, let reference):
+                guard unread else { return }
+                unread = false
+                guard let crop = image.cropping(to: region), let seen = digest(crop) else {
+                    fail(window, "region step=\(step)"); return
+                }
+                guard seen == reference else {
+                    print("script step=\(step) waiting digest=\(seen) frame=\(frame) at_ms=\(ms())")
+                    return
+                }
+                guard let hash = save(crop, "\(step)-match") else { fail(window, "save step=\(step)"); return }
+                print("script step=\(step) match=\(reference.prefix(16)) frame=\(frame) sha256=\(hash) at_ms=\(ms())")
+                advance(window)
+            case .expect(let region, let text):
+                guard unread else { return }
+                unread = false
+                guard let crop = image.cropping(to: region) else { fail(window, "region step=\(step)"); return }
+                // Vision runs off the main thread, so presentation and the
+                // hold deadline keep running while it reads.
+                reading = true
+                ocr.async { [weak self, weak window] in
+                    let seen: String
+                    do { seen = try read(crop) } catch { seen = "error:\(error)" }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            guard let self, let window else { return }
+                            self.reading = false
+                            self.checked(window, crop, seen, step: step, text: text, frame: frame)
+                        }
+                    }
+                }
+                return
+            case .wait(let ms):
+                reading = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self, weak window] in
+                    guard let self, let window, !self.finished else { return }
+                    self.reading = false
+                    print("script step=\(step) wait=\(ms) at_ms=\(self.ms())")
+                    self.advance(window)
+                    self.run(window)
+                }
+                return
+            case .close:
+                finished = true
+                print("script complete steps=\(steps.count) at_ms=\(ms())")
+                fflush(stdout)
+                DispatchQueue.main.async { window.performClose(nil) }
+                return
+            }
+        }
+    }
+
+    private func checked(_ window: NSWindow, _ crop: CGImage, _ seen: String, step: Int, text: String, frame: Int64) {
+        guard !finished, index + 1 == step else { return }
+        let accepted = text.split(separator: ",")
+        if seen.split(separator: "|").contains(where: { reading in accepted.contains { reading.contains($0) } }) {
+            guard let hash = save(crop, "\(step)-expect") else { fail(window, "save step=\(step)"); return }
+            print("script step=\(step) expect=\(text) frame=\(frame) sha256=\(hash) at_ms=\(ms())")
+            advance(window)
+        } else {
+            print("script step=\(step) waiting seen=\(seen.debugDescription) frame=\(frame) at_ms=\(ms())")
+            // Vision may miss text on a frame it reads correctly later. An
+            // idle app draws no new frame, so read the latest one again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak window] in
+                guard let self, let window, !self.finished, !self.reading, self.index + 1 == step else { return }
+                self.unread = true
+                self.run(window)
+            }
+        }
+        run(window)
+    }
+
+    private func ms() -> Int { Int((CACurrentMediaTime() - started) * 1000) }
+
+    private func advance(_ window: NSWindow) {
+        index += 1
+        fflush(stdout)
+        arm()
+    }
+
+    private func tap(_ window: NSWindow, _ x: Int, _ y: Int, id: Int) -> Bool {
+        guard NSApp.isActive, window.isVisible, window.isKeyWindow, let view = window.contentView,
+              let area = PresentationArea(bounds: view.bounds, size: CGSize(width: size.width, height: size.height))
+        else { return false }
+        let local = NSPoint(x: area.rect.minX + (CGFloat(x) + 0.5) / CGFloat(size.width) * area.rect.width,
+                            y: area.rect.maxY - (CGFloat(y) + 0.5) / CGFloat(size.height) * area.rect.height)
+        let point = view.convert(local, to: nil)
+        for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            guard window.isKeyWindow,
+                  let event = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [],
+                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                           context: nil, eventNumber: id, clickCount: 1, pressure: 1)
+            else { return false }
+            window.sendFixtureEvent(event)
+        }
+        return true
+    }
+
+    private func save(_ image: CGImage, _ name: String) -> String? {
+        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+              (try? png.write(to: directory.appendingPathComponent("\(name).png"), options: .withoutOverwriting)) != nil
+        else { return nil }
+        return SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func fail(_ window: NSWindow, _ reason: String) {
+        finished = true
+        if let last, let provider = CGDataProvider(data: last as CFData),
+           let space = CGColorSpace(name: CGColorSpace.sRGB),
+           let image = CGImage(width: size.width, height: size.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                               bytesPerRow: size.pitch, space: space,
+                               bitmapInfo: CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)),
+                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) {
+            _ = save(image, "failed")
+        }
+        print("script failure=\(reason)")
+        fflush(stdout)
+        DispatchQueue.main.async { window.performClose(nil) }
+    }
+}
+
+typealias CounterClicks = AppScript
+#endif

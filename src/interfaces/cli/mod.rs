@@ -2,6 +2,8 @@
 
 use std::process::ExitCode;
 
+#[cfg(feature = "keystore")]
+mod apps;
 mod args;
 mod call;
 mod doctor;
@@ -17,6 +19,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect [--signature] <app.apk>
      aether doctor <app.apk>
+     aether list apps [--json] (build keystore)
      aether resolve <nome|pacote> (build keystore)
      aether install [--check] <caminho.apk> (build keystore)
      aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold <segundos>] (build keystore)
@@ -90,6 +93,11 @@ pub(crate) fn run() -> ExitCode {
         Some("call") => match args::parse_call(&args[1..]) {
             Ok(request) => call::supervise(&request),
             Err(message) => usage_error(&message),
+        },
+        #[cfg(feature = "keystore")]
+        Some("list") => match args.get(1).map(String::as_str) {
+            Some("apps") => apps::run(&args[2..]),
+            _ => usage_error("aether list apps [--json]"),
         },
         #[cfg(feature = "keystore")]
         Some("run" | "install" | "resolve") => visual(&args[0], &args[1..]),

@@ -104,14 +104,18 @@ impl AddressSpace {
                 }
                 Some(MappingSource::RecoveryIndex {
                     file,
-                    lease,
+                    pin,
                     name,
                     key,
                 }) => {
                     if flags != MAP_SHARED || prot != PROT_READ | PROT_WRITE {
                         return Ok(-EACCES);
                     }
-                    if offset != 0 || len != super::RECOVERY_INDEX_BYTES {
+                    // SQLite maps its WAL index one region at a time.
+                    if offset % super::RECOVERY_INDEX_BYTES != 0
+                        || len != super::RECOVERY_INDEX_BYTES
+                        || offset.checked_add(len).is_none_or(|end| end > pin.end)
+                    {
                         return Ok(-EINVAL);
                     }
                     // SAFETY: an admitted, fully allocated range on a pinned
@@ -122,7 +126,7 @@ impl AddressSpace {
                             file.as_fd(),
                             None,
                             len as usize,
-                            0,
+                            offset as i64,
                             true,
                             Protection::ReadWrite,
                         )
@@ -139,7 +143,7 @@ impl AddressSpace {
                             _credit: None,
                             name,
                             offset,
-                            source: ViewSource::Index { _lease: lease, key },
+                            source: ViewSource::Index { _pin: pin, key },
                         }),
                     );
                     return Ok(start as i64);

@@ -23,10 +23,10 @@ step check-default cargo check --locked --lib --bin aether --test differential
 step check-keystore cargo check --locked --features keystore --test differential
 step artifact cargo test --locked --lib core::app::worker::artifact
 step bitten cargo test --locked --features keystore --lib only_long_work_is_bitten
-step hosted-keystore cargo test --locked --features keystore --bin aether hosted::
+step hosted-keystore cargo test --locked --features keystore --bin aether -- hosted:: apps::
 step hosted-native cargo test --locked --features native-launch-client --bin aether hosted::
 step lib-native cargo test --locked --features native-launch-client --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers host_service binder::offers core::app::activity core::app::worker::artifact platforms::macos::confinement platforms::macos::memory::file
-step lib-keystore cargo test --locked --features keystore --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers shared::algorithms::digest core::app::activity core::app::worker::artifact binder::offers binder::policy::visual_tests binary_xml user_settings package::settings terminate_owned_child_preserves_status platforms::macos::confinement platforms::macos::memory::file android::admission package::manifest readiness::classifier visual_product app_volume null_device kill_tests only_a_non_linux apk_tree external_storage install_receipt subsystems::android::zygote native_code_images elf:: binder_domain::artd
+step lib-keystore cargo test --locked --features keystore --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers shared::algorithms::digest core::app::activity core::app::worker::artifact binder::offers binder::policy::visual_tests binary_xml user_settings package::settings terminate_owned_child_preserves_status platforms::macos::confinement platforms::macos::memory::file android::admission package::manifest readiness::classifier visual_product app_volume null_device kill_tests installation_requires only_a_non_linux apk_tree external_storage install_receipt subsystems::android::zygote native_code_images elf:: binder_domain::artd
 step recovery cargo test --locked --features recovery-fault --lib -- subsystems::linux::descriptors subsystems::linux::memory
 step clippy-native cargo clippy --locked --features native-launch-client --lib --bin aether -- -D warnings
 step clippy-keystore cargo clippy --locked --features keystore --lib -- -D warnings
@@ -63,4 +63,14 @@ step isolation python3 tasks/evidencias/149/isolation.py target/release/aether
 step isolation-pair python3 tasks/evidencias/149/isolation.py target/release/aether --with counter
 # AET-149 build 41: the first third-party APK opens, frames and closes (AET-118 calculator)
 step calculator target/release/aether run "$HOME/Downloads/calculator-10-foss-release.apk" -l --hold 1
+# Build 43: the listing names every admitted app; the installed calculator is installed.
+step list-apps sh -c 'target/release/aether list apps --json | tee /dev/stderr | grep -q "\"package\":\"org.fossify.math\".*\"state\":\"installed\"" && test "$(target/release/aether list apps --json | wc -l)" -eq 6'
+# AET-149 build 42: functional battery on the installed calculator through the
+# instrumented presenter (counter-audit only), then restore the default CLI.
+step script-build cargo build --release --locked --features counter-audit
+step calc-input env AETHER_APP_SCRIPT="$PWD/tasks/evidencias/118/calculator-input.script" target/release/aether run org.fossify.math -l --hold 120
+step calc-reopen env AETHER_APP_SCRIPT="$PWD/tasks/evidencias/118/calculator-reopen.script" target/release/aether run org.fossify.math -l --hold 120
+step calc-history python3 -I tasks/evidencias/118/calculator_history.py
+step calc-controls sh tasks/evidencias/118/script_controls.sh target/release/aether
+step keystore-restore cargo build --release --locked --features keystore
 echo done >> "$OUT"

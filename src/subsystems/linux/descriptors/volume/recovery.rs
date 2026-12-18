@@ -1,37 +1,49 @@
-//! One revocable mapping grant for the SystemServer recovery database.
+//! Revocable shared writable mappings of SQLite WAL indexes: the
+//! SystemServer recovery database, and an app's own `*-shm` sidecars.
 //! The descriptor table serializes admission with both ways to truncate.
 //! Descriptor closure retires POSIX locks, but not an existing VMA.
 use super::*;
 use crate::platforms::memory::file::WriterLease;
-use crate::subsystems::linux::memory::{MappingSource, RECOVERY_INDEX_BYTES};
+use crate::subsystems::linux::memory::{IndexPin, MappingSource, RECOVERY_INDEX_BYTES};
+use std::sync::Weak;
 
 const PATH: &[u8] = b"/data/system/recoverablekeystore.db-shm";
 const LABEL: &str = "u:object_r:system_data_file:s0";
 const EBUSY: i64 = -16;
+// An app index may grow to 64 regions (about 260 thousand WAL frames).
+const APP_INDEX_BYTES: u64 = 64 * RECOVERY_INDEX_BYTES;
 
 #[derive(Default)]
 pub(super) struct Index {
     inode: (u64, u64),
     lease: Option<Arc<WriterLease>>,
+    pins: Vec<((u64, u64), Weak<IndexPin>)>,
 }
 
 impl Index {
     pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
-        if self
-            .lease
-            .as_ref()
-            .is_some_and(|lease| Arc::strong_count(lease) > 1)
-            && length < RECOVERY_INDEX_BYTES
-            && inode(file)? == self.inode
-        {
+        if !self.pins.iter().any(|(_, pin)| pin.strong_count() > 0) {
+            return Ok(());
+        }
+        let key = inode(file)?;
+        if self.pins.iter().any(|(pinned, pin)| {
+            *pinned == key && pin.upgrade().is_some_and(|pin| length < pin.end)
+        }) {
             return Err(EBUSY);
         }
         Ok(())
     }
+
+    fn pin(&mut self, key: (u64, u64), lease: Arc<WriterLease>, end: u64) -> Arc<IndexPin> {
+        self.pins.retain(|(_, pin)| pin.strong_count() > 0);
+        let pin = Arc::new(IndexPin { _lease: lease, end });
+        self.pins.push((key, Arc::downgrade(&pin)));
+        pin
+    }
 }
 
 impl Volume {
-    fn index_lease(&self, resource: &FileResource) -> Outcome<Arc<WriterLease>> {
+    fn index_lease(&self, resource: &FileResource) -> Outcome<Arc<IndexPin>> {
         let entry = self.status(PATH)?;
         let file = &resource.file;
         let metadata = file.metadata().map_err(host)?;
@@ -74,7 +86,55 @@ impl Volume {
         }
         let lease = Arc::clone(lease);
         state.inode = key;
-        Ok(lease)
+        Ok(state.pin(key, lease, RECOVERY_INDEX_BYTES))
+    }
+
+    /// An app's own WAL index, under its private directories only. The
+    /// writer lease on its credential directory is taken on first use.
+    fn app_index(&self, path: &[u8], resource: &FileResource) -> Outcome<Arc<IndexPin>> {
+        let scope = self.scope.as_ref().ok_or(EACCES)?;
+        let name = path.rsplit(|b| *b == b'/').next().unwrap_or_default();
+        if self.apk_reader
+            || name.len() <= 4
+            || !name.ends_with(b"-shm")
+            || !scope
+                .iter()
+                .any(|(prefix, _)| scoped(path, prefix).is_some())
+        {
+            return Err(EACCES);
+        }
+        let entry = self.status(path)?;
+        let file = &resource.file;
+        let metadata = file.metadata().map_err(host)?;
+        let key = (metadata.dev(), metadata.ino());
+        let id = Identity::of(file).map_err(host)?;
+        let uid = self.credentials.uid;
+        let end = metadata.len() / RECOVERY_INDEX_BYTES * RECOVERY_INDEX_BYTES;
+        if !metadata.is_file()
+            || metadata.nlink() != 1
+            || end == 0
+            || metadata.len() > APP_INDEX_BYTES
+            || (entry.metadata.dev(), entry.metadata.ino()) != key
+            || resource.observed_inode != Some(key)
+            || (id.uid, id.gid) != (uid, uid)
+            || !matches!(id.mode, 0o600 | 0o660)
+            || metadata.mode() & 0o077 != 0
+            || metadata.uid() != self.root.metadata().map_err(host)?.uid()
+            || id.label != format!("u:object_r:app_data_file:{}", self.credentials.level)
+        {
+            return Err(EACCES);
+        }
+        self.require(&id.label, FILE, READ | WRITE | OPEN | MAP | GETATTR | LOCK)?;
+        let mut state = self.recovery.borrow_mut();
+        let lease = match &state.lease {
+            Some(lease) => Arc::clone(lease),
+            None => {
+                let lease = Arc::new(WriterLease::acquire(&self.root).map_err(|_| EBUSY)?);
+                state.lease = Some(Arc::clone(&lease));
+                lease
+            }
+        };
+        Ok(state.pin(key, lease, end))
     }
 }
 
@@ -124,25 +184,31 @@ impl Descriptors {
                     .is_some_and(|v| v.recovery.borrow().lease.is_some())
             );
         }
-        if descriptor.name != PATH || descriptor.status_flags & (3 | O_APPEND | O_PATH) != 2 {
+        if descriptor.status_flags & (3 | O_APPEND | O_PATH) != 2 {
             return None;
         }
         let volume = self.volume.as_ref()?;
-        volume.recovery.borrow().lease.as_ref()?;
+        let app = volume.scope.is_some();
+        if !app && (descriptor.name != PATH || volume.recovery.borrow().lease.is_none()) {
+            return None;
+        }
         let resource = self.volume_file(number, true)?.ok()?;
-        let lease = volume
-            .index_lease(resource)
-            .inspect_err(|errno| {
-                if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
-                    eprintln!("recovery-index: rejected errno={errno}");
-                }
-            })
-            .ok()?;
+        let pin = if app {
+            volume.app_index(&descriptor.name, resource)
+        } else {
+            volume.index_lease(resource)
+        }
+        .inspect_err(|errno| {
+            if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+                eprintln!("recovery-index: rejected errno={errno}");
+            }
+        })
+        .ok()?;
         Some(MappingSource::RecoveryIndex {
             key: resource.observed_inode?,
             file: Arc::clone(&resource.file),
-            lease,
-            name: Arc::from(PATH),
+            pin,
+            name: Arc::from(descriptor.name.as_slice()),
         })
     }
 

@@ -54,6 +54,17 @@ def failure_summary(error):
     return " -> ".join(reversed(chain))
 
 
+def app_script(value):
+    """Build 42: refuse a malformed scripted battery before any boot. The
+    presenter parses the steps; here only the file itself is checked."""
+    if value is None:
+        return
+    path = Path(value)
+    if (not path.is_absolute() or path.is_symlink() or not path.is_file()
+            or path.stat().st_size > 65536):
+        raise RuntimeError("invalid app script")
+
+
 def main():
     driver, presenter = sys.argv[1:3]
     observers = Queue()
@@ -78,6 +89,7 @@ def main():
             or args.install_activity[1] not in session["VISUAL_FILES"] or not args.keystore
             or args.artd_verify or args.launch_mode not in ("hosted", "direct")):
         parser.error("unsupported hosted profile")
+    app_script(os.environ.get("AETHER_TEST_APP_SCRIPT"))
     session["bootstrap"](parser, args, driver)
 
 if __name__ == "__main__":
