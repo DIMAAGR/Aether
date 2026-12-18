@@ -118,3 +118,89 @@ Origem: medida do build 45 na [AET-137](137-gestos.md#clique-até-a-tela-no-buil
 - O redesenho do painel de entrada só ocorre com a fila ociosa, e o Rust espera o recibo do painel antes de enviar o sucessor.
 
 As estatísticas de apresentação passam então a levar `INVALID_ID`. Com o espaço de aquisição liberado, o BBQ entrega o quadro seguinte ao Rust, e o descarte por substituição passa a valer no regime estável. Duas remessas em voo continuam adiadas até essa medida.
+
+## Build 47 · liberar o exibido na trava do sucessor (18/12/2026)
+
+Origem: resíduo medido no [build 46](#resultado-do-build-46). Fonte: `Layer::releasePendingBuffer` e `prepareReleaseCallbacks` (AOSP 15 r1). O `previousReleaseCallbackId` vai na composição que trava o sucessor, com fence. Aqui a liberação vai sem fence, porque o buffer já não tem leitor:
+
+- o recibo do quadro anterior chegou depois do fim do comando Metal;
+- o painel só redesenha com a fila ociosa e é esperado antes do envio (`panel.busy()`);
+- o Swift troca o `retained` ao receber o sucessor.
+
+**Comportamento.** Ao enviar o quadro N+1 da camada principal ao Metal, o Rust envia `onReleaseBuffer` do `previous` (código 2, NO_FENCE). Também marca `released`, solta o crédito `held` e registra `surfaceflinger: released layer= frame= buffer= latched=`.
+
+- As estatísticas de apresentação de N+1 levam `INVALID_ID` como liberação anterior, e `previousFrameNumber` continua.
+- `check()` aceita a volta do buffer liberado, e a ordem dos números segue o quadro exibido.
+- As camadas do painel não mudam.
+
+**Hipótese.** O espaço de aquisição do BBQ (`max_acquired + 1 = 2`) fica com o quadro em voo e mais um. O quadro seguinte chega ao Rust, e o descarte do build 46 passa a valer no regime estável. O clique com quadros em fluxo cai para a faixa do clique ocioso, cerca de 100 ms.
+
+**Reversão.** Retirar o bloco de liberação em `present_next` e o campo `released`.
+
+**Subtarefas:**
+
+- [x] `Queue.released`, liberação na trava em `present_next`, `stats(.., release, ..)`, `check()` e `release_id`.
+- [x] Unitários: `a_previous_released_at_latch_can_return_but_a_held_one_cannot` e `presentation_names_the_previous_release_only_when_still_held`.
+- [x] `visual_frames.py`: o registro `released` só vale para o `previous` atual, depois da oferta do sucessor, uma vez por quadro exibido. Teste `test_displayed_buffer_is_released_once_at_its_successor_latch` com negativos: frame errado, sucessor errado, camada errada, liberação velha, duplicada e antes da oferta.
+- [x] Versão 0.6.4+47.
+- [x] Lote:
+  - clippy `--all-targets`, unitários e testes Python;
+  - matriz 47a e auditorias;
+  - protocolo de cliques (quatro sessões) comparado aos builds 45 e 46;
+  - `frames_check.py` nos lotes.
+
+### Resultado do build 47
+
+**Validação.**
+
+- Matriz 47a: 52/52. Auditorias 47a: 11/11 (`tasks/evidencias/148/*47a.jsonl`).
+- Unitários da biblioteca: 465 passaram, 0 falharam.
+- Clippy `--all-targets` limpo em keystore e counter-audit.
+- Lotes fixados: m06 `20261218-182657-c1d56e68a6` (v6) e `20261218-182609-143c972567` (nativo); aet118 `20261218-183236-72005887a4`, `-183245-4cdc30ada6`, `-183255-991ed62658` e `-183304-ccf20f9122` (cliques).
+
+**Cliques** (mesmo protocolo, 0.6.4+47). JSON em [b47](evidencias/137/b47/) e decomposição em [click_path.txt](evidencias/137/b47/click_path.txt).
+
+| Medida | Build 45 | Build 46 | Build 47 |
+|---|---|---|---|
+| Total, do DOWN no apresentador até a apresentação | 181,8 a 197,8 ms | 102,1 a 201,8 ms | **84,2 a 97,9 ms** (8/8) |
+| Quadros antes do número novo | 4 | 1 ou 4 | **1** em todos |
+| Parte do Aether, do DOWN até a submissão ao Metal | cerca de 150 a 166 ms | de 70 a 170 ms | **51,5 a 65,3 ms** |
+| Submissão até a apresentação (macOS) | 30,8 a 32,5 ms | 31,7 a 32,5 ms | 31,7 a 32,7 ms |
+
+**Descarte e liberação nas sessões de cliques** (`frames_check.py`, contrato conferido):
+
+- 32 quadros apresentados por sessão, 35 ou 36 descartados por substituição e 31 liberações na trava.
+- O app passou a produzir cerca de 60 quadros por segundo, e o apresentador mostra o mais novo a 30.
+- A fila do BBQ não se forma mais.
+
+## Metas de latência por taxa de quadros (pedido do mantenedor, 18/12/2026)
+
+Referência: o pipeline do Android, sem o digitalizador de toque.
+
+- A entrada espera o próximo vsync (`Choreographer`, entrada no início do quadro).
+- O app trata e desenha dentro de um período.
+- O compositor trava no vsync seguinte, e a tela mostra no outro.
+- O normal é, portanto, de 2 a 3 períodos (P).
+
+| Condição | P | Total normal (evento → tela) | Parte do Aether (evento → quadro entregue ao Metal) | Compositor e tela |
+|---|---|---|---|---|
+| 30 fps | 33,3 ms | 67 a 100 ms | até 67 ms | cerca de 1 P |
+| 60 fps | 16,7 ms | 33 a 50 ms | até 33 ms | cerca de 1 P |
+| 120 fps | 8,3 ms | 17 a 25 ms | até 17 ms | cerca de 1 P |
+
+**Situação no build 47.** O convidado roda a 60 Hz e o apresentador mostra a 30 fps. O total de 84 a 98 ms e a parte do Aether, de 52 a 65 ms, **cumprem a meta de 30 fps**. Para 60 fps faltam três coisas:
+
+- A etapa do macOS: 32 ms, dois períodos, contra um.
+- A vazão do apresentador: um quadro em voo, ou seja, 30 fps.
+- O app tratar e desenhar dentro de 17 ms. Hoje leva cerca de 50 ms, da chegada do UP ao quadro, com o ART interpretado (`-Xint`).
+
+**Limitações.**
+
+- O Mac de referência (Mac15,12, MacBook Air M3) tem painel de 60 Hz. A 120 fps, só a parte do Aether pode ser cumprida. O total exige um monitor de 120 Hz.
+- A taxa do convidado é fixa em 60 Hz (`display.rs`, `refresh_hz: 60`, e `max_acquired_buffers(60)` nas estatísticas e liberações).
+
+**Próximas frentes, em ordem:**
+
+1. **Taxa configurável de 30, 60 ou 120 Hz.** Envolve `DisplayConfiguration`, vsync, modo informado ao convidado, `max_acquired_buffers(hz)` e o ritmo do apresentador. O protocolo de cliques roda em cada condição.
+2. **Etapa do macOS de 2 para 1 período e vazão de 60 fps.** Investigar `CAMetalLayer` e WindowServer, e as duas remessas em voo, sem perder o recibo de apresentação.
+3. **App dentro do orçamento.** Frente estrutural do ART: imagem de boot, vdex/AOT, Nterp/JIT. É indispensável para 60 e 120 fps.

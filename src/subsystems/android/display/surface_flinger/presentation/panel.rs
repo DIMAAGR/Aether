@@ -33,7 +33,7 @@ impl Panel {
             if let Some(q) = queues.get_mut(&id) {
                 let latch = q.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
                 let (frame, _) = q.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
-                if let Some(parcel) = stats(id, &frame, q.previous, latch, false) {
+                if let Some(parcel) = stats(id, &frame, q.previous, true, latch, false) {
                     binder.notify_parcel(frame.listener, 1, parcel)?;
                 }
                 eprintln!(
@@ -85,7 +85,7 @@ impl Panel {
             dims = [w, h];
             let latch = now()?;
             q.in_flight = Some(latch);
-            if let Some(parcel) = stats(id, f, q.previous, latch, true) {
+            if let Some(parcel) = stats(id, f, q.previous, true, latch, true) {
                 binder.notify_parcel(f.listener, 1, parcel)?;
             }
             submitted = Some(id);

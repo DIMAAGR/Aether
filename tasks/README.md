@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Build 47 · liberar o exibido na trava](143-quadros.md#resultado-do-build-47) · AET-143: clique até a tela em 84–98 ms (era 182–198 no build 45), a meta de 30 fps cumprida. [Metas por taxa](143-quadros.md#metas-de-latência-por-taxa-de-quadros-pedido-do-mantenedor-18122026). Matriz 47a 52/52, auditorias 11/11.
+
 [Build 46 · travar o mais recente](143-quadros.md#resultado-do-build-46) · AET-143: quadro substituído antes do Metal volta ao produtor com `onReleaseBuffer`. Clique sem quadros em fluxo 102–107 ms (era 182–198). Com quadros em fluxo segue em 188–202 ms, e a liberação na trava fica para o build 47. Matriz 46a 52/52, auditorias 11/11.
 
 [Build 45 · `outside` por janela e latência do clique](137-gestos.md#clique-até-a-tela-no-build-45--18122026) · AET-150, AET-151 e AET-137. Clique no Counter até a tela em 182 a 198 ms. Cerca de 150 ms vêm da fila FIFO de quadros, esvaziada a 30 por segundo porque o apresentador mantém um único quadro em voo até o recibo de apresentação. A correção vai para a AET-143. O aviso de leitura do classpath foi retirado, sem ganho. Matriz 45a 52/52, auditorias 11/11, repetição seletiva 11/11.

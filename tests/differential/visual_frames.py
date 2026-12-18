@@ -11,7 +11,7 @@ def correlate(lines, trace, package, pid):
     popups, owners, draws, auxiliary = set(), set(), set(), {}
     panel_serials, panel_previous = [], {}
     dimensions, groups, transitions = {}, {}, []
-    superseders, dropped = {}, 0
+    superseders, dropped, early, released = {}, 0, 0, False
     current_size = "1200x2667"
     layer = previous = None
     for line in lines:
@@ -53,6 +53,15 @@ def correlate(lines, trace, package, pid):
             history.remove((frame, buffer))
             superseders[current] = newer
             dropped += 1
+        elif m := re.fullmatch(r"surfaceflinger: released layer=(\d+) frame=(\d+) buffer=(\d+) latched=(\d+)", line):
+            # Android 15 Layer::releasePendingBuffer: the displayed buffer is
+            # returned once, in the turn that latches its offered successor.
+            current, frame, buffer, latched = map(int, m.groups())
+            if (current != layer or released or previous != (buffer, frame)
+                    or len(visible) != len(confirmed) + 1 or visible[-1] != latched):
+                raise ValueError("invalid early release")
+            released = True
+            early += 1
         elif m := re.fullmatch(r"surfaceflinger: queued layer=(\d+) number=(\d+) id=(\d+)", line):
             current, frame, buffer = map(int, m.groups())
             if superseders.pop(current, frame) != frame:
@@ -101,6 +110,7 @@ def correlate(lines, trace, package, pid):
                 raise ValueError("presentation or release mismatch")
             confirmed.append(frame)
             previous = (buffer, frame)
+            released = False
             size = dimensions.get((current, frame, buffer), "1200x2667")
             if size != current_size:
                 transitions.append((size, str(frame)))
@@ -120,7 +130,7 @@ def correlate(lines, trace, package, pid):
         raise ValueError("missing panel receipt")
     return dict(resizes=transitions, panel_frames=len(panel_serials), panel_updates=len(poses), auxiliary_queued_unpresented=sum(map(len, auxiliary.values())),
                 layer=layer, buffers=len(buffers), frames=len(confirmed), previous=len(confirmed)-1,
-                dropped=dropped)
+                dropped=dropped, released=early)
 
 
 def audit(log, name, pid):

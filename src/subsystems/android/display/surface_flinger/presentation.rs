@@ -95,6 +95,9 @@ pub(super) struct Queue {
     producer: i32,
     frames: VecDeque<(Frame, Arc<File>)>,
     previous: Option<(u64, i64)>,
+    // The previous buffer went back to its producer when its successor was
+    // latched. It stays the displayed frame for statistics and ordering.
+    released: bool,
     in_flight: Option<i64>,
     receipt: [u8; 8],
     filled: usize,
@@ -140,6 +143,7 @@ impl Queue {
             producer: frame.producer_id,
             frames: VecDeque::new(),
             previous: None,
+            released: false,
             in_flight: None,
             receipt: [0; 8],
             filled: 0,
@@ -155,7 +159,9 @@ impl Queue {
             || self.generation != frame.generation
             || self.producer != frame.producer_id
             || self.frames.iter().any(|(f, _)| f.buffer == frame.buffer)
-            || self.previous.is_some_and(|(id, _)| id == frame.buffer)
+            || self
+                .previous
+                .is_some_and(|(id, _)| id == frame.buffer && !self.released)
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -319,9 +325,13 @@ impl Queue {
 // ReleaseCallbackId parcelable, Fence::NO_FENCE flattened (CPU writes have
 // completed and Metal never read the buffer) and the acquired buffer count.
 pub(super) fn release(frame: &Frame) -> Parcel {
+    release_id(frame.buffer, frame.number)
+}
+
+fn release_id(buffer: u64, number: i64) -> Parcel {
     let mut w = Writer::default();
     w.interface("android.gui.ITransactionComposerListener");
-    w.i32(1).i64(frame.buffer as i64).i64(frame.number);
+    w.i32(1).i64(buffer as i64).i64(number);
     w.i32(4).i32(0).i32(0);
     w.i32(super::super::vsync::max_acquired_buffers(60));
     Parcel::new(w.bytes, Vec::new())
@@ -333,12 +343,13 @@ fn now() -> io::Result<i64> {
 }
 
 // Android 15 r1 ITransactionCompletedListener.cpp. NO_FENCE is represented
-// by an absent fence after synchronous completion. The *previous* buffer
-// remains owned until its successor has actually reached the display.
+// by an absent fence after synchronous completion. The *previous* buffer is
+// named here only when it was not already released at the successor's latch.
 fn stats(
     layer: scene::LayerId,
     frame: &Frame,
     previous: Option<(u64, i64)>,
+    release: bool,
     latch: i64,
     commit: bool,
 ) -> Option<Parcel> {
@@ -376,8 +387,8 @@ fn stats(
         .i64(0)
         .i32(0)
         .i32(1)
-        .i64(if commit { 0 } else { buffer as i64 })
-        .i64(if commit { 0 } else { number });
+        .i64(if commit || !release { 0 } else { buffer as i64 })
+        .i64(if commit || !release { 0 } else { number });
     Some(Parcel::new(w.bytes, offsets))
 }
 
@@ -505,7 +516,7 @@ impl SurfaceFlinger<'_> {
             }
             let latch = queue.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
             let (frame, _) = queue.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
-            if let Some(parcel) = stats(id, &frame, queue.previous, latch, false) {
+            if let Some(parcel) = stats(id, &frame, queue.previous, !queue.released, latch, false) {
                 self.binder.notify_parcel(frame.listener, 1, parcel)?;
             }
             eprintln!(
@@ -531,6 +542,7 @@ impl SurfaceFlinger<'_> {
                 input.write_all(&visible)?;
             }
             queue.previous = Some((frame.buffer, frame.number));
+            queue.released = false;
         }
         if queue.in_flight.is_some() || self.panel.busy() {
             return Ok(());
@@ -598,7 +610,7 @@ impl SurfaceFlinger<'_> {
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
             let latch = now()?;
             queue.in_flight = Some(latch);
-            if let Some(parcel) = stats(id, frame, queue.previous, latch, true) {
+            if let Some(parcel) = stats(id, frame, queue.previous, false, latch, true) {
                 self.binder.notify_parcel(frame.listener, 1, parcel)?;
             }
         }
@@ -609,6 +621,24 @@ impl SurfaceFlinger<'_> {
             id.sequence(),
             frame.number
         );
+        // Android 15 r1 Layer::releasePendingBuffer names the previous buffer
+        // in the composition that latches its successor. Here no reader is
+        // left: Metal finished it before its receipt, the panel redraw waits
+        // for an idle queue, and the window maps the successor on receipt.
+        let latched = frame.number;
+        if queue.in_flight.is_some()
+            && let Some((buffer, number)) = queue.previous
+            && !queue.released
+        {
+            self.binder
+                .notify_parcel(queue.listener, 2, release_id(buffer, number))?;
+            queue.released = true;
+            queue.held = None;
+            eprintln!(
+                "surfaceflinger: released layer={} frame={number} buffer={buffer} latched={latched}",
+                id.sequence()
+            );
+        }
         Ok(())
     }
 }
@@ -981,6 +1011,40 @@ mod tests {
             q.enqueue(frame(4, 4), Some(&file)).unwrap_err().kind(),
             io::ErrorKind::WouldBlock
         );
+    }
+
+    #[test]
+    fn a_previous_released_at_latch_can_return_but_a_held_one_cannot() {
+        let mut q = Queue::new(&frame(7, 1));
+        q.enqueue(frame(7, 1), Some(&File::open("/dev/null").unwrap()))
+            .unwrap();
+        q.frames.clear();
+        q.previous = Some((7, 1));
+        assert!(q.enqueue(frame(7, 2), None).is_err());
+        q.released = true;
+        q.enqueue(frame(7, 2), None).unwrap();
+        assert!(q.enqueue(frame(7, 3), None).is_err());
+        // Ordering still follows the displayed frame.
+        q.frames.clear();
+        assert!(q.enqueue(frame(7, 1), None).is_err());
+    }
+
+    #[test]
+    fn presentation_names_the_previous_release_only_when_still_held() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 5).unwrap();
+        let tail = |release, commit| {
+            let parcel = stats(layer, &frame(9, 3), Some((7, 2)), release, 40, commit).unwrap();
+            parcel.bytes[parcel.bytes.len() - 16..].to_vec()
+        };
+        let named = [7i64.to_le_bytes(), 2i64.to_le_bytes()].concat();
+        assert_eq!(tail(true, false), named);
+        assert_eq!(tail(false, false), [0; 16]);
+        let committed = Frame {
+            callbacks: vec![(3, 1)],
+            ..frame(9, 3)
+        };
+        let parcel = stats(layer, &committed, Some((7, 2)), true, 40, true).unwrap();
+        assert_eq!(parcel.bytes[parcel.bytes.len() - 16..], [0; 16]);
     }
 
     #[test]

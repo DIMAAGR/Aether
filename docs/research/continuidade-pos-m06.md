@@ -6,6 +6,18 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 15h34 · Base a80680f (build 46 enviado). **Build 47** ([AET-143](../../tasks/143-quadros.md#resultado-do-build-47)): o `previous` passa a ser liberado na trava do sucessor. Clique de 84 a 98 ms em 8 de 8 medidas, com a parte do Aether em 52 a 65 ms. Matriz 47a 52/52 e auditorias 11/11.
+
+**Pedido do mantenedor (18/12):** metas por taxa de quadros (30, 60 e 120 fps), registradas na AET-143. A meta de 30 fps está cumprida.
+
+**Próximas ações:**
+
+1. Taxa do convidado configurável (30, 60 ou 120 Hz) e medição por condição.
+2. Etapa do macOS de 2 para 1 período e vazão de 60 fps.
+3. Frente estrutural do ART, para o app caber no orçamento.
+4. Observações abertas da AET-151.
+5. Bateria de APKs externos a partir do build 47 (até o 49).
+
 18/12, 14h26 · Base 1bdb49f (build 45 enviado). **Build 46** ([AET-143](../../tasks/143-quadros.md#resultado-do-build-46)): travar o mais recente com `onReleaseBuffer`. Matriz 46a 52/52 e auditorias 11/11. O clique sem quadros em fluxo caiu para 102–107 ms. Com quadros em fluxo continua em 188–202 ms. Causa medida: o BBQ fica com `previous` e o quadro em voo adquiridos (`max_acquired = 1`), então os quadros novos esperam na fila FIFO do BBQ.
 
 **Próximas ações:**

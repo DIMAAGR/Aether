@@ -134,6 +134,40 @@ class VisualIdentity(unittest.TestCase):
         with self.assertRaises(ValueError):
             correlate(lines[:4] + lines[5:6], "presented=1 time=1.1", "app", 1)
 
+    def test_displayed_buffer_is_released_once_at_its_successor_latch(self):
+        correlate = runpy.run_path(str(HERE / "visual_frames.py"))["correlate"]
+        a, b = 4294967297, 4294967298
+        lines = [
+            f"surfaceflinger: queued layer=9 number=1 id={a}",
+            "surfaceflinger: visible package=app pid=1 layer=9 frame=1",
+            f"surfaceflinger: presented layer=9 frame=1 buffer={a} previous=None",
+            f"surfaceflinger: queued layer=9 number=2 id={b}",
+            "surfaceflinger: visible package=app pid=1 layer=9 frame=2",
+            f"surfaceflinger: released layer=9 frame=1 buffer={a} latched=2",
+            f"surfaceflinger: queued layer=9 number=3 id={a}",
+            f"surfaceflinger: presented layer=9 frame=2 buffer={b} previous=Some(({a}, 1))",
+            "surfaceflinger: visible package=app pid=1 layer=9 frame=3",
+            f"surfaceflinger: released layer=9 frame=2 buffer={b} latched=3",
+            f"surfaceflinger: presented layer=9 frame=3 buffer={a} previous=Some(({b}, 2))",
+        ]
+        ack = "presented=1 time=1.1\npresented=2 time=1.2\npresented=3 time=1.3"
+        self.assertEqual(correlate(lines, ack, "app", 1)["released"], 2)
+        for index, line in [
+            (5, f"surfaceflinger: released layer=9 frame=2 buffer={b} latched=2"),
+            (5, f"surfaceflinger: released layer=9 frame=1 buffer={a} latched=3"),
+            (5, f"surfaceflinger: released layer=8 frame=1 buffer={a} latched=2"),
+            (9, f"surfaceflinger: released layer=9 frame=1 buffer={a} latched=3"),
+        ]:
+            changed = lines.copy()
+            changed[index] = line
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                correlate(changed, ack, "app", 1)
+        twice = lines[:6] + [lines[5]] + lines[6:]
+        early = lines[:4] + [lines[5], lines[4]] + lines[6:]
+        for changed in (twice, early):
+            with self.assertRaises(ValueError):
+                correlate(changed, ack, "app", 1)
+
     def test_popup_requires_own_producer_and_owner(self):
         correlate = runpy.run_path(str(HERE / "visual_frames.py"))["correlate"]
         package = "dev.aether.probes.input"
