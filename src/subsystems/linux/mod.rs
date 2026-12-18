@@ -296,14 +296,12 @@ pub unsafe fn supervise_session_properties_fixture(
 fn visual_product(
     roles: impl Iterator<Item = BinderFixturePrincipal>,
 ) -> Option<crate::android::visual_fixture::VisualFixture> {
-    use crate::android::visual_fixture::VisualFixture::*;
     use BinderFixturePrincipal::*;
     let mut found = None;
     for role in roles {
         match role {
-            VisualProbe(app @ (Hello | Counter | Input | Layout)) if found.is_none() => {
-                found = Some(app)
-            }
+            // Every pinned SDK fixture in VisualFixture::ALL was reviewed.
+            VisualProbe(app) if found.is_none() => found = Some(app),
             VisualProbe(_) | ActivityProbe | HomeProbe | SystemUi => return None,
             _ => {}
         }
@@ -486,6 +484,40 @@ pub fn observe_visual_files(closure: &str) {
         .observe_visual_files(closure);
 }
 
+/// Admite o código nativo arm64 de um APK que o chamador já verificou pelo
+/// digest admitido, antes de qualquer código do convidado. Só as faixas
+/// executáveis lidas dos ELF do pacote passam a poder ser mapeadas RX, e
+/// continuam sujeitas à reescrita de SVC e do registrador de thread.
+/// Devolve o número de arquivos admitidos.
+pub fn admit_package_code(apk: &std::fs::File, digest: &str) -> std::io::Result<usize> {
+    use std::os::unix::fs::FileExt;
+    let mut bytes = vec![0; usize::try_from(apk.metadata()?.len()).map_err(std::io::Error::other)?];
+    apk.read_exact_at(&mut bytes, 0)?;
+    let images = crate::android::package::native_code_images(&bytes)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))?;
+    let count = images.len();
+    if count == 0 {
+        return Ok(0);
+    }
+    // The bytes parsed are the admitted package, not a later replacement.
+    if crate::shared::algorithms::digest::sha256_hex(&bytes) != digest {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let images = images
+        .into_iter()
+        .map(|(hash, ranges)| {
+            let ranges = ranges
+                .into_iter()
+                .map(|(start, size)| Ok((usize::try_from(start)?, usize::try_from(size)?)))
+                .collect::<Result<Vec<_>, std::num::TryFromIntError>>()
+                .map_err(std::io::Error::other)?;
+            Ok((hash, ranges))
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
+    crate::platforms::thread_pointer::admit_package_code(images)?;
+    Ok(count)
+}
+
 /// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.
 /// O compositor usa esta interface para fornecer recursos de uma sessão.
 pub fn publish_readonly_file(path: &[u8], file: std::fs::File) -> std::io::Result<()> {
@@ -665,6 +697,19 @@ pub fn grant_probe_display(stream: std::os::unix::net::UnixStream) -> std::io::R
     }
     files.egl_display = Some(stream);
     Ok(())
+}
+
+/// The admitted app's own credential and device private directories.
+#[doc(hidden)]
+pub fn grant_app_data(
+    credential: std::fs::File,
+    device: std::fs::File,
+    filesystem: [u8; 120],
+) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_app_data(credential, device, filesystem)
 }
 
 #[doc(hidden)]

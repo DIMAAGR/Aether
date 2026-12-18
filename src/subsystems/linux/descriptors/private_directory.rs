@@ -533,7 +533,7 @@ impl Descriptors {
         // guest namespace only. A projected tree still needs a removal grant.
         if path.starts_with(b"/metadata/")
             && super::exports::absolute(path)
-            && self.volume.is_some()
+            && self.has_data_volume()
             && !self
                 .exports
                 .keys()
@@ -817,6 +817,98 @@ mod module_state_tests {
         assert_eq!(reader.close(fd), 0);
         assert!(reader.apk_snapshot(fd).is_err());
         assert_eq!(fs::read(file).unwrap(), b"private code");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn app_volume_reaches_only_its_private_directories_with_app_credentials() {
+        use crate::subsystems::android::inode::Identity;
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch();
+        let label = "u:object_r:app_data_file:s0:c9,c256,c512,c768";
+        for (name, gid, mode) in [
+            ("ce", 10009, 0o700),
+            ("de", 10009, 0o700),
+            ("ce/cache", 20009, 0o2771),
+        ] {
+            let path = root.join(name);
+            fs::create_dir(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+            Identity {
+                uid: 10009,
+                gid,
+                mode,
+                label: label.into(),
+            }
+            .record(&File::open(path).unwrap())
+            .unwrap();
+        }
+        let package = "dev.aether.probes.isolation";
+        let session = |rights| {
+            let mut table = Descriptors::new();
+            table.attach_test_app_volume(
+                File::open(root.join("ce")).unwrap(),
+                File::open(root.join("de")).unwrap(),
+                package,
+                rights,
+            );
+            table
+        };
+        let table = session(u32::MAX);
+        let identity = |name: &str| Identity::of(&File::open(root.join(name)).unwrap()).unwrap();
+        let files = b"/data/user/0/dev.aether.probes.isolation/files";
+        assert_eq!(table.volume_make_directory(files, 0o771), Ok(Some(0)));
+        let made = identity("ce/files");
+        // Zygote gives apps umask 077. ContextImpl chmods after mkdir.
+        assert_eq!((made.uid, made.gid, made.mode), (10009, 10009, 0o700));
+        assert_eq!(made.label, label);
+        assert_eq!(
+            table.volume_make_directory(b"/data/data/dev.aether.probes.isolation/files", 0o771),
+            Ok(Some(-17))
+        );
+        assert_eq!(
+            table.volume_make_directory(b"/data/user/0/dev.aether.probes.isolation/cache/x", 0o771),
+            Ok(Some(0))
+        );
+        assert_eq!(identity("ce/cache/x").gid, 20009);
+        assert_eq!(
+            table
+                .volume_make_directory(b"/data/user_de/0/dev.aether.probes.isolation/files", 0o771),
+            Ok(Some(0))
+        );
+        assert!(root.join("de/files").is_dir());
+        // Other packages, the package directory itself and the rest of /data
+        // are not this volume's to answer.
+        for outside in [
+            b"/data/user/0/dev.aether.other/files".as_slice(),
+            b"/data/user/0/dev.aether.probes.isolation",
+            b"/data/user/0/dev.aether.probes.isolationx/files",
+            b"/data/system/files",
+        ] {
+            assert_eq!(table.volume_make_directory(outside, 0o771), Ok(None));
+        }
+        assert!(
+            table
+                .volume_make_directory(b"/data/user/0/dev.aether.probes.isolation/../other", 0o771)
+                .is_err()
+        );
+        let mut table = table;
+        let created = table
+            .volume_open(
+                b"/data/user/0/dev.aether.probes.isolation/files/a",
+                0o101,
+                0o600,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(created >= 0);
+        assert_eq!(identity("ce/files/a").uid, 10009);
+        // The policy still decides: no dir:create, no new directory.
+        assert_eq!(
+            session(!(1 << 3))
+                .volume_make_directory(b"/data/user/0/dev.aether.probes.isolation/files/b", 0o771),
+            Ok(Some(-13))
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

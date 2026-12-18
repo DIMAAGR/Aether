@@ -2116,6 +2116,16 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
         if parent == "user_de/0" and provider_ran:
             # The provider ran, and keeps its database with what does not wait for the user.
             expected["com.android.providers.settings"] = children | {"databases"}
+        if activity and probe in expected and probe in found and not installing:
+            # The admitted app may create its own entries (getFilesDir and the
+            # like). They must carry its uid and level, never another one.
+            app = int(probe_uid)
+            label = f"u:object_r:app_data_file:s0:c{(app - 10000) % 256},c{256 + (app - 10000) // 256},c512,c768"
+            for name in found[probe] - expected[probe]:
+                owner = inode_identity(data / parent / probe / name).split(b" ")
+                if owner[0] != str(app).encode() or owner[-1] != label.encode():
+                    raise RuntimeError(f"{parent}/{probe}/{name}: not created by the app")
+            found[probe] &= expected[probe]
         if found != expected:
             raise RuntimeError(f"unexpected app data under {parent}: {found}")
     apps = dict(re.findall(r'CreateArgs \{ uuid: None, package: "([^"]+)", user: 0, flags: 3, app: (\d+),', service))

@@ -35,13 +35,15 @@ for label in Hello Counter Input Layout Isolation; do
     )
     if [ "$label" = Isolation ]; then
         mkdir -p "$stage/native/lib/arm64-v8a"
-        "$clang" --target=aarch64-linux-android35 -shared -fPIC -O2 -Wall -Werror \
-            -ffile-prefix-map="$here"=. -Wl,-z,max-page-size=16384 -Wl,--build-id=none -Wl,-s \
-            -o "$stage/native/lib/arm64-v8a/libaetherisolation.so" "$here/jni/isolation.c"
+        for name in isolation darwin; do
+            "$clang" --target=aarch64-linux-android35 -shared -fPIC -O2 -Wall -Werror \
+                -ffile-prefix-map="$here"=. -Wl,-z,max-page-size=16384 -Wl,--build-id=none -Wl,-s \
+                -o "$stage/native/lib/arm64-v8a/libaether$name.so" "$here/jni/$name.c"
+        done
         (
             cd "$stage/native"
-            touch -t 198001010000 lib lib/arm64-v8a lib/arm64-v8a/libaetherisolation.so
-            zip -q -X -D -0 "$stage/base.apk" lib/arm64-v8a/libaetherisolation.so
+            touch -t 198001010000 lib lib/arm64-v8a lib/arm64-v8a/*.so
+            zip -q -X -D -0 "$stage/base.apk" lib/arm64-v8a/libaetherdarwin.so lib/arm64-v8a/libaetherisolation.so
         )
     fi
     "$tools/zipalign" -f -P 16 4 "$stage/base.apk" "$out/$probe-unsigned.apk"

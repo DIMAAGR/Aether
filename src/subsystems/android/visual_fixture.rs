@@ -6,10 +6,18 @@ pub enum VisualFixture {
     Counter,
     Input,
     Layout,
+    /// Host isolation controls from guest native code (AET-149).
+    Isolation,
 }
 
 impl VisualFixture {
-    pub const ALL: [Self; 4] = [Self::Hello, Self::Counter, Self::Input, Self::Layout];
+    pub const ALL: [Self; 5] = [
+        Self::Hello,
+        Self::Counter,
+        Self::Input,
+        Self::Layout,
+        Self::Isolation,
+    ];
 
     pub fn package(self) -> &'static str {
         match self {
@@ -17,6 +25,7 @@ impl VisualFixture {
             Self::Counter => "dev.aether.probes.counter",
             Self::Input => "dev.aether.probes.input",
             Self::Layout => "dev.aether.probes.layout",
+            Self::Isolation => "dev.aether.probes.isolation",
         }
     }
 
@@ -62,5 +71,5 @@ fn signed_profiles_are_distinct() {
         .into_iter()
         .map(VisualFixture::tag)
         .collect();
-    assert_eq!(tags, [2, 3, 4, 5]);
+    assert_eq!(tags, [2, 3, 4, 5, 6]);
 }

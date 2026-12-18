@@ -1,7 +1,7 @@
 use super::mapping::{Backing, FileMapping, FileView, MappingSource, ViewSource};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at, protections};
-use crate::platforms::thread_pointer::publish_fixed_code;
+use crate::platforms::thread_pointer::{inspect_fixed_code, publish_fixed_code};
 use crate::subsystems::android::binder::OpenFile;
 use crate::subsystems::linux::ashmem::Region;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
@@ -213,9 +213,18 @@ impl AddressSpace {
             };
             let FileMapping { file, name, .. } = file.as_ref().expect("objeto de mmap RX");
             let range = address..address + len;
+            // Refused package code leaves the reservation as it was.
+            let inspected = match inspect_fixed_code(file, offset as usize, len) {
+                Ok(inspected) => inspected,
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    eprintln!("linux: {error}: {}", String::from_utf8_lossy(name));
+                    return Ok(-EACCES);
+                }
+                Err(error) => return Err(host(error)),
+            };
             signals::map_code(range.clone(), || {
                 // SAFETY: a política autorizou a substituição integral do intervalo.
-                let aux = unsafe { publish_fixed_code(file, address, offset as usize, len) }
+                let aux = unsafe { publish_fixed_code(inspected, address, offset as usize, len) }
                     .map_err(host)?;
                 if crate::subsystems::linux::trace_enabled() {
                     eprintln!(

@@ -135,14 +135,18 @@ class VisualIdentity(unittest.TestCase):
     def test_reference_packages(self):
         with (ROOT / "tasks/evidencias/069-referencia.tsv").open() as stream:
             entries = list(csv.DictReader(stream, delimiter="\t"))
-        self.assertEqual(set(PINS.values()), {"hello.apk", "counter.apk", "input.apk", "layout.apk"})
-        self.assertEqual(len(PINS), 4)
+        # Four fixtures with an Android reference control, plus the host-only
+        # isolation probe (AET-149), which has no Android counterpart.
+        reference = {"hello.apk", "counter.apk", "input.apk", "layout.apk"}
+        self.assertEqual(set(PINS.values()), reference | {"isolation.apk"})
+        self.assertEqual(len(PINS), 5)
         verified = (DOMAIN["VISUAL_ROOT"] / "verified.lock").read_text().splitlines()
         self.assertEqual(len(verified), len(PINS))
         for digest, name in PINS.items():
             with self.subTest(name=name):
                 step = Path(name).stem
-                self.assertEqual({r["apk_sha256"] for r in entries if r["step"].split("-")[0] == step}, {digest})
+                rows = {r["apk_sha256"] for r in entries if r["step"].split("-")[0] == step}
+                self.assertEqual(rows, {digest} if name in reference else set())
                 self.assertEqual(DOMAIN["installed_package"]([LAB, digest]), "dev.aether.probes." + step)
                 # Independently re-run the SDK signer and unsigned ZIP oracle
                 # at fixture validation time. A different valid signer, stale

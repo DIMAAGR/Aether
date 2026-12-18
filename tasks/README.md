@@ -2,6 +2,8 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
+[Build 38 · código nativo do APK e controles do convidado](149-confinamento-hospedado.md#resultado-do-build-38) · AET-149 em andamento. A sonda de isolamento roda o próprio .so e recebe as respostas do Android de referência. Diretório privado genérico por app. Matriz 44/44, auditorias 11/11.
+
 [Build 37 · identidade visual pelo registro do Core](149-confinamento-hospedado.md#resultado-do-build-37) · AET-149 em andamento. Seletores genéricos 5 e 9, pacote e launcher do registro fixado. Matriz 41/42 com uma intermitência de janela, isolada 3/3.
 
 [Build 36 · worker hospedado confinado](149-confinamento-hospedado.md#resultado-do-build-36) · AET-149 em andamento. Perfil que nega por padrão, composto pelo Core e aplicado antes do linker. Matriz 41/42 com falha só de formatação, 11,8 a 14,8 ms por abertura.

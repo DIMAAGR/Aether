@@ -1,7 +1,19 @@
 //! Admite janelas RX auditadas e instala seus stubs próximos ao destino.
 use super::{MRS, MSR, Plan, Strategy, add_svc, sha256_hex};
 use crate::platforms::memory::{Protection, Reservation, anonymous, page_size};
-use std::{fs::File, io, os::unix::fs::FileExt};
+use std::{fs::File, io, os::unix::fs::FileExt, sync::OnceLock};
+
+// Código nativo do pacote que o Core admitiu por digest, registrado uma vez
+// antes de qualquer código do convidado. Cada arquivo, pelo SHA-256 inteiro,
+// com as faixas de arquivo dos PT_LOAD executáveis lidas do próprio ELF.
+type CodeImage = (String, Vec<(usize, usize)>);
+static PACKAGE_CODE: OnceLock<Vec<CodeImage>> = OnceLock::new();
+
+pub(crate) fn admit_package_code(images: Vec<CodeImage>) -> io::Result<()> {
+    PACKAGE_CODE
+        .set(images)
+        .map_err(|_| io::Error::other("código do pacote já admitido"))
+}
 
 // O catálogo é dado imutável da integração Linux. O backend mantém
 // a leitura com a publicação para preservar o caminho ligado de sinais.
@@ -25,8 +37,9 @@ pub(crate) fn art_relro(hash: &str) -> Option<std::ops::Range<u64>> {
 }
 
 /// O SHA identifica a biblioteca inteira. Os limites são o PT_LOAD RX
-/// observado em llvm-readelf, antes de arredondar para a página.
-fn executable_segment(hash: &str) -> Option<(usize, usize)> {
+/// observado em llvm-readelf, antes de arredondar para a página. Para o
+/// código de pacote admitido, o PT_LOAD cuja página inicial é `offset`.
+fn executable_segment(hash: &str, offset: usize) -> Option<(usize, usize)> {
     Some(match hash {
         // Native Probe de teste, um trecho de retorno constante.
         "b3e0f52e6e0280b689c4ce37b5dbe2afbbc3012306e943ccfe3e45e8e278df20" => (0x25c, 8),
@@ -39,10 +52,70 @@ fn executable_segment(hash: &str) -> Option<(usize, usize)> {
         "758318a0fda5252a92a705897214a3864fdd60089a4f6bbdfa83e209fa777da3" => (0xc000, 0x11c70), // libtinyxml2
         "b49b489d32cebfb10038af34dc83fbcfba86319aa75c0532c56362ecc63d6ef6"
         | "e39eaa11ffae72d9c49d8a450719a819238a1824a1b0e645e982010fabed19a0" => (0x33c, 0x10), // Namespace Probe
-        _ => {
-            let [offset, size, ..] = art_image(hash)?;
-            (offset, size)
-        }
+        _ => match art_image(hash) {
+            Some([start, size, ..]) => (start, size),
+            None => {
+                let page = page_size();
+                let (_, ranges) = PACKAGE_CODE.get()?.iter().find(|(id, _)| id == hash)?;
+                *ranges
+                    .iter()
+                    .find(|(start, _)| start / page * page == offset)?
+            }
+        },
+    })
+}
+
+/// Um PT_LOAD RX já lido, identificado e conferido, ainda não instalado.
+pub(crate) struct FixedCode {
+    bytes: Vec<u8>,
+    hash: String,
+    text: std::ops::Range<usize>,
+}
+
+/// Lê e confere a janela RX sem tocar o espaço de endereços. Código de
+/// pacote com SVC de imediato não Linux é recusado com PermissionDenied,
+/// que o convidado vê como a recusa de execução do mmap.
+pub(crate) fn inspect_fixed_code(file: &File, offset: usize, len: usize) -> io::Result<FixedCode> {
+    let size = usize::try_from(file.metadata()?.len()).map_err(io::Error::other)?;
+    if size > 16 * 1024 * 1024 {
+        return Err(io::Error::other("arquivo executável acima do perfil"));
+    }
+    let mut bytes = vec![0; size];
+    file.read_exact_at(&mut bytes, 0)?;
+    let hash = sha256_hex(&bytes);
+    let (start, amount) = executable_segment(&hash, offset)
+        .ok_or_else(|| io::Error::other("ELF fora do inventário executável"))?;
+    let page = page_size();
+    let end = start + amount;
+    if start / page * page != offset || Some(end.next_multiple_of(page)) != offset.checked_add(len)
+    {
+        return Err(io::Error::other("faixa RX diverge de PT_LOAD auditado"));
+    }
+    if package_image(&hash) && foreign_system_call(&bytes[start..end]) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "código do pacote com SVC fora do Linux",
+        ));
+    }
+    Ok(FixedCode {
+        bytes,
+        hash,
+        text: start - offset..end - offset,
+    })
+}
+
+fn package_image(hash: &str) -> bool {
+    art_image(hash).is_none()
+        && PACKAGE_CODE
+            .get()
+            .is_some_and(|images| images.iter().any(|(id, _)| id == hash))
+}
+
+// Any SVC whose immediate is not the Linux #0, such as Darwin's #0x80.
+fn foreign_system_call(text: &[u8]) -> bool {
+    text.chunks_exact(4).any(|word| {
+        let op = u32::from_le_bytes(word.try_into().unwrap());
+        op & 0xffe0_001f == 0xd400_0001 && op != 0xd400_0001
     })
 }
 
@@ -51,27 +124,13 @@ fn executable_segment(hash: &str) -> Option<(usize, usize)> {
 /// está sob o controle exclusivo da carga. O chamador retém a reserva de
 /// stubs pelo tempo de vida de todas as páginas de código correspondentes.
 pub(crate) unsafe fn publish_fixed_code(
-    file: &File,
+    inspected: FixedCode,
     address: usize,
     offset: usize,
     len: usize,
 ) -> io::Result<Option<Reservation>> {
-    let size = usize::try_from(file.metadata()?.len()).map_err(io::Error::other)?;
-    if size > 16 * 1024 * 1024 {
-        return Err(io::Error::other("arquivo executável acima do perfil"));
-    }
-    let mut bytes = vec![0; size];
-    file.read_exact_at(&mut bytes, 0)?;
-    let hash = sha256_hex(&bytes);
-    let (start, amount) = executable_segment(&hash)
-        .ok_or_else(|| io::Error::other("ELF fora do inventário executável"))?;
+    let FixedCode { bytes, hash, text } = inspected;
     let page = page_size();
-    let end = start + amount;
-    if start / page * page != offset || Some(end.next_multiple_of(page)) != offset.checked_add(len)
-    {
-        return Err(io::Error::other("faixa RX diverge de PT_LOAD auditado"));
-    }
-    let text = start - offset..end - offset;
     let mut payload = vec![0; len];
     let source = &bytes[offset..bytes.len().min(offset + len)];
     payload[..source.len()].copy_from_slice(source);
@@ -160,5 +219,23 @@ fn x18_sites(hash: &str) -> &'static [(usize, u32)] {
             &[(0x85dc, 0xa9094d12)]
         }
         _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::foreign_system_call;
+
+    #[test]
+    fn only_a_non_linux_svc_immediate_is_foreign() {
+        let words = |ops: &[u32]| {
+            ops.iter()
+                .flat_map(|op| op.to_le_bytes())
+                .collect::<Vec<_>>()
+        };
+        assert!(!foreign_system_call(&words(&[0xd503_201f, 0xd400_0001])));
+        assert!(foreign_system_call(&words(&[0xd400_1001]))); // svc #0x80
+        assert!(foreign_system_call(&words(&[0xd503_201f, 0xd41f_ffe1]))); // svc #0xffff
+        assert!(!foreign_system_call(&words(&[0xd400_0002, 0xd400_0003]))); // hvc, smc
     }
 }

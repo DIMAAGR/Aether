@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-149 · build 38](../../tasks/149-confinamento-hospedado.md#resultado-do-build-38) · Sonda de isolamento Android 15 ARM64 em macOS com código nativo do APK no worker confinado: arquivos do host inexistentes, /dev/null aberto, socket EACCES, kill do pai EPERM, biblioteca com `svc #0x80` recusada no carregamento e dados próprios graváveis. Duas sessões simultâneas. CLI 8f560f23, nativo b38eb7e0, matriz 38a 44/44.
+
 [AET-149 · build 37](../../tasks/149-confinamento-hospedado.md#resultado-do-build-37) · Counter Android 15 ARM64 em macOS com identidade visual vinda do registro do Core e worker confinado. CLI 16475b3c92 3/3, nativo e4bf01e855.
 
 [AET-149 · build 36](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36) · Counter Android 15 ARM64 em macOS com o worker visual confinado no host. CLI 7dbcc98411 3/3, nativo d766902eef. APKs de terceiros continuam sem execução.

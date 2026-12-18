@@ -131,6 +131,15 @@ def main():
                 text = text.replace(declaration,
                     "int register_android_window_ScreenCapture(JNIEnv*);\n"
                     "int register_android_view_SurfaceControl(JNIEnv*);\n" + declaration)
+                # Installing an app with native code commits through the
+                # original NativeLibraryHelper: copy or, with
+                # extractNativeLibs=false, the stored and page-aligned checks.
+                # Same r1 code as the read-only methods, from libandroid_runtime.
+                text = text.replace(declaration,
+                    "int register_com_android_internal_content_NativeLibraryHelper(JNIEnv*);\n" + declaration)
+                text = text.replace(private,
+                    "    if (android::register_com_android_internal_content_NativeLibraryHelper(env) != 0 || "
+                    "env->ExceptionCheck()) return JNI_ERR;\n" + private)
                 if args.visual:
                     text = text.replace(declaration, "int register_android_view_VelocityTracker(JNIEnv*);\n" + declaration)
                     text = text.replace(private,

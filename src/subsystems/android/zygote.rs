@@ -8,6 +8,7 @@ use std::{
 
 const MAX_BYTES: usize = 32768; // ZygoteCommandBuffer
 const ABI: &[u8] = b"arm64-v8a"; // The only ABI admitted by the ARM64 worker.
+const INSTRUCTION_SET: &str = "--instruction-set=arm64";
 
 fn command(input: &mut impl BufRead) -> io::Result<Option<Vec<String>>> {
     let mut input = input.take(MAX_BYTES as u64);
@@ -84,6 +85,15 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
     let [head @ .., map, bind, class, seq] = args else {
         return None;
     };
+    // Android 15 ProcessList passes --instruction-set only for an app with a
+    // primary ABI, that is, with native code. It follows --seinfo. The only
+    // ABI this worker announces is arm64-v8a, so arm64 is the only value.
+    let native = head.len() == PROBE.len() + 1 && head[9] == INSTRUCTION_SET;
+    let head = &if native {
+        [&head[..9], &head[10..]].concat()
+    } else {
+        head.to_vec()
+    }[..];
     // The full package tuple must match. Only the supervisor with the
     // corresponding pinned APK may consume the distinct visual launch tag.
     let visual = super::visual_fixture::VisualFixture::ALL
@@ -99,6 +109,7 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
                 })
         });
     if (head != PROBE && head != HOME && visual.is_none())
+        || native && visual.is_none()
         || bind != "--bind-mount-data-dirs"
         || class != "android.app.ActivityThread"
     {
@@ -205,6 +216,8 @@ fn serve(mut socket: &UnixStream, mut control: UnixStream) -> io::Result<()> {
                     let pid = exchange(&mut control, request)?;
                     if pid <= 0 { -1 } else { pid }
                 } else {
+                    // Diagnostics only: the tuple an unadmitted start carried.
+                    eprintln!("zygote: refused {}", args.join(" "));
                     -1
                 };
                 socket.write_all(&pid.to_be_bytes())?;
@@ -385,12 +398,28 @@ mod admission {
                 .map(|v| v.replace("dev.aether.activityprobe", app.package()))
                 .collect();
             assert_eq!(probe(&visual), Some([11, 42, 0, i as u64 + 2]));
+            let mut native = visual.clone();
+            native.insert(9, INSTRUCTION_SET.into());
+            assert_eq!(probe(&native), Some([11, 42, 0, i as u64 + 2]));
+            for other in ["--instruction-set=x86_64", "--instruction-set=arm"] {
+                native[9] = other.into();
+                assert!(probe(&native).is_none());
+            }
+            let mut moved = visual.clone();
+            moved.insert(10, INSTRUCTION_SET.into());
+            assert!(probe(&moved).is_none());
             for j in [7, 9, 10, 12] {
                 let mut mixed = visual.clone();
                 mixed[j].clone_from(&args[j]);
                 assert!(probe(&mixed).is_none());
             }
         }
+        let mut native = args.clone();
+        native.insert(9, INSTRUCTION_SET.into());
+        assert!(
+            probe(&native).is_none(),
+            "the SDK-less probes have no native code"
+        );
         assert!(system_ui(&args).is_none());
         assert!(probe(&request()).is_none());
         for (index, replacement) in [

@@ -15,7 +15,9 @@ mod dex;
 mod inspection;
 mod inventory;
 pub(crate) use inspection::inspect_with_native;
-pub use inspection::{extract_native_library, inspect, inspect_file, read_file};
+pub use inspection::{
+    extract_native_library, inspect, inspect_file, native_code_images, read_file,
+};
 mod manifest;
 #[cfg(feature = "keystore")]
 pub(crate) mod settings;
@@ -115,6 +117,62 @@ mod tests {
         let mut names = vec!["classes3.dex", "classes.dex", "classes2.dex"];
         names.sort_by_key(|n| dex_order(n));
         assert_eq!(names, ["classes.dex", "classes2.dex", "classes3.dex"]);
+    }
+
+    // One RX PT_LOAD over the whole 16 KiB file, as an ET_DYN for AArch64.
+    fn library() -> Vec<u8> {
+        let mut elf = vec![0; 0x4000];
+        elf[..8].copy_from_slice(b"\x7fELF\x02\x01\x01\x00");
+        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+        elf[20..24].copy_from_slice(&1u32.to_le_bytes());
+        elf[32..40].copy_from_slice(&64u64.to_le_bytes());
+        elf[52..54].copy_from_slice(&64u16.to_le_bytes());
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        elf[56..58].copy_from_slice(&1u16.to_le_bytes());
+        let ph = &mut elf[64..120];
+        ph[0..4].copy_from_slice(&1u32.to_le_bytes());
+        ph[4..8].copy_from_slice(&5u32.to_le_bytes());
+        ph[32..40].copy_from_slice(&0x4000u64.to_le_bytes());
+        ph[40..48].copy_from_slice(&0x4000u64.to_le_bytes());
+        ph[48..56].copy_from_slice(&0x4000u64.to_le_bytes());
+        elf
+    }
+
+    #[test]
+    fn native_code_images_cover_extracted_and_stored_aligned_libraries() {
+        use crate::shared::algorithms::digest::sha256_hex;
+        let elf = library();
+        let name = "lib/arm64-v8a/libprobe.so";
+        // A filler entry puts the library data at the 16 KiB boundary.
+        let filler = vec![0; 0x4000 - 30 - 1 - 30 - name.len()];
+        let aligned = build(&[("f", &filler, false), (name, &elf, false)]);
+        let images = native_code_images(&aligned).unwrap();
+        assert_eq!(
+            images,
+            [
+                (sha256_hex(&elf), vec![(0, 0x4000)]),
+                (sha256_hex(&aligned), vec![(0x4000, 0x4000)]),
+            ]
+        );
+        // Unaligned or compressed: only the extracted copy may run.
+        for apk in [
+            build(&[(name, &elf, false)]),
+            build(&[("f", &filler, false), (name, &elf, true)]),
+        ] {
+            assert_eq!(
+                native_code_images(&apk).unwrap(),
+                [(sha256_hex(&elf), vec![(0, 0x4000)])]
+            );
+        }
+        // Other ABIs never enter the inventory, and a broken library fails it.
+        let other = build(&[("lib/x86_64/libprobe.so", &elf, false)]);
+        assert!(native_code_images(&other).unwrap().is_empty());
+        let broken = build(&[(name, b"not an elf", false)]);
+        assert_eq!(
+            native_code_images(&broken).unwrap_err().kind,
+            ErrorKind::Library
+        );
     }
 
     #[test]

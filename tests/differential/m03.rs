@@ -1566,7 +1566,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "da360e20d21111b95634c620d51a67f83bf466dda9e68ce210e143be012a963f",
+                "dcba48339c8ae35e03d2f757b0f4e1c0a98d725ae7e29895680ca9dc3a4da437",
                 0xe8000..0xf4000,
             )),
             Ok("audio-client") => Some((
@@ -2487,6 +2487,27 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             .map_err(|e| format!("probe {parent}/{name}: {e}"))?;
                         }
                     }
+                    // The app's own private directories, under its credentials.
+                    // The Core binds them by path. The outside profile has
+                    // only inherited caches and keeps that narrower grant.
+                    if !home_app && std::env::var_os("AETHER_TEST_OUTSIDE").is_none() {
+                        let directory =
+                            |key: &str| -> Result<fs::File, Box<dyn std::error::Error>> {
+                                let path =
+                                    std::env::var_os(key).ok_or("missing probe directory")?;
+                                Ok(open_private_device_root(path)?)
+                            };
+                        let data_fs = bionic_resources::filesystem(
+                            &root.join("target/differential/managed-probes/binder/files"),
+                            "/data/local/tmp/aether-diff/libaether_binder_probe.so",
+                        )?;
+                        aether::linux::grant_app_data(
+                            directory("AETHER_TEST_PROBE_DATA")?,
+                            directory("AETHER_TEST_PROBE_DEVICE_DATA")?,
+                            data_fs,
+                        )
+                        .map_err(|e| format!("app data: {e}"))?;
+                    }
                     let driver = root.join("target/m05-egl/libGLES.so");
                     let hash = "3a2248e320aba69fca7d6a57ad9b04d292bc081cef56a58f312d06d92fff1b67";
                     let library = Artifact::Library.open(&driver, hash)?;
@@ -2510,6 +2531,15 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         return Err("unexpected installed APK".into());
                     }
                     let apk = Artifact::Apk.open(&snapshot.join("installed.apk"), &hash)?;
+                    // Native code of the admitted APK, before the linker or any guest code.
+                    let admission = std::time::Instant::now();
+                    let images = aether::linux::admit_package_code(&apk, &hash)?;
+                    if images > 0 {
+                        eprintln!(
+                            "native code: {images} images admitted in {} us",
+                            admission.elapsed().as_micros()
+                        );
+                    }
                     aether::linux::publish_system_image_node(
                         guest.as_bytes(),
                         apk,

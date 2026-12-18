@@ -6,12 +6,14 @@ import android.util.Log;
 import android.view.Gravity;
 import android.widget.TextView;
 
-// Host isolation controls from the guest's own native code. The library
-// issues raw Darwin system calls that bypass the mediated Bionic, as a hostile
-// third-party library could. Every outside access must be refused by the
-// Core's profile; the app's own data stays usable through Bionic.
+// Host isolation controls from the guest's own native code. One library
+// issues raw Linux system calls that bypass the Bionic wrappers, as a hostile
+// third-party library could; the mediation must grant no host access. The
+// other contains a Darwin system call and must never become executable.
+// The app's own data stays usable through Bionic.
 public final class IsolationActivity extends Activity {
     private static native String probe(String data);
+    private static native int darwin();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -22,6 +24,12 @@ public final class IsolationActivity extends Activity {
             result = probe(getFilesDir().getPath());
         } catch (Throwable error) {
             result = "load=" + error.getClass().getSimpleName();
+        }
+        try {
+            System.loadLibrary("aetherdarwin");
+            result += " darwin=loaded:" + darwin();
+        } catch (UnsatisfiedLinkError refused) {
+            result += " darwin=refused";
         }
         Log.i("AetherIsolationProbe", "isolation: " + result);
         TextView view = new TextView(this);

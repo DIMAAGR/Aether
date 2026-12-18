@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 mod actions;
 mod frame;
 use actions::{ACTIONS, SA_ONSTACK, UNCATCHABLE, host_signal};
-pub(super) use actions::{sigaction, sigtimedwait, tgkill};
+pub(super) use actions::{kill, sigaction, sigtimedwait, tgkill};
 use frame::{FpContext, GuestContext};
 thread_local! {
     static MASK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };

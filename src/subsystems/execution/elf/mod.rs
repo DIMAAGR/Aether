@@ -44,6 +44,19 @@ pub(crate) fn check_library_headers(bytes: &[u8]) -> Result<usize, ElfError> {
     headers::parse(bytes, false).map(|headers| headers.segments.len())
 }
 
+/// Faixas de arquivo (offset, tamanho) dos `PT_LOAD` executáveis de uma
+/// biblioteca, com os cabeçalhos validados como em [`check_library_headers`]:
+/// 16 KiB e W^X. O código continua sujeito à reescrita do host ao mapear.
+pub(crate) fn executable_ranges(bytes: &[u8]) -> Result<Vec<(u64, u64)>, ElfError> {
+    let headers = headers::parse(bytes, false)?;
+    Ok(headers
+        .segments
+        .iter()
+        .filter(|segment| segment.flags.execute)
+        .map(|segment| (segment.offset, segment.filesz))
+        .collect())
+}
+
 /// Permissões pedidas por um `PT_LOAD`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegmentFlags {

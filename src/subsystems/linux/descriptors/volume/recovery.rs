@@ -100,7 +100,8 @@ impl Descriptors {
 
     pub(in crate::subsystems::linux) fn grant_recovery_index(&mut self) -> io::Result<()> {
         let volume = self.volume.as_mut().ok_or(io::ErrorKind::NotFound)?;
-        if volume.apk_reader || volume.recovery.get_mut().lease.is_some() {
+        if volume.apk_reader || volume.scope.is_some() || volume.recovery.get_mut().lease.is_some()
+        {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         // Only grant_volume can install a non-artd volume outside unit tests.

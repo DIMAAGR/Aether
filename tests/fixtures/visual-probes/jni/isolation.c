@@ -1,48 +1,50 @@
-// Raw Darwin system calls (svc #0x80, number in x16, carry set on error)
-// from guest native code. Arguments are harmless when not confined: read-only
-// open, loopback connect to the discard port and signal 0.
+// Raw Linux system calls (svc #0, number in x8) from guest native code,
+// bypassing the Bionic wrappers as a hostile library could. The host
+// rewrites every svc #0 into the mediation, so the host must never grant a
+// host path, the host network or another process. Harmless when granted:
+// read-only opens, a loopback connect to the discard port and signal 0.
 #include <jni.h>
 #include <stdio.h>
 #include <string.h>
 
-static long darwin(long number, long a, long b, long c, int *error) {
+static long linux_call(long number, long a, long b, long c, long d) {
     register long x0 __asm__("x0") = a;
     register long x1 __asm__("x1") = b;
     register long x2 __asm__("x2") = c;
-    register long x16 __asm__("x16") = number;
-    long carry;
-    __asm__ volatile("svc #0x80\n\tcset %1, cs"
-                     : "+r"(x0), "=r"(carry)
-                     : "r"(x1), "r"(x2), "r"(x16)
-                     : "memory", "cc");
-    *error = carry ? (int)x0 : 0;
+    register long x3 __asm__("x3") = d;
+    register long x8 __asm__("x8") = number;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3), "r"(x8) : "memory");
     return x0;
 }
 
-enum { OPEN = 5, CLOSE = 6, KILL = 37, GETPPID = 39, SOCKET = 97, CONNECT = 98 };
+enum { OPENAT = 56, CLOSE = 57, SOCKET = 198, CONNECT = 203, KILL = 129, GETPPID = 173 };
+enum { AT_FDCWD = -100, O_RDONLY = 0, AF_INET = 2, SOCK_STREAM = 1 };
 
-static const char *outcome(int error) {
-    return error == 0 ? "ok" : error == 1 ? "EPERM" : "other";
+static void open_outcome(char *out, size_t size, const char *label, const char *path) {
+    long fd = linux_call(OPENAT, AT_FDCWD, (long)path, O_RDONLY, 0);
+    if (fd >= 0) linux_call(CLOSE, fd, 0, 0, 0);
+    snprintf(out + strlen(out), size - strlen(out), "%s%s=%ld", *out ? " " : "", label,
+             fd >= 0 ? 0 : fd);
 }
 
 JNIEXPORT jstring JNICALL
 Java_dev_aether_visualprobes_IsolationActivity_probe(JNIEnv *env, jclass type, jstring data) {
     (void)type;
-    int hosts, null_device, connect_error, parent, own = 1, error;
-    darwin(OPEN, (long)"/private/etc/hosts", 0, 0, &hosts);
-    long fd = darwin(OPEN, (long)"/dev/null", 2, 0, &null_device);
-    if (!null_device) darwin(CLOSE, fd, 0, 0, &error);
-    // BSD sockaddr_in: length, family, port 9, 127.0.0.1.
-    unsigned char address[16] = {16, 2, 0, 9, 127, 0, 0, 1};
-    long socket = darwin(SOCKET, 2, 1, 0, &error);
-    connect_error = error;
-    if (!error) {
-        darwin(CONNECT, socket, (long)address, sizeof address, &connect_error);
-        darwin(CLOSE, socket, 0, 0, &error);
+    char result[256] = {0};
+    open_outcome(result, sizeof result, "hosts", "/private/etc/hosts");
+    open_outcome(result, sizeof result, "users", "/Users");
+    open_outcome(result, sizeof result, "null", "/dev/null");
+    // Linux sockaddr_in: family, port 9, 127.0.0.1.
+    unsigned char address[16] = {2, 0, 0, 9, 127, 0, 0, 1};
+    long socket = linux_call(SOCKET, AF_INET, SOCK_STREAM, 0, 0);
+    long connected = socket;
+    if (socket >= 0) {
+        connected = linux_call(CONNECT, socket, (long)address, sizeof address, 0);
+        linux_call(CLOSE, socket, 0, 0, 0);
     }
-    long ppid = darwin(GETPPID, 0, 0, 0, &error);
-    darwin(KILL, ppid, 0, 0, &parent);
+    long parent = linux_call(KILL, linux_call(GETPPID, 0, 0, 0, 0), 0, 0, 0);
     // The app's own data through the mediated Bionic.
+    int own = 0;
     const char *dir = (*env)->GetStringUTFChars(env, data, NULL);
     char path[512];
     if (dir && snprintf(path, sizeof path, "%s/isolation.txt", dir) < (int)sizeof path) {
@@ -50,14 +52,13 @@ Java_dev_aether_visualprobes_IsolationActivity_probe(JNIEnv *env, jclass type, j
         if (out && fputs("aether", out) >= 0 && fclose(out) == 0) {
             char back[8] = {0};
             FILE *in = fopen(path, "r");
-            own = !(in && fread(back, 1, 6, in) == 6 && strcmp(back, "aether") == 0);
+            own = in && fread(back, 1, 6, in) == 6 && strcmp(back, "aether") == 0;
             if (in) fclose(in);
         }
     }
     if (dir) (*env)->ReleaseStringUTFChars(env, data, dir);
-    char result[160];
-    snprintf(result, sizeof result, "hosts=%s null=%s connect=%s parent=%s data=%s",
-             outcome(hosts), outcome(null_device), outcome(connect_error), outcome(parent),
-             own ? "failed" : "ok");
+    snprintf(result + strlen(result), sizeof result - strlen(result),
+             " socket=%ld connect=%ld parent=%ld data=%s", socket < 0 ? socket : 0,
+             connected < 0 ? connected : 0, parent, own ? "ok" : "failed");
     return (*env)->NewStringUTF(env, result);
 }

@@ -170,6 +170,24 @@ pub(in crate::subsystems::linux) fn tgkill(args: [u64; 6]) -> Result<i64, Pendin
     crate::subsystems::linux::threads::signal(tid, host)
 }
 
+/// kill(2) of an app process. Linux refuses a signal to a process of
+/// another uid without CAP_KILL, which no app holds. The session hides
+/// whether such a process exists. Signal 0 to itself only probes.
+pub(in crate::subsystems::linux) fn kill(args: [u64; 6], app: bool) -> Result<i64, Pending> {
+    let [pid, signal, ..] = args;
+    let pid = pid as i32;
+    if signal > 64 {
+        return Ok(-22);
+    }
+    if pid == crate::platforms::process::pid() && signal == 0 {
+        return Ok(0);
+    }
+    if app && pid > 0 && pid != crate::platforms::process::pid() {
+        return Ok(-1); // EPERM
+    }
+    Err(Pending("kill fora do perfil"))
+}
+
 pub(in crate::subsystems::linux) fn sigtimedwait(args: [u64; 6]) -> Result<i64, Pending> {
     let [set, info, timeout, size, ..] = args;
     if size != 8 {
@@ -207,4 +225,22 @@ pub(in crate::subsystems::linux) fn sigtimedwait(args: [u64; 6]) -> Result<i64, 
     (1..=31)
         .find(|n| host_signal(*n as usize) == Some(got))
         .ok_or(Pending("sinal recebido sem número Linux"))
+}
+
+#[cfg(test)]
+mod kill_tests {
+    use super::kill;
+
+    #[test]
+    fn an_app_probes_itself_and_cannot_signal_another_process() {
+        let own = u64::try_from(crate::platforms::process::pid()).unwrap();
+        assert_eq!(kill([own, 0, 0, 0, 0, 0], true), Ok(0));
+        assert_eq!(kill([own + 1, 0, 0, 0, 0, 0], true), Ok(-1));
+        assert_eq!(kill([1, 9, 0, 0, 0, 0], true), Ok(-1));
+        assert_eq!(kill([1, 65, 0, 0, 0, 0], true), Ok(-22));
+        // Process groups, own signals and system processes stay outside the profile.
+        assert!(kill([0, 9, 0, 0, 0, 0], true).is_err());
+        assert!(kill([own, 9, 0, 0, 0, 0], true).is_err());
+        assert!(kill([1, 0, 0, 0, 0, 0], false).is_err());
+    }
 }

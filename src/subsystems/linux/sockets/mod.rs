@@ -518,6 +518,14 @@ pub(crate) fn ip_available() -> bool {
     admitted_family(AF_INET) || admitted_family(AF_INET6)
 }
 
+// The first app uid, Process.FIRST_APPLICATION_UID.
+const FIRST_APPLICATION_UID: u32 = 10000;
+
+fn app_without_inet() -> bool {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    files.guest_uid() % 100_000 >= FIRST_APPLICATION_UID
+}
+
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, ..] = args;
     // SkDestroyListener and the NSD address monitor use different Linux
@@ -538,6 +546,12 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
         && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_RAW
     {
         return Ok(-EAFNOSUPPORT);
+    }
+    // Android's paranoid networking: inet_create refuses an app process
+    // without the inet group (AID_INET 3003). The session grants that group
+    // to no app, so no app reaches a host socket this way.
+    if matches!(family, 2 | AF_INET6) && !admitted_family(family) && app_without_inet() {
+        return Ok(-EACCES);
     }
     if !admitted_family(family) {
         return Err(Pending("família de socket fora do perfil"));

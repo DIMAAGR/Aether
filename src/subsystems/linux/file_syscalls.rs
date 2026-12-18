@@ -327,7 +327,7 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
             });
         }
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
-        let exists = name == b"/dev/urandom"
+        let exists = matches!(name, b"/dev/urandom" | b"/dev/null")
             || procfs::Node::at(name, &files).is_some()
             || files.has_path(name);
         if !exists {

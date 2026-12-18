@@ -68,6 +68,8 @@ enum Content {
     /// attr/fscreate of the thread with this identifier.
     CreationLabel(i64),
     Entropy,
+    /// /dev/null, opened for reading: always at end of file.
+    Null,
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
     UnixStream(Arc<Endpoint>),
@@ -794,7 +796,11 @@ impl Descriptors {
         } else {
             path
         };
-        let device = (path == b"/dev/urandom").then_some(Content::Entropy);
+        let device = match path {
+            b"/dev/urandom" => Some(Content::Entropy),
+            b"/dev/null" => Some(Content::Null),
+            _ => None,
+        };
         self.open_inner(path, flags, device)
     }
 
@@ -1120,6 +1126,7 @@ impl Descriptors {
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy
+            | Content::Null
             | Content::Proc(..)
             | Content::UnixStream(..)
             | Content::UnixPackets(..)
@@ -1162,6 +1169,7 @@ impl Descriptors {
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy
+            | Content::Null
             | Content::File(..)
             | Content::UnixStream(..)
             | Content::UnixPackets(..)
@@ -1349,7 +1357,8 @@ impl Descriptors {
             | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
-            | Content::Entropy => {
+            | Content::Entropy
+            | Content::Null => {
                 return Ok(Err(-25));
             } // ENOTTY
             Content::UnixStream(..)
@@ -1430,6 +1439,7 @@ impl Descriptors {
                 return Err(super::Pending("lseek em Binder fora do perfil"));
             }
             Content::Entropy => return Err(super::Pending("lseek em dispositivo de entropia")),
+            Content::Null => return Ok(0),
             Content::UnixStream(..)
             | Content::UnixPackets(..)
             | Content::UnixListener(..)
@@ -1533,6 +1543,7 @@ impl Descriptors {
                 return Err(super::Pending("read em Binder ou epoll fora do perfil"));
             }
             Content::SharedMemory(..) => return Err(super::Pending("read em ashmem")),
+            Content::Null => return Ok(0),
             Content::Entropy if offset.is_some() => {
                 return Err(super::Pending(
                     "leitura posicional em dispositivo de entropia",
@@ -1723,11 +1734,22 @@ mod tests {
     }
 
     #[test]
+    fn null_device_is_virtual_and_always_at_end_of_file() {
+        let mut ds = Descriptors::new();
+        let fd = ds.open(b"/dev/null", 0).unwrap() as i32;
+        assert!(ds.resolve_io(fd).is_none());
+        let mut data = [0; 4];
+        assert_eq!(ds.read(fd, &mut data, None, |_| true), Ok(0));
+        assert_eq!(ds.open(b"/dev/null", 2), Ok(-13));
+        assert_eq!(ds.close(fd), 0);
+    }
+
+    #[test]
     fn export_does_not_open_host_paths_and_resolved_handle_survives_reuse() {
         let mut ds = Descriptors::new();
         ds.publish(b"/fixture", File::open("Cargo.toml").unwrap(), None)
             .unwrap();
-        assert_eq!(ds.open(b"/dev/null", 0), Ok(-2));
+        assert_eq!(ds.open(b"/etc/hosts", 0), Ok(-2));
         assert_eq!(ds.open(b"/../fixture", 0), Ok(-2));
         let fd = ds.open(b"/fixture", 0).unwrap() as i32;
         let retained = ds.resolve_io(fd).unwrap();

@@ -145,7 +145,7 @@ pub(crate) fn serve_readiness(
 // from the UID, an empty Binder trace or the absence of an IME.
 fn omit_text_classifier(app: VisualFixture) -> bool {
     match app {
-        VisualFixture::Hello | VisualFixture::Counter => true,
+        VisualFixture::Hello | VisualFixture::Counter | VisualFixture::Isolation => true,
         VisualFixture::Layout | VisualFixture::Input => false,
     }
 }
