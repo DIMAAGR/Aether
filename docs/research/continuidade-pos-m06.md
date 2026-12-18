@@ -6,6 +6,35 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 16h15 · **Build 48, instrumentos da [AET-152](../../tasks/152-latencia-de-interacao.md#decomposição-medida-build-48-cliques)** (só na auditoria). I1 e I2 de cliques prontos: linha do tempo única com calibração interpolada, N cliques com intervalos aleatórios, linhas `timing` do SF e `timeline.py`.
+
+**Medido em 160 cliques:**
+
+- **Total mediano:** 106 ms.
+- **Parte do Aether:** 57 ms.
+- **App, da injeção ao enfileiramento:** 46 ms. Composição:
+  - clique postado atrás do quadro em curso, cerca de 14 ms;
+  - vsync, cerca de 11 ms;
+  - desenho com contrapressão, cerca de 20 ms.
+- **macOS do `commit` à apresentação:** 32 ou 49 ms, conforme o estado do sistema.
+- **SystemServer:** 3 a 4 ms.
+- **Relay, Binder e socket:** menos de 0,5 ms (C10 refutado).
+
+**A/B intercalado:** `displaySyncEnabled = false` leva o macOS a cerca de 10 ms na mediana e o total a 56–60 ms. A contagem de drawables não tem efeito.
+
+**Retenção:** os lotes brutos da linha de base saíram pela retenção global antes do `.keep`, mas os pontos estão em `b48/clicks.json`. Fixar cada lote de medida assim que ele terminar.
+
+**Próximas ações:**
+
+1. I2 de digitação no Input Probe.
+2. I3: perfil do app e do SystemServer, para separar ART, Skia e espera.
+3. I4: atrace.
+4. Plano do lote:
+   - C11: sem vsync em janela, com vsync em tela cheia;
+   - C2: liberar na conclusão da GPU, com duas remessas;
+   - C4 e C5;
+   - C3.
+
 18/12, 15h48 · Base 9460779 (build 47 e a bateria estática b47 enviados). O mantenedor corrigiu o escopo: as taxas de 30, 60 e 120 fps são só referências, e o seletor de taxa (build 48) foi revertido antes do commit. Nova tarefa, a [AET-152](../../tasks/152-latencia-de-interacao.md):
 
 - latência interna abaixo de 16 ms, de preferência abaixo de 8;

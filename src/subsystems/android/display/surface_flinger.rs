@@ -520,6 +520,7 @@ impl SurfaceFlinger<'_> {
             "surfaceflinger: queued layer={} number={number} id={buffer}",
             id.sequence()
         );
+        presentation::timing("queued", id, ("frame", number), None);
         Ok(())
     }
 

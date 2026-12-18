@@ -415,6 +415,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         output.framebufferOnly = false
         output.isOpaque = true
         output.drawableSize = CGSize(width: width,height: height)
+        #if AETHER_COUNTER_CLICKS
+        // AET-152 A/B only: presentation variants validated by the Core.
+        let variant = ProcessInfo.processInfo.environment
+        if variant["AETHER_TEST_DISPLAY_SYNC"] == "0" { output.displaySyncEnabled = false }
+        if variant["AETHER_TEST_DRAWABLES"] == "2" { output.maximumDrawableCount = 2 }
+        print("layer display_sync=\(output.displaySyncEnabled ? 1 : 0) drawables=\(output.maximumDrawableCount)")
+        #endif
         let view = AndroidContent(frame: w.contentLayoutRect)
         w.contentView = view
         w.makeFirstResponder(view)

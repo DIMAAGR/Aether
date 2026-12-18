@@ -342,6 +342,24 @@ fn now() -> io::Result<i64> {
     Ok(seconds * 1_000_000_000 + nanos)
 }
 
+/// AET-152 interaction timeline on the guest CLOCK_MONOTONIC, the clock of
+/// FrameworkProbe and the presenter's calibration line. Audit builds only.
+#[cfg(feature = "counter-audit")]
+pub(super) fn timing(stage: &str, layer: scene::LayerId, key: (&str, i64), at: Option<i64>) {
+    if let Some(ns) = at.or_else(|| now().ok()) {
+        eprintln!(
+            "surfaceflinger: timing {stage} layer={} {}={} ns={ns}",
+            layer.sequence(),
+            key.0,
+            key.1
+        );
+    }
+}
+
+#[cfg(not(feature = "counter-audit"))]
+#[inline(always)]
+pub(super) fn timing(_: &str, _: scene::LayerId, _: (&str, i64), _: Option<i64>) {}
+
 // Android 15 r1 ITransactionCompletedListener.cpp. NO_FENCE is represented
 // by an absent fence after synchronous completion. The *previous* buffer is
 // named here only when it was not already released at the successor's latch.
@@ -506,6 +524,7 @@ impl SurfaceFlinger<'_> {
                     return Ok(());
                 };
                 input.write_all(&packet)?;
+                timing("gesture", id, ("action", i64::from(packet[0])), None);
                 return Ok(());
             }
             if message >= panel::TAG {
@@ -516,6 +535,7 @@ impl SurfaceFlinger<'_> {
             }
             let latch = queue.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
             let (frame, _) = queue.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
+            timing("receipt", id, ("frame", frame.number), None);
             if let Some(parcel) = stats(id, &frame, queue.previous, !queue.released, latch, false) {
                 self.binder.notify_parcel(frame.listener, 1, parcel)?;
             }
@@ -610,6 +630,7 @@ impl SurfaceFlinger<'_> {
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
             let latch = now()?;
             queue.in_flight = Some(latch);
+            timing("sent", id, ("frame", frame.number), Some(latch));
             if let Some(parcel) = stats(id, frame, queue.previous, false, latch, true) {
                 self.binder.notify_parcel(frame.listener, 1, parcel)?;
             }

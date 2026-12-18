@@ -36,6 +36,35 @@ final class CounterClicks {
     private var expected = 0
     private var finished = false
     private let pitch = 4864 // 1200 BGRA pixels aligned to 256 bytes.
+    // AET-152: click count and a random gap range, validated by the Core.
+    private let target: Int
+    private let gap: ClosedRange<Int>
+
+    init() {
+        let environment = ProcessInfo.processInfo.environment
+        target = environment["AETHER_TEST_COUNTER_TARGET"].flatMap(Int.init).map { min(max($0, 2), 200) } ?? 2
+        let bounds = (environment["AETHER_TEST_COUNTER_GAP_MS"] ?? "0,0").split(separator: ",").compactMap { Int($0) }
+        gap = bounds.count == 2 && bounds[0] <= bounds[1] ? bounds[0]...bounds[1] : 0...0
+        print("clock \(Self.calibration()) target=\(target) gap_low_ms=\(gap.lowerBound) gap_high_ms=\(gap.upperBound)")
+        fflush(stdout)
+    }
+
+    // Pair Mach uptime with the guest's CLOCK_MONOTONIC, the tightest of
+    // several samples. The two clocks drift apart by tens of microseconds
+    // in a session, so the analyzer interpolates the opening and closing pairs.
+    private static func calibration() -> String {
+        var best: (mach: UInt64, monotonic: UInt64, spread: UInt64)?
+        for _ in 0..<8 {
+            let before = CACurrentMediaTime()
+            let monotonic = clock_gettime_nsec_np(CLOCK_MONOTONIC)
+            let after = CACurrentMediaTime()
+            let spread = UInt64((after - before) * 1e9)
+            if best == nil || spread < best!.spread {
+                best = (UInt64((before + after) / 2 * 1e9), monotonic, spread)
+            }
+        }
+        return "mach_ns=\(best!.mach) monotonic_ns=\(best!.monotonic) spread_ns=\(best!.spread)"
+    }
 
     // The presenter allows one pending drawable. Read the shared allocation
     // only after BOTH command completion and a positive presentation receipt.
@@ -81,14 +110,19 @@ final class CounterClicks {
             let hash = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
             print("counter value=\(value) frame=\(frame) begin_ns=\(UInt64(begin * 1e9)) ocr_ns=\(UInt64((end-start) * 1e9)) verified_ns=\(UInt64(CACurrentMediaTime() * 1e9)) sha256=\(hash) text=\(text)")
             fflush(stdout)
-            if value == 2 {
+            if value == target {
                 finished = true
+                print("clock_end \(Self.calibration())")
                 DispatchQueue.main.async { window.performClose(nil) }
             } else {
                 expected += 1
                 // Space gestures only in the explicit quiet-window control.
                 if ProcessInfo.processInfo.environment["AETHER_TEST_COUNTER_SETTLE"] == "1" {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.click(window, id: value + 1) }
+                } else if gap.upperBound > 0 {
+                    // Spread the click phase over the display and vsync periods.
+                    let delay = Double(Int.random(in: gap)) / 1000
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.click(window, id: value + 1) }
                 } else {
                     DispatchQueue.main.async { self.click(window, id: value + 1) }
                 }

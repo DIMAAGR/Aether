@@ -25,7 +25,39 @@ def numbers(line, fields):
     return {name: int(value) for name, value in (pair.split("=") for pair in values)}
 
 
-def replay(log, trace):
+def calibration(trace):
+    """AET-152: the presenter's click target and its Mach/guest clock pair.
+
+    Absent in older evidence, which always used two clicks."""
+    lines = [s for s in trace.splitlines() if s.startswith("clock ")]
+    require(len(lines) <= 1, "repeated clock calibration")
+    if not lines:
+        return dict(target=2)
+    c = numbers(lines[0], "mach_ns monotonic_ns spread_ns target gap_low_ms gap_high_ms")
+    require(2 <= c["target"] <= 200 and 0 <= c["gap_low_ms"] <= c["gap_high_ms"] <= 2000
+            and 0 <= c["spread_ns"] < 1_000_000, "invalid clock calibration")
+    # Guest CLOCK_MONOTONIC = Mach uptime + offset. A closing pair, when
+    # present, lets the reader interpolate the drift between the two.
+    result = dict(c, offset_ns=c["monotonic_ns"] - c["mach_ns"])
+    ends = [s for s in trace.splitlines() if s.startswith("clock_end ")]
+    require(len(ends) <= 1, "repeated closing calibration")
+    if ends:
+        e = numbers(ends[0], "mach_ns monotonic_ns spread_ns")
+        require(e["mach_ns"] > c["mach_ns"] and 0 <= e["spread_ns"] < 1_000_000, "invalid closing calibration")
+        result["end"] = dict(e, offset_ns=e["monotonic_ns"] - e["mach_ns"])
+    return result
+
+
+def guest_clock(clock):
+    """Map Mach uptime ns to guest CLOCK_MONOTONIC ns."""
+    start, offset = clock["mach_ns"], clock["offset_ns"]
+    if "end" not in clock:
+        return lambda mach: mach + offset
+    slope = (clock["end"]["offset_ns"] - offset) / (clock["end"]["mach_ns"] - start)
+    return lambda mach: mach + offset + round((mach - start) * slope)
+
+
+def replay(log, trace, target=2):
     frames, counts, clicks = {}, [], []
     focused = closed = False
     pointers = []
@@ -35,7 +67,7 @@ def replay(log, trace):
         if line == "window focus acquired":
             focused = True
         elif line == "window focus lost":
-            require(not counts or len(counts) == 3, "focus lost during gestures")
+            require(not counts or len(counts) == target + 1, "focus lost during gestures")
             focused = False
         elif line.startswith("frame "):
             f = numbers(line, "id received_ns submit_ns presented_ns receipt_ns")
@@ -52,7 +84,7 @@ def replay(log, trace):
                     "inconsistent presentation timestamp")
         elif line.startswith("pointer "):
             p = numbers(line, "id action received_ns mapped_ns sent_ns")
-            require(focused and not closed and len(counts) in (1, 2) and p["id"] == len(counts)
+            require(focused and not closed and 1 <= len(counts) <= target and p["id"] == len(counts)
                     and len(pointers) < 2 and p["action"] == len(pointers)
                     and last_time <= p["received_ns"] <= p["mapped_ns"] <= p["sent_ns"],
                     "premature, reordered or unfocused gesture")
@@ -63,7 +95,7 @@ def replay(log, trace):
             c = numbers(body, "value frame begin_ns ocr_ns verified_ns")
             digest, _, text = suffix.partition(" text=")
             value = c["value"]
-            require(value == len(counts) < 3 and (text == f"Count:{value}" or (value == 0 and text == "Count:O"))
+            require(value == len(counts) <= target and (text == f"Count:{value}" or (value == 0 and text == "Count:O"))
                     and len(pointers) == (2 if value else 0), "unexpected visual transition")
             require(acknowledged and c["frame"] == acknowledged == next(reversed(frames)), "unconfirmed drawable")
             frame = frames[acknowledged]
@@ -82,7 +114,7 @@ def replay(log, trace):
                 pointers = []
             last_time = c["verified_ns"]
         elif line == "close sent":
-            require(not closed and len(counts) == 3, "invalid close")
+            require(not closed and len(counts) == target + 1, "invalid close")
             closed = True
         elif line.startswith(("counter failure", "resize ")):
             raise ValueError(line)
@@ -95,7 +127,8 @@ def join_relay(result, output):
     require(sessions == [result["session"]], "relay from another session")
     rows = [numbers(line, "id action pid tid begin_ns forwarded_ns cpu_ns")
             for line in output.splitlines() if line.startswith("relay ")]
-    require(len(rows) == 4 and len({(r["pid"], r["tid"]) for r in rows}) == 1, "ambiguous relay")
+    require(len(rows) == 2*len(result["clicks"]) and len({(r["pid"], r["tid"]) for r in rows}) == 1,
+            "ambiguous relay")
     previous = 0
     for i, row in enumerate(rows):
         click = result["clicks"][i//2]
@@ -128,13 +161,13 @@ def scene(result, authority):
         count["buffer"] = int(buffers[0])
 
 
-def dispatches(text, pid):
+def dispatches(text, pid, target=2):
     # System.nanoTime and Mach uptime have different origins. Use only
     # differences on the Java lane and correlate by owner, gesture and edge.
     fields = "received_ns authorized_ns created_ns injecting_ns finished_ns"
     rows = [numbers(s, "id action pid tid " + fields)
             for s in text.splitlines() if s.startswith("dispatch ")]
-    require(len(rows) == 4 and len({r["tid"] for r in rows}) == 1, "incomplete dispatch")
+    require(len(rows) == 2*target and len({r["tid"] for r in rows}) == 1, "incomplete dispatch")
     last = 0
     for i, row in enumerate(rows):
         require((row["id"], row["action"], row["pid"]) == (1+i//2, i%2, pid)
@@ -147,10 +180,10 @@ def dispatches(text, pid):
     return rows
 
 
-def mutations(text, pid):
+def mutations(text, pid, target=2):
     rows = [numbers(line, "id pid before_ns after_ns draw_ns")
             for line in text.splitlines() if line.startswith("mutation ")]
-    require(len(rows) == 2, "missing Counter mutation")
+    require(len(rows) == target, "missing Counter mutation")
     last = 0
     for index, row in enumerate(rows, 1):
         require(row["pid"] == pid and row["id"] == index and
@@ -176,20 +209,22 @@ def audit(log, relay=None, require_dispatch=False, require_text=False):
     rows = [r for r in map(json.loads, (log / "activation.jsonl").read_text().splitlines()) if r["event"] in FLOW]
     require([r["event"] for r in rows] == FLOW and all(r.get("pid") == pid for r in rows[3:7]),
             "lost QuickCore owner")
+    clock = calibration(trace)
+    target = clock["target"]
     deliveries = [s for s in managed.splitlines() if s.startswith("visual: input finished")]
-    require(len(deliveries) == 4, "expected two completed gestures")
-    for action, line in zip([0, 1, 0, 1], deliveries):
+    require(len(deliveries) == 2*target, "expected every gesture completed")
+    for action, line in zip([0, 1]*target, deliveries):
         m = re.fullmatch(rf"visual: input finished pid={pid} action={action} x=(\d+) y=(\d+)", line)
         require(m and abs(int(m[1])-540) <= 2 and abs(int(m[2])-1260) <= 2, "wrong gesture or target")
     result = dict(session=log.name, window=window, pid=pid, metrics=metrics, deliveries=deliveries,
-                  **replay(log, trace))
+                  clock=clock, **replay(log, trace, target))
     scene(result, (log / "authority.stderr").read_text())
     result["preparation_ms"] = {k: float(v) for k, v in re.findall(
         r"^(renderer_prepare|window_hidden|window_prepare)_ms=([\d.]+)$", trace, re.M)}
     if require_dispatch or any(s.startswith("dispatch ") for s in managed.splitlines()):
-        result["dispatch"] = dispatches(managed, pid)
+        result["dispatch"] = dispatches(managed, pid, target)
     if require_text:
-        result["mutations"] = mutations((log / "activity-probe.stdout").read_text(), pid)
+        result["mutations"] = mutations((log / "activity-probe.stdout").read_text(), pid, target)
     if relay:
         join_relay(result, relay.read_text())
     return result

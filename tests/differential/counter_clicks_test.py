@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from counter_clicks import audit, mutations, dispatches, COMPONENT, FLOW, PACKAGE
+from counter_clicks import audit, guest_clock, mutations, dispatches, COMPONENT, FLOW, PACKAGE
 
 
 class Receipts(unittest.TestCase):
@@ -23,12 +23,15 @@ class Receipts(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.log = Path(work.name)
         (self.log / "clicks").mkdir()
+        self.build()
+
+    def build(self, target=2, clock=None):
         self.write("installer.stdout", [f"PackageManager resolved {COMPONENT} uid=10009",
                                         f"ActivityManager accepted {COMPONENT}"])
         self.write("activity-probe.stdout", [f"visual: {step} {PACKAGE}" for step in (
             "observing", "paused", "stopped", "destroyed finishing")])
         self.write("managed.stdout", [f"visual: input finished pid=9 action={a} x=540 y=1259"
-                                      for a in (0, 1, 0, 1)] + ["visual: finish accepted pid=9"])
+                                      for a in (0, 1)*target] + ["visual: finish accepted pid=9"])
         rows = [dict(event=s, pid=9) for s in FLOW]
         rows[3:3] = [dict(event="worker.activity-probe.started", pid=9), dict(event="worker.preview.started", pid=10)]
         rows[-3:-3] = [dict(event="worker.preview.already_exited.reaped", pid=10, returncode=0)]
@@ -36,12 +39,13 @@ class Receipts(unittest.TestCase):
         self.write("activation.jsonl", list(map(json.dumps, rows)))
         scene = ["surfaceflinger: acknowledged update=3 listener=1 layer=4 owner=9 config=0 hidden=false region=[0, 0, 1080, 2400]",
                  "surfaceflinger: submitted focus to inputflinger"]
-        for i in (2, 3, 4):
+        for i in range(2, target + 3):
             scene.extend([f"surfaceflinger: queued layer=4 number={i} id={9 << 32}",
                           f"surfaceflinger: visible package={PACKAGE} pid=9 layer=4 frame={i}"])
         self.write("authority.stderr", scene)
-        lines = ["window=55 source=APK RGBX=1200x2667", "window focus acquired", "drawable dropped frame=1"]
-        for value in range(3):
+        lines = ([clock] if clock else []) + [
+            "window=55 source=APK RGBX=1200x2667", "window focus acquired", "drawable dropped frame=1"]
+        for value in range(target + 1):
             frame = 2 + value
             t = frame * 1000
             if value:
@@ -90,6 +94,25 @@ class Receipts(unittest.TestCase):
             self.write("relay", bad)
             with self.assertRaises(ValueError):
                 audit(self.log, path)
+
+    def test_statistical_load(self):
+        clock = "clock mach_ns=100 monotonic_ns=350 spread_ns=40 target=5 gap_low_ms=0 gap_high_ms=400"
+        self.build(5, clock)
+        result = audit(self.log)
+        self.assertEqual((len(result["clicks"]), result["clock"]["offset_ns"]), (5, 250))
+        self.build(5, clock + "\nclock_end mach_ns=1100 monotonic_ns=1360 spread_ns=40")
+        to_guest = guest_clock(audit(self.log)["clock"])
+        self.assertEqual((to_guest(100), to_guest(600), to_guest(1100)), (350, 855, 1360))
+        text = "\n".join(f"mutation id={i} pid=9 before_ns={3*i} after_ns={3*i+1} draw_ns={3*i+2}"
+                         for i in range(1, 6))
+        self.assertEqual(len(mutations(text, 9, 5)), 5)
+        with self.assertRaises(ValueError):
+            mutations(text, 9)
+        for bad in (clock.replace("target=5", "target=4"), clock.replace("target=5", "target=201"),
+                    clock.replace("spread_ns=40", "spread_ns=2000000"), clock + "\n" + clock):
+            self.build(5, bad)
+            with self.assertRaises(ValueError):
+                audit(self.log)
 
     def test_reject_altered_strip(self):
         (self.log / "clicks/count-1.png").write_bytes(b"changed")

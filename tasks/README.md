@@ -2,7 +2,7 @@
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
-[AET-152 · latência de interação](152-latencia-de-interacao.md) · Pedido do mantenedor: latência interna abaixo de 16 ms (de preferência 8), com perfil por componente e mediana, p95 e p99 de cliques e de digitação. Não há no repositório medida de clique até a tela abaixo de 84 ms. Plano com instrumentos e candidatos, mais a pesquisa do mantenedor.
+[AET-152 · latência de interação](152-latencia-de-interacao.md) · Pedido do mantenedor: latência interna abaixo de 16 ms (de preferência 8), com perfil por componente e mediana, p95 e p99 de cliques e de digitação. Não há no repositório medida de clique até a tela abaixo de 84 ms. Plano com instrumentos e candidatos, mais a pesquisa do mantenedor. **Build 48 (instrumentos):** [decomposição de 160 cliques](152-latencia-de-interacao.md#decomposição-medida-build-48-cliques). Total mediano de 106 ms, Aether 57, app 46, macOS 32 ou 49. Sem vsync na layer, o macOS cai para cerca de 10 ms.
 
 [Build 47 · liberar o exibido na trava](143-quadros.md#resultado-do-build-47) · AET-143: clique até a tela em 84–98 ms (era 182–198 no build 45), a meta de 30 fps cumprida. [Metas por taxa](143-quadros.md#metas-de-latência-por-taxa-de-quadros-pedido-do-mantenedor-18122026). Matriz 47a 52/52, auditorias 11/11.
 

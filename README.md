@@ -270,6 +270,13 @@ Results are checked by pixel digest because this host's text recognition failed 
 
 [Build 43](tasks/149-confinamento-hospedado.md#build-43--lista-de-aplicativos) adds `aether list apps [--json]`. It lists every admitted app (SDK fixtures and reviewed third-party rows) with its version, origin and installation state. An install counts as committed only when its launcher record, published last, exists. The command takes no lock, so an open app stays open. Interfaces such as the engineering Studio and future `.app` launchers can read this list instead of parsing the admission files.
 
+**Build 48 · instrumentos de latência ([AET-152](tasks/152-latencia-de-interacao.md#decomposição-medida-build-48-cliques)).** Sem mudança de comportamento: só a auditoria `counter-audit` ganha N cliques com intervalos aleatórios, uma linha do tempo única (relógio do convidado, calibração interpolada) e marcas do SurfaceFlinger Rust.
+
+- Em 160 cliques, a mediana total é de 106 ms. A parte do Aether é de 57 ms, dos quais 46 ms ficam no app entre a injeção e o enfileiramento.
+- O macOS leva 32 ou 49 ms do `commit` à apresentação, conforme o estado do sistema.
+- O SystemServer leva de 3 a 4 ms. Relay, Binder e socket, menos de 0,5 ms.
+- No A/B, a layer sem vsync leva o trecho do macOS a cerca de 10 ms.
+
 **Build 47 · liberar o exibido na trava ([AET-143](tasks/143-quadros.md#resultado-do-build-47)).**
 
 - O buffer exibido volta ao produtor quando o sucessor é travado, como no `releasePendingBuffer` do Android 15. Não espera mais a apresentação.
@@ -442,7 +449,7 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 
-[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.4 (build 47)**. The Tests tab follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
+[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.4 (build 48)**. The Tests tab follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
 
 [Verified parser cache](tasks/141-reuso.md#resultado-do-build-25) · The Rust supervisor checks the installed code and volume before reusing Android package metadata during user preparation. The [selective Counter run](tasks/evidencias/141/c004765ed8.jsonl) passed installation, all three preparation passes and launch. An earlier run missed a display audio callback. The check for both calls remains in place.
 

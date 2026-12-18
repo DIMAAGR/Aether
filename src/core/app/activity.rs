@@ -424,6 +424,27 @@ fn session(
                 if std::env::var("AETHER_COUNTER_PREPARE").as_deref() == Ok("1") {
                     command.env("AETHER_TEST_PREPARE_HIDDEN", "1");
                 }
+                // AET-152 statistical load: a click count and a random gap
+                // range in ms. Only well-formed values reach the presenter.
+                if let Ok(value) = std::env::var("AETHER_COUNTER_TARGET")
+                    && value.parse::<u16>().is_ok_and(|n| (2..=200).contains(&n))
+                {
+                    command.env("AETHER_TEST_COUNTER_TARGET", value);
+                }
+                if let Ok(value) = std::env::var("AETHER_COUNTER_GAP_MS")
+                    && let Some((low, high)) = value.split_once(',')
+                    && let (Ok(low), Ok(high)) = (low.parse::<u16>(), high.parse::<u16>())
+                    && low <= high
+                    && high <= 2000
+                {
+                    command.env("AETHER_TEST_COUNTER_GAP_MS", format!("{low},{high}"));
+                }
+                // AET-152 presentation A/B: vsync-free layer, two drawables.
+                for (key, value) in [("DISPLAY_SYNC", "0"), ("DRAWABLES", "2")] {
+                    if std::env::var(format!("AETHER_COUNTER_{key}")).as_deref() == Ok(value) {
+                        command.env(format!("AETHER_TEST_{key}"), value);
+                    }
+                }
             }
         }
     } else {
