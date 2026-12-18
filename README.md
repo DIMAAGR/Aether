@@ -270,6 +270,14 @@ Results are checked by pixel digest because this host's text recognition failed 
 
 [Build 43](tasks/149-confinamento-hospedado.md#build-43--lista-de-aplicativos) adds `aether list apps [--json]`. It lists every admitted app (SDK fixtures and reviewed third-party rows) with its version, origin and installation state. An install counts as committed only when its launcher record, published last, exists. The command takes no lock, so an open app stays open. Interfaces such as the engineering Studio and future `.app` launchers can read this list instead of parsing the admission files.
 
+[Build 44](tasks/150-camada-linux.md#resultado-do-build-44) reduces the cost of the Linux layer when the ART calls into it. Every syscall pointer is validated against the guest's mappings. That lookup was a linear scan under the global memory lock and is now a binary search. Unmapping now touches only the mappings it meets. A randomized equivalence test against the linear scan and the existing refusals (gaps, partial ranges, futex words in file mappings, the tail) keep the contract unchanged. The comparison ran 10 interleaved Counter sessions per regime, with two binaries that differ only in this code:
+
+- StartServices: median from 4926 to 4127 ms, p95 from 5252 to 4564 ms.
+- Preparation to first frame: median from 9299 to 8216 ms, p95 from 11 056 to 9315 ms.
+- Pointer validation in the SystemServer CPU profile: from 7.3% to 0.1%.
+
+Matrix 44a passed 52/52 and the audits 11/11.
+
 [Build 40](tasks/149-confinamento-hospedado.md#build-40--admissão-genérica) replaces the five-fixture enum on the visual path with one admission registry. It holds the signed SDK fixtures plus reviewed third-party rows in `admitted-apps.lock`. Admitting an app is a reviewed row, never code. The Core checks digest, package, versionCode, the first enabled launcher (aliases included), sharedUserId, extra processes and native ABI, and names the item it refuses.
 
 [Build 39](tasks/149-confinamento-hospedado.md#build-39--artd-e-dex2oat) confines artd with a Core-composed profile limited to its own artifacts. A locked macOS session is now reported as blocked, not as a guest failure.
@@ -414,7 +422,7 @@ The installed visual launch now verifies [private storage receipts](tasks/139-ch
 
 [Visual launch and logs](tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
 
-[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.4 (build 43)**. The Tests tab follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
+[Engineering dashboard](tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.4 (build 44)**. The Tests tab follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
 
 [Verified parser cache](tasks/141-reuso.md#resultado-do-build-25) · The Rust supervisor checks the installed code and volume before reusing Android package metadata during user preparation. The [selective Counter run](tasks/evidencias/141/c004765ed8.jsonl) passed installation, all three preparation passes and launch. An earlier run missed a display audio callback. The check for both calls remains in place.
 

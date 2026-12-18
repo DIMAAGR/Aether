@@ -6,6 +6,28 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 12h08 · Base dfe2ec6 (builds 42 e 43 commitados e enviados). **Build 44 da [AET-150](../../tasks/150-camada-linux.md#resultado-do-build-44) concluído**, a primeira otimização da camada Linux depois da calculadora, conforme a regra do mantenedor. Busca binária em `AddressSpace::mapping_at` e `remove` por janela. Equivalência pseudoaleatória contra a varredura linear e controles negativos. Matriz 44a 52/52 e auditorias 11/11.
+
+- Medição intercalada ABBA com [interleave.py](../../tasks/evidencias/150/interleave.py): binário `mem43` (memória do dfe2ec6) contra `mem44`, mesma versão. Lote limpo `aet118/20261218-145910-62e129e4f5`, com StartServices de 4926 para 4127 ms e abertura de 9299 para 8216 ms nas medianas, e p95 menor.
+- Perfil: `accessible` de 7,3% para 0,1% e categoria aether-memory de 9,6% para 1,1%.
+- Instrumentos corrigidos: `services_tree.py` (etapa interna sem fechamento), `guest_profile.py` (cópia somente leitura do objcopy) e `interleave.py` (um caso por coorte, porque o executor roda a coorte em paralelo e o bloqueio exclusivo recusa a segunda abertura).
+- Sono do host: o Mac em bateria entra em sono ocioso. As medições longas rodam sob `caffeinate -di`. O relatório exclui sessões com sono, quando o BOOTTIME do convidado passa da duração monotônica do caso.
+
+**Próximas ações:**
+
+1. Bateria estática de APKs externos neste build (`tasks/evidencias/118/external_battery.sh`).
+2. `AddressSpace::outside`, ainda linear (0,4%).
+3. Investigação das frentes estruturais do ART (vdex, imagem de boot e Nterp sob o heap alto), maiores do perfil: interpretador 23,7%, abertura de DEX 13% (`adler32_simd_` cerca de 12%) e verificação 7,9%.
+4. Pendências da AET-149: janelas secundárias e rótulo real.
+
+Reprodução:
+
+```
+python3 -I tasks/evidencias/150/interleave.py run 10 mem43=<bin> mem44=<bin>
+python3 -I tasks/evidencias/150/interleave.py profile 9 mem43=<bin> mem44=<bin>
+python3 -I tasks/evidencias/150/interleave.py report <lote>...
+```
+
 18/12, 10h50 · Base ddd54b3, builds 42 e 43 na árvore, sem commit. **Calculadora com bateria funcional** ([build 42](../../tasks/149-confinamento-hospedado.md#build-42--roteiro-funcional-genérico)): entrada 7 + 8 = 15, segunda sessão 9 × 8 = 72, histórico persistido e conferido por inspeção somente leitura. Peças novas: índice WAL do SQLite do próprio app (`*-shm`) mapeado de forma compartilhada, reaproveitando a concessão do índice de recuperação (descriptors/volume/recovery.rs, `IndexPin`), e o passo `match` por digest de pixels no instrumento, porque o OCR preciso do Vision falha no host. [Build 43](../../tasks/149-confinamento-hospedado.md#build-43--lista-de-aplicativos): `aether list apps [--json]`, pedido do mantenedor. O Studio não mostra a calculadora porque lê só `verified.lock`. A troca pela lista fica no branch `interfaces/studio`. Lacunas registradas: janelas secundárias (diálogos) não são compostas pelo apresentador, launchers `.app` no M09. Disco: o host encheu às 10h27. Foram removidas as sessões avulsas não citadas e as saídas antigas de build script (17 GiB livres). Matriz 43a: 52/52, e auditorias 11/11 (confinamento entre 11,2 e 14,0 ms, acima da 41a, em observação). Commit e push dos builds 42 e 43. Próximo: a volta às otimizações (o SystemServer leva de 5,1 a 5,5 s em StartServices, com StartPackageManagerService de 1,35 a 1,5 s e InitBeforeStartServices de cerca de 1 s nas sessões da calculadora). Bateria estática de APKs externos: próxima entre os builds 44 e 46.
 
 18/12, 09h10 · Base ddd54b3 (builds 39, 40 e 41 commitados e enviados: bf438e7, 431837a e ddd54b3). Build 42 em andamento, sem commit. Feitos: roteiro funcional genérico (app_script.swift, AETHER_APP_SCRIPT no Core, validação em hosted.py e session.py) e F_SETLKW sem conflito. A calculadora já **digita e calcula** 7 + 8 = 15 no worker confinado. Em andamento: JNI de SQLite no worker visual (register_thread_pool.cpp, binário 13ed7ff1…), para a persistência do histórico. **Bloqueio:** a tela bloqueou às 09:03, e as sessões com janela param no primeiro quadro. Ao desbloquear: repetir `AETHER_APP_SCRIPT=$PWD/tasks/evidencias/118/calculator-input.script target/release/aether run org.fossify.math -l --hold 120` e depois `calculator-reopen.script`, com o build `--features counter-audit`. Em seguida, matriz 42a e auditorias, commit e push. O binário anterior do worker visual (b8a2d907) está no scratchpad da sessão. O volume instalado da calculadora pode ter sessões revogadas sob bloqueio (ver a hipótese do settings_secure na 41a). Enquanto isso, frentes independentes do Pós-M06 sem janela.

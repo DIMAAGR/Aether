@@ -91,44 +91,41 @@ impl AddressSpace {
     }
 
     pub(super) fn remove(&mut self, range: &Range<usize>) {
-        let mut kept = Vec::with_capacity(self.owned.len() + 1);
-        for Mapping {
-            range: owned,
-            backing,
-            aux,
-            file,
-        } in self.owned.drain(..)
-        {
-            if owned.end <= range.start || owned.start >= range.end {
-                kept.push(Mapping {
-                    range: owned,
-                    backing,
-                    aux,
-                    file,
-                });
-                continue;
+        // Only the sorted window that meets `range` changes; the rest of
+        // `owned` keeps its place.
+        let first = self.owned.partition_point(|m| m.range.end <= range.start);
+        let last = first + self.owned[first..].partition_point(|m| m.range.start < range.end);
+        if first < last {
+            let mut kept = Vec::with_capacity(2);
+            for Mapping {
+                range: owned,
+                backing,
+                aux,
+                file,
+            } in self.owned.drain(first..last).collect::<Vec<_>>()
+            {
+                if owned.start < range.start {
+                    kept.push(Mapping {
+                        range: owned.start..range.start,
+                        backing,
+                        aux: aux.clone(),
+                        file: file.clone(),
+                    });
+                }
+                if owned.end > range.end {
+                    kept.push(Mapping {
+                        range: range.end..owned.end,
+                        backing,
+                        aux,
+                        file: file.map(|mut f| {
+                            f.offset += (range.end - owned.start) as u64;
+                            f
+                        }),
+                    });
+                }
             }
-            if owned.start < range.start {
-                kept.push(Mapping {
-                    range: owned.start..range.start,
-                    backing,
-                    aux: aux.clone(),
-                    file: file.clone(),
-                });
-            }
-            if owned.end > range.end {
-                kept.push(Mapping {
-                    range: range.end..owned.end,
-                    backing,
-                    aux,
-                    file: file.map(|mut f| {
-                        f.offset += (range.end - owned.start) as u64;
-                        f
-                    }),
-                });
-            }
+            self.owned.splice(first..first, kept);
         }
-        self.owned = kept;
         self.clear_names(range);
     }
 
