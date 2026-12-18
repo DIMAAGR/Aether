@@ -1,6 +1,8 @@
 # Third-party visual apps admitted by the maintainer (AET-062, ADR 076 and 079).
 # One reviewed row per APK, in the format of verified.lock:
-# sha256 file signer package versionCode launcher
+# sha256 file signer package versionCode launcher targetSdkVersion
+# (the fixtures have no seventh column: they target the platform, 35).
 # The launcher is the first enabled MAIN/LAUNCHER component of the manifest,
 # alias included. Rows follow the signed SDK fixtures, so each row's zygote
 # tag is 2 plus its position after them. Never reorder or reuse a row.
+7c5443c22d6d62c67dfe80df33ea9161ff0fa440f92590bcb45d7008b57613ed org.fossify.math.apk affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292 org.fossify.math 10 org.fossify.math.activities.SplashActivity.Green 36

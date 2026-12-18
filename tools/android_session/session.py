@@ -1915,7 +1915,7 @@ def check_sealed_records(snapshot, user_store, records):
 
 def activity_uid(service, flags, package="dev.aether.activityprobe"):
     created = re.findall(rf'CreateArgs \{{ uuid: None, package: "{re.escape(package)}", user: 0, '
-                 rf'flags: {flags}, app: (\d+), .*?target_sdk: 35 .*?status: Ok\(\(\)\)', service)
+                 rf'flags: {flags}, app: (\d+), .*?target_sdk: \d+ .*?status: Ok\(\(\)\)', service)
     if len(set(created)) != 1 or not 10000 <= int(created[0]) <= 19999:
         raise RuntimeError("missing or conflicting Activity Probe identity")
     return created[0]
@@ -1969,7 +1969,8 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
         # The target SDK is checked independently via installd CreateArgs.
         if package in listed:
             raise RuntimeError(f"duplicate packages.list entry: {package}")
-        if activity and package in (probe, HOME) and extra != ["none", "0", "1", "1", "@null"]:
+        version = VISUAL_ROWS[activity[1]][4] if activity and package == probe and activity[1] in VISUAL_ROWS else "1"
+        if activity and package in (probe, HOME) and extra != ["none", "0", version, "1", "@null"]:
             raise RuntimeError("unexpected Activity Probe groups, profile flags, version or installer")
         if module_metadata and package == MODULE["PACKAGE"] and extra[2:3] != ["35"]:
             raise RuntimeError("unexpected ModuleMetadata version")
@@ -2367,17 +2368,19 @@ ADMITTED = ROOT / "src/subsystems/android/admitted-apps.lock"
 def admitted_rows():
     """The Core's admission registry (admission.rs), in the same order: the
     signed SDK fixtures, then the reviewed third-party rows. Each row is
-    digest, file, signer, package, versionCode and launcher."""
+    digest, file, signer, package, versionCode, launcher and targetSdkVersion;
+    the fixtures have no seventh column and target the platform, 35."""
     pins = [row.split(" ") for row in (VISUAL_ROOT / "verified.lock").read_text().splitlines()]
     rows = {}
     for digest, file in map(str.split, (VISUAL_ROOT / "signed.lock").read_text().splitlines()):
         row, = [pin for pin in pins if pin[:2] == [digest, file]]
-        rows[digest] = row
+        rows[digest] = row + ["35"]
     for line in ADMITTED.read_text().splitlines():
         if not line or line.startswith("#"):
             continue
         row = line.split(" ")
-        if len(row) != 6 or row[0] in rows or row[3].startswith("dev.aether."):
+        if (len(row) != 7 or row[0] in rows or row[3].startswith("dev.aether.")
+                or not re.fullmatch(r"[1-9][0-9]{0,4}", row[6]) or int(row[6]) > 10000):
             raise RuntimeError("admitted-apps.lock row")
         rows[row[0]] = row
     return rows
@@ -2400,6 +2403,14 @@ def pin_catalog(digest, package):
     if CORE_CATALOG or LAB or digest not in VISUAL_FILES:
         raise RuntimeError("catalog record already pinned or not admitted")
     CORE_CATALOG.update(digest=digest, package=package)
+
+
+def short_component(package, name):
+    """ComponentName.flattenToShortString: a class inside the package keeps
+    only the leading dot, as the installer client prints it."""
+    if name.startswith(package + ".") and len(name) > len(package) + 1:
+        return f"{package}/{name[len(package):]}"
+    return f"{package}/{name}"
 
 
 def installed_package(activity):
@@ -3035,7 +3046,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
                     pkg = installed_package(inputs)
                     target = core.component or VISUAL_ROWS[inputs[1]][5]
                     await_line(client, logs / "installer.stdout",
-                               f"PackageManager resolved {pkg}/{target} uid=10009", suffix=True)
+                               f"PackageManager resolved {short_component(pkg, target)} uid=10009", suffix=True)
                     if client.poll() is not None:
                         raise RuntimeError("visual client exited before dispatch")
                     core.couple(inputs[1])
@@ -3051,7 +3062,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
     marker = ("direct: provisioned user without application launch" if setup else
               "PackageInstaller committed " + HOME if mode == "install-home" else
               "no-home: user locked and component unavailable" if mode == "no-home" else
-              f"ActivityManager accepted {installed_package(inputs)}/{VISUAL_ROWS[inputs[1]][5]}" if launch and visual else
+              f"ActivityManager accepted {short_component(installed_package(inputs), VISUAL_ROWS[inputs[1]][5])}" if launch and visual else
               "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
               "PackageInstaller committed " + installed_package(inputs))
     if mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines():

@@ -1,6 +1,7 @@
 //! Visual apps admitted to a session. The signed SDK fixtures come first,
 //! then the reviewed third-party rows of admitted-apps.lock. A row pins the
-//! APK digest, signer, package, versionCode and launcher. Admitting an app is
+//! APK digest, signer, package, versionCode, launcher and, for a third
+//! party, targetSdkVersion. Admitting an app is
 //! a reviewed row, never code (AET-062, ADR 079). The host confinement of the
 //! worker, not this table, is the security boundary.
 use super::visual_fixture::VisualFixture;
@@ -11,6 +12,10 @@ const VERIFIED: &str = include_str!("../../../tests/fixtures/visual-probes/verif
 const THIRD_PARTY: &str = include_str!("admitted-apps.lock");
 /// The zygote tag and the launch proof carry the position in one byte.
 const LIMIT: usize = 64;
+/// The SDK fixtures are built for the platform's own API level.
+const FIXTURE_TARGET_SDK: u16 = 35;
+/// The newest API level a reviewed row may declare.
+const MAX_TARGET_SDK: u16 = 10_000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Row {
@@ -20,6 +25,7 @@ pub struct Row {
     package: String,
     version: i64,
     launcher: String,
+    target_sdk: u16,
     fixture: Option<VisualFixture>,
 }
 
@@ -61,6 +67,11 @@ impl AdmittedApp {
         self.row().version
     }
 
+    /// The manifest's targetSdkVersion, the one installd and zygote carry.
+    pub fn target_sdk(self) -> u16 {
+        self.row().target_sdk
+    }
+
     /// Fully qualified MAIN/LAUNCHER component, possibly an activity-alias.
     pub fn launcher(self) -> &'static str {
         &self.row().launcher
@@ -97,6 +108,15 @@ impl VisualFixture {
         AdmittedApp::all()
             .find(|app| app.is(self))
             .expect("every SDK fixture is admitted")
+    }
+}
+
+/// `ComponentName.flattenToShortString`: a class inside the package keeps
+/// only its leading dot, as the installer clients print it.
+pub fn short_component(package: &str, class: &str) -> String {
+    match class.strip_prefix(package) {
+        Some(rest) if rest.len() > 1 && rest.starts_with('.') => format!("{package}/{rest}"),
+        _ => format!("{package}/{class}"),
     }
 }
 
@@ -141,16 +161,32 @@ fn file_name(value: &str) -> bool {
         })
 }
 
-fn row(line: &str) -> Result<Row, String> {
-    let parts: Vec<_> = line.split(' ').collect();
-    let [digest, file, signer, package, version, launcher] = parts[..] else {
-        return Err(format!("row with {} columns: {line}", parts.len()));
-    };
-    let version = version
-        .parse::<i64>()
+/// A positive decimal without sign or leading zero.
+fn decimal<T: std::str::FromStr + Default + PartialOrd>(value: &str) -> Option<T> {
+    let plain = !value.starts_with('0') && value.bytes().all(|b| b.is_ascii_digit());
+    value
+        .parse::<T>()
         .ok()
-        .filter(|v| *v >= 1 && version.bytes().all(|b| b.is_ascii_digit()))
-        .ok_or_else(|| format!("versionCode {version}"))?;
+        .filter(|v| plain && *v > T::default())
+}
+
+/// A fixture row has six columns and targets the platform; a third-party
+/// row adds its reviewed targetSdkVersion as the seventh.
+fn row(line: &str, third_party: bool) -> Result<Row, String> {
+    let parts: Vec<_> = line.split(' ').collect();
+    let (digest, file, signer, package, version, launcher, target) = match (third_party, &parts[..])
+    {
+        (false, &[d, f, s, p, v, l]) => (d, f, s, p, v, l, None),
+        (true, &[d, f, s, p, v, l, t]) => (d, f, s, p, v, l, Some(t)),
+        _ => return Err(format!("row with {} columns: {line}", parts.len())),
+    };
+    let version = decimal::<i64>(version).ok_or_else(|| format!("versionCode {version}"))?;
+    let target_sdk = match target {
+        None => FIXTURE_TARGET_SDK,
+        Some(t) => decimal::<u16>(t)
+            .filter(|v| *v <= MAX_TARGET_SDK)
+            .ok_or_else(|| format!("targetSdkVersion {t}"))?,
+    };
     if !hex(digest) || !hex(signer) || !file_name(file) || !package_name(package) {
         return Err(format!("malformed row: {line}"));
     }
@@ -164,6 +200,7 @@ fn row(line: &str) -> Result<Row, String> {
         package: package.into(),
         version,
         launcher: launcher.into(),
+        target_sdk,
         fixture: None,
     })
 }
@@ -176,9 +213,11 @@ fn parse(signed: &str, verified: &str, third_party: &str) -> Result<Vec<Row>, St
         let mut pins = verified
             .lines()
             .filter(|l| l.starts_with(&format!("{digest} {file} ")));
-        let mut row = row(pins
-            .next()
-            .ok_or_else(|| format!("{file} without a signer pin"))?)?;
+        let mut row = row(
+            pins.next()
+                .ok_or_else(|| format!("{file} without a signer pin"))?,
+            false,
+        )?;
         if pins.next().is_some() {
             return Err(format!("{file} pinned twice"));
         }
@@ -196,7 +235,7 @@ fn parse(signed: &str, verified: &str, third_party: &str) -> Result<Vec<Row>, St
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let row = row(line)?;
+        let row = row(line, true)?;
         // The SDK fixtures' namespace is never admitted as a third party.
         if row.package.starts_with("dev.aether.") {
             return Err(format!("{} is reserved", row.package));
@@ -229,7 +268,24 @@ mod tests {
 
     const APP: &str = "7c5443c22d6d62c67dfe80df33ea9161ff0fa440f92590bcb45d7008b57613ed \
         org.fossify.math.apk affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292 \
-        org.fossify.math 10 org.fossify.math.activities.SplashActivity.Green";
+        org.fossify.math 10 org.fossify.math.activities.SplashActivity.Green 36";
+
+    #[test]
+    fn short_components_match_android() {
+        assert_eq!(
+            short_component("org.fossify.math", "org.fossify.math.activities.Splash"),
+            "org.fossify.math/.activities.Splash"
+        );
+        assert_eq!(
+            short_component(
+                "dev.aether.probes.counter",
+                "dev.aether.visualprobes.CounterActivity"
+            ),
+            "dev.aether.probes.counter/dev.aether.visualprobes.CounterActivity"
+        );
+        assert_eq!(short_component("a.b", "a.bc.Main"), "a.b/a.bc.Main");
+        assert_eq!(short_component("a.b", "a.b."), "a.b/a.b.");
+    }
 
     #[test]
     fn fixtures_keep_their_tags_and_lead_the_registry() {
@@ -242,6 +298,7 @@ mod tests {
             assert_eq!(app.package(), fixture.package());
             assert_eq!(app.stem(), fixture.stem());
             assert_eq!(app.version(), 1);
+            assert_eq!(app.target_sdk(), FIXTURE_TARGET_SDK);
             assert!(app.launcher().starts_with("dev.aether.visualprobes."));
         }
         assert!(AdmittedApp::from_digest("").is_none());
@@ -254,6 +311,7 @@ mod tests {
         assert_eq!(rows.len(), 6);
         assert_eq!(app.package, "org.fossify.math");
         assert_eq!(app.version, 10);
+        assert_eq!(app.target_sdk, 36);
         assert_eq!(
             app.launcher,
             "org.fossify.math.activities.SplashActivity.Green"
@@ -275,7 +333,13 @@ mod tests {
             APP.replace("org.fossify.math.apk", "Math.apk"),
             APP.replace(" org.fossify.math ", " math "),
             APP.replace("SplashActivity.Green", "Splash Activity"),
-            APP.replace(".Green", ".Green extra"),
+            APP.replace(".Green 36", ".Green 36 extra"),
+            APP.replace(".Green 36", ".Green"),
+            APP.replace(" 10 ", " 010 "),
+            APP.replace(" 36", " 0"),
+            APP.replace(" 36", " 036"),
+            APP.replace(" 36", " 10001"),
+            APP.replace(" 36", " 70000"),
             APP.replace("org.fossify.math ", "dev.aether.probes.math "),
             format!("{APP}\n{}", APP.replace("7c5443c2", "8c5443c2")),
             fixture.to_owned(),

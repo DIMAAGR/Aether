@@ -140,10 +140,11 @@ fn launch(
     );
     info::check(&transaction(11, resolve(0))?, pkg, class)?;
     scalar(&transaction(169, signature())?, 1)?;
-    println!("PackageManager resolved {pkg}/{class} uid=10009");
+    let component = crate::android::admission::short_component(pkg, class);
+    println!("PackageManager resolved {component} uid=10009");
     signal(input, 3)?;
     scalar(&transaction(140, start_request(pkg, class))?, 0)?;
-    println!("ActivityManager accepted {pkg}/{class}");
+    println!("ActivityManager accepted {component}");
     Ok(())
 }
 pub(crate) fn run(channel: UnixStream, pkg: &str, class: &str, cert: &[u8; 32]) -> io::Result<()> {

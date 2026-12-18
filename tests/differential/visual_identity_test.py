@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 LAB = ROOT / "target/differential/visual-probes/ref-m05-close4"
 DOMAIN = runpy.run_path(str(HERE / "binder-domain.py"))
-PINS = DOMAIN["VISUAL_FILES"]
+PINS = DOMAIN["FIXTURE_FILES"]  # the signed SDK fixtures, rebuilt from source
 
 
 class VisualIdentity(unittest.TestCase):
@@ -162,7 +162,7 @@ class VisualIdentity(unittest.TestCase):
         scope = DOMAIN["admitted_rows"].__globals__
         app = ("7c5443c22d6d62c67dfe80df33ea9161ff0fa440f92590bcb45d7008b57613ed org.fossify.math.apk "
                "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292 org.fossify.math 10 "
-               "org.fossify.math.activities.SplashActivity.Green")
+               "org.fossify.math.activities.SplashActivity.Green 36")
         original = scope["ADMITTED"]
         with tempfile.TemporaryDirectory() as temporary:
             table = Path(temporary) / "admitted-apps.lock"
@@ -173,7 +173,8 @@ class VisualIdentity(unittest.TestCase):
                 self.assertEqual(list(rows)[:5], list(PINS))
                 self.assertEqual(list(rows).index(app.split()[0]) + 2, 7)
                 self.assertEqual(rows[app.split()[0]], app.split(" "))
-                for bad in (app.replace(" 10 ", " 10 x "), f"{app}\n{app}",
+                for bad in (app.replace(" 10 ", " 10 x "), f"{app}\n{app}", app.removesuffix(" 36"),
+                            app.replace(" 36", " 036"), app.replace(" 36", " 0"),
                             app.replace("org.fossify.math ", "dev.aether.probes.math "),
                             next(iter(open(DOMAIN["VISUAL_ROOT"] / "verified.lock"))).strip()):
                     table.write_text(bad + "\n")

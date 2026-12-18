@@ -147,7 +147,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const VISUAL_CLIENT_SHA: &str = "36da326fcc07341a82f24e65ecee4a6105991855f8770807a0769808a8af3d94";
+const VISUAL_CLIENT_SHA: &str = "9c0cfcf6ac736a097e678008a931e1162f04f2bb25dbc68c4e007a7b948d7ec9";
 const SERIAL_CLIENT_SHA: &str = "ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2";
 const DIRECT_CLIENT_SHA: &str = "be2494cd46bc58e9ab0480d39dfb71b58a50694ddaf6fb9fd3870e76c7b15045";
 const HOME_INSTALL_CLIENT_SHA: &str =
@@ -189,6 +189,18 @@ const ART_ENV: &[&str] = &[
     "ANDROID_I18N_ROOT=/apex/com.android.i18n",
     "ANDROID_TZDATA_ROOT=/apex/com.android.tzdata",
     "ANDROID_DATA=/data",
+];
+/// The rest of Android 15's init.environ.rc `on early-init` exports, read
+/// from the API 35 reference system image. init's services inherit them.
+/// StorageManagerService.getVolumeList builds the legacy volume from
+/// EXTERNAL_STORAGE, so without it every getExternalStorageDirectory call
+/// fails in SystemServer (AET-149, build 41).
+const INIT_ENVIRON: &[&str] = &[
+    "ANDROID_BOOTLOGO=1",
+    "ANDROID_ASSETS=/system/app",
+    "ANDROID_STORAGE=/storage",
+    "EXTERNAL_STORAGE=/sdcard",
+    "ASEC_MOUNTPOINT=/mnt/asec",
 ];
 
 fn binder_fixture_principal(
@@ -1487,10 +1499,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         signed_digest.clone()
     };
-    let shell_fixture = include_str!("../fixtures/visual-probes/signed.lock")
-        .lines()
-        .filter_map(|line| line.split_once("  "))
-        .find_map(|(digest, name)| (digest == visual_digest).then_some(name));
+    // Any app of the admission registry, SDK fixture or reviewed row.
+    let shell_fixture = AdmittedApp::from_digest(&visual_digest).map(AdmittedApp::file);
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
     let home_app = std::env::var_os("AETHER_TEST_HOME_SEQUENCE").is_some();
@@ -2088,6 +2098,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
             })
             .collect::<Vec<_>>();
+        if platform_scan {
+            binder_env.extend(INIT_ENVIRON);
+        }
         if standalone {
             system_path = format!("SYSTEMSERVERCLASSPATH={server_classpath}");
             standalone_path = format!("STANDALONE_SYSTEMSERVER_JARS={standalone_jars}");
@@ -3215,7 +3228,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let input = |name:&str,expected:&str| ->Result<fs::File,Box<dyn std::error::Error>> {
                             use std::os::unix::fs::OpenOptionsExt;
                             let mut file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(dir.join(name))?;
-                            if !file.metadata()?.is_file() || file.metadata()?.len() > 1024 * 1024 {
+                            // The Core's limit for an admitted APK. The digest pins the content.
+                            if !file.metadata()?.is_file() || file.metadata()?.len() > 16 * 1024 * 1024 {
                                 return Err("invalid installer input".into());
                             }
                             let mut bytes = Vec::new();
@@ -3236,8 +3250,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             Ok("hosted") | Err(std::env::VarError::NotPresent) => "hosted",
                             _ => return Err("invalid shell launch mode".into()),
                         };
-                        // Only the four signed, pinned SDK fixtures may select the visual
-                        // installer. The shell receives a verified read-only FD, never a path.
+                        // Only an admitted app may select the visual installer. The shell
+                        // receives a verified read-only FD, never a path.
                         let visual = shell_fixture;
                         let mode = match (visual, mode, launch_activity) {
                             (None, _, _) => mode,

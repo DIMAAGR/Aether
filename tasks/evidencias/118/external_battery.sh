@@ -1,7 +1,9 @@
 #!/bin/sh
 # Static battery for an external APK (ADR 076, AET-062 and AET-118).
-# Never executes APK code. The run and install attempts must be refused
-# before any worker, volume or temporary environment exists.
+# Never executes APK code. Without a reviewed row (admitted-apps.lock), the
+# run and install attempts must be refused before any worker, volume or
+# temporary environment exists. With one, only the static install check runs
+# (expected to pass); opening the app belongs to the functional battery.
 # usage: external_battery.sh <app.apk> <label>
 # Result: tasks/evidencias/118/external/<label>.jsonl
 set -u
@@ -43,8 +45,12 @@ step inspect 0 "$CLI" inspect "$COPY"
 step signature 0 "$CLI" inspect --signature "$COPY"
 step doctor 0,7 "$CLI" doctor "$COPY"
 step zip-listing 0 unzip -l "$COPY"
-step install-refused 3 "$CLI" install --check "$COPY"
-step run-refused 3 "$CLI" run "$COPY" --hold 1
+if grep -q "^$SHA " src/subsystems/android/admitted-apps.lock; then
+  step install-check 0 "$CLI" install --check "$COPY"
+else
+  step install-refused 3 "$CLI" install --check "$COPY"
+  step run-refused 3 "$CLI" run "$COPY" --hold 1
+fi
 # Contract summary against the current profile (Android 15, API 35, ARM64,
 # 16 KiB pages) and the admission registry (AET-062: signed fixtures plus the
 # reviewed rows of admitted-apps.lock).

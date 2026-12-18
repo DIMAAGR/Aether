@@ -101,6 +101,10 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
             && head.iter().zip(PROBE).all(|(given, expected)| {
                 if let Some(prefix) = expected.strip_suffix("dev.aether.activityprobe") {
                     given.strip_prefix(prefix) == Some(app.package())
+                } else if expected.starts_with("--target-sdk-version=") {
+                    // ProcessList passes the manifest's targetSdkVersion, the
+                    // one the reviewed row pins (35 for the SDK fixtures).
+                    *given == format!("--target-sdk-version={}", app.target_sdk())
                 } else {
                     given == expected
                 }
@@ -387,12 +391,37 @@ mod admission {
             .map(String::from),
         );
         assert_eq!(probe(&args), Some([11, 42, 0, 0]));
+        // The Activity Probe itself keeps the exact reference tuple.
+        let later: Vec<_> = args
+            .iter()
+            .map(|v| v.replace("--target-sdk-version=35", "--target-sdk-version=36"))
+            .collect();
+        assert_eq!(probe(&later), None);
         for (i, app) in crate::android::admission::AdmittedApp::all().enumerate() {
             let visual: Vec<_> = args
                 .iter()
                 .map(|v| v.replace("dev.aether.activityprobe", app.package()))
                 .collect();
+            let visual: Vec<_> = visual
+                .iter()
+                .map(|v| {
+                    v.replace(
+                        "--target-sdk-version=35",
+                        &format!("--target-sdk-version={}", app.target_sdk()),
+                    )
+                })
+                .collect();
             assert_eq!(probe(&visual), Some([11, 42, 0, i as u64 + 2]));
+            // Only the row's own target SDK keeps the admitted app's tag.
+            for target in ["35", "36", "1", "036", "x", "0"] {
+                let accepted = target == app.target_sdk().to_string();
+                let pinned = format!("--target-sdk-version={}", app.target_sdk());
+                let later: Vec<_> = visual
+                    .iter()
+                    .map(|v| v.replace(&pinned, &format!("--target-sdk-version={target}")))
+                    .collect();
+                assert_eq!(probe(&later).is_some(), accepted, "{target}");
+            }
             let mut native = visual.clone();
             native.insert(9, INSTRUCTION_SET.into());
             assert_eq!(probe(&native), Some([11, 42, 0, i as u64 + 2]));

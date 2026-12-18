@@ -675,6 +675,20 @@ fn split_last(path: &[u8]) -> Option<(&[u8], &[u8])> {
 // The ABI directories NativeLibraryHelper may create under lib/.
 const ABIS: [&[u8]; 4] = [b"arm64", b"arm", b"x86_64", b"x86"];
 
+// The external storage mount points of Android 15 init.rc. The guest mounts
+// no external volume (vold lists none), so nothing exists below them.
+fn external_storage(path: &[u8]) -> bool {
+    [b"/sdcard".as_slice(), b"/storage", b"/mnt/user"]
+        .iter()
+        .any(|root| {
+            path.strip_prefix(*root)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/"))
+        })
+        && !path[1..]
+            .split(|b| *b == b'/')
+            .any(|part| matches!(part, b"" | b"." | b".."))
+}
+
 // Android 15 PackageManagerServiceUtils.getNextCodePath uses two independent
 // 16-byte URL-safe base64 suffixes. Names restrict scope, never grant access.
 fn package_directory(path: &[u8]) -> bool {
@@ -1156,6 +1170,18 @@ impl Descriptors {
             && path.strip_suffix(b"/oat").is_some_and(package_directory)
         {
             return Ok(Some(EACCES));
+        }
+        // Linux answers a mkdirat below an absent mount point with ENOENT.
+        // ContextImpl.ensureExternalDirsExistOrFilter then reports the app's
+        // external directory as unavailable, as on a device without that
+        // volume. No host path is consulted.
+        if external_storage(path) && !self.has_path(path) {
+            return Ok(Some(-errno::ENOENT));
+        }
+        // File.mkdirs climbs to the root after that failure; the root
+        // always exists.
+        if path == b"/" {
+            return Ok(Some(-17)); // EEXIST
         }
         Ok(self
             .volume_at(path)?
@@ -1668,6 +1694,36 @@ mod apk_tree_tests {
             (b"/data/app/vmdl1.tmp/lib/arm64", b"liba"),
         ] {
             assert!(!apk_tree_child(directory, name));
+        }
+    }
+}
+
+#[cfg(test)]
+mod external_storage_tests {
+    use super::external_storage;
+
+    #[test]
+    fn only_canonical_paths_below_the_external_mount_points_are_absent() {
+        for path in [
+            b"/sdcard".as_slice(),
+            b"/sdcard/Android/data/org.example/files",
+            b"/storage/emulated/0",
+            b"/mnt/user/0",
+        ] {
+            assert!(external_storage(path), "{}", String::from_utf8_lossy(path));
+        }
+        for path in [
+            b"/".as_slice(),
+            b"/sdcardx",
+            b"/storagex/a",
+            b"/data/system",
+            b"/sdcard/../data/system",
+            b"/sdcard/./a",
+            b"/sdcard//a",
+            b"/storage/",
+            b"/mnt/media_rw",
+        ] {
+            assert!(!external_storage(path), "{}", String::from_utf8_lossy(path));
         }
     }
 }

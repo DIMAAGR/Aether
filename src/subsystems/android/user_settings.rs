@@ -17,8 +17,8 @@ const DEFAULTS: [(&[u8], Option<&[u8]>); 8] = [
 
 /// Names only, never values. A guest-chosen name enters the diagnostic only
 /// when it is a short lowercase identifier.
-fn refused(reason: &str, name: &[u8]) -> io::Error {
-    let shown = if !name.is_empty()
+fn shown(name: &[u8]) -> &str {
+    if !name.is_empty()
         && name.len() <= 64
         && name
             .iter()
@@ -27,8 +27,30 @@ fn refused(reason: &str, name: &[u8]) -> io::Error {
         std::str::from_utf8(name).unwrap_or("<unnamed>")
     } else {
         "<unnamed>"
-    };
-    io::Error::new(INVALID, format!("user setting {shown}: {reason}"))
+    }
+}
+
+fn refused(reason: &str, name: &[u8]) -> io::Error {
+    io::Error::new(INVALID, format!("user setting {}: {reason}", shown(name)))
+}
+
+/// The names of the rows that differ, never their values. Bytes that differ
+/// with identical rows are reported as the file layout.
+fn changed_names(before: &[u8], current: &[u8]) -> io::Result<String> {
+    let (before, after) = (secure(before)?, secure(current)?);
+    let mut names: Vec<_> = before
+        .keys()
+        .chain(after.keys())
+        .filter(|name| before.get(*name) != after.get(*name))
+        .map(|name| shown(name))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    Ok(if names.is_empty() {
+        "<layout>".into()
+    } else {
+        names.join(",")
+    })
 }
 
 fn field<'a>(row: &Attributes<'a>, key: &[u8]) -> Option<(u8, &'a [u8])> {
@@ -179,7 +201,10 @@ impl Previous {
             return provision(&before, &secure(current)?, trace);
         }
         if current != self.0 {
-            return Err(io::Error::other("SettingsProvider changed secure settings"));
+            return Err(io::Error::other(format!(
+                "SettingsProvider changed secure settings: {}",
+                changed_names(&self.0, current)?
+            )));
         }
         Ok(Vec::new())
     }
@@ -287,5 +312,14 @@ mod tests {
                 )
                 .is_err()
         );
+        // A refusal names the rows that changed, never their values.
+        let added = [
+            input.as_slice(),
+            b"\x32\0\0\x2f\0\x01\0\x09added_key\x2f\xff\xff\0\x05value\0\x06secret\x33\0\0",
+        ]
+        .concat();
+        let error = previous.verify(&added, false, "").unwrap_err().to_string();
+        assert_eq!(error, "SettingsProvider changed secure settings: added_key");
+        assert!(!error.contains("secret"));
     }
 }

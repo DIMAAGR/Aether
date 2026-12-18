@@ -336,16 +336,20 @@ public final class InstallActivityProbe {
                 : ParcelFileDescriptor.open(
                 new File(args[0]), ParcelFileDescriptor.MODE_READ_ONLY)) {
             long length = apk.getStatSize();
-            if (length <= 0 || length > 1024 * 1024) throw new SecurityException("invalid size");
-            byte[] bytes = new byte[(int) length];
-            int offset = 0;
+            // The Core's limit for an admitted APK. Hash in blocks; the
+            // PackageInstaller session reads the same descriptor.
+            if (length <= 0 || length > 16 * 1024 * 1024) throw new SecurityException("invalid size");
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            byte[] block = new byte[64 * 1024];
+            long offset = 0;
             while (offset < length) {
-                int n = android.system.Os.pread(apk.getFileDescriptor(), bytes, offset,
-                        bytes.length - offset, offset);
+                int n = android.system.Os.pread(apk.getFileDescriptor(), block, 0,
+                        (int) Math.min(block.length, length - offset), offset);
                 if (n <= 0) throw new SecurityException("short APK");
+                hash.update(block, 0, n);
                 offset += n;
             }
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            byte[] digest = hash.digest();
             for (int i = 0; i < digest.length; i++) {
                 if ((digest[i] & 255) != Integer.parseInt(args[1].substring(2*i, 2*i+2), 16))
                     throw new SecurityException("APK hash mismatch");

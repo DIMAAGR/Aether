@@ -10,7 +10,7 @@
 
 [Build 35 · packages.list no Core](148-sessao-rust.md#resultado-do-build-35) · AET-148 em andamento. Registro do app conferido em Rust, apresentador tolerante a janela coberta e recusa nomeada das configurações do usuário. Matriz final 41/42 com formatação repetida e aprovada.
 
-[AET-149 · confinamento do worker hospedado](149-confinamento-hospedado.md) · Em andamento. Isolar o worker que executa o código do APK, de forma genérica, antes da admissão da calculadora. [ADR 079](../docs/decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros).
+[AET-149 · confinamento do worker hospedado](149-confinamento-hospedado.md) · Em andamento. Isolar o worker que executa o código do APK, de forma genérica, antes da admissão da calculadora. Build 41: a calculadora abre no worker confinado. Falta a bateria funcional (build 42). [ADR 079](../docs/decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros).
 
 [Build 34 · instalação sem apksigner no adaptador](148-sessao-rust.md#resultado-do-build-34) · AET-148 em andamento. O Core envia o registro na instalação hospedada. Retira uma JVM e 700–1811 ms de verificação redundante por instalação. Matriz 42/42.
 

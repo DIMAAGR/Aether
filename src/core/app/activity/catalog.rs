@@ -33,6 +33,10 @@ pub(super) fn admit(
     if manifest.version_code != Some(app.version()) {
         return Err("versionCode diferente do registro");
     }
+    // installd and zygote carry this value; the row pins it.
+    if manifest.target_sdk != Some(app.target_sdk().to_string()) {
+        return Err("targetSdkVersion diferente do registro");
+    }
     // The first enabled MAIN/LAUNCHER component, as PackageManager resolves
     // it. ActivityManager resolves an alias to its declared target.
     match launcher {
@@ -221,6 +225,7 @@ mod tests {
             manifest: Manifest {
                 package: app.package().into(),
                 version_code: Some(app.version()),
+                target_sdk: Some(app.target_sdk().to_string()),
                 launcher_activity: Some(app.launcher().into()),
                 activity_declarations: vec![
                     declared(&target, None, true),
@@ -268,6 +273,12 @@ mod tests {
             refused(&|i| i.manifest.version_code = None),
             "versionCode diferente do registro"
         );
+        for target in [None, Some("36"), Some("VanillaIceCream")] {
+            assert_eq!(
+                refused(&|i| i.manifest.target_sdk = target.map(String::from)),
+                "targetSdkVersion diferente do registro"
+            );
+        }
         let off = format!("{}.Target.Off", app.package());
         assert_eq!(
             refused(&|i| i.manifest.launcher_activity = Some(off.clone())),
@@ -368,10 +379,11 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-#[ignore = "requires the four signed M06 APKs"]
+#[ignore = "requires the signed M06 APKs"]
 fn catalog_signed_install_reopen_and_retirement() -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    for app in AdmittedApp::all() {
+    // The signed SDK fixtures live in the workspace; a third-party APK does not.
+    for app in AdmittedApp::all().filter(|app| app.fixture().is_some()) {
         let mut owner = [0; 16];
         process::entropy(&mut owner)?;
         let root = std::env::temp_dir().join(format!(

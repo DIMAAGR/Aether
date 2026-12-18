@@ -16,7 +16,7 @@ fn denied(reason: &str) -> io::Error {
 
 // Settings.writePackageListLPr: name, uid, debuggable, data path, seinfo,
 // gids, profileable, longVersionCode, profileableFromShell, installer.
-fn check(bytes: &[u8], package: &str) -> io::Result<()> {
+fn check(bytes: &[u8], package: &str, version: i64) -> io::Result<()> {
     if bytes.len() > LIMIT {
         return Err(denied("oversized"));
     }
@@ -25,6 +25,8 @@ fn check(bytes: &[u8], package: &str) -> io::Result<()> {
         return Err(denied("truncated"));
     }
     let path = format!("/data/user/0/{package}");
+    // The longVersionCode is the admitted row's, never the app's claim alone.
+    let version = version.to_string();
     let expected = [
         package,
         "10009",
@@ -33,7 +35,7 @@ fn check(bytes: &[u8], package: &str) -> io::Result<()> {
         "default:targetSdkVersion=10000",
         "none",
         "0",
-        "1",
+        version.as_str(),
         "1",
         "@null",
     ];
@@ -75,7 +77,7 @@ pub(super) fn verify(logs: &Path, app: AdmittedApp) -> io::Result<()> {
     }
     let mut bytes = Vec::new();
     file.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    check(&bytes, app.package())
+    check(&bytes, app.package(), app.version())
 }
 
 #[cfg(test)]
@@ -112,7 +114,7 @@ mod tests {
     #[test]
     fn requires_the_exact_unique_app_record() {
         let good = SYSTEM.to_owned() + &app(None);
-        assert!(check(good.as_bytes(), APP).is_ok());
+        assert!(check(good.as_bytes(), APP, 1).is_ok());
         for (i, value) in [
             (1, "10010"),
             (2, "1"),
@@ -123,7 +125,7 @@ mod tests {
             (9, "com.android.vending"),
         ] {
             let text = SYSTEM.to_owned() + &app(Some((i, value)));
-            assert!(check(text.as_bytes(), APP).is_err(), "field {i}");
+            assert!(check(text.as_bytes(), APP, 1).is_err(), "field {i}");
         }
         let cases = [
             SYSTEM.to_owned(),
@@ -135,11 +137,13 @@ mod tests {
             "short line\n".to_owned() + &app(None),
         ];
         for text in cases {
-            assert!(check(text.as_bytes(), APP).is_err(), "{text}");
+            assert!(check(text.as_bytes(), APP, 1).is_err(), "{text}");
         }
-        assert!(check(b"\xff\n", APP).is_err());
-        assert!(check(&vec![b'a'; LIMIT + 1], APP).is_err());
-        assert!(check(good.as_bytes(), "dev.aether.probes.hello").is_err());
+        assert!(check(b"\xff\n", APP, 1).is_err());
+        assert!(check(&vec![b'a'; LIMIT + 1], APP, 1).is_err());
+        assert!(check(good.as_bytes(), "dev.aether.probes.hello", 1).is_err());
+        // Another versionCode than the admitted row's is refused.
+        assert!(check(good.as_bytes(), APP, 10).is_err());
     }
 
     #[test]

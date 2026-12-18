@@ -107,7 +107,8 @@ impl Registered {
     ) -> io::Result<()> {
         let mut expected = b"APP1".to_vec();
         expected.extend(10009_i32.to_le_bytes());
-        expected.extend(35_i32.to_le_bytes());
+        // installd's CreateAppData carries the manifest's targetSdkVersion.
+        expected.extend(i32::from(app.target_sdk()).to_le_bytes());
         expected.extend(ce.to_le_bytes());
         expected.extend(de.to_le_bytes());
         expected.extend(app.package().as_bytes());

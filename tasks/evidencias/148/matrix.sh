@@ -26,7 +26,7 @@ step bitten cargo test --locked --features keystore --lib only_long_work_is_bitt
 step hosted-keystore cargo test --locked --features keystore --bin aether hosted::
 step hosted-native cargo test --locked --features native-launch-client --bin aether hosted::
 step lib-native cargo test --locked --features native-launch-client --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers host_service binder::offers core::app::activity core::app::worker::artifact platforms::macos::confinement platforms::macos::memory::file
-step lib-keystore cargo test --locked --features keystore --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers shared::algorithms::digest core::app::activity core::app::worker::artifact binder::offers binder::policy::visual_tests binary_xml user_settings package::settings terminate_owned_child_preserves_status platforms::macos::confinement platforms::macos::memory::file android::admission package::manifest readiness::classifier visual_product app_volume null_device kill_tests only_a_non_linux apk_tree subsystems::android::zygote native_code_images elf:: binder_domain::artd
+step lib-keystore cargo test --locked --features keystore --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers shared::algorithms::digest core::app::activity core::app::worker::artifact binder::offers binder::policy::visual_tests binary_xml user_settings package::settings terminate_owned_child_preserves_status platforms::macos::confinement platforms::macos::memory::file android::admission package::manifest readiness::classifier visual_product app_volume null_device kill_tests only_a_non_linux apk_tree external_storage install_receipt subsystems::android::zygote native_code_images elf:: binder_domain::artd
 step recovery cargo test --locked --features recovery-fault --lib -- subsystems::linux::descriptors subsystems::linux::memory
 step clippy-native cargo clippy --locked --features native-launch-client --lib --bin aether -- -D warnings
 step clippy-keystore cargo clippy --locked --features keystore --lib -- -D warnings
@@ -61,4 +61,6 @@ step volume-off python3 -c 'import runpy,uuid,sys; m=runpy.run_path("tests/diffe
 # AET-149 build 38: guest controls from the APK's native code, alone and beside another session
 step isolation python3 tasks/evidencias/149/isolation.py target/release/aether
 step isolation-pair python3 tasks/evidencias/149/isolation.py target/release/aether --with counter
+# AET-149 build 41: the first third-party APK opens, frames and closes (AET-118 calculator)
+step calculator target/release/aether run "$HOME/Downloads/calculator-10-foss-release.apk" -l --hold 1
 echo done >> "$OUT"
