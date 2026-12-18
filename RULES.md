@@ -80,6 +80,15 @@ Uma busca por imports pode assinalar caminhos proibidos e dependências circular
 
 O módulo privado `subsystems/linux/errno.rs` define EFAULT, EBADF e EACCES como valores positivos da ABI. Cada handler aplica o sinal no retorno ao convidado e preserva a precedência das validações. Números de syscall usados por um único handler ficam com seu dono. O dispatcher e a integração de encerramento compartilham MUNMAP, pois os dois interpretam a mesma operação. Os oráculos diferenciais mantêm valores independentes. [Decisão e verificação da AET-110](tasks/110-responsabilidades-linux.md)
 
+## Dono único e laboratório
+
+Seguir as 13 regras do [ADR 081](docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
+
+- Um contrato tem uma única implementação canônica por processo.
+- O código de produção não depende de `tests/`.
+- O laboratório continua como controle independente da produção.
+- Código nativo da ABI Android fica com o subsistema dono do contrato, separado dos módulos Rust do host.
+
 ## Versão e build
 
 Seguir o [ADR 078](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether). Antes de entregar, avaliar se houve nova capacidade pública ou marco (MINOR), correção compatível (PATCH) ou nova candidata da mesma versão. Incrementar o número global depois de `+` uma vez por entrega executável distinta. Não reiniciar a contagem nem incrementá-la por compilação local, documentação ou testes isolados. Registrar o motivo no histórico da tarefa.

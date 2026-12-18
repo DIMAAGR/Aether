@@ -1116,3 +1116,38 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 **Execução.** Incremental, pela [AET-156](../../tasks/156-binder-jni-canonico.md). Cada incremento traz um verificador de dono único, diferenciais, matriz e medidas de inicialização, memória e desempenho. Remover ou mudar uma prova da M03 ou da baseline M00 exige ADR próprio. Substitutos de bibliotecas que não são carregadas (`libandroid_servers`, `libalarm_jni`) entram depois dos duplicados reais, e suas adaptações de comportamento passam a ser contrato da camada Linux.
 
 **Revisão.** Rever se um registro original exigir um recurso que o perfil não concede, se o custo de carga do `libandroid_runtime` nas provas superar a dispersão medida ou se o binário fixado mudar.
+
+## ADR 081 — Regras permanentes de consolidação e de dono único
+
+**Decisão do mantenedor em 18/12/2026.** Estas regras são permanentes e valem para todo código de produção do Aether, em Rust, C, C++, Swift ou Python. Elas complementam os oito critérios do [QGK](../architecture/qgk.md#18-critérios-para-introduzir-abstrações) (ADR 008). Mudá-las exige um novo registro.
+
+1. Cada contrato tem um único dono efetivo por escopo.
+2. Cada contrato tem uma única implementação canônica dentro do processo, sem estados concorrentes desnecessários.
+3. O estado mutável é privado por processo. Recursos imutáveis são compartilhados quando for seguro.
+4. A composição é explícita. A posse é representada por tipos e RAII quando aplicável.
+5. Primeiro se resolve, depois se invoca diretamente, sem intermediário genérico no caminho quente.
+6. Disponibilidade, preparação, prontidão, concessão, execução e liberação são conceitos distintos.
+7. O Gate OUT de um consumidor não invalida os demais.
+8. Free respeita referências, dependências, operações em voo e políticas de permanência.
+9. Nenhuma abstração nova sem responsabilidade, invariante ou benefício demonstrável.
+10. Reaproveitar o AOSP quando ele já satisfaz o contrato.
+11. Host Native First, sem violar a ABI, a semântica Android ou o isolamento.
+12. A infraestrutura operacional fica separada do laboratório.
+13. Nenhuma exceção específica de aplicativo.
+
+**Motivo.** Na AET-156, a investigação encontrou seis variantes compiladas do mesmo JNI do framework e a composição de produção dentro de um arquivo de laboratório (`tests/differential/m03.rs`, incluído por `src/hosted.rs` sob `allow(dead_code)`). O ADR 080 resolve o caso do JNI. Estas regras impedem que o padrão volte em outros contratos.
+
+**Alternativas.**
+
+- Tratar cada caso por ADR isolado: mantém o critério implícito e permite que soluções históricas sobrevivam à sua finalidade.
+- Um mecanismo central de registro ou de ciclo de vida: contraria os ADRs 002 e 008.
+
+**Aplicação.**
+
+- Toda remoção verifica antes os consumidores diretos e indiretos, FFI, JNI, `dlsym`, features, diferenciais e contratos Android.
+- Código inativo não é tratado como código morto. Controles negativos, provas de marcos anteriores e caminhos de recuperação são preservados.
+- `allow(dead_code)` não serve para esconder organização ou código obsoleto.
+- Não há metas de redução de linhas ou de arquivos. O critério é complexidade, redundância e custo operacional medidos.
+- [AET-156](../../tasks/156-binder-jni-canonico.md)
+
+**Revisão.** Quando uma regra impedir um contrato Android demonstrado ou uma medida mostrar custo maior do que a alternativa.

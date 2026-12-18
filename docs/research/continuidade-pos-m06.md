@@ -6,6 +6,21 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 20h · **AET-156: fase 1 refeita sobre a arquitetura real** (pedido do mantenedor). Base 540a16aa.
+
+- Leituras integrais: RULES, QGK, arquitetura, proposta e migração, AET-125, 130 e 148, ADRs 001, 002, 007, 008, 039, 077, 079 e 080.
+- Achados:
+  - a composição de produção dos workers vive em `tests/differential/m03.rs`, incluído por `src/hosted.rs` sob `allow(dead_code)`;
+  - o SystemServer público é o modo de prova `server-bootstrap`, ligado por 13 variáveis `AETHER_TEST_*`;
+  - seis variantes compiladas do JNI de Binder, mais um órfão (`libaether_visual_server.so`).
+- Regras permanentes no [ADR 081](../decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
+- Proposta da estrutura `android::runtime::{profile, artifacts}`:
+  - `bootstrap` não é criado, porque a composição já pertence a `core/app`;
+  - `jni/` não é criado em Rust, porque o estado JNI é do código convidado.
+- **Questão ao mantenedor:** onde ficam os nativos de produção. A proposta é `src/subsystems/android/runtime/native/`.
+- Trabalho em andamento fora de commit: `register_runtime.cpp`, modos `runtime-*` do `build-queue.sh` e o guarda em `register_assets.cpp`. As linhas do `art-images.tsv` estão no rascunho da sessão.
+- Próximo: lote A (verificador de dono único, inventário de mapas, medidas de base e remoção do órfão). Ele não depende da decisão.
+
 18/12, 18h40 · **Build 50 e nova decisão do mantenedor ([ADR 080](../decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo)):** uma implementação canônica de JNI do framework por processo, a do `libandroid_runtime` original. Frente nova: [AET-156](../../tasks/156-binder-jni-canonico.md), em fase 1.
 
 - **Inventário:** Binder e Parcel, MessageQueue, AssetManager e ClassLoaderFactory são cópias exportadas que coexistem com o original. Debug, FileObserver e a política do HWUI são cópias internas. Os substitutos de `libandroid_servers` e `libalarm_jni` vêm depois.

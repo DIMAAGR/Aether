@@ -275,6 +275,10 @@ Results are checked by pixel digest because this host's text recognition failed 
 - Sexto probe SDK, `dev.aether.probes.media`, assinado pela autoridade local da fixture de isolamento. Uma sonda JNI informa qual biblioteca atende cada auxiliar de Binder que o `libmedia_jni` importa. Depois, num thread próprio, cria um `MediaPlayer` com um arquivo silencioso do app, sem nunca tocar.
 - **Resultado no app:** o perfil não tem o `libmedia_jni.so`, e o `MediaPlayer` falha na inicialização da classe.
 - **Queda esporádica do SystemServer:** o gatilho foi ligar o carregador do Mac, que faz o Android tocar o som de carga. A causa vem de o processo ter duas implementações de Binder e Parcel. A consolidação numa única, a original, segue pela [AET-156](tasks/156-binder-jni-canonico.md) ([ADR 080](docs/decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo)).
+- **Auditoria arquitetural da AET-156 (só documentação):**
+  - a composição de produção dos workers ainda vive num arquivo de laboratório (`tests/differential/m03.rs`);
+  - o JNI de Binder existe em seis variantes compiladas;
+  - as regras permanentes de dono único e de separação do laboratório estão no [ADR 081](docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
 - As cinco fixtures anteriores continuam com os mesmos digests.
 
 **Build 49 · apresentador sem vsync na janela ([AET-152](tasks/152-latencia-de-interacao.md#build-49--lote-1-apresentação)).**
