@@ -15,6 +15,22 @@ const DEFAULTS: [(&[u8], Option<&[u8]>); 8] = [
     (b"zen_settings_updated", Some(b"1")),
 ];
 
+/// Names only, never values. A guest-chosen name enters the diagnostic only
+/// when it is a short lowercase identifier.
+fn refused(reason: &str, name: &[u8]) -> io::Error {
+    let shown = if !name.is_empty()
+        && name.len() <= 64
+        && name
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+    {
+        std::str::from_utf8(name).unwrap_or("<unnamed>")
+    } else {
+        "<unnamed>"
+    };
+    io::Error::new(INVALID, format!("user setting {shown}: {reason}"))
+}
+
 fn field<'a>(row: &Attributes<'a>, key: &[u8]) -> Option<(u8, &'a [u8])> {
     row.get(key).copied()
 }
@@ -82,18 +98,19 @@ fn validate_default(row: &Attributes<'_>, value: Option<&[u8]>) -> io::Result<()
 }
 
 fn provision(before: &Records<'_>, after: &Records<'_>, trace: &str) -> io::Result<Vec<String>> {
-    if !before.keys().all(|key| after.contains_key(key))
-        || !DEFAULTS.iter().all(|(name, _)| after.contains_key(name))
-    {
-        return Err(INVALID.into());
+    if let Some(name) = before.keys().find(|key| !after.contains_key(*key)) {
+        return Err(refused("removed", name));
+    }
+    if let Some((name, _)) = DEFAULTS.iter().find(|(name, _)| !after.contains_key(name)) {
+        return Err(refused("default missing", name));
     }
     let mut changes = Vec::new();
     for (&name, row) in after {
         let old = before.get(name);
         if let Some((_, value)) = DEFAULTS.iter().find(|(k, _)| *k == name) {
-            validate_default(row, *value)?;
+            validate_default(row, *value).map_err(|_| refused("default differs", name))?;
         } else if name == SCHEDULE && old.is_none() {
-            validate_default(row, Some(b""))?;
+            validate_default(row, Some(b"")).map_err(|_| refused("default differs", name))?;
             let id = field(row, b"id");
             if row.len() != 6
                 || !matches!(id, Some((2, _)))
@@ -106,10 +123,12 @@ fn provision(before: &Records<'_>, after: &Records<'_>, trace: &str) -> io::Resu
                     ) && line.ends_with(" STATE_FALSE reason=!meetsSchedule")
                 })
             {
-                return Err(INVALID.into());
+                return Err(refused("schedule not proven", name));
             }
+        } else if old.is_none() {
+            return Err(refused("added", name));
         } else if old != Some(row) {
-            return Err(INVALID.into());
+            return Err(refused("changed", name));
         }
         if old != Some(row) {
             // Only pinned names and known field labels can enter the trace.
@@ -208,6 +227,34 @@ mod tests {
             .unwrap()
             .insert(b"valueBase64", (2, b"x"));
         assert!(provision(&old, &new, trace).is_err());
+    }
+
+    #[test]
+    fn refusal_names_the_setting_without_its_value() {
+        let mut old = Records::new();
+        old.insert(b"android_id", record(b"android_id", Some(b"opaque")));
+        let mut new = old.clone();
+        for (key, value) in DEFAULTS {
+            new.insert(key, record(key, value));
+        }
+        new.insert(b"late_secret", record(b"late_secret", Some(b"hidden")));
+        let error = provision(&old, &new, "").unwrap_err();
+        assert_eq!(error.kind(), INVALID);
+        assert_eq!(error.to_string(), "user setting late_secret: added");
+        new.remove(b"late_secret".as_slice());
+        new.insert(b"Bad Name", record(b"Bad Name", Some(b"hidden")));
+        let error = provision(&old, &new, "").unwrap_err().to_string();
+        assert_eq!(error, "user setting <unnamed>: added");
+        new.remove(b"Bad Name".as_slice());
+        new.insert(b"android_id", record(b"android_id", Some(b"other")));
+        let error = provision(&old, &new, "").unwrap_err().to_string();
+        assert_eq!(error, "user setting android_id: changed");
+        assert!(!error.contains("other") && !error.contains("opaque"));
+        new.remove(b"android_id".as_slice());
+        assert_eq!(
+            provision(&old, &new, "").unwrap_err().to_string(),
+            "user setting android_id: removed"
+        );
     }
 
     #[test]

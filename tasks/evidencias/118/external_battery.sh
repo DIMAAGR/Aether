@@ -16,7 +16,10 @@ mkdir -p tasks/evidencias/118/external
 SHA=$(shasum -a 256 "$APK" | cut -d' ' -f1)
 WORK=target/differential/external/$SHA
 mkdir -p "$WORK" && chmod 700 "$WORK"
-cp "$APK" "$WORK/input.apk" && chmod 400 "$WORK/input.apk"
+# Reuse the read-only copy from an earlier round only if its digest matches.
+if [ -f "$WORK/input.apk" ] && [ "$(shasum -a 256 "$WORK/input.apk" | cut -d' ' -f1)" = "$SHA" ]; then :
+else rm -f "$WORK/input.apk"; cp "$APK" "$WORK/input.apk" && chmod 400 "$WORK/input.apk" || exit 2
+fi
 COPY=$WORK/input.apk
 : > "$OUT"
 environments() { find target/differential -maxdepth 1 \( -name 'temporary-*' -o -name 'activity-*' -o -name 'installed-*' \) | sort; }

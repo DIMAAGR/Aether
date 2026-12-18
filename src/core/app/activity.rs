@@ -108,6 +108,7 @@ pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
 mod diagnostics;
 mod install_receipt;
 mod package_cache;
+mod package_list;
 mod readiness;
 mod reuse;
 mod role_apex;
@@ -589,9 +590,22 @@ fn session(
     {
         binder_domain::child_sample::mark(session_logs, "session.core.collected")?;
     }
+    // The Core's own proof of PackageManager's record of the admitted app,
+    // after every writer exited and before the session logs are retired.
+    let recorded = match VisualFixture::from_digest(digest) {
+        Some(app) if hosted && result.success() && observed.is_ok() => {
+            package_list::verify(session_logs, app)
+        }
+        _ => Ok(()),
+    };
     if let Some(scratch) = scratch {
-        scratch.finish(&logs, logging, result.success() && observed.is_ok())?;
+        scratch.finish(
+            &logs,
+            logging,
+            result.success() && observed.is_ok() && recorded.is_ok(),
+        )?;
     }
+    recorded?;
     observed?;
     if let Some(lease) = lease {
         lease.binding.checked(store)?;

@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+17/12 · Base 3903033. [Build 35](../../tasks/148-sessao-rust.md#resultado-do-build-35). packages.list conferido pelo Core, apresentador tolerante a janela coberta, recusa nomeada das configurações do usuário. Matriz final 41/42 com formatação repetida e aprovada, CLI 82a0706ff7 3/3, nativo d6a3bc95a7. Nova frente aprovada pelo mantenedor: [AET-149](../../tasks/149-confinamento-hospedado.md), confinamento genérico do worker hospedado antes de qualquer APK de terceiros ([ADR 079](../decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros), [levantamento](isolamento-hospedado.md)). Próximo: build 36, com inventário das concessões pelo errno da camada Linux, módulo de plataforma com sandbox_init e perfil SBPL composto pelo Core, aplicação antes do linker, falha fechada e custo de abertura medido com e sem o perfil. A bateria estática da calculadora volta entre os builds 38 e 40. Aberto: causa da configuração recusada na 35b. Rodar matrizes com CARGO_INCREMENTAL=0. Espaço livre em torno de 3 GiB. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 34
+
 17/12 · Base 44ff8a4. [Build 34](../../tasks/148-sessao-rust.md#resultado-do-build-34). A instalação hospedada recebe o registro do Core e não executa mais apksigner no adaptador. Matriz 42/42, CLI 15df253a7f 3/3, nativo 3ffde3a150. Lotes anteriores saem pela retenção de dez. Os números ficam em tasks/evidencias/148. Espaço livre em torno de 4 GiB, target/debug cresce com o watch do mantenedor. Próximo lote AET-148: com o nome do pacote e a verificação no Core, mapear o restante da instalação no adaptador, complete_installer e as expectativas de PackageManager em session.py:1955 e 2094, e a supervisão de setup em supervise_setup. Avaliar qual etapa pode migrar para Rust sem perder o oráculo LAB. Preservar o controle negativo do WAL. M06/M05/M00 integrais apenas no encerramento.
 
 ## Histórico do build 33

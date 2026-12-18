@@ -222,6 +222,20 @@ struct DisplayReceipt {
     }
 }
 
+/// A drawable dropped while the window is not visible on screen says nothing
+/// about the producer. Visible drops spend the budget. After the first
+/// presentation an occluded drop keeps it and waits for AppKit to report the
+/// window visible again. Before that, AppKit publishes the occlusion state of
+/// a newly shown window late, so the first frame keeps the vsync retry.
+enum DropRetry: Equatable {
+    case retry(Int), awaitVisible, fail
+
+    static func after(_ attempts: Int, visible: Bool, presented: Bool) -> DropRetry {
+        if presented && !visible { return .awaitVisible }
+        return attempts > 1 ? .retry(attempts - 1) : .fail
+    }
+}
+
 #if !AETHER_WINDOW_CHECKS
 @main
 #endif
@@ -250,6 +264,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         retryLink = nil
         guard let frame = retained, let number = pending, !ending else { return }
         draw(frame, number, attempts: remaining)
+    }
+
+    private var awaitingVisible = false
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard awaitingVisible, !ending, window?.occlusionState.contains(.visible) == true else { return }
+        awaitingVisible = false
+        print("window visible again")
+        deferFrame(remaining)
     }
 
     private func deferFrame(_ attempts: Int) {
@@ -573,10 +596,18 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard pending == number else { finish(false); return }
         switch receipt.accept(signal) {
         case .wait: return
-        case .dropped where attempts > 1:
-            print("drawable dropped frame=\(number)")
-            deferFrame(attempts - 1)
-        case .fail, .dropped: finish(false)
+        case .dropped:
+            switch DropRetry.after(attempts, visible: window?.occlusionState.contains(.visible) == true, presented: last > 0) {
+            case .retry(let left):
+                print("drawable dropped frame=\(number)")
+                deferFrame(left)
+            case .awaitVisible:
+                print("drawable dropped frame=\(number) occluded")
+                remaining = attempts
+                awaitingVisible = true
+            case .fail: finish(false)
+            }
+        case .fail: finish(false)
         case .presented(let when):
             #if AETHER_DRAWABLE_EVIDENCE
             print("metal completed frame=\(number)")
