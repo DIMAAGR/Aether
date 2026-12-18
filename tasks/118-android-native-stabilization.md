@@ -51,3 +51,7 @@ Lacunas para uma admissão futura, sem execução nesta fase: o catálogo atual 
 ### Calculadora · build 44
 
 [calculator-b44.jsonl](evidencias/118/external/calculator-b44.jsonl) · Mesmos resultados das rodadas [b40](evidencias/118/external/calculator-b40.jsonl) e [b41](evidencias/118/external/calculator-b41.jsonl) nos sete passos e no resumo de contratos, mudando só a versão. Desde o build 40, a calculadora tem linha revisada em `admitted-apps.lock` (assinante pinado). Por isso a verificação estática de instalação passa ("perfil visual reconhecido para org.fossify.math, sem concessão de execução"), e a abertura pertence à bateria funcional da [AET-149](149-confinamento-hospedado.md#build-42--roteiro-funcional-genérico). O build 44 ([AET-150](150-camada-linux.md#resultado-do-build-44)) muda só o custo das consultas de memória do convidado. Próxima rodada entre os builds 47 e 49.
+
+### Calculadora · build 47
+
+[calculator-b47.jsonl](evidencias/118/external/calculator-b47.jsonl) · O resultado é igual ao do [b44](evidencias/118/external/calculator-b44.jsonl) nos sete passos e no resumo de contratos. Só a versão mudou. Os builds 45 a 47 ([AET-150](150-camada-linux.md#build-45--outside-por-janela) e [AET-143](143-quadros.md#resultado-do-build-47)) mexem só em consultas de memória do convidado, na fila de quadros e na liberação de buffers, nada que a verificação estática observe. Próxima rodada entre os builds 50 e 52.
