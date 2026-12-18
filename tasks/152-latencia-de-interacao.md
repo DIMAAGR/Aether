@@ -1,6 +1,6 @@
 # AET-152 — Latência de interação: cliques e digitação
 
-**Planejada · investigação em andamento** · Pós-M06 · apresentador macOS, SurfaceFlinger, entrada, Binder e ART · continua a [AET-137](137-gestos.md) e a [AET-143](143-quadros.md).
+**Pausada por decisão do mantenedor (18/12/2026)** depois do build 49. Os itens restantes passaram para a [AET-155](155-latencia-continua.md). · Pós-M06 · apresentador macOS, SurfaceFlinger, entrada, Binder e ART · continua a [AET-137](137-gestos.md) e a [AET-143](143-quadros.md).
 
 ## Pedido do mantenedor (18/12/2026)
 
@@ -291,9 +291,4 @@ Cada um entra só com evidência dos instrumentos e controles próprios. O que j
 - [x] Decomposição por componente e escolha dos candidatos do lote 1 (C11 e C2a).
 - [x] Lote 1, build 49: C11 adotado e C2a refutado e revertido, com A/B intercalado.
 - [x] Lote 1: matriz da AET-148, auditorias e cliques padrão no build 49 (resultado abaixo).
-- [ ] Próximo lote:
-  - I2 de digitação;
-  - I4 para a cauda de `onDraw` → SF;
-  - C6 para a cauda do macOS;
-  - C3 para a fase do vsync do convidado;
-  - C4 e C5 para a injeção.
+- [x] Pausa: o mantenedor considerou o resultado de cliques suficiente (18/12). I2 de digitação, I4, C3, C4, C5, C6 e a proposta C12 foram para a [AET-155](155-latencia-continua.md).

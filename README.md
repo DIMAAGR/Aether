@@ -279,6 +279,7 @@ Results are checked by pixel digest because this host's text recognition failed 
 - A devolução do buffer na conclusão da cópia da GPU (C2a) foi medida sem ganho e revertida.
 - O perfil amostrado mostra o app quase sempre à espera. O clique do Android é postado para depois do quadro do estado pressionado: são dois quadros, como no Android de referência. Já o ART não domina.
 - Matriz 49a 52/52 (o `calc-input` foi repetido depois de uma perda de foco do host), auditorias 11/11.
+- A AET-152 fica pausada com este resultado, por decisão do mantenedor. Digitação, atrace e coordenação de vsync seguem para a [AET-155](tasks/155-latencia-continua.md), futura.
 
 **Build 48 · instrumentos de latência ([AET-152](tasks/152-latencia-de-interacao.md#decomposição-medida-build-48-cliques)).** Sem mudança de comportamento: só a auditoria `counter-audit` ganha N cliques com intervalos aleatórios, uma linha do tempo única (relógio do convidado, calibração interpolada) e marcas do SurfaceFlinger Rust.
 

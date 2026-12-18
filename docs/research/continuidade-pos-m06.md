@@ -6,6 +6,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 17h40 · **Decisão do mantenedor:** a AET-152 fica pausada com o resultado do build 49. I2 de digitação, I4, C3–C6 e a proposta C12 passam para a [AET-155](../../tasks/155-latencia-continua.md), futura. Frentes ativas: [AET-153](../../tasks/153-mediaplayer-system-server.md) (MediaPlayer, com AOSP Music e Fossify Music Player), o catálogo da AET-154 (calculadora até Perfect) e as demais otimizações do Pós-M06. As próximas ações do build 49 listadas abaixo ficam substituídas por estas.
+
 18/12, 17h20 · **Nova frente paralela: [AET-154](../../tasks/154-catalogo-de-compatibilidade.md)**, um catálogo de 20 apps reais.
 
 - **Escopo:** não é critério de saída do Pós-M06 e não antecipa o M07.
