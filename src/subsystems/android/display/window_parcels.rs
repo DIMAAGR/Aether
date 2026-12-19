@@ -389,10 +389,12 @@ impl ClientWindowFrames {
 /// r1 `SurfaceControl` as a client receives it: the Java name and buffer
 /// size, then the native object, with its composer client, the layer
 /// handle, the layer, its name (the Java name and `#` the layer), its
-/// transform hint and its format.
+/// transform hint and its format. The client and the layer handle are
+/// nodes of the host service: the window authority shares it with the
+/// compositor (decision (b) of G9.9.3b).
 pub(crate) struct SurfaceControl {
-    pub(crate) client: u32,
-    pub(crate) layer: u32,
+    pub(crate) client: u64,
+    pub(crate) layer: u64,
     pub(crate) layer_id: i32,
     pub(crate) name: String,
     pub(crate) transform_hint: u32,
@@ -409,8 +411,8 @@ impl SurfaceControl {
             .i32(width)
             .i32(height)
             .i32(1);
-        writer.handle(offsets, self.client);
-        writer.handle(offsets, self.layer);
+        push_binder(writer, offsets, self.client);
+        push_binder(writer, offsets, self.layer);
         writer
             .i32(self.layer_id)
             .string(&format!("{}#{}", self.name, self.layer_id))
@@ -418,6 +420,83 @@ impl SurfaceControl {
             .i32(width)
             .i32(height)
             .i32(self.format);
+    }
+}
+
+/// Merged transaction ids a post-draw transaction may name.
+const MAX_MERGED: u32 = 64;
+
+/// The `SurfaceControl.Transaction` of `finishDrawing`, as Java writes it
+/// (absent or present) and native `Transaction::writeToParcel` lays it out.
+/// r1 merges it into the window's draw; this recorte accepts only one that
+/// changes nothing: no display, layer, callback, focus, report-listener or
+/// uncache entry. The reference's first draw sends such a transaction, which
+/// only names the app's transactions it merged. Returns how many it names.
+pub(crate) fn post_draw_transaction(r: &mut Reader<'_>) -> io::Result<u32> {
+    if r.i32()? != 1 {
+        return Err(bad());
+    }
+    if r.i32()? == 0 {
+        return Ok(0);
+    }
+    let _id = r.i64()?;
+    let _nest = r.i32()?;
+    for _ in 0..3 {
+        // Animation, early wakeup start and end.
+        boolean(r)?;
+    }
+    let _desired_present_time = r.i64()?;
+    let _auto_timestamp = boolean(r)?;
+    // FrameTimelineInfo, a sized parcelable.
+    let size = usize::try_from(r.i32()?).map_err(|_| bad())?;
+    r.take(size.checked_sub(4).ok_or_else(bad)?)?;
+    let _apply_token = r.binder()?;
+    for _ in 0..3 {
+        // Display states, listener callbacks and layer states.
+        if r.i32()? != 0 {
+            return Err(unsupported());
+        }
+    }
+    // Focus requests (a parcelable vector, null or empty) and the
+    // window-infos-reported listeners.
+    if !matches!(r.i32()?, 0 | -1) || r.i32()? != 0 {
+        return Err(unsupported());
+    }
+    // Buffers to uncache.
+    if r.i32()? != 0 {
+        return Err(unsupported());
+    }
+    let merged = u32::try_from(r.i32()?).map_err(|_| bad())?;
+    if merged > MAX_MERGED {
+        return Err(bad());
+    }
+    for _ in 0..merged {
+        r.i64()?;
+    }
+    Ok(merged)
+}
+
+/// r1 `OnBackInvokedCallbackInfo`: the callback, its priority and whether
+/// it animates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BackCallback {
+    pub(crate) callback: Binder,
+    pub(crate) priority: i32,
+    pub(crate) animation: bool,
+}
+
+impl BackCallback {
+    /// The nullable parcelable of `setOnBackInvokedCallbackInfo`.
+    pub(crate) fn read(r: &mut Reader<'_>) -> io::Result<Option<Self>> {
+        match r.i32()? {
+            0 => Ok(None),
+            1 => Ok(Some(Self {
+                callback: r.binder()?,
+                priority: r.i32()?,
+                animation: boolean(r)?,
+            })),
+            _ => Err(bad()),
+        }
     }
 }
 

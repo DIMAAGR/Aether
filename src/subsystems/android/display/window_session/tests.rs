@@ -1,0 +1,370 @@
+use super::*;
+use crate::subsystems::android::{
+    activity::tests::{CAPTURES, field, hex},
+    display::input_message::Outgoing,
+};
+use std::{cell::RefCell, os::unix::net::UnixStream, time::Instant};
+
+const UID: u32 = 10009;
+const PID: u32 = 4242;
+const SESSION_NODE: u64 = 0x100;
+/// The app's `IWindow`, as a handle of the host service.
+const WINDOW: u32 = 9;
+/// The activity token: a node of the activity authority.
+const ACTIVITY_TOKEN: u64 = 4;
+const TYPE_BINDER: u32 = 0x7362_2a85;
+const TYPE_HANDLE: u32 = 0x7368_2a85;
+/// The compositor's first free node in these tests.
+const FIRST_NODE: u64 = 5;
+
+#[derive(Default)]
+struct Recorder {
+    watched: RefCell<Vec<u32>>,
+}
+
+impl App for Recorder {
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+
+    fn send(&self, _handle: u32, _code: u32, _parcel: Parcel) -> io::Result<()> {
+        unreachable!("the window session sends nothing")
+    }
+}
+
+fn display() -> DisplayConfiguration {
+    DisplayConfiguration::new(1080, 2400, 420).unwrap()
+}
+
+fn line(id: &str, dir: &str) -> (Vec<u8>, Vec<u64>) {
+    let line = CAPTURES
+        .lines()
+        .find(|l| field(l, "id") == Some(id) && field(l, "dir") == Some(dir))
+        .unwrap();
+    let objects = match field(line, "objects").unwrap() {
+        "-" => Vec::new(),
+        list => list.split(',').map(|o| o.parse().unwrap()).collect(),
+    };
+    (hex(field(line, "hex").unwrap()), objects)
+}
+
+/// The request as the broker hands it over: the app's binders become
+/// handles, and its handle to the activity token becomes the node.
+fn received(id: &str) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, objects) = line(id, "request");
+    for &offset in &objects {
+        let at = offset as usize;
+        let kind = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let mut object = Writer::default();
+        match kind {
+            TYPE_BINDER => object
+                .i32(TYPE_HANDLE as i32)
+                .i32(0)
+                .i32(WINDOW as i32)
+                .i32(0)
+                .i64(0),
+            TYPE_HANDLE => object
+                .i32(TYPE_BINDER as i32)
+                .i32(0)
+                .i64(ACTIVITY_TOKEN as i64)
+                .i64(ACTIVITY_TOKEN as i64),
+            other => panic!("object type {other:#x}"),
+        };
+        bytes[at..at + 24].copy_from_slice(&object.bytes);
+    }
+    (bytes, objects)
+}
+
+/// The Counter at the capture's compat factor, with the configurations of
+/// the captured relayout.
+fn counter() -> Process {
+    let (reply, _) = line("61", "reply");
+    let mut reader = Reader::new(&reply[72..]);
+    let configurations = [(); 3].map(|()| Configuration::read(&mut reader).unwrap());
+    let bounds = Rect {
+        left: 0,
+        top: 0,
+        right: 1080,
+        bottom: 2400,
+    };
+    Process {
+        uid: UID,
+        pid: PID,
+        activity_token: ACTIVITY_TOKEN,
+        factor: 0.9,
+        configurations,
+        window: ActivityWindowInfo {
+            embedded: false,
+            task_bounds: bounds,
+            task_fragment_bounds: bounds,
+        },
+    }
+}
+
+struct Bench<'r> {
+    sessions: WindowSessions<'r, Recorder>,
+    windows: WindowAuthority<'static>,
+    next_node: u64,
+}
+
+impl<'r> Bench<'r> {
+    fn new(app: &'r Recorder) -> Self {
+        let mut sessions = WindowSessions::new(app);
+        sessions.admit(counter());
+        Self {
+            sessions,
+            windows: WindowAuthority::default(),
+            next_node: FIRST_NODE,
+        }
+    }
+
+    fn call_as(&mut self, uid: u32, code: u32, (bytes, objects): &(Vec<u8>, Vec<u64>)) -> Answer {
+        let call = Call {
+            node: SESSION_NODE,
+            pid: PID,
+            security_context: b"",
+            code,
+            uid,
+            parcel: bytes,
+            objects,
+        };
+        let mut compositor = Compositor {
+            windows: &mut self.windows,
+            display: display(),
+            next_node: &mut self.next_node,
+        };
+        self.sessions
+            .answer(SESSION_NODE, (UID, PID), &call, &mut compositor)
+    }
+
+    fn call(&mut self, code: u32, request: &(Vec<u8>, Vec<u64>)) -> Answer {
+        self.call_as(UID, code, request)
+    }
+}
+
+fn exception(answer: &Answer) -> i32 {
+    i32::from_le_bytes(answer.parcel.bytes[..4].try_into().unwrap())
+}
+
+/// The bytes after the input channel, where the reply names no object.
+fn after_channel(bytes: &[u8]) -> &[u8] {
+    let size = i32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
+    &bytes[16 + size..]
+}
+
+/// The bytes after the surface's layer id and name.
+fn after_surface_name<'b>(bytes: &'b [u8], offsets: &[u64]) -> &'b [u8] {
+    let at = offsets[1] as usize + 28;
+    let mut reader = Reader::new(&bytes[at..]);
+    reader.i32().unwrap();
+    reader.string().unwrap();
+    &bytes[bytes.len() - reader.remaining()..]
+}
+
+#[test]
+fn the_counter_adds_lays_out_draws_and_removes_its_window() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+
+    // addToDisplayAsUser: the window, its channel and the captured insets.
+    let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    assert_eq!(exception(&added), 0, "{:?}", added.parcel.bytes);
+    let (expected, expected_objects) = line("54", "reply");
+    assert_eq!(added.parcel.bytes[..16], expected[..16], "result 3");
+    assert_eq!(
+        after_channel(&added.parcel.bytes),
+        after_channel(&expected),
+        "insets, controls, attached frame and size compat scale"
+    );
+    assert_eq!(added.parcel.offsets.len(), expected_objects.len());
+    assert!(added.parcel.input_channel && added.parcel.window_channel().unwrap());
+    assert!(added.drawn.is_none());
+    assert_eq!(*app.watched.borrow(), [WINDOW]);
+    let window = &bench.sessions.windows[0];
+    let (app_window, token, composer) = (window.app, window.token, window.composer);
+    assert_eq!((token, composer), (FIRST_NODE, FIRST_NODE + 1));
+    assert!(
+        bench.windows.owns(composer, PID, UID),
+        "the app's composer client"
+    );
+    assert!(
+        bench.windows.scene().windows.is_empty(),
+        "hidden until drawn"
+    );
+
+    // The channel's other end reaches the app.
+    let socket = added.parcel.file.as_ref().unwrap().try_clone().unwrap();
+    let client = PacketStream::new(UnixStream::from(std::os::fd::OwnedFd::from(socket))).unwrap();
+    let seq = bench.sessions.windows[0]
+        .connection
+        .publish(
+            &Outgoing::Focus {
+                event_id: 1,
+                has_focus: true,
+            },
+            Instant::now(),
+        )
+        .unwrap();
+    let mut buffer = [0; 64];
+    let packet = client.receive(&mut buffer, false).unwrap().unwrap();
+    assert_eq!(packet.count, 16, "a focus message");
+    assert_eq!(buffer[4..8], seq.to_le_bytes());
+
+    // The back callback, then the first relayout, with a new surface.
+    assert!(
+        bench
+            .call(SET_ON_BACK_INVOKED_CALLBACK_INFO, &received("59"))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    assert_eq!(
+        bench.sessions.windows[0].back.map(|back| back.callback),
+        Some(Binder::Handle(WINDOW))
+    );
+    let first = bench.call(RELAYOUT, &received("61"));
+    let mut reply = Reader::with_objects(&first.parcel.bytes, &first.parcel.offsets);
+    let words: Vec<i32> = (0..7).map(|_| reply.i32().unwrap()).collect();
+    assert_eq!(
+        words,
+        [0, 3, 1, 0, 0, 1200, 2667],
+        "first time, new surface, the app's frame"
+    );
+    let (expected, expected_objects) = line("61", "reply");
+    assert_eq!(first.parcel.offsets.len(), expected_objects.len());
+    // The surface names the window's layer, created hidden for this app.
+    let layer_at = first.parcel.offsets[1] as usize;
+    let layer = u64::from_le_bytes(
+        first.parcel.bytes[layer_at + 8..layer_at + 16]
+            .try_into()
+            .unwrap(),
+    );
+    assert_eq!(layer, app_window.surface.binder());
+    let client_at = first.parcel.offsets[0] as usize;
+    let client_node = u64::from_le_bytes(
+        first.parcel.bytes[client_at + 8..client_at + 16]
+            .try_into()
+            .unwrap(),
+    );
+    assert_eq!(client_node, composer);
+    // Past the layer's name, the reply is the capture's: transform hint,
+    // size, format, insets, controls, sync and the activity window.
+    assert_eq!(
+        after_surface_name(&first.parcel.bytes, &first.parcel.offsets),
+        after_surface_name(&expected, &expected_objects),
+    );
+    let second = bench.call(RELAYOUT, &received("70"));
+    assert_eq!(second.parcel.bytes[4..8], 0i32.to_le_bytes(), "nothing new");
+
+    // finishDrawing shows the window once and reports the first frame.
+    let drawn = bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!(drawn.drawn, Some(PID));
+    let scene = bench.windows.scene();
+    assert_eq!(scene.windows.len(), 1);
+    assert_eq!(scene.windows[0].layer, app_window.surface);
+    assert_eq!(scene.windows[0].inverse_scale, 1. / 0.9);
+    assert_eq!(scene.windows[0].sink.pid, PID);
+    assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, None);
+
+    // The back callback is cleared, then the window removed.
+    bench.call(SET_ON_BACK_INVOKED_CALLBACK_INFO, &received("79"));
+    assert_eq!(bench.sessions.windows[0].back, None);
+    let removed = bench.call(REMOVE, &received("80"));
+    assert_eq!(removed.parcel.bytes, 0i32.to_le_bytes());
+    assert!(bench.sessions.windows.is_empty());
+    assert!(bench.windows.scene().windows.is_empty());
+    assert!(!bench.windows.owns(composer, PID, UID));
+    assert_eq!(bench.windows.scene().owner(app_window.surface), None);
+    // The app sees its channel close.
+    assert!(client.receive(&mut buffer, false).unwrap().is_none());
+    // Removing an unknown window is not an error, as in r1.
+    assert_eq!(
+        bench.call(REMOVE, &received("80")).parcel.bytes,
+        0i32.to_le_bytes()
+    );
+}
+
+#[test]
+fn only_the_activity_of_a_started_process_adds_one_window() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    // Another uid on the session.
+    assert_eq!(
+        exception(&bench.call_as(UID + 1, ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_SECURITY
+    );
+    // A token that is not the activity's.
+    let mut process = counter();
+    process.activity_token = ACTIVITY_TOKEN + 1;
+    bench.sessions.admit(process);
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_ARGUMENT
+    );
+    // A process the composition did not start.
+    bench.sessions.processes.clear();
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_STATE
+    );
+    assert!(bench.windows.scene().windows.is_empty());
+    assert_eq!(bench.next_node, FIRST_NODE, "no node spent on a refusal");
+
+    bench.sessions.admit(counter());
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        0
+    );
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_STATE,
+        "duplicate"
+    );
+    assert_eq!(bench.sessions.windows.len(), 1);
+}
+
+#[test]
+fn drawing_waits_for_the_surface_and_hiding_is_refused() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &received("61"))),
+        EX_ILLEGAL_ARGUMENT,
+        "no window yet"
+    );
+    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let drawn = bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!((exception(&drawn), drawn.drawn), (EX_ILLEGAL_STATE, None));
+    // A relayout that hides the window comes with the stop path.
+    let (mut bytes, objects) = received("61");
+    let visibility = bytes.len() - 4 * 4;
+    bytes[visibility..visibility + 4].copy_from_slice(&8i32.to_le_bytes());
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &(bytes, objects))),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(!bench.sessions.windows[0].laid_out);
+}
+
+#[test]
+fn the_window_goes_with_its_client_or_its_session() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench.call(RELAYOUT, &received("61"));
+    bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!(bench.windows.scene().windows.len(), 1);
+    bench.sessions.died(u64::from(WINDOW), &mut bench.windows);
+    assert!(bench.sessions.windows.is_empty());
+    assert!(bench.windows.scene().windows.is_empty());
+
+    let mut bench = Bench::new(&app);
+    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench
+        .sessions
+        .released(SESSION_NODE + 1, &mut bench.windows);
+    assert_eq!(bench.sessions.windows.len(), 1, "another session");
+    bench.sessions.released(SESSION_NODE, &mut bench.windows);
+    assert!(bench.sessions.windows.is_empty());
+}

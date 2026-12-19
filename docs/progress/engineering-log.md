@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · QuickCore window session, stage C (19/12/2026)
+
+On branch `quickcore/aet-169`. The [AET-169](../../tasks/169-quickcore-autoridade.md) window session now has an authority that does not depend on the SystemServer. It shares the host service with the compositor (decision (b) of G9.9.3b). Its routing is composed in G12.5.
+
+| Part | Change | Evidence |
+| --- | --- | --- |
+| App window layer | `open_app_window`, `show_app_window` and `close_app_window`, owned by the window authority | full lifecycle, 0.9 scale and refusals |
+| Input connection | one connection per window over a `PacketStream`, r1 wait queue and ANR at 5 s | sequence numbers, out-of-order answers, ANR, bound, breakage |
+| Session | `addToDisplayAsUser`, `relayout`, `finishDrawing`, back callback and `remove`; codecs for the post-draw `Transaction` and `OnBackInvokedCallbackInfo` | captured Counter conversation: the add reply matches after the channel, the relayout reply after the layer name; channel delivery and close; 7 refusals; death and release |
+
+Reading of r1 source and captures, not a differential test. `cargo test --release --features keystore --lib`: 564 passed, 5 ignored. Clippy with `-D warnings`, with and without `keystore`: clean.
+
 ### AET-170 · Platform compatibility config and scale-independent display, implementation (19/12/2026)
 
 On branch `quickcore/aet-169`. The session had no `/system/etc/compatconfig`, and r1 `CompatConfig` enables a change it does not know, so every `@Disabled` change applied to every app, including the 0.9 downscale the Counter ran at. The eight XMLs now come from the `system.img` fixed in `reference.lock`, which is also where the session's jars come from: 272 changes, 64 of them disabled. They are published from the immutable store, and the display stack takes the app's extent from its compatibility scale instead of 1200×2667. Unit and harness checks only. Steps 4 and 5 (override controls, a new reference capture, M00) are batch validation. [Task](../../tasks/170-configuracao-de-compatibilidade.md)

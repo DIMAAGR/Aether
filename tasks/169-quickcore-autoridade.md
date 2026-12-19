@@ -147,16 +147,16 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
   - [x] G9.6 `checkPermissionForDevice` (257) pela verificação injetada da autoridade de permissões do G7; os quatro pedidos capturados recebem -1.
   - [x] G9.7 `getContentProvider("settings")` (30): `ContentProviderHolder` com `ProviderInfo` (novo `ComponentInfo` comum a `ActivityInfo`), o handle do nó da autoridade de settings, a conexão como binder simples e `noReleaseNeeded`. Só o processo ligado, com o próprio pacote, autoridade `settings` e usuário 0. **A resposta capturada sai byte a byte**; a reencenação passa a 13 respostas. O `ProviderInfo` do SettingsProvider entra pela composição (G12.3).
   - [ ] G9.8 Encerramento ordenado conduzido pelo QuickCore. Feito na autoridade: `finish()` envia perda de foco e pausa, `activityPaused` traz a destruição e `activityDestroyed` fecha o estado. Falta a saída do processo, com a composição (G12).
-  - [ ] G9.9 Acoplamento com a autoridade de janelas (seção 10 do [plano](../docs/architecture/quickcore.md)), pelos códigos da captura do G9.1.
+  - [x] G9.9 Acoplamento com a autoridade de janelas (seção 10 do [plano](../docs/architecture/quickcore.md)), pelos códigos da captura do G9.1.
     - [x] G9.9.1 `display` 1, 5, 41 e 55 ([display_manager.rs](../src/subsystems/android/display/display_manager.rs)). O `DisplayInfo` r1 do display embutido é derivado da `DisplayConfiguration` (tamanhos, densidade, taxa e forma). Os demais campos são os que o r1 informa sobre o SurfaceFlinger do Aether: um modo, sem cutout, HDR nem cantos arredondados, e sempre ligado. Há um callback por processo, como no r1, retido até a morte do processo. Um novo registro só troca a máscara. Eventos que exigem `MANAGE_DISPLAYS` e callback nulo são recusados. **As 17 respostas capturadas saem byte a byte**: 13 `getDisplayInfo`, 2 registros, o espaço de cor e o `OverlayProperties`.
     - [x] G9.9.2 `window` 4, 41 e 73 ([window_manager.rs](../src/subsystems/android/display/window_manager.rs)):
       - `openSession` dá um nó próprio de `IWindowSession` só a processos iniciados pela composição. Os demais recebem a `IllegalStateException` do `Session` r1. O callback fica retido até a liberação do nó ou a morte do processo, e os nós não são reutilizados.
       - `getCurrentAnimatorScale` devolve o ajuste `animator_duration_scale`.
       - `hasNavigationBar` é falso.
 
-      **As três respostas capturadas saem byte a byte**, com a máscara do G9.2. Até o G9.9.3b, a sessão só responde a ping e interface.
+      **As três respostas capturadas saem byte a byte**, com a máscara do G9.2. Os códigos de janela da sessão ficam com a [sessão de janelas](../src/subsystems/android/display/window_session.rs) (G9.9.3b.4). Até a composição do G12.5, o nó de sessão só responde a ping e interface.
     - Fato da captura: o Counter roda com escala de compatibilidade 0,9 (quadros de 1200×2667). A causa, lida no r1, é a falta de `etc/compatconfig` na sessão ([AET-170](170-configuracao-de-compatibilidade.md)). Os codecs e a autoridade de janelas tomam a escala do `CompatibilityInfo` como entrada.
-    - [ ] G9.9.3 `IWindowSession` 2 (`addToDisplayAsUser`, com `InputChannel`), 6 (`relayout`, com `SurfaceControl`), 10 (`finishDrawing`), 40 (`setOnBackInvokedCallbackInfo`) e 4 (`remove`), sobre a autoridade de janelas e o SurfaceFlinger Rust.
+    - [x] G9.9.3 `IWindowSession` 2 (`addToDisplayAsUser`, com `InputChannel`), 6 (`relayout`, com `SurfaceControl`), 10 (`finishDrawing`), 40 (`setOnBackInvokedCallbackInfo`) e 4 (`remove`), sobre a autoridade de janelas e o SurfaceFlinger Rust.
       - [x] G9.9.3a Codecs r1 da sessão de janelas ([window_parcels.rs](../src/subsystems/android/display/window_parcels.rs)):
         - leitura do `WindowManager.LayoutParams`, inclusive os dois booleanos de taxa de quadros que o r1 escreve sob flag;
         - escrita do `InputChannel` nativo, com nome, socket e token;
@@ -164,7 +164,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
         - escrita de `ClientWindowFrames`, `SurfaceControl` (parte Java e nativa) e `WindowRelayoutResult`.
 
         **Os três `LayoutParams` capturados são lidos até o fim**, e as respostas do `addToDisplayAsUser` e dos dois `relayout` saem byte a byte, com a máscara do G9.2. Spans no título, insets fornecidos e parâmetros por rotação são recusados. O `ActivityWindowInfo` ganhou um escritor comum.
-      - [ ] G9.9.3b Autoridade da sessão: a camada e o cliente de composição no SurfaceFlinger Rust, o canal de entrada, `finishDrawing`, o callback de voltar e `remove`. Investigação de 19/12 (leitura de código):
+      - [x] G9.9.3b Autoridade da sessão: a camada e o cliente de composição no SurfaceFlinger Rust, o canal de entrada, `finishDrawing`, o callback de voltar e `remove`. Investigação de 19/12 (leitura de código):
         - **Fato:** o SurfaceFlinger Rust só admite três principais, definidos por uid e contexto SELinux fixos (`surface_flinger.rs`, `dispatch`): o `system_server`, a HOME e os probes 10009/10010. As camadas de uma janela de app são criadas pelo cliente de composição do `system_server`. A cena aceita canais de entrada só do uid 1000 e com escala 1,1111112 ([AET-170](170-configuracao-de-compatibilidade.md)).
         - **Fato:** na referência, o `InputDispatcher` do `libandroid_servers`, dentro do `system_server`, cria o par do canal e guarda o lado servidor. Ele recebe as `WindowInfo` do SurfaceFlinger como ouvinte. Sem o `system_server`, o regime QuickCore precisa de um dono para esse lado.
         - **Opções:**
@@ -190,7 +190,22 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
           - O ANR acontece quando o evento mais antigo passa dos 5 s do `WindowInfo`. A fila tem limite de 64. A conexão quebra quando o app fecha a ponta. Um evento vindo do app é recusado.
           - Testes: numeração e respostas fora de ordem, ANR pelo mais antigo, limite da fila, quebra e recusa, linha do tempo.
           - **Para a composição (G12):** o domínio Binder hoje só deixa um canal de entrada sair de uma resposta do principal `SystemServer` (`domain.rs`, `parcel.input_channel`). No regime QuickCore, quem responde ao `addToDisplayAsUser` é a autoridade de janelas no serviço hospedeiro. A regra passa a admitir esse principal, e só nesse regime, sem afrouxar as demais condições: resposta com arquivos, `window_add` do chamador e `window_channel()` válido.
-        - [ ] G9.9.3b.4 Sessão: `addToDisplayAsUser`, `relayout`, `finishDrawing` (chama `window_drawn`), callback de voltar e `remove`.
+        - [x] G9.9.3b.4 Sessão: `addToDisplayAsUser`, `relayout`, `finishDrawing` (chama `window_drawn`), callback de voltar e `remove` ([window_session.rs](../src/subsystems/android/display/window_session.rs)).
+          - Pela decisão (b), a sessão age direto sobre a `WindowAuthority` do compositor. Os nós dela (token do canal e cliente de composição do app) saem do contador do próprio SurfaceFlinger. O `SurfaceControl` passa a levar nós locais, e não handles: o tipo do objeto muda, o resto do parcel não.
+          - `addToDisplayAsUser` só aceita a janela base da atividade de um processo admitido pela composição: token da atividade, display 0, usuário do uid, uma janela por processo. A autoridade abre a janela oculta com o fator de compatibilidade, cria o par do canal, guarda a ponta servidora numa `Connection` e devolve a do app com `ADD_FLAG_IN_TOUCH_MODE | ADD_FLAG_APP_VISIBLE` (3). O `IWindow` fica vigiado, e a morte dele fecha a janela.
+          - `relayout` só visível. O primeiro devolve `RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED` (3) e os seguintes 0, com o quadro na escala inversa do app. O formato é `TRANSLUCENT` para janela com aceleração por hardware, como no `WindowStateAnimator` r1. Esconder a janela fica com o caminho de parada (G9.8).
+          - `finishDrawing` lê a `Transaction` pós-desenho (codec novo) e só aceita uma que não muda nada, como a da referência, que só nomeia a transação do app que incorporou. O primeiro mostra a janela com o canal e informa o pid para o `window_drawn`. Os seguintes não repetem.
+          - O callback de voltar fica registrado (codec `OnBackInvokedCallbackInfo`). O despacho de voltar entra com o caminho de entrada, na etapa D. `remove` fecha a janela, desconecta o cliente de composição e fecha o canal. Um token desconhecido é ignorado, como no `removeClientToken` r1.
+          - Os erros que o r1 devolve como resultado negativo (`ADD_BAD_APP_TOKEN`, `ADD_DUPLICATE_ADD`) saem como exceção. Nenhum caso observado precisa do código, e os parâmetros de saída deles não têm captura de referência.
+          - Constantes lidas no `WindowManagerGlobal.java` r1. Formatos lidos no `SurfaceComposerClient.cpp`, no `LayerState.cpp` e no `OnBackInvokedCallbackInfo.java` r1, todos de android-15.0.0_r1.
+          - **Testes, sobre a conversa capturada do Counter (54, 59, 61, 64, 70, 79 e 80):**
+            - a resposta do `addToDisplayAsUser` é igual à captura no resultado e em tudo depois do canal;
+            - a do primeiro `relayout` é igual à captura em tudo depois do nome da camada;
+            - o canal entrega uma mensagem de foco ao app, e o app vê o canal fechar no `remove`;
+            - as recusas cobrem outro uid, token alheio, processo não admitido, janela duplicada, `relayout` sem janela, desenho antes da superfície e janela escondida;
+            - morte do `IWindow` e liberação da sessão fecham a janela.
+
+            Leitura de código e captura, não teste diferencial. A ordem `addToDisplay` → `finishDrawing` → entrada ainda será medida na etapa D.
     - [x] G9.9.4 Os dois `scheduleEnterAnimationComplete` (`IApplicationThread` 44). Leitura do r1: sem transições do Shell (não há SystemUI), `ActivityRecord.setVisibility(true)` avisa uma vez que não há animação de entrada, e o `AppTransition` legado avisa de novo ao terminar. As duas chamadas levam o mesmo token, logo após o primeiro `finishDrawing`. A autoridade expõe `window_drawn()`, que envia as duas uma única vez e só com a atividade retomada. A sessão de janelas chama esse método (G9.9.3b). **A reencenação passa a reproduzir as 9 chamadas ao app, byte a byte.** Num aparelho com Shell, o aviso seria único pela `Transition`. A diferença é da referência sem SystemUI e fica registrada para a etapa D.
 - [ ] G10. Fachadas e ofertas sob demanda.
   - [x] G10.1 As cinco fachadas observadas no Counter, num serviço com um nó por fachada ([facades.rs](../src/subsystems/android/facades.rs)). A resposta de cada uma foi tirada do código r1, para a capacidade inativa:
@@ -209,6 +224,12 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
   - [ ] G12.2 Remover os `expect(dead_code)` dos módulos do G5 ao G9 ao compô-los.
   - [ ] G12.3 Derivar da imagem o `ProviderInfo` do SettingsProvider (`ApplicationInfo` de pacote de sistema: uid 1000, `sharedUserId`, `privapp`), hoje uma entrada da composição comparada com a captura.
   - [ ] G12.4 Entregar à autoridade de atividades os modelos de `bindApplication` e do lançamento: serviços comuns presentes no regime, `Configuration` do display, `coreSettings`, mapa de fontes e `ActivityInfo` do pacote.
+  - [ ] G12.5 Compor a sessão de janelas no serviço hospedeiro do SurfaceFlinger (decisão (b) do G9.9.3b):
+    - registrar `window` nele;
+    - rotear os códigos de sessão para `WindowSessions`, com o contador de nós do compositor;
+    - levar o `drawn` ao `window_drawn` da autoridade de atividades;
+    - admitir os processos iniciados com o fator do `CompatibilityInfo`;
+    - fazer a regra do domínio aceitar o `input_channel` desse principal (G9.9.3b.3).
 
 ## Etapas D a G — validação, correção, revalidação e desempenho
 

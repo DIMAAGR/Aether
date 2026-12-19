@@ -176,8 +176,8 @@ fn the_captured_relayout_replies_are_written() {
             bottom: 2667,
         };
         let surface = SurfaceControl {
-            client: 1,
-            layer: 2,
+            client: 5,
+            layer: (1 << 32) + 49,
             layer_id: 49,
             name: "dev.aether.probes.counter/dev.aether.visualprobes.CounterActivity".into(),
             transform_hint: 0,
@@ -227,4 +227,57 @@ fn an_unscaled_app_sees_the_display_without_cutout() {
         (scaled.display_frame.right, scaled.display_frame.bottom),
         (1200, 2667)
     );
+}
+
+#[test]
+fn the_captured_post_draw_transaction_changes_nothing() {
+    let (bytes, objects) = line("64", "request");
+    let parcel = received(&bytes, &objects);
+    let mut reader = Reader::with_objects(&parcel, &objects);
+    reader.interface(SESSION).unwrap();
+    assert_eq!(reader.binder().unwrap(), Binder::Handle(WINDOW));
+    // It names the one app transaction it merged; then the sequence.
+    assert_eq!(post_draw_transaction(&mut reader).unwrap(), 1);
+    assert_eq!(word(&mut reader), 0);
+    assert!(reader.is_empty());
+
+    // A layer state in it is refused: nothing in this recorte applies one.
+    const LAYER_STATES: usize = 100 + 124;
+    let mut changed = parcel.clone();
+    assert_eq!(
+        &changed[LAYER_STATES..LAYER_STATES + 4],
+        &0i32.to_le_bytes()
+    );
+    changed[LAYER_STATES..LAYER_STATES + 4].copy_from_slice(&1i32.to_le_bytes());
+    let mut reader = Reader::with_objects(&changed, &objects);
+    reader.interface(SESSION).unwrap();
+    reader.binder().unwrap();
+    assert_eq!(
+        post_draw_transaction(&mut reader).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+}
+
+#[test]
+fn the_captured_back_callbacks_are_read() {
+    let read = |id| {
+        let (bytes, objects) = line(id, "request");
+        let parcel = received(&bytes, &objects);
+        let mut reader = Reader::with_objects(&parcel, &objects);
+        reader.interface(SESSION).unwrap();
+        assert_eq!(reader.binder().unwrap(), Binder::Handle(WINDOW));
+        let info = BackCallback::read(&mut reader).unwrap();
+        assert!(reader.is_empty());
+        info
+    };
+    // Registered while the activity starts, cleared before `remove`.
+    assert_eq!(
+        read("59"),
+        Some(BackCallback {
+            callback: Binder::Handle(WINDOW),
+            priority: 0,
+            animation: false,
+        })
+    );
+    assert_eq!(read("79"), None);
 }

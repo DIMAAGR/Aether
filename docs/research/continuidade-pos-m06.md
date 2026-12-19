@@ -6,6 +6,20 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12 · **AET-169 G9.9.3b.2–4: janela de app, despachante e sessão de janelas** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - G9.9.3b.2: camada da janela de app na autoridade de janelas (`display/window_authority.rs`).
+  - G9.9.3b.3: conexão de entrada por janela (`display/input_dispatcher.rs`).
+  - G9.9.3b.4: sessão de janelas (`display/window_session.rs`), com `addToDisplayAsUser`, `relayout`, `finishDrawing`, callback de voltar e `remove`. Os codecs novos são a `Transaction` pós-desenho e o `OnBackInvokedCallbackInfo`. O `SurfaceControl` passa a levar nós locais. Com isso, G9.9 está completo na etapa C.
+  - Roadmap: o Pós-M06 conta as tarefas de otimização da campanha (150–152, 156, 157, 168–170). O MARCOS mostra as subtarefas marcadas.
+  - Lib: 564 testes aprovados e 5 ignorados. Clippy limpo nas duas configurações.
+- **Pendente:**
+  - G12.5: compor a sessão no serviço hospedeiro do SurfaceFlinger. Isso inclui o contador de nós comum, o `window_drawn` e a regra do domínio para o `input_channel`.
+  - G9.8, G10.2–G12 e as etapas D–G.
+  - AET-170 passos 4 e 5, que são validação em lote.
+- **Reprodução:** `CARGO_INCREMENTAL=0 cargo test --release --features keystore --lib window_session`.
+
 19/12 · **AET-169 G9.9.3b.1 e AET-170 passos 1–3** (branch `quickcore/aet-169`).
 
 - **Feito:**

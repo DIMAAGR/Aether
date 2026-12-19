@@ -4,8 +4,9 @@
 //! - `openSession` gives a process the composition started its own
 //!   `IWindowSession` node, as r1 `Session` does for a process ATMS knows.
 //!   The session keeps the `IWindowSessionCallback` until it is released or
-//!   its process dies. Adding and laying out windows comes with the session
-//!   authority (G9.9.3b); until then a session answers only ping and
+//!   its process dies. Its window codes belong to
+//!   [`super::window_session`], which the composition reaches with the
+//!   compositor (G12.5); until then a session answers only ping and
 //!   interface.
 //! - `getCurrentAnimatorScale` is the animator duration scale setting.
 //! - `hasNavigationBar` is false: this runtime shows no system bars.
@@ -218,7 +219,7 @@ impl<A: App> Service for WindowManager<'_, A> {
                 OPEN_SESSION | GET_CURRENT_ANIMATOR_SCALE | HAS_NAVIGATION_BAR | PING | INTERFACE
             )
         } else {
-            // A session of a live process; its window codes come with G9.9.3b.
+            // A session of a live process; its window codes come with G12.5.
             self.session(node).is_some() && matches!(code, PING | INTERFACE)
         };
         if known { 0 } else { STATUS_CODE }

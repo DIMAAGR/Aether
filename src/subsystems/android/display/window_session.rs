@@ -1,0 +1,594 @@
+//! The window authority of an `IWindowSession` (AET-169 G9.9.3b.4): the
+//! app windows a session adds, lays out, draws and removes, as r1
+//! `WindowManagerService` keeps them.
+//!
+//! Decision (b) of G9.9.3b: the session shares the host service with the
+//! compositor. It works on the compositor's [`WindowAuthority`] directly, and
+//! its nodes (the input token and the app's composer client) come from the
+//! compositor's own counter. The composition (G12) routes the session codes
+//! of a [`super::window_manager`] session here and tells the activity
+//! authority when a window drew its first frame.
+//!
+//! - `addToDisplayAsUser` (2): the base application window of the process's
+//!   activity, on display 0 and the process's user. The authority opens the
+//!   window (hidden, with the app's compat factor), makes the input channel
+//!   pair, keeps the server end and answers the client end with r1
+//!   `ADD_FLAG_IN_TOUCH_MODE | ADD_FLAG_APP_VISIBLE`.
+//! - `relayout` (6): visible only. The first one reports
+//!   `RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED`; every one
+//!   answers the frames seen through the app's inverse scale, the
+//!   configurations, the surface and the insets.
+//! - `finishDrawing` (10, oneway): with a post-draw transaction that changes
+//!   nothing, the first one shows the window and gives it its input channel.
+//! - `setOnBackInvokedCallbackInfo` (40, oneway): the window's back callback
+//!   is recorded; dispatching back comes with the input path (stage D).
+//! - `remove` (4): closes the window. An unknown token is ignored, as r1
+//!   `removeClientToken` does.
+//!
+//! Errors r1 reports as negative results (`ADD_BAD_APP_TOKEN`,
+//! `ADD_DUPLICATE_ADD`…) are refused with an exception here: no observed
+//! case needs the result code, and its out parameters have no reference
+//! capture.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+use super::{
+    DisplayConfiguration,
+    input_dispatcher::Connection,
+    scene,
+    window_authority::{AppWindow, WindowAuthority},
+    window_parcels::{
+        BackCallback, ClientWindowFrames, InputChannel, InsetsState, LayoutParams, Relayout,
+        SESSION, SurfaceControl, add_to_display_reply, post_draw_transaction,
+    },
+};
+use crate::{
+    platforms::packet_stream::PacketStream,
+    subsystems::android::{
+        activity::{
+            authority::App,
+            configuration::{Configuration, Rect},
+            transaction::ActivityWindowInfo,
+        },
+        binder::{
+            Parcel,
+            host_service::Call,
+            wire::{Binder, Reader, Writer},
+        },
+    },
+};
+use std::{io, sync::Arc};
+
+pub(super) const ADD_TO_DISPLAY_AS_USER: u32 = 2;
+pub(super) const REMOVE: u32 = 4;
+pub(super) const RELAYOUT: u32 = 6;
+pub(super) const FINISH_DRAWING: u32 = 10;
+pub(super) const SET_ON_BACK_INVOKED_CALLBACK_INFO: u32 = 40;
+
+// r1 `WindowManagerGlobal`.
+const ADD_FLAG_IN_TOUCH_MODE: i32 = 0x1;
+const ADD_FLAG_APP_VISIBLE: i32 = 0x2;
+const RELAYOUT_RES_FIRST_TIME: i32 = 0x1;
+const RELAYOUT_RES_SURFACE_CHANGED: i32 = 0x2;
+// r1 `WindowManager.LayoutParams` and `View`.
+const TYPE_BASE_APPLICATION: i32 = 1;
+const FLAG_HARDWARE_ACCELERATED: i32 = 0x0100_0000;
+const VISIBLE: i32 = 0;
+// r1 `PixelFormat.TRANSLUCENT`: what `WindowStateAnimator` asks for a
+// hardware accelerated window.
+const TRANSLUCENT: i32 = -3;
+const PER_USER_RANGE: u32 = 100_000;
+/// One base window per activity; a process runs one activity here.
+const MAX_WINDOWS: usize = 8;
+
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
+const EX_ILLEGAL_STATE: i32 = -5;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+
+/// A process the composition started, with what its windows need: the
+/// activity token (a node of the activity authority), the compat factor of
+/// its `CompatibilityInfo`, its configurations (global, override and
+/// merged) and the activity's window info.
+pub(crate) struct Process {
+    pub(crate) uid: u32,
+    pub(crate) pid: u32,
+    pub(crate) activity_token: u64,
+    pub(crate) factor: f32,
+    pub(crate) configurations: [Configuration; 3],
+    pub(crate) window: ActivityWindowInfo,
+}
+
+/// What the session shares with the compositor in its host service.
+pub(super) struct Compositor<'s, 'a> {
+    pub(super) windows: &'s mut WindowAuthority<'a>,
+    pub(super) display: DisplayConfiguration,
+    /// The host service's next free node, the compositor's own counter.
+    pub(super) next_node: &'s mut u64,
+}
+
+impl Compositor<'_, '_> {
+    fn node(&mut self) -> Result<u64, Refusal> {
+        let node = *self.next_node;
+        *self.next_node = node
+            .checked_add(1)
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "no node left"))?;
+        Ok(node)
+    }
+}
+
+/// The session's answer, and the process whose activity window drew its
+/// first frame: the composition tells the activity authority
+/// (`ActivityAuthority::window_drawn`).
+pub(super) struct Answer {
+    pub(super) parcel: Parcel,
+    pub(super) drawn: Option<u32>,
+}
+
+struct Window {
+    session: u64,
+    /// The app's `IWindow`, watched for its death.
+    client: u32,
+    uid: u32,
+    pid: u32,
+    title: String,
+    package: String,
+    flags: i32,
+    format: i32,
+    factor: f32,
+    app: AppWindow,
+    /// The server end of the input channel.
+    connection: Connection,
+    /// The input channel's token.
+    token: u64,
+    /// The app's composer client, given with the surface.
+    composer: u64,
+    laid_out: bool,
+    shown: bool,
+    back: Option<BackCallback>,
+}
+
+impl Window {
+    /// r1 `WindowState` names: the identity hash, then the title.
+    fn name(&self) -> String {
+        format!("{:x} {}", self.token, self.title)
+    }
+}
+
+pub(super) struct Refusal {
+    exception: i32,
+    reason: String,
+}
+
+fn refused(exception: i32, reason: impl Into<String>) -> Refusal {
+    Refusal {
+        exception,
+        reason: reason.into(),
+    }
+}
+
+fn malformed(error: io::Error) -> Refusal {
+    if error.kind() == io::ErrorKind::Unsupported {
+        refused(EX_UNSUPPORTED_OPERATION, "unsupported parcel content")
+    } else {
+        refused(EX_BAD_PARCELABLE, "malformed request")
+    }
+}
+
+fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
+    if request.is_empty() {
+        Ok(())
+    } else {
+        Err(malformed(io::ErrorKind::InvalidData.into()))
+    }
+}
+
+fn client(request: &mut Reader<'_>) -> Result<u32, Refusal> {
+    match request.binder().map_err(malformed)? {
+        Binder::Handle(handle) => Ok(handle),
+        _ => Err(refused(EX_ILLEGAL_ARGUMENT, "window is not the app's")),
+    }
+}
+
+fn layout_params(request: &mut Reader<'_>) -> Result<Option<LayoutParams>, Refusal> {
+    match request.i32().map_err(malformed)? {
+        0 => Ok(None),
+        1 => LayoutParams::read(request).map(Some).map_err(malformed),
+        _ => Err(malformed(io::ErrorKind::InvalidData.into())),
+    }
+}
+
+fn whole(extent: [i32; 2]) -> Rect {
+    Rect {
+        left: 0,
+        top: 0,
+        right: extent[0],
+        bottom: extent[1],
+    }
+}
+
+pub(super) struct WindowSessions<'a, A: App> {
+    app: &'a A,
+    processes: Vec<Process>,
+    windows: Vec<Window>,
+}
+
+impl<'a, A: App> WindowSessions<'a, A> {
+    pub(super) fn new(app: &'a A) -> Self {
+        Self {
+            app,
+            processes: Vec::new(),
+            windows: Vec::new(),
+        }
+    }
+
+    /// The composition admits a process it started.
+    pub(super) fn admit(&mut self, process: Process) {
+        self.processes
+            .retain(|known| (known.uid, known.pid) != (process.uid, process.pid));
+        self.processes.push(process);
+    }
+
+    fn process(&self, uid: u32, pid: u32) -> Option<&Process> {
+        self.processes
+            .iter()
+            .find(|process| (process.uid, process.pid) == (uid, pid))
+    }
+
+    fn window(&mut self, session: u64, client: u32) -> Option<&mut Window> {
+        self.windows
+            .iter_mut()
+            .find(|window| (window.session, window.client) == (session, client))
+    }
+
+    /// A call to the session node `session`, which `owner` (uid and pid)
+    /// opened. A one-way call has no caller pid; its uid must still be the
+    /// owner's.
+    pub(super) fn answer(
+        &mut self,
+        session: u64,
+        owner: (u32, u32),
+        call: &Call<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Answer {
+        let result = if call.uid != owner.0 {
+            Err(refused(EX_SECURITY, "not the session's process"))
+        } else {
+            self.dispatch(session, owner, call, compositor)
+        };
+        result.unwrap_or_else(|Refusal { exception, reason }| {
+            eprintln!(
+                "window-session: unanswered node={session} code={} uid={} exception={exception} reason={reason:?}",
+                call.code, call.uid
+            );
+            let mut reply = Writer::default();
+            reply.i32(exception).string(&reason).i32(0);
+            Answer {
+                parcel: Parcel::new(reply.bytes, Vec::new()),
+                drawn: None,
+            }
+        })
+    }
+
+    fn dispatch(
+        &mut self,
+        session: u64,
+        owner: (u32, u32),
+        call: &Call<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Answer, Refusal> {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request
+            .interface(SESSION)
+            .map_err(|_| refused(EX_SECURITY, "interface"))?;
+        let mut drawn = None;
+        let parcel = match call.code {
+            ADD_TO_DISPLAY_AS_USER => self.add(session, owner, &mut request, compositor)?,
+            RELAYOUT => self.relayout(session, &mut request, compositor)?,
+            FINISH_DRAWING => {
+                drawn = self.finish_drawing(session, &mut request, compositor)?;
+                Parcel::new(Vec::new(), Vec::new())
+            }
+            SET_ON_BACK_INVOKED_CALLBACK_INFO => {
+                let client = client(&mut request)?;
+                let back = BackCallback::read(&mut request).map_err(malformed)?;
+                finish(&request)?;
+                let window = self
+                    .window(session, client)
+                    .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+                window.back = back;
+                Parcel::new(Vec::new(), Vec::new())
+            }
+            REMOVE => {
+                let client = client(&mut request)?;
+                finish(&request)?;
+                if let Some(at) = self
+                    .windows
+                    .iter()
+                    .position(|window| (window.session, window.client) == (session, client))
+                {
+                    let window = self.windows.swap_remove(at);
+                    Self::close(window, compositor.windows);
+                }
+                Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new())
+            }
+            code => return Err(refused(EX_UNSUPPORTED_OPERATION, format!("code {code}"))),
+        };
+        Ok(Answer { parcel, drawn })
+    }
+
+    fn add(
+        &mut self,
+        session: u64,
+        (uid, pid): (u32, u32),
+        request: &mut Reader<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Parcel, Refusal> {
+        let client = client(request)?;
+        let params = layout_params(request)?
+            .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "no layout parameters"))?;
+        let [_visibility, display, user, _requested_visible_types, scales] =
+            [(); 5].map(|()| request.i32());
+        finish(request)?;
+        let (display, user, scales) = (
+            display.map_err(malformed)?,
+            user.map_err(malformed)?,
+            scales.map_err(malformed)?,
+        );
+        let process = self
+            .process(uid, pid)
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process not started by the composition"))?;
+        if display != 0 || user as u32 != uid / PER_USER_RANGE || scales != 1 {
+            return Err(refused(EX_ILLEGAL_ARGUMENT, "display, user or out array"));
+        }
+        if params.kind != TYPE_BASE_APPLICATION {
+            return Err(refused(EX_UNSUPPORTED_OPERATION, "window type"));
+        }
+        if params.token != Binder::Local(process.activity_token) {
+            return Err(refused(EX_ILLEGAL_ARGUMENT, "bad app token"));
+        }
+        if self
+            .windows
+            .iter()
+            .any(|window| window.client == client || window.pid == pid)
+        {
+            return Err(refused(EX_ILLEGAL_STATE, "duplicate add"));
+        }
+        if self.windows.len() == MAX_WINDOWS {
+            return Err(refused(EX_ILLEGAL_STATE, "too many windows"));
+        }
+        let title = params.title.clone().unwrap_or_default();
+        let factor = process.factor;
+        let inverse = 1. / factor;
+        let screen = compositor.display;
+        let app = compositor
+            .windows
+            .open_app_window(&title, uid, pid, factor, screen)
+            .map_err(|error| refused(EX_ILLEGAL_STATE, format!("window: {error:?}")))?;
+        let opened = (|| {
+            let [server, client_end] =
+                PacketStream::pair().map_err(|_| refused(EX_ILLEGAL_STATE, "input channel"))?;
+            let socket = client_end
+                .export_channel()
+                .map_err(|_| refused(EX_ILLEGAL_STATE, "input channel"))?;
+            let token = compositor.node()?;
+            let composer = compositor.node()?;
+            if !compositor.windows.connect(composer, pid, uid) {
+                return Err(refused(EX_ILLEGAL_STATE, "composer client"));
+            }
+            if let Err(error) = self.app.watch(client) {
+                eprintln!("window-session: window watch failed: {error}");
+                compositor.windows.disconnect(composer);
+                return Err(refused(EX_ILLEGAL_STATE, "window not watched"));
+            }
+            Ok((Connection::new(server), socket, token, composer))
+        })();
+        let (connection, socket, token, composer) = match opened {
+            Ok(opened) => opened,
+            Err(refusal) => {
+                compositor.windows.close_app_window(app);
+                return Err(refusal);
+            }
+        };
+        let window = Window {
+            session,
+            client,
+            uid,
+            pid,
+            package: params.package_name.clone().unwrap_or_default(),
+            flags: params.flags,
+            format: if params.flags & FLAG_HARDWARE_ACCELERATED != 0 {
+                TRANSLUCENT
+            } else {
+                params.format
+            },
+            factor,
+            title,
+            app,
+            connection,
+            token,
+            composer,
+            laid_out: false,
+            shown: false,
+            back: None,
+        };
+        let channel = InputChannel {
+            name: format!("{} (client)", window.name()),
+            token,
+        };
+        let insets = InsetsState::for_display(screen.width as i32, screen.height as i32, inverse);
+        let (bytes, offsets) = add_to_display_reply(
+            ADD_FLAG_IN_TOUCH_MODE | ADD_FLAG_APP_VISIBLE,
+            &channel,
+            &insets,
+            1.0,
+        );
+        self.windows.push(window);
+        let mut parcel = Parcel::new(bytes, offsets);
+        parcel.file = Some(Arc::new(socket));
+        parcel.input_channel = true;
+        Ok(parcel)
+    }
+
+    fn relayout(
+        &mut self,
+        session: u64,
+        request: &mut Reader<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Parcel, Refusal> {
+        let client = client(request)?;
+        let params = layout_params(request)?;
+        let [_width, _height, visibility, _flags, _seq, _last_sync] =
+            [(); 6].map(|()| request.i32());
+        finish(request)?;
+        let visibility = visibility.map_err(malformed)?;
+        let screen = compositor.display;
+        let window = self
+            .window(session, client)
+            .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+        if let Some(params) = &params
+            && params.kind != TYPE_BASE_APPLICATION
+        {
+            return Err(refused(EX_UNSUPPORTED_OPERATION, "window type change"));
+        }
+        if visibility != VISIBLE {
+            // Hiding comes with the stop path (G9.8).
+            return Err(refused(EX_UNSUPPORTED_OPERATION, "hidden window"));
+        }
+        let inverse = 1. / window.factor;
+        let extent = scene::app_extent(screen, inverse)
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "compat factor"))?;
+        let result = if window.laid_out {
+            0
+        } else {
+            RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED
+        };
+        let frame = whole(extent);
+        let surface = SurfaceControl {
+            client: window.composer,
+            layer: window.app.surface.binder(),
+            layer_id: window.app.surface.sequence(),
+            name: window.title.clone(),
+            transform_hint: 0,
+            width: 0,
+            height: 0,
+            format: window.format,
+        };
+        let (pid, uid) = (window.pid, window.uid);
+        let process = self
+            .processes
+            .iter()
+            .find(|process| (process.uid, process.pid) == (uid, pid))
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
+        let [global, overrides, merged] = &process.configurations;
+        let (bytes, offsets) = Relayout {
+            result,
+            frames: ClientWindowFrames {
+                frame,
+                display_frame: frame,
+                parent_frame: Rect::default(),
+                compat_scale: 1.0,
+            },
+            configurations: [global, overrides, merged],
+            surface: &surface,
+            insets: InsetsState::for_display(screen.width as i32, screen.height as i32, inverse),
+            sync_seq_id: -1,
+            window: &process.window,
+        }
+        .write();
+        if let Some(window) = self.window(session, client) {
+            window.laid_out = true;
+        }
+        Ok(Parcel::new(bytes, offsets))
+    }
+
+    /// The pid whose window drew its first frame.
+    fn finish_drawing(
+        &mut self,
+        session: u64,
+        request: &mut Reader<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Option<u32>, Refusal> {
+        let client = client(request)?;
+        post_draw_transaction(request).map_err(malformed)?;
+        let _seq = request.i32().map_err(malformed)?;
+        finish(request)?;
+        let screen = compositor.display;
+        let window = self
+            .window(session, client)
+            .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+        if !window.laid_out {
+            return Err(refused(EX_ILLEGAL_STATE, "drawn before its surface"));
+        }
+        if window.shown {
+            return Ok(None);
+        }
+        let inverse = 1. / window.factor;
+        let extent = scene::app_extent(screen, inverse)
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "compat factor"))?;
+        let sink = scene::InputSink {
+            uid: window.uid,
+            pid: window.pid,
+            name: window.name(),
+            config: 0,
+            scale: inverse,
+            endpoint: scene::Endpoint::Channel(scene::Channel {
+                flags: window.flags,
+                extent,
+                panel: false,
+                package: window.package.clone(),
+                occlusion: 0,
+                // No WindowInfo listener holds handles in this regime: the
+                // dispatcher is in the same host service.
+                handles: [0; 3],
+                application: window.title.clone(),
+                crop: window.app.container,
+            }),
+        };
+        compositor
+            .windows
+            .show_app_window(window.app, sink, screen)
+            .map_err(|error| refused(EX_ILLEGAL_STATE, format!("show: {error:?}")))?;
+        window.shown = true;
+        Ok(Some(window.pid))
+    }
+
+    fn close(window: Window, windows: &mut WindowAuthority<'_>) {
+        windows.close_app_window(window.app);
+        windows.disconnect(window.composer);
+        // Dropping the connection closes the server end of the channel.
+        drop(window.connection);
+    }
+
+    /// The session node was released: its windows go, as r1 `Session.binderDied`.
+    pub(super) fn released(&mut self, session: u64, windows: &mut WindowAuthority<'_>) {
+        let (gone, kept) = std::mem::take(&mut self.windows)
+            .into_iter()
+            .partition(|window| window.session == session);
+        self.windows = kept;
+        for window in gone {
+            Self::close(window, windows);
+        }
+    }
+
+    /// A watched `IWindow` died (its handle is the cookie): its window goes.
+    pub(super) fn died(&mut self, cookie: u64, windows: &mut WindowAuthority<'_>) {
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.windows)
+            .into_iter()
+            .partition(|window| u64::from(window.client) == cookie);
+        self.windows = kept;
+        for window in gone {
+            self.processes
+                .retain(|process| (process.uid, process.pid) != (window.uid, window.pid));
+            Self::close(window, windows);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
