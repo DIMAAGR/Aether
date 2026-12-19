@@ -809,7 +809,7 @@ impl Descriptors {
         node: super::procfs::Node,
         flags: u32,
     ) -> Result<i64, super::Pending> {
-        self.open_inner(node.path(), flags, Some(Content::Proc(node, None)))
+        self.open_inner(&node.path(), flags, Some(Content::Proc(node, None)))
     }
 
     fn open_inner(

@@ -95,6 +95,21 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### Build 55 · per-thread CPU contracts and the idle SystemServer cost (19/12/2026)
+
+[AET-168](../../tasks/168-auditoria-servicos-system-server.md#medição-do-regime-estacionário-a2-1912-build-55-em-preparação) measures what the idle SystemServer spends before deciding which services to keep, defer or replace.
+
+- **What changed.** Two guest-kernel contracts:
+  - `tgkill` with a real-time signal Darwin cannot carry now returns `EAGAIN`, as Linux does with a full real-time queue. Before, ART's SIGQUIT thread dump left that call pending and killed SystemServer, and Android sends SIGQUIT to itself when it records an ANR.
+  - `/proc/self/task/<tid>/stat` reports the thread's own user and system ticks from the host, read only when the guest opens it.
+- **Checks.**
+  - Unit tests: 478 passed, 5 ignored. Clippy reports no warnings.
+  - `aether test host`: 3/8 (`suites/m05/20261219-105105-2ef97cda97`). Every failure comes from the same seven uncaught SystemServer thread exceptions as build 54, with no new category.
+- **Findings.**
+  - Idle SystemServer uses 803–855 ms of CPU per 40 s and takes 153–173 interrupt wakeups per second.
+  - About 45% of that CPU is `libstatssocket`'s `socket_writer_queue`, which retries one atom every 5 ms forever because there is no `statsd`.
+  - About 25% is `TetheringManager` polling for a tethering connector that never appears.
+
 ### Build 54 · orderly session shutdown and a wider fatal scan (19/12/2026)
 
 [AET-157](../../tasks/157-qualidade-arquitetural.md#resultado-do-build-54-1912) closes the session through Gate OUT, drain and Free instead of a bare SIGTERM.

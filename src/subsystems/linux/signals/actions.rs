@@ -164,8 +164,17 @@ pub(in crate::subsystems::linux) fn tgkill(args: [u64; 6]) -> Result<i64, Pendin
     }
     let host = if signal == 0 {
         0
+    } else if let Some(host) = host_signal(signal as usize) {
+        host
+    } else if signal >= 32 {
+        // A real-time signal Darwin cannot carry, such as libunwindstack's
+        // thread unwind (33) under ART's SIGQUIT dump. Linux refuses one
+        // when the RT queue is full (RLIMIT_SIGPENDING), and the callers
+        // already take that path: the unwinder records the thread as not
+        // unwound and ART keeps dumping the Java stacks.
+        return Ok(-11); // EAGAIN
     } else {
-        host_signal(signal as usize).ok_or(Pending("tgkill: sinal sem equivalente Darwin"))?
+        return Err(Pending("tgkill: sinal sem equivalente Darwin"));
     };
     crate::subsystems::linux::threads::signal(tid, host)
 }
@@ -238,7 +247,16 @@ pub(in crate::subsystems::linux) fn sigtimedwait(args: [u64; 6]) -> Result<i64, 
 
 #[cfg(test)]
 mod kill_tests {
-    use super::kill;
+    use super::{kill, tgkill};
+
+    #[test]
+    fn a_real_time_signal_without_darwin_equivalent_is_refused_like_a_full_queue() {
+        let own = u64::try_from(crate::platforms::process::pid()).unwrap();
+        assert_eq!(tgkill([own, 1, 33, 0, 0, 0]), Ok(-11));
+        assert_eq!(tgkill([own, 1, 64, 0, 0, 0]), Ok(-11));
+        assert_eq!(tgkill([own, 1, 65, 0, 0, 0]), Ok(-22));
+        assert_eq!(tgkill([own + 1, 1, 33, 0, 0, 0]), Ok(-3));
+    }
 
     #[test]
     fn an_app_probes_itself_and_cannot_signal_another_process() {

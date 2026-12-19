@@ -6,6 +6,19 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 08h00 · **Build 55: contratos de CPU por thread e custo do SystemServer ocioso.** Base 6fa5e3ca.
+
+- **Entregue.** `tgkill` de sinal RT sem equivalente → `EAGAIN` (o despejo SIGQUIT do ART derrubava o SystemServer) e `/proc/self/task/<tid>/stat` com CPU do hospedeiro. Unitários 478/5, clippy limpo. `host` 3/8, só pelas mesmas sete threads da AET-168.
+- **AET-168, medição A2** ([tarefa](../../tasks/168-auditoria-servicos-system-server.md)). Instrumento `tasks/evidencias/168/steady_state.py`; lotes fixados em `suites/aet-168/`.
+  - SystemServer ocioso: cerca de 2% de um núcleo e cerca de 160 wakeups/s.
+  - Atribuição: 45% vai para o `socket_writer_queue` do `libstatssocket`, que repete um atom a cada 5 ms sem `statsd`. 25% vai para a sondagem do `TetheringManager`.
+  - Proposta: destino Rust do `statsdw`, que descarta como um `statsd` sem configuração. Implementação só depois de A1 e A3.
+- **Próximo:**
+  - AET-168 A1 (inventário completo) e A3 (classificação das sete threads e dos reconectores);
+  - contagem Binder sob demanda;
+  - plano integral e implementação;
+  - E2 vivo e E6.
+
 19/12, 01h15 · **Build 54: encerramento ordenado e varredura fatal ampliada.** Base 227aadf6.
 
 - **Entregue (AET-157 E1, E3 e E5; E2, E4 e E6 parciais).**

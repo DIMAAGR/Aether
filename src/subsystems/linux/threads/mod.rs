@@ -50,6 +50,17 @@ static THREADS: Mutex<Threads> = Mutex::new(Threads {
 // Leitura sem adquirir THREADS enquanto uma consulta segura SPACE.
 static ATTACHED: AtomicUsize = AtomicUsize::new(0);
 
+/// Linux clock ticks (USER_HZ 100) of user and system time and the state
+/// letter of a guest thread of this process, for /proc/self/task/<tid>/stat.
+pub(super) fn cpu_ticks(tid: i32) -> Option<(u64, u64, u8)> {
+    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = threads.attached.get(&tid)?;
+    // SAFETY: the registry keeps the thread alive under the lock.
+    let (user, system, running) = unsafe { process::thread_cpu(entry.key) }.ok()?;
+    let ticks = |time: std::time::Duration| (time.as_millis() / 10) as u64;
+    Some((ticks(user), ticks(system), if running { b'R' } else { b'S' }))
+}
+
 pub(super) fn attached_count() -> usize {
     ATTACHED.load(Ordering::Relaxed)
 }

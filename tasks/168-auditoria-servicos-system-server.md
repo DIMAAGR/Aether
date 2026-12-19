@@ -44,6 +44,40 @@ Sinais da mesma família nos logs, sem morte de thread:
 
 No Android, `RuntimeInit.commonInit` instala o `KillApplicationHandler`. No `system_server`, uma exceção não capturada encerra o processo e o `init` reinicia o sistema. O `HeadlessServer` não instala esse tratador, e o ART usa o padrão do Java (`Exception in thread "…"`), que só imprime e encerra a thread. **É por isso que as falhas eram silenciosas.** A decisão sobre instalar o tratador original (e com isso transformar cada thread morta em queda do SystemServer) depende desta auditoria. Instalá-lo antes de tratar as sete threads deixaria o boot inviável.
 
+## Medição do regime estacionário (A2, 19/12, build 55 em preparação)
+
+Instrumento: [`steady_state.py`](evidencias/168/steady_state.py). O Counter fica aberto com o Mac ocioso. Dez segundos depois do `USER_UNLOCKED`, o instrumento tira duas amostras com 40 s de intervalo. Cada amostra tem o despejo de threads do ART (SIGQUIT, só no laboratório), o `proc_pid_rusage` do processo e a CPU por thread do hospedeiro (`proc_pidinfo`). Os lotes estão fixados em `target/differential/suites/aet-168/20261219-103920-steady-b55` (3 rodadas) e `…-104354-steady-b55-host` (2 rodadas), e os relatórios estão em [evidencias/168](evidencias/168).
+
+| Medida, SystemServer ocioso | Valor por janela de 40 s |
+|---|---|
+| CPU do processo | 803–855 ms, ou seja, cerca de 2% de um núcleo |
+| Wakeups de interrupção | 153–173 por segundo |
+| Wakeups ociosos | 2,2–4,4 por segundo |
+| Threads do hospedeiro / Java | 133–134 / 130–131 |
+| Footprint | 134–142 MiB |
+
+**Atribuição por thread** (CPU do hospedeiro, ordem de criação):
+
+| Thread | CPU em 40 s | Fonte |
+|---|---|---|
+| `socket_writer_queue` (8ª thread criada, nativa) | 348–381 ms (~45%) | `libstatssocket` `BufferWriterQueue::processCommands` (simbolizado). No r1 (`stats_buffer_writer_queue.cpp`, 7052e217…), todo atom do `AID_SYSTEM` passa pela fila. Sem `statsd`, `access("/dev/socket/statsdw")` falha e o mesmo atom é tentado de novo **a cada 5 ms (`kDelayOnFailedWriteMs`) para sempre**. É a maior parte dos wakeups |
+| `Thread-5` | 209–211 ms (~25%) | `TetheringManager.startPollingForConnector`: sondagem sem fim do conector de tethering, que nunca aparece |
+| `android.bg` | ~50–60 ms | Looper em segundo plano (a detalhar) |
+| `binder:*`, `pool-23-thread-1`, `ActivityManager`, `appscheduling.default` | 10–30 ms cada | Transações e tarefas agendadas |
+
+### Achados de contrato durante a medição
+
+- **SIGQUIT derrubava o SystemServer.** O despejo do ART desenrola as pilhas nativas com `tgkill(…, 33)`, um sinal de tempo real sem equivalente no Darwin. A syscall ficava pendente e o processo morria. O `ActivityManagerService` envia SIGQUIT ao próprio `system_server` ao registrar um ANR, então isso também derrubaria uma sessão real. Contrato novo: sinal de tempo real sem equivalente → `EAGAIN`, como o Linux com a fila RT cheia. O `libunwindstack` registra "Unwind failed" e o ART segue com as pilhas Java.
+- **`/proc/self/task/<tid>/stat`** não existia, e o despejo e o `ProcessCpuTracker` liam `utm=0 stm=0`. Contrato novo: `utime` e `stime` do `thread_info` do hospedeiro, lidos só quando o convidado abre o arquivo. O `comm` é o nome do processo, porque o nome de cada thread só existe para ela mesma.
+- O despejo registra várias vezes `monitor.cc:1540 Encountered bad lock object`: o ART não lê a referência do lock em quadros compilados. Fica como observação, sem efeito funcional visto.
+
+### Classificação por evidência (primeiros itens)
+
+| Componente | Classe | Motivo | Alternativas | Decisão proposta |
+|---|---|---|---|---|
+| `statsd` (destino dos atoms) | **Candidato a Rust** (Host Native First) | Sem destino, a fila do `system_server` tenta de novo a cada 5 ms. Um `statsd` sem configuração descarta atoms que ninguém assinou | (a) Destino Rust em `/dev/socket/statsdw` que recebe e descarta, com contador sob demanda para o QGK Inspector; (b) portar o `statsd`; (c) manter ausente | (a). Ela preserva o contrato externo de entrega e não exige biblioteca nova. A condição de revisão é um app do catálogo ler métricas do `statsd` |
+| Tethering | **Capacidade legitimamente indisponível** | Sem módulo de tethering, a sondagem é eterna | Registrar o serviço de tethering como ausente pelo caminho do próprio framework, ou não iniciar a sondagem | A definir no A3 com o r1 de `TetheringManager` |
+
 ## Hipóteses
 
 - H1. Parte dos serviços acima não tem consumidor nos aplicativos do catálogo (AET-154). Eles podem ser iniciados sob demanda pelo QGK (Gate IN no primeiro consumidor) sem mudar a compatibilidade externa.
@@ -78,7 +112,7 @@ No Android, `RuntimeInit.commonInit` instala o `KillApplicationHandler`. No `sys
 ## Subtarefas
 
 - [ ] A1. Inventário completo: serviços iniciados por `SystemServer.startOtherServices` no perfil atual, com consumidores conhecidos nos apps do catálogo.
-- [ ] A2. Medição dos custos (plano acima) no build 54, com lote fixado.
+- [ ] A2. Medição dos custos (plano acima), com lote fixado. (19/12: regime estacionário medido e atribuído por thread. Faltam a contagem Binder e a ablação.)
 - [ ] A3. Classificação final, com motivo, alternativas, consequências e condição de revisão para cada serviço.
 - [ ] A4. Contrato de "indisponível" para as capacidades legitimamente ausentes, pelo caminho que o framework já trata, sem biblioteca nova.
 - [ ] A5. Plano de ativação sob demanda pelo QGK (Gate IN no primeiro consumidor, Free sem consumidores), em tarefa própria se exigir mudança de arquitetura.

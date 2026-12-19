@@ -10,6 +10,9 @@ pub(super) enum Node {
     SmapsRollup,
     MemInfo,
     KernelConfig,
+    /// /proc/self/task/<tid>/stat: ART's thread dump and ProcessCpuTracker
+    /// read a thread's state and CPU ticks there.
+    TaskStat(i32),
 }
 
 impl Node {
@@ -31,6 +34,7 @@ impl Node {
                 Some(Self::KernelConfig)
             }
             b"/proc/self/stat" => Some(Self::Stat),
+            _ if path.starts_with(b"/proc/self/task/") => task_stat(&path[16..]),
             b"/proc/self/maps" => Some(Self::Maps),
             b"/proc/self/status" => Some(Self::Status(files.guest_uid())),
             b"/proc/self/smaps_rollup" => Some(Self::SmapsRollup),
@@ -45,6 +49,7 @@ impl Node {
                 match node {
                     b"stat" => Some(Self::Stat),
                     b"status" => Some(Self::Status(files.guest_uid())),
+                    _ if node.starts_with(b"task/") => task_stat(&node[5..]),
                     _ => None,
                 }
             }
@@ -52,15 +57,19 @@ impl Node {
         }
     }
 
-    pub(super) fn path(self) -> &'static [u8] {
-        match self {
+    pub(super) fn path(self) -> std::borrow::Cow<'static, [u8]> {
+        if let Self::TaskStat(tid) = self {
+            return format!("/proc/self/task/{tid}/stat").into_bytes().into();
+        }
+        std::borrow::Cow::Borrowed(match self {
             Self::MemInfo => b"/proc/meminfo",
             Self::KernelConfig => b"/proc/config.gz",
             Self::Stat => b"/proc/self/stat",
             Self::Maps => b"/proc/self/maps",
             Self::Status(_) => b"/proc/self/status",
             Self::SmapsRollup => b"/proc/self/smaps_rollup",
-        }
+            Self::TaskStat(_) => unreachable!("rendered above"),
+        })
     }
 
     pub(super) fn metadata(self) -> [u8; 128] {
@@ -72,6 +81,7 @@ impl Node {
             Self::SmapsRollup => 4,
             Self::MemInfo => 5,
             Self::KernelConfig => 6,
+            Self::TaskStat(tid) => 0x1_0000 + tid as u64,
         };
         stat[8..16].copy_from_slice(&inode.to_le_bytes());
         stat[16..20].copy_from_slice(&0o100444u32.to_le_bytes());
@@ -104,6 +114,7 @@ impl Node {
             }
             Self::KernelConfig => gzip_stored(KERNEL_CONFIG),
             Self::Stat => stat(space)?,
+            Self::TaskStat(tid) => task(tid)?,
             Self::Maps => maps(space)?,
             Self::Status(_) | Self::SmapsRollup => self.render_memory(space)?,
         })
@@ -218,6 +229,37 @@ fn stat(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
     Ok(line)
 }
 
+/// `<tid>/stat` of a live guest thread, without a host path.
+fn task_stat(rest: &[u8]) -> Option<Node> {
+    let digits = rest.strip_suffix(b"/stat")?;
+    if digits.is_empty() || digits.len() > 9 || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let tid: i32 = std::str::from_utf8(digits).ok()?.parse().ok()?;
+    threads::cpu_ticks(tid).map(|_| Node::TaskStat(tid))
+}
+
+/// Fields 14 and 15 carry the thread's own user and system ticks. The comm
+/// is the process name: the guest keeps each thread's name only for itself.
+fn task(tid: i32) -> Result<Vec<u8>, Pending> {
+    // The thread may have exited since open: Linux then fails the read.
+    let (user, system, state) =
+        threads::cpu_ticks(tid).ok_or(Pending("procfs: thread encerrada"))?;
+    let mut fields = [0u64; 49];
+    fields[14 - 4] = user;
+    fields[15 - 4] = system;
+    fields[20 - 4] = threads::attached_count() as u64;
+    let mut line = format!("{tid} (").into_bytes();
+    line.extend(runtime::process_name().into_iter().take_while(|&byte| byte != 0));
+    line.extend_from_slice(b") ");
+    line.push(state);
+    for value in fields {
+        write!(line, " {value}").unwrap();
+    }
+    line.push(b'\n');
+    Ok(line)
+}
+
 fn maps(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
     let mut output = Vec::new();
     for row in space.views()? {
@@ -255,6 +297,15 @@ fn maps(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_stat_names_only_a_live_numeric_thread() {
+        for rest in [&b"stat"[..], b"/stat", b"x1/stat", b"1/status", b"1234567890/stat", b"1"] {
+            assert!(task_stat(rest).is_none());
+        }
+        // No guest thread is attached in a unit test: the node does not exist.
+        assert!(task_stat(b"1/stat").is_none());
+    }
 
     #[test]
     fn numeric_identity_is_limited_to_the_current_process() {
