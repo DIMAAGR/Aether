@@ -78,6 +78,25 @@ Instrumento: [`steady_state.py`](evidencias/168/steady_state.py). O Counter fica
 | `statsd` (destino dos atoms) | **Candidato a Rust** (Host Native First) | Sem destino, a fila do `system_server` tenta de novo a cada 5 ms. Um `statsd` sem configuração descarta atoms que ninguém assinou | (a) Destino Rust em `/dev/socket/statsdw` que recebe e descarta, com contador sob demanda para o QGK Inspector; (b) portar o `statsd`; (c) manter ausente | (a). Ela preserva o contrato externo de entrega e não exige biblioteca nova. A condição de revisão é um app do catálogo ler métricas do `statsd` |
 | Tethering | **Capacidade legitimamente indisponível** | Sem módulo de tethering, a sondagem é eterna | Registrar o serviço de tethering como ausente pelo caminho do próprio framework, ou não iniciar a sondagem | A definir no A3 com o r1 de `TetheringManager` |
 
+### A3 — classificação do conjunto acionável (19/12, em andamento)
+
+A coluna "r1" separa o que foi lido no código do Android 15 r1 do que ainda é leitura de log.
+
+| Item | Thread ou sinal | r1 | Classe proposta | Contrato candidato | Custo medido |
+|---|---|---|---|---|---|
+| Destino do `statsd` | `socket_writer_queue` | Lido: `stats_buffer_writer_queue.cpp`, `statsd_writer.cpp` (`access("/dev/socket/statsdw")` → `-EBADF`, nova tentativa em 5 ms) | Candidato a Rust | Destino em `/dev/socket/statsdw` que recebe e descarta, como um `statsd` sem configuração, com contador sob demanda | ~45% da CPU ociosa, maior parte dos wakeups |
+| Tethering | `Thread-5` | A ler: `TetheringManager.startPollingForConnector` | Legitimamente indisponível | Conector ausente sem sondagem, pelo caminho do framework | ~25% da CPU ociosa |
+| Motivos de despertar | `BatteryStats_wakeupReason` | Lido: `nativeWaitWakeup` registra callback no `suspend_control` e espera num semáforo. O `getSuspendControl()` espera o serviço indefinidamente | Legitimamente indisponível (o hospedeiro não suspende o convidado) | Espera sem fim, como um aparelho que nunca acorda de suspensão: JNI hospedado que bloqueia sem wakeups, ou um `suspend_control` em Rust que nunca chama o callback | Thread morta, sem custo |
+| Captura externa do sound trigger | `Thread-4` | A ler: `ExternalCaptureStateTracker` (JNI sobre o `AudioSystem`) | Dependência do framework, ligada à autoridade de áudio da AET-153 | Decidir com a opção C da AET-153 | Thread morta |
+| Efeitos sonoros | `AS.SfxWorker` | A ler: `SoundEffectsHelper` | Sob demanda, candidato a macOS (AudioUnit) | Pela autoridade de áudio da AET-153, sem `libsoundpool` avulsa | Thread morta |
+| Uevents | `UEventObserver` | Contrato atual do Aether: `NETLINK_KOBJECT_UEVENT` → `EAFNOSUPPORT` (build 52) | Candidato a Rust, com IOKit no futuro | Socket uevent aceito que não entrega eventos (sem hotplug), e o thread bloqueia sem wakeups | Thread morta |
+| Estatísticas de dados móveis | `MobileDataStatsHandler` | A ler: `AggregatedMobileDataStatsPuller`, troca de mapa do `netd` (`EOPNOTSUPP`) | Legitimamente indisponível (sem rádio celular) | Estatísticas vazias pelo dono do `netd` ou puller não criado sem transporte celular | Thread morta |
+| AppSearch | `pool-29-thread-1/2` | A ler: `AppSearchUserInstanceManager` | Sob demanda | Iniciar no primeiro consumidor. Antes, medir os consumidores no catálogo | Threads mortas |
+| Câmera | `CameraManagerGlobal`, reconexão a cada 0,3–0,6 s | A ler | Candidato a Rust (zero câmeras), macOS (AVFoundation) depois | `media.camera` com zero câmeras, como um aparelho sem câmera | A medir (provável parte do `android.bg`) |
+| `storaged` | "storaged not found" por segundo | A ler | Dependência transitória | Serviço mínimo ou ausência sem nova tentativa | A medir |
+
+Regra aplicada: nenhuma biblioteca Android nova entra antes da comparação com o contrato de "indisponível" e com um dono em Rust. As decisões finais vão para o plano integral da fase 2, com controle negativo por item.
+
 ## Hipóteses
 
 - H1. Parte dos serviços acima não tem consumidor nos aplicativos do catálogo (AET-154). Eles podem ser iniciados sob demanda pelo QGK (Gate IN no primeiro consumidor) sem mudar a compatibilidade externa.
