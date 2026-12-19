@@ -17,10 +17,13 @@ use super::{
     bind::{self, BindApplication},
     transaction::{self, Item, LaunchActivity, Token},
 };
-use crate::subsystems::android::binder::{
-    Parcel, STATUS_CODE, SharedRegion,
-    host_service::{Call, HostService, NODE, Service, push_binder},
-    wire::{Reader, Writer},
+use crate::subsystems::android::{
+    binder::{
+        Parcel, STATUS_CODE, SharedRegion,
+        host_service::{Call, HostService, NODE, Service, push_binder},
+        wire::{Reader, Writer},
+    },
+    package::parcel_info::ProviderInfo,
 };
 use std::{fs::File, io, sync::Arc};
 
@@ -35,11 +38,13 @@ pub(crate) const ACTIVITY_TOKEN: u64 = 4;
 const ASSIST_TOKEN: u64 = 5;
 const SHAREABLE_TOKEN: u64 = 6;
 const CALLER_INFO_TOKEN: u64 = 7;
+/// The `ContentProviderConnection` of the settings provider: a plain
+/// binder the app keeps but, with `noReleaseNeeded`, never calls.
+const CONNECTION_NODE: u64 = 8;
 
 // IActivityManager.
 const ATTACH_APPLICATION: u32 = 25;
 const FINISH_ATTACH_APPLICATION: u32 = 26;
-/// Refused until the provider holder (G9.7).
 const GET_CONTENT_PROVIDER: u32 = 30;
 const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
 // IActivityTaskManager.
@@ -95,6 +100,9 @@ pub(crate) struct Start {
     pub(crate) font_map: Option<(Arc<File>, u64)>,
     /// The launch item; the authority sets its tokens.
     pub(crate) launch: LaunchActivity,
+    /// The settings provider (G8): its `ProviderInfo` from the image and
+    /// the handle of the settings authority's node.
+    pub(crate) settings: Option<(ProviderInfo, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,11 +151,7 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
 }
 
 impl<'a, A: App> ActivityAuthority<'a, A> {
-    pub(crate) fn new(
-        app: &'a A,
-        start: Start,
-        check_permission: CheckPermission<'a>,
-    ) -> Self {
+    pub(crate) fn new(app: &'a A, start: Start, check_permission: CheckPermission<'a>) -> Self {
         Self {
             app,
             start,
@@ -259,6 +263,37 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         ]);
     }
 
+    /// `getContentProvider` for the one provider this regime serves.
+    fn content_provider(
+        &self,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+        offsets: &mut Vec<u64>,
+    ) -> Result<(), Refusal> {
+        let caller = request.handle().map_err(malformed)?;
+        let package = request.string().map_err(malformed)?;
+        let name = request.string().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        let _stable = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if Some(caller) != self.thread || package != self.start.bind.package_name {
+            return Err(Refusal::Exception(EX_SECURITY, "caller".into()));
+        }
+        let Some((info, provider)) = &self.start.settings else {
+            return Err(unanswered("no settings provider"));
+        };
+        if info.authority.as_deref() != Some(name.as_str()) || user != 0 {
+            return Err(unanswered(format!("provider {name} user {user}")));
+        }
+        reply.i32(1);
+        info.write_to(reply);
+        reply.handle(offsets, *provider);
+        push_binder(reply, offsets, CONNECTION_NODE);
+        // noReleaseNeeded: the provider lives as long as the environment.
+        reply.i32(1).i32(0);
+        Ok(())
+    }
+
     fn activity(request: &mut Reader<'_>) -> Result<(), Refusal> {
         match request.nullable_local_binder().map_err(malformed)? {
             Some(ACTIVITY_TOKEN) => Ok(()),
@@ -309,6 +344,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     return Err(out_of_order(self.state));
                 }
                 self.launch();
+            }
+            (ACTIVITY_MANAGER_NODE, GET_CONTENT_PROVIDER) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                self.content_provider(&mut request, &mut reply, &mut offsets)?;
             }
             (ACTIVITY_TASK_MANAGER_NODE, GET_ACTIVITY_CLIENT_CONTROLLER) => {
                 request
@@ -364,13 +405,21 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         let mut reply = Writer::default();
         match call.code {
             PING => {}
-            INTERFACE => {
-                reply.string(match call.node {
-                    ACTIVITY_TASK_MANAGER_NODE => ACTIVITY_TASK_MANAGER,
-                    CONTROLLER_NODE => CLIENT_CONTROLLER,
-                    _ => ACTIVITY_MANAGER,
-                });
-            }
+            INTERFACE => match call.node {
+                ACTIVITY_TASK_MANAGER_NODE => {
+                    reply.string(ACTIVITY_TASK_MANAGER);
+                }
+                CONTROLLER_NODE => {
+                    reply.string(CLIENT_CONTROLLER);
+                }
+                // A plain Binder has no descriptor.
+                CONNECTION_NODE => {
+                    reply.i32(-1);
+                }
+                _ => {
+                    reply.string(ACTIVITY_MANAGER);
+                }
+            },
             _ => match self.dispatch(call) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
@@ -415,6 +464,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
         let known = match node {
+            CONNECTION_NODE => false,
             ACTIVITY_MANAGER_NODE => matches!(
                 code,
                 ATTACH_APPLICATION

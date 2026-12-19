@@ -9,6 +9,7 @@ const CAPTURES: &str = include_str!(concat!(
 const UID: u32 = 10009;
 const PID: u32 = 4242;
 const THREAD: u32 = 9;
+const SETTINGS: u32 = 12;
 const TYPE_BINDER: u32 = 0x7362_2a85;
 const TYPE_HANDLE: u32 = 0x7368_2a85;
 
@@ -136,7 +137,16 @@ fn start(conversation: &[Captured]) -> Start {
     let Item::Launch(launch) = &items[0] else {
         panic!("launch first");
     };
+    let provider = conversation
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == GET_CONTENT_PROVIDER)
+        .and_then(|c| c.reply.as_ref())
+        .unwrap();
+    let mut reader = Reader::new(&provider.0);
+    assert_eq!([reader.i32().unwrap(), reader.i32().unwrap()], [0, 1]);
+    let info = ProviderInfo::read_from(&mut reader).unwrap();
     Start {
+        settings: Some((info, SETTINGS)),
         uid: UID,
         pid: PID,
         start_seq: 11,
@@ -182,12 +192,6 @@ fn the_captured_conversation_is_reproduced() {
             objects: &captured.objects,
         };
         match &captured.reply {
-            // getContentProvider("settings") waits for the provider holder (G9.7).
-            Some(_) if node == ACTIVITY_MANAGER_NODE && captured.code == GET_CONTENT_PROVIDER => {
-                let reply = authority.answer(&call);
-                let status = i32::from_le_bytes(reply.bytes[..4].try_into().unwrap());
-                assert_eq!(status, EX_UNSUPPORTED_OPERATION);
-            }
             None => authority.oneway(&call),
             Some((expected, expected_objects)) => {
                 let reply = authority.answer(&call);
@@ -205,7 +209,7 @@ fn the_captured_conversation_is_reproduced() {
             }
         }
     }
-    assert_eq!(answered, 12);
+    assert_eq!(answered, 13);
     assert_eq!(authority.state, State::Destroyed);
     assert_eq!(*app.watched.borrow(), [THREAD]);
     // scheduleEnterAnimationComplete comes from the window transition (G10).

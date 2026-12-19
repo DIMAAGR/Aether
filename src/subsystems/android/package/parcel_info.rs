@@ -736,11 +736,10 @@ impl PackageInfo {
     }
 }
 
-/// Android 15 r1 `ActivityInfo`: `PackageItemInfo`, the embedded
-/// `ApplicationInfo`, `ComponentInfo`, then the activity fields. A window
-/// layout is refused as unsupported.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct ActivityInfo {
+/// Android 15 r1 `ComponentInfo`: `PackageItemInfo`, the embedded
+/// `ApplicationInfo`, then the component fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ComponentInfo {
     pub(crate) item: ItemInfo,
     pub(crate) application: ApplicationInfo,
     pub(crate) process_name: Option<String>,
@@ -750,6 +749,40 @@ pub(crate) struct ActivityInfo {
     pub(crate) enabled: bool,
     pub(crate) exported: bool,
     pub(crate) direct_boot_aware: bool,
+}
+
+impl ComponentInfo {
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        Ok(Self {
+            item: ItemInfo::read(r)?,
+            application: ApplicationInfo::read(r)?,
+            process_name: r.s8()?,
+            split_name: r.s8()?,
+            attribution_tags: r.s8_array()?,
+            description_res: r.int()?,
+            enabled: r.flag()?,
+            exported: r.flag()?,
+            direct_boot_aware: r.flag()?,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        self.item.write(w);
+        self.application.write(w);
+        w.s8(self.process_name.as_deref());
+        w.s8(self.split_name.as_deref());
+        w.s8_array(self.attribution_tags.as_deref());
+        w.int(self.description_res);
+        w.flag(self.enabled);
+        w.flag(self.exported);
+        w.flag(self.direct_boot_aware);
+    }
+}
+
+/// Android 15 r1 `ActivityInfo`. A window layout is refused as unsupported.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ActivityInfo {
+    pub(crate) component: ComponentInfo,
     pub(crate) theme: i32,
     pub(crate) launch_mode: i32,
     pub(crate) document_launch_mode: i32,
@@ -784,15 +817,7 @@ impl ActivityInfo {
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         let float = |r: &mut In<'_, '_>| r.int().map(|bits| f32::from_bits(bits as u32));
         let mut info = Self {
-            item: ItemInfo::read(r)?,
-            application: ApplicationInfo::read(r)?,
-            process_name: r.s8()?,
-            split_name: r.s8()?,
-            attribution_tags: r.s8_array()?,
-            description_res: r.int()?,
-            enabled: r.flag()?,
-            exported: r.flag()?,
-            direct_boot_aware: r.flag()?,
+            component: ComponentInfo::read(r)?,
             theme: r.int()?,
             launch_mode: r.int()?,
             document_launch_mode: r.int()?,
@@ -836,15 +861,7 @@ impl ActivityInfo {
     }
 
     fn write(&self, w: &mut Out<'_>) {
-        self.item.write(w);
-        self.application.write(w);
-        w.s8(self.process_name.as_deref());
-        w.s8(self.split_name.as_deref());
-        w.s8_array(self.attribution_tags.as_deref());
-        w.int(self.description_res);
-        w.flag(self.enabled);
-        w.flag(self.exported);
-        w.flag(self.direct_boot_aware);
+        self.component.write(w);
         w.int(self.theme);
         w.int(self.launch_mode);
         w.int(self.document_launch_mode);
@@ -884,6 +901,84 @@ impl ActivityInfo {
     }
 
     /// `ActivityInfo.writeToParcel` inside a larger parcel.
+    pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
+        Self::read(&mut In(reader))
+    }
+
+    pub(crate) fn write_to(&self, writer: &mut Writer) {
+        self.write(&mut Out(writer));
+    }
+}
+
+/// Android 15 r1 `ProviderInfo`. URI permission patterns and path
+/// permissions may only be null or empty; entries are refused as
+/// unsupported.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProviderInfo {
+    pub(crate) component: ComponentInfo,
+    pub(crate) authority: Option<String>,
+    pub(crate) read_permission: Option<String>,
+    pub(crate) write_permission: Option<String>,
+    pub(crate) grant_uri_permissions: bool,
+    pub(crate) force_uri_permissions: bool,
+    /// `uriPermissionPatterns` and `pathPermissions`: `Some` for an empty
+    /// array, `None` for null.
+    pub(crate) uri_permission_patterns: Option<()>,
+    pub(crate) path_permissions: Option<()>,
+    pub(crate) multiprocess: bool,
+    pub(crate) init_order: i32,
+    pub(crate) flags: i32,
+    pub(crate) syncable: bool,
+}
+
+impl ProviderInfo {
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        let component = ComponentInfo::read(r)?;
+        let authority = r.s8()?;
+        let read_permission = r.s8()?;
+        let write_permission = r.s8()?;
+        let grant_uri_permissions = r.flag()?;
+        let force_uri_permissions = r.flag()?;
+        let mut empty = || match r.count()? {
+            None => Ok(None),
+            Some(0) => Ok(Some(())),
+            Some(_) => Err(unsupported()),
+        };
+        let uri_permission_patterns = empty()?;
+        let path_permissions = empty()?;
+        Ok(Self {
+            component,
+            authority,
+            read_permission,
+            write_permission,
+            grant_uri_permissions,
+            force_uri_permissions,
+            uri_permission_patterns,
+            path_permissions,
+            multiprocess: r.flag()?,
+            init_order: r.int()?,
+            flags: r.int()?,
+            syncable: r.flag()?,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        self.component.write(w);
+        w.s8(self.authority.as_deref());
+        w.s8(self.read_permission.as_deref());
+        w.s8(self.write_permission.as_deref());
+        w.flag(self.grant_uri_permissions);
+        w.flag(self.force_uri_permissions);
+        for array in [self.uri_permission_patterns, self.path_permissions] {
+            w.int(if array.is_some() { 0 } else { -1 });
+        }
+        w.flag(self.multiprocess);
+        w.int(self.init_order);
+        w.int(self.flags);
+        w.flag(self.syncable);
+    }
+
+    /// `ProviderInfo.writeToParcel` inside a larger parcel.
     pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
         Self::read(&mut In(reader))
     }
