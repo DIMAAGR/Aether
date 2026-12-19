@@ -13,16 +13,20 @@ use std::{
     sync::Arc,
 };
 
-const INITIAL: [i32; 2] = [1200, 2667];
+// The extent the host presenter assumes for a frame that states none
+// (Android's 1080×2400 at the 0.9 compatibility scale). Any other extent
+// travels with the frame.
+const PRESENTER_DEFAULT: [i32; 2] = [1200, 2667];
 
-fn resize(message: i64, producer: u32) -> Option<([i32; 2], [u8; 13])> {
+// A resize stays inside the app's whole extent, as the scene admitted it.
+fn resize(message: i64, producer: u32, full: [i32; 2]) -> Option<([i32; 2], [u8; 13])> {
     let bits = message as u64;
     let w = (bits & 65535) as i32;
     let h = ((bits >> 16) & 65535) as i32;
     if bits >> 32 != 0x80000008
         || producer == 0
-        || !(240..=1200).contains(&w)
-        || !(240..=2667).contains(&h)
+        || !(240..=full[0]).contains(&w)
+        || !(240..=full[1]).contains(&h)
     {
         return None;
     }
@@ -88,6 +92,9 @@ pub(super) struct Queue {
     charges: BTreeMap<u64, Credit>,
     recent: VecDeque<[i32; 2]>,
     displayed: [i32; 2],
+    // The app's whole extent: its first frame, checked against the scene's
+    // compatibility scale before anything is presented.
+    full: [i32; 2],
     requested: Option<[i32; 2]>,
     pub(super) listener: u32,
     pub(super) generation: i32,
@@ -135,7 +142,8 @@ impl Queue {
             recent: VecDeque::new(),
             held: None,
             charges: BTreeMap::new(),
-            displayed: INITIAL,
+            displayed: [frame.width, frame.height],
+            full: [frame.width, frame.height],
             requested: None,
             listener: frame.listener,
             generation: frame.generation,
@@ -442,6 +450,14 @@ impl SurfaceFlinger<'_> {
         let id = window.layer;
         let producer = window.sink.pid;
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
+        if scene::app_extent(display, window.sink.scale) != Some(queue.full) {
+            eprintln!(
+                "surfaceflinger: extent {:?} does not match scale {}",
+                queue.full, window.sink.scale
+            );
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let full = queue.full;
         let waiting = queue.waiting.take();
         if let Some(input) = events
             && let Some(message) = match waiting {
@@ -496,7 +512,7 @@ impl SurfaceFlinger<'_> {
                         }
                     }
                 }
-                if let Some((extent, packet)) = resize(message, producer) {
+                if let Some((extent, packet)) = resize(message, producer, full) {
                     if !queue.gesture && queue.requested.is_none() && queue.displayed != extent {
                         input.write_all(&packet)?;
                         queue.requested = Some(extent);
@@ -508,8 +524,8 @@ impl SurfaceFlinger<'_> {
                     4 | 5 => keyboard(message, producer, &mut queue.keys),
                     _ if queue.requested.is_none() => {
                         let [w, h] = queue.displayed;
-                        let x = (message & 65535) * i64::from(w) / 1200;
-                        let y = ((message >> 16) & 65535) * i64::from(h) / 2667;
+                        let x = (message & 65535) * i64::from(w) / i64::from(full[0]);
+                        let y = ((message >> 16) & 65535) * i64::from(h) / i64::from(full[1]);
                         gesture(
                             (message & !0xffffffff) | (y << 16) | x,
                             producer,
@@ -581,7 +597,7 @@ impl SurfaceFlinger<'_> {
         if app.is(VisualFixture::Input) && events.is_some() && queue.previous.is_some() {
             let idle = queue.frames.is_empty();
             if self.panel.update(
-                scene.input_panel(window),
+                (scene.input_panel(window), full),
                 producer,
                 &mut self.pending,
                 endpoint,
@@ -616,7 +632,7 @@ impl SurfaceFlinger<'_> {
         if events.is_some() {
             // Bit 61 marks a non-default extent. Preserve the Android frame
             // number in the low word for the ordinary presentation receipt.
-            let wire = if size == INITIAL {
+            let wire = if size == PRESENTER_DEFAULT {
                 frame.number
             } else {
                 (1i64 << 61)
@@ -906,11 +922,15 @@ mod tests {
     #[test]
     fn resize_is_scoped_and_eviction_preserves_in_flight_ownership() {
         let packet = |w: i64, h: i64| i64::MIN | (8 << 32) | (h << 16) | w;
-        assert!(resize(packet(1200, 1200), 0).is_none());
-        assert!(resize(packet(1201, 1200), 1).is_none());
-        assert!(resize(packet(1200, 239), 1).is_none());
-        assert!(resize(packet(1200, 750) | (1 << 44), 1).is_none());
-        let (size, _) = resize(packet(1200, 750), 1).unwrap();
+        let full = PRESENTER_DEFAULT;
+        assert!(resize(packet(1200, 1200), 0, full).is_none());
+        assert!(resize(packet(1201, 1200), 1, full).is_none());
+        assert!(resize(packet(1200, 239), 1, full).is_none());
+        assert!(resize(packet(1200, 750) | (1 << 44), 1, full).is_none());
+        // Without compatibility scaling the whole extent is the display's.
+        assert!(resize(packet(1200, 750), 1, [1080, 2400]).is_none());
+        assert!(resize(packet(1080, 2400), 1, [1080, 2400]).is_some());
+        let (size, _) = resize(packet(1200, 750), 1, full).unwrap();
         let mut q = Queue::new(&frame(1, 1));
         let file = File::open("/dev/null").unwrap();
         let landscape = || Frame {
@@ -922,7 +942,11 @@ mod tests {
         assert!(q.enqueue(landscape(), Some(&file)).is_err());
         q.requested = Some(size);
         q.enqueue(landscape(), Some(&file)).unwrap();
-        assert_eq!(q.cached(1), Some((7, INITIAL)));
+        assert_eq!(
+            q.full, PRESENTER_DEFAULT,
+            "the first frame is the whole extent"
+        );
+        assert_eq!(q.cached(1), Some((7, PRESENTER_DEFAULT)));
         assert_eq!(q.cached(2), Some((7, size)));
         assert!(!q.evict(13, 1));
         assert!(q.evict(12, 1));

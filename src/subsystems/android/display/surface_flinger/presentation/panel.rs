@@ -53,7 +53,9 @@ impl Panel {
 
     pub(super) fn update(
         &mut self,
-        mut geometry: Option<Geometry>,
+        // The panel's pose and the main window's whole extent, which
+        // bounds the panel's buffer.
+        (mut geometry, full): (Option<Geometry>, [i32; 2]),
         producer: u32,
         queues: &mut BTreeMap<scene::LayerId, Queue>,
         endpoint: &mut UnixStream,
@@ -71,8 +73,8 @@ impl Panel {
             if f.buffer >> 32 != u64::from(producer)
                 || f.format != 1
                 || f.dataspace != 0
-                || !(1..=1200).contains(&w)
-                || !(1..=2667).contains(&h)
+                || !(1..=full[0]).contains(&w)
+                || !(1..=full[1]).contains(&h)
                 || f.stride != (w + 3) & !3
                 || f.crop != [0; 4]
                 || f.destination != [0, 0, w, h]
