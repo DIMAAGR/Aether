@@ -256,8 +256,8 @@ As classes somam 3,1 s dentro de um `StartServices` de 4435,5 ms (mediana). O re
 
 | Estado | Dono upstream | Onde o Aether já atua | Dono proposto no QuickCore |
 |---|---|---|---|
-| `packages.xml`, `packages.list`, `package-restrictions.xml` (semente da sessão em `session/data/system`) | PackageManagerService (`Settings`) | O Core compõe a semente e confere o registro exato em `packages.list` (`package_list.rs`, build 35) | Autoridade de pacotes do QuickCore. O Core escreve, e não só confere |
-| `users/userlist.xml`, `users/0.xml` (semente) | UserManagerService | O Core compõe a semente (`activity.rs`, `user_directory`) | Autoridade de usuários do QuickCore |
+| `packages.xml`, `packages.list`, `package-restrictions.xml` (vista da sessão em `session/data/system`) | PackageManagerService (`Settings`) | `protected.rs` dá à gravação de `packages.xml` e `package-restrictions.xml` uma vista privada da sessão sobre objetos verity, com primário, backup e reserva. O Core confere o registro exato em `packages.list` (`package_list.rs`, build 35), e o adaptador também confere (`session.py`) | Autoridade de pacotes do QuickCore. O Core escreve, e não só confere |
+| `users/userlist.xml`, `users/0.xml` | UserManagerService | `protected.rs` aplica a mesma vista privada. O adaptador confere os registros (`session.py`, `USER_RECORDS`) | Autoridade de usuários do QuickCore |
 | `settings_{global,secure,system}.xml` | SettingsProvider (APK do sistema) | `user_settings.rs` e `binder_grants.rs` leem e validam as invariantes | `user_settings` passa de verificador a dono |
 | `locksettings.db`, `spblob/*` e `/keystore/*` | LockSettingsService e SyntheticPasswordManager | keystore e gatekeeper Rust guardam as chaves e os blobs sintéticos do Aether | Credenciais: o Aether fica com chaves e verificação, sem segunda cópia em `locksettings.db` |
 | `recoverablekeystore.db` (`-wal`, `-shm`) | LockSettingsService (RecoverableKeyStoreManager) | `private_directory.rs` e `recovery.rs` concedem o índice WAL (AET-138) | A concessão continua genérica. A origem nomeada no SystemServer sai (A1, item 14) |
