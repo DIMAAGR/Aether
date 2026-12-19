@@ -24,6 +24,9 @@ SPEC = ";".join([
     "android.view.IWindowManager:4,41,73",
     "android.hardware.display.IDisplayManager:1,5,41,55",
     "android.app.IApplicationThread:5,54",
+    # G8: the settings provider call and the content observers.
+    "android.content.IContentProvider:21",
+    "android.content.IContentService:1,2,3",
 ])
 
 
