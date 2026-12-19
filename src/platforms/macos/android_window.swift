@@ -285,6 +285,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var ending = false
     private var closeDeferred = false
     private var closing = false
+    // The producer withdrew after close while a frame it authorized as
+    // visible was still in Metal (I-169-1). Finish that frame without a
+    // receipt, then end; the close timeout still bounds the wait.
+    private var revoked = false
     #if AETHER_COUNTER_CLICKS
     private var submitTime = 0.0
     private let clicks = CounterClicks()
@@ -509,7 +513,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         var number: Int64 = 0
         var meta = AetherPanel()
         let fd = aether_packet(channel, producer, &number, &meta)
-        guard fd >= 0 || fd == -3 else { finish(closing && fd == -2); return }
+        guard fd >= 0 || fd == -3 else {
+            if closing && fd == -2, let number = pending {
+                revoked = true
+                source?.cancel()
+                print("revoked with frame=\(number) in flight")
+                return
+            }
+            finish(closing && fd == -2); return
+        }
         defer { if fd >= 0 { close(fd) } }
         receivedAt = CACurrentMediaTime()
         if number >= 1 << 62 {
@@ -645,7 +657,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if ending { return }
         guard when > 0, pending == number else { print("drawable time=\(when) pending=\(String(describing:pending))"); finish(false); return }
         var receipt = number.littleEndian
-        guard write(channel, &receipt, 8) == 8 else { finish(false); return }
+        guard revoked || write(channel, &receipt, 8) == 8 else { finish(false); return }
         #if AETHER_DRAWABLE_EVIDENCE
         evidence.confirm(number)
         if number >= 1 << 62 && geometry.w > 0 && !capturedPanel {
@@ -665,6 +677,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if number >= 1 << 62 {
             print("panel receipt=\(number - (1 << 62)) alpha=\(geometry.w) time=\(when)")
             pending = nil
+            if revoked { finish(true) }
             return
         }
         #if AETHER_COUNTER_CLICKS
@@ -714,6 +727,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         }
         last = number
         pending = nil
+        if revoked { finish(true); return }
         if CommandLine.arguments[3] != "Input" { retained = nil }
         if closeDeferred, let window {
             closeDeferred = false
