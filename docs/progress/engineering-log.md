@@ -95,6 +95,19 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · QuickCore activity authority and facades, stage C (19/12/2026)
+
+On branch `quickcore/aet-169`, a new reference capture of the Counter (session `20261219-160644-capture-g9`, exit 0, no fatal logs, 82 requests and 61 replies) gave the parcels of the activity lifecycle and of the services the app calls while it starts. Checked with unit tests only, as stage C allows. Nothing is composed into a session yet (G12). [Task](../../tasks/169-quickcore-autoridade.md#etapa-c--implementação-integral-em-lote-branch-dedicado)
+
+| Part | What it answers or writes | Unit evidence |
+| --- | --- | --- |
+| `bindApplication` codec | configuration, compatibility, 20 services, core settings, font map | the captured 4820-byte request is reread and rewritten byte for byte |
+| `ClientTransaction` codec | launch, resume, top resumed, pause, destroy | the 4 captured transactions round-trip byte for byte |
+| Activity authority | `activity` 25, 26, 30, 257; `activity_task` 17; client controller 1, 2, 4, 5, 7, 10, 21, 46 | replaying the conversation gives the 13 captured replies and the 7 calls to the app, ending in `Destroyed` |
+| Facades | `accessibility`, `input_method`, `connectivity`, `network_management`, `voiceinteraction` | the 9 captured replies and `onStartInputResult` byte for byte; 4 one-way events accepted |
+
+Only the caller's strict mode header, its work source and the object contents are masked. Binder stability words are still compared. `cargo test --release --features keystore --lib`: 530 passed, 5 ignored. Clippy with `-D warnings`, with and without `keystore`: clean. Commits d535314a, 9a8b1778, 7fb25f9c, 9a5fa618, 3863b22a and 18b5f07c.
+
 ### AET-169 · QuickCore authorities for packages, permissions and settings, stage C (19/12/2026)
 
 On branch `quickcore/aet-169`, three host Binder authorities answer the calls the Counter made to `system_server` in the reference capture. They were checked with unit tests only, as stage C allows. Nothing is composed into a session yet (G12). [Task](../../tasks/169-quickcore-autoridade.md#etapa-c--implementação-integral-em-lote-branch-dedicado)

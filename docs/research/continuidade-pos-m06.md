@@ -6,6 +6,22 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12 · **AET-169 etapa C: G9 e G10.1 no branch `quickcore/aet-169`** (último commit 18b5f07c).
+
+- **Feito:**
+  - G9.1: captura de referência `20261219-160644-capture-g9` (fixada com `.keep`), na fixture `tests/fixtures/quickcore/r1-counter-captures-g9.txt`.
+  - G9.2–G9.7: codificadores de `bindApplication` e `ClientTransaction` (`activity/`), autoridade de atividades (`activity/authority.rs`) e `getContentProvider("settings")`. A reencenação dá as 13 respostas e as 7 chamadas ao app, byte a byte.
+  - G8.5: o holder do provedor de settings.
+  - G10.1: as cinco fachadas observadas (`facades.rs`), com as 9 respostas e o `onStartInputResult` byte a byte.
+  - Lib: 530 testes aprovados e 5 ignorados. Clippy limpo nas duas configurações.
+- **Pendente:**
+  - G9.8: saída do processo, com o G12.
+  - G9.9: acoplamento de janelas (`window` 4/41/73, `IWindowSession` 2/4/6/10/40, `display` 1/5/41/55, `IApplicationThread` 44).
+  - G10.2: 12 fachadas da B2 sem chamada no Counter, que precisam de captura com um app do catálogo.
+  - G10.3: ofertas pela AET-125.
+  - G11, G12.1–G12.4, G6.6/G6.7 e G7.5/G7.6.
+- **Próximo:** G9.9. Primeiro, ler o r1 de `IWindowSession.addToDisplayAsUser`/`relayout` e de `IDisplayManager.getDisplayInfo`, e o que a autoridade gráfica Rust (`subsystems/android/display`) já responde. Depois decidir com a captura o que fica com ela e o que fica com a autoridade de atividades.
+
 19/12, 23h30 · **AET-169 etapa C: G5 a G8 no branch `quickcore/aet-169`** (último commit 3c90ed15).
 
 - **Feito:**
