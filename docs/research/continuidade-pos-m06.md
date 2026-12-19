@@ -6,6 +6,20 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12 · **AET-169 etapa C: G9.9 (janelas e display) no branch `quickcore/aet-169`** (último commit eb086568).
+
+- **Feito:**
+  - G9.9.1: `display` 1/5/41/55 (`display/display_manager.rs`), 17 respostas byte a byte.
+  - G9.9.2: `window` 4/41/73 (`display/window_manager.rs`), com sessões por processo iniciado.
+  - G9.9.3a: codecs r1 da sessão (`display/window_parcels.rs`), com `addToDisplayAsUser` e os dois `relayout` byte a byte.
+  - G9.9.4: `window_drawn()` na autoridade de atividades, com os dois `scheduleEnterAnimationComplete`.
+  - Lib: 540 testes aprovados e 5 ignorados. Clippy limpo.
+- **Descoberta:** [AET-170](../../tasks/170-configuracao-de-compatibilidade.md). A sessão não tem `etc/compatconfig`, e o r1 habilita mudanças desconhecidas. Toda mudança `@Disabled` fica ativa, e o Counter roda com escala 0,9. Os codecs tomam a escala como entrada. A correção é um build próprio, com nova captura de referência.
+- **Pendente:**
+  - G9.9.3b: dono da camada e do canal de entrada sem `system_server`, com ADR antes de implementar. As opções estão na tarefa.
+  - G9.8, G10.2 (captura com app do catálogo), G10.3, G11 e G12.
+- **Próximo:** propor o ADR do G9.9.3b. Antes, medir na referência a ordem `addToDisplay` → `setInputWindows` → `finishDrawing` e o formato `InputMessage` r1.
+
 19/12 · **AET-169 etapa C: G9 e G10.1 no branch `quickcore/aet-169`** (último commit 18b5f07c).
 
 - **Feito:**
