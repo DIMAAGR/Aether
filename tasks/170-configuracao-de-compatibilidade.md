@@ -1,6 +1,6 @@
 # AET-170 — Configuração de compatibilidade da plataforma na imagem da sessão
 
-**Estado:** planejamento aberto em 19/12/2026, Pós-M06. Encontrada pela [AET-169](169-quickcore-autoridade.md) no G9.9, ao decodificar o `IWindowSession` da captura do G9.1. A AET-170 afeta o regime SystemServer, a referência das demais tarefas. A implementação segue a validação em lote ([ADR 075](../docs/decisions/decisoes.md#adr-075--implementação-integral-e-validação-por-lote)) e é publicada num build próprio, sem ampliar outros escopos.
+**Estado:** em andamento desde 19/12/2026 (passo 1 concluído), Pós-M06. Encontrada pela [AET-169](169-quickcore-autoridade.md) no G9.9, ao decodificar o `IWindowSession` da captura do G9.1. A AET-170 afeta o regime SystemServer, a referência das demais tarefas. A implementação segue a validação em lote ([ADR 075](../docs/decisions/decisoes.md#adr-075--implementação-integral-e-validação-por-lote)) e é publicada num build próprio, sem ampliar outros escopos.
 
 ## Fatos medidos
 
@@ -24,9 +24,20 @@ Na referência atual, toda mudança `@Disabled` do framework e dos serviços est
 
 ## Plano
 
-- [ ] 1. Obter do build r1 os XML de `compatconfig` de `system` e `system_ext`, com a origem e o sha256 de cada um. A geração vem de `platform_compat_config`. Não sintetizar a partir das anotações sem um ADR.
+- [x] 1. Obter do build r1 os XML de `compatconfig` de `system` e `system_ext`, com a origem e o sha256 de cada um. A geração vem de `platform_compat_config`. Não sintetizar a partir das anotações sem um ADR.
+  - Origem (19/12): a própria imagem de referência, fixada em [reference.lock](../tests/differential/reference.lock) (`sha256_system.img` conferido). Ela é a origem dos jars da sessão. Exemplo: o `framework-location.jar` lido da imagem tem o digest `fa815629…` de [activity-system-server-classpath.lock](../tests/differential/activity-system-server-classpath.lock). Logo, os XML correspondem às mudanças compiladas nos jars que a sessão carrega.
+  - `/system/etc/compatconfig` tem 8 XML, com 272 mudanças, das quais 64 são `disabled="true"`. `system_ext` não tem nenhum. Os XML confirmam a leitura acima: `DOWNSCALED_INVERSE` (273564678), `DOWNSCALED` (168419799) e `DOWNSCALE_90` (182811243) têm `disabled="true" overridable="true"`.
+  - O [script da fixture](../tests/fixtures/aosp-profile/compat_config.sh) lê os arquivos com o `debugfs`, no próprio ext4 da imagem, sem extrair a partição. Ele confere cada arquivo com o [lock](../src/core/app/activity/compat_config.lock), recusa XML fora do lock e põe os arquivos no armazém imutável (`target/store/sha256`).
 - [ ] 2. Fixar os arquivos em `system_profile.rs`, como as demais permissões, com o digest conferido.
+  - Preparado: `compat_config()` lê e valida o lock (teste `the_platform_compat_config_is_pinned`). **A publicação entra junto com o passo 3**: na escala 1,0, o compositor ainda recusa o canal de entrada do app, e o regime SystemServer, que é a referência, deixaria de receber toques.
 - [ ] 3. Tornar o SurfaceFlinger Rust e a cena independentes da escala: aceitar a escala do `CompatibilityInfo`, incluindo 1,0, sem um valor fixo. Manter a recusa de matrizes não uniformes.
+  - Inventário de 19/12 (leitura de código). A escala 0,9 está fixa em cinco donos, e todos mudam no mesmo lote:
+    - `scene_wire.rs`: canal de entrada só com escala 1,1111112, e limites do toque em 1200×2667;
+    - `scene.rs`: matriz `[0.9, 0, 0, 0.9]` e recorte `extent * 9 / 10`;
+    - `surface_flinger/presentation.rs` e `presentation/panel.rs`: extensão inicial 1200×2667 e mapeamento de coordenadas `/1200`, `/2667`;
+    - `platforms/macos/android_window.swift`: Canvas 1200×2667 e amostragem `1080/1200`, `2400/2667`;
+    - `tools/android_session/session.py`: verificações de 1200×2667 e do quadro RGBX.
+  - Regra: a escala sai do `CompatibilityInfo`, ou da matriz que o WMS aplica, e a extensão sai do buffer. Nenhum valor fixo de 0,9 ou 1,0 fica no lugar.
 - [ ] 4. Controles: um app com `DOWNSCALED` + `DOWNSCALE_90` por override continua com escala 0,9, e um sem override fica com 1,0. A lista de mudanças desabilitadas do `bindApplication` deixa de estar vazia.
 - [ ] 5. Nova captura de referência do Counter, para a AET-169 (G9.2 e G9.9), e a matriz do M00 no encerramento, com aprovação conforme o ADR 075.
 

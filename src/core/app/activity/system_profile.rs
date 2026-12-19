@@ -34,6 +34,37 @@ const STORE: [(&str, &str); 4] = [
     ),
 ];
 
+// AET-170: r1 `CompatConfig` enables every change it does not know. Without
+// the build's own `platform_compat_config` output, each `@Disabled` change,
+// downscaling included, applies to every app. The rows come from the
+// reference image (tests/fixtures/aosp-profile/compat_config.sh).
+const COMPAT_CONFIG: &str = include_str!("compat_config.lock");
+
+// Published with step 3 of AET-170: at scale 1.0 the compositor still
+// refuses the app's input channel, so the pins wait for it.
+#[cfg_attr(not(test), expect(dead_code, reason = "published with AET-170 step 3"))]
+fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
+    COMPAT_CONFIG
+        .lines()
+        .map(|row| {
+            let (path, digest) = row.split_once(' ').ok_or(BAD)?;
+            let name = path
+                .strip_prefix("system/etc/compatconfig/")
+                .filter(|name| name.ends_with(".xml") && !name.contains('/'))
+                .ok_or(BAD)?;
+            if name.len() <= 4
+                || digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                return Err(BAD.into());
+            }
+            Ok((format!("/{path}"), digest))
+        })
+        .collect()
+}
+
 fn geometry(text: &str) -> io::Result<&str> {
     let mut rows = text
         .lines()
@@ -142,6 +173,18 @@ mod tests {
         ] {
             assert!(geometry(&bad).is_err());
         }
+    }
+    #[test]
+    fn the_platform_compat_config_is_pinned() -> io::Result<()> {
+        let rows = compat_config()?;
+        assert_eq!(rows.len(), 8);
+        assert!(rows.iter().any(|(guest, digest)| {
+            guest == "/system/etc/compatconfig/framework-platform-compat-config.xml"
+                && *digest == "12b62e78d4874d20aa47dab825766bd4576a431ff17e976e6ea341f37e92ffee"
+        }));
+        let names: BTreeSet<_> = rows.iter().map(|(guest, _)| guest).collect();
+        assert_eq!(names.len(), rows.len(), "one row per file");
+        Ok(())
     }
     #[test]
     fn rejects_wrong_grant() -> io::Result<()> {
