@@ -54,7 +54,7 @@ pub(crate) struct Rect {
 }
 
 impl Rect {
-    fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
+    pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
         Ok(Self {
             left: reader.i32()?,
             top: reader.i32()?,
@@ -63,7 +63,7 @@ impl Rect {
         })
     }
 
-    fn write(&self, writer: &mut Writer) {
+    pub(crate) fn write(&self, writer: &mut Writer) {
         writer
             .i32(self.left)
             .i32(self.top)

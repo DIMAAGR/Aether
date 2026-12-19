@@ -152,6 +152,14 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [ ] G9.9.2 `window` 4 (`openSession`), 41 (`getCurrentAnimatorScale`) e 73 (`hasNavigationBar`).
     - Fato da captura: o Counter roda com escala de compatibilidade 0,9 (quadros de 1200×2667). A causa, lida no r1, é a falta de `etc/compatconfig` na sessão ([AET-170](170-configuracao-de-compatibilidade.md)). Os codecs e a autoridade de janelas tomam a escala do `CompatibilityInfo` como entrada.
     - [ ] G9.9.3 `IWindowSession` 2 (`addToDisplayAsUser`, com `InputChannel`), 6 (`relayout`, com `SurfaceControl`), 10 (`finishDrawing`), 40 (`setOnBackInvokedCallbackInfo`) e 4 (`remove`), sobre a autoridade de janelas e o SurfaceFlinger Rust.
+      - [x] G9.9.3a Codecs r1 da sessão de janelas ([window_parcels.rs](../src/subsystems/android/display/window_parcels.rs)):
+        - leitura do `WindowManager.LayoutParams`, inclusive os dois booleanos de taxa de quadros que o r1 escreve sob flag;
+        - escrita do `InputChannel` nativo, com nome, socket e token;
+        - escrita do `InsetsState` de um display sem barras, cutout nem cantos, visto pela escala inversa do app (`InsetsState.scale` do r1: o `NO_CUTOUT` escalado vira um cutout vazio com a escala);
+        - escrita de `ClientWindowFrames`, `SurfaceControl` (parte Java e nativa) e `WindowRelayoutResult`.
+
+        **Os três `LayoutParams` capturados são lidos até o fim**, e as respostas do `addToDisplayAsUser` e dos dois `relayout` saem byte a byte, com a máscara do G9.2. Spans no título, insets fornecidos e parâmetros por rotação são recusados. O `ActivityWindowInfo` ganhou um escritor comum.
+      - [ ] G9.9.3b Autoridade da sessão: a camada e o cliente de composição no SurfaceFlinger Rust, o canal de entrada na autoridade de janelas (hoje restrita ao uid 1000 e à escala 1,1111112, ver [AET-170](170-configuracao-de-compatibilidade.md)), `finishDrawing`, o callback de voltar e `remove`.
     - [ ] G9.9.4 Os dois `scheduleEnterAnimationComplete` (`IApplicationThread` 44) da transição de janela.
 - [ ] G10. Fachadas e ofertas sob demanda.
   - [x] G10.1 As cinco fachadas observadas no Counter, num serviço com um nó por fachada ([facades.rs](../src/subsystems/android/facades.rs)). A resposta de cada uma foi tirada do código r1, para a capacidade inativa:

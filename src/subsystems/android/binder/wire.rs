@@ -9,6 +9,16 @@ fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
 }
 
+/// A strong binder as the receiver sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Binder {
+    Null,
+    /// A handle to another process's node.
+    Handle(u32),
+    /// One of the receiver's own nodes.
+    Local(u64),
+}
+
 /// Reads the bytes a caller sent. Nothing here trusts a length or a count.
 pub(crate) struct Reader<'a> {
     bytes: &'a [u8],
@@ -163,10 +173,17 @@ impl<'a> Reader<'a> {
 
     /// Like [`Self::binder_token`], telling whether there was one.
     pub(crate) fn nullable_binder_token(&mut self) -> io::Result<bool> {
+        self.binder().map(|binder| binder != Binder::Null)
+    }
+
+    /// A strong binder: null, another process's or one of the receiver's.
+    pub(crate) fn binder(&mut self) -> io::Result<Binder> {
         if self.bytes.starts_with(&TYPE_HANDLE.to_le_bytes()) {
-            self.handle().map(|_| true)
+            self.handle().map(Binder::Handle)
         } else {
-            self.nullable_local_binder().map(|node| node.is_some())
+            Ok(self
+                .nullable_local_binder()?
+                .map_or(Binder::Null, Binder::Local))
         }
     }
 

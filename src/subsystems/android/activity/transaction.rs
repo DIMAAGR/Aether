@@ -192,9 +192,15 @@ impl LaunchActivity {
         self.task_fragment_token.write(writer, offsets);
         self.initial_caller_info_access_token.write(writer, offsets);
         writer.i32(1);
-        flag(writer, self.window.embedded);
-        write_rect(writer, &self.window.task_bounds);
-        write_rect(writer, &self.window.task_fragment_bounds);
+        self.window.write(writer);
+    }
+}
+
+impl ActivityWindowInfo {
+    pub(crate) fn write(&self, writer: &mut Writer) {
+        flag(writer, self.embedded);
+        write_rect(writer, &self.task_bounds);
+        write_rect(writer, &self.task_fragment_bounds);
     }
 }
 
