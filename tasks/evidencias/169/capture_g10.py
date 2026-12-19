@@ -28,7 +28,7 @@ import measure  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKSPACE = ROOT / "target/differential"
-SCRIPT = ROOT / "tasks/evidencias/118/calculator-input.script"
+SCRIPT = ROOT / "tasks/evidencias/118/calculator-input-1080x2400.script"
 CALCULATOR = ["run", "org.fossify.math", "-l", "--hold", "60"]
 
 

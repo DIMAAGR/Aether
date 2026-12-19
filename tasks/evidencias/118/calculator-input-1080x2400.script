@@ -1,0 +1,19 @@
+# The result is checked by pixel digest (match: SHA-256 of the region's sRGB
+# RGBA8 pixels), because the host OCR does not read short numbers reliably.
+# A mismatch prints the observed digest (script step=N waiting digest=...).
+# AET-118 functional battery, Fossify Calculator 1.4.0 (7c5443c2…), 1080x2400
+# drawable: the app at compat scale 1.0, with the image's compat config
+# (AET-170). Coordinates measured on the instrument's own start snapshot
+# (batch 20261219-220302-calculator-snapshot). The 1200x2667 script is the
+# same check at the former 0.9 scale.
+# Main screen, then 7 + 8 shows the expression and = shows 15.
+wait 2000
+snapshot start
+tap 134 1332
+tap 944 1944
+tap 404 1332
+expect 0 480 1080 320 7+8
+tap 944 2250
+match 0 480 1080 320 d547d649bdf0d2c2c10092705e115a2ef6f0f95dda7937f52e81edcd786483d8
+snapshot result
+close

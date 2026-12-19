@@ -68,7 +68,7 @@ step list-apps sh -c 'target/release/aether list apps --json | tee /dev/stderr |
 # AET-149 build 42: functional battery on the installed calculator through the
 # instrumented presenter (counter-audit only), then restore the default CLI.
 step script-build cargo build --release --locked --features counter-audit
-step calc-input env AETHER_APP_SCRIPT="$PWD/tasks/evidencias/118/calculator-input.script" target/release/aether run org.fossify.math -l --hold 120
+step calc-input env AETHER_APP_SCRIPT="$PWD/tasks/evidencias/118/calculator-input-1080x2400.script" target/release/aether run org.fossify.math -l --hold 120
 step calc-reopen env AETHER_APP_SCRIPT="$PWD/tasks/evidencias/118/calculator-reopen.script" target/release/aether run org.fossify.math -l --hold 120
 step calc-history python3 -I tasks/evidencias/118/calculator_history.py
 step calc-controls sh tasks/evidencias/118/script_controls.sh target/release/aether

@@ -6,6 +6,19 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12 · **AET-149 recolhimento do domínio Binder e AET-170 roteiros em 1080×2400** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - Roteiros da calculadora na escala 1,0: entrada 10/10 (15) e reabertura 9/9 (72). Os três controles foram recusados pelos motivos declarados (lotes `20261219-220302-calculator-snapshot` e `20261219-220756-calculator-controls`, fixados).
+  - AET-149: o `Broker` recolhe os serviços antes da autoridade. Isso elimina o SIGABRT do apexd no caminho de falha. O teste `broker_reaps_services_before_the_authority` falha sem a correção. Com o binário corrigido, 0 de 4 sessões abortaram (lote `20261219-225815-broker-reap`, fixado).
+  - Lib: 566 testes aprovados e 5 ignorados. A intermitência de volume foi registrada na AET-149.
+- **Bloqueio:** a tela bloqueou por inatividade (`screen_locked=1`). O caminho em ordem com o binário corrigido espera uma sessão desbloqueada.
+- **Pendente:**
+  - Quando a tela estiver desbloqueada: `sh tasks/evidencias/118/script_controls.sh target/audit-bin/aether` e o roteiro de entrada; depois, a descoberta G10.2 com o roteiro.
+  - AET-170 passos 4 e 5 e a lacuna do ART.
+  - M00 no encerramento.
+- **Reprodução:** `env AETHER_APP_SCRIPT=$PWD/tasks/evidencias/118/calculator-input-1080x2400.script target/audit-bin/aether run org.fossify.math -l --hold 120` (binário `cargo build --release --locked --features counter-audit`, copiado para `target/audit-bin/`).
+
 19/12 · **AET-171 e AET-170 passo 4a** (branch `quickcore/aet-169`).
 
 - **Feito:**

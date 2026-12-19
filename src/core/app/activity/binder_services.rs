@@ -311,6 +311,49 @@ mod tests {
     }
 
     #[test]
+    fn broker_reaps_services_before_the_authority() -> io::Result<()> {
+        // Each child alone holds the write end of one pipe, so its reap closes
+        // that pipe. The kqueue reports the hangups in the order they happened.
+        let queue = fd_events::ReadQueue::new()?;
+        let mut children = Vec::new();
+        let mut readers = Vec::new();
+        for token in [1, 2] {
+            let (reader, writer) = io::pipe()?;
+            queue.change(reader.as_fd(), Some(token))?;
+            readers.push(reader);
+            children.push(Running(
+                Command::new("/bin/sleep")
+                    .arg("30")
+                    .stdout(writer)
+                    .spawn()?,
+            ));
+        }
+        let authority = children.pop().unwrap();
+        let (control, _peer) = UnixStream::pair()?;
+        let (service_control, _service_peer) = UnixStream::pair()?;
+        drop(Broker {
+            artd: None,
+            installer: None,
+            managed: None,
+            child: authority,
+            control,
+            services: vec![Service {
+                control: service_control,
+                state: State::Active(children.pop().unwrap(), None),
+                stop_sample: None,
+            }],
+            grants: grants::Session::default(),
+        });
+        let order = queue
+            .wait(2, Some(Duration::from_secs(2)))?
+            .into_iter()
+            .map(|event| (event.token, event.hangup))
+            .collect::<Vec<_>>();
+        assert_eq!(order, [(1, true), (2, true)], "service, then authority");
+        Ok(())
+    }
+
+    #[test]
     fn stop_sample_precedes_reap_even_if_log_is_missing() -> io::Result<()> {
         let mut nonce = [0; 16];
         process::entropy(&mut nonce)?;

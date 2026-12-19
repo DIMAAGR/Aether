@@ -1,3 +1,3 @@
-# Negative control: a tap outside the 1200x2667 drawable.
+# Negative control: a tap outside the drawable (1080x2400 at scale 1.0, 1200x2667 at 0.9).
 tap 99999 1
 close

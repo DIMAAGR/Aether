@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-149 and AET-170 · Binder domain teardown order, and the calculator battery at scale 1.0 (19/12/2026)
+
+On branch `quickcore/aet-169`. [AET-149](../../tasks/149-confinamento-hospedado.md#recolhimento-do-domínio-binder-19122026) · [AET-170](../../tasks/170-configuracao-de-compatibilidade.md)
+
+- **Calculator scripts at 1080×2400.** The input and reopen scripts and their three controls had coordinates and digests for the 0.9 drawable. With new measurements, input passes 10/10 (15 on the display) and reopen 9/9 (72). Each control is refused for its declared reason. No fatal logs in the positive sessions.
+- **apexd abort on teardown.** The fatal-log scan of the controls found `SIGABRT thread=apex-service` after libbinder's `getAndExecuteCommand … error -5`. It predates this batch: 13 of 233 sessions since 10/12, all on the failure path, where the Core collects the guards. `Broker` dropped the context authority, which stands in for the kernel driver, before its services. The apexd thread then read EIO and aborted. `Broker` now reaps its services first. A kqueue test sees the two hangups in kernel order and fails 10/10 without the fix. With the fixed binary, 4 failure-path sessions had no abort, against 5 of 6 before. The orderly path still needs one session with the screen unlocked.
+- **Lib:** 566 passed, 5 ignored, in two full runs. One earlier run hit the known `exclusive_volume_preserves_independent_data_writer` WouldBlock flake (output preserved; still under observation). Clippy clean with and without keystore.
+
 ### AET-171 and AET-170 · Installs after a host restart, and the first sessions at scale 1.0 (19/12/2026)
 
 On branch `quickcore/aet-169`.

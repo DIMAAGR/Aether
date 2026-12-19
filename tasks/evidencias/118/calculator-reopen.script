@@ -4,12 +4,14 @@
 # AET-149 build 42: a second session on the installed calculator writes a
 # second history row through the existing WAL database. The history dialog
 # is a secondary window, which the presenter does not compose yet.
+# 1080x2400 drawable: the app at compat scale 1.0 (AET-170); coordinates from
+# the instrument's start snapshot (batch 20261219-220302-calculator-snapshot).
 wait 2000
 snapshot start
-tap 748 1484
-tap 1048 1484
-tap 448 1484
-tap 1048 2504
-match 0 560 1200 260 894e275f469666666bc5352cbc504b72ed4074b0f719244b07e7cf76b8dc8671
+tap 676 1332
+tap 944 1332
+tap 404 1332
+tap 944 2250
+match 0 480 1080 320 953d5710fad5e076de3693004ee49ea0f4dc4b41a81b3f6f61cf653649eac38d
 snapshot result
 close

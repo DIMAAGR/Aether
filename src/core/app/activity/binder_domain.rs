@@ -296,6 +296,16 @@ pub(super) struct Broker {
     grants: grants::Session,
 }
 
+impl Drop for Broker {
+    fn drop(&mut self) {
+        // The authority plays the kernel driver, which outlives every service
+        // process. Fields drop in declaration order, which would reap the
+        // authority first: a service thread still in joinThreadPool then reads
+        // EIO and libbinder aborts it. Reap the services while it is alive.
+        self.services.clear();
+    }
+}
+
 impl Broker {
     pub(super) fn supervise(mut self) -> io::Result<()> {
         let Some(compiler) = self.artd.take() else {
