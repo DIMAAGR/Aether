@@ -61,7 +61,7 @@ Tipos de dependência distinguidos em cada responsabilidade:
 - [x] A3. **Consistência da coluna `iniciado_b54`.** A primeira passagem só reconheceu os serviços iniciados por `SystemServiceManager: Starting`. Os construídos diretamente (por exemplo `PackageManagerService`, `ActivityManagerService` e `WindowManagerService`) aparecem como "não", e isso está errado. É preciso separar os serviços realmente não iniciados dos não identificados pelos marcadores.
 - [x] A4. **Dependências invisíveis ao fecho estático:** chamadas internas entre serviços, JNI, reflexão, callbacks, broadcasts, contratos Binder e AIDL, e trabalho assíncrono e agendado (jobs, alarmes, handlers). Nenhuma classe fica "sob demanda" ou "dispensável" só por não aparecer nas cinco operações.
 - [x] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
-- [ ] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
+- [x] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
 - [x] A7. **Mapa de estado e de donos** (Q2): leitores, escritores e persistência por estado, como base do dono único no regime Híbrido.
 - [ ] A8. *(parcial: boot e repouso medidos; contagem Binder depende do instrumento da C3)* **Custos por responsabilidade:** CPU, memória, threads, wakeups e Binder, com os instrumentos da AET-168 e a contagem Binder sob demanda.
 - [x] A9. **Host Native First por domínio:** áudio e multimídia, câmera, energia, temperatura, armazenamento, janelas e displays, entrada, notificações, localização, rede, estatísticas, gerenciamento de aplicativos, processos e ciclo de vida de atividades.
@@ -282,6 +282,32 @@ Os demais estados têm um só dono upstream e nenhum leitor no Aether. Uso e est
   - `dropbox` consultado 126 vezes antes de existir.
 
   Cada uma precisa de recusa limpa ou de um dono. No regime QuickCore, a maioria some junto com o chamador.
+
+### A6 — contratos usados por apps fora do catálogo (19/12)
+
+[contratos_a6.py](evidencias/169/contratos_a6.py) lê o `SystemServiceRegistry` r1 (753ccf26…) e o `Context` r1. São 141 serviços registrados: 73 públicos no SDK, 33 `@SystemApi` e 35 `@hide`. Para cada um, [contratos-a6.tsv](evidencias/169/contratos-a6.tsv) traz manager, interface AIDL, nome Binder procurado, publicador entre as 146 e domínio (A9).
+
+Os cinco APKs de terceiros que o mantenedor escolheu (calculadora Fossify, AOSP Music, Desk Clock, Fossify Music Player e F-Droid) foram lidos só pela tabela de strings dos DEX, sem executar código. O `javac` embute as constantes de `Context`, então um nome de serviço na tabela indica **uso possível**, não chamada provada. Nomes curtos (`user`, `power`, `window`) também aparecem em outros contextos.
+
+- **41 serviços citados por ao menos um APK.** Os mais citados:
+  - `window` (5);
+  - `activity`, `audio`, `font`, `input_method`, `layout_inflater`, `notification`, `power` e `permission` (4 cada);
+  - `accessibility`, `clipboard`, `input`, `display`, `location`, `uimode`, `autofill` e `locale` (3 cada).
+
+  Todos caem nos domínios da A9, com destino proposto. Quatro atribuições pedem nota:
+  - `window` e `input` aparecem publicados pela classe `SystemServer`, que chama `addService` para o WMS e o IMS;
+  - `storage` é publicado como `mount` pelo `StorageManagerService`;
+  - `permission` e `appops` são do `PermissionManagerService` e do AppOps, fora da lista das 146 por agrupamento.
+- **Contratos citados sem publicador na sessão:**
+  - `print`, `wallpaper`, `download` (provedor), `keyguard`, `usb`, `fingerprint`, `telecom`, `camera`, `sensor`, `vibrator`, `credential`, `autofill` e `translation`;
+  - pelo contrato do SDK, `getSystemService` devolve `null`, ou o manager informa indisponibilidade, quando a capacidade não existe. Os apps decidem por `PackageManager.hasSystemFeature`.
+  - **Consequência para a B:** a lista de recursos declarados pelo produto (`FEATURE_CAMERA`, `FEATURE_FINGERPRINT`, `FEATURE_USB_HOST`, `FEATURE_TELEPHONY`…) precisa concordar com os serviços presentes em cada regime. É o contrato de recusa limpa visto pelo app.
+- **Consumidores além das fixtures:**
+  - os dois players (AOSP Music e Fossify Music Player) citam `audio`, `notification` e `power`, o que confirma a prioridade da AET-153;
+  - o Music Player e o F-Droid citam também `alarm`, `download`, `storage` e `shortcut`;
+  - `usb` aparece no Music Player e na calculadora;
+  - o Desk Clock cita só 6 nomes.
+- **Fora do `SystemServiceRegistry`:** serviços que os módulos Mainline registram pelos próprios inicializadores, como `media_session` (MediaFrameworkInitializer), não entram nesta tabela. Eles ficam para a B, a partir dos inicializadores de cada módulo.
 
 ## Critérios de saída
 
