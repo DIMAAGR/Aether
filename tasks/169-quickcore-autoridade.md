@@ -80,8 +80,26 @@ Tipos de dependência distinguidos em cada responsabilidade:
 
 - [ ] C1. Responsabilidades do escopo da migração, reutilizando as autoridades existentes e integradas ao QGK.
 - [ ] C2. Os três regimes e a seleção explícita.
-- [ ] C3. Instrumentos de comparação sob demanda.
+- [x] C3. Instrumentos de comparação sob demanda.
 - [ ] C4. Só verificações rápidas: `cargo check`, clippy e testes unitários locais.
+
+Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementação-b5), no branch `quickcore/aet-169`:
+
+- [x] G1. Instrumentos (C3):
+  - I-169-1: o apresentador termina o quadro em voo antes de encerrar a revogação (a6b33635);
+  - contador Binder sob demanda (`AETHER_BINDER_COUNT=1`) e `contrato ausente`, com [binder_count.py](../tests/differential/binder_count.py) (a0692b2d);
+  - manifesto `regime.json` (da291425).
+- [ ] G2. Regimes (C2). Feito: `--regime` e `enum Regime` num único ponto, com recusa explícita de Híbrido e QuickCore até G11 e G12 (da291425). Falta compor os dois regimes.
+- [ ] G3. Transporte do `host_service`: ordem oneway, reentrada, pool de fios, morte nos dois sentidos e chamada a nós do app.
+- [ ] G4. Tabelas AIDL r1.
+- [ ] G5. Parcelables com igualdade byte a byte.
+- [ ] G6. Autoridades de usuários e de pacotes.
+- [ ] G7. Autoridade de permissões.
+- [ ] G8. Configurações (`settings` e `content`), decisão dependente de prova.
+- [ ] G9. Autoridade de atividades.
+- [ ] G10. Fachadas e ofertas sob demanda.
+- [ ] G11. Regime Híbrido.
+- [ ] G12. Regime QuickCore completo.
 
 ## Etapas D a G — validação, correção, revalidação e desempenho
 
