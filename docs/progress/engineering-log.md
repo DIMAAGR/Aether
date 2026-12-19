@@ -95,6 +95,15 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · build 55 baseline for the QuickCore comparison (19/12/2026)
+
+[AET-169](../../tasks/169-quickcore-autoridade.md#a0--baseline-imutável-do-build-55-1912) fixes the reference that the three regimes (Hybrid, SystemServer, QuickCore) will be compared against.
+
+- **Baseline.** Tag `baseline/b55`. A read-only clone of 7362 runtime inputs (2.55 GB) with a digest manifest. `baseline.py check b55` reports drift.
+- **Launch, six public Counter openings.** Medians from `session.prepare`: SystemServer offers at 4849 ms, app spawn at 8548 ms, first presented frame at 10 905 ms (10 686–12 615). Close to withdrawn: 320 ms. Host load average 3.4–4.8.
+- **Clicks.** Not yet measured. Both instrumented sessions failed the strict frame check because of the known end-of-session race in the audit presenter. The check was not relaxed. Fixing the instrument is tracked as I-169-1.
+- **Audit.** 30 existing optimizations classified ([A1](../../tasks/evidencias/169/otimizacoes-a1.md)). None of the reusable ones depends on SystemServer Java code. 136 of the 146 mapped classes start today ([A3](../../tasks/evidencias/169/iniciados-a3.tsv)).
+
 ### Build 55 · per-thread CPU contracts and the idle SystemServer cost (19/12/2026)
 
 [AET-168](../../tasks/168-auditoria-servicos-system-server.md#medição-do-regime-estacionário-a2-1912-build-55-em-preparação) measures what the idle SystemServer spends before deciding which services to keep, defer or replace.

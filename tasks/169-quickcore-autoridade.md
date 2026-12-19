@@ -55,10 +55,10 @@ Tipos de dependência distinguidos em cada responsabilidade:
 
 ## Etapa A — investigação integral (sem alterar implementação)
 
-- [ ] A0. **Baseline imutável** do build atual (55): binários, bibliotecas, manifests, configurações, fixtures e evidências de desempenho, com digests e um lote de medição fixado.
-- [ ] A1. **Auditoria das otimizações existentes**, cada uma classificada como reutilizável integralmente, reutilizável com adaptação, específica do SystemServer, dispensável ou dependente de investigação. Itens: Binder e Parcel, JNI canônico, deduplicação de bibliotecas e autoridades, carregador ELF, TLS, memória, execução ARM64, renderização e Metal, latência, confinamento, armazenamento, threads, encerramento ordenado e integração ao QGK.
+- [ ] A0. *(parcial: falta a medida de cliques, ver resultados)* **Baseline imutável** do build atual (55): binários, bibliotecas, manifests, configurações, fixtures e evidências de desempenho, com digests e um lote de medição fixado.
+- [x] A1. **Auditoria das otimizações existentes**, cada uma classificada como reutilizável integralmente, reutilizável com adaptação, específica do SystemServer, dispensável ou dependente de investigação. Itens: Binder e Parcel, JNI canônico, deduplicação de bibliotecas e autoridades, carregador ELF, TLS, memória, execução ARM64, renderização e Metal, latência, confinamento, armazenamento, threads, encerramento ordenado e integração ao QGK.
 - [ ] A2. **Inventário das responsabilidades** (Q1), cobrindo as 146 classes, os serviços iniciados e os contratos fora do mapa estático. Para cada uma: responsabilidade real, contratos públicos e internos, consumidores diretos e indiretos, dependências (Java, JNI, Binder, ART, nativas, Linux), papel na inicialização, execução e encerramento, estado persistente e integridade, identidade e autorização, custos, autoridade equivalente no Aether, capacidade equivalente no macOS e necessidade real.
-- [ ] A3. **Consistência da coluna `iniciado_b54`.** A primeira passagem só reconheceu os serviços iniciados por `SystemServiceManager: Starting`. Os construídos diretamente (por exemplo `PackageManagerService`, `ActivityManagerService` e `WindowManagerService`) aparecem como "não", e isso está errado. É preciso separar os serviços realmente não iniciados dos não identificados pelos marcadores.
+- [x] A3. **Consistência da coluna `iniciado_b54`.** A primeira passagem só reconheceu os serviços iniciados por `SystemServiceManager: Starting`. Os construídos diretamente (por exemplo `PackageManagerService`, `ActivityManagerService` e `WindowManagerService`) aparecem como "não", e isso está errado. É preciso separar os serviços realmente não iniciados dos não identificados pelos marcadores.
 - [ ] A4. **Dependências invisíveis ao fecho estático:** chamadas internas entre serviços, JNI, reflexão, callbacks, broadcasts, contratos Binder e AIDL, e trabalho assíncrono e agendado (jobs, alarmes, handlers). Nenhuma classe fica "sob demanda" ou "dispensável" só por não aparecer nas cinco operações.
 - [ ] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
 - [ ] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
@@ -111,6 +111,49 @@ Tabela: [responsabilidades-q1.tsv](evidencias/169/responsabilidades-q1.tsv). Ela
 | A decidir, no caminho de uma operação | 7 | `upstream` alcançados: `AlarmManagerService`, `DevicePolicyManagerService`, `InputMethodManagerService`, `PackageInstallerService`, `PermissionPolicyService`, `StagingManager` e a base `SystemService` |
 
 **Ressalva de método.** O alcance vem do fecho estático das raízes declaradas, como registrado na AET-116. JNI, reflexão, Binder, callbacks e broadcasts podem criar dependências que ele não vê. "Sob demanda" é, portanto, um candidato, não uma decisão. Cada item precisa de um consumidor medido (ou da ausência medida dele) antes de mudar de destino. O próximo passo do Q1 cruza a tabela com os consumidores Binder reais por operação: a contagem Binder sob demanda da AET-168 é o instrumento.
+
+### A0 — baseline imutável do build 55 (19/12)
+
+- **Fonte:** tag `baseline/b55` em 93032cec. `src`, `tests`, `tools` e `Cargo.*` estão idênticos até 8819ac34; os commits seguintes só mudaram documentação.
+- **Insumos fora do git:** [baseline-b55.tsv](evidencias/169/baseline-b55.tsv) registra 7362 arquivos e 2.551.375.045 bytes: binários release, DEX fixados do framework-probe, `libandroid_servers` canônico, perfil AOSP, APEX e Store endereçada por SHA-256. A cópia está em `target/baselines/b55`, feita por clones APFS (sem custo de disco), somente leitura e com `.keep`. O binário de auditoria (`counter-audit`, 577766d8…) está em [baseline-b55-audit.tsv](evidencias/169/baseline-b55-audit.tsv). O build normal refeito depois dele deu o mesmo digest (17cb63ca…).
+- **Conferência:** `python3 tasks/evidencias/169/baseline.py check b55` devolveu 0 arquivos alterados e 0 insumos vivos diferentes. O mesmo comando, a qualquer momento, diz o que mudou em relação à baseline.
+- **Lote de medição fixado:** `target/differential/suites/aet-169/20261219-084249-baseline-b55` ([measure.py](evidencias/169/measure.py)), Mac15,12, macOS 27.0, usuário ocioso de 562 a 708 s e carga média de 3,4 a 7,2 (VS Code e WindowServer ativos). Seis aberturas públicas do Counter, todas com código 0 ([baseline-b55-launch.tsv](evidencias/169/baseline-b55-launch.tsv)). Valores em ms, contados desde `session.prepare`:
+
+  | Intervalo | Mediana | Mín | Máx |
+  |---|---:|---:|---:|
+  | CLI até `session.prepare` | 627,4 | 547,1 | 1181,2 |
+  | até `managed.spawn` (Core) | 503,1 | 474,9 | 520,0 |
+  | até `package.offers.observed` (boot do SystemServer) | 4848,7 | 4604,2 | 5382,8 |
+  | até `activity.spawn` | 8548,5 | 8138,7 | 10089,9 |
+  | até o primeiro quadro apresentado | 10905,2 | 10686,1 | 12614,9 |
+  | fechamento até `session.readiness.withdrawn` | 320,0 | 272,6 | 529,9 |
+
+  Dezesseis workers em todas as aberturas. A memória do SystemServer não sai do `activation.jsonl`, porque a última amostra do worker `managed` é anterior ao exec. Por isso, a referência de memória e de CPU ociosa é o regime estacionário da [AET-168](168-auditoria-servicos-system-server.md): 803 a 855 ms de CPU a cada 40 s, footprint de 134 a 142 MiB e 133 threads do host. Os lotes `steady-b55` e `steady-b55-host` estão fixados.
+- **Cliques: bloqueado pelo instrumento.** As duas sessões de 40 cliques com saída 0 reprovaram na verificação estrita do `counter_clicks.py`. O SurfaceFlinger registrou como visível o quadro 692, enviado ao apresentador logo antes do fechamento e nunca exibido. É a corrida de fim de sessão já registrada na [AET-152](152-latencia-de-interacao.md) no build 48. A verificação não foi relaxada. A terceira sessão foi revogada por perda de foco quando o usuário voltou (`counter failure=focus`), e o lote parou antes da quarta. **I-169-1:** o apresentador de auditoria deve fechar só depois que o quadro em voo for apresentado ou devolvido. A correção é de instrumento (C3) e será aplicada igualmente aos três regimes, com a baseline de cliques remedida a partir de `baseline/b55` mais o instrumento corrigido. A referência histórica até lá é o build 49: 44,5 ms de mediana do toque até a tela.
+
+### A1 — auditoria das otimizações (19/12)
+
+[otimizacoes-a1.md](evidencias/169/otimizacoes-a1.md) classifica 30 itens:
+
+- 18 reutilizáveis integralmente, contando as partes R dos itens 4 e 12: transporte Binder, carregamento, memória, execução ARM64, gráficos, confinamento, artefatos, threads, QGK e as autoridades Rust existentes;
+- 6 reutilizáveis com adaptação, em que a prontidão ou o efeito deixa de vir do SystemServer;
+- 7 específicos do SystemServer: adaptador Python, HeadlessServer, JNI do r1 ligado, cache do parser, injeção de entrada pelo InputManager e o `ShutdownThread`;
+- 2 dispensáveis.
+
+Nenhuma otimização R ou A depende de código Java do SystemServer. Ficam dois contratos para a A4 e a A9: entrada entregue direto ao InputChannel do app e verificação de assinatura fora do PackageInstaller.
+
+### A3 — consistência de `iniciado_b54` (19/12)
+
+[iniciados_a3.py](evidencias/169/iniciados_a3.py) cruzou três sessões do build 55 com o `SystemServer.java` r1 (sha256 9c25841942a67ba8…). Cada bloco `traceBegin`/`traceEnd` foi mapeado às classes que ele inicia. Resultado em [iniciados-a3.tsv](evidencias/169/iniciados-a3.tsv), com as três sessões concordando em todas as classes:
+
+- 136 iniciadas: 125 por `SystemServiceManager: Starting`, 8 por `SystemServerTiming` (entre elas `PackageManagerService`, `WindowManagerService`, `InputManagerService` e `SystemServiceManager`) e 3 por tag de log;
+- 54 que a primeira passagem marcava "não" estão iniciadas. A coluna Q1 só contava as linhas `Starting` de uma sessão incompleta;
+- 10 sem marcador:
+  - 7 componentes internos de serviços iniciados: `UserController` e `ActivityTaskSupervisor` (AMS/ATMS), `DisplayContent` e `RootWindowContainer` (WMS), `InitAppsHelper`, `PackageInstallerService` e `StagingManager` (PMS);
+  - a base abstrata `SystemService`;
+  - `CameraServiceProxy` e `TextClassificationManagerService`, não iniciados porque o perfil do Aether publica `config.disable_cameraservice` e `config.disable_systemtextclassifier` (`properties/service.rs`). A Q1 marcava a câmera como iniciada.
+
+**Consequência para a Q1:** a coluna `iniciado_b54` deve ser lida pela A3. "Sob demanda" continua sendo candidato até a A4.
 
 ## Critérios de saída
 

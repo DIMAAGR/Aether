@@ -1,0 +1,10 @@
+# baseline b55-audit
+# git 8819ac34d19dd0767c7633c1b79d7ea14de12f62
+# aether aether 0.6.4 (build 55)
+# rustc rustc 1.100.1 (20ddd0171 2026-11-25)
+# macOS 27.0 arm64
+# hardware Mac15,12
+# javac javac 25
+# arquivos 1, bytes 6106960
+# sha256_ou_nome	bytes	caminho
+577766d87de0e1cf7b602969e4e4cf3b3af9bc2edca91ed56c99d8973886870d	6106960	target/release/aether-b55-audit

@@ -6,6 +6,20 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 12h00 · **AET-169 etapa A: baseline b55, auditoria das otimizações e A3.** Base 8819ac34.
+
+- **Checklists.** As 16 tarefas do Pós-M06 que só tinham texto (116, 131, 132, 134–142, 144–147) ganharam a seção Subtarefas, derivada dos próprios critérios. Ficaram 46/121 marcadas, só com evidência no arquivo (8819ac34).
+- **A0, parcial.**
+  - Tag `baseline/b55` (93032cec).
+  - Manifestos `tasks/evidencias/169/baseline-b55*.tsv` e cópia em `target/baselines/b55*`, feita por clones APFS, somente leitura e com `.keep`.
+  - Conferência: `python3 tasks/evidencias/169/baseline.py check b55`.
+  - Lote `suites/aet-169/20261219-084249-baseline-b55`, fixado, com seis aberturas (primeiro quadro em 10,9 s de mediana desde `session.prepare`).
+  - Cliques bloqueados pela corrida de fim de sessão do instrumento (I-169-1, para a C3).
+- **A1.** [otimizacoes-a1.md](../../tasks/evidencias/169/otimizacoes-a1.md): 30 itens, sendo 18 R, 6 A, 7 S e 2 D.
+- **A3.** [iniciados-a3.tsv](../../tasks/evidencias/169/iniciados-a3.tsv): 136 de 146 classes iniciadas, 7 componentes internos, 1 base abstrata e 2 desligados pelo perfil (câmera e classificador de texto).
+- **Disco.** 5,1 GiB livres de 228 GiB. `target` soma 99 GiB, dos quais 51 GiB estão em `suites`. Liberar espaço antes de lotes grandes.
+- **Próximo.** A2 e A4, com as dependências invisíveis (JNI, reflexão, Binder, callbacks, broadcasts, jobs) a partir do r1, e a A8 com a contagem Binder. A A5, a A6, a A7 e a A9 vêm em seguida. Nenhuma implementação antes do fim das etapas A e B.
+
 19/12, 08h30 · **ADR 085: QuickCore como autoridade fundamental do ambiente hospedado.** Base cbda7753.
 
 - **Decisão do mantenedor.** Cada responsabilidade do SystemServer vai para um destino: Aether (QuickCore ou subsistema), hospedeiro, sob demanda pelo QGK, ou omissão por contrato. Um dono por estado. O SystemServer original fica como referência diferencial. A produção final dispensa o original.
