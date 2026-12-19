@@ -40,9 +40,6 @@ const STORE: [(&str, &str); 4] = [
 // reference image (tests/fixtures/aosp-profile/compat_config.sh).
 const COMPAT_CONFIG: &str = include_str!("compat_config.lock");
 
-// Published with step 3 of AET-170: at scale 1.0 the compositor still
-// refuses the app's input channel, so the pins wait for it.
-#[cfg_attr(not(test), expect(dead_code, reason = "published with AET-170 step 3"))]
 fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
     COMPAT_CONFIG
         .lines()
@@ -143,6 +140,9 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     )?;
     for (guest, digest) in STORE {
         publish(guest, digest, true, false)?;
+    }
+    for (guest, digest) in compat_config()? {
+        publish(&guest, digest, true, false)?;
     }
     for guest in [
         "/data/misc/apexdata/com.android.permission",

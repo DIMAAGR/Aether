@@ -6,7 +6,7 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
-19/12 · **AET-169 G9.9.3b.1 e AET-170 passos 1 e 3a–3c** (branch `quickcore/aet-169`, último commit 63ebb340).
+19/12 · **AET-169 G9.9.3b.1 e AET-170 passos 1–3** (branch `quickcore/aet-169`).
 
 - **Feito:**
   - G9.9.3b decidido como aplicação da ordem do ADR 085, sem ADR novo: camada e cena na autoridade de display, entrada por despachante Rust. A condição de revisão está na tarefa.
@@ -14,7 +14,7 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
   - AET-170 passo 1: os 8 XML de `compatconfig` da imagem de `reference.lock` (`src/core/app/activity/compat_config.lock`, `tests/fixtures/aosp-profile/compat_config.sh`), no armazém. A publicação espera o passo 3.
   - Lib: 549 testes aprovados e 5 ignorados. Clippy limpo nas duas configurações.
 - **Pendente:**
-  - AET-170: passos 3a a 3c feitos (cena, apresentação, presenter e broker genéricos na escala). Falta o 3d (harnesses visuais), que entra junto com a ativação do passo 2. A tarefa registra a pendência do caminho não interativo para a etapa D.
+  - AET-170: passos 1, 2 e 3a–3d feitos. Os XML são publicados, e cena, apresentação, presenter, broker e harnesses visuais tiram a extensão da escala. Faltam o passo 4 (controles com override) e o 5 (nova captura de referência e M00), que são validação em lote. A tarefa registra a conferência do caminho não interativo para a etapa D. **O build deste branch roda o Counter em escala 1,0**, então capturas e matrizes antigas em 0,9 deixam de ser a referência.
   - G9.9.3b.2–4: camada da janela no estado da cena, despachante e sessão.
 - **Reprodução:** `tests/fixtures/aosp-profile/compat_config.sh` e `CARGO_INCREMENTAL=0 cargo test --release --features keystore --lib`.
 
