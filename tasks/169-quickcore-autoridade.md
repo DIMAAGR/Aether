@@ -23,31 +23,74 @@
 | [AET-125](125-qgk-servicos-sob-demanda.md), [AET-130](130-consolidacao-qgk.md) | Catálogo local do QuickCore, seleção antes dos workers, concessões por geração | Mecanismos do QGK já existentes para Gate IN e retirada |
 | [AET-156](156-binder-jni-canonico.md) | Um JNI canônico por processo | Base de compatibilidade do lado do app, que não muda |
 
-## Fase 1 — investigação (sem alterar implementação)
+## Complemento do mantenedor (19/12/2026)
 
-- [ ] Q1. (Primeira passagem em 19/12, abaixo. Falta cruzar com os consumidores Binder reais.) **Mapa de responsabilidades.** Para cada classe do `closure.tsv` e cada serviço iniciado no perfil atual (128 no build 54), registrar:
-  - os contratos que os apps veem (serviço Binder, AIDL, intents, broadcasts, propriedades, arquivos);
-  - o estado que o serviço possui;
-  - os consumidores reais nas cinco operações e no catálogo da AET-154.
-- [ ] Q2. **Mapa de estado e autoridade.** Para cada estado, como pacotes, permissões, AppOps, tarefas, janelas, configurações, contas e usuários, registrar:
-  - o dono atual;
-  - os leitores e escritores;
-  - os arquivos persistentes.
-  
-  Esse mapa é a base da regra de dono único durante a coexistência.
-- [ ] Q3. **Destino por responsabilidade**, nas quatro classes do ADR 085, com motivo, alternativa e prova necessária. Mapear as seis classes da AET-168 para as quatro do ADR 085:
-  - "compatibilidade fundamental" → Aether;
-  - "Rust" → Aether;
-  - "macOS" → hospedeiro;
-  - "sob demanda" → QGK;
-  - "indisponível" → omissão por contrato;
-  - "transitória" → depende do caso.
-- [ ] Q4. **Fronteira de apresentação aos apps.** Como um serviço que deixa de ser Java no SystemServer continua visível com o mesmo nome, descritor e semântica Binder. Opções a comparar: endpoint Binder servido em Rust pelo broker, processo próprio e adaptador Java fino. Questão aberta do ADR 085.
-- [ ] Q5. **Reúso de código upstream como biblioteca** dentro de uma autoridade do Aether (por exemplo, o parser de pacotes ou a política de permissões), com licença, dependências e tamanho. Questão aberta do ADR 085.
-- [ ] Q6. **Ordem de migração** por operação, do menor fecho ao maior, com o custo medido (AET-168) e o risco de cada uma. A unidade é a operação inteira (ADR 077).
-- [ ] Q7. **Referência diferencial:** como rodar a mesma operação contra a produção sem SystemServer e contra o original em sessões separadas, e quais casos da suíte diferencial comparam as duas.
+[ADR 085, complemento](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado):
 
-## Resultados da fase 1
+- **QuickCore mínimo** coordenando autoridades distribuídas, sem correspondência obrigatória de serviço Android para serviço Rust.
+- **Ordem de preferência:** autoridade existente do Aether, hospedeiro, Rust direto e upstream isolado com vantagem demonstrada.
+- **Três regimes:** Híbrido, SystemServer e QuickCore, com a baseline histórica à parte.
+- **Execução em lote** nas etapas A–G.
+- **Branch dedicado** para a implementação.
+
+A unidade de investigação é a **responsabilidade**, não a classe nem o serviço. Esta é a tarefa coordenadora única do objetivo.
+
+Classes de responsabilidade usadas na matriz:
+
+- fundamental do QuickCore;
+- já exercida por autoridade do Aether;
+- do hospedeiro;
+- sob demanda;
+- contrato Android com fachada de compatibilidade;
+- legitimamente indisponível;
+- infraestrutura interna dispensável do SystemServer;
+- exige investigação.
+
+Tipos de dependência distinguidos em cada responsabilidade:
+
+1. necessária aos aplicativos;
+2. necessária aos contratos fundamentais do ambiente hospedado;
+3. existe só porque usamos o SystemServer original;
+4. desaparece quando outra responsabilidade passa ao QuickCore.
+
+## Etapa A — investigação integral (sem alterar implementação)
+
+- [ ] A0. **Baseline imutável** do build atual (55): binários, bibliotecas, manifests, configurações, fixtures e evidências de desempenho, com digests e um lote de medição fixado.
+- [ ] A1. **Auditoria das otimizações existentes**, cada uma classificada como reutilizável integralmente, reutilizável com adaptação, específica do SystemServer, dispensável ou dependente de investigação. Itens: Binder e Parcel, JNI canônico, deduplicação de bibliotecas e autoridades, carregador ELF, TLS, memória, execução ARM64, renderização e Metal, latência, confinamento, armazenamento, threads, encerramento ordenado e integração ao QGK.
+- [ ] A2. **Inventário das responsabilidades** (Q1), cobrindo as 146 classes, os serviços iniciados e os contratos fora do mapa estático. Para cada uma: responsabilidade real, contratos públicos e internos, consumidores diretos e indiretos, dependências (Java, JNI, Binder, ART, nativas, Linux), papel na inicialização, execução e encerramento, estado persistente e integridade, identidade e autorização, custos, autoridade equivalente no Aether, capacidade equivalente no macOS e necessidade real.
+- [ ] A3. **Consistência da coluna `iniciado_b54`.** A primeira passagem só reconheceu os serviços iniciados por `SystemServiceManager: Starting`. Os construídos diretamente (por exemplo `PackageManagerService`, `ActivityManagerService` e `WindowManagerService`) aparecem como "não", e isso está errado. É preciso separar os serviços realmente não iniciados dos não identificados pelos marcadores.
+- [ ] A4. **Dependências invisíveis ao fecho estático:** chamadas internas entre serviços, JNI, reflexão, callbacks, broadcasts, contratos Binder e AIDL, e trabalho assíncrono e agendado (jobs, alarmes, handlers). Nenhuma classe fica "sob demanda" ou "dispensável" só por não aparecer nas cinco operações.
+- [ ] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
+- [ ] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
+- [ ] A7. **Mapa de estado e de donos** (Q2): leitores, escritores e persistência por estado, como base do dono único no regime Híbrido.
+- [ ] A8. **Custos por responsabilidade:** CPU, memória, threads, wakeups e Binder, com os instrumentos da AET-168 e a contagem Binder sob demanda.
+- [ ] A9. **Host Native First por domínio:** áudio e multimídia, câmera, energia, temperatura, armazenamento, janelas e displays, entrada, notificações, localização, rede, estatísticas, gerenciamento de aplicativos, processos e ciclo de vida de atividades.
+
+## Etapa B — projeto completo
+
+- [ ] B1. Arquitetura do QuickCore e fronteiras das autoridades dos subsistemas, com a composição pelo QGK (Gate IN, Await, Couple, Execute, Gate OUT, Free, Retain e Trim, identidade e geração, consumidores, prontidão, inspeção, revogação).
+- [ ] B2. Matriz de responsabilidades: contratos preservados, responsabilidades eliminadas, autoridades reutilizadas e fachadas de compatibilidade.
+- [ ] B3. Apresentação dos serviços aos apps (nome, descritor e semântica Binder), a questão aberta do ADR 085.
+- [ ] B4. Seleção explícita e isolada dos três regimes, sem condicionais espalhadas, com os mesmos insumos.
+- [ ] B5. Plano integral de implementação, ordem de dependência, commits por conjunto de responsabilidades, riscos e estratégia de reversão.
+- [ ] B6. Reavaliação das tarefas coordenadas (AET-125, 146, 148, 149, 153, 154, 156, 157, 165, 168) diante da arquitetura definitiva.
+- [ ] B7. Matriz de validação e de desempenho: as métricas do pedido nos três regimes, os controles negativos e o custo do primeiro uso.
+
+## Etapa C — implementação integral em lote (branch dedicado)
+
+- [ ] C1. Responsabilidades do escopo da migração, reutilizando as autoridades existentes e integradas ao QGK.
+- [ ] C2. Os três regimes e a seleção explícita.
+- [ ] C3. Instrumentos de comparação sob demanda.
+- [ ] C4. Só verificações rápidas: `cargo check`, clippy e testes unitários locais.
+
+## Etapas D a G — validação, correção, revalidação e desempenho
+
+- [ ] D. Primeira bateria integrada, com todas as falhas coletadas e classificadas.
+- [ ] E. Correções em lote por causa compartilhada, sem soluções específicas de fixture.
+- [ ] F. Revalidação seletiva e depois matrizes completas (ADR 084, controles negativos e M00).
+- [ ] G. Comparação intercalada dos três regimes, com medianas, percentis e dispersão, e com os ganhos separados por origem.
+
+## Resultados da etapa A
 
 ### Q1 — primeira passagem (19/12)
 
@@ -68,19 +111,6 @@ Tabela: [responsabilidades-q1.tsv](evidencias/169/responsabilidades-q1.tsv). Ela
 | A decidir, no caminho de uma operação | 7 | `upstream` alcançados: `AlarmManagerService`, `DevicePolicyManagerService`, `InputMethodManagerService`, `PackageInstallerService`, `PermissionPolicyService`, `StagingManager` e a base `SystemService` |
 
 **Ressalva de método.** O alcance vem do fecho estático das raízes declaradas, como registrado na AET-116. JNI, reflexão, Binder, callbacks e broadcasts podem criar dependências que ele não vê. "Sob demanda" é, portanto, um candidato, não uma decisão. Cada item precisa de um consumidor medido (ou da ausência medida dele) antes de mudar de destino. O próximo passo do Q1 cruza a tabela com os consumidores Binder reais por operação: a contagem Binder sob demanda da AET-168 é o instrumento.
-
-## Fase 2 — plano integral (depois da fase 1)
-
-Tarefas filhas por operação, cada uma com:
-
-- comportamento atual e esperado;
-- dono e estado transferidos;
-- Gate IN e Gate OUT da troca;
-- controles negativos;
-- casos diferenciais contra a referência;
-- critério de reversão.
-
-Roadmap, grafo e matriz de compatibilidade atualizados.
 
 ## Critérios de saída
 

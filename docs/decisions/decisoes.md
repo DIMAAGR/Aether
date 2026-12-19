@@ -1280,9 +1280,34 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 - A [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) (autoridade nativa de janelas em Rust) é o primeiro caso concreto deste destino.
 - A suíte diferencial ganha o papel de comparar a produção sem SystemServer com a referência original.
 
-**Questões abertas, a decidir na fase 2 da AET-169.**
+**Complemento do mantenedor (19/12/2026).**
 
-- Até onde vai o reúso de código upstream do lado do servidor (por exemplo, o parser de pacotes) como biblioteca dentro de uma autoridade do Aether, sem que o serviço original seja a autoridade.
+- **QuickCore mínimo.** O QuickCore coordena as autoridades distribuídas pelos subsistemas e não absorve as responsabilidades numa estrutura monolítica. Não há correspondência obrigatória de um serviço Android para um serviço Rust. Uma autoridade coerente pode atender aos contratos de vários serviços, e as responsabilidades de um serviço podem se distribuir entre autoridades que já existem. Um serviço Android desnecessário não vira um serviço Rust igualmente desnecessário.
+- **Ordem de preferência para cada responsabilidade.** Ela não prevalece sobre compatibilidade, segurança ou integridade:
+  1. reutilizar uma autoridade existente do Aether;
+  2. usar uma capacidade nativa do hospedeiro;
+  3. implementar diretamente em Rust;
+  4. reutilizar código upstream isolado, como biblioteca, quando houver vantagem demonstrada de custo transitivo, licença, footprint, complexidade e desempenho. Isso responde à primeira questão aberta. Dependências extensas do SystemServer não voltam para reaproveitar uma funcionalidade pequena.
+- **Três regimes reproduzíveis, selecionados de forma explícita e isolada,** com os mesmos aplicativos, fixtures, dados iniciais, configurações e otimizações compartilhadas:
+  - **Híbrido:** QuickCore e SystemServer coexistem, com dono único por estado. É a arquitetura de transição e o instrumento para achar contratos ausentes e diferenças.
+  - **SystemServer:** o original exerce as responsabilidades dos serviços, com a infraestrutura fundamental do Aether. É a referência funcional e de desempenho.
+  - **QuickCore:** o SystemServer não é iniciado. Nenhum contrato pode recorrer em silêncio ao original. É o destino de produção.
+  
+  A arquitetura atual fica preservada como baseline histórica, separada dos três regimes.
+- **Metodologia de execução em lote.** Complementa o ADR 077 e o ADR 075. A operação inteira continua sendo a unidade arquitetural de transferência de autoridade, mas deixa de ser a unidade de execução de baterias. Etapas:
+  - A, investigação integral;
+  - B, projeto completo;
+  - C, implementação integral em lote, incluindo os três regimes e os instrumentos. Nela valem só `cargo check`, tipos, análise estática e testes unitários locais;
+  - D, primeira validação integrada, que coleta todas as falhas sem parar a cada uma, salvo risco à segurança, à integridade ou à validade das evidências;
+  - E, correções em lote por causa compartilhada;
+  - F, revalidação seletiva e depois matrizes completas, com o ADR 084;
+  - G, comparação de desempenho dos regimes depois da equivalência funcional.
+- **Preservação.** Antes de qualquer mudança estrutural: uma baseline reproduzível e imutável do build atual (binários, bibliotecas, manifests, configurações, fixtures e evidências de desempenho) e uma auditoria das otimizações já feitas. A auditoria as classifica como reutilizável integralmente, reutilizável com adaptação, específica do SystemServer original, dispensável na arquitetura definitiva ou dependente de investigação. Nenhuma duplicação eliminada volta. A infraestrutura compartilhada não sai só porque hoje o SystemServer a usa.
+- **Organização.** A implementação estrutural acontece num branch dedicado. A `main` e os builds históricos ficam preservados. A arquitetura não é publicada como estável nem integrada à `main` antes das validações. Commits coerentes por conjunto de responsabilidades não disparam matrizes completas.
+- **Coordenação.** O trabalho exclusivo do SystemServer deixa de receber otimização, exceto o necessário para mantê-lo como referência funcional e para manter os testes diferenciais válidos. A multimídia (AET-153) evolui sobre a autoridade nativa definitiva.
+
+**Questão aberta, a decidir na etapa B da AET-169.**
+
 - Como apresentar aos aplicativos os serviços cuja implementação muda de processo, preservando nomes, descritores e semântica Binder.
 
 **Revisão.** Só por decisão do mantenedor.
