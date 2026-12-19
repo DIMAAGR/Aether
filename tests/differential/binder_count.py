@@ -6,7 +6,8 @@ remetente, destino, interface, código e oneway, e as consultas sem binder
 (`contrato ausente`). Uma sessão sem `binder-count-end` é incompleta: o
 processo da autoridade não terminou em ordem e os totais seriam parciais.
 
-Uso: binder_count.py SESSION_DIR... > contagem.tsv
+Uso: binder_count.py [--aidl aidl/r1-transactions.tsv] SESSION_DIR... > contagem.tsv
+Com --aidl, a coluna `metodo` nomeia o código pela tabela r1 do G4.
 Saída 0 só se todas as sessões estiverem completas.
 """
 import re
@@ -34,7 +35,18 @@ def read(session):
     return calls, absent
 
 
-def main(sessions):
+def methods(path):
+    table = {}
+    for line in Path(path).read_text().splitlines():
+        if line.startswith("#") or line.startswith("descriptor\t"):
+            continue
+        descriptor, code, name, _ = line.split("\t")
+        table[(descriptor, code)] = name
+    return table
+
+
+def main(sessions, aidl=None):
+    names = methods(aidl) if aidl else {}
     total, missing, ok = Counter(), Counter(), True
     for session in sessions:
         try:
@@ -47,15 +59,20 @@ def main(sessions):
         missing.update(absent)
     n = len(sessions)
     print(f"# AET-169 contagem Binder; {n} sessões; média por sessão")
-    print("tipo\tremetente\tdestino\tinterface\tcodigo\toneway\ttotal\tmedia")
+    print("tipo\tremetente\tdestino\tinterface\tcodigo\tmetodo\toneway\ttotal\tmedia")
     for (sender, target, interface, code, oneway), count in sorted(total.items(), key=lambda x: -x[1]):
-        print(f"call\t{sender}\t{target}\t{interface}\t{code}\t{oneway}\t{count}\t{count / n:.1f}")
+        method = names.get((interface, code), "-")
+        print(f"call\t{sender}\t{target}\t{interface}\t{code}\t{method}\t{oneway}\t{count}\t{count / n:.1f}")
     for (sender, name), count in sorted(missing.items(), key=lambda x: -x[1]):
-        print(f"absent\t{sender}\t{name}\t-\t-\t-\t{count}\t{count / n:.1f}")
+        print(f"absent\t{sender}\t{name}\t-\t-\t-\t-\t{count}\t{count / n:.1f}")
     return 0 if ok else 1
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    sys.exit(main(sys.argv[1:]))
+    args = sys.argv[1:]
+    aidl = None
+    if args[:1] == ["--aidl"] and len(args) >= 3:
+        aidl, args = args[1], args[2:]
+    sys.exit(main(args, aidl))

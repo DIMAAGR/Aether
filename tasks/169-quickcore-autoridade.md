@@ -91,7 +91,19 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
   - manifesto `regime.json` (da291425).
 - [ ] G2. Regimes (C2). Feito: `--regime` e `enum Regime` num único ponto, com recusa explícita de Híbrido e QuickCore até G11 e G12 (da291425). Falta compor os dois regimes.
 - [ ] G3. Transporte do `host_service`: ordem oneway, reentrada, pool de fios, morte nos dois sentidos e chamada a nós do app.
-- [ ] G4. Tabelas AIDL r1.
+  - O que já existe: chamada oneway a nós do app (`notify_parcel`), vigilância de morte (`watch`/`forget`) e consulta com retenção (`lookup`). A maior parte de `IApplicationThread` é oneway (G4).
+  - Falta a chamada síncrona de dentro de `answer`, com slot próprio e reentrada recusada explicitamente com INVALID_OPERATION. Está escrita em [patches/g3-host-service-call.patch](evidencias/169/patches/g3-host-service-call.patch), mas **só entra com o primeiro consumidor** (G6 ou G9), pelo critério 1 do QGK §18: sem consumidor, ela seria código morto.
+  - Restrição medida no código: um parcel tem no máximo 28 KiB (`MAX_PARCEL`). Respostas grandes de PMS precisam de `ParceledListSlice` (G5).
+  - Ordem FIFO de oneway por nó e um fio por autoridade: verificação na D, custo na G.
+- [x] G4. Tabelas AIDL r1.
+  - [aidl_tables.py](../tests/differential/aidl_tables.py) gera [aidl/r1-transactions.tsv](../tests/differential/aidl/r1-transactions.tsv): 1316 métodos de 15 interfaces, com o digest de cada fonte.
+  - [binder_count.py](../tests/differential/binder_count.py) `--aidl` nomeia os códigos.
+  - **Validação:** os códigos do Counter na baseline ganham nomes coerentes com o fluxo de abertura:
+    - `activity`: 25 `attachApplication`, 26 `finishAttachApplication`, 30 `getContentProvider` (settings) e 257 `checkPermissionForDevice`;
+    - `activity_task`: 17 `getActivityClientController`;
+    - `package`: 3 `getPackageInfo`, 9 `getApplicationInfo`, 20 `getPackagesForUid`, 104 `hasSystemFeature`, 110 `notifyDexLoad` (oneway), 145 `getSdkSandboxPackageName` e 209 `queryProperty`;
+    - `window`: 4 `openSession`, 41 `getCurrentAnimatorScale` e 73 `hasNavigationBar`;
+    - `display`: 1 `getDisplayInfo`, 5 `registerCallbackWithEventMask`, 41 `getPreferredWideGamutColorSpaceId` e 55 `getOverlaySupport`.
 - [ ] G5. Parcelables com igualdade byte a byte.
 - [ ] G6. Autoridades de usuários e de pacotes.
 - [ ] G7. Autoridade de permissões.
