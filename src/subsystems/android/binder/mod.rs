@@ -1,5 +1,6 @@
 //! Binder Android. A descrição aberta pertence ao processo convidado.
 
+pub(crate) mod bundle;
 mod context_transport;
 mod domain;
 mod first_use;

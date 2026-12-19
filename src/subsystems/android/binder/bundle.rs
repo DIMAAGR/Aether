@@ -1,8 +1,15 @@
 //! `android.os.Bundle` as r1 `BaseBundle.writeToParcelInner` and
 //! `readFromParcelInner` lay it out, for the value types the settings calls
-//! carry. A value of another type is refused, never skipped: most types
-//! carry no length.
-use crate::subsystems::android::binder::{
+//! and `bindApplication` carry. A value of another type is refused, never
+//! skipped: most types carry no length.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+use super::{
     TYPE_FD,
     wire::{Reader, Writer},
 };
@@ -15,6 +22,7 @@ const VAL_STRING: i32 = 0;
 const VAL_INTEGER: i32 = 1;
 const VAL_PARCELABLE: i32 = 4;
 const VAL_LONG: i32 = 6;
+const VAL_FLOAT: i32 = 7;
 const VAL_BOOLEAN: i32 = 9;
 const MAX_ENTRIES: i32 = 64;
 
@@ -22,18 +30,19 @@ fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
 }
 
-/// A request value. The settings calls read only presence and integers.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Value {
+/// A value read from a bundle.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Value {
     Null,
     String(String),
     Integer(i32),
     Long(i64),
+    Float(f32),
     Boolean(bool),
 }
 
 /// `Parcel.readBundle`: `None` for a null bundle.
-pub(super) fn read(request: &mut Reader<'_>) -> io::Result<Option<Vec<(String, Value)>>> {
+pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Vec<(String, Value)>>> {
     let length = request.i32()?;
     if length < 0 {
         return Ok(None);
@@ -57,6 +66,7 @@ pub(super) fn read(request: &mut Reader<'_>) -> io::Result<Option<Vec<(String, V
             VAL_STRING => body.nullable_string()?.map_or(Value::Null, Value::String),
             VAL_INTEGER => Value::Integer(body.i32()?),
             VAL_LONG => Value::Long(body.i64()?),
+            VAL_FLOAT => Value::Float(f32::from_bits(body.i32()? as u32)),
             VAL_BOOLEAN => Value::Boolean(body.i32()? != 0),
             _ => return Err(ErrorKind::Unsupported.into()),
         };
@@ -72,10 +82,11 @@ pub(super) fn read(request: &mut Reader<'_>) -> io::Result<Option<Vec<(String, V
 }
 
 /// A reply value.
-pub(super) enum Reply<'a> {
+pub(crate) enum Reply<'a> {
     /// A string as UTF-16 units, or null.
     String(Option<&'a [u16]>),
     Integer(i32),
+    Float(f32),
     /// A `MemoryIntArray`: its `ParcelFileDescriptor`, without a comm fd.
     IntArray,
 }
@@ -86,7 +97,7 @@ fn java_hash(key: &str) -> i32 {
         .fold(0i32, |h, unit| h.wrapping_mul(31).wrapping_add(unit.into()))
 }
 
-pub(super) fn string16(writer: &mut Writer, units: &[u16]) {
+pub(crate) fn string16(writer: &mut Writer, units: &[u16]) {
     writer.i32(units.len() as i32);
     for unit in units.iter().chain(&[0]) {
         writer.bytes.extend_from_slice(&unit.to_le_bytes());
@@ -98,7 +109,7 @@ pub(super) fn string16(writer: &mut Writer, units: &[u16]) {
 
 /// `Parcel.writeBundle` of a non-null bundle. Returns the offsets of the
 /// file objects written.
-pub(super) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) -> Vec<u64> {
+pub(crate) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) -> Vec<u64> {
     let mut offsets = Vec::new();
     if entries.is_empty() {
         writer.i32(0);
@@ -121,6 +132,9 @@ pub(super) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) ->
             }
             Reply::Integer(value) => {
                 writer.i32(VAL_INTEGER).i32(value);
+            }
+            Reply::Float(value) => {
+                writer.i32(VAL_FLOAT).i32(value.to_bits() as i32);
             }
             Reply::IntArray => {
                 writer.i32(VAL_PARCELABLE);
@@ -179,5 +193,18 @@ mod tests {
         let mut magic = writer.bytes.clone();
         magic[4] ^= 1;
         assert!(read(&mut Reader::new(&magic)).is_err());
+    }
+
+    #[test]
+    fn an_int_array_carries_one_file_object() {
+        let mut writer = Writer::default();
+        writer.i32(0);
+        let offsets = write(&mut writer, vec![("t", Reply::IntArray)]);
+        // Status, length, magic, count, key "t" (8), type, parcelable size,
+        // two class names (60 and 68), and the comm-fd flag.
+        assert_eq!(offsets, [4 + 4 + 4 + 4 + 8 + 4 + 4 + 60 + 68 + 4]);
+        let at = offsets[0] as usize;
+        assert_eq!(writer.bytes[at..at + 4], TYPE_FD.to_le_bytes());
+        assert_eq!(writer.bytes.len(), at + 24);
     }
 }

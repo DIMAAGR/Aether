@@ -15,12 +15,11 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
-mod bundle;
 mod generation;
 mod table;
 
 use crate::subsystems::android::binder::{
-    Parcel, STATUS_CODE, SharedRegion,
+    Parcel, STATUS_CODE, SharedRegion, bundle,
     host_service::{Call, NODE, Service},
     wire::{Reader, Writer},
 };

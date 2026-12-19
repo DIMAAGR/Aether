@@ -23,9 +23,9 @@ fn unsupported() -> io::Error {
     ErrorKind::Unsupported.into()
 }
 
-struct In<'a>(Reader<'a>);
+struct In<'r, 'a>(&'r mut Reader<'a>);
 
-impl In<'_> {
+impl In<'_, '_> {
     fn int(&mut self) -> io::Result<i32> {
         self.0.i32()
     }
@@ -163,7 +163,7 @@ pub(crate) struct ItemInfo {
 }
 
 impl ItemInfo {
-    fn read(r: &mut In<'_>) -> io::Result<Self> {
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         let name = r.s8()?;
         let package_name = r.s8()?;
         let label_res = r.int()?;
@@ -281,7 +281,16 @@ pub(crate) struct ApplicationInfo {
 }
 
 impl ApplicationInfo {
-    fn read(r: &mut In<'_>) -> io::Result<Self> {
+    /// `ApplicationInfo.writeToParcel` inside a larger parcel.
+    pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
+        Self::read(&mut In(reader))
+    }
+
+    pub(crate) fn write_to(&self, writer: &mut Writer) {
+        self.write(&mut Out(writer));
+    }
+
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         // maybeWriteSquashed: 0 is a first, unsquashed write.
         if r.int()? != 0 {
             return Err(unsupported());
@@ -596,7 +605,7 @@ pub(crate) struct PackageInfo {
 }
 
 impl PackageInfo {
-    fn read(r: &mut In<'_>) -> io::Result<Self> {
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         let package_name = r.s8()?;
         let split_names = r.s8_array()?;
         let (version_code, version_code_major) = (r.int()?, r.int()?);
@@ -730,9 +739,10 @@ impl PackageInfo {
 /// An AIDL reply carrying `@nullable` typed results: status, then presence.
 fn reply_of<T>(
     bytes: &[u8],
-    read: impl FnOnce(&mut In<'_>) -> io::Result<T>,
+    read: impl FnOnce(&mut In<'_, '_>) -> io::Result<T>,
 ) -> io::Result<Option<T>> {
-    let mut r = In(Reader::new(bytes));
+    let mut reader = Reader::new(bytes);
+    let mut r = In(&mut reader);
     if r.int()? != 0 {
         return Err(unsupported()); // an exception reply
     }
