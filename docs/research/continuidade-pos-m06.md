@@ -6,6 +6,31 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 15h00 · **AET-169 etapa A: inventário, dependências, estado, revisão e contratos.** Base 583ce2da.
+
+- **Concluídas:** A1–A7 e A9. Evidências em `tasks/evidencias/169/`:
+  - A2: `responsabilidades-a2.tsv`;
+  - A3: `iniciados-a3.tsv`;
+  - A4: `dependencias-a4.tsv`;
+  - A5: `revisao-a5.md`;
+  - A6: `contratos-a6.tsv`;
+  - A7: `estado-a7.tsv`;
+  - A9: `host-native-a9.md` e `dominios-a9.tsv`.
+
+  As fontes r1 baixadas ficam no scratchpad da sessão. Para reproduzir, use os arquivos gitiles citados em cada script: `services.tar.gz` d62ed5cf, `apex.tar.gz` bb449ffd, `SystemServer.java` 9c258419, `SystemServiceRegistry.java` 753ccf26 e os 15 serviços Mainline.
+- **Parciais, dependentes de instrumento (C3):**
+  - A0, cliques: corrida de fim de sessão do apresentador de auditoria (I-169-1);
+  - A8: contador Binder sob demanda.
+- **Achados que pesam na B:**
+  - 28 das 90 classes "sob demanda" têm dependentes no boot;
+  - 7 estados com dois donos em potencial;
+  - lacuna de contrato no volume de áudio (EINVAL);
+  - recusas sem contrato limpo (fs-verity com EACCES, `storaged` em laço, zygote, NetworkStats, `dropbox` antes de existir);
+  - a decisão de permissão em tempo de execução está em aberto;
+  - os recursos declarados precisam concordar com os serviços de cada regime;
+  - o PackageManager responde por 43% do boot por classe.
+- **Próximo:** etapa B (B1–B7), começando pela arquitetura e pela matriz de responsabilidades. Nenhuma implementação antes do fim da B. A implementação vai num branch dedicado.
+
 19/12, 12h00 · **AET-169 etapa A: baseline b55, auditoria das otimizações e A3.** Base 8819ac34.
 
 - **Checklists.** As 16 tarefas do Pós-M06 que só tinham texto (116, 131, 132, 134–142, 144–147) ganharam a seção Subtarefas, derivada dos próprios critérios. Ficaram 46/121 marcadas, só com evidência no arquivo (8819ac34).
