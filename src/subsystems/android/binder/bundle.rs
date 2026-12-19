@@ -91,8 +91,8 @@ pub(crate) enum Reply<'a> {
     IntArray,
 }
 
-/// `String.hashCode`, the order `ArrayMap` keeps its keys in.
-fn java_hash(key: &str) -> i32 {
+/// `String.hashCode`, the order `ArrayMap` and `ArraySet` keep keys in.
+pub(crate) fn java_hash(key: &str) -> i32 {
     key.encode_utf16()
         .fold(0i32, |h, unit| h.wrapping_mul(31).wrapping_add(unit.into()))
 }

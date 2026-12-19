@@ -46,12 +46,6 @@ pub(crate) struct BindApplication {
     pub(crate) start_uptime_millis: i64,
 }
 
-/// `String.hashCode`, the order an `ArrayMap` keeps its keys in.
-fn java_hash(key: &str) -> i32 {
-    key.encode_utf16()
-        .fold(0i32, |h, unit| h.wrapping_mul(31).wrapping_add(unit.into()))
-}
-
 fn long_array(writer: &mut Writer, values: &[i64]) {
     writer.i32(values.len() as i32);
     for value in values {
@@ -87,7 +81,7 @@ impl BindApplication {
         writer.i32(1);
         self.compat.write(&mut writer);
         let mut services: Vec<_> = self.services.iter().collect();
-        services.sort_by_key(|(name, _)| java_hash(name));
+        services.sort_by_key(|(name, _)| bundle::java_hash(name));
         writer.i32(services.len() as i32);
         for (name, handle) in services {
             writer.i32(VAL_STRING).string(name).i32(VAL_IBINDER);

@@ -1,0 +1,355 @@
+//! `IApplicationThread.scheduleTransaction` (code 54, one-way): the r1
+//! `ClientTransaction` with the items an activity start, focus change and
+//! finish use. Other items are not written.
+use super::{
+    configuration::{Configuration, Rect, present},
+    intent::Intent,
+};
+use crate::subsystems::android::{
+    binder::{
+        host_service::push_binder,
+        wire::{Reader, Writer},
+    },
+    package::parcel_info::ActivityInfo,
+};
+use std::io::{self, ErrorKind};
+
+pub(crate) const SCHEDULE_TRANSACTION: u32 = 54;
+const PACKAGE: &str = "android.app.servertransaction.";
+const TYPE_BINDER: i32 = 0x7362_2a85;
+
+/// A binder the transaction carries: a node the authority exports, or null.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Token {
+    Null,
+    Node(u64),
+}
+
+impl Token {
+    fn write(self, writer: &mut Writer, offsets: &mut Vec<u64>) {
+        match self {
+            Token::Null => {
+                writer.i32(TYPE_BINDER).i32(0).i64(0).i64(0).i32(0);
+            }
+            Token::Node(node) => push_binder(writer, offsets, node),
+        }
+    }
+}
+
+/// `android.window.ActivityWindowInfo`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ActivityWindowInfo {
+    pub(crate) embedded: bool,
+    pub(crate) task_bounds: Rect,
+    pub(crate) task_fragment_bounds: Rect,
+}
+
+/// `LaunchActivityItem` with no saved state, results, new intents, scene
+/// transition, profiler or voice interactor.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LaunchActivity {
+    pub(crate) token: Token,
+    pub(crate) intent: Intent,
+    pub(crate) ident: i32,
+    pub(crate) info: ActivityInfo,
+    pub(crate) config: Configuration,
+    pub(crate) override_config: Configuration,
+    pub(crate) device_id: i32,
+    pub(crate) referrer: Option<String>,
+    pub(crate) proc_state: i32,
+    pub(crate) forward: bool,
+    pub(crate) assist_token: Token,
+    pub(crate) activity_client_controller: Token,
+    pub(crate) shareable_activity_token: Token,
+    pub(crate) launched_from_bubble: bool,
+    pub(crate) task_fragment_token: Token,
+    pub(crate) initial_caller_info_access_token: Token,
+    pub(crate) window: ActivityWindowInfo,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Item {
+    Launch(Box<LaunchActivity>),
+    Resume {
+        token: Token,
+        proc_state: i32,
+        update_proc_state: bool,
+        forward: bool,
+        send_compat_fake_focus: bool,
+    },
+    TopResumedChange {
+        token: Token,
+        on_top: bool,
+    },
+    Pause {
+        token: Token,
+        finished: bool,
+        user_leaving: bool,
+        dont_report: bool,
+        auto_entering_pip: bool,
+    },
+    Destroy {
+        token: Token,
+        finished: bool,
+    },
+}
+
+fn flag(writer: &mut Writer, value: bool) {
+    writer.i32(i32::from(value));
+}
+
+fn write_rect(writer: &mut Writer, rect: &Rect) {
+    writer
+        .i32(rect.left)
+        .i32(rect.top)
+        .i32(rect.right)
+        .i32(rect.bottom);
+}
+
+impl Item {
+    fn class(&self) -> &'static str {
+        match self {
+            Item::Launch(_) => "LaunchActivityItem",
+            Item::Resume { .. } => "ResumeActivityItem",
+            Item::TopResumedChange { .. } => "TopResumedActivityChangeItem",
+            Item::Pause { .. } => "PauseActivityItem",
+            Item::Destroy { .. } => "DestroyActivityItem",
+        }
+    }
+
+    fn write(&self, writer: &mut Writer, offsets: &mut Vec<u64>) {
+        writer.string(&format!("{PACKAGE}{}", self.class()));
+        match self {
+            Item::Launch(launch) => launch.write(writer, offsets),
+            Item::Resume {
+                token,
+                proc_state,
+                update_proc_state,
+                forward,
+                send_compat_fake_focus,
+            } => {
+                token.write(writer, offsets);
+                writer.i32(*proc_state);
+                flag(writer, *update_proc_state);
+                flag(writer, *forward);
+                flag(writer, *send_compat_fake_focus);
+            }
+            Item::TopResumedChange { token, on_top } => {
+                token.write(writer, offsets);
+                flag(writer, *on_top);
+            }
+            Item::Pause {
+                token,
+                finished,
+                user_leaving,
+                dont_report,
+                auto_entering_pip,
+            } => {
+                token.write(writer, offsets);
+                for value in [finished, user_leaving, dont_report, auto_entering_pip] {
+                    flag(writer, *value);
+                }
+            }
+            Item::Destroy { token, finished } => {
+                token.write(writer, offsets);
+                flag(writer, *finished);
+            }
+        }
+    }
+}
+
+impl LaunchActivity {
+    fn write(&self, writer: &mut Writer, offsets: &mut Vec<u64>) {
+        self.token.write(writer, offsets);
+        writer.i32(1);
+        self.intent.write(writer);
+        writer.i32(self.ident).i32(1);
+        self.info.write_to(writer);
+        writer.i32(1);
+        self.config.write(writer);
+        writer.i32(1);
+        self.override_config.write(writer);
+        writer.i32(self.device_id);
+        match &self.referrer {
+            Some(referrer) => {
+                writer.string(referrer);
+            }
+            None => {
+                writer.i32(-1);
+            }
+        }
+        Token::Null.write(writer, offsets); // voiceInteractor
+        writer.i32(self.proc_state);
+        // state, persistentState, pendingResults, pendingNewIntents,
+        // sceneTransitionInfo.
+        writer.i32(-1).i32(-1).i32(-1).i32(-1).i32(0);
+        flag(writer, self.forward);
+        writer.i32(0); // profilerInfo
+        self.assist_token.write(writer, offsets);
+        self.activity_client_controller.write(writer, offsets);
+        self.shareable_activity_token.write(writer, offsets);
+        flag(writer, self.launched_from_bubble);
+        self.task_fragment_token.write(writer, offsets);
+        self.initial_caller_info_access_token.write(writer, offsets);
+        writer.i32(1);
+        flag(writer, self.window.embedded);
+        write_rect(writer, &self.window.task_bounds);
+        write_rect(writer, &self.window.task_fragment_bounds);
+    }
+}
+
+/// The request body of `scheduleTransaction` and its object offsets.
+pub(crate) fn schedule(items: &[Item]) -> (Vec<u8>, Vec<u64>) {
+    let mut writer = Writer::default();
+    let mut offsets = Vec::new();
+    writer
+        .interface(super::bind::DESCRIPTOR)
+        .i32(1)
+        .i32(1)
+        .i32(items.len() as i32);
+    for item in items {
+        item.write(&mut writer, &mut offsets);
+    }
+    (writer.bytes, offsets)
+}
+
+/// Reads back what [`schedule`] writes, for the comparison with the
+/// reference. Binder objects are skipped and come back as `Node(0)`.
+pub(crate) fn read_schedule(bytes: &[u8]) -> io::Result<Vec<Item>> {
+    let bad = || io::Error::from(ErrorKind::InvalidData);
+    let mut r = Reader::new(bytes);
+    r.interface(super::bind::DESCRIPTOR)?;
+    if !present(&mut r)? || !present(&mut r)? {
+        return Err(ErrorKind::Unsupported.into());
+    }
+    let count = r.i32()?;
+    if !(0..=8).contains(&count) {
+        return Err(bad());
+    }
+    let mut items = Vec::new();
+    for _ in 0..count {
+        let class = r.string()?;
+        let class = class.strip_prefix(PACKAGE).ok_or_else(bad)?;
+        items.push(match class {
+            "LaunchActivityItem" => Item::Launch(Box::new(read_launch(&mut r)?)),
+            "ResumeActivityItem" => Item::Resume {
+                token: token(&mut r)?,
+                proc_state: r.i32()?,
+                update_proc_state: present(&mut r)?,
+                forward: present(&mut r)?,
+                send_compat_fake_focus: present(&mut r)?,
+            },
+            "TopResumedActivityChangeItem" => Item::TopResumedChange {
+                token: token(&mut r)?,
+                on_top: present(&mut r)?,
+            },
+            "PauseActivityItem" => Item::Pause {
+                token: token(&mut r)?,
+                finished: present(&mut r)?,
+                user_leaving: present(&mut r)?,
+                dont_report: present(&mut r)?,
+                auto_entering_pip: present(&mut r)?,
+            },
+            "DestroyActivityItem" => Item::Destroy {
+                token: token(&mut r)?,
+                finished: present(&mut r)?,
+            },
+            _ => return Err(ErrorKind::Unsupported.into()),
+        });
+    }
+    if !r.is_empty() {
+        return Err(bad());
+    }
+    Ok(items)
+}
+
+fn token(r: &mut Reader<'_>) -> io::Result<Token> {
+    let object = r.take(28)?;
+    if object[..4] != TYPE_BINDER.to_le_bytes() && object[..4] != 0x7368_2a85u32.to_le_bytes() {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(if object[4..].iter().all(|&b| b == 0) {
+        Token::Null
+    } else {
+        Token::Node(0)
+    })
+}
+
+fn rect(r: &mut Reader<'_>) -> io::Result<Rect> {
+    Ok(Rect {
+        left: r.i32()?,
+        top: r.i32()?,
+        right: r.i32()?,
+        bottom: r.i32()?,
+    })
+}
+
+fn read_launch(r: &mut Reader<'_>) -> io::Result<LaunchActivity> {
+    let unsupported = || io::Error::from(ErrorKind::Unsupported);
+    let activity_token = token(r)?;
+    if !present(r)? {
+        return Err(unsupported());
+    }
+    let intent = Intent::read(r)?;
+    let ident = r.i32()?;
+    if !present(r)? {
+        return Err(unsupported());
+    }
+    let info = ActivityInfo::read_from(r)?;
+    let mut configs = Vec::new();
+    for _ in 0..2 {
+        if !present(r)? {
+            return Err(unsupported());
+        }
+        configs.push(Configuration::read(r)?);
+    }
+    let override_config = configs.pop().unwrap();
+    let config = configs.pop().unwrap();
+    let device_id = r.i32()?;
+    let referrer = r.nullable_string()?;
+    if token(r)? != Token::Null {
+        return Err(unsupported());
+    }
+    let proc_state = r.i32()?;
+    for absent in [-1, -1, -1, -1, 0] {
+        if r.i32()? != absent {
+            return Err(unsupported());
+        }
+    }
+    let forward = present(r)?;
+    if present(r)? {
+        return Err(unsupported());
+    }
+    let launch = LaunchActivity {
+        token: activity_token,
+        intent,
+        ident,
+        info,
+        config,
+        override_config,
+        device_id,
+        referrer,
+        proc_state,
+        forward,
+        assist_token: token(r)?,
+        activity_client_controller: token(r)?,
+        shareable_activity_token: token(r)?,
+        launched_from_bubble: present(r)?,
+        task_fragment_token: token(r)?,
+        initial_caller_info_access_token: token(r)?,
+        window: {
+            if !present(r)? {
+                return Err(unsupported());
+            }
+            ActivityWindowInfo {
+                embedded: present(r)?,
+                task_bounds: rect(r)?,
+                task_fragment_bounds: rect(r)?,
+            }
+        },
+    };
+    Ok(launch)
+}
+
+#[cfg(test)]
+mod tests;

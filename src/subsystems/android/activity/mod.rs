@@ -3,7 +3,7 @@
 //! `ActivityManagerService` and `ActivityTaskManagerService` drive it.
 //!
 //! This first part holds the r1 parcel codecs the authority writes to the
-//! app: `bindApplication` and the configuration it carries.
+//! app: `bindApplication`, `scheduleTransaction` and what they carry.
 #![cfg_attr(
     not(test),
     expect(
@@ -13,6 +13,8 @@
 )]
 pub(crate) mod bind;
 pub(crate) mod configuration;
+pub(crate) mod intent;
+pub(crate) mod transaction;
 
 #[cfg(test)]
 mod tests {

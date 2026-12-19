@@ -1,0 +1,106 @@
+//! r1 `Intent.writeToParcel` for the intents a launcher start carries:
+//! action, type, identifier, flags, package, component and categories.
+//! Data URIs, source bounds, selectors, clip data, extras and original
+//! intents are refused as unsupported rather than skipped.
+use super::configuration::{put_string8, string8};
+use crate::subsystems::android::binder::{
+    bundle,
+    wire::{Reader, Writer},
+};
+use std::io::{self, ErrorKind};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Intent {
+    pub(crate) action: Option<String>,
+    pub(crate) mime_type: Option<String>,
+    pub(crate) identifier: Option<String>,
+    pub(crate) flags: i32,
+    pub(crate) extended_flags: i32,
+    pub(crate) package: Option<String>,
+    /// `ComponentName`: package and class.
+    pub(crate) component: Option<(String, String)>,
+    /// `mCategories`, an `ArraySet`: written in `String.hashCode` order.
+    pub(crate) categories: Vec<String>,
+    pub(crate) content_user_hint: i32,
+}
+
+fn unsupported() -> io::Error {
+    ErrorKind::Unsupported.into()
+}
+
+fn none(reader: &mut Reader<'_>, absent: i32) -> io::Result<()> {
+    if reader.i32()? != absent {
+        return Err(unsupported());
+    }
+    Ok(())
+}
+
+impl Intent {
+    pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
+        let action = string8(reader)?;
+        none(reader, 0)?; // Uri.writeToParcel(null)
+        let mime_type = string8(reader)?;
+        let identifier = string8(reader)?;
+        let flags = reader.i32()?;
+        let extended_flags = reader.i32()?;
+        let package = string8(reader)?;
+        let component = match reader.nullable_string()? {
+            None => None,
+            Some(package) => Some((package, reader.string()?)),
+        };
+        none(reader, 0)?; // sourceBounds
+        let count = reader.i32()?;
+        if !(0..=64).contains(&count) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let categories = (0..count)
+            .map(|_| string8(reader)?.ok_or_else(|| ErrorKind::InvalidData.into()))
+            .collect::<io::Result<_>>()?;
+        none(reader, 0)?; // selector
+        none(reader, 0)?; // clipData
+        let content_user_hint = reader.i32()?;
+        none(reader, -1)?; // extras
+        none(reader, 0)?; // originalIntent
+        Ok(Self {
+            action,
+            mime_type,
+            identifier,
+            flags,
+            extended_flags,
+            package,
+            component,
+            categories,
+            content_user_hint,
+        })
+    }
+
+    pub(crate) fn write(&self, writer: &mut Writer) {
+        put_string8(writer, self.action.as_deref());
+        writer.i32(0);
+        put_string8(writer, self.mime_type.as_deref());
+        put_string8(writer, self.identifier.as_deref());
+        writer.i32(self.flags).i32(self.extended_flags);
+        put_string8(writer, self.package.as_deref());
+        match &self.component {
+            Some((package, class)) => {
+                writer.string(package).string(class);
+            }
+            None => {
+                writer.i32(-1);
+            }
+        }
+        writer.i32(0);
+        let mut categories: Vec<_> = self.categories.iter().collect();
+        categories.sort_by_key(|category| bundle::java_hash(category));
+        writer.i32(categories.len() as i32);
+        for category in categories {
+            put_string8(writer, Some(category));
+        }
+        writer
+            .i32(0)
+            .i32(0)
+            .i32(self.content_user_hint)
+            .i32(-1)
+            .i32(0);
+    }
+}

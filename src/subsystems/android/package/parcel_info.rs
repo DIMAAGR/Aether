@@ -736,6 +736,163 @@ impl PackageInfo {
     }
 }
 
+/// Android 15 r1 `ActivityInfo`: `PackageItemInfo`, the embedded
+/// `ApplicationInfo`, `ComponentInfo`, then the activity fields. A window
+/// layout is refused as unsupported.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ActivityInfo {
+    pub(crate) item: ItemInfo,
+    pub(crate) application: ApplicationInfo,
+    pub(crate) process_name: Option<String>,
+    pub(crate) split_name: Option<String>,
+    pub(crate) attribution_tags: Option<Vec<String>>,
+    pub(crate) description_res: i32,
+    pub(crate) enabled: bool,
+    pub(crate) exported: bool,
+    pub(crate) direct_boot_aware: bool,
+    pub(crate) theme: i32,
+    pub(crate) launch_mode: i32,
+    pub(crate) document_launch_mode: i32,
+    pub(crate) permission: Option<String>,
+    pub(crate) task_affinity: Option<String>,
+    pub(crate) target_activity: Option<String>,
+    pub(crate) launch_token: Option<String>,
+    pub(crate) flags: i32,
+    pub(crate) private_flags: i32,
+    pub(crate) screen_orientation: i32,
+    pub(crate) config_changes: i32,
+    pub(crate) soft_input_mode: i32,
+    pub(crate) ui_options: i32,
+    pub(crate) parent_activity_name: Option<String>,
+    pub(crate) persistable_mode: i32,
+    pub(crate) max_recents: i32,
+    pub(crate) lock_task_launch_mode: i32,
+    pub(crate) resize_mode: i32,
+    pub(crate) requested_vr_component: Option<String>,
+    pub(crate) rotation_animation: i32,
+    pub(crate) color_mode: i32,
+    pub(crate) max_aspect_ratio: f32,
+    pub(crate) min_aspect_ratio: f32,
+    pub(crate) supports_size_changes: bool,
+    /// `mKnownActivityEmbeddingCerts`: `None` is written as -1.
+    pub(crate) known_embedding_certs: Option<Vec<String>>,
+    pub(crate) required_display_category: Option<String>,
+    pub(crate) require_content_uri_permission_from_caller: i32,
+}
+
+impl ActivityInfo {
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        let float = |r: &mut In<'_, '_>| r.int().map(|bits| f32::from_bits(bits as u32));
+        let mut info = Self {
+            item: ItemInfo::read(r)?,
+            application: ApplicationInfo::read(r)?,
+            process_name: r.s8()?,
+            split_name: r.s8()?,
+            attribution_tags: r.s8_array()?,
+            description_res: r.int()?,
+            enabled: r.flag()?,
+            exported: r.flag()?,
+            direct_boot_aware: r.flag()?,
+            theme: r.int()?,
+            launch_mode: r.int()?,
+            document_launch_mode: r.int()?,
+            permission: r.s8()?,
+            task_affinity: r.s8()?,
+            target_activity: r.s8()?,
+            launch_token: r.s8()?,
+            flags: r.int()?,
+            private_flags: r.int()?,
+            screen_orientation: r.int()?,
+            config_changes: r.int()?,
+            soft_input_mode: r.int()?,
+            ui_options: r.int()?,
+            parent_activity_name: r.s8()?,
+            persistable_mode: r.int()?,
+            max_recents: r.int()?,
+            lock_task_launch_mode: r.int()?,
+            ..Self::default()
+        };
+        if r.flag()? {
+            return Err(unsupported()); // windowLayout
+        }
+        info.resize_mode = r.int()?;
+        info.requested_vr_component = r.s8()?;
+        info.rotation_animation = r.int()?;
+        info.color_mode = r.int()?;
+        info.max_aspect_ratio = float(r)?;
+        info.min_aspect_ratio = float(r)?;
+        info.supports_size_changes = r.flag()?;
+        info.known_embedding_certs = match r.count()? {
+            None => None,
+            Some(n) => Some(
+                (0..n)
+                    .map(|_| r.s16()?.ok_or_else(bad))
+                    .collect::<io::Result<_>>()?,
+            ),
+        };
+        info.required_display_category = r.s8()?;
+        info.require_content_uri_permission_from_caller = r.int()?;
+        Ok(info)
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        self.item.write(w);
+        self.application.write(w);
+        w.s8(self.process_name.as_deref());
+        w.s8(self.split_name.as_deref());
+        w.s8_array(self.attribution_tags.as_deref());
+        w.int(self.description_res);
+        w.flag(self.enabled);
+        w.flag(self.exported);
+        w.flag(self.direct_boot_aware);
+        w.int(self.theme);
+        w.int(self.launch_mode);
+        w.int(self.document_launch_mode);
+        w.s8(self.permission.as_deref());
+        w.s8(self.task_affinity.as_deref());
+        w.s8(self.target_activity.as_deref());
+        w.s8(self.launch_token.as_deref());
+        w.int(self.flags);
+        w.int(self.private_flags);
+        w.int(self.screen_orientation);
+        w.int(self.config_changes);
+        w.int(self.soft_input_mode);
+        w.int(self.ui_options);
+        w.s8(self.parent_activity_name.as_deref());
+        w.int(self.persistable_mode);
+        w.int(self.max_recents);
+        w.int(self.lock_task_launch_mode);
+        w.int(0); // no windowLayout
+        w.int(self.resize_mode);
+        w.s8(self.requested_vr_component.as_deref());
+        w.int(self.rotation_animation);
+        w.int(self.color_mode);
+        w.int(self.max_aspect_ratio.to_bits() as i32);
+        w.int(self.min_aspect_ratio.to_bits() as i32);
+        w.flag(self.supports_size_changes);
+        match &self.known_embedding_certs {
+            None => w.int(-1),
+            Some(certs) => {
+                w.int(certs.len() as i32);
+                for cert in certs {
+                    w.s16(Some(cert));
+                }
+            }
+        }
+        w.s8(self.required_display_category.as_deref());
+        w.int(self.require_content_uri_permission_from_caller);
+    }
+
+    /// `ActivityInfo.writeToParcel` inside a larger parcel.
+    pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
+        Self::read(&mut In(reader))
+    }
+
+    pub(crate) fn write_to(&self, writer: &mut Writer) {
+        self.write(&mut Out(writer));
+    }
+}
+
 /// An AIDL reply carrying `@nullable` typed results: status, then presence.
 fn reply_of<T>(
     bytes: &[u8],
