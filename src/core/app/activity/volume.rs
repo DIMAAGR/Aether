@@ -129,14 +129,33 @@ mod tests {
         assert!(bad.spawn().is_err());
         drop(bad);
         drop(lease);
-        crate::platforms::memory::file::lock_exclusive(legacy.as_fd())?;
+        released(|| crate::platforms::memory::file::lock_exclusive(legacy.as_fd()))?;
         assert_eq!(
             Lease::acquire(&parent, false).unwrap_err().kind(),
             io::ErrorKind::WouldBlock
         );
         drop(legacy);
-        Lease::acquire(&parent, false)?;
+        released(|| Lease::acquire(&parent, false))?;
         Ok(())
+    }
+
+    // A test that forks in parallel (through pre_exec) shares each open
+    // description until its exec. A lock released here stays visible until
+    // then: 307 of 2000 drop-then-lock cycles saw WouldBlock with a forking
+    // thread, none without (AET-149). Wait for that window, not for a leak.
+    fn released<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            match attempt() {
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                other => return other,
+            }
+        }
     }
 
     #[test]
