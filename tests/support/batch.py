@@ -26,6 +26,8 @@ class Case:
     contract: str
     action: Callable[[Path], None]
     needs: tuple = ()
+    # Fatal categories (FATAL below) that a negative control provokes on purpose.
+    expects: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,8 @@ def flatten(items, prefix=()):
         if isinstance(item, Group):
             yield from flatten(item.children, (*prefix, item.title))
         else:
-            yield Case(item.name, " › ".join((*prefix, item.component)), item.contract, item.action, item.needs)
+            yield Case(item.name, " › ".join((*prefix, item.component)), item.contract, item.action, item.needs,
+                       item.expects)
 
 
 DISPLAY = Lock()
@@ -102,6 +105,41 @@ def screen_locked(path):
         for folder in sessions(path) for log in folder.rglob("preview.stdout"))
 
 
+# A positive case is never approved on its exit code alone: a fatal failure in
+# any session log of the case fails it, even when the supervisor's SIGTERM won
+# the race and the expected status was observed. Negative controls declare the
+# categories they provoke in Case.expects. Only the location and the category
+# are recorded, never the line itself.
+FATAL = (
+    ("SIGABRT", re.compile(rb"^linux: SIGABRT thread=")),
+    ("syscall pendente", re.compile(rb"^linux: syscall pendente ")),
+    ("operação fora do perfil", re.compile(rb"fora do perfil")),
+    ("JNI fatal", re.compile(rb"JNI DETECTED ERROR|JNI FATAL|Runtime aborting")),
+    ("log fatal do Android", re.compile(rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +\d+ +\d+ F ")),
+    ("exceção fatal Java", re.compile(rb"FATAL EXCEPTION")),
+    ("sinal fatal", re.compile(rb"Fatal signal \d+")),
+)
+
+
+def fatal(path, expects=()):
+    """Unexpected fatal categories in the case's session logs, with file and line."""
+    found = []
+    seen = set()
+    for folder in sessions(path):
+        if not folder.is_dir():
+            continue
+        for stream in sorted({*folder.rglob("*.stderr"), *folder.rglob("stderr.log")}):
+            if stream in seen or stream.is_symlink():
+                continue
+            seen.add(stream)
+            with stream.open("rb") as file:
+                for number, line in enumerate(file, 1):
+                    for label, pattern in FATAL:
+                        if label not in expects and pattern.search(line):
+                            found.append((label, stream, number))
+    return found
+
+
 def cause(path, error):
     # Record categories only. Never copy application output into the summary.
     for stream in sorted(path.rglob("stderr.log")):
@@ -132,6 +170,8 @@ def run(plan, directory, workers=4, *, numbers=None):
         for case in cohort:
             if not set(case.needs) <= seen or Path(case.name).name != case.name or case.name in ("", ".."):
                 raise ValueError(case.name)
+            if not set(case.expects) <= {label for label, _ in FATAL}:
+                raise ValueError(f"{case.name}: unknown fatal category")
         current = {case.name for case in cohort}
         if seen & current or len(current) != len(cohort):
             raise ValueError("duplicate case")
@@ -164,7 +204,14 @@ def run(plan, directory, workers=4, *, numbers=None):
                 try:
                     journal.emit(name=case.name, status="RUNNING")
                     case.action(path)
-                    result = "APPROVED"
+                    masked = fatal(path, case.expects)
+                    if masked:
+                        for label, source, number in masked:
+                            print(f"falha fatal: {label} em {source}:{number}", file=stream)
+                        result = "FAILED"
+                        reason = "falha fatal mascarada: " + ", ".join(sorted({m[0] for m in masked}))
+                    else:
+                        result = "APPROVED"
                 except Blocked as error:
                     result = "BLOCKED"
                     reason = str(error) or "pré-requisito externo"

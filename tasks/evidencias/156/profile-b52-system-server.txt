@@ -1,0 +1,78 @@
+samples=187278 busy=5736 libraries_mapped=319
+  181542 3165.0%  wait
+    2919   50.9%  libart.so
+    1108   19.3%  libsystem_kernel.dylib
+     339    5.9%  libdexfile.so
+     265    4.6%  aether
+     255    4.4%  unmapped
+     236    4.1%  libc.so
+     234    4.1%  libz.so
+     119    2.1%  libdyld.dylib
+      55    1.0%  libft2.so
+      46    0.8%  libsystem_platform.dylib
+      35    0.6%  libsystem_malloc.dylib
+      20    0.3%  libsystem_pthread.dylib
+      12    0.2%  libsystem_c.dylib
+      11    0.2%  libstatssocket.so
+       9    0.2%  libartbase.so
+       9    0.2%  libicuuc.so
+       8    0.1%  libjavacore.so
+       7    0.1%  libstatspull.so
+       5    0.1%  libbinder.so
+       5    0.1%  libnetd_client.so
+       4    0.1%  libcutils.so
+       4    0.1%  libandroidfw.so
+       4    0.1%  libminikin.so
+       3    0.1%  libc++.so
+-- categories (busy share)
+    1455   25.4%  interpreter
+     737   12.8%  host-sync
+     603   10.5%  other:libart.so
+     472    8.2%  method-verify
+     412    7.2%  dex-open-verify
+     344    6.0%  host-io
+     272    4.7%  class-link
+     255    4.4%  other:unmapped
+     236    4.1%  other:libc.so
+     216    3.8%  aether-other
+     167    2.9%  jni-native
+     146    2.5%  other:libsystem_kernel.dylib
+      83    1.4%  other:libdexfile.so
+      55    1.0%  other:libft2.so
+      49    0.9%  aether-memory
+      46    0.8%  other:libsystem_platform.dylib
+      44    0.8%  gc-alloc
+      35    0.6%  other:libsystem_malloc.dylib
+      20    0.3%  other:libsystem_pthread.dylib
+      12    0.2%  other:libsystem_c.dylib
+      11    0.2%  other:libstatssocket.so
+       9    0.2%  other:libicuuc.so
+       7    0.1%  other:libstatspull.so
+       5    0.1%  other:libbinder.so
+       5    0.1%  other:libnetd_client.so
+-- symbols (busy share)
+     841   14.7%  libart.so  void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)
+     547    9.5%  libsystem_kernel.dylib  __psynch_mutexwait
+     327    5.7%  libart.so  bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::J
+     255    4.4%  unmapped  ?
+     234    4.1%  libz.so  adler32_simd_
+     193    3.4%  libc.so  __libc_init@@LIBC
+     186    3.2%  libart.so  art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::VerifyCodeFlow() (.__uniq.63246233319839034720636906213703941800)
+     119    2.1%  libdyld.dylib  _tlv_get_addr
+     110    1.9%  libart.so  __CortexA53843419_7DB004
+     109    1.9%  libsystem_kernel.dylib  __fcntl
+     102    1.8%  libart.so  art::Thread::ObserveAsyncException()
+      97    1.7%  libsystem_kernel.dylib  pread
+      94    1.6%  libart.so  art::interpreter::Execute(art::Thread*, art::CodeItemDataAccessor const&, art::ShadowFrame&, art::JValue, bool, bool) (.__uniq.1124354180117
+      93    1.6%  aether  sha2::sha256::compress256
+      88    1.5%  libart.so  artQuickGenericJniTrampoline
+      83    1.4%  libart.so  art::interpreter::GetFieldInfo(art::Thread*, art::ArtMethod*, unsigned short const*, bool, bool, art::ArtField**, bool*, art::MemberOffset*)
+      82    1.4%  libart.so  art::verifier::MethodVerifier::FailureData art::verifier::MethodVerifier::VerifyMethod<false>(art::Thread*, art::ClassLinker*, art::ArenaPoo
+      71    1.2%  libsystem_kernel.dylib  __psynch_mutexdrop
+      68    1.2%  libart.so  art::jit::Jit::MaybeDoOnStackReplacement(art::Thread*, art::ArtMethod*, unsigned int, int, art::JValue*)
+      47    0.8%  libart.so  art::mirror::Class::FindClassMethod(art::ObjPtr<art::mirror::DexCache>, unsigned int, art::PointerSize)
+      43    0.7%  libdexfile.so  art::DexFile::FindClassDef(art::dex::TypeIndex) const
+      42    0.7%  libart.so  NterpGetMethod
+      41    0.7%  libart.so  NterpGetInstanceFieldOffset
+      40    0.7%  libdexfile.so  art::DexFile::FindTypeId(std::__1::basic_string_view<char, std::__1::char_traits<char>>) const
+      40    0.7%  libart.so  art::DlOpenOatFile::Load(int, bool, bool, bool, art::MemMap*, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<

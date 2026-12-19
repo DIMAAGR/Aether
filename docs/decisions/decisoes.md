@@ -1211,3 +1211,35 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 **Verificação.** Antes e depois de cada refatoração relevante, testes arquiteturais e comportamentais demonstram que a aderência ao QGK foi preservada ou melhorada. [AET-157](../../tasks/157-qualidade-arquitetural.md)
 
 **Revisão.** Só por decisão do mantenedor.
+
+## ADR 084 — Falha fatal nos logs reprova o caso positivo
+
+**Decisão do mantenedor em 18/12/2026.** Um caso positivo não é aprovado apenas pelo resultado funcional ou pelo código de saída esperado quando seus logs ou evidências mostram SIGABRT, falha fatal de JNI, corrupção de estado ou encerramento inesperado de uma capacidade.
+
+**Motivo.** A bateria de estabilidade do build 52 encontrou `reset-restored` aprovado enquanto o SystemServer abortava em todas as execuções. O abort vinha de `Debug.getGpuTotalUsageKb`, que constrói um `BpfMapRO` sem o mapa BPF. O caso só passava quando o SIGTERM do supervisor chegava antes da syscall pendente. Nos 63 lotes retidos, as únicas assinaturas fatais em casos aprovados eram esse abort mascarado. [AET-156](../../tasks/156-binder-jni-canonico.md#i2b--implementação-do-build-52-1812)
+
+**Regras.**
+
+1. O [executor de lotes](../../tests/support/batch.py) varre os logs de erro de todas as sessões do caso aprovado (`*.stderr` e `stderr.log`, inclusive as sessões que o stdout nomeia). Uma assinatura de `FATAL` muda o resultado para FAILED com o motivo `falha fatal mascarada: <categoria>`. O log do caso recebe só o arquivo, a linha e a categoria, nunca o conteúdo.
+2. As categorias iniciais são:
+   - `SIGABRT` do convidado;
+   - syscall pendente;
+   - operação fora do perfil;
+   - JNI fatal;
+   - log Android de nível F;
+   - exceção fatal Java;
+   - sinal fatal.
+
+   Uma categoria nova entra no executor, nunca num caso isolado.
+3. Um controle negativo que provoca uma dessas condições de propósito declara a categoria em `Case.expects`. Uma categoria desconhecida impede o plano de começar. Um controle negativo continua obrigado a demonstrar a recusa esperada.
+4. A corrupção de estado continua verificada pelas asserções do próprio caso, como inventários, hashes e metadados. Um marcador textual só entra no executor quando tiver origem conhecida e nenhum falso positivo nos lotes retidos.
+5. A estabilidade não está demonstrada enquanto houver falha fatal mascarada pelo encerramento do supervisor. Uma falha que só não aparece porque o SIGTERM chegou antes conta como falha.
+
+**Alternativas.**
+
+- Verificar por caso: rejeitada, porque repetiria a regra e deixaria casos sem ela.
+- Só ler a saída do processo: rejeitada, porque foi exatamente o que mascarou o abort.
+
+**Consequências.** Casos que antes passavam por corrida podem falhar até a correção da causa. A relação entre encerramento, operações assíncronas e o Gate OUT e o Free da sessão está na [AET-157](../../tasks/157-qualidade-arquitetural.md#encerramento-da-sessão-operações-assíncronas-e-gate-out-e-free-1812).
+
+**Revisão.** Só por decisão do mantenedor.

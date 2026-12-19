@@ -6,6 +6,33 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+18/12, 23h55 · **Build 52 (AET-156, I2b): SystemServer canônico validado.** Base bc6bcf2e.
+
+- **SystemServer.** O launcher roda o `AndroidRuntime::startReg` original. Os natives hospedados de `Process` e `Debug.getGpuTotalUsageKb` são registrados depois. O `libandroid_servers` foi religado sem as 48 cópias (lock `audio-policy-canonical-jni.lock`, aced254d…).
+- **Contratos Linux novos, genéricos:**
+  - `NETLINK_KOBJECT_UEVENT` responde `EAFNOSUPPORT`;
+  - `kill` entre workers que não são apps responde `EPERM`;
+  - `/proc/config.gz` existe para o `system_server`.
+- **Matriz.**
+  - Oráculo: saída 0.
+  - Biblioteca: 471 aprovados e 5 ignorados. Clippy sem avisos.
+  - `host`: 8/8 em 3 baterias com a varredura fatal.
+  - M06 com janela: 16/16.
+  - Os detalhes estão na [AET-156](../../tasks/156-binder-jni-canonico.md#matriz-do-build-52).
+- **ADR 084 (mantenedor).** Uma falha fatal nos logs reprova o caso positivo, e o executor de lotes agora aplica isso. A série anterior aprovava um `reset-restored` com abort mascarado pelo SIGTERM.
+- **A/B contra o build 50 (10 + 10).**
+  - `InitBeforeStartServices` caiu 252 ms, e o app ocupa 15 MiB a menos.
+  - Há uma **regressão aberta** de cerca de +380 ms na mediana entre o desbloqueio e o despacho: as respostas Binder do SystemServer ao shell ficam mais lentas.
+  - Próximo instrumento: perfil por thread nessa janela.
+- **Oportunidades registradas fora do escopo:**
+  - Gate OUT, drenagem e Free da sessão na AET-157 (com a AET-148);
+  - contabilização de memória e gráficos pelas autoridades existentes na AET-146.
+- **Próximo:**
+  - atribuir a regressão do desbloqueio;
+  - I4–I6;
+  - bateria de APKs externos (vencida);
+  - Fossify Calculator até Perfect.
+
 18/12, 22h · **Build 51 (AET-156, lote B) validado sem janela, restrito aos processos de app.** Base d3f62a77.
 
 - Nativos de produção em `src/subsystems/android/runtime/native/` e `android::runtime::{Role, integrações}`.

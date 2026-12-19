@@ -33,15 +33,15 @@ NEUTRAL = {"JNI_OnLoad", "JNI_OnUnload", "_init", "_fini", "__bss_start", "_end"
 RUNTIME = "target/android-runtime"
 PROBE = "target/differential/framework-probe"
 ROLES = {
-    # SystemServer keeps the build 50 copies until I2b removes the runtime
-    # state its pinned libandroid_servers*.so duplicates.
+    # Public SystemServer after I2b: startReg in the Binder integration and a
+    # libandroid_servers without runtime copies, shared by the visual server.
     "system_server": [
-        f"{PROBE}/libaether_system_server_binder_pool.so",
-        f"{PROBE}/libaether_framework_queue.so",
-        f"{PROBE}/libaether_framework_asset_manager.so",
+        f"{RUNTIME}/libaether_runtime_server.so",
+        f"{RUNTIME}/libaether_runtime_queue.so",
+        f"{RUNTIME}/libaether_runtime_assets.so",
         f"{PROBE}/libaether_system_server_process_cpuset.so",
         f"{PROBE}/libaether_alarm_session.so",
-        f"{PROBE}/libandroid_servers-visual.so",
+        "target/m05-window-manager/layer-profile/libandroid_servers-audio-policy-canonical.so",
     ],
     "app": [
         f"{RUNTIME}/libaether_runtime_activity.so",
@@ -60,9 +60,7 @@ ROLES = {
 # Pinned libraries the roles publish next to the integrations. They are checked
 # for unresolved imports only: their own exports are the subject of I2b.
 CONSUMERS = {
-    "system_server": [
-        "target/m05-window-manager/layer-profile/libandroid_servers-audio-policy.so",
-    ],
+    "system_server": [],
     "app": [],
     "visual_app": [],
 }
@@ -87,6 +85,19 @@ def strong_imports(nm, library):
         for line in output.splitlines()
         if line.split() and line.split()[0] == "U"
     }
+
+
+def strong(nm, library):
+    """Exports with one definition per object: code, data, bss, read-only.
+
+    Weak and unique symbols (template instances, typeinfo, inline statics) are
+    bound by Bionic to their first definition, so they never get two owners.
+    """
+    output = subprocess.run(
+        [nm, "-D", "--defined-only", library], check=True, capture_output=True, text=True,
+    ).stdout
+    return {fields[2] for fields in (line.split() for line in output.splitlines())
+            if len(fields) == 3 and fields[1] in "TDBR" and fields[2] not in NEUTRAL}
 
 
 def exported(nm, library):
@@ -145,18 +156,21 @@ def main():
                 failed = True
                 continue
             own = exported(args.nm, path)
+            owned = strong(args.nm, path)
             owners = {
-                original: sorted(own & symbols)
+                original: sorted(owned & symbols)
                 for original, symbols in originals.items()
-                if own & symbols
+                if owned & symbols
             }
             count = sum(len(v) for v in owners.values())
+            weak = sum(len((own - owned) & symbols) for symbols in originals.values())
             failed |= count > 0
             print(json.dumps({
                 "role": role,
                 "library": name,
                 "exported": len(own),
                 "duplicated": count,
+                "weak_shared": weak,
                 "owners": {k: {"count": len(v), "sample": v[:5]} for k, v in owners.items()},
             }, sort_keys=True))
     return 0 if args.baseline or not failed else 1

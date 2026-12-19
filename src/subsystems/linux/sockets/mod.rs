@@ -24,6 +24,7 @@ const IPPROTO_ICMPV6: u64 = 58;
 const AF_NETLINK: u64 = 16;
 const NETLINK_ROUTE: u64 = 0;
 const NETLINK_INET_DIAG: u64 = 4;
+const NETLINK_KOBJECT_UEVENT: u64 = 15;
 const SOCK_STREAM: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
 const SOCK_NONBLOCK: u64 = 0o4000;
@@ -531,8 +532,11 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     // SkDestroyListener and the NSD address monitor use different Linux
     // multicast groups. Neither has a subscription in this profile. Darwin
     // routing events would expose addresses outside the session.
+    // UEventObserver (android_os_UEventObserver, registered by startReg)
+    // listens for kernel device events; the session has no Linux devices to
+    // announce, and its RuntimeException stays on the observer thread.
     if family == AF_NETLINK
-        && matches!(protocol, NETLINK_INET_DIAG | NETLINK_ROUTE)
+        && matches!(protocol, NETLINK_INET_DIAG | NETLINK_ROUTE | NETLINK_KOBJECT_UEVENT)
         && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_DGRAM
     {
         return Ok(-EAFNOSUPPORT);
@@ -953,6 +957,16 @@ mod tests {
         assert!(create([16, SOCK_STREAM, 0, 0, 0, 0]).is_err());
         assert!(create([16, 0x902, 0, 0, 0, 0]).is_err());
         assert!(!ip_available());
+    }
+
+    #[test]
+    fn uevent_observer_has_no_kernel_device_events() {
+        // uevent_open_socket: SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT.
+        assert_eq!(create([16, 0x80002, 15, 0, 0, 0]), Ok(-EAFNOSUPPORT));
+        assert_eq!(create([16, SOCK_DGRAM, 15, 0, 0, 0]), Ok(-EAFNOSUPPORT));
+        // Only datagram sockets of the listed protocols; others stay pending.
+        assert!(create([16, SOCK_STREAM, 15, 0, 0, 0]).is_err());
+        assert!(create([16, 0x802, 16, 0, 0, 0]).is_err());
     }
 
     #[test]

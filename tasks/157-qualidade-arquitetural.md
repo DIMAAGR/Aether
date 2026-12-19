@@ -116,6 +116,53 @@ Não entram: registro, gerenciador, `dyn` ou lock compartilhado. Os tipos são g
 - inspeção dormente sem ativação;
 - release do caminho quente comparado antes e depois.
 
+### Encerramento da sessão, operações assíncronas e Gate OUT e Free (18/12)
+
+Pedido do mantenedor depois da bateria de estabilidade do build 52. Esta seção registra a investigação e não amplia o escopo do build 52. A regra de validade dos testes está no [ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo).
+
+**Fatos medidos (build 52, lotes de `suites/m05`).**
+
+| Evidência | Observado | Relação com o encerramento |
+|---|---|---|
+| `reset-restored`, 4 de 4 sessões até a correção | Depois da morte do app, a thread do `AppProfiler.reportMemUsage` abortava em `Debug.getGpuTotalUsageKb`. O caso passou 3 vezes porque o SIGTERM chegou antes da syscall pendente | O encerramento escondia uma falha fatal em voo |
+| `reset-restored`, 1 de 4 depois da correção | O SIGTERM chegou antes do próprio relatório de memória, que não rodou. A correção só aparece nas sessões em que o relatório roda antes do fim | A prova depende de corrida e não de uma barreira |
+| `parallel`, 1 de 3 | `data/system/packages.list.tmp` vazio, com o `JournaledFile` do PackageManager interrompido entre `chooseForWrite` e o `rename`. O inventário privado acusou um arquivo a mais | A persistência autorizada foi cortada no meio |
+| `kill(-pid, 9)` do `libprocessgroup` | `EPERM`, porque nenhum worker tem `CAP_KILL` sobre outro. O AMS registra e segue | A retirada do grupo do app não chega ao supervisor como pedido |
+
+**Leitura de código.**
+
+- A sessão de teste ([session.py](../tools/android_session/session.py), `session.stop.requested`) envia SIGTERM ao SystemServer e exige o status `-15`.
+- O convidado não tem tratador de SIGTERM, então o processo termina na hora, sem `ShutdownThread`, sem `ActivityManagerService.shutdown` e sem `PackageManagerService.shutdown`, que grava as configurações pendentes.
+- Os serviços e workers de produção usam `process::terminate_and_wait` (SIGTERM com prazo de 12 s) em [app_worker.rs](../src/core/app/activity/app_worker.rs) e [binder_services.rs](../src/core/app/activity/binder_services.rs).
+
+**Análise pelo QGK.**
+
+- Pela seção [Vida útil do ambiente](../docs/architecture/qgk.md#vida-útil-do-ambiente), a fase Cooling drena operações e persiste alterações antes de o Free soltar dependências. Hoje o Gate OUT da sessão e o Free coincidem num único sinal, e o trabalho em voo é cortado em vez de drenado. Isso contraria a regra 3 do ADR 083, que mantém Gate OUT e Free distintos.
+- O status `-15` prova que o processo terminou. Ele não prova que o Free foi limpo: último uso, fim da drenagem e liberação confirmada não são medidos separadamente.
+- O Free sem drenagem tem três efeitos:
+  - esconde falhas fatais;
+  - deixa estado persistente parcial;
+  - torna a evidência dependente de corrida.
+
+**Proposta, sem implementação neste lote.**
+
+1. **Gate OUT da sessão.** O supervisor recusa novas admissões e pede o encerramento pelo caminho original do framework: `IActivityManager.shutdown(timeout)`, que leva ao `PackageManagerService.shutdown` e ao BatteryStats. O pedido tem prazo próprio.
+2. **Await da drenagem.** O supervisor espera o retorno do `shutdown` e a ausência de trabalho em voo. A partir daí, ele mede separadamente o último uso, o fim da drenagem e o Free.
+3. **Free.** Só então vem o SIGTERM. Se o prazo vencer, vem o SIGKILL, registrado como `drenagem expirada`. Esse registro é uma falha do caso positivo.
+4. **Retirada do grupo do app.** Um pedido do SystemServer para matar o grupo do app vira retirada no supervisor, dono da vida dos workers, e não sinal entre workers.
+5. **Testes.**
+   - Inventário e varredura fatal (ADR 084) depois da drenagem.
+   - Controle negativo com prazo esgotado: o SIGKILL e o motivo ficam registrados.
+   - Repetições de `reset-restored` e `parallel` sem dependência de corrida.
+
+| Campo | Valor |
+|---|---|
+| Dono | Sequência de encerramento na sessão em Rust ([AET-148](148-sessao-rust.md)). Contrato da chamada original em `subsystems/android`. Registro do QGK nesta tarefa |
+| Dependências | AET-148, para não duplicar a sequência em Python. A chamada Binder de shutdown já existe no framework original |
+| Riscos | O `shutdown` original também envia `ACTION_SHUTDOWN` aos apps e pode alongar o fim da sessão. O prazo precisa ser medido |
+| Reversão | Manter o SIGTERM direto atrás do prazo, como hoje |
+| Decisão | Proposta. Depende da aprovação do mantenedor antes de entrar num lote |
+
 ### Testes arquiteturais e comportamentais
 
 | Teste | Garante | Estado |
@@ -237,3 +284,5 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 - [ ] Testes arquiteturais "produção sem `tests/`" e "direção das dependências".
 - [ ] Fase 1 por pilar.
 - [ ] Q1, Q2 e Q3 junto do lote B da AET-156.
+- [x] Investigação do encerramento da sessão diante do Gate OUT e do Free, com proposta registrada (18/12).
+- [ ] Gate OUT da sessão com drenagem pelo `shutdown` original, depois da AET-148 e com aprovação do mantenedor.

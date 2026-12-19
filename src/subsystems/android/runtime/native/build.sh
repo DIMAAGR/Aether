@@ -63,7 +63,7 @@ runtime=$(input framework:libandroid_runtime.so)
 case "$role" in
     server)
         soname=libaether_framework_binder.so
-        set -- "$native/runtime.cpp" -DAETHER_THREAD_POOL "$(input system:/system/lib64/libbinder.so)"
+        set -- "$native/runtime.cpp" -DAETHER_THREAD_POOL -DAETHER_START_REG "$(input system:/system/lib64/libbinder.so)"
         ;;
     activity | visual)
         soname=libaether_framework_binder.so

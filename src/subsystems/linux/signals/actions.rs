@@ -185,6 +185,15 @@ pub(in crate::subsystems::linux) fn kill(args: [u64; 6], app: bool) -> Result<i6
     if app && pid > 0 && pid != crate::platforms::process::pid() {
         return Ok(-1); // EPERM
     }
+    // SystemServer and the other workers: every process is its own worker,
+    // and the supervisor owns its lifetime. No worker holds CAP_KILL over
+    // another, so a signal to another process or process group fails like
+    // Linux without the capability. ProcessList's killProcessGroup after an
+    // app died reaches here through libprocessgroup, which logs and returns.
+    let own = crate::platforms::process::pid();
+    if !app && pid != 0 && pid != -1 && pid != own && pid != -own {
+        return Ok(-1); // EPERM
+    }
     Err(Pending("kill fora do perfil"))
 }
 
@@ -241,6 +250,21 @@ mod kill_tests {
         // Process groups, own signals and system processes stay outside the profile.
         assert!(kill([0, 9, 0, 0, 0, 0], true).is_err());
         assert!(kill([own, 9, 0, 0, 0, 0], true).is_err());
-        assert!(kill([1, 0, 0, 0, 0, 0], false).is_err());
+    }
+
+    #[test]
+    fn a_worker_cannot_signal_another_worker_or_its_group() {
+        let own = crate::platforms::process::pid();
+        let raw = |pid: i32| u64::from(pid as u32);
+        // ProcessList.killProcessGroup of a dead app: kill(-pid, SIGKILL).
+        assert_eq!(kill([raw(-73655), 9, 0, 0, 0, 0], false), Ok(-1));
+        assert_eq!(kill([raw(own + 1), 9, 0, 0, 0, 0], false), Ok(-1));
+        assert_eq!(kill([1, 0, 0, 0, 0, 0], false), Ok(-1));
+        // Its own process, its own group, every process and group 0 stay outside.
+        assert_eq!(kill([raw(own), 0, 0, 0, 0, 0], false), Ok(0));
+        assert!(kill([raw(own), 9, 0, 0, 0, 0], false).is_err());
+        assert!(kill([raw(-own), 9, 0, 0, 0, 0], false).is_err());
+        assert!(kill([raw(-1), 9, 0, 0, 0, 0], false).is_err());
+        assert!(kill([0, 9, 0, 0, 0, 0], false).is_err());
     }
 }

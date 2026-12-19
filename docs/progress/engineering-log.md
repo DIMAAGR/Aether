@@ -95,6 +95,30 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### Build 52 · canonical SystemServer JNI (18/12/2026)
+
+[AET-156 I2b](../../tasks/156-binder-jni-canonico.md#matriz-do-build-52) gives SystemServer a single owner for Binder, Parcel and framework JNI.
+
+- **What changed.**
+  - The launcher runs the original `AndroidRuntime::startReg`. Aether then registers its hosted `Process` natives and `Debug.getGpuTotalUsageKb`.
+  - `libandroid_servers` is relinked without its 48 copied units.
+  - The newly live natives get honest guest-kernel contracts: uevent netlink is unsupported, kills between workers return `EPERM`, and SystemServer can read a minimal `/proc/config.gz`.
+- **Checks.**
+  - The single-owner oracle exits 0 for every production role.
+  - Unit tests: 471 passed, 5 ignored. Clippy reports no warnings.
+  - `aether test host` passed 8/8 in three consecutive runs, and the windowed M06 subset passed 16/16.
+- **New test rule ([ADR 084](../decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo)).** A positive case now fails when any session log shows a fatal signature. The stability runs found a SystemServer abort that the supervisor's SIGTERM had been hiding.
+
+Interleaved A/B against build 50 (n = 10 each):
+
+| Measure | Build 50 | Build 52 | Change |
+| --- | ---: | ---: | --- |
+| `InitBeforeStartServices` | 807 ms | 554.5 ms | −252 ms |
+| App footprint | 103 MiB | 88 MiB | −15 MiB |
+| Unlock to dispatch, median | ≈283 ms | ≈664 ms | ≈+380 ms, under investigation |
+
+StartServices, SystemServer memory, threads and page faults are unchanged. [A/B data](../../tasks/evidencias/156/ab-b50-b52.jsonl)
+
 ### Performance
 
 The [post-M06 campaign](../../docs/roadmap/roadmap.md#prioridade-atual) measures startup, input latency, presentation and idle resources. Cold launch below 500 ms and warm launch below 100 ms remain targets. [Counter traces](../../tasks/evidencias/135/catalog.jsonl) show the launch client now makes six Java Binder calls instead of eight. Host load varied across runs, so the timing data cannot isolate the effect of that change.

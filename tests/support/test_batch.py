@@ -127,6 +127,41 @@ class Batch(unittest.TestCase):
             self.assertEqual({r["name"]: r["status"] for r in rows},
                              dict(locked="BLOCKED", visible="FAILED", named="BLOCKED", stderr="BLOCKED", after="BLOCKED"))
 
+    def test_fatal_log_fails_a_positive_case_with_the_expected_exit(self):
+        def session(lines, name="managed.stderr"):
+            def action(path):
+                folder = path / "aet-030-window-manager-verified-0"
+                folder.mkdir(parents=True)
+                (folder / name).write_text(lines)
+            return action
+
+        abort = "12-19 02:14:52 1 1 I ActivityManager: has died\nlinux: SIGABRT thread=Thread-12\n"
+        jni = "JNI DETECTED ERROR IN APPLICATION: fid == null\n"
+        fatal_log = "12-19 02:00:07.773 77800   160 F android.os.Debug: Check failed\n"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("masked", "A", "SIGTERM won the race", session(abort)),
+                     Case("jni", "A", "JNI", session(jni, "stderr.log")),
+                     Case("fatal", "A", "F level", session(fatal_log, "system.stderr")),
+                     Case("control", "B", "negative control", session(abort), expects=("SIGABRT",)),
+                     Case("clean", "C", "no fatal", session("12-19 02:00:07.773 1 1 E tag: error only\n"))],
+                    [Case("after", "A", "dependent", lambda p: None, ("masked",))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = {r["name"]: r for r in map(json.loads, (root / "results.jsonl").read_text().splitlines())}
+            self.assertEqual({n: r["status"] for n, r in rows.items()},
+                             dict(masked="FAILED", jni="FAILED", fatal="FAILED", control="APPROVED",
+                                  clean="APPROVED", after="BLOCKED"))
+            self.assertEqual(rows["masked"]["reason"], "falha fatal mascarada: SIGABRT")
+            self.assertEqual(rows["fatal"]["reason"], "falha fatal mascarada: log fatal do Android")
+            log = (root / "masked.log").read_text()
+            self.assertIn("managed.stderr:2", log)
+            self.assertNotIn("Thread-12", log)
+
+    def test_an_unknown_expected_fatal_category_never_starts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                run([[Case("x", "A", "a", lambda p: None, expects=("crash",))]], Path(folder) / "run")
+
     def test_failure_blocks_only_dependents(self):
         barrier = threading.Barrier(2, timeout=5)
 

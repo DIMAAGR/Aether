@@ -328,6 +328,93 @@ Medido no `libandroid_servers-audio-policy.so` (`dcba4833…`), que o SystemServ
 
 **Reversão:** manter os digests do build 51 fixados até o I2b ser aprovado.
 
+## I2b · implementação do build 52 (18/12)
+
+**O que mudou:**
+
+- **SystemServer canônico.**
+  - O papel `server` de [`runtime.cpp`](../src/subsystems/android/runtime/native/runtime.cpp) chama o `AndroidRuntime::startReg` original, com as 161 entradas do `gRegJNI` do r1 (`AndroidRuntime.cpp` 8afdfcaf…), como o Zygote faz antes do `SystemServer.main`.
+  - Logo depois, reaplica o registro hospedado de `android.os.Process` do launcher (`aether_register_process`): `argv0` sobre o bloco de argumentos e grupo e prioridade de thread pelo Aether, no lugar dos cgroups.
+    - O launcher e a integração ficam em namespaces diferentes do linker. O `dlsym`, mesmo com o handle do executável, não alcança a dependência do launcher (medido: `undefined symbol`).
+    - O hook é resolvido por `dl_iterate_phdr`, no objeto cujo soname é o do launcher, pela tabela GNU hash dele. As invariantes estão documentadas no fonte.
+- **Servers sem cópias.**
+  - O `link-window-manager.py --canonical-runtime` tira da receita 48 unidades: cópias de `core/jni`, `InputReaderBase`, `VibrationElement`, o `receiver.o` (r1 sem alteração, da234b52…) e o `jni_env.cpp`, que definia o próprio `AndroidRuntime::getJNIEnv`.
+  - Também tira as ligações com `libaether_framework_*`, liga ao `libinputflinger_base` do perfil e remove do registrador as chamadas que o `startReg` já faz.
+  - O `DisplayViewport` não está no `gRegJNI`, então continua sendo chamado, agora ligado ao original.
+  - O coletor hospedado de `Debug.getMemoryInfo` continua como sobrescrita, com nome próprio (`register_hosted_debug_memory_info`).
+  - Os usuários de `binderFrameworkEnv` (`power_init_input.cpp` e `input-hosted.o`) passam a ligar ao `AndroidRuntime::getJNIEnv` original, por alias e por `llvm-objcopy --redefine-sym`.
+- **Um JNI para os dois SystemServers.** O visual só diferia pelo `VelocityTracker`, que o `startReg` registra.
+  - Resultado: `libandroid_servers-audio-policy-canonical.so`, `aced254d…` ([lock](../tests/differential/audio-policy-canonical-jni.lock)).
+  - Exportações: 1.088 → 689. Duplicados fortes com o `libandroid_runtime`: 235 → **0**. Restam 79 fracos (templates e typeinfo), que o Bionic liga ao primeiro definidor.
+- **Ponte:** o `binderFrameworkEnv` saiu da produção e ficou só no modo de laboratório do `build-queue.sh` (`AETHER_LEGACY_SERVERS_JNI`).
+- **Seleção no m03:** o SystemServer público (`audio-policy`) usa o `Role::SystemServer` canônico, mais fila, assets e o JNI acima. As outras variantes de `libandroid_servers` são controles de laboratório.
+- **Oráculo:**
+  - conta só duplicados fortes, que reprovam, e reporta os fracos à parte;
+  - no build 52, **todos os papéis de produção dão 0 duplicados e 0 imports pendentes**, e a saída é 0 ([single-owner-b52.jsonl](evidencias/156/single-owner-b52.jsonl));
+  - o controle negativo com o servers antigo acusa 248 duplicados fortes e o import da ponte.
+
+**Natives que passaram a existir.** O `startReg` registra natives que antes faltavam: `LongMultiStateCounter`, `UEventObserver`, `Process.killProcessGroup`, `setProcessGroup`, `Debug.getPss` e outros. Os que alcançam interfaces de kernel ausentes no host recebem contrato Linux honesto, por regra genérica:
+
+| Chamada | Antes | Agora |
+|---|---|---|
+| `socket(AF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT)` | Worker encerrado (`família de socket fora do perfil`) | `-EAFNOSUPPORT`, como os outros protocolos netlink sem assinatura. A sessão não tem dispositivos Linux |
+| `kill(-pgid ou outro pid)` de um worker que não é app | Worker encerrado (`kill fora do perfil`) | `-EPERM`: nenhum worker tem `CAP_KILL` sobre outro, e a vida de cada um pertence ao supervisor. O próprio processo, o próprio grupo, `-1` e `0` continuam fora do perfil |
+| `gzopen("/proc/config.gz")` em `Debug.isVmapStack`, chamado quando um app morre | `CHECK` fatal em `android_os_Debug.cpp:785` (`Kernel configs could not be fetched`) e SystemServer com saída 3 | `/proc/config.gz` da ABI Linux convidada, somente para `system_server`, como `/proc/meminfo`: gzip com bloco *stored*, apenas `CONFIG_64BIT`, `CONFIG_ARM64`, `CONFIG_ARM64_16K_PAGES`, `CONFIG_IKCONFIG(_PROC)` e `# CONFIG_VMAP_STACK is not set`. Kernels Android 15 exigem `CONFIG_IKCONFIG_PROC`. Nenhuma opção é declarada sem implementação ([libvintf KernelConfigs.cpp r1](https://android.googlesource.com/platform/system/libvintf/+/refs/tags/android-15.0.0_r1/KernelConfigs.cpp)) |
+| `Debug.getGpuTotalUsageKb` no mesmo relatório de memória | `abort()` sem mensagem em `BpfMapRO("/sys/fs/bpf/map_gpuMem_gpu_mem_total_map")`, porque `bpf()` responde ENOSYS. Ocorria em **todas** as execuções de `reset-restored`. O caso só passava quando o SIGTERM chegava antes da syscall pendente `rt_tgsigqueueinfo` | Native hospedado registrado depois do `startReg`, como o de `Process`, que devolve `-1`. É a mesma resposta do ramo "mapa inválido" de `ReadProcessGpuUsageKb`, que o construtor de [BpfMapRO r1](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-15.0.0_r1/staticlibs/native/bpf_headers/include/bpf/BpfMap.h) não deixa alcançar. O kernel convidado continua sem BPF |
+
+**Pendente para a AET-157:** encaminhar os pedidos de término do SystemServer ao supervisor, como retirada no QGK, em vez de só negá-los.
+
+### Matriz do build 52
+
+Medições de 18/12, entre 22h e 23h50 no horário local (Mac Apple Silicon, macOS 27.0). Todos os lotes foram fixados com `.keep` e passaram pela varredura fatal do [ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo).
+
+| Caso | Esperado | Observado |
+|---|---|---|
+| `single_owner.py` | Saída 0 | **0**: nenhum duplicado forte e nenhum import pendente em `system_server`, `app` e `visual_app`; 79 símbolos fracos compartilhados no servers canônico. O comando de reprodução está logo abaixo da tabela. [single-owner-b52.jsonl](evidencias/156/single-owner-b52.jsonl) |
+| `cargo test --release --locked --features keystore --lib` | Aprovado | 471 aprovados, 5 ignorados. Inclui os novos testes de `sockets`, `kill_tests` e `procfs` |
+| `cargo clippy --all-targets -D warnings` | Sem avisos | Sem avisos |
+| Executor de lotes (`tests/support`, `unittest`) | Aprovado | 15 testes. Inclui os 2 novos da varredura fatal |
+| `aether test host` | 8/8 | **8/8 em três baterias seguidas com a varredura fatal ativa**: `suites/m05/20261219-023110-4251122c37`, `…023241-890eea6bd1` e `…023409-010824b70d`. O relatório de memória rodou nas três sessões de `reset-restored`, sem abort. A primeira bateria deu 3/8, por `Process.setThreadGroup`; depois vieram `DisplayViewport`, `uevent`, `kill` de grupo, `/proc/config.gz` e `getGpuTotalUsageKb`, corrigidos nessa ordem |
+| M06 com janela: `v6-public`, `v6-temporary`, `v6-buffer`, `v6-focus`, `v6-counter`, `v6-input` | Iguais ao build 51 | **16/16** com a varredura fatal (`suites/m06/20261219-023555-48a4c3c7c3`) |
+| Fixture `media` (AET-153) | Sem `fid == null` | Sem execução válida. No app, o caso continua bloqueado pela falta do `libmedia_jni` no perfil (P6). No SystemServer, o gatilho depende do carregador (P2). Pela leitura de símbolos, o oráculo mostra uma só cópia do `libandroid_runtime`, o que elimina a H4 por construção. Isso não é execução |
+| **Estabilidade** (pedido do mantenedor) | Sessões repetidas sem queda nem falha fatal nos logs, encerramento `-15` | **Demonstrada nas baterias acima**, que somam 6 baterias `host` e 16 casos M06 sem assinatura fatal. A série anterior, sem a varredura, tinha aprovado 3 vezes um `reset-restored` com abort mascarado. Em uma repetição sob carga média 13 do host houve 2 falhas por "Activity Probe ausente" (104 s), sem assinatura fatal. Corrida intermitente conhecida: `packages.list.tmp` cortado pelo SIGTERM em `parallel` (1 de 3), registrada na [AET-157](157-qualidade-arquitetural.md#encerramento-da-sessão-operações-assíncronas-e-gate-out-e-free-1812) |
+| **Desempenho** (pedido do mantenedor) | A/B intercalado ABBA do build 50 contra o 52, abrindo o Counter (10 + 10). Os resultados estão na tabela abaixo | Ganhos em `InitBeforeStartServices` e na memória do app, uma regressão depois do desbloqueio e o resto neutro. Lote `suites/aet118/20261219-023935-81031429be`, [ab-b50-b52.jsonl](evidencias/156/ab-b50-b52.jsonl) |
+
+Comando do oráculo:
+
+```sh
+. tests/fixtures/ndk.sh
+R=target/differential/art/high-heap-apex/files
+F=target/m05-window-manager/profile-final/system/lib64
+set -- --resolve $F --resolve $R/system/lib64 --resolve $R/apex/com.android.runtime/lib64/bionic --resolve target/differential/aet-030-alarm-upstream/assets-clock
+for d in $R/apex/*/lib64; do set -- "$@" --resolve "$d"; done
+python3 tests/differential/single_owner.py --nm "$ndk_bin/llvm-nm" --system $F "$@"
+```
+
+**A/B do build 50 contra o 52** (medianas, n = 10 por regime, em ms ou MiB).
+
+| Medida | Build 50 | Build 52 | Leitura |
+|---|---:|---:|---|
+| `InitBeforeStartServices` | 807 | 554,5 | −252 ms |
+| `StartServices` | 4182 | 4173,5 | Neutro |
+| `StartPackageManagerService` | 1280,5 | 1274 | Neutro |
+| `system_server_to_offers` | 3939 | 3998 | +59 ms, dentro da dispersão |
+| `preview_open` | 3330 | 3276 | −54 ms |
+| `first_frame_ms` | 134,6 | 120,2 | −14 ms |
+| `prepare_to_first_frame` | 7967 | 8437 | **+470 ms** |
+| Desbloqueio → despacho, por sessão | 92–850 (mediana de cerca de 283) | 272–893 (mediana de cerca de 664) | **Regressão**, ver abaixo |
+| Footprint do SystemServer no fim | 137,4 | 138,1 | Neutro |
+| Threads do SystemServer | 132 | 133 | Neutro |
+| Faltas no `preflight` | 33 950 | 34 103 | Neutro |
+| Footprint do app (`core.visual.finish`) | 103,1 | 88,1 | −15 MiB |
+
+**Regressão depois do desbloqueio (aberta).**
+
+- **Fato medido.** Depois do USER_UNLOCKED, o shell faz quatro transações Binder até o despacho. No build 52, as respostas de `114 → 11` e `11 → 169` levam até 286 e 557 ms. No build 50 ficavam entre 20 e 60 ms. O CPU total do SystemServer no perfil amostrado de 10 s caiu cerca de 10% (5736 contra 6347 amostras, [b50](evidencias/156/profile-b50-system-server.txt), [b52](evidencias/156/profile-b52-system-server.txt)), sem ponto quente novo.
+- **Hipótese.** É espera, não cálculo: o trabalho pós-desbloqueio que passou a rodar com os natives originais (leitores de CPU e wakelock do BatteryStats: 35 → 56 linhas) disputa locks ou threads Binder com o PackageManager.
+- **Próximo instrumento.** Amostrar por thread só na janela do desbloqueio (`guest_profile.py report --thread`) e registrar a espera por lock do PMS.
+- A latência de clique ficou fora deste A/B: o executor do M06 só usa o binário atual.
+
 ## Origem do problema (fatos e leitura de código)
 
 - O `tests/fixtures/framework-probe/build-queue.sh` compila cópias de fontes do `libandroid_runtime` r1 em bibliotecas próprias. As adaptações são mecânicas:

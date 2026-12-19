@@ -1778,13 +1778,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         || system_server_jni
             .as_ref()
             .is_some_and(|(name, _, _)| *name == "libandroid_servers-hwui-policy.so");
-    // The app process loads the pinned libandroid_runtime.so, which then owns
-    // every framework JNI binding it defines (ADR 080, AET-156). SystemServer
-    // waits for I2b: its pinned libandroid_servers*.so still carries copies of
-    // runtime state (InputWindowHandle and 234 other strong symbols), so loading
-    // the original first would give that state two owners. The shell installer
-    // does not load the original and keeps its self-contained Binder pool.
-    let canonical_runtime = ui_start.is_some();
+    // The process loads the pinned libandroid_runtime.so, which then owns every
+    // framework JNI binding it defines (ADR 080, AET-156). The public
+    // SystemServer runs the original AndroidRuntime::startReg and a
+    // libandroid_servers without runtime copies (I2b). The other SystemServer
+    // JNI variants are laboratory controls that still carry those copies, and
+    // the shell installer does not load the original: both keep the
+    // self-contained libraries, each the single owner in its process.
+    let canonical_server = system_server_jni
+        .as_ref()
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-audio-policy.so");
+    let canonical_runtime = ui_start.is_some() || canonical_server;
     let framework_launcher = activity_thread_probe || process_name_probe || system_server_launcher;
     let asset_manager_probe = asset_manager_probe
         || hosted_resources_probe
@@ -2708,20 +2712,39 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let visual_services = direct_server
                             && *name == "libandroid_servers-audio-policy.so"
                             && std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some();
-                        let path = if visual_services {
+                        // One JNI for both public SystemServers: startReg registers
+                        // VelocityTracker, the only difference of the visual one.
+                        let canonical_jni = canonical_server.then(|| {
+                            include_str!("audio-policy-canonical-jni.lock")
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                        });
+                        let path = if let Some(lock) = &canonical_jni {
+                            window_manager_profile
+                                .as_ref()
+                                .ok_or("perfil WindowManager ausente")?
+                                .join(lock[1])
+                        } else if visual_services {
                             artifacts.join("framework-probe/libandroid_servers-visual.so")
                         } else if let Some(profile) = &window_manager_profile {
                             profile.join(name)
                         } else {
                             staged.join(name)
                         };
-                        let expected = if visual_services {
+                        let expected = if let Some(lock) = &canonical_jni {
+                            lock[0]
+                        } else if visual_services {
                             include_str!("visual-jni.lock")
                                 .split_whitespace()
                                 .next()
                                 .unwrap()
                         } else {
                             *digest
+                        };
+                        let relro = match &canonical_jni {
+                            Some(_) => process::art_file_relro(expected)
+                                .ok_or("RELRO do JNI do SystemServer ausente")?,
+                            None => relro.clone(),
                         };
                         let file = if *name == "libandroid_servers-package-clock.so" {
                             Artifact::Library.open_with(&path, &[expected, "78b18aba4c0130ddbd3206ccc653e6fe5445d1090260ea77c1fb0f0278d1d284"], 0..=u64::MAX)?
@@ -2731,7 +2754,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let guest = b"/system/lib64/libandroid_servers.so";
                         aether::linux::publish_readonly_file(guest, file)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
-                        aether::linux::publish_file_relro(guest, relro.clone())?;
+                        aether::linux::publish_file_relro(guest, relro)?;
                     }
                     if server_power_stats {
                         let name = "android.hardware.power.stats@1.0.so";
@@ -2923,6 +2946,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             }
                             .binder(),
                         )
+                    } else if canonical_server {
+                        // SystemServer: the original startReg, then the Binder pool.
+                        runtime_integration(Role::SystemServer.binder())
                     } else if installer || (server_art_service && aosp_profile.is_some()) {
                         // The installer receives its asynchronous result on this pool.
                         // SystemServer with the Binder thread pool Zygote starts (until I2b).

@@ -30,17 +30,17 @@ const BINDER: &str = "/system/lib64/libaether_framework_binder.so";
 const SERVER: Integration = Integration {
     guest: BINDER,
     file: "libaether_runtime_server.so",
-    sha256: "e67cf1964e41c1cbef2e26ff4f61e112ad4923245777032a096cf09af91797dd",
+    sha256: "800ad25bdeefc6402733d644281d5d14d6a53ac92c3866778c8c14f6fd756c48",
 };
 const ACTIVITY: Integration = Integration {
     guest: BINDER,
     file: "libaether_runtime_activity.so",
-    sha256: "cdf999432162df6c7a0919dd73cca11a6ab47d494e1eb4b9e84b02bcdddbcf97",
+    sha256: "aafe1973c14b2288c37ae3e270d57e9ced2e15b8efe7ce33479414bdfa626865",
 };
 const VISUAL: Integration = Integration {
     guest: BINDER,
     file: "libaether_runtime_visual.so",
-    sha256: "524de12156c6fa2ec1ffac2be00c662970a40265863e29cbf688e03714549ff4",
+    sha256: "994b6bb4271e2e19a58426005a29db2d74b7f153c073fcb1374a50b5e99be7ae",
 };
 /// android.os.MessageQueue.
 pub const QUEUE: Integration = Integration {
