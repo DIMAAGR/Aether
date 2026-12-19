@@ -71,8 +71,14 @@ def check(path, log, name, pair, *, keyboard=False, reader=None):
     keys = {"counter": ["counter-initial", "counter-two"], "input": ["input-unicode"],
             "layout": ["layout-initial", "layout-end"], "hello": ["hello"]}[name]
     labels = ["first", "close"]
-    if name == "layout" and (log / "drawable-size-1200x1200.png").exists():
-        labels.extend(["size-1200x1200", "size-1200x750", "size-1200x2667"])
+    # The presenter saves the square, landscape and portrait canvases of the
+    # Layout fixture, at the app's whole width (AET-170).
+    sizes = re.findall(r"^drawable evidence=(size-\d+x\d+) frame=\d+$",
+                       (log / "preview.stdout").read_text(), re.M) if name == "layout" else []
+    if sizes:
+        if len(sizes) != 3:
+            raise ValueError("incomplete layout evidence")
+        labels.extend(sizes)
     if keyboard:
         keys.append("input-typed")
         labels.append("typed")

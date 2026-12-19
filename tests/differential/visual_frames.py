@@ -6,13 +6,43 @@ import re
 import sys
 
 
+# The display of the session and the r1 CompatModePackages factors: an app's
+# whole extent is the display at 1 or divided by one of them (AET-170).
+DISPLAY = (1080, 2400)
+FACTORS = (1, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3)
+# A frame without a canvas line has the presenter's default extent, as the
+# compositor's PRESENTER_DEFAULT.
+PRESENTER_DEFAULT = "1200x2667"
+
+
+def whole_extent(size):
+    """True for the display seen at an r1 compatibility scale (1200x2667 at 0.9)."""
+    w, h = map(int, size.split("x"))
+    return any((w, h) == (int(DISPLAY[0] / f + 0.5), int(DISPLAY[1] / f + 0.5)) for f in FACTORS)
+
+
+def layout_sequence(resizes):
+    """The Layout fixture ends square, landscape and portrait at the app's whole width.
+
+    The presenter fits each window inside the whole extent and rounds to ten
+    pixels, so the numbers follow the scale: 1200x1200, 1200x750, 1200x2667
+    at 0.9. The portrait is the whole extent itself.
+    """
+    sizes = [tuple(map(int, s.split("x"))) for s, _ in resizes[-3:]]
+    if len(sizes) != 3 or not whole_extent(resizes[-1][0]):
+        return False
+    (w1, h1), (w2, h2), (w3, _) = sizes
+    return w1 == h1 == w2 == w3 and 240 <= h2 < w2
+
+
 def correlate(lines, trace, package, pid):
     queued, visible, confirmed, buffers = [], [], [], set()
     popups, owners, draws, auxiliary = set(), set(), set(), {}
     panel_serials, panel_previous = [], {}
     dimensions, groups, transitions = {}, {}, []
     superseders, dropped, early, released = {}, 0, 0, False
-    current_size = "1200x2667"
+    # The first canvas is the app's whole extent; later ones are resizes.
+    current_size = whole = None
     layer = previous = None
     for line in lines:
         if not line.startswith("surfaceflinger: "):
@@ -80,7 +110,11 @@ def correlate(lines, trace, package, pid):
             layer = current
             queued.append((frame, buffer))
             buffers.add(buffer)
-            size = dimensions.get((current, frame, buffer), "1200x2667")
+            size = dimensions.get((current, frame, buffer), whole or PRESENTER_DEFAULT)
+            if whole is None:
+                if not whole_extent(size):
+                    raise ValueError("first frame is not a whole extent")
+                whole = size
             group = groups.setdefault(size, set())
             if any(buffer in ids for other, ids in groups.items() if other != size):
                 raise ValueError("buffer changed dimensions")
@@ -111,7 +145,9 @@ def correlate(lines, trace, package, pid):
             confirmed.append(frame)
             previous = (buffer, frame)
             released = False
-            size = dimensions.get((current, frame, buffer), "1200x2667")
+            size = dimensions.get((current, frame, buffer), whole)
+            if current_size is None:
+                current_size = size
             if size != current_size:
                 transitions.append((size, str(frame)))
                 current_size = size

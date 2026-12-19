@@ -722,7 +722,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             print("resize presented=\(width)x\(height) frame=\(number)")
             resizing = nil
             #if AETHER_DRAWABLE_EVIDENCE
-            if width == 1200 && [1200,750,2667].contains(height) {
+            // Square, landscape and portrait at the app's whole width.
+            if width == full.x && (height <= width || height == full.y) {
                 evidence.save("size-\(width)x\(height)")
             }
             #endif

@@ -1,6 +1,8 @@
 """Proof for current interactive sessions. Historical traces remain replayable separately."""
 import re
 
+from visual_frames import whole_extent
+
 
 def focus_delivery(trace):
     """Verify the first Counter focus transaction and balanced subsequent submissions."""
@@ -56,10 +58,17 @@ def receipts(trace):
 
 def generations(lines, pid, main, last, lost):
     extents, accepted, retired, queued, current = {}, {}, {}, set(), {}
+    limit = None
     for line in lines:
         if m := re.fullmatch(r"surfaceflinger: canvas layer=(\d+) frame=(\d+) buffer=(\d+) extent=(\d+)x(\d+)", line):
             layer, frame, buffer, width, height = map(int, m.groups())
-            if (layer, frame) in extents or buffer >> 32 != pid or not (0 < width <= 1200 and 0 < height <= 2667):
+            # The first canvas is the app's whole extent (1200x2667 at 0.9,
+            # AET-170) and bounds every later one.
+            if limit is None:
+                if not whole_extent(f"{width}x{height}"):
+                    raise ValueError("first Canvas is not a whole extent")
+                limit = (width, height)
+            if (layer, frame) in extents or buffer >> 32 != pid or not (0 < width <= limit[0] and 0 < height <= limit[1]):
                 raise ValueError("duplicate or foreign Canvas allocation")
             extents[layer, frame] = (buffer, width, height)
         elif m := re.fullmatch(r"surfaceflinger: accepted layer=(\d+) generation=(-?\d+) pid=(\d+) frame=(\d+) format=(\d+) stride=(\d+) acquire=NO_FENCE", line):

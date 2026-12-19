@@ -7,7 +7,7 @@ import tempfile
 
 from m06_suite import Case, PROBES, WORK, command, region_check, run, suite_store
 from visual_content import check
-from visual_frames import audit
+from visual_frames import audit, layout_sequence
 from visual_ownership import verify
 
 APPS = ("hello", "counter", "input", "keyboard", "layout")
@@ -50,8 +50,7 @@ def replay(batch, key, path, mode):
         for field, value in json.loads(json.dumps(history)).items():
             if row["frame_history"][field] != value:
                 raise ValueError("frame history differs from original: " + field)
-        if key == "layout" and [s for s, _ in history["resizes"][-3:]] != [
-                "1200x1200", "1200x750", "1200x2667"]:
+        if key == "layout" and not layout_sequence(history["resizes"]):
             raise ValueError("incomplete layout sequence")
     (path / "source.txt").write_text(batch.name + "/" + log.name + "\n")
 
