@@ -25,7 +25,7 @@
 
 ## Fase 1 — investigação (sem alterar implementação)
 
-- [ ] Q1. **Mapa de responsabilidades.** Para cada classe do `closure.tsv` e cada serviço iniciado no perfil atual (128 no build 54), registrar:
+- [ ] Q1. (Primeira passagem em 19/12, abaixo. Falta cruzar com os consumidores Binder reais.) **Mapa de responsabilidades.** Para cada classe do `closure.tsv` e cada serviço iniciado no perfil atual (128 no build 54), registrar:
   - os contratos que os apps veem (serviço Binder, AIDL, intents, broadcasts, propriedades, arquivos);
   - o estado que o serviço possui;
   - os consumidores reais nas cinco operações e no catálogo da AET-154.
@@ -46,6 +46,28 @@
 - [ ] Q5. **Reúso de código upstream como biblioteca** dentro de uma autoridade do Aether (por exemplo, o parser de pacotes ou a política de permissões), com licença, dependências e tamanho. Questão aberta do ADR 085.
 - [ ] Q6. **Ordem de migração** por operação, do menor fecho ao maior, com o custo medido (AET-168) e o risco de cada uma. A unidade é a operação inteira (ADR 077).
 - [ ] Q7. **Referência diferencial:** como rodar a mesma operação contra a produção sem SystemServer e contra o original em sessões separadas, e quais casos da suíte diferencial comparam as duas.
+
+## Resultados da fase 1
+
+### Q1 — primeira passagem (19/12)
+
+Tabela: [responsabilidades-q1.tsv](evidencias/169/responsabilidades-q1.tsv). Ela traz as 146 classes do `closure.tsv` com:
+
+- se o serviço foi iniciado no build 54 (127 dos 128 serviços iniciados estão no mapa);
+- as operações que alcançam a classe;
+- o custo de fases de boot medido;
+- um destino preliminar pelo ADR 085.
+
+| Destino preliminar | Classes | Origem |
+|---|---|---|
+| Aether (autoridade Rust) | 14 | Candidatos `rust` da AET-125 |
+| Aether (fronteira de processo) | 2 | `Installer` (installd) e `LockSettingsService` (credenciais) |
+| Hospedeiro | 18 | Candidatos `host` |
+| Omissão por contrato | 15 | Candidatos `eliminavel` |
+| Sob demanda (QGK) | 90 | `upstream` que nenhuma das cinco operações alcança |
+| A decidir, no caminho de uma operação | 7 | `upstream` alcançados: `AlarmManagerService`, `DevicePolicyManagerService`, `InputMethodManagerService`, `PackageInstallerService`, `PermissionPolicyService`, `StagingManager` e a base `SystemService` |
+
+**Ressalva de método.** O alcance vem do fecho estático das raízes declaradas, como registrado na AET-116. JNI, reflexão, Binder, callbacks e broadcasts podem criar dependências que ele não vê. "Sob demanda" é, portanto, um candidato, não uma decisão. Cada item precisa de um consumidor medido (ou da ausência medida dele) antes de mudar de destino. O próximo passo do Q1 cruza a tabela com os consumidores Binder reais por operação: a contagem Binder sob demanda da AET-168 é o instrumento.
 
 ## Fase 2 — plano integral (depois da fase 1)
 
