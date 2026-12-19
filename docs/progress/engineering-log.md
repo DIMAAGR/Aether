@@ -95,6 +95,19 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Platform compatibility config and scale-independent display, implementation (19/12/2026)
+
+On branch `quickcore/aet-169`. The session had no `/system/etc/compatconfig`, and r1 `CompatConfig` enables a change it does not know, so every `@Disabled` change applied to every app, including the 0.9 downscale the Counter ran at. The eight XMLs now come from the `system.img` fixed in `reference.lock`, which is also where the session's jars come from: 272 changes, 64 of them disabled. They are published from the immutable store, and the display stack takes the app's extent from its compatibility scale instead of 1200×2667. Unit and harness checks only. Steps 4 and 5 (override controls, a new reference capture, M00) are batch validation. [Task](../../tasks/170-configuracao-de-compatibilidade.md)
+
+| Part | Change | Evidence |
+| --- | --- | --- |
+| Pins | `compat_config.lock` and `tests/fixtures/aosp-profile/compat_config.sh` (read in place with `debugfs`) | 8 digests match; the image lists no XML outside the lock |
+| Scene | scale 1 or the inverse of an r1 factor; extent derived from the display | scales 1, 0.9 and 0.5 latched; skewed, non-uniform and non-r1 matrices refused |
+| Compositor and presenter | whole extent from the first frame, checked against the scene; panel pose in canvas pixels | Swift built with `-warnings-as-errors` |
+| Harnesses | `whole_extent`, `layout_sequence`, `initial_layout`; ownership bounded by the first canvas | `visual_layout_test` 3, `visual_identity_test` 14, `visual_ownership_test` 4, replay, counter tests: OK |
+
+`cargo test --release --features keystore --lib`: 551 passed, 5 ignored. Clippy with `-D warnings`, with and without `keystore`: clean. The same branch also gained the r1 `InputMessage` codec for AET-169 G9.9.3b (8 tests against `StructLayout_test.cpp`). Commits 4e0e11d7 to 800b9b03.
+
 ### AET-169 · QuickCore activity authority and facades, stage C (19/12/2026)
 
 On branch `quickcore/aet-169`, a new reference capture of the Counter (session `20261219-160644-capture-g9`, exit 0, no fatal logs, 82 requests and 61 replies) gave the parcels of the activity lifecycle and of the services the app calls while it starts. Checked with unit tests only, as stage C allows. Nothing is composed into a session yet (G12). [Task](../../tasks/169-quickcore-autoridade.md#etapa-c--implementação-integral-em-lote-branch-dedicado)
