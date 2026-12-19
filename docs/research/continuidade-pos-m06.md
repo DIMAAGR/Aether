@@ -15,7 +15,7 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 - **Bloqueio:** a tela bloqueou por inatividade (`screen_locked=1`). O caminho em ordem com o binário corrigido espera uma sessão desbloqueada.
 - **Pendente:**
   - Quando a tela estiver desbloqueada: `sh tasks/evidencias/118/script_controls.sh target/audit-bin/aether` e o roteiro de entrada; depois, a descoberta G10.2 com o roteiro.
-  - AET-170 passos 4 e 5 e a lacuna do ART.
+  - AET-170 passos 4 e 5. Passo 6, novo, em investigação: o worker do app inicia o ART com target `kUnset`, política de API oculta `kDisabled` e nenhuma mudança desabilitada. No r1, um app de usuário recebe o próprio target, a política 2 e a lista do `applicationInit`. Antes de escolher a alternativa, mapear a reflexão do `FrameworkProbe` e o caminho da lista do zygote até o worker.
   - M00 no encerramento.
 - **Reprodução:** `env AETHER_APP_SCRIPT=$PWD/tasks/evidencias/118/calculator-input-1080x2400.script target/audit-bin/aether run org.fossify.math -l --hold 120` (binário `cargo build --release --locked --features counter-audit`, copiado para `target/audit-bin/`).
 
