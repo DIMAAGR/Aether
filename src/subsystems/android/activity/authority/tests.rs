@@ -176,6 +176,10 @@ fn the_captured_conversation_is_reproduced() {
             {
                 authority.finish();
             }
+            // The first draw, as the session authority will report it.
+            if captured.code == SCHEDULE_ENTER_ANIMATION_COMPLETE {
+                authority.window_drawn();
+            }
             continue;
         }
         let Some(node) = node(&captured.interface) else {
@@ -212,10 +216,9 @@ fn the_captured_conversation_is_reproduced() {
     assert_eq!(answered, 13);
     assert_eq!(authority.state, State::Destroyed);
     assert_eq!(*app.watched.borrow(), [THREAD]);
-    // scheduleEnterAnimationComplete comes from the window transition (G10).
     let expected: Vec<_> = conversation
         .iter()
-        .filter(|c| c.to_app && c.interface == bind::DESCRIPTOR && c.code != 44)
+        .filter(|c| c.to_app && c.interface == bind::DESCRIPTOR)
         .collect();
     let sent = app.sent.borrow();
     assert_eq!(sent.len(), expected.len());

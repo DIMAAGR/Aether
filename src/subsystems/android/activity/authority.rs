@@ -60,6 +60,7 @@ const GET_DISPLAY_ID: u32 = 21;
 const SET_TASK_DESCRIPTION: u32 = 46;
 // IApplicationThread.
 const SET_PROCESS_STATE: u32 = 41;
+const SCHEDULE_ENTER_ANIMATION_COMPLETE: u32 = 44;
 /// `ActivityManager.PROCESS_STATE_*`.
 const PROCESS_STATE_TOP: i32 = 2;
 const PROCESS_STATE_CACHED_EMPTY: i32 = 19;
@@ -123,6 +124,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     start: Start,
     state: State,
     thread: Option<u32>,
+    window_drawn: bool,
     check_permission: CheckPermission<'a>,
 }
 
@@ -157,6 +159,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             start,
             state: State::Starting,
             thread: None,
+            window_drawn: false,
             check_permission,
         }
     }
@@ -243,6 +246,28 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
     }
 
     /// The session ends: the activity loses the top and pauses as finishing.
+    /// The activity's window drew its first frame, as the session
+    /// authority reports it (G9.9.3b). Without shell transitions, r1 tells
+    /// the app twice that its enter animation is complete: when the token
+    /// becomes visible with no entrance animation, and when the legacy app
+    /// transition finishes.
+    pub(crate) fn window_drawn(&mut self) {
+        if self.state != State::Resumed || self.window_drawn {
+            return;
+        }
+        self.window_drawn = true;
+        for _ in 0..2 {
+            let mut writer = Writer::default();
+            let mut offsets = Vec::new();
+            writer.interface(bind::DESCRIPTOR);
+            push_binder(&mut writer, &mut offsets, ACTIVITY_TOKEN);
+            self.send(
+                SCHEDULE_ENTER_ANIMATION_COMPLETE,
+                Parcel::new(writer.bytes, offsets),
+            );
+        }
+    }
+
     pub(crate) fn finish(&mut self) {
         if self.state != State::Resumed {
             return;
