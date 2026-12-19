@@ -39,20 +39,90 @@ fn getrandom(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(len as i64)
 }
 
-fn scheduler(tid: i32) -> Result<i64, Pending> {
-    if tid < 0 {
-        return Ok(-22);
+// sched_getparam: SCHED_OTHER has priority 0. Real-time classes are never
+// granted to guest threads, so a host real-time class has no guest contract.
+fn parameters(args: [u64; 6]) -> Result<i64, Pending> {
+    let class = threads::policy(args[0] as i32)?;
+    if class < 0 {
+        return Ok(class);
     }
-    if tid != 0 && i64::from(tid) != threads::tid()? {
-        return Err(Pending("sched_getscheduler para outra thread"));
+    if class != 0 {
+        return Err(Pending("sched_getparam em classe de tempo real sem contrato"));
     }
-    Ok(
-        match process::scheduling().map_err(|_| Pending("classe de escalonamento indisponível"))? {
-            process::Scheduling::Other => 0,
-            process::Scheduling::Fifo => 1,
-            process::Scheduling::RoundRobin => 2,
-        },
-    )
+    let address = args[1] as usize;
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, 4, true)? {
+        return Ok(-EFAULT);
+    }
+    // SAFETY: four RW guest bytes, kept mapped by the lock during the copy.
+    Ok(if unsafe { copy::write(address, &0i32.to_ne_bytes()) } { 0 } else { -EFAULT })
+}
+
+// process_vm_readv on this process only: libunwindstack reads its own stacks
+// this way so that a bad address fails instead of faulting (ART's SIGQUIT
+// dump, debuggerd). Another process is not visible here, as in procfs. As on
+// Linux, the copy stops at the first remote page that cannot be read and
+// returns the bytes already copied; -EFAULT only when nothing was copied.
+fn process_vm_readv(args: [u64; 6]) -> Result<i64, Pending> {
+    const IOV_MAX: u64 = 1024;
+    const EINVAL: i64 = 22;
+    const ESRCH: i64 = 3;
+    let [pid, local, local_count, remote, remote_count, flags] = args;
+    if flags != 0 || local_count > IOV_MAX || remote_count > IOV_MAX {
+        return Ok(-EINVAL);
+    }
+    if pid as i32 != process::pid() {
+        return Ok(-ESRCH);
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let vectors = |at: u64, count: u64| -> Result<Option<Vec<(usize, usize)>>, Pending> {
+        let bytes = count as usize * 16;
+        if !space.accessible(at as usize, bytes, false)? {
+            return Ok(None);
+        }
+        let mut raw = vec![0u8; bytes];
+        if bytes != 0 && !copy::read(at as usize, &mut raw) {
+            return Ok(None);
+        }
+        Ok(Some(
+            raw.chunks_exact(16)
+                .map(|v| {
+                    let base = u64::from_le_bytes(v[..8].try_into().unwrap()) as usize;
+                    let len = u64::from_le_bytes(v[8..].try_into().unwrap()) as usize;
+                    (base, len)
+                })
+                .filter(|&(_, len)| len != 0)
+                .collect(),
+        ))
+    };
+    let (Some(local), Some(remote)) = (vectors(local, local_count)?, vectors(remote, remote_count)?)
+    else {
+        return Ok(-EFAULT);
+    };
+    let page = super::memory::PAGE_SIZE;
+    let mut copied = 0usize;
+    let (mut l, mut r) = (local.into_iter(), remote.into_iter());
+    let (mut to, mut from) = (l.next(), r.next());
+    let mut buffer = vec![0u8; page];
+    while let (Some((dst, dst_len)), Some((src, src_len))) = (to, from) {
+        // Never cross a remote page in one step, so a fault ends the copy there.
+        let room = page - src % page;
+        let n = dst_len.min(src_len).min(room);
+        if !space.accessible(src, n, false)? || !copy::read(src, &mut buffer[..n]) {
+            break;
+        }
+        if !space.accessible(dst, n, true)? {
+            return Ok(if copied == 0 { -EFAULT } else { copied as i64 });
+        }
+        // SAFETY: n RW guest bytes, kept mapped by the lock during the copy.
+        if !unsafe { copy::write(dst, &buffer[..n]) } {
+            return Ok(if copied == 0 { -EFAULT } else { copied as i64 });
+        }
+        copied += n;
+        to = if n == dst_len { l.next() } else { Some((dst + n, dst_len - n)) };
+        from = if n == src_len { r.next() } else { Some((src + n, src_len - n)) };
+    }
+    Ok(if copied == 0 && from.is_some() && to.is_some() { -EFAULT } else { copied as i64 })
 }
 
 fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
@@ -157,8 +227,10 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         137 => signals::sigtimedwait(args),
         140 if args[0] == 0 => threads::priority(args[1] as i32, Some(args[2] as i32)),
         141 if args[0] == 0 => threads::priority(args[1] as i32, None),
-        120 => scheduler(args[0] as i32),
+        120 => threads::policy(args[0] as i32),
+        121 => parameters(args),
         123 => affinity(args),
+        270 => process_vm_readv(args),
         124 => {
             std::thread::yield_now();
             Ok(0)

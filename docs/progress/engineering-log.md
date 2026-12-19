@@ -95,6 +95,24 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### Build 53 · guest scheduling queries and the unlock investigation (19/12/2026)
+
+[AET-156](../../tasks/156-binder-jni-canonico.md#investigação-causal-1912-antes-de-qualquer-otimização-pedido-do-mantenedor) follows the post-unlock regression of build 52 before any optimization.
+
+- **What changed.** The Linux layer answers three more syscalls that ART's thread dump issues:
+  - `sched_getscheduler` (120) for any thread of the process;
+  - `sched_getparam` (121) for the normal class;
+  - `process_vm_readv` (270) on the process's own memory only. Another pid gets `ESRCH`.
+- **Checks.**
+  - Unit tests: 473 passed, 5 ignored. Clippy reports no warnings.
+  - `aether test host`: 7/8. The failing case, `parallel`, is the known interrupted `packages.list.tmp` write from the abrupt session stop ([AET-157](../../tasks/157-qualidade-arquitetural.md#plano-aprovado-do-encerramento-ordenado-1912)). Repeated three times alone, it passed 3/3.
+  - No fatal signature in any session log.
+- **Findings.**
+  - The unlock → dispatch interval is bimodal in both build 50 and build 52. The slow mode shows up in 4 of 16 sessions on build 50 and 8 of 16 on build 52.
+  - Measured on build 50, the slow mode is the shell's Binder call waiting for a free SystemServer pool thread. PackageManager does not compute for longer.
+  - SystemServices' unlock callbacks total about 30 ms and do not explain the interval. Neither do the BatteryStats readers (ablation X1).
+  - Next instrument: an on-demand Binder pool record.
+
 ### Build 52 · canonical SystemServer JNI (18/12/2026)
 
 [AET-156 I2b](../../tasks/156-binder-jni-canonico.md#matriz-do-build-52) gives SystemServer a single owner for Binder, Parcel and framework JNI.

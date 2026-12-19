@@ -2,7 +2,7 @@
 mod clone;
 mod scheduling;
 pub(super) use scheduling::{
-    SET_THREAD_CPUSET, SET_THREAD_GROUP, priority, set_cpuset, set_group, settle,
+    SET_THREAD_CPUSET, SET_THREAD_GROUP, policy, priority, set_cpuset, set_group, settle,
 };
 mod futex;
 pub(super) use clone::clone_bionic;

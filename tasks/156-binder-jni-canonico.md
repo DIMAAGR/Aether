@@ -415,6 +415,101 @@ python3 tests/differential/single_owner.py --nm "$ndk_bin/llvm-nm" --system $F "
 - **Próximo instrumento.** Amostrar por thread só na janela do desbloqueio (`guest_profile.py report --thread`) e registrar a espera por lock do PMS.
 - A latência de clique ficou fora deste A/B: o executor do M06 só usa o binário atual.
 
+**Investigação causal (19/12, antes de qualquer otimização, pedido do mantenedor).**
+
+Ferramenta: [ablation.py](evidencias/156/ablation.py). Para cada sessão, ela copia a biblioteca do regime no caminho servido, intercala os regimes em ABBA e devolve a biblioteca original no fim. O digest servido conferido depois de cada lote é `800ad25b…`. Dados por sessão: [unlock-ablation-b50-b52-x1.jsonl](evidencias/156/unlock-ablation-b50-b52-x1.jsonl).
+
+| Lote | Regime | Desbloqueio → despacho (ms), mediana e faixa |
+|---|---|---|
+| `target/ab/ablation-x1-20261219-030839` (6 + 6) | b52 | 198 (145–576) |
+| | X1: b52 sem os natives de `LongMultiStateCounter` | 196 (138–753) |
+| `target/ab/ablation-b50-20261219-031223` (6 + 6) | b50 | 172 (87–769) |
+| | b52 | 316 (101–665) |
+
+Fatos medidos:
+- **O intervalo é bimodal nos dois builds.** Somando os dois A/B intercalados, o modo lento (acima de 500 ms) aparece em 4 de 16 sessões no b50 e em 8 de 16 no b52. A diferença das medianas é 289 ms, com p = 0,029 num teste de permutação. Só no lote desta rodada, p = 0,133.
+- **O fim a fim não piorou nesta rodada.** O `prepare_to_spawn` foi de 8276 ms no b50 e 8204 ms no b52.
+- **X1 não muda o intervalo.** Os leitores do BatteryStats (`LongMultiStateCounter`) estão descartados como causa.
+- **Os serviços não explicam o intervalo.** A soma dos `onUnlockedUser` de todos os SystemServices fica em torno de 30 ms em todas as sessões, sem relação com o intervalo: a sessão de 87 ms e a de 769 ms têm o mesmo perfil. Os maiores são ATMS, PeopleService e HealthConnect, com 5–22 ms cada.
+- **A tempestade do BOOT_COMPLETED é igual em todas as sessões.** Logo depois do desbloqueio, o ActivityManager tenta iniciar os receptores de `android.ext.services`, `com.android.packageinstaller`, `com.android.permissioncontroller` e `com.android.shell`. Todas as tentativas falham no Zygote e geram pilhas, force-stops e falha de fs-verity nas permissões. São cerca de 390 linhas na janela, tanto nas sessões lentas quanto nas rápidas, e tudo acontece nos primeiros ~90 ms.
+- **O modo lento é espera de entrega, não trabalho do PackageManager.** Só dá para medir no b50, porque o JNI canônico do b52 não imprime `onTransact()`:
+  - na sessão b50-03 (769 ms), a transação 11 do shell ao PackageManager esperou 534 ms até alguma thread Binder do SystemServer começar a atendê-la;
+  - nas sessões rápidas, essa espera ficou entre 5 e 36 ms;
+  - durante a espera, as duas únicas threads do pool (7 e 50) estavam em transações longas de entrada, iniciadas em 01.270 e 02.529;
+  - a terceira thread (157) foi criada por volta de 02.51–02.53, junto das tids 131 e 155, mas só atendeu a primeira transação em 05.245.
+
+Hipóteses, a provar antes de otimizar:
+- **H1.** O crescimento do pool Binder do SystemServer atrasa. O BR_SPAWN_LOOPER sai na hora certa ([binder.rs](../src/subsystems/linux/binder.rs), `request_looper`), mas a thread nova demora a ficar utilizável. Candidatos:
+  - a anexação à JavaVM (`javaThreadShell`) durante a tempestade;
+  - o `spawn_pending` preso até o BC_REGISTER_LOOPER.
+- **H2.** As duas transações longas de entrada vêm do trabalho disparado pelo BOOT_COMPLETED para componentes que o app não usa (instalador, controlador de permissões, ext.services), que o QGK ativaria sob demanda. Se H2 se confirmar, a disputa é estrutural e também aparece no b50, mais rara.
+- O b52 cai mais vezes no modo lento. Isso combina com o interpretador `switch` visto na amostragem da janela, que deixa as transações longas ainda mais longas.
+
+**Build 53 (entrega separada).** A tentativa de despejar as pilhas do SystemServer com SIGQUIT parou em três syscalls do ART: 120, 121 e 270. As três agora têm contrato na camada Linux ([dispatch.rs](../src/subsystems/linux/dispatch.rs), [scheduling.rs](../src/subsystems/linux/threads/scheduling.rs)):
+
+- `sched_getscheduler` devolve a classe de qualquer thread do próprio processo;
+- `sched_getparam` devolve a prioridade 0 da classe normal;
+- `process_vm_readv` só lê a memória do próprio processo, com cópia parcial por página. Outro pid recebe `ESRCH`, e flags ou vetores demais recebem `EINVAL`.
+
+O despejo continua bloqueado pelo `tgkill` com o sinal de tempo real 33, que não tem equivalente no Darwin. Esse caminho foi trocado pela ablação.
+
+Validação:
+- testes unitários com 473 aprovados e 5 ignorados, incluindo `process_vm_readv_copies_own_memory_only` e `scheduling_class_is_visible_for_threads_of_this_process_only`;
+- clippy sem avisos;
+- `aether test host` 7/8, no lote `suites/m05/20261219-032153-fd8fb2f026`, fixado. O `parallel` falhou pelo inventário privado com um arquivo a mais. É a corrida conhecida do encerramento abrupto, registrada na AET-157 e corrigida pelo plano E1–E8 de lá. Repetido sozinho, passou 3/3: `…032424-6c46d761be`, `…032443-64424aec03` e `…032501-6800c8fb63`;
+- nenhuma assinatura fatal.
+
+Próximo instrumento: um registro do pool Binder sob demanda, sem custo quando desligado. Ele marca, com relógio monotônico, o pedido de spawn, o registro, a espera e a primeira entrega por tid, além do código, do descritor e do chamador das transações de entrada que passam de 100 ms. O canal de diagnóstico continua sendo o da sessão (`trace` do dono), nunca uma variável de teste. Esse registro decide entre H1 e H2. Só depois entra uma otimização: thread pronta antes, ou ativação sob demanda dos receptores.
+
+### Revisão da resolução manual de símbolos do build 52 (pedido do mantenedor, 19/12)
+
+**O que existe.** `registerHostedProcess` em [runtime.cpp](../src/subsystems/android/runtime/native/runtime.cpp):
+
+1. percorre `dl_iterate_phdr`;
+2. escolhe o objeto cujo nome termina em `libaether_system_server_process.so`;
+3. lê o `PT_DYNAMIC` (`DT_SYMTAB`, `DT_STRTAB` e `DT_GNU_HASH`);
+4. busca `aether_register_process` na tabela GNU hash;
+5. chama o hook, que registra de novo os natives hospedados de `Process` depois do `startReg`.
+
+**Correção do código (leitura).**
+
+- **Correto para ELF64 ARM64:**
+  - o hash `h*33 + c`;
+  - o salto de `bloomWords` palavras de 64 bits;
+  - o fim da cadeia pelo bit 0;
+  - a exigência de `STT_FUNC` definido.
+- **Entrada confiável:** o arquivo é verificado por digest antes do mapeamento. A busca roda uma vez, sob o lock de bibliotecas do ART, e o objeto vive enquanto o processo viver.
+- **Ressalvas menores:**
+  - não confere `STB_GLOBAL`/`STB_WEAK`;
+  - não limita o índice ao número de símbolos;
+  - não usa o filtro bloom (só desempenho).
+
+**Problema de arquitetura.**
+
+- A busca contorna de propósito o isolamento de namespaces do linker. A ligação entre a biblioteca de runtime e o launcher é um contrato implícito, por nome de arquivo e de símbolo: o linker não o enxerga, e o oráculo de dono único também não.
+- A causa é de ordem. O launcher registra os natives hospedados antes do `InvokeMain`, e o `startReg` roda depois, dentro do `System.load` da biblioteca de runtime, apagando o registro do launcher.
+- O Zygote faz o contrário: `startReg` primeiro e registros do processo depois.
+
+**Alternativas.**
+
+| Opção | Leitura | Decisão |
+|---|---|---|
+| A. Manter, endurecida (binding, limite e bloom) | Funciona, mas o contrato continua implícito | Só como estado de transição |
+| B. Liberar a biblioteca do launcher no `ld.config.txt` e usar `dlopen(RTLD_NOLOAD)` + `dlsym` | O `ld.config.txt` é o original fixado (`art.lock`, 24659147…). Alterá-lo muda o contrato de namespaces do Android | Rejeitada |
+| C. **O launcher dono da ordem.** Antes do hook, o launcher carrega a biblioteca de runtime pela JNI (`System.load` no carregador de boot, que resolve no namespace `system`). O `startReg` roda, o launcher aplica os registros hospedados e só então chama o `InvokeMain`. O bootstrap Java do SystemServer deixa de carregar essa biblioteca | Mesma ordem do Zygote, sem busca de símbolo nem leitura de ELF. O dono da política do processo (launcher) aplica a política dele. Precisa provar que o `System.load` sem frame Java resolve no namespace `system` e que nenhum outro papel carrega a biblioteca de novo | **Recomendada** |
+
+**Plano da opção C (entrega separada, I4).**
+
+- **Mudanças:**
+  - o `activity_launch.cpp` gerado pelo `build-queue.sh` ganha o carregamento antes do `aether_register_process`;
+  - o `runtime.cpp` do papel `server` perde `findHook` e `registerHostedProcess`;
+  - o bootstrap do SystemServer deixa de chamar `System.load` dessa biblioteca;
+  - o `Debug.getGpuTotalUsageKb` hospedado vai para o registro do launcher, junto dos natives de processo.
+- **Controles negativos:**
+  - sem o carregamento prévio, o `Process.setThreadGroup` original volta e o caso precisa falhar com `SecurityException`;
+  - uma segunda carga da biblioteca por outro carregador precisa falhar visivelmente.
+- **Validação:** a matriz do build 52 inteira mais o oráculo.
+
 ## Origem do problema (fatos e leitura de código)
 
 - O `tests/fixtures/framework-probe/build-queue.sh` compila cópias de fontes do `libandroid_runtime` r1 em bibliotecas próprias. As adaptações são mecânicas:

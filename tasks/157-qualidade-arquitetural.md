@@ -161,7 +161,70 @@ Pedido do mantenedor depois da bateria de estabilidade do build 52. Esta seção
 | Dependências | AET-148, para não duplicar a sequência em Python. A chamada Binder de shutdown já existe no framework original |
 | Riscos | O `shutdown` original também envia `ACTION_SHUTDOWN` aos apps e pode alongar o fim da sessão. O prazo precisa ser medido |
 | Reversão | Manter o SIGTERM direto atrás do prazo, como hoje |
-| Decisão | Proposta. Depende da aprovação do mantenedor antes de entrar num lote |
+| Decisão | Aprovada pelo mantenedor em 19/12, com o plano abaixo |
+
+#### Plano aprovado do encerramento ordenado (19/12)
+
+Pedido do mantenedor:
+- seguir o QGK separando Gate OUT, drenagem e Free;
+- manter o supervisor como autoridade sobre a vida dos processos;
+- usar os contratos originais do Android quando adequados, sem tomar o retorno do `shutdown` como prova de que tudo terminou;
+- validar integridade, recuperação depois de interrupção, prazos e liberação.
+
+**Investigação complementar (fase 1, leitura de código).**
+
+| Fato | Fonte | Consequência |
+|---|---|---|
+| O dono do SystemServer em Rust já existe: [managed.rs](../src/core/app/activity/managed.rs) leva o processo por `Select → Window → Drain → Stop`. `Q` envia `P` (drenagem de pacotes) e `T` envia SIGTERM com prazo de 12 s ([binder_services.rs](../src/core/app/activity/binder_services.rs), `request`) | Leitura | A sequência nova entra nesse dono. O Python só pede o passo, sem esperar a AET-148 inteira |
+| A drenagem `P` existe só nas sessões visuais (seletores 5 e 9). A sessão direta (`aether activity open`, seletor 1), a instalação e o controle 3 terminam sem drenagem | `HeadlessServer.main` e `Step::advance` | Explica o `packages.list.tmp` do caso `parallel`, que usa a sessão direta |
+| A drenagem `P` é uma réplica por reflexão do ramo de configurações do `PackageManagerService.shutdown`, em [HeadlessServer.java](../tests/fixtures/framework-probe/HeadlessServer.java). Ela não cobre `ACTION_SHUTDOWN` aos apps, a pausa das Activities (`ActivityTaskManagerInternal.shuttingDown`), AppOps, UsageStats, BatteryStats nem ProcessStats | Leitura | Comportamento do Aether em vez do contrato original. Viola a precedência do ADR 082 |
+| O controlador privado do SystemServer mora em `tests/fixtures`, mas roda nas sessões de produção | Leitura | Acoplamento entre produção e laboratório, a mover na Q3 e na AET-148. Não entra neste lote |
+| O contrato original de encerramento é `IPowerManager.shutdown(confirm, reason, wait)` → `ShutdownThread.run`: `ACTION_SHUTDOWN` (até 10 s) → `IActivityManager.shutdown(10 s)` (`shuttingDown`, AppOps, UsageStats, BatteryStats e ProcessStats) → `PackageManagerInternal.shutdown` → rádios (até 12 s) → `lowLevelShutdown`, que grava `sys.powerctl`. O init observa a propriedade e encerra os processos | AOSP `android-15.0.0_r1`: `ShutdownThread.java` e `ActivityManagerService.shutdown` | O `sys.powerctl` é o sinal do framework de que terminou a parte dele. O Free continua com o supervisor, como no init |
+| O serviço de propriedades do Aether responde `SET_FAILED` a `sys.powerctl` | [service.rs](../src/subsystems/android/properties/service.rs), `set` | Precisa virar um aviso ao supervisor, sem ação de energia no host |
+| O `ShutdownThread` mostra um `ProgressDialog`, pede wakelocks, vibração, `SurfaceControl.notifyShutdown` e grava os checkpoints em `/data/system/shutdown-checkpoints` | Leitura | Riscos a medir na primeira bateria: diálogo sem tela no modo headless, JNI do SurfaceFlinger, arquivos novos no inventário privado |
+
+**Alternativas.**
+
+| Opção | Avaliação |
+|---|---|
+| A. Manter o SIGTERM direto | Rejeitada: corta trabalho em voo e esconde falhas fatais (fatos de 18/12) |
+| B. Estender a drenagem por reflexão a todos os modos | Rejeitada: é réplica do Aether, cobre só o PackageManager e não pausa o app |
+| C. Pedir o `IPowerManager.shutdown` original dentro do SystemServer, observar o `sys.powerctl`, verificar a drenagem de forma independente e então liberar | **Escolhida** |
+
+**Sequência alvo (QGK).**
+
+1. **Gate OUT.** O supervisor fecha as admissões da sessão: relé de entrada, novos despachos e novos workers. Evento `session.gate_out`.
+2. **Pedido.** O supervisor envia um passo `S` ao dono do SystemServer, que escreve um byte de controle. O controlador chama `IPowerManager.shutdown(false, "aether-session", false)` pela interface pública, como o `cmd power shutdown`. Não usa reflexão.
+3. **Await da drenagem.** O supervisor espera o `sys.powerctl` publicado pelo `system_server`, com prazo medido (início em 30 s). O serviço de propriedades aceita o valor só do papel `system_server` e o repassa como aviso de uso único.
+4. **Verificação independente.** O retorno do framework não basta. O supervisor confere:
+   - o inventário privado sem `*.tmp`, `*-backup.xml` nem `reservecopy` divergente;
+   - o app pausado, parado ou saído;
+   - a varredura fatal do ADR 084;
+   - nenhuma transação Binder pendente no domínio, quando o dono do Binder expuser o contador.
+   Evento `session.drain.completed`.
+5. **Free.** SIGTERM ao SystemServer e aos filhos, depois SIGKILL no prazo. Eventos `session.free.completed` e `reaped`. Prazo vencido no passo 3 ou 4 gera SIGKILL, o registro `drenagem expirada` e falha do caso positivo.
+6. A drenagem `P` por reflexão sai depois que a sequência original passar na matriz. Até lá ela fica como reversão.
+
+**Matriz de validação (fase 4).**
+
+| Caso | Tipo | Resultado esperado |
+|---|---|---|
+| `activity open` direto, 5 repetições | Positivo | `ShutdownThread` até `Performing low-level shutdown`, `sys.powerctl` observado, inventário limpo, sem assinatura fatal |
+| `parallel`, 5 repetições | Positivo | Sem `packages.list.tmp` nem arquivo a mais no inventário |
+| Counter visual com cliques e `reset-restored` | Positivo | Drenagem sem a réplica `P`, memória do app relatada antes do Free, sem corrida |
+| Reabertura do mesmo ambiente depois do encerramento | Integridade | Pacotes, AppOps e UsageStats lidos sem recuperação de `JournaledFile` ou `AtomicFile` |
+| SIGKILL do SystemServer no meio do `ShutdownThread` | Negativo, recuperação | A sessão seguinte sobe e a recuperação original dos arquivos atua. O caso declara a interrupção |
+| Prazo de drenagem menor que a duração medida (só no laboratório) | Negativo, prazo | SIGKILL e `drenagem expirada` registrados, caso positivo reprovado |
+| `sys.powerctl` gravado por `shell` ou app | Negativo, autoridade | Negado. O supervisor não recebe aviso |
+| Depois do Free | Liberação | Nenhum worker vivo da sessão, volume temporário desmontado, descritores e mapeamentos devolvidos ao dono |
+| Duração Gate OUT → Free | Desempenho | Medida por fase. O aumento do fim da sessão fica registrado e não esconde falha |
+
+| Campo | Valor |
+|---|---|
+| Donos | `core/app/activity/managed.rs` (sequência e prazos), `subsystems/android/properties` (aviso do `sys.powerctl`), controlador privado do SystemServer (pedido original). Python só envia o passo |
+| Instrumentos | Eventos `session.gate_out`, `session.shutdown.requested`, `session.powerctl.observed`, `session.drain.completed`, `session.free.completed` no `activation.jsonl`. Linhas `ShutdownTiming` do próprio Android |
+| Reversão | Reverter o commit. A drenagem `P` fica até a matriz passar |
+| Revisão | Se o `ShutdownThread` exigir componente ausente sem equivalente honesto (diálogo, rádio), registrar e decidir com o mantenedor antes de contornar |
 
 ### Testes arquiteturais e comportamentais
 
@@ -285,4 +348,12 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 - [ ] Fase 1 por pilar.
 - [ ] Q1, Q2 e Q3 junto do lote B da AET-156.
 - [x] Investigação do encerramento da sessão diante do Gate OUT e do Free, com proposta registrada (18/12).
-- [ ] Gate OUT da sessão com drenagem pelo `shutdown` original, depois da AET-148 e com aprovação do mantenedor.
+- [x] Gate OUT da sessão: aprovação do mantenedor, investigação complementar e plano com matriz (19/12).
+- [ ] E1. Serviço de propriedades: `sys.powerctl` do `system_server` vira aviso de uso único ao supervisor. Nega os outros papéis.
+- [ ] E2. `managed.rs`: passo `S` com Gate OUT, pedido, espera do aviso com prazo, verificação independente e Free. Eventos por fase.
+- [ ] E3. Controlador do SystemServer: `IPowerManager.shutdown` original pelo byte de controle.
+- [ ] E4. Verificação independente da drenagem: inventário, app e varredura fatal.
+- [ ] E5. Sessão Python: todos os modos pedem `S` antes do Free.
+- [ ] E6. Controles negativos de autoridade, prazo e interrupção.
+- [ ] E7. Matriz da fase 4 e retirada da drenagem `P` por reflexão.
+- [ ] E8. Retirada do grupo do app pelo supervisor (`kill(-pid)` hoje negado entre workers).

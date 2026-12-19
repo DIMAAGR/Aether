@@ -145,6 +145,28 @@ fn unchanged_default(probe: bool, caller: i32, target: i32, requested: i32, curr
     probe && caller == target && requested == 0 && current == 0
 }
 
+/// Scheduling class of a thread of this process (sched_getscheduler). The
+/// calling thread reports its host class. Aether offers no
+/// sched_setscheduler, so every other guest thread stays in SCHED_OTHER. A
+/// thread of another process is not visible here, as in procfs.
+pub(crate) fn policy(target: i32) -> Result<i64, Pending> {
+    if target < 0 {
+        return Ok(-EINVAL);
+    }
+    let caller = tid()? as i32;
+    if target == 0 || target == caller {
+        return Ok(
+            match process::scheduling().map_err(|_| Pending("classe de escalonamento indisponível"))? {
+                process::Scheduling::Other => 0,
+                process::Scheduling::Fifo => 1,
+                process::Scheduling::RoundRobin => 2,
+            },
+        );
+    }
+    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(if threads.attached.contains_key(&target) { 0 } else { -ESRCH })
+}
+
 pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
     let caller = tid()? as i32;
     let target = if target == 0 { caller } else { target };
@@ -283,6 +305,38 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn scheduling_class_is_visible_for_threads_of_this_process_only() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "scheduling_class_is_visible_for_threads_of_this_process_only",
+            || {
+                let (ready, peer) = mpsc::channel();
+                let (done, finish) = mpsc::channel::<()>();
+                std::thread::scope(|scope| {
+                    let other = scope.spawn(move || {
+                        threads::run(|| {
+                            ready.send(tid().unwrap() as i32).unwrap();
+                            finish.recv().unwrap();
+                        })
+                        .unwrap()
+                    });
+                    let target = peer.recv().unwrap();
+                    threads::run(|| {
+                        assert_eq!(policy(0).unwrap(), 0);
+                        assert_eq!(policy(tid().unwrap() as i32).unwrap(), 0);
+                        assert_eq!(policy(target).unwrap(), 0);
+                        assert_eq!(policy(-1).unwrap(), -EINVAL);
+                        assert_eq!(policy(i32::MAX).unwrap(), -ESRCH);
+                    })
+                    .unwrap();
+                    done.send(()).unwrap();
+                    other.join().unwrap();
+                });
+            },
+        );
     }
 
     #[test]

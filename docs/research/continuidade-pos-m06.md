@@ -6,6 +6,31 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 00h40 · **Build 53: consultas de escalonamento e investigação do desbloqueio.** Base 734fb794.
+
+- **Pedido do mantenedor (19/12).** Aprovados:
+  - encerramento ordenado (AET-157 e AET-148);
+  - contabilização sob demanda (AET-146);
+  - início da multimídia (AET-153 e AET-154);
+  - investigação da regressão antes de qualquer otimização.
+- **Entregue.** As syscalls 120, 121 e 270 do ART. Unitários 473/5, clippy limpo. `host` 7/8: o `parallel` falhou pela corrida conhecida do encerramento abrupto e depois passou 3/3 sozinho. Nenhuma assinatura fatal.
+- **Regressão do desbloqueio** ([AET-156](../../tasks/156-binder-jni-canonico.md#investigação-causal-1912-antes-de-qualquer-otimização-pedido-do-mantenedor)):
+  - o intervalo é bimodal nos dois builds;
+  - o modo lento é a transação do shell esperando uma thread livre do pool Binder do SystemServer;
+  - descartados: os `onUnlockedUser` dos serviços (cerca de 30 ms) e os leitores do BatteryStats (ablação X1);
+  - H1 (crescimento atrasado do pool) e H2 (trabalho do BOOT_COMPLETED para componentes que o app não usa) ficam abertas.
+  - Próximo instrumento: registro do pool Binder sob demanda.
+- **Encerramento ordenado.** Plano aprovado, com matriz, na [AET-157](../../tasks/157-qualidade-arquitetural.md#plano-aprovado-do-encerramento-ordenado-1912): o `IPowerManager.shutdown` original e o `sys.powerctl` como aviso, com verificação independente e Free pelo supervisor (E1–E8). A implementação começa no build 54.
+- **Multimídia.** A investigação está na [AET-153](../../tasks/153-mediaplayer-system-server.md#início-autorizado-e-investigação-da-multimídia-1912):
+  - o JNI de mídia só chega ao SystemServer por `AETHER_TEST_MEDIA_JNI`;
+  - o catálogo se divide em C1 (`MediaPlayer`, `Ringtone`) e C2 (`MediaCodec` e `AudioTrack` via Media3);
+  - o Fossify Music Player usa C2.
+- **Próximo:**
+  - E1–E8 do encerramento;
+  - M1 do JNI de mídia por papel;
+  - registro do pool Binder;
+  - I4–I6.
+
 18/12, 23h55 · **Build 52 (AET-156, I2b): SystemServer canônico validado.** Base bc6bcf2e.
 
 - **SystemServer.** O launcher roda o `AndroidRuntime::startReg` original. Os natives hospedados de `Process` e `Debug.getGpuTotalUsageKb` são registrados depois. O `libandroid_servers` foi religado sem as 48 cópias (lock `audio-policy-canonical-jni.lock`, aced254d…).

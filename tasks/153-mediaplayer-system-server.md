@@ -71,6 +71,70 @@ Fontes: lote fixado acima, `pmset -g log` do host, DEX do `services.jar` e do `f
 
 **Reversão:** P2 e o instrumento de P1 existem só na auditoria. P4 volta ao carregamento atual em nova sessão.
 
+## Início autorizado e investigação da multimídia (19/12)
+
+O mantenedor autorizou o início da implementação nesta ordem:
+1. JNI original de mídia;
+2. criação do `MediaPlayer`;
+3. reprodução controlada da queda do SystemServer;
+4. contratos de reprodução, seguindo Host Native First e a integração operacional ao QGK.
+
+Antes da arquitetura, investigar os backends nativos do macOS. Restrições:
+- não portar toda a infraestrutura multimídia do Android;
+- nada específico do Fossify Music Player;
+- infraestrutura preparada sob demanda, com autoridade explícita e liberação quando não houver consumidor.
+
+**Fatos (leitura de código e dos artefatos fixados).**
+
+| Fato | Fonte | Consequência |
+|---|---|---|
+| A composição de produção só serve o fechamento do JNI de mídia quando existe `AETHER_TEST_MEDIA_JNI`, e só para o SystemServer de `audio-policy` | [m03.rs](../tests/differential/m03.rs), perto da linha 3211 | Variável de teste no caminho público (ADR 082, Q3 da AET-157). O app nunca recebe o JNI de mídia, daí o `library "libmedia_jni.so" not found` |
+| Oito bibliotecas do fechamento não estão na imagem base e vêm de `target/m05-media`, extraídas por [extract-media-jni.sh](../tests/differential/extract-media-jni.sh) a partir de [media-jni.lock](../tests/differential/media-jni.lock) | Leitura | A produção precisa recebê-las do armazenamento verificado, com digest, e não de `target/` |
+| O `libmedia_jni.so` fixado (`ade698b5…`) tem 52 entradas `NEEDED`. Entre elas: `libmedia`, `libaudioclient`, `libstagefright`, `libcodec2`, `libmedia_omx`, `libgui`, `libhwui`, `libcamera_client`, `libmtp`, `libsonivox`, `libmediadrm` e as interfaces HIDL e AIDL de DRM, CAS e tuner. Todas constam em [art-images.tsv](../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv) | `llvm-readelf -d` do NDK 29 | O JNI original carrega como está. Nenhuma biblioteca é reescrita |
+| Desde o build 52, o `libandroid_runtime` original é o único dono de `Parcel` e `Binder` no SystemServer e nos apps ([AET-156](156-binder-jni-canonico.md)) | `single_owner.py`, oráculo do build 52 | A H4 (auxiliares ligados à cópia de offsets nulos) perde a causa estrutural. Falta a prova pela sonda P1 |
+| Uso de mídia no catálogo, pela leitura dos tipos nos DEX dos APKs de `target/compat` | Varredura estática (19/12) | Dois contratos diferentes, abaixo |
+
+Uso de mídia por app:
+
+| Contrato | Apps do catálogo | Serviço Android envolvido |
+|---|---|---|
+| **C1 · `MediaPlayer`, `Ringtone`, `MediaMetadataRetriever`** | AOSP Music, DeskClock, Settings, Messaging, Gallery2, Dialer, Fossify Clock, Calendar, Contacts e File Manager (`Ringtone`), Open Camera, VLC (só `MediaPlayer`). Quase todos usam `MediaMetadataRetriever` | `media.player` (`IMediaPlayerService`, `IMediaPlayer` e `IMediaMetadataRetriever`) |
+| **C2 · `MediaCodec` e `AudioTrack` (Media3/ExoPlayer)** | Fossify Music Player, AntennaPod, NewPipe, Wikipedia, LocalSend, Fossify Gallery | HAL Codec2 (`android.hardware.media.c2`), `media.audio_flinger` (`createTrack` e anel em memória compartilhada) |
+| `SoundPool`, `ToneGenerator` | Camera2, Open Camera, VLC, Dialer | `AudioTrack` interno |
+
+Consequência: começar pelo `MediaPlayer` está certo para o JNI, para o AOSP Music e para os toques. Mas isso **não** faz o Fossify Music Player tocar, porque ele usa o C2. Uma arquitetura que sirva só o C1 deixaria metade do catálogo de mídia de fora. Fazer o C2 só para o Fossify seria solução específica de app.
+
+**Backends do macOS a avaliar (fase 1, antes da decisão).**
+
+| Necessidade Android | Candidato no host | Observação |
+|---|---|---|
+| Saída PCM (`AudioTrack` → mixer) | Core Audio `AudioUnit` (`kAudioUnitSubType_DefaultOutput`) ou `AVAudioEngine` | Respeitar o ADR 071: sem trocar a saída padrão, sem mexer no volume global, um consumidor por aquisição |
+| Decodificação de áudio comprimido | AudioToolbox `AudioConverter` e `ExtAudioFile` (AAC, ALAC, MP3, FLAC, Opus) | Os formatos que o host não decodifica (Vorbis, AMR, MIDI) ficam com os codecs de software originais do Android (`libcodec2_soft_*`, `libsonivox`) |
+| Reprodução de alto nível (`MediaPlayer`) | `AVPlayer` | Esconde o pipeline e o relógio. Pode divergir da máquina de estados do `MediaPlayer`. Candidato fraco |
+| Vídeo | VideoToolbox e IOSurface | Fora do primeiro recorte. Depende da apresentação do M06 |
+
+**Opções de arquitetura (decisão dependente de prova).**
+
+| Opção | Resumo | Avaliação inicial |
+|---|---|---|
+| A. Portar o `mediaserver` com NuPlayer, extratores, Codec2 e AudioFlinger | Infraestrutura completa do Android | Rejeitada pelo pedido: porte indiscriminado |
+| B. Servir `media.player` no Rust com `AVPlayer` | Atende só o C1 e esconde o relógio | Fraca: não atende o C2 e diverge da máquina de estados |
+| C. Uma autoridade de áudio por sessão, com dois serviços Binder e um único dono da saída | `media.audio_flinger` mínimo (faixas, anel compartilhado, relógio e posição) sobre uma `AudioUnit` do host. `media.player` com o NuPlayer original em processo isolado sob demanda, que usaria essa mesma `AudioTrack`. Codec2 de software original para os formatos sem decodificador no host | Candidata. Um caminho de saída serve C1, C2 e `SoundPool`. A extensão é decidida por prova |
+
+**Plano (fase 2, a detalhar antes de implementar).**
+
+- [ ] M1. Integração fechada do JNI de mídia por papel (app, app visual, SystemServer) no [profile.rs](../src/subsystems/android/runtime/profile.rs), com as bibliotecas vindas do armazenamento verificado. Retirar `AETHER_TEST_MEDIA_JNI` do caminho público.
+- [ ] M2. Fixture `media` (P3): `MediaPlayer()` criado no app, sem `fid == null`. A sonda P1 mostra o `libandroid_runtime` como dono dos auxiliares. `setDataSource` falha de forma coerente sem `media.player` (H5).
+- [ ] M3. P2: reprodução controlada da cadeia do carregador no SystemServer, só na auditoria. Esperado: `Ringtone` sem queda, falha coerente sem serviço.
+- [ ] M4. Fixtures de áudio próprias, geradas com `ffmpeg` 8 e `afconvert` e registradas com comando e digest: WAV PCM 16, AAC em M4A, MP3, FLAC, Ogg Vorbis, Opus, AMR-NB, se houver codificador, e MIDI.
+- [ ] M5. Decisão de arquitetura com o mantenedor, a partir da tabela acima e de medidas de latência e posição da `AudioUnit`.
+- [ ] M6. Ciclo do QGK da autoridade de mídia:
+  - Gate IN no primeiro consumidor admitido;
+  - Couple por sessão;
+  - Gate OUT na revogação;
+  - drenagem do anel antes do Free;
+  - Free da `AudioUnit` quando sai o último consumidor.
+
 ## Próximas ações
 
 - [x] Ler no AOSP r1 quem cria `MediaPlayer` na `BackgroundThread` e o `native_init` (18/12, acima).

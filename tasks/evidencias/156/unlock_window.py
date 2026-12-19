@@ -8,13 +8,18 @@ StartServices, starts `sample` (1 ms) as soon as SystemServer logs the
 USER_UNLOCKED broadcast and keeps it for <seconds>. The output directory of
 each capture is readable by `guest_profile.py report`.
 
+With AETHER_UNLOCK_QUIT_MS set, the capture sends SIGQUIT that many ms after
+the broadcast instead of sampling, so ART prints the Java stacks (lab only).
+
 usage:
   unlock_window.py <rounds> <seconds> <outdir> <label>=<binary> <label>=<binary>
 
 Only the instrumented session is observed: no desktop capture, no global
 events. Run with the Mac idle (windowed sessions).
 """
+import os
 import runpy
+import signal
 import shutil
 import subprocess
 import sys
@@ -65,7 +70,13 @@ def capture(binary, seconds, out):
             maps = subprocess.run(["vmmap", "-wide", pid], capture_output=True, text=True)
             (out / "vmmap.txt").write_text(maps.stdout)
             ok = wait_line(log, b"broadcastIntent-0-android.intent.action.USER_UNLOCKED", deadline)
-            if ok:
+            quit_ms = os.environ.get("AETHER_UNLOCK_QUIT_MS")
+            if ok and quit_ms:
+                # Lab only: ART's SignalCatcher dumps every Java stack on SIGQUIT.
+                time.sleep(int(quit_ms) / 1000)
+                os.kill(int(pid), signal.SIGQUIT)
+                time.sleep(float(seconds))
+            elif ok:
                 subprocess.run(["sample", pid, str(seconds), "1", "-file", str(out / "sample.txt")],
                                capture_output=True, check=True)
                 late = subprocess.run(["vmmap", "-wide", pid], capture_output=True, text=True)

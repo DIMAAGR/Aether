@@ -1041,4 +1041,41 @@ mod tests {
             Ok(0)
         );
     }
+
+    #[test]
+    fn process_vm_readv_copies_own_memory_only() {
+        let length = 2 * PAGE_SIZE as u64;
+        let base = syscall(MMAP, [0, length, 3, 0x22, u64::MAX, 0]).unwrap() as u64;
+        assert!(base > 0);
+        let (source, target, vectors) = (base, base + 64, base + PAGE_SIZE as u64);
+        // SAFETY: the first page is RW and mapped by this test.
+        assert!(unsafe { copy::write(source as usize, b"aether-vm") });
+        let iovec = |at: u64, (start, len): (u64, u64)| {
+            let mut raw = start.to_le_bytes().to_vec();
+            raw.extend_from_slice(&len.to_le_bytes());
+            // SAFETY: the second page is RW and mapped by this test.
+            assert!(unsafe { copy::write(at as usize, &raw) });
+        };
+        // Two local vectors split the six remote bytes, with an empty one between.
+        iovec(vectors, (target, 2));
+        iovec(vectors + 16, (target + 8, 0));
+        iovec(vectors + 32, (target + 16, 4));
+        iovec(vectors + 48, (source, 6));
+        let pid = process::pid() as u64;
+        assert_eq!(syscall(270, [pid, vectors, 3, vectors + 48, 1, 0]), Ok(6));
+        let mut out = [0u8; 20];
+        assert!(copy::read(target as usize, &mut out));
+        assert_eq!(&out[..2], b"ae");
+        assert_eq!(&out[16..20], b"ther");
+
+        // Another process, flags, too many vectors and unmapped memory are refused.
+        let other = u64::from(u32::MAX >> 1);
+        assert_eq!(syscall(270, [other, vectors, 1, vectors + 48, 1, 0]), Ok(-3));
+        assert_eq!(syscall(270, [pid, vectors, 1, vectors + 48, 1, 1]), Ok(-22));
+        assert_eq!(syscall(270, [pid, vectors, 1025, vectors + 48, 1, 0]), Ok(-22));
+        assert_eq!(syscall(270, [pid, 8, 1, vectors + 48, 1, 0]), Ok(-14));
+        iovec(vectors + 64, (8, 6));
+        assert_eq!(syscall(270, [pid, vectors, 1, vectors + 64, 1, 0]), Ok(-14));
+        assert_eq!(syscall(MUNMAP, [base, length, 0, 0, 0, 0]), Ok(0));
+    }
 }
