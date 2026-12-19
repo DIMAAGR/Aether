@@ -7,6 +7,7 @@ mod surface_flinger;
 mod vsync;
 mod window_authority;
 mod window_focus;
+pub(crate) mod window_manager;
 pub(crate) mod window_parcels;
 pub(crate) use surface_flinger::serve;
 
