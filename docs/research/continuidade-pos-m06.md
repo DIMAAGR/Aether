@@ -6,6 +6,23 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 21h00 · **AET-169 etapa C em andamento no branch `quickcore/aet-169`** (último commit df9c80b0; a `main` fica em 7ed14ac4).
+
+- **Feito:**
+  - G1, instrumentos:
+    - I-169-1 no apresentador (a6b33635);
+    - contador Binder `AETHER_BINDER_COUNT=1` e `contrato ausente`, com `tests/differential/binder_count.py` (a0692b2d);
+    - manifesto `regime.json`.
+  - G2 parcial (da291425): `aether run --regime systemserver|hybrid|quickcore`, com recusa explícita de `hybrid` e `quickcore` até o G11 e o G12.
+  - G4 (df9c80b0): `tests/differential/aidl_tables.py` e `aidl/r1-transactions.tsv`, com 1316 métodos de 15 interfaces. Os códigos do Counter resolvem para o fluxo esperado.
+- **G3:** a chamada síncrona de dentro de `answer` está em `tasks/evidencias/169/patches/g3-host-service-call.patch`. Ela entra com o primeiro consumidor (critério 1 do QGK §18).
+- **Próximo:** G5 e G6 juntos, porque o codificador de Parcelables só tem consumidor com a autoridade de pacotes.
+  - O layout r1 de `ApplicationInfo` e `ActivityInfo` já está decodificado em `src/subsystems/android/binder/host_service/launch/info.rs`. Ele serve de referência e de teste de ida e volta.
+  - O limite de parcel é 28 KiB (`MAX_PARCEL`).
+  - Os códigos a atender primeiro são os do Counter: `package` 3, 9, 20, 104, 110, 145 e 209.
+- **Verificações da C:** só `cargo check`, clippy e testes unitários. As 483 da lib e as 10 do bin passam.
+- **Reprodução das tabelas AIDL:** baixe as 15 fontes de android-15.0.0_r1 listadas no cabeçalho do TSV, com os digests, e rode `python3 -I tests/differential/aidl_tables.py <arquivos>`.
+
 19/12, 18h00 · **AET-169 etapa B concluída: arquitetura, matriz, apresentação, regimes, plano, reavaliação e validação.** Base 034c08f7.
 
 - **Documento:** [docs/architecture/quickcore.md](../architecture/quickcore.md), revisão 2. Incorpora as nove correções da revisão externa aprovada pelo mantenedor:
