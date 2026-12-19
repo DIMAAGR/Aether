@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 pub(super) const HIDDEN: u32 = 4;
 const OPAQUE: u32 = 0x400;
 pub(super) const NO_COLOR_FILL: u32 = 0x4000;
-const BUFFER_STATE: u32 = 0x40000;
+pub(super) const BUFFER_STATE: u32 = 0x40000;
 pub(super) const CONTAINER: u32 = 0x80000;
 const EFFECT: u32 = 0x20000;
 const TYPE_MASK: u32 = 0xf0000;
@@ -365,6 +365,14 @@ impl Scene {
             },
         );
         Ok(id)
+    }
+
+    /// The owner of a live layer.
+    pub(super) fn owner(&self, id: LayerId) -> Option<u32> {
+        self.layers
+            .get(&id)
+            .filter(|layer| layer.handle_alive)
+            .map(|layer| layer.owner)
     }
 
     pub(super) fn name(&self, owner: u32, id: LayerId) -> Result<&str, Error> {

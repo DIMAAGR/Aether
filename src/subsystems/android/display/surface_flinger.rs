@@ -262,7 +262,7 @@ impl Service for SurfaceFlinger<'_> {
         self.windows.disconnect(node);
         if let Some(id) = scene::LayerId::from_binder(node) {
             self.retire(id, false);
-            self.windows.release(id);
+            self.windows.released_reference(id);
         }
     }
 
