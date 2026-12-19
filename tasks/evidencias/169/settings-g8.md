@@ -68,3 +68,12 @@ A hipótese de leitura se confirmou para o Counter. A decisão é a **autoridade
 - custo do primeiro `Settings.*.get`;
 - observador notificado depois de um `PUT` autorizado;
 - escrita sem permissão recusada.
+
+## Resultado do G8.2 e G8.3 (testes unitários, 2026-12-19)
+
+- `src/subsystems/android/settings/`: `SettingsAuthority` (`IContentProvider`), `bundle.rs` (codec de `Bundle` r1) e `table.rs` (tabela de chaves e armazém ABX).
+- `captured_requests_get_the_captured_replies`: os três pedidos 21 do Counter recebem as respostas de 324 bytes da referência, iguais byte a byte, exceto o número do descritor no objeto FD do offset 196. Os índices 0, 1 e 2 e a geração 1 coincidem.
+- Também cobertos: índices do `GenerationRegistry` (chave pré-definida ou definida tem índice próprio, chave não declarada e nula compartilha `""`), `NULL_SETTING_BUNDLE`, ausência de dados de geração sem região, `enforceSettingReadable` (isenções abaixo do appId 10000, `FLAG_TEST_ONLY`, sistema ou plataforma) e recusas contadas.
+- `cargo test --release --features keystore --lib`: 518 aprovados, 5 ignorados. Clippy `--release --features keystore --all-targets -D warnings`: limpo.
+- Leitura de código-fonte, não teste diferencial: as regras vêm de `SettingsProvider.java`, `GenerationRegistry.java`, `ContentProviderNative.java` e `DatabaseUtils.java` do android-15.0.0_r1.
+- Pendente: G8.4, que exporta a região `MemoryIntArray` criada pelo hospedeiro e mantém os valores de geração nela.

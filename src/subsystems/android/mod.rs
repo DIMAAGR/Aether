@@ -20,6 +20,8 @@ pub(crate) mod permissions;
 #[doc(hidden)]
 pub mod properties;
 pub mod runtime;
+#[cfg(feature = "keystore")]
+pub(crate) mod settings;
 pub(crate) mod suspend_blocker;
 #[cfg(feature = "keystore")]
 pub(crate) mod user_settings;
