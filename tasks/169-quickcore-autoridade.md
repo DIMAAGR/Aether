@@ -62,7 +62,7 @@ Tipos de dependência distinguidos em cada responsabilidade:
 - [x] A4. **Dependências invisíveis ao fecho estático:** chamadas internas entre serviços, JNI, reflexão, callbacks, broadcasts, contratos Binder e AIDL, e trabalho assíncrono e agendado (jobs, alarmes, handlers). Nenhuma classe fica "sob demanda" ou "dispensável" só por não aparecer nas cinco operações.
 - [ ] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
 - [ ] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
-- [ ] A7. **Mapa de estado e de donos** (Q2): leitores, escritores e persistência por estado, como base do dono único no regime Híbrido.
+- [x] A7. **Mapa de estado e de donos** (Q2): leitores, escritores e persistência por estado, como base do dono único no regime Híbrido.
 - [ ] A8. *(parcial: boot e repouso medidos; contagem Binder depende do instrumento da C3)* **Custos por responsabilidade:** CPU, memória, threads, wakeups e Binder, com os instrumentos da AET-168 e a contagem Binder sob demanda.
 - [x] A9. **Host Native First por domínio:** áudio e multimídia, câmera, energia, temperatura, armazenamento, janelas e displays, entrada, notificações, localização, rede, estatísticas, gerenciamento de aplicativos, processos e ciclo de vida de atividades.
 
@@ -244,6 +244,27 @@ As classes somam 3,1 s dentro de um `StartServices` de 4435,5 ms (mediana). O re
 **Repouso.** Vem da AET-168 (lotes `steady-b55`): de 803 a 855 ms de CPU a cada 40 s. Cerca de 45% está na `socket_writer_queue` do libstatssocket (domínio de estatísticas, omissão por contrato), cerca de 25% no poll do TetheringManager (rede) e de 50 a 60 ms no `android.bg`, que é compartilhado.
 
 **Falta:** a contagem de transações Binder por remetente, serviço e código. Os logs só guardam o primeiro despacho de cada par (`binder-first`). O contador sob demanda entra na C3 (instrumento, desligado fora da auditoria) e é pré-requisito da comparação da etapa G. A memória por responsabilidade não tem como ser atribuída dentro de um só processo. A comparação entre regimes usa o footprint por processo.
+
+### A7 — mapa de estado e de donos (19/12)
+
+[estado_a7.py](evidencias/169/estado_a7.py) percorre o volume real do Counter instalado (`target/differential/installed-dev.aether.probes.counter/volume`, 7397 arquivos). Ficam de fora o código dos apps, os caches ART e o armazenamento de objetos do Aether. Os caminhos são normalizados e agrupados: 62 estados. Para cada estado, a tabela traz as classes r1 que citam o nome do arquivo e os arquivos Rust ou Python do Aether que também o citam ([estado-a7.tsv](evidencias/169/estado-a7.tsv)).
+
+- 16 estados têm o dono entre as 146 classes, 33 têm dono em outra classe do r1 (SettingsProvider, `LockSettingsStorage`, `RecoverableKeyStoreDbHelper`, `SyncStorageEngine`, `TaskPersister`…) e 13 não têm literal no r1 (nomes montados em tempo de execução).
+- Nomes genéricos (`job`, `stats`, `status`, `.lock`, `settings.xml`) geram coincidências falsas na coluna do Aether. A lista abaixo foi conferida à mão.
+
+**Estados com dois donos em potencial.** São o ponto em que o regime Híbrido precisa declarar um dono único (ADR 085):
+
+| Estado | Dono upstream | Onde o Aether já atua | Dono proposto no QuickCore |
+|---|---|---|---|
+| `packages.xml`, `packages.list`, `package-restrictions.xml` (semente da sessão em `session/data/system`) | PackageManagerService (`Settings`) | O Core compõe a semente e confere o registro exato em `packages.list` (`package_list.rs`, build 35) | Autoridade de pacotes do QuickCore. O Core escreve, e não só confere |
+| `users/userlist.xml`, `users/0.xml` (semente) | UserManagerService | O Core compõe a semente (`activity.rs`, `user_directory`) | Autoridade de usuários do QuickCore |
+| `settings_{global,secure,system}.xml` | SettingsProvider (APK do sistema) | `user_settings.rs` e `binder_grants.rs` leem e validam as invariantes | `user_settings` passa de verificador a dono |
+| `locksettings.db`, `spblob/*` e `/keystore/*` | LockSettingsService e SyntheticPasswordManager | keystore e gatekeeper Rust guardam as chaves e os blobs sintéticos do Aether | Credenciais: o Aether fica com chaves e verificação, sem segunda cópia em `locksettings.db` |
+| `recoverablekeystore.db` (`-wal`, `-shm`) | LockSettingsService (RecoverableKeyStoreManager) | `private_directory.rs` e `recovery.rs` concedem o índice WAL (AET-138) | A concessão continua genérica. A origem nomeada no SystemServer sai (A1, item 14) |
+| `package_cache/*` | PackageManagerService | `package_cache.rs` semeia o cache do parser (A1, item 16) | Some com o PackageManager no QuickCore |
+| `last-fstrim`, `job/` | StorageManagerService, JobSchedulerService | `volume.rs` e `private_directory.rs` admitem esses dois caminhos | Agendamento no QuickCore. O fstrim é omitido, porque o APFS cuida |
+
+Os demais estados têm um só dono upstream e nenhum leitor no Aether. Uso e estatísticas (`usagestats`, `procstats`, `batterystats`, `battery-history`, `power-stats`, `dropbox`, `syncmanager-log`, `netstats`, `watchlist_*`) acompanham o destino de estatísticas da A9. Contas, `healthconnect`, `recent_tasks`, `persisted_taskIds`, `appops_accesses`, notificações, atalhos e overlays acompanham o destino do domínio de cada um. O `appops_accesses.xml` é do AppOpsService, no grupo do AMS. Ele é estado de permissões e vai com o núcleo de permissões.
 
 ## Critérios de saída
 
