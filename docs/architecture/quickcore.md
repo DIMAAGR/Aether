@@ -209,7 +209,15 @@ Hoje, [user_settings.rs](../../src/subsystems/android/user_settings.rs) só vali
 
 O dono de `content` (registro de observadores, `notifyChange` e sincronização) entra na mesma decisão, porque o provedor notifica por ele.
 
-**Decisão:** exige investigação. Medidas: o custo do primeiro `Settings.*.get` e a igualdade dos valores contra a referência. A investigação a partir das fontes r1 está em [settings-g8.md](../../tasks/evidencias/169/settings-g8.md). O manifesto confirma `android:process="system"`. O `call` do provedor é o código 21, que o broker já reconhece em `settings_read`.
+**Fato medido (captura do G5, 19/12):** numa abertura do Counter, o app fez três `call` (21), todos `GET_global` com `_track_generation`: `render_shadows_in_compositor`, `force_resizable_activities` e `show_angle_in_use_dialog_box`. Os três valores eram nulos, com índices de geração 0, 1 e 2, geração 1 e um `MemoryIntArray` por descritor de arquivo. Não houve nenhuma chamada a `content` nem escrita. Fixture: [r1-counter-captures.txt](../../tests/fixtures/quickcore/r1-counter-captures.txt).
+
+**Decisão (G8, 19/12/2026):** **autoridade de configurações em Rust**, restrita ao subconjunto que a captura mostrou: leitura `GET_*` com geração, sobre o mesmo XML persistido e a mesma região `SharedRegion::Settings` do broker. Cada outro método recebido, inclusive escritas, `LIST_*`, `RESET_*`, monitores de `config` e observadores de `content`, é recusado e contado como **contrato ausente**. Ele entra quando um consumidor aparecer na contagem.
+
+- **Motivos.** A captura confirmou a hipótese de leitura. A autoridade Rust não cria processo residente e não depende de `activity` para publicar o provedor.
+- **Alternativa mantida como contingência:** o SettingsProvider original num processo ART próprio, se a contagem de contrato ausente dos apps do catálogo mostrar escritas ou observadores em volume que justifique a semântica completa.
+- **Condição de revisão:** valores diferentes da referência para as chaves capturadas, ou contrato ausente de `settings` na bateria D.
+
+A investigação está em [settings-g8.md](../../tasks/evidencias/169/settings-g8.md).
 
 ## 8. Indisponibilidade e contrato não implementado
 

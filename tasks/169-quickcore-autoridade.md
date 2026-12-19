@@ -131,6 +131,12 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
   - [ ] G7.5 AppOps (modo padrão) e concessões de URI: o app não as chamou. Entram com o primeiro consumidor, pelo critério 1 do QGK.
   - [ ] G7.6 Permissões em tempo de execução (questão da A5): o QuickCore as responde como não concedidas. O pedido ao usuário depende do PermissionController e fica como limitação declarada do regime, a medir na D.
 - [ ] G8. Configurações (`settings` e `content`), decisão dependente de prova.
+  - [x] G8.1 Decisão com a captura: três `GET_global` com geração, valores nulos, nenhum `content`. **Autoridade Rust restrita à leitura com geração**; o restante é contrato ausente contado. Contingência: SettingsProvider num processo ART. Registro em [quickcore.md §7](../docs/architecture/quickcore.md#7-configurações-settings) e [settings-g8.md](evidencias/169/settings-g8.md).
+  - [ ] G8.2 Armazém: `settings_global.xml`, `settings_secure.xml` e `settings_system.xml` do usuário 0, lidos pelo leitor ABX existente (`binary_xml`), com nome, valor nulo ou presente e pacote.
+  - [ ] G8.3 `call` 21 `GET_global`/`GET_secure`/`GET_system`: pedido (`AttributionSource`, autoridade, método, argumento, `Bundle` de extras) e resposta `Bundle` byte a byte, com o objeto de descritor mascarado. Teste: as três respostas capturadas.
+  - [ ] G8.4 Geração: índice por chave na ordem de criação e geração por namespace no `MemoryIntArray`, sobre a região `SharedRegion::Settings` que o broker já transfere.
+  - [ ] G8.5 `getContentProvider("settings")` (activity 30): `ContentProviderHolder` com o `ProviderInfo` do SettingsProvider. Depende do `ApplicationInfo` de pacote de sistema com `sharedUserId`, que o G6 ainda recusa. Entra com o G9.
+  - [ ] G8.6 Observadores (`content` 1–3), escritas, `LIST_*`, `RESET_*` e monitores: recusados e contados como contrato ausente até haver consumidor.
 - [ ] G9. Autoridade de atividades.
 - [ ] G10. Fachadas e ofertas sob demanda.
 - [ ] G11. Regime Híbrido.

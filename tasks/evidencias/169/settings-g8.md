@@ -40,7 +40,15 @@ As fontes foram lidas como texto. Na lista, `sha256/16` indica os 16 primeiros d
 ## Fatos medidos
 
 - Baseline b55: o PID 32831 (system_server) abre `/system/priv-app/SettingsProvider/SettingsProvider.apk`, e o installd cria os dados de `com.android.providers.settings` com UID 1000.
-- **Pendente:** a sessão de captura do G5 (`capture_g5.py`) registra `IContentProvider` 21 e `IContentService` 1–3. Ela vai mostrar quais métodos e chaves o Counter pede de fato e quantas vezes.
+- **Captura do G5 (19/12),** numa abertura do Counter, com `capture_g5.py`:
+  - `activity` 30 `getContentProvider("settings")` uma vez; a resposta tem 1252 B e 2 objetos Binder;
+  - `IContentProvider` 21 `call` três vezes, todas `GET_global` com o extra `_track_generation`, para `render_shadows_in_compositor`, `force_resizable_activities` e `show_angle_in_use_dialog_box`;
+  - as três respostas têm 312 B: um `Bundle` com `value` nulo, `_generation_index` 0, 1 e 2, `_generation` 1 e um `MemoryIntArray` com um `ParcelFileDescriptor`;
+  - nenhuma chamada a `IContentService`.
+
+## Decisão (19/12/2026)
+
+A hipótese de leitura se confirmou para o Counter. A decisão é a **autoridade Rust**, restrita a `GET_*` com geração. Escritas, `LIST_*`, `RESET_*`, monitores e observadores são recusados e contados como contrato ausente até haver consumidor. O SettingsProvider num processo ART próprio fica como contingência. A decisão está registrada no [QuickCore, seção 7](../../../docs/architecture/quickcore.md#7-configurações-settings).
 
 ## Alternativas, a decidir pela prova
 
