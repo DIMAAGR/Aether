@@ -60,7 +60,7 @@ Tipos de dependência distinguidos em cada responsabilidade:
 - [x] A2. **Inventário das responsabilidades** (Q1), cobrindo as 146 classes, os serviços iniciados e os contratos fora do mapa estático. Para cada uma: responsabilidade real, contratos públicos e internos, consumidores diretos e indiretos, dependências (Java, JNI, Binder, ART, nativas, Linux), papel na inicialização, execução e encerramento, estado persistente e integridade, identidade e autorização, custos, autoridade equivalente no Aether, capacidade equivalente no macOS e necessidade real.
 - [x] A3. **Consistência da coluna `iniciado_b54`.** A primeira passagem só reconheceu os serviços iniciados por `SystemServiceManager: Starting`. Os construídos diretamente (por exemplo `PackageManagerService`, `ActivityManagerService` e `WindowManagerService`) aparecem como "não", e isso está errado. É preciso separar os serviços realmente não iniciados dos não identificados pelos marcadores.
 - [x] A4. **Dependências invisíveis ao fecho estático:** chamadas internas entre serviços, JNI, reflexão, callbacks, broadcasts, contratos Binder e AIDL, e trabalho assíncrono e agendado (jobs, alarmes, handlers). Nenhuma classe fica "sob demanda" ou "dispensável" só por não aparecer nas cinco operações.
-- [ ] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
+- [x] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
 - [ ] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
 - [x] A7. **Mapa de estado e de donos** (Q2): leitores, escritores e persistência por estado, como base do dono único no regime Híbrido.
 - [ ] A8. *(parcial: boot e repouso medidos; contagem Binder depende do instrumento da C3)* **Custos por responsabilidade:** CPU, memória, threads, wakeups e Binder, com os instrumentos da AET-168 e a contagem Binder sob demanda.
@@ -265,6 +265,23 @@ As classes somam 3,1 s dentro de um `StartServices` de 4435,5 ms (mediana). O re
 | `last-fstrim`, `job/` | StorageManagerService, JobSchedulerService | `volume.rs` e `private_directory.rs` admitem esses dois caminhos | Agendamento no QuickCore. O fstrim é omitido, porque o APFS cuida |
 
 Os demais estados têm um só dono upstream e nenhum leitor no Aether. Uso e estatísticas (`usagestats`, `procstats`, `batterystats`, `battery-history`, `power-stats`, `dropbox`, `syncmanager-log`, `netstats`, `watchlist_*`) acompanham o destino de estatísticas da A9. Contas, `healthconnect`, `recent_tasks`, `persisted_taskIds`, `appops_accesses`, notificações, atalhos e overlays acompanham o destino do domínio de cada um. O `appops_accesses.xml` é do AppOpsService, no grupo do AMS. Ele é estado de permissões e vai com o núcleo de permissões.
+
+### A5 — revisão dirigida (19/12)
+
+[revisao-a5.md](evidencias/169/revisao-a5.md) cobre permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano. Para cada área registra o dono r1, o que uma abertura da baseline mostra, o que o Aether já tem e a proposta para a B.
+
+- **Questão aberta para a B:** a decisão de permissão em tempo de execução. O PermissionController (UID 10006) é recusado seis vezes pelo zygote e não tem caminho na sessão. As alternativas são política do catálogo, consentimento do hospedeiro ou modo Developer.
+- **Lacuna de contrato no regime de referência:** o plano de controle de áudio Rust recusa índices de volume (EINVAL em `setStreamVolumeIndex`, 32 vezes, e em `setVolumeIndexForAttributes`, 15 vezes). Vai para a correção em lote da etapa E, junto com a AET-153.
+- **Recusas sem contrato limpo, com custo em cada sessão:**
+  - fs-verity com EACCES em `runtime-permissions` e `roles`;
+  - `storaged` em laço de nova tentativa, porque só sobe no modo de restauração;
+  - zygote recusando processos não admitidos, com dez pilhas;
+  - `NetworkStats` sem BPF;
+  - HOME ausente;
+  - Bluetooth nulo;
+  - `dropbox` consultado 126 vezes antes de existir.
+
+  Cada uma precisa de recusa limpa ou de um dono. No regime QuickCore, a maioria some junto com o chamador.
 
 ## Critérios de saída
 
