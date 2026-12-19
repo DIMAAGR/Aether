@@ -37,8 +37,11 @@ const STORE: [(&str, &str); 4] = [
 // AET-170: r1 `CompatConfig` enables every change it does not know. Without
 // the build's own `platform_compat_config` output, each `@Disabled` change,
 // downscaling included, applies to every app. The rows come from the
-// reference image (tests/fixtures/aosp-profile/compat_config.sh).
+// reference image (tests/fixtures/aosp-profile/compat_config.sh). r1 also
+// reads etc/compatconfig of every active APEX; ART's comes from its payload.
 const COMPAT_CONFIG: &str = include_str!("compat_config.lock");
+const SYSTEM_COMPAT: &str = "system/etc/compatconfig/";
+const ART_COMPAT: &str = "apex/com.android.art/etc/compatconfig/";
 
 fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
     COMPAT_CONFIG
@@ -46,7 +49,8 @@ fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
         .map(|row| {
             let (path, digest) = row.split_once(' ').ok_or(BAD)?;
             let name = path
-                .strip_prefix("system/etc/compatconfig/")
+                .strip_prefix(SYSTEM_COMPAT)
+                .or_else(|| path.strip_prefix(ART_COMPAT))
                 .filter(|name| name.ends_with(".xml") && !name.contains('/'))
                 .ok_or(BAD)?;
             if name.len() <= 4
@@ -62,10 +66,11 @@ fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
         .collect()
 }
 
-fn geometry(text: &str) -> io::Result<&str> {
+fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
+    let prefix = format!("fs {anchor} ");
     let mut rows = text
         .lines()
-        .filter_map(|row| row.strip_prefix("fs /system/lib64/libbase.so "));
+        .filter_map(|row| row.strip_prefix(prefix.as_str()));
     let value = rows.next().ok_or(BAD)?;
     if rows.next().is_some() || value.len() != 240 || !value.bytes().all(|b| b.is_ascii_hexdigit())
     {
@@ -89,7 +94,17 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     let out = private_files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut text = String::new();
     source(&out, "/manifest.txt")?.read_to_string(&mut text)?;
-    let stat = geometry(&text)?;
+    let stat = geometry(&text, "/system/lib64/libbase.so")?;
+    // The ART payload's own file system, as for the files already projected.
+    let art = geometry(&text, "/apex/com.android.art/lib64/libart.so")?;
+    let art_etc = format!("/{}", ART_COMPAT.trim_end_matches("/compatconfig/"));
+    if text
+        .lines()
+        .filter_map(|row| row.split_ascii_whitespace().nth(1))
+        .any(|path| path.starts_with(&art_etc))
+    {
+        return Err(BAD.into());
+    }
     for (path, digest) in GRANTS {
         verify(&source(&product, path)?, digest)?;
     }
@@ -141,8 +156,30 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     for (guest, digest) in STORE {
         publish(guest, digest, true, false)?;
     }
-    for (guest, digest) in compat_config()? {
+    let (system_rows, art_rows): (Vec<_>, Vec<_>) = compat_config()?
+        .into_iter()
+        .partition(|(guest, _)| guest[1..].starts_with(SYSTEM_COMPAT));
+    for (guest, digest) in system_rows {
         publish(&guest, digest, true, false)?;
+    }
+    // Owners and modes of the r1 payload: etc and compatconfig 0:2000 0755,
+    // each XML 1000:1000 0644, labelled system_file by the APEX contexts.
+    for (index, (guest, digest)) in art_rows.into_iter().enumerate() {
+        let (parent, name) = relative(&out, &guest, true)?;
+        let file = source(&store, &format!("/{}/{digest}", &digest[..2]))?;
+        private_files::clone_file(&file, &parent, name.as_bytes())?;
+        let copy = source(&out, &guest)?;
+        verify(&copy, digest)?;
+        copy.set_permissions(fs::Permissions::from_mode(0o644))?;
+        if index == 0 {
+            for dir in [art_etc.clone(), format!("{art_etc}/compatconfig")] {
+                writeln!(manifest, "dir {dir} 0 2000 0755\nfs {dir} {art}")?;
+            }
+        }
+        writeln!(
+            manifest,
+            "file {guest} {digest} 1000 1000 0644\nfs {guest} {art}"
+        )?;
     }
     for guest in [
         "/data/misc/apexdata/com.android.permission",
@@ -163,21 +200,27 @@ mod tests {
     use super::*;
     #[test]
     fn unique_geometry() {
-        let line = format!("fs /system/lib64/libbase.so {}", "a".repeat(240));
-        assert!(geometry(&line).is_ok());
+        let anchor = "/system/lib64/libbase.so";
+        let line = format!("fs {anchor} {}", "a".repeat(240));
+        assert!(geometry(&line, anchor).is_ok());
+        assert!(geometry(&line, "/apex/com.android.art/lib64/libart.so").is_err());
         for bad in [
             "".to_string(),
             format!("{line}\n{line}"),
             format!("{line}0"),
             line.replace('a', "z"),
         ] {
-            assert!(geometry(&bad).is_err());
+            assert!(geometry(&bad, anchor).is_err());
         }
     }
     #[test]
     fn the_platform_compat_config_is_pinned() -> io::Result<()> {
         let rows = compat_config()?;
-        assert_eq!(rows.len(), 8);
+        assert_eq!(rows.len(), 9);
+        assert!(rows.iter().any(|(guest, digest)| {
+            guest == "/apex/com.android.art/etc/compatconfig/libcore-platform-compat-config.xml"
+                && *digest == "e346d3106b9d8ffc95cfecded422135bbe42a8a71b962b89ac701a677239e9d7"
+        }));
         assert!(rows.iter().any(|(guest, digest)| {
             guest == "/system/etc/compatconfig/framework-platform-compat-config.xml"
                 && *digest == "12b62e78d4874d20aa47dab825766bd4576a431ff17e976e6ea341f37e92ffee"

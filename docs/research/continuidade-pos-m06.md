@@ -6,6 +6,18 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12 · **AET-170 passo 1b (a): compatconfig do APEX do ART** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - O XML do ART fica fixado e publicado em `/apex/com.android.art/etc/compatconfig`. O system_server o lê e registra 289 mudanças, antes 273 (lote `aet-170/20261219-231045-apex-compatconfig`, fixado).
+  - O passo 6 ganhou a classificação da reflexão do probe. Lista pública de flags do Android 15 (sha256 40134e20…): `sRendererEnabled` é `blocked`, e as 4 chamadas posteriores são `unsupported`.
+- **Pendente:**
+  - Passo 1b (b): o XML do tethering, pelo laboratório.
+  - Conferir a lista do pedido ao zygote (69 ids para target 35).
+  - Passo 6: implementar a alternativa (a).
+  - Repetir as sessões com janela quando a tela estiver desbloqueada.
+- **Reprodução:** `sh tests/fixtures/aosp-profile/compat_config.sh` e, depois, `target/release/aether run org.fossify.math -l --hold 30` com `grep CompatConfig <sessão>/managed.stderr`.
+
 19/12 · **AET-149 recolhimento do domínio Binder e AET-170 roteiros em 1080×2400** (branch `quickcore/aet-169`).
 
 - **Feito:**

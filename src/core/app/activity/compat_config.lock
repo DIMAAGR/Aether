@@ -6,3 +6,4 @@ system/etc/compatconfig/framework-location-compat-config.xml 915c0fc3d897bab4f75
 system/etc/compatconfig/framework-platform-compat-config.xml 12b62e78d4874d20aa47dab825766bd4576a431ff17e976e6ea341f37e92ffee
 system/etc/compatconfig/icu4j-platform-compat-config.xml 3553a78f81c9efe67ab88169e8c602321db8ddd1935dbe77aea05bfb85203536
 system/etc/compatconfig/services-platform-compat-config.xml deeaf95bc3321dc5ba231cb4bb90a649bfe8c7b1e7c67937a4ddbab4c76b8c9a
+apex/com.android.art/etc/compatconfig/libcore-platform-compat-config.xml e346d3106b9d8ffc95cfecded422135bbe42a8a71b962b89ac701a677239e9d7

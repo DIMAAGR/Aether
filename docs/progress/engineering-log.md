@@ -95,6 +95,13 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Compat configs of the active APEXes, and the ART specialization gap (19/12/2026)
+
+On branch `quickcore/aet-169`. [AET-170](../../tasks/170-configuracao-de-compatibilidade.md)
+
+- **APEX compat configs (step 1b).** r1's `CompatConfig` also reads `etc/compatconfig` from each active APEX. The pinned image has 9 such XMLs across 6 APEXes. The Aether session activates 5 APEXes, and its system_server found only permission's XML. A model built from the published XMLs reproduces the 67 disabled ids observed in a zygote request. Without ART's and tethering's XMLs, `ALLOW_TEST_API_ACCESS` and, for target 35, `NETWORK_BLOCKED_WITHOUT_INTERNET_PERMISSION` stayed enabled for every app. ART's XML is now pinned from the APEX payload and published with r1's owners. In a session, system_server reads it and registers 289 changes instead of 273. Tethering's XML needs a lab rebuild of its container.
+- **ART specialization (step 6, investigation only).** By r1 code reading, `RuntimeInit.applicationInit` gives ART the app's target SDK and its disabled changes. The runtime flags also select hidden-API policy 2 for user apps. The Aether worker starts `dalvikvm64` with fixed options, so ART runs with target `kUnset` and policy `kDisabled`. Google's published Android 15 flags list shows that the probe's own post-start reflection is `unsupported`, so the policy can be enabled after the probe's single `blocked` write.
+
 ### AET-149 and AET-170 · Binder domain teardown order, and the calculator battery at scale 1.0 (19/12/2026)
 
 On branch `quickcore/aet-169`. [AET-149](../../tasks/149-confinamento-hospedado.md#recolhimento-do-domínio-binder-19122026) · [AET-170](../../tasks/170-configuracao-de-compatibilidade.md)
