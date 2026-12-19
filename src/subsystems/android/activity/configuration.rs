@@ -12,7 +12,7 @@ pub(super) fn float(reader: &mut Reader<'_>) -> io::Result<f32> {
 }
 
 pub(super) fn put_float(writer: &mut Writer, value: f32) {
-    writer.i32(value.to_bits() as i32);
+    writer.f32(value);
 }
 
 /// `Parcel.writeTypedObject` presence.
@@ -41,16 +41,7 @@ pub(super) fn string8(reader: &mut Reader<'_>) -> io::Result<Option<String>> {
 }
 
 pub(super) fn put_string8(writer: &mut Writer, value: Option<&str>) {
-    let Some(value) = value else {
-        writer.i32(-1);
-        return;
-    };
-    writer.i32(value.len() as i32);
-    writer.bytes.extend_from_slice(value.as_bytes());
-    writer.bytes.push(0);
-    writer
-        .bytes
-        .resize(writer.bytes.len().next_multiple_of(4), 0);
+    writer.string8(value);
 }
 
 /// `android.graphics.Rect`.

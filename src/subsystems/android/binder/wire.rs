@@ -240,6 +240,22 @@ impl Writer {
         self
     }
 
+    pub(crate) fn f32(&mut self, value: f32) -> &mut Self {
+        self.i32(value.to_bits() as i32)
+    }
+
+    /// `Parcel.writeString8`: UTF-8 ending in NUL, or -1 for null.
+    pub(crate) fn string8(&mut self, value: Option<&str>) -> &mut Self {
+        let Some(value) = value else {
+            return self.i32(-1);
+        };
+        self.i32(value.len() as i32);
+        self.bytes.extend_from_slice(value.as_bytes());
+        self.bytes.push(0);
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
+        self
+    }
+
     pub(crate) fn interface(&mut self, descriptor: &str) -> &mut Self {
         const STRICT_MODE_HEADER: u32 = 0x8000_0000;
         self.i32(STRICT_MODE_HEADER as i32)
