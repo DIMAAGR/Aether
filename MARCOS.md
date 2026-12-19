@@ -2,11 +2,11 @@
 
 <!-- Gerado por tasks/marcos.sh a partir do roadmap e do quadro de tarefas. Não edite à mão. -->
 
-O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
+O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: Pós-M06 · Segunda campanha** — 5% (1 de 20 tarefas)
+**Marco atual: Pós-M06 · Segunda campanha** — 7% (2 de 28 tarefas)
 
-Desenvolvimento do marco atual: 101 de 222 subtarefas marcadas (45%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 196 de 394 subtarefas marcadas (50%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Desenvolvimento do marco atual: 101 de 222 subtarefas marcadas (45%). Uma tarefa
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **Pós-M06 · Segunda campanha** ← atual | `█░░░░░░░░░░░░░░░░░░░` 5% | 1 de 20 |
+| **Pós-M06 · Segunda campanha** ← atual | `█░░░░░░░░░░░░░░░░░░░` 7% | 2 de 28 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 11 |
@@ -95,9 +95,9 @@ Desenvolvimento do marco atual: 101 de 222 subtarefas marcadas (45%). Uma tarefa
 | [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Concluída · 6/6 critérios | — |
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Concluída · 6/6 critérios | — |
 
-## Pós-M06 · Segunda campanha · 5%
+## Pós-M06 · Segunda campanha · 7%
 
-Subtarefas marcadas: 101 de 222 (45%).
+Subtarefas marcadas: 196 de 394 (50%).
 
 [Plano de consolidação](docs/research/consolidacao-pos-m06.md) · [Medição](tasks/043-bench-sessao.md), [coordenação](tasks/116-coordenacao-otimizacoes.md) e [auditoria de abertura](tasks/132-caminho-run.md) orientam a campanha. AET-133 fixa a referência. AET-134 a AET-147 são obrigatórias aqui. [Cache](tasks/044-ativacao-e-cache.md) e [substituições](tasks/129-substituicoes-apos-m06.md) dependem de evidência. Ampliar os apps da [AET-118](tasks/118-android-native-stabilization.md) após a otimização.
 
@@ -123,6 +123,14 @@ Subtarefas marcadas: 101 de 222 (45%).
 | [AET-146](tasks/146-escala.md) · Medir escala, responsividade e pressão de memória | Em investigação · 1/7 subtarefas | [AET-144](tasks/144-compartilhamento.md), [AET-145](tasks/145-transporte.md) |
 | [AET-147](tasks/147-painel.md) · Integrar evidências do Pós-M06 ao painel e à CLI | Em andamento · 1/4 subtarefas | [AET-146](tasks/146-escala.md) |
 | [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Em andamento · 36/36 subtarefas | [AET-135](tasks/135-cliente.md) |
+| [AET-150](tasks/150-camada-linux.md) · Reduzir o custo da camada Linux no caminho do ART | Em andamento. Build 44 concluído · 7/7 subtarefas | [AET-134](tasks/134-prontidao.md), [AET-144](tasks/144-compartilhamento.md) |
+| [AET-151](tasks/151-leitura-antecipada-classpath.md) · Ler antecipadamente o classpath do ART | Encerrada sem ganho (hipótese refutada) · 5/7 subtarefas | — |
+| [AET-152](tasks/152-latencia-de-interacao.md) · Latência de interação: cliques e digitação | Pausada pelo mantenedor depois do build 49 (C11 adotado). Restante na AET-155 · 7/9 subtarefas | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
+| [AET-156](tasks/156-binder-jni-canonico.md) · Uma implementação canônica de JNI do framework por processo | Build 52: SystemServer canônico (`startReg` original e `libandroid_servers` religado sem as 48 cópias). Oráculo de dono único com saída 0 em todos os papéis. `host` 8/8 em 3 baterias e M06 com janela 16/16, sob a varredura fatal do ADR 084. A/B contra o build 50: −252 ms em `InitBeforeStartServices` e −15 MiB no app, mas uma regressão aberta de cerca de +380 ms depois do desbloqueio. Pendentes: I4–I6 · 10/20 subtarefas | [AET-153](tasks/153-mediaplayer-system-server.md), [AET-148](tasks/148-sessao-rust.md) |
+| [AET-157](tasks/157-qualidade-arquitetural.md) · Qualidade arquitetural idiomática em Rust sobre o QGK | Fase 1: linha de base, oportunidades Q1–Q6, matriz de integração ao QGK. Build 54: encerramento ordenado (E1, E3, E5; E2, E4, E6 parciais), Gate OUT → drenagem em 223–435 ms. `host` 3/8 pela categoria `exceção não capturada` do ADR 084, tratada na AET-168. Precedência do QGK no ADR 083 e princípios subordinados no ADR 082 · 9/25 subtarefas | [AET-156](tasks/156-binder-jni-canonico.md), [AET-148](tasks/148-sessao-rust.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md) |
+| [AET-168](tasks/168-auditoria-servicos-system-server.md) · Auditoria arquitetural dos serviços do SystemServer | Fase 1 aberta em 19/12. A varredura do ADR 084 no build 54 mostrou sete threads do SystemServer mortas por exceção não capturada em todo caso com SystemServer, presentes desde antes do build 52. Classificação por serviço, custos e ativação sob demanda pelo QGK. Build 55: SystemServer ocioso a cerca de 2% de um núcleo e 160 wakeups/s. 45% vem do `libstatssocket` repetindo atoms a cada 5 ms sem `statsd`, e 25% da sondagem do tethering · 0/7 subtarefas | [AET-157](tasks/157-qualidade-arquitetural.md), [AET-156](tasks/156-binder-jni-canonico.md), [AET-153](tasks/153-mediaplayer-system-server.md) |
+| [AET-169](tasks/169-quickcore-autoridade.md) · QuickCore como autoridade fundamental do ambiente hospedado | Etapa C (implementação integral em lote) no branch `quickcore/aet-169`, depois das etapas A e B (ADR 085 e complemento). Tarefa coordenadora, com três regimes (Híbrido, SystemServer, QuickCore) e execução em lote nas etapas A–G. 49/85 subtarefas. Na etapa C, já entraram os codecs e as autoridades de atividades, das fachadas, de display, de janelas e da sessão de janelas (G9.9.1–G9.9.4, G9.9.3b.1–2, G10.1), validados só com testes unitários. Faltam o despachante de entrada e a sessão (G9.9.3b.3–4), G10.2–G12 e as etapas D–G. A0 e A8 aguardam a bateria D. Destino de cada responsabilidade do SystemServer: Aether, hospedeiro, sob demanda pelo QGK ou omissão por contrato. Dono único por estado e SystemServer original como referência diferencial. Insumos: `closure.tsv` da AET-116/125 e medições da AET-168 · 50/85 subtarefas | [AET-168](tasks/168-auditoria-servicos-system-server.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md), [AET-130](tasks/130-consolidacao-qgk.md) |
+| [AET-170](tasks/170-configuracao-de-compatibilidade.md) · Configuração de compatibilidade da plataforma na imagem da sessão | Em andamento desde 19/12, encontrada pela AET-169. Passos 1–3 concluídos em 19/12: os 8 XML da imagem de referência são publicados, e a pilha visual tira a extensão da escala do app. Faltam os controles com override e a nova captura de referência, que são validação em lote. A sessão não tem `etc/compatconfig`, e o r1 trata mudança desconhecida como habilitada. Toda mudança `@Disabled` fica ativa, inclusive `DOWNSCALED_INVERSE` + `DOWNSCALE_90`, o que dá a escala 0,9 vista no Counter. Plano: fixar os XML do r1, tornar o compositor independente da escala e capturar de novo a referência. · 7/12 subtarefas | — |
 
 ## M07 · Flutter Compatibility · 0%
 

@@ -22,6 +22,8 @@ generate() {
         return out
     }
     function trim(s) { gsub(/^ +| +$/, "", s); return s }
+    # Concluída, ou encerrada com a hipótese medida e refutada.
+    function closed(id) { return state[id] == "Concluída" || state[id] ~ /^Encerrada/ }
     # Subtarefas de uma tarefa: caixas de seleção em qualquer nível do arquivo.
     function subtasks(id,    path, line) {
         sub_count = 0; sub_checked = 0
@@ -70,7 +72,7 @@ generate() {
         for (m = 1; m <= n_ms; m++) {
             k = split(ms_tasks[m], t, " ")
             total[m] = k; done[m] = 0
-            for (i = 1; i <= k; i++) if (state[t[i]] == "Concluída") done[m]++
+            for (i = 1; i <= k; i++) if (closed(t[i])) done[m]++
             pct[m] = k ? int(100 * done[m] / k + 0.5) : 0
             if (!current && done[m] < total[m]) current = m
             sub_total[m] = 0; sub_done[m] = 0
@@ -83,7 +85,7 @@ generate() {
         print ""
         print "<!-- Gerado por tasks/marcos.sh a partir do roadmap e do quadro de tarefas. Não edite à mão. -->"
         print ""
-        print "O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas."
+        print "O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas."
         print ""
         if (current) {
             printf "**Marco atual: %s** — %d%% (%d de %d tarefas)\n\n", ms_name[current], pct[current], done[current], total[current]
@@ -115,10 +117,10 @@ generate() {
             for (i = 1; i <= k; i++) {
                 id = t[i]
                 open_deps = ""
-                if (state[id] != "Concluída") {
+                if (!closed(id)) {
                     nd = split(deps[id], d, " ")
                     for (j = 1; j <= nd; j++)
-                        if (state[d[j]] != "Concluída")
+                        if (!closed(d[j]))
                             open_deps = open_deps (open_deps == "" ? "" : ", ") "[" d[j] "](tasks/" file[d[j]] ")"
                 }
                 if (open_deps == "") open_deps = "—"

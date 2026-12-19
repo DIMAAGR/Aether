@@ -253,7 +253,7 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| Pós-M06 · Segunda campanha | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
+| Pós-M06 · Segunda campanha | `█░░░░░░░░░░░░░░░░░░░` 7% (2/28) |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
