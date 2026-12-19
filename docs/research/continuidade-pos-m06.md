@@ -6,6 +6,18 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 23h30 · **AET-169 etapa C: G5 a G8 no branch `quickcore/aet-169`** (último commit 3c90ed15).
+
+- **Feito:**
+  - G5 parcial: `ApplicationInfo` e `PackageInfo` r1 (`package/parcel_info.rs`) e o `Bundle` de settings (`settings/bundle.rs`), byte a byte contra a captura.
+  - G6.1–G6.5: manifesto com padrões r1, estado de instalação, derivação de `ApplicationInfo`/`PackageInfo`, recursos do sistema e a autoridade de pacotes (`package/authority.rs`). Os 12 pedidos capturados recebem as 12 respostas capturadas.
+  - G7.1–G7.4: definições de `framework-res`, permissões pedidas e divididas, concessões de instalação e `checkPermission` (`permissions/`).
+  - G8.1–G8.4 e G8.6: autoridade de settings somente leitura (`settings/`), `GET_global` com `enforceSettingReadable`, tabela r1 de chaves gerada por `tests/differential/settings_tables.py` e `MemoryIntArray` criado pelo hospedeiro.
+- **Pendente:** G6.6 e G6.7 (usuários e escritor único, com G9/G12), G7.5 e G7.6 (AppOps, URI e permissões em tempo de execução), G8.5 (com o G9), G9, G10, G11 e G12. O G12.1 admite a região de settings do principal da autoridade no broker.
+- **Próximo:** G9 atividades. A captura do G5 só selecionou códigos nomeados. O G9 precisa de uma nova captura de referência com `IActivityClientController`, `IApplicationThread` 41/44/54 e `IActivityTaskManager` 17 (`AETHER_TEST_BINDER_CAPTURE`).
+- **Verificações:** só `cargo check`, clippy e testes unitários. A lib tem 520 aprovados e 5 ignorados.
+- **Módulos novos:** todos levam `expect(dead_code)` até a composição do G12.
+
 19/12, 21h00 · **AET-169 etapa C em andamento no branch `quickcore/aet-169`** (último commit df9c80b0; a `main` fica em 7ed14ac4).
 
 - **Feito:**

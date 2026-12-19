@@ -95,6 +95,18 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · QuickCore authorities for packages, permissions and settings, stage C (19/12/2026)
+
+On branch `quickcore/aet-169`, three host Binder authorities answer the calls the Counter made to `system_server` in the reference capture. They were checked with unit tests only, as stage C allows. Nothing is composed into a session yet (G12). [Task](../../tasks/169-quickcore-autoridade.md#etapa-c--implementação-integral-em-lote-branch-dedicado)
+
+| Authority | Calls answered | Unit evidence |
+| --- | --- | --- |
+| Packages (`IPackageManager`) | codes 3, 9, 20, 104, 110, 145, 209 | 12 captured requests get the 12 captured replies, byte for byte |
+| Permissions | install grants, `checkPermission` | the 4 captured checks give the captured -1 |
+| Settings (`IContentProvider.call`) | `GET_global` with generation tracking | 3 captured replies match byte for byte, except the descriptor number |
+
+What these authorities cannot answer faithfully is refused and logged as `unanswered`, for the missing-contract count of stage D. `cargo test --release --features keystore --lib`: 520 passed, 5 ignored. Clippy with `-D warnings`: clean. Commits ddec7118, 734d3d24, b927ed02, 1a04d999, e56aa0b7 and 3c90ed15.
+
 ### AET-169 · QuickCore design, stage B (19/12/2026)
 
 [AET-169](../../tasks/169-quickcore-autoridade.md#resultados-da-etapa-b) completes stage B with a design document. Nothing in it was implemented yet: [QuickCore architecture](../architecture/quickcore.md).
