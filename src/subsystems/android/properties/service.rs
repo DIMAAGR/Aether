@@ -613,23 +613,11 @@ mod tests {
 
     #[test]
     fn power_command_accepts_only_init_shutdown_and_reboot_values() {
-        for value in [
-            "shutdown,",
-            "shutdown,aether-session",
-            "reboot",
-            "reboot,userrequested",
-        ] {
+        for value in ["shutdown,", "shutdown,aether-session", "reboot", "reboot,userrequested"] {
             assert!(power_request(value), "{value}");
         }
         let long = format!("shutdown,{}", "r".repeat(65));
-        for value in [
-            "",
-            "shutdown x",
-            "reboot,a;b",
-            "thermal-shutdown",
-            "shutdown,\n",
-            &long,
-        ] {
+        for value in ["", "shutdown x", "reboot,a;b", "thermal-shutdown", "shutdown,\n", &long] {
             assert!(!power_request(value), "{value}");
         }
     }
