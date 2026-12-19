@@ -1,0 +1,179 @@
+component	dominio	boot_ms_exclusivo	boot_ms_compartilhado	blocos
+com.android.server.StorageManagerService	armazenamento	16.5	0	StartStorageManagerService=16.5
+com.android.server.SystemServiceManager	processos_ciclo	0	0	-
+com.android.server.am.ActivityManagerService	processos_ciclo	0	489	InstallSystemProviders=201.5*;StartActivityManager=287.5*
+com.android.server.am.UserController	processos_ciclo	0	0	-
+com.android.server.display.DisplayManagerService	janelas_displays	32	0	StartDisplayManager=32
+com.android.server.input.InputManagerService	entrada	13	0	StartInputManagerService=13
+com.android.server.pm.InitAppsHelper	gerenciamento_apps	0	0	-
+com.android.server.pm.PackageManagerService	gerenciamento_apps	1329.5	0	StartPackageManagerService=1329.5
+com.android.server.pm.UserManagerService	permissoes_identidade	1	0	StartUserManagerService=1
+com.android.server.wm.ActivityTaskManagerService	processos_ciclo	0	287.5	StartActivityManager=287.5*
+com.android.server.wm.ActivityTaskSupervisor	processos_ciclo	0	0	-
+com.android.server.wm.DisplayContent	janelas_displays	0	0	-
+com.android.server.wm.RootWindowContainer	janelas_displays	0	0	-
+com.android.server.wm.WindowManagerService	janelas_displays	58.5	0	StartWindowManagerService=58.5
+com.android.server.locksettings.LockSettingsService	permissoes_identidade	63.5	0	StartLockSettingsService=63.5
+com.android.server.pm.Installer	gerenciamento_apps	2	0	StartInstaller=2
+com.android.server.SystemService	processos_ciclo	0	0	-
+com.android.server.alarm.AlarmManagerService	processos_ciclo	14	0	StartAlarmManagerService=14
+com.android.server.devicepolicy.DevicePolicyManagerService	permissoes_identidade	48.5	0	StartDevicePolicyManager=48.5
+com.android.server.inputmethod.InputMethodManagerService	entrada	20	0	StartInputMethodManagerLifecycle=20
+com.android.server.pm.PackageInstallerService	gerenciamento_apps	0	0	-
+com.android.server.pm.StagingManager	gerenciamento_apps	0	0	-
+com.android.server.policy.PermissionPolicyService	permissoes_identidade	11.5	0	StartPermissionPolicyService=11.5
+com.android.server.BatteryService	energia	17	0	StartBatteryService=17
+com.android.server.audio.AudioService	audio_multimidia	72	0	StartAudioService=72
+com.android.server.clipboard.ClipboardService	entrada	5	0	StartClipboardService=5
+com.android.server.cpu.CpuMonitorService	energia	3	0	CpuMonitorService=3
+com.android.server.display.color.ColorDisplayService	janelas_displays	7	0	StartColorDisplay=7
+com.android.server.graphics.fonts.FontManagerService	janelas_displays	0	0	-
+com.android.server.lights.LightsService	energia	3	0	StartLightsService=3
+com.android.server.locales.LocaleManagerService	gerenciamento_apps	4	0	StartLocaleManagerService=4
+com.android.server.location.LocationManagerService	localizacao_tempo	21	0	StartLocationManagerService=21
+com.android.server.notification.NotificationManagerService	notificacoes	89.5	0	StartNotificationManager=89.5
+com.android.server.power.PowerManagerService	energia	20	0	StartPowerManager=20
+com.android.server.power.ThermalManagerService	temperatura	2	0	StartThermalManager=2
+com.android.server.powerstats.PowerStatsService	energia	5	0	StartPowerStatsService=5
+com.android.server.sensors.SensorService	sensores	1	0	StartSensorService=1
+com.android.server.storage.DeviceStorageMonitorService	armazenamento	2	0	StartDeviceMonitor=2
+com.android.server.timedetector.TimeDetectorService	localizacao_tempo	8	0	StartTimeDetectorService=8
+com.android.server.timezonedetector.TimeZoneDetectorService	localizacao_tempo	8	0	StartTimeZoneDetectorService=8
+com.android.server.vibrator.VibratorManagerService	energia	14	0	StartVibratorManagerService=14
+android.os.profiling.ProfilingService	estatisticas_diagnostico	4.5	0	StartProfilingCompanion=4.5
+com.android.server.DockObserver	janelas_displays	1	0	StartDockObserver=1
+com.android.server.GestureLauncherService	entrada	0	0	StartGestureLauncher=0
+com.android.server.PinnerService	processos_ciclo	4	0	PinnerService=4
+com.android.server.SystemServer	processos_ciclo	0	0	-
+com.android.server.SystemServerInitThreadPool	processos_ciclo	0	0	-
+com.android.server.adb.AdbService	rede	5.5	0	StartAdbService=5.5
+com.android.server.apphibernation.AppHibernationService	gerenciamento_apps	4	0	StartAppHibernationService=4
+com.android.server.camera.CameraServiceProxy	camera	0	0	-
+com.android.server.dreams.DreamManagerService	energia	4	0	StartDreamManager=4
+com.android.server.pm.LauncherAppsService	gerenciamento_apps	4.5	0	StartLauncherAppsService=4.5
+com.android.server.recoverysystem.RecoverySystemService	energia	4	0	StartRecoverySystemService=4
+com.android.server.scheduling.RebootReadinessManagerService	energia	7	0	StartRebootReadinessManagerService=7
+com.android.server.testharness.TestHarnessModeService	permissoes_identidade	1	0	StartTestHarnessMode=1
+com.android.server.wearable.WearableSensingManagerService	conteudo_dados	5.5	0	startWearableSensingService=5.5
+com.android.ecm.EnhancedConfirmationService	permissoes_identidade	5	0	StartEnhancedConfirmationService=5
+com.android.role.RoleService	permissoes_identidade	7	0	StartRoleManagerService=7
+com.android.safetycenter.SafetyCenterService	permissoes_identidade	30	0	StartSafetyCenterService=30
+com.android.server.BinaryTransparencyService	gerenciamento_apps	2.5	0	StartBinaryTransparencyService=2.5
+com.android.server.BinderCallsStatsService	estatisticas_diagnostico	4	0	StartBinderCallsStatsService=4
+com.android.server.CachedDeviceStateService	estatisticas_diagnostico	0	0	StartCachedDeviceStateService=0
+com.android.server.ConnectivityServiceInitializer	rede	116.5	0	StartConnectivityService=116.5
+com.android.server.DeviceIdleController	energia	11.5	0	StartDeviceIdleController=11.5
+com.android.server.DropBoxManagerService	estatisticas_diagnostico	3	0	StartDropBoxManager=3
+com.android.server.LooperStatsService	estatisticas_diagnostico	2	0	StartLooperStatsService=2
+com.android.server.NetworkScoreService	rede	4	0	StartNetworkScoreService=4
+com.android.server.NetworkStatsServiceInitializer	rede	47.5	0	StartNetworkStatsService=47.5
+com.android.server.SensitiveContentProtectionManagerService	conteudo_dados	1	0	StartSensitiveContentProtectionManager=1
+com.android.server.SensorNotificationService	notificacoes	0	0	StartSensorNotification=0
+com.android.server.SerialService	conteudo_dados	1.5	0	StartSerialService=1.5
+com.android.server.SystemConfigService	gerenciamento_apps	2	0	StartSystemConfigService=2
+com.android.server.UiModeManagerService	janelas_displays	6.5	0	StartUiModeManager=6.5
+com.android.server.accessibility.AccessibilityManagerService	entrada	26	0	StartAccessibilityManagerService=26
+com.android.server.accounts.AccountManagerService	permissoes_identidade	13.5	0	StartAccountManagerService=13.5
+com.android.server.adaptiveauth.AdaptiveAuthService	permissoes_identidade	1	0	StartAdaptiveAuthService=1
+com.android.server.adservices.AdServicesManagerService	conteudo_dados	4	0	StartAdServicesManagerService=4
+com.android.server.app.GameManagerService	gerenciamento_apps	6	0	GameManagerService=6
+com.android.server.appbinding.AppBindingService	gerenciamento_apps	2	0	AppServiceManager=2
+com.android.server.appsearch.AppSearchModule	armazenamento	12	0	AppSearchModule=12
+com.android.server.biometrics.AuthService	permissoes_identidade	6	0	StartAuthService=6
+com.android.server.biometrics.BiometricService	permissoes_identidade	13.5	0	StartBiometricService=13.5
+com.android.server.blob.BlobStoreManagerService	armazenamento	0	0	-
+com.android.server.companion.virtual.VirtualDeviceManagerService	janelas_displays	4.5	0	StartVirtualDeviceManager=4.5
+com.android.server.compat.overrides.AppCompatOverridesService	gerenciamento_apps	2	0	AppCompatOverridesService=2
+com.android.server.connectivity.IpConnectivityMetrics	rede	2.5	0	IpConnectivityMetrics=2.5
+com.android.server.content.ContentService	conteudo_dados	4	0	StartContentService=4
+com.android.server.deviceconfig.DeviceConfigInit	processos_ciclo	0	201.5	InstallSystemProviders=201.5*
+com.android.server.devicestate.DeviceStateManagerService	janelas_displays	10	0	DeviceStateManagerService=10
+com.android.server.emergency.EmergencyAffordanceService	conteudo_dados	1	0	StartEmergencyAffordanceService=1
+com.android.server.flags.FeatureFlagsService	processos_ciclo	2.5	0	StartFeatureFlagsService=2.5
+com.android.server.gpu.GpuService	janelas_displays	1	0	GpuService=1
+com.android.server.grammaticalinflection.GrammaticalInflectionService	gerenciamento_apps	2	0	StartGrammarInflectionService=2
+com.android.server.healthconnect.HealthConnectManagerService	conteudo_dados	27.5	0	HealthConnectManagerService=27.5
+com.android.server.incident.IncidentCompanionService	estatisticas_diagnostico	1.5	0	StartIncidentCompanionService=1.5
+com.android.server.integrity.AppIntegrityManagerService	gerenciamento_apps	4.5	0	AppIntegrityService=4.5
+com.android.server.job.JobSchedulerService	processos_ciclo	50	0	StartJobScheduler=50
+com.android.server.location.altitude.AltitudeService	localizacao_tempo	3.5	0	StartAltitudeService=3.5
+com.android.server.logcat.LogcatManagerService	estatisticas_diagnostico	2	0	StartLogcatManager=2
+com.android.server.media.MediaCommunicationService	audio_multimidia	2	0	StartMediaCommunicationService=2
+com.android.server.media.MediaSessionService	audio_multimidia	8	0	StartMediaSessionService=8
+com.android.server.media.metrics.MediaMetricsManagerService	audio_multimidia	3	0	StartMediaMetricsManager=3
+com.android.server.media.projection.MediaProjectionManagerService	audio_multimidia	8	0	StartMediaProjectionManager=8
+com.android.server.net.watchlist.NetworkWatchlistService	rede	5	0	NetworkWatchlistService=5
+com.android.server.om.OverlayManagerService	gerenciamento_apps	12	0	StartOverlayManagerService=12
+com.android.server.ondeviceintelligence.OnDeviceIntelligenceManagerService	conteudo_dados	4	0	startOnDeviceIntelligenceManagerService=4
+com.android.server.ondevicepersonalization.OnDevicePersonalizationSystemService	conteudo_dados	0	0	-
+com.android.server.os.BugreportManagerService	estatisticas_diagnostico	2	0	StartBugreportManagerService=2
+com.android.server.os.DeviceIdentifiersPolicyService	permissoes_identidade	1	0	DeviceIdentifiersPolicyService=1
+com.android.server.os.NativeTombstoneManagerService	estatisticas_diagnostico	1	0	StartNativeTombstoneManagerService=1
+com.android.server.people.PeopleService	conteudo_dados	2	0	StartPeopleService=2
+com.android.server.permission.access.AccessCheckingService	permissoes_identidade	13	0	StartAccessCheckingService=13
+com.android.server.pm.BackgroundInstallControlService	gerenciamento_apps	2.5	0	StartBackgroundInstallControlService=2.5
+com.android.server.pm.CrossProfileAppsService	gerenciamento_apps	2	0	StartCrossProfileAppsService=2
+com.android.server.pm.DataLoaderManagerService	gerenciamento_apps	2.5	0	StartDataLoaderManagerService=2.5
+com.android.server.pm.ShortcutService	gerenciamento_apps	10	0	StartShortcutServiceLifecycle=10
+com.android.server.pm.verify.domain.DomainVerificationService	gerenciamento_apps	8	0	StartDomainVerificationService=8
+com.android.server.power.hint.HintManagerService	energia	5	0	StartHintManager=5
+com.android.server.resources.ResourcesManagerService	gerenciamento_apps	2	0	StartResourcesManagerService=2
+com.android.server.restrictions.RestrictionsManagerService	permissoes_identidade	2	0	StartRestrictionManager=2
+com.android.server.rollback.RollbackManagerService	gerenciamento_apps	21.5	0	StartRollbackManagerService=21.5
+com.android.server.sdksandbox.SdkSandboxManagerService	gerenciamento_apps	13	0	StarSdkSandboxManagerService=13
+com.android.server.search.SearchManagerService	conteudo_dados	2	0	StartSearchManagerService=2
+com.android.server.security.AttestationVerificationManagerService	permissoes_identidade	3	0	StartAttestationVerificationService=3
+com.android.server.security.FileIntegrityService	armazenamento	2	0	StartFileIntegrityService=2
+com.android.server.security.KeyChainSystemService	permissoes_identidade	0	0	StartKeyChainSystemService=0
+com.android.server.security.rkp.RemoteProvisioningService	permissoes_identidade	1	0	StartRemoteProvisioningService=1
+com.android.server.sensorprivacy.SensorPrivacyService	sensores	14	0	StartSensorPrivacyService=14
+com.android.server.slice.SliceManagerService	conteudo_dados	3.5	0	StartSliceManagerService=3.5
+com.android.server.soundtrigger.SoundTriggerService	audio_multimidia	3.5	0	StartSoundTrigger=3.5
+com.android.server.soundtrigger_middleware.SoundTriggerMiddlewareService	audio_multimidia	12	0	StartSoundTriggerMiddlewareService=12
+com.android.server.speech.SpeechRecognitionManagerService	audio_multimidia	1	0	StartSpeechRecognitionManagerService=1
+com.android.server.stats.StatsCompanion	estatisticas_diagnostico	4	0	StartStatsCompanion=4
+com.android.server.stats.bootstrap.StatsBootstrapAtomService	estatisticas_diagnostico	1	0	StatsBootstrapAtomService=1
+com.android.server.stats.pull.StatsPullAtomService	estatisticas_diagnostico	0	0	StartStatsPullAtomService=0
+com.android.server.textclassifier.TextClassificationManagerService	entrada	0	0	-
+com.android.server.textservices.TextServicesManagerService	entrada	2.5	0	StartTextServicesManager=2.5
+com.android.server.texttospeech.TextToSpeechManagerService	audio_multimidia	2	0	StartTextToSpeechManagerService=2
+com.android.server.timezonedetector.location.LocationTimeZoneManagerService	localizacao_tempo	2	0	StartLocationTimeZoneManagerService=2
+com.android.server.tracing.TracingServiceProxy	estatisticas_diagnostico	0	0	startTracingServiceProxy=0
+com.android.server.trust.TrustManagerService	permissoes_identidade	5.5	0	StartTrustManager=5.5
+com.android.server.twilight.TwilightService	janelas_displays	1	0	StartTwilightService=1
+com.android.server.uri.UriGrantsManagerService	permissoes_identidade	3	0	UriGrantsManagerService=3
+com.android.server.usage.StorageStatsService	armazenamento	5	0	StartStorageStatsService=5
+com.android.server.usage.UsageStatsService	estatisticas_diagnostico	17	0	StartUsageService=17
+com.android.server.voiceinteraction.VoiceInteractionManagerService	audio_multimidia	10	0	StartVoiceRecognitionManager=10
+# fase StartServices	4435.5
+# fase startOtherServices	2458
+# fase startBootstrapServices	1874.5
+# fase InitBeforeStartServices	569
+# fase PhaseActivityManagerReady	363
+# fase OnBootPhase_500	150
+# fase OnBootPhase_550	109
+# fase startCoreServices	74
+# fase PhaseThirdPartyAppsCanStart	48
+# fase OnBootPhase_600	47.5
+# fase OnBootPhase_100	32.5
+# fase OnBootPhase_520	12
+# fase OnBootPhase_480	9
+# fase OnBootPhase_200	3
+# fase startApexServices	0
+# sessões 6; exclusivo somado 2607.5 ms; * marca bloco compartilhado; fases aninhadas à parte
+# domínio gerenciamento_apps	1438.5
+# domínio processos_ciclo	559.5
+# domínio permissoes_identidade	230
+# domínio rede	181
+# domínio janelas_displays	121.5
+# domínio audio_multimidia	121.5
+# domínio energia	93.5
+# domínio notificacoes	89.5
+# domínio entrada	66.5
+# domínio conteudo_dados	56
+# domínio localizacao_tempo	42.5
+# domínio estatisticas_diagnostico	42
+# domínio armazenamento	37.5
+# domínio sensores	15
+# domínio temperatura	2
+# domínio camera	0

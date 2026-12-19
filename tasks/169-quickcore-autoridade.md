@@ -63,7 +63,7 @@ Tipos de dependência distinguidos em cada responsabilidade:
 - [ ] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
 - [ ] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
 - [ ] A7. **Mapa de estado e de donos** (Q2): leitores, escritores e persistência por estado, como base do dono único no regime Híbrido.
-- [ ] A8. **Custos por responsabilidade:** CPU, memória, threads, wakeups e Binder, com os instrumentos da AET-168 e a contagem Binder sob demanda.
+- [ ] A8. *(parcial: boot e repouso medidos; contagem Binder depende do instrumento da C3)* **Custos por responsabilidade:** CPU, memória, threads, wakeups e Binder, com os instrumentos da AET-168 e a contagem Binder sob demanda.
 - [x] A9. **Host Native First por domínio:** áudio e multimídia, câmera, energia, temperatura, armazenamento, janelas e displays, entrada, notificações, localização, rede, estatísticas, gerenciamento de aplicativos, processos e ciclo de vida de atividades.
 
 ## Etapa B — projeto completo
@@ -216,6 +216,34 @@ Os consumidores diretos são os dependentes da A4 e os nomes Binder publicados, 
 - **Hospedeiro:** áudio (AET-153), localização e tempo, rede, notificações e temperatura.
 - **Omissão por contrato com recusa limpa:** estatísticas e diagnóstico (o laço do statsd medido na AET-168), sensores e câmera.
 - **Fachadas mínimas obrigatórias** para as classes com dependentes no boot (A4).
+
+### A8 — custos por responsabilidade (19/12, parcial)
+
+**Boot.** [custos_a8.py](evidencias/169/custos_a8.py) lê as linhas `SystemServerTiming` das seis aberturas da baseline. Mapeia cada bloco `traceBegin`/`traceEnd` do r1 às classes que ele inicia e calcula a mediana por classe ([custos-a8-boot.tsv](evidencias/169/custos-a8-boot.tsv)). Os blocos que iniciam mais de uma classe são marcados e ficam separados: `StartActivityManager` (ATMS e AMS, 287,5 ms) e `InstallSystemProviders` (SettingsProvider pelo AMS e `DeviceConfigInit`, 201,5 ms). Nos totais por domínio, o bloco compartilhado é dividido em partes iguais.
+
+| Domínio | Boot (ms, mediana) |
+|---|---:|
+| Gerenciamento de aplicativos | 1438,5 (dos quais `StartPackageManagerService`: 1329,5) |
+| Processos e ciclo de vida | 559,5 |
+| Permissões e identidade | 230 |
+| Rede | 181 |
+| Janelas e displays | 121,5 |
+| Áudio e multimídia | 121,5 |
+| Energia | 93,5 |
+| Notificações | 89,5 |
+| Entrada | 66,5 |
+| Conteúdo e dados | 56 |
+| Localização e tempo | 42,5 |
+| Estatísticas e diagnóstico | 42 |
+| Armazenamento | 37,5 |
+| Sensores | 15 |
+| Temperatura | 2 |
+
+As classes somam 3,1 s dentro de um `StartServices` de 4435,5 ms (mediana). O restante fica nas fases e em trabalho fora de blocos por classe: `InitBeforeStartServices` 569 ms, `PhaseActivityManagerReady` 363 ms e `OnBootPhase_*` 351 ms. O PackageManagerService sozinho custa 43% do boot por classe, quase todo na varredura de pacotes, que o catálogo assinado do Core já conhece.
+
+**Repouso.** Vem da AET-168 (lotes `steady-b55`): de 803 a 855 ms de CPU a cada 40 s. Cerca de 45% está na `socket_writer_queue` do libstatssocket (domínio de estatísticas, omissão por contrato), cerca de 25% no poll do TetheringManager (rede) e de 50 a 60 ms no `android.bg`, que é compartilhado.
+
+**Falta:** a contagem de transações Binder por remetente, serviço e código. Os logs só guardam o primeiro despacho de cada par (`binder-first`). O contador sob demanda entra na C3 (instrumento, desligado fora da auditoria) e é pré-requisito da comparação da etapa G. A memória por responsabilidade não tem como ser atribuída dentro de um só processo. A comparação entre regimes usa o footprint por processo.
 
 ## Critérios de saída
 

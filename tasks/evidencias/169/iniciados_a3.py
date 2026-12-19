@@ -30,6 +30,7 @@ STARTS = [re.compile(p) for p in (
     r'startService\(\s*([A-Z][A-Za-z0-9_]*)\.[A-Z][A-Za-z0-9_]*\.class',
     r'startService(?:FromJar)?\(\s*([A-Z][A-Z0-9_]+)\s*[,)]',
     r'\b([A-Z][A-Za-z0-9_]*)\.main\(',
+    r'\b([A-Z][A-Za-z0-9_]*)\.Lifecycle\.startService\(',
     r'new ([A-Z][A-Za-z0-9_]*)\(',
 )]
 
