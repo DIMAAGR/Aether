@@ -59,7 +59,7 @@ Tipos de dependência distinguidos em cada responsabilidade:
 - [x] A1. **Auditoria das otimizações existentes**, cada uma classificada como reutilizável integralmente, reutilizável com adaptação, específica do SystemServer, dispensável ou dependente de investigação. Itens: Binder e Parcel, JNI canônico, deduplicação de bibliotecas e autoridades, carregador ELF, TLS, memória, execução ARM64, renderização e Metal, latência, confinamento, armazenamento, threads, encerramento ordenado e integração ao QGK.
 - [ ] A2. **Inventário das responsabilidades** (Q1), cobrindo as 146 classes, os serviços iniciados e os contratos fora do mapa estático. Para cada uma: responsabilidade real, contratos públicos e internos, consumidores diretos e indiretos, dependências (Java, JNI, Binder, ART, nativas, Linux), papel na inicialização, execução e encerramento, estado persistente e integridade, identidade e autorização, custos, autoridade equivalente no Aether, capacidade equivalente no macOS e necessidade real.
 - [x] A3. **Consistência da coluna `iniciado_b54`.** A primeira passagem só reconheceu os serviços iniciados por `SystemServiceManager: Starting`. Os construídos diretamente (por exemplo `PackageManagerService`, `ActivityManagerService` e `WindowManagerService`) aparecem como "não", e isso está errado. É preciso separar os serviços realmente não iniciados dos não identificados pelos marcadores.
-- [ ] A4. **Dependências invisíveis ao fecho estático:** chamadas internas entre serviços, JNI, reflexão, callbacks, broadcasts, contratos Binder e AIDL, e trabalho assíncrono e agendado (jobs, alarmes, handlers). Nenhuma classe fica "sob demanda" ou "dispensável" só por não aparecer nas cinco operações.
+- [x] A4. **Dependências invisíveis ao fecho estático:** chamadas internas entre serviços, JNI, reflexão, callbacks, broadcasts, contratos Binder e AIDL, e trabalho assíncrono e agendado (jobs, alarmes, handlers). Nenhuma classe fica "sob demanda" ou "dispensável" só por não aparecer nas cinco operações.
 - [ ] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
 - [ ] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
 - [ ] A7. **Mapa de estado e de donos** (Q2): leitores, escritores e persistência por estado, como base do dono único no regime Híbrido.
@@ -154,6 +154,41 @@ Nenhuma otimização R ou A depende de código Java do SystemServer. Ficam dois 
   - `CameraServiceProxy` e `TextClassificationManagerService`, não iniciados porque o perfil do Aether publica `config.disable_cameraservice` e `config.disable_systemtextclassifier` (`properties/service.rs`). A Q1 marcava a câmera como iniciada.
 
 **Consequência para a Q1:** a coluna `iniciado_b54` deve ser lida pela A3. "Sob demanda" continua sendo candidato até a A4.
+
+### A4 — dependências invisíveis ao fecho estático (19/12)
+
+[dependencias_a4.py](evidencias/169/dependencias_a4.py) lê as fontes r1 das 146 classes: `frameworks/base/services` (arquivo gitiles d62ed5cf…), `frameworks/base/apex` (bb449ffd…) e os 15 serviços Mainline de `packages/modules`. Para cada classe considera o próprio arquivo e os do mesmo diretório com o mesmo prefixo. Resultado em [dependencias-a4.tsv](evidencias/169/dependencias-a4.tsv), com estas colunas:
+
+- chamadas internas por `LocalServices`, resolvidas para a classe que publica a interface;
+- nomes Binder usados, resolvidos para quem os publica;
+- métodos JNI;
+- ações de broadcast escutadas;
+- callbacks registrados;
+- reflexão;
+- trabalho agendado (alarmes, jobs, mensagens atrasadas, executores);
+- dependentes iniciados no boot.
+
+É leitura de código por padrões, não teste diferencial. Cada aresta precisa de caso diferencial antes de uma transferência.
+
+| Destino da Q1 | Classes | Com dependentes iniciados | JNI | Broadcasts | Callbacks | Agendado |
+|---|---:|---:|---:|---:|---:|---:|
+| Aether (autoridade Rust) | 14 | 8 | 0 | 7 | 12 | 11 |
+| Aether (fronteira de processo) | 2 | 1 | 0 | 1 | 1 | 2 |
+| A decidir | 7 | 4 | 1 | 5 | 4 | 4 |
+| Hospedeiro | 18 | 9 | 5 | 5 | 12 | 8 |
+| Omissão por contrato | 15 | 5 | 1 | 6 | 12 | 6 |
+| Sob demanda (QGK) | 90 | **28** | 5 | 31 | 49 | 28 |
+
+**Conclusões:**
+
+- **28 das 90 classes "sob demanda" são chamadas por serviços iniciados no boot.** Exemplos: `UriGrantsManagerService` (AMS, ATMS, Clipboard, Notification, Shortcut), `UsageStatsService` (Alarm, DPM, JobScheduler, Notification…), `DeviceIdleController` (Alarm, AMS, JobScheduler, Notification), `JobSchedulerService`, `TrustManagerService`, `RoleService` (AudioService), `ConnectivityServiceInitializer` e `StatsPullAtomService` (AMS). Elas saem da lista "sob demanda" pura. Cada uma precisa de uma destas saídas: fachada sempre presente com o contrato mínimo que o dependente usa, ativação pelo QGK no primeiro pedido do dependente, ou a transferência do próprio dependente.
+- **Cinco classes de "omissão por contrato" têm dependentes:** `PinnerService` (StatsPull), `AdbService` (TestHarness), `DreamManagerService` (UiMode) e `LauncherAppsService` (Notification). Para elas, omitir exige um contrato de compatibilidade com esses dependentes. O caso `SystemServer` é artefato do mapa, porque é ele quem publica `SystemServiceManager` como serviço local.
+- **Nove destinos "hospedeiro" têm dependentes:** Battery, Audio, Font, Location, Notification, Power, Thermal, DeviceStorageMonitor e TimeZoneDetector. Neles, a autoridade do hospedeiro precisa oferecer aos dependentes o mesmo contrato interno (`*Internal`) ou a mesma interface Binder.
+- **Dependências nativas pedidas por serviços iniciados:**
+  - já atendidas por autoridades Rust: `installd`, `vold` e `gatekeeper`;
+  - ausentes: `storaged` (StorageManager e StatsPull), `logd` (LogcatManager), `dumpstate` (Bugreport), `apexservice` (BinaryTransparency), `incident` e `platform_compat` (PMS).
+- **Mainline:** `STATS_MANAGER`, `CONNECTIVITY_SERVICE` e `ROLE_SERVICE` são pedidos por serviços do núcleo, o que liga `StatsCompanion`, Connectivity e Role ao boot.
+- O JNI se concentra em `HintManagerService` (13), `PowerManagerService` (7), `VibratorManagerService` (7), `SensorService` (6) e `AlarmManagerService` (5). Esses são candidatos naturais a hospedeiro ou Rust, já que a parte nativa é o contrato com o hardware.
 
 ## Critérios de saída
 

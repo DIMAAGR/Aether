@@ -1,0 +1,147 @@
+component	iniciado_b55	destino_q1	arquivos	jni	broadcasts	callbacks	reflexao	agendado	local_deps	binder_deps	dependentes_iniciados	dependencia_invisivel
+com.android.server.StorageManagerService	sim	Aether (autoridade Rust)	1	0	3	2	0	delayed	ActivityManagerService;PackageManagerService;UserManagerService;ActivityTaskManagerService	AppOpsService;PackageManagerService;UserManagerService;storaged;vold	SystemServer;JobSchedulerService;LockSettingsService;UserManagerService;FileIntegrityService	-
+com.android.server.SystemServiceManager	sim	Aether (autoridade Rust)	1	0	0	0	1	executor	UserManagerService	-	-	-
+com.android.server.am.ActivityManagerService	sim	Aether (autoridade Rust)	1	0	1	16	0	delayed	DeviceIdleController;AlarmManagerService;AppWidgetServiceImpl;AutofillManagerService;ContentCaptureManagerService;DisplayManagerService;FontManagerService;JobSchedulerService;NetworkManagementService;NativeTombstoneManagerService;PackageManagerService;UserManagerService;PermissionManagerService;PowerManagerService;StatsPullAtomService;UriGrantsManagerService;VrManagerService;ActivityTaskManagerService;WindowManagerService	BACKUP_SERVICE;INCREMENTAL_SERVICE;DropBoxManagerService;SystemServer;DeviceIdentifiersPolicyService;PowerManagerService	BatteryService;PinnerService;StorageManagerService;AlarmManagerService;AudioService;BlobStoreManagerService;ClipboardService;ContentService;DevicePolicyManagerService;DeviceStateManagerService;DisplayManagerService;InputManagerService;InputMethodManagerService;JobSchedulerService;LocaleManagerService;LocationManagerService;LogcatManagerService;MediaSessionService;MediaProjectionManagerService;NotificationManagerService;OverlayManagerService;CrossProfileAppsService;LauncherAppsService;PackageManagerService;ShortcutService;UserManagerService;HintManagerService;StatsPullAtomService;TrustManagerService;UriGrantsManagerService;VoiceInteractionManagerService;ActivityTaskManagerService;WindowManagerService	-
+com.android.server.am.UserController	não identificado	Aether (autoridade Rust)	1	0	0	6	0	delayed	ActivityManagerService;AppWidgetServiceImpl;UserManagerService;PowerManagerService;ActivityTaskManagerService	StorageManagerService;UserManagerService	-	-
+com.android.server.display.DisplayManagerService	sim	Aether (autoridade Rust)	1	0	4	4	0	-	ActivityManagerService;DeviceStateManagerService;InputManagerService;WindowManagerService	MediaProjectionManagerService;ThermalManagerService	SystemServer;AccessibilityManagerService;ActivityManagerService;VirtualDeviceManagerService;ColorDisplayService;InputManagerService;WindowManagerService	-
+com.android.server.input.InputManagerService	sim	Aether (autoridade Rust)	1	0	1	3	0	-	ActivityManagerService;DisplayManagerService;InputMethodManagerService;SensorPrivacyService	-	DisplayManagerService;DreamManagerService;InputMethodManagerService	-
+com.android.server.pm.InitAppsHelper	não identificado	Aether (autoridade Rust)	1	0	0	0	0	-	-	-	-	-
+com.android.server.pm.PackageManagerService	sim	Aether (autoridade Rust)	5	0	2	19	0	delayed	ActivityManagerService;PackageManagerService;UserManagerService	BACKUP_SERVICE;INCREMENTAL_SERVICE;DevicePolicyManagerService;platform_compat	BinaryTransparencyService;SensitiveContentProtectionManagerService;StorageManagerService;SystemConfigService;SystemServer;AccessibilityManagerService;AccountManagerService;AlarmManagerService;ActivityManagerService;AppHibernationService;BlobStoreManagerService;ClipboardService;DevicePolicyManagerService;ColorDisplayService;GrammaticalInflectionService;InputMethodManagerService;AppIntegrityManagerService;JobSchedulerService;MediaSessionService;NotificationManagerService;OverlayManagerService;PeopleService;BackgroundInstallControlService;CrossProfileAppsService;LauncherAppsService;ShortcutService;UserManagerService;PermissionPolicyService;RollbackManagerService;FileIntegrityService;SliceManagerService;StatsPullAtomService;DeviceStorageMonitorService;TextServicesManagerService;UriGrantsManagerService;UsageStatsService;VoiceInteractionManagerService;ActivityTaskManagerService;WindowManagerService	-
+com.android.server.pm.UserManagerService	sim	Aether (autoridade Rust)	2	0	2	3	0	delayed	StorageManagerService;ActivityManagerService;DevicePolicyManagerService;PackageManagerService;ShortcutService;ActivityTaskManagerService	KEYGUARD_SERVICE;ActivityManagerService;AppOpsService	StorageManagerService;SystemServiceManager;AccessibilityManagerService;AdaptiveAuthService;ActivityManagerService;AudioService;BlobStoreManagerService;ClipboardService;DevicePolicyManagerService;DreamManagerService;InputMethodManagerService;JobSchedulerService;LockSettingsService;MediaSessionService;NotificationManagerService;OverlayManagerService;LauncherAppsService;PackageManagerService;ShortcutService;PermissionPolicyService;StatsPullAtomService;TestHarnessModeService;TrustManagerService;UsageStatsService;VoiceInteractionManagerService;ActivityTaskManagerService;WindowManagerService	-
+com.android.server.wm.ActivityTaskManagerService	sim	Aether (autoridade Rust)	1	0	0	6	0	delayed	ActivityManagerService;GrammaticalInflectionService;PackageManagerService;PermissionPolicyService;PowerManagerService;StatusBarManagerService;UriGrantsManagerService;VoiceInteractionManagerService;WallpaperManagerService	UserManagerService;PowerManagerService;TelecomLoaderService	PinnerService;StorageManagerService;UiModeManagerService;AccessibilityManagerService;ActivityManagerService;GameManagerService;AudioService;DevicePolicyManagerService;DeviceStateManagerService;GrammaticalInflectionService;LocaleManagerService;NotificationManagerService;CrossProfileAppsService;LauncherAppsService;UserManagerService;PermissionPolicyService;VoiceInteractionManagerService	-
+com.android.server.wm.ActivityTaskSupervisor	não identificado	Aether (autoridade Rust)	1	0	0	1	0	delayed	AppOpsService;SensorPrivacyService	-	-	-
+com.android.server.wm.DisplayContent	não identificado	Aether (autoridade Rust)	1	0	0	5	0	delayed	-	-	-	-
+com.android.server.wm.RootWindowContainer	não identificado	Aether (autoridade Rust)	1	0	0	1	0	delayed	DisplayManagerService;UserManagerService	-	-	-
+com.android.server.wm.WindowManagerService	sim	Aether (autoridade Rust)	1	0	2	33	0	delayed	ActivityManagerService;DisplayManagerService;PackageManagerService;UserManagerService;PowerManagerService	SurfaceFlinger;AppOpsService;DisplayManagerService;PowerManagerService;VrManagerService	GestureLauncherService;SensitiveContentProtectionManagerService;UiModeManagerService;AccessibilityManagerService;AdaptiveAuthService;ActivityManagerService;ClipboardService;DisplayManagerService;InputMethodManagerService;LockSettingsService;MediaProjectionManagerService;NotificationManagerService;VoiceInteractionManagerService	-
+com.android.server.locksettings.LockSettingsService	sim	Aether (fronteira de processo)	1	0	3	3	0	delayed	StorageManagerService;DevicePolicyManagerService;UserManagerService;WindowManagerService	GATEKEEPER_SERVICE;KEYGUARD_SERVICE;StorageManagerService;BiometricService;FaceService;FingerprintService;DevicePolicyManagerService;NotificationManagerService;UserManagerService	SystemServer;AdaptiveAuthService;DevicePolicyManagerService;RecoverySystemService	-
+com.android.server.pm.Installer	sim	Aether (fronteira de processo)	1	0	0	0	0	delayed	-	installd	-	-
+com.android.server.SystemService	não identificado	a decidir (no caminho de operação)	2	0	0	0	1	executor	SystemServer;UserManagerService	-	-	-
+com.android.server.alarm.AlarmManagerService	sim	a decidir (no caminho de operação)	1	5	14	5	0	alarm,delayed	DeviceIdleController;SystemServer;ActivityManagerService;BatteryStatsService;PackageManagerService;PermissionManagerService;UsageStatsService	AppOpsService;PowerManagerService	UiModeManagerService;ActivityManagerService;DevicePolicyManagerService;ColorDisplayService;NotificationManagerService;TwilightService	-
+com.android.server.devicepolicy.DevicePolicyManagerService	sim	a decidir (no caminho de operação)	2	0	14	8	1	delayed	SystemServer;AlarmManagerService;ActivityManagerService;LockSettingsService;NetworkPolicyManagerService;PersistentDataBlockService;CrossProfileAppsService;PackageManagerService;UserManagerService;PowerManagerService;DeviceStorageMonitorService;UsageStatsService;ActivityTaskManagerService	BACKUP_SERVICE;SystemServer;AccessibilityManagerService;AudioService;TrustManagerService	AccountManagerService;LockSettingsService;NotificationManagerService;CrossProfileAppsService;LauncherAppsService;PackageManagerService;UserManagerService;UsageStatsService;VoiceInteractionManagerService	-
+com.android.server.inputmethod.InputMethodManagerService	sim	a decidir (no caminho de operação)	1	0	1	9	0	-	ActivityManagerService;AudioService;VirtualDeviceManagerService;InputManagerService;PackageManagerService;UserManagerService;StatusBarManagerService;WindowManagerService	-	InputManagerService	-
+com.android.server.pm.PackageInstallerService	não identificado	a decidir (no caminho de operação)	1	0	0	0	0	-	SystemServer;DevicePolicyManagerService	ActivityManagerService;NotificationManagerService	-	-
+com.android.server.pm.StagingManager	não identificado	a decidir (no caminho de operação)	1	0	1	0	0	-	SystemServer;PackageManagerService;UserManagerService;RollbackManagerService	PowerManagerService	-	-
+com.android.server.policy.PermissionPolicyService	sim	a decidir (no caminho de operação)	1	0	3	2	0	delayed	AppOpsService;NotificationManagerService;PackageManagerService;UserManagerService;PermissionManagerService;PermissionPolicyService;ActivityTaskManagerService	AppOpsService	NotificationManagerService;ActivityTaskManagerService	-
+com.android.server.BatteryService	sim	hospedeiro	1	0	0	1	0	job,delayed	ActivityManagerService	DropBoxManagerService	CachedDeviceStateService;JobSchedulerService	-
+com.android.server.audio.AudioService	sim	hospedeiro	2	1	13	30	0	executor	ActivityManagerService;UserManagerService;PermissionManagerService;SensorPrivacyService;ActivityTaskManagerService	VIBRATOR_SERVICE;RoleService;AccessibilityManagerService;MediaSessionService;MediaProjectionManagerService;NotificationManagerService;PowerManagerService;TelecomLoaderService	AccessibilityManagerService;DevicePolicyManagerService;InputMethodManagerService	-
+com.android.server.clipboard.ClipboardService	sim	hospedeiro	1	0	0	2	0	delayed	ActivityManagerService;AutofillManagerService;VirtualDeviceManagerService;ContentCaptureManagerService;PackageManagerService;UriGrantsManagerService;WindowManagerService	AppOpsService;UserManagerService	-	-
+com.android.server.cpu.CpuMonitorService	sim	hospedeiro	1	0	0	0	0	-	-	-	-	-
+com.android.server.display.color.ColorDisplayService	sim	hospedeiro	1	0	2	19	0	alarm	DisplayManagerService;PackageManagerService	AlarmManagerService	-	-
+com.android.server.graphics.fonts.FontManagerService	sim	hospedeiro	1	0	0	0	0	-	-	-	ActivityManagerService	-
+com.android.server.lights.LightsService	sim	hospedeiro	1	1	0	0	0	delayed	-	-	-	-
+com.android.server.locales.LocaleManagerService	sim	hospedeiro	2	0	0	0	0	-	ActivityManagerService;ActivityTaskManagerService	-	-	-
+com.android.server.location.LocationManagerService	sim	hospedeiro	1	0	0	13	0	-	ActivityManagerService;LegacyPermissionManagerService	-	SensorNotificationService;TwilightService	-
+com.android.server.notification.NotificationManagerService	sim	hospedeiro	1	0	17	9	0	alarm,delayed	DeviceIdleController;ActivityManagerService;DevicePolicyManagerService;JobSchedulerService;PackageManagerService;UserManagerService;PermissionPolicyService;UriGrantsManagerService;UsageStatsService;ActivityTaskManagerService;WindowManagerService	STATS_MANAGER;SystemServer;AccessibilityManagerService;AlarmManagerService;ActivityManagerService;CompanionDeviceManagerService;LauncherAppsService;UserManagerService	SystemServer;UiModeManagerService;AudioService;LockSettingsService;PermissionPolicyService;StatsPullAtomService	-
+com.android.server.power.PowerManagerService	sim	hospedeiro	1	7	5	20	0	-	-	-	DockObserver;GestureLauncherService;UiModeManagerService;AccessibilityManagerService;AlarmManagerService;ActivityManagerService;GameManagerService;AudioService;DevicePolicyManagerService;DreamManagerService;MediaSessionService;RecoverySystemService;SoundTriggerService;ActivityTaskManagerService;WindowManagerService	-
+com.android.server.power.ThermalManagerService	sim	hospedeiro	1	0	0	3	0	delayed	-	-	DisplayManagerService;StatsPullAtomService	-
+com.android.server.powerstats.PowerStatsService	sim	hospedeiro	1	0	0	1	0	-	-	-	-	-
+com.android.server.sensors.SensorService	sim	hospedeiro	1	6	0	0	0	-	-	-	-	-
+com.android.server.storage.DeviceStorageMonitorService	sim	hospedeiro	1	0	0	0	0	delayed	PackageManagerService	-	DevicePolicyManagerService	-
+com.android.server.timedetector.TimeDetectorService	sim	hospedeiro	1	0	0	1	0	-	-	-	-	-
+com.android.server.timezonedetector.TimeZoneDetectorService	sim	hospedeiro	1	0	0	2	0	-	-	-	StatsPullAtomService	-
+com.android.server.vibrator.VibratorManagerService	sim	hospedeiro	1	7	1	2	0	-	-	-	-	-
+android.os.profiling.ProfilingService	sim	omissão por contrato	1	0	0	2	0	delayed	-	-	-	-
+com.android.server.DockObserver	sim	omissão por contrato	1	0	0	1	0	-	-	PowerManagerService	-	-
+com.android.server.GestureLauncherService	sim	omissão por contrato	1	0	1	6	0	-	StatusBarManagerService;WindowManagerService	SENSOR_SERVICE;PowerManagerService	-	-
+com.android.server.PinnerService	sim	omissão por contrato	1	0	1	3	1	-	ActivityManagerService;ActivityTaskManagerService	-	StatsPullAtomService	-
+com.android.server.SystemServer	sim	omissão por contrato	1	8	0	2	0	job	ContentCaptureManagerService;DisplayManagerService;LockSettingsService;PackageManagerService;UsageStatsService	INCIDENT_SERVICE;ConnectivityServiceInitializer;StorageManagerService;LockSettingsService;NotificationManagerService	DeviceIdleController;UiModeManagerService;AlarmManagerService;ActivityManagerService;BiometricService;AppCompatOverridesService;DevicePolicyManagerService;MediaProjectionManagerService;NotificationManagerService;ShortcutService;VoiceInteractionManagerService	-
+com.android.server.SystemServerInitThreadPool	sim	omissão por contrato	1	0	0	0	0	-	-	-	-	-
+com.android.server.adb.AdbService	sim	omissão por contrato	1	0	0	2	0	-	-	-	TestHarnessModeService	-
+com.android.server.apphibernation.AppHibernationService	sim	omissão por contrato	1	0	0	2	0	executor	PackageManagerService;UsageStatsService	PackageManagerService	-	-
+com.android.server.camera.CameraServiceProxy	não identificado	omissão por contrato	1	0	7	2	0	delayed,executor	WindowManagerService	-	-	-
+com.android.server.dreams.DreamManagerService	sim	omissão por contrato	1	0	4	5	0	-	InputManagerService;UserManagerService	PowerManagerService	UiModeManagerService	-
+com.android.server.pm.LauncherAppsService	sim	omissão por contrato	1	0	1	6	0	executor	ActivityManagerService;PackageManagerService;ShortcutService;UserManagerService;UsageStatsService;ActivityTaskManagerService	DevicePolicyManagerService;PackageManagerService;UserManagerService	NotificationManagerService	-
+com.android.server.recoverysystem.RecoverySystemService	sim	omissão por contrato	1	0	0	0	0	-	LockSettingsService	PowerManagerService	-	-
+com.android.server.scheduling.RebootReadinessManagerService	sim	omissão por contrato	1	0	3	2	0	alarm	-	-	-	-
+com.android.server.testharness.TestHarnessModeService	sim	omissão por contrato	1	0	0	0	0	-	AdbService;PersistentDataBlockService;UserManagerService	-	-	-
+com.android.server.wearable.WearableSensingManagerService	sim	omissão por contrato	1	0	0	1	0	-	-	-	-	-
+com.android.ecm.EnhancedConfirmationService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.role.RoleService	sim	sob demanda (QGK)	1	0	6	1	0	-	-	-	AudioService	sim
+com.android.safetycenter.SafetyCenterService	sim	sob demanda (QGK)	1	0	11	2	0	-	-	-	-	-
+com.android.server.BinaryTransparencyService	sim	sob demanda (QGK)	1	0	1	3	0	job	PackageManagerService	apexservice;BinaryTransparencyService;BackgroundInstallControlService;PackageManagerService	-	-
+com.android.server.BinderCallsStatsService	sim	sob demanda (QGK)	1	0	0	1	0	-	-	-	StatsPullAtomService	sim
+com.android.server.CachedDeviceStateService	sim	sob demanda (QGK)	1	0	3	0	0	-	BatteryService	-	-	-
+com.android.server.ConnectivityServiceInitializer	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	SystemServer;StatsPullAtomService	sim
+com.android.server.DeviceIdleController	sim	sob demanda (QGK)	1	0	4	10	0	alarm,delayed	WearModeManagerInternal?	SystemServer	AlarmManagerService;ActivityManagerService;JobSchedulerService;NotificationManagerService;KeyChainSystemService	sim
+com.android.server.DropBoxManagerService	sim	sob demanda (QGK)	1	0	1	1	0	delayed	-	-	BatteryService;ActivityManagerService	sim
+com.android.server.LooperStatsService	sim	sob demanda (QGK)	1	0	0	1	0	-	-	-	StatsPullAtomService	sim
+com.android.server.NetworkScoreService	sim	sob demanda (QGK)	1	0	1	2	0	-	LegacyPermissionManagerService	-	-	-
+com.android.server.NetworkStatsServiceInitializer	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.SensitiveContentProtectionManagerService	sim	sob demanda (QGK)	1	0	0	2	0	-	PackageManagerService;WindowManagerService	-	-	-
+com.android.server.SensorNotificationService	sim	sob demanda (QGK)	1	0	0	1	0	-	-	SENSOR_SERVICE;LocationManagerService	-	-
+com.android.server.SerialService	sim	sob demanda (QGK)	1	1	0	0	0	-	-	-	-	-
+com.android.server.SystemConfigService	sim	sob demanda (QGK)	1	0	0	0	0	-	PackageManagerService	-	-	-
+com.android.server.UiModeManagerService	sim	sob demanda (QGK)	1	0	8	6	0	alarm	DreamManagerService;PowerManagerService;ActivityTaskManagerService;WindowManagerService	SystemServer;AlarmManagerService;NotificationManagerService;PowerManagerService;VrManagerService	-	-
+com.android.server.accessibility.AccessibilityManagerService	sim	sob demanda (QGK)	1	0	5	21	0	delayed,executor	AppWidgetServiceImpl;AudioService;PackageManagerService;UserManagerService;StatusBarManagerService;ActivityTaskManagerService;WindowManagerService	FingerprintService;DisplayManagerService;UserManagerService;PowerManagerService	AudioService;DevicePolicyManagerService;NotificationManagerService	sim
+com.android.server.accounts.AccountManagerService	sim	sob demanda (QGK)	2	0	2	1	0	delayed	DevicePolicyManagerService;PackageManagerService	DevicePolicyManagerService	ContentService	sim
+com.android.server.adaptiveauth.AdaptiveAuthService	sim	sob demanda (QGK)	1	0	0	2	0	-	LockSettingsService;UserManagerService;WindowManagerService	-	-	-
+com.android.server.adservices.AdServicesManagerService	sim	sob demanda (QGK)	1	0	4	1	0	-	-	-	-	-
+com.android.server.app.GameManagerService	sim	sob demanda (QGK)	2	2	1	3	0	delayed	PowerManagerService;ActivityTaskManagerService	-	-	-
+com.android.server.appbinding.AppBindingService	sim	sob demanda (QGK)	1	0	3	1	0	-	-	-	-	-
+com.android.server.appsearch.AppSearchModule	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.biometrics.AuthService	sim	sob demanda (QGK)	1	0	0	3	0	-	-	BiometricService;FaceService;FingerprintService;IrisService	-	-
+com.android.server.biometrics.BiometricService	sim	sob demanda (QGK)	1	0	0	6	0	-	-	SystemServer;TrustManagerService	AuthService;LockSettingsService	sim
+com.android.server.blob.BlobStoreManagerService	sim	sob demanda (QGK)	1	0	3	0	0	delayed	ActivityManagerService;PackageManagerService;UserManagerService	-	-	-
+com.android.server.companion.virtual.VirtualDeviceManagerService	sim	sob demanda (QGK)	1	0	0	2	0	delayed	DisplayManagerService	-	ClipboardService;InputMethodManagerService	sim
+com.android.server.compat.overrides.AppCompatOverridesService	sim	sob demanda (QGK)	1	0	0	1	0	-	-	SystemServer	-	-
+com.android.server.connectivity.IpConnectivityMetrics	sim	sob demanda (QGK)	1	0	0	1	0	-	-	-	-	-
+com.android.server.content.ContentService	sim	sob demanda (QGK)	1	0	5	1	0	delayed	AccountManagerService;ActivityManagerService;LegacyPermissionManagerService	-	-	-
+com.android.server.deviceconfig.DeviceConfigInit	sim	sob demanda (QGK)	1	0	2	1	0	-	-	-	-	-
+com.android.server.devicestate.DeviceStateManagerService	sim	sob demanda (QGK)	1	0	0	2	0	-	ActivityManagerService;StatusBarManagerService;ActivityTaskManagerService	-	DisplayManagerService	sim
+com.android.server.emergency.EmergencyAffordanceService	sim	sob demanda (QGK)	1	0	2	1	0	-	-	-	-	-
+com.android.server.flags.FeatureFlagsService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.gpu.GpuService	sim	sob demanda (QGK)	1	1	0	2	0	-	-	-	-	-
+com.android.server.grammaticalinflection.GrammaticalInflectionService	sim	sob demanda (QGK)	1	0	0	0	0	-	PackageManagerService;ActivityTaskManagerService	-	ActivityTaskManagerService	sim
+com.android.server.healthconnect.HealthConnectManagerService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.incident.IncidentCompanionService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	INCIDENT_SERVICE	-	-
+com.android.server.integrity.AppIntegrityManagerService	sim	sob demanda (QGK)	2	0	0	0	0	-	PackageManagerService	-	-	-
+com.android.server.job.JobSchedulerService	sim	sob demanda (QGK)	1	0	17	5	0	job,delayed	BatteryService;DeviceIdleController;StorageManagerService;ActivityManagerService;BatteryStatsService;PackageManagerService;UserManagerService;UsageStatsService	-	ActivityManagerService;NotificationManagerService	sim
+com.android.server.location.altitude.AltitudeService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.logcat.LogcatManagerService	sim	sob demanda (QGK)	1	0	0	0	0	-	ActivityManagerService	logd	-	-
+com.android.server.media.MediaCommunicationService	sim	sob demanda (QGK)	1	0	0	0	0	executor	-	-	-	-
+com.android.server.media.MediaSessionService	sim	sob demanda (QGK)	1	0	1	2	2	delayed	ActivityManagerService;PackageManagerService;UsageStatsService	KEYGUARD_SERVICE;UserManagerService;PowerManagerService	AudioService	sim
+com.android.server.media.metrics.MediaMetricsManagerService	sim	sob demanda (QGK)	1	0	0	1	0	-	-	-	-	-
+com.android.server.media.projection.MediaProjectionManagerService	sim	sob demanda (QGK)	1	0	0	3	0	-	ActivityManagerService;WindowManagerService	SystemServer;AppOpsService	AudioService;DisplayManagerService	sim
+com.android.server.net.watchlist.NetworkWatchlistService	sim	sob demanda (QGK)	1	0	0	1	0	-	-	-	-	-
+com.android.server.om.OverlayManagerService	sim	sob demanda (QGK)	2	0	0	1	0	-	ActivityManagerService;PackageManagerService;UserManagerService	-	-	-
+com.android.server.ondeviceintelligence.OnDeviceIntelligenceManagerService	sim	sob demanda (QGK)	1	0	0	2	0	delayed,executor	-	-	-	-
+com.android.server.ondevicepersonalization.OnDevicePersonalizationSystemService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.os.BugreportManagerService	sim	sob demanda (QGK)	2	0	0	0	0	-	-	dumpstate	-	-
+com.android.server.os.DeviceIdentifiersPolicyService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	ActivityManagerService	sim
+com.android.server.os.NativeTombstoneManagerService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	ActivityManagerService	sim
+com.android.server.people.PeopleService	sim	sob demanda (QGK)	1	0	0	3	0	-	PackageManagerService	-	-	-
+com.android.server.permission.access.AccessCheckingService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.pm.BackgroundInstallControlService	sim	sob demanda (QGK)	1	0	0	2	0	-	PackageManagerService;PermissionManagerService;UsageStatsService	-	BinaryTransparencyService	sim
+com.android.server.pm.CrossProfileAppsService	sim	sob demanda (QGK)	2	0	0	0	0	-	ActivityManagerService;DevicePolicyManagerService;PackageManagerService;ActivityTaskManagerService	-	DevicePolicyManagerService	sim
+com.android.server.pm.DataLoaderManagerService	sim	sob demanda (QGK)	1	0	0	0	0	delayed	-	-	-	-
+com.android.server.pm.ShortcutService	sim	sob demanda (QGK)	1	0	6	1	0	delayed	ActivityManagerService;PackageManagerService;UserManagerService;UriGrantsManagerService;UsageStatsService	SystemServer	LauncherAppsService;UserManagerService;UsageStatsService;VoiceInteractionManagerService	sim
+com.android.server.pm.verify.domain.DomainVerificationService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.power.hint.HintManagerService	sim	sob demanda (QGK)	1	13	0	1	0	delayed	ActivityManagerService	-	-	-
+com.android.server.resources.ResourcesManagerService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.restrictions.RestrictionsManagerService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.rollback.RollbackManagerService	sim	sob demanda (QGK)	2	0	7	2	0	delayed	PackageManagerService	-	-	-
+com.android.server.sdksandbox.SdkSandboxManagerService	sim	sob demanda (QGK)	1	0	3	2	0	delayed	-	-	-	-
+com.android.server.search.SearchManagerService	sim	sob demanda (QGK)	1	0	0	1	0	-	StatusBarManagerService	-	-	-
+com.android.server.security.AttestationVerificationManagerService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.security.FileIntegrityService	sim	sob demanda (QGK)	1	0	0	0	0	-	StorageManagerService;PackageManagerService;FileIntegrityService	-	-	-
+com.android.server.security.KeyChainSystemService	sim	sob demanda (QGK)	1	0	1	0	0	-	DeviceIdleController	-	-	-
+com.android.server.security.rkp.RemoteProvisioningService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.sensorprivacy.SensorPrivacyService	sim	sob demanda (QGK)	1	0	1	7	0	delayed	VoiceInteractionManagerService	-	AudioService;InputManagerService	sim
+com.android.server.slice.SliceManagerService	sim	sob demanda (QGK)	1	0	2	0	0	-	PackageManagerService;UsageStatsService	-	-	-
+com.android.server.soundtrigger.SoundTriggerService	sim	sob demanda (QGK)	1	0	1	2	0	delayed,executor	-	PowerManagerService;SoundTriggerMiddlewareService	VoiceInteractionManagerService	sim
+com.android.server.soundtrigger_middleware.SoundTriggerMiddlewareService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	SoundTriggerService	sim
+com.android.server.speech.SpeechRecognitionManagerService	sim	sob demanda (QGK)	2	0	0	0	0	-	-	-	-	-
+com.android.server.stats.StatsCompanion	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.stats.bootstrap.StatsBootstrapAtomService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.stats.pull.StatsPullAtomService	sim	sob demanda (QGK)	2	1	0	3	0	delayed	BinderCallsStatsService;LooperStatsService;PinnerService;ActivityManagerService;BatteryStatsService;PackageManagerService;UserManagerService;TimeZoneDetectorService	STATS_MANAGER;TELEPHONY_SERVICE;TELEPHONY_SUBSCRIPTION_SERVICE;WIFI_SERVICE;ConnectivityServiceInitializer;NotificationManagerService;ThermalManagerService;metrics;storaged	ActivityManagerService	sim
+com.android.server.textclassifier.TextClassificationManagerService	não identificado	sob demanda (QGK)	1	0	0	2	0	-	-	-	-	-
+com.android.server.textservices.TextServicesManagerService	sim	sob demanda (QGK)	1	0	0	0	0	-	PackageManagerService	-	-	-
+com.android.server.texttospeech.TextToSpeechManagerService	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.timezonedetector.location.LocationTimeZoneManagerService	sim	sob demanda (QGK)	2	0	0	1	0	-	-	-	-	-
+com.android.server.tracing.TracingServiceProxy	sim	sob demanda (QGK)	1	0	0	0	0	-	-	-	-	-
+com.android.server.trust.TrustManagerService	sim	sob demanda (QGK)	1	0	4	0	0	alarm,delayed	-	ActivityManagerService;UserManagerService	BiometricService;DevicePolicyManagerService	sim
+com.android.server.twilight.TwilightService	sim	sob demanda (QGK)	1	0	2	0	0	alarm	-	AlarmManagerService;LocationManagerService	-	-
+com.android.server.uri.UriGrantsManagerService	sim	sob demanda (QGK)	1	0	0	0	0	delayed	ActivityManagerService;PackageManagerService	-	ActivityManagerService;ClipboardService;NotificationManagerService;ShortcutService;ActivityTaskManagerService	sim
+com.android.server.usage.StorageStatsService	sim	sob demanda (QGK)	1	0	2	2	0	delayed	UsageStatsService	-	-	-
+com.android.server.usage.UsageStatsService	sim	sob demanda (QGK)	1	0	2	10	0	delayed	DevicePolicyManagerService;PackageManagerService;ShortcutService	AppOpsService;UserManagerService	SystemServer;AlarmManagerService;AppHibernationService;DevicePolicyManagerService;JobSchedulerService;MediaSessionService;NotificationManagerService;BackgroundInstallControlService;LauncherAppsService;ShortcutService;SliceManagerService;StorageStatsService	sim
+com.android.server.voiceinteraction.VoiceInteractionManagerService	sim	sob demanda (QGK)	3	0	1	3	0	delayed	ActivityManagerService;DevicePolicyManagerService;PackageManagerService;ShortcutService;UserManagerService;LegacyPermissionManagerService;SoundTriggerService;ActivityTaskManagerService;WindowManagerService	SystemServer	SensorPrivacyService;ActivityTaskManagerService	sim
