@@ -76,6 +76,8 @@ A [AET-118](../../tasks/118-android-native-stabilization.md) começa após o M06
 
 ### Substituição seletiva de componentes internos
 
+Destino definido pelo [ADR 085](../decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado) (19/12/2026). O QuickCore é a autoridade do ambiente hospedado, e a produção final executa os aplicativos sem o SystemServer original, que fica como referência diferencial. A [AET-169](../../tasks/169-quickcore-autoridade.md) coordena a migração por operação. As substituições abaixo passam a ser etapas desse destino.
+
 O M06 reutiliza controle upstream e autoridade Rust existente conforme o [mapa de contratos](../research/home-window-manager.md). AET-032, 036, 033 e 039 implementam as garantias do ADR 072 antes de usar cada capacidade. A retirada estrutural do WMS fica na AET-119.
 
 AET-030 e AET-031 preservam o [ciclo do APK e os controles](../../tasks/evidencias/030-qgk.md) e corrigem acoplamentos com prova diferencial. AET-043 mede provisionamento, frio, reabertura e saída do último consumidor. AET-125 usa essa referência para estruturar ativação e liberação. AET-044 e AET-129 são experimentos condicionais posteriores. AET-119 usa os resultados gráficos para validar a transferência de autoridade após o M06. AET-116 retoma a coordenação do runner e ART no mesmo intervalo conforme o custo atribuído pela AET-043.

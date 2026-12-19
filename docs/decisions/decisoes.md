@@ -1228,7 +1228,8 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
    - JNI fatal;
    - log Android de nível F;
    - exceção fatal Java;
-   - sinal fatal.
+   - sinal fatal;
+   - exceção não capturada (`Exception in thread "…"`, a thread morre). Entrou no build 54, junto com a leitura das sessões LAB pelo nome relativo ([AET-168](../../tasks/168-auditoria-servicos-system-server.md)).
 
    Uma categoria nova entra no executor, nunca num caso isolado.
 3. Um controle negativo que provoca uma dessas condições de propósito declara a categoria em `Case.expects`. Uma categoria desconhecida impede o plano de começar. Um controle negativo continua obrigado a demonstrar a recusa esperada.
@@ -1243,3 +1244,46 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 **Consequências.** Casos que antes passavam por corrida podem falhar até a correção da causa. A relação entre encerramento, operações assíncronas e o Gate OUT e o Free da sessão está na [AET-157](../../tasks/157-qualidade-arquitetural.md#encerramento-da-sessão-operações-assíncronas-e-gate-out-e-free-1812).
 
 **Revisão.** Só por decisão do mantenedor.
+
+## ADR 085 — QuickCore como autoridade fundamental do ambiente hospedado
+
+**Decisão do mantenedor em 19/12/2026.** O QuickCore é o núcleo operacional do Aether. Ele não é uma infraestrutura auxiliar subordinada ao SystemServer do Android. O objetivo não é reimplementar o SystemServer em Rust. É identificar, preservar e implementar os contratos Android de que os aplicativos precisam, numa arquitetura própria, orientada pelo QGK e pelas capacidades do hospedeiro. O Aether não administra um aparelho Android completo. O que o hospedeiro já faz continua sob a autoridade dele, e o Aether entrega aos aplicativos as informações e operações correspondentes.
+
+**Regras.**
+
+1. Cada responsabilidade do SystemServer é avaliada individualmente e recebe um destino:
+   - **do Aether**: o QuickCore assume a autoridade, ou uma autoridade própria de um subsistema assume;
+   - **do hospedeiro**: usa os recursos nativos do macOS;
+   - **sob demanda**: integra-se operacionalmente ao QGK (Gate IN no primeiro consumidor, Free sem consumidores);
+   - **sem relevância no ambiente hospedado**: é omitida por um contrato de compatibilidade correto, ou seja, a resposta que um aparelho Android sem aquela capacidade daria.
+2. **Um único dono por estado.** Durante a migração, cada estado tem uma só autoridade. A troca de dono de um estado acontece por operação inteira, com Gate OUT do dono anterior antes do Gate IN do novo, nunca com escrita concorrente.
+3. **Referência diferencial.** O SystemServer original continua disponível como referência, em sessão separada, para comparação comportamental e investigação de compatibilidade. A coexistência é controlada: as duas implementações podem rodar de forma independente, mas nunca como autoridades do mesmo estado na mesma sessão.
+4. **Destino de produção.** A arquitetura final executa os aplicativos sem depender do SystemServer original, que pode continuar no laboratório.
+5. **Concebido para o Aether.** O QuickCore não reproduz a arquitetura interna do Android: a compatibilidade é externa (contratos Binder, AIDL, intents e comportamento observável pelo app), não estrutural.
+
+**Relação com os ADRs anteriores.**
+
+- Amplia o papel do QuickCore descrito no [QGK](../architecture/qgk.md#3-quickcore) e no ADR 017. O QuickCore deixa de ser só composição e supervisão e passa a ser a autoridade do ambiente hospedado. As capacidades especializadas continuam nas autoridades dos subsistemas, como Gates. Assim a regra "o núcleo só cresce com responsabilidade genuinamente fundamental" continua valendo para o código do `core`.
+- Revisa o **destino** do ADR 077. "Serviços upstream podem permanecer implementações isoladas" passa a valer só como etapa de transição e no laboratório. A **transição** do ADR 077 continua como método: uma operação inteira por vez, referência em sessão separada, reversão em nova sessão.
+- Mantém o ADR 077 contra o "coordenador genérico Rust", que só trocaria o monólito por decisões globais. Mantém o ADR 083 inteiro: precedência do QGK, autoridades locais e nenhum intermediário obrigatório no caminho frequente.
+
+**Alternativas.**
+
+- Manter o SystemServer como autoridade e só podar serviços: rejeitada. O Aether continuaria administrando um aparelho Android inteiro, com custo permanente medido na AET-168 (fila do `statsd`, sondagens) e decisões fora do QGK.
+- Reimplementar o SystemServer em Rust com a mesma estrutura: rejeitada. Reproduz a arquitetura interna do Android e as responsabilidades do hospedeiro.
+- Manter as duas implementações como autoridades paralelas: rejeitada. Duplica autoridade e estado.
+
+**Consequências.**
+
+- A migração é longa e incremental. A unidade de migração é a operação inteira, com prova diferencial contra a referência.
+- O inventário e a medição da [AET-168](../../tasks/168-auditoria-servicos-system-server.md) e o mapa de destinos da [AET-116/125](../../tasks/evidencias/125/closure.tsv) passam a ser insumos da [AET-169](../../tasks/169-quickcore-autoridade.md).
+- A [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) (autoridade nativa de janelas em Rust) é o primeiro caso concreto deste destino.
+- A suíte diferencial ganha o papel de comparar a produção sem SystemServer com a referência original.
+
+**Questões abertas, a decidir na fase 2 da AET-169.**
+
+- Até onde vai o reúso de código upstream do lado do servidor (por exemplo, o parser de pacotes) como biblioteca dentro de uma autoridade do Aether, sem que o serviço original seja a autoridade.
+- Como apresentar aos aplicativos os serviços cuja implementação muda de processo, preservando nomes, descritores e semântica Binder.
+
+**Revisão.** Só por decisão do mantenedor.
+

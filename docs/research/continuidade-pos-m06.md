@@ -6,6 +6,17 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 08h30 · **ADR 085: QuickCore como autoridade fundamental do ambiente hospedado.** Base cbda7753.
+
+- **Decisão do mantenedor.** Cada responsabilidade do SystemServer vai para um destino: Aether (QuickCore ou subsistema), hospedeiro, sob demanda pelo QGK, ou omissão por contrato. Um dono por estado. O SystemServer original fica como referência diferencial. A produção final dispensa o original.
+- **Registro.**
+  - ADR 085 revisa o destino do ADR 077 e amplia o papel do QuickCore no QGK §3.
+  - A tarefa [AET-169](../../tasks/169-quickcore-autoridade.md) abre na fase 1 (Q1–Q7), com o `closure.tsv` da AET-116/125 e as medições da AET-168 como insumos.
+  - A categoria `exceção não capturada` foi acrescentada à lista do ADR 084.
+- **Próximo:**
+  - Q1–Q2 (mapa de responsabilidades e de estado), junto com o A1 da AET-168, que é o mesmo inventário;
+  - os itens "a ler" do A3.
+
 19/12, 08h00 · **Build 55: contratos de CPU por thread e custo do SystemServer ocioso.** Base 6fa5e3ca.
 
 - **Entregue.** `tgkill` de sinal RT sem equivalente → `EAGAIN` (o despejo SIGQUIT do ART derrubava o SystemServer) e `/proc/self/task/<tid>/stat` com CPU do hospedeiro. Unitários 478/5, clippy limpo. `host` 3/8, só pelas mesmas sete threads da AET-168.
