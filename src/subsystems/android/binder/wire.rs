@@ -158,11 +158,21 @@ impl<'a> Reader<'a> {
     /// Consume an authenticated Binder queue token without taking a reference
     /// beyond this transaction.
     pub(crate) fn binder_token(&mut self) -> io::Result<()> {
+        self.nullable_binder_token().map(drop)
+    }
+
+    /// Like [`Self::binder_token`], telling whether there was one.
+    pub(crate) fn nullable_binder_token(&mut self) -> io::Result<bool> {
         if self.bytes.starts_with(&TYPE_HANDLE.to_le_bytes()) {
-            self.handle().map(drop)
+            self.handle().map(|_| true)
         } else {
-            self.nullable_local_binder().map(drop)
+            self.nullable_local_binder().map(|node| node.is_some())
         }
+    }
+
+    /// How many bytes are left to read.
+    pub(crate) fn remaining(&self) -> usize {
+        self.bytes.len()
     }
 
     /// The strict mode policy and work source belong to the caller's runtime.

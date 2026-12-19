@@ -18,18 +18,18 @@ pub(crate) mod intent;
 pub(crate) mod transaction;
 
 #[cfg(test)]
-mod tests {
-    const CAPTURES: &str = include_str!(concat!(
+pub(crate) mod tests {
+    pub(crate) const CAPTURES: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/quickcore/r1-counter-captures-g9.txt"
     ));
 
-    fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    pub(crate) fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
         line.split(' ')
             .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
     }
 
-    fn hex(text: &str) -> Vec<u8> {
+    pub(crate) fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
@@ -38,7 +38,7 @@ mod tests {
 
     /// The captured requests to `descriptor` with `code`: bytes and the
     /// offsets of their objects.
-    pub(super) fn captured(descriptor: &str, code: u32) -> Vec<(Vec<u8>, Vec<u64>)> {
+    pub(crate) fn captured(descriptor: &str, code: u32) -> Vec<(Vec<u8>, Vec<u64>)> {
         let code = code.to_string();
         CAPTURES
             .lines()
@@ -60,7 +60,7 @@ mod tests {
     /// Without what belongs to one run: the caller's strict mode policy and
     /// work source, and each object's type, flags, pointer or handle and
     /// cookie. A binder's stability word stays compared.
-    pub(super) fn masked(bytes: &[u8], objects: &[u64]) -> Vec<u8> {
+    pub(crate) fn masked(bytes: &[u8], objects: &[u64]) -> Vec<u8> {
         let mut bytes = bytes.to_vec();
         bytes[..8].fill(0);
         for &offset in objects {

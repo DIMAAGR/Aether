@@ -1,0 +1,395 @@
+//! The QuickCore facades (AET-169 G10): system services an app calls while
+//! it starts, whose r1 answer follows from what the regime does not have.
+//! One host Binder service exports a node per facade.
+//!
+//! - `accessibility`: no accessibility service, UI automation or tracing,
+//!   and the default secure settings, so the client state, the relevant
+//!   events and the recommended timeouts are 0. The focus highlight keeps
+//!   its r1 resources: 4 dp at the display density, `#bf39b500`.
+//! - `input_method`: no input method is selected, so a start from a
+//!   registered client gets `InputBindResult.NO_IME` through the client's
+//!   `onStartInputResult`. IME tracing is off.
+//! - `connectivity`: no global proxy and no network, so every network has a
+//!   null proxy.
+//! - `network_management`: an app may restate its own default cleartext
+//!   policy, which changes nothing.
+//! - `voice_interaction`: no voice interaction service receives activity
+//!   events.
+//!
+//! The rest of each interface is refused with
+//! `UnsupportedOperationException` and logged as `unanswered`, and so is a
+//! call these answers would not describe faithfully.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+use super::{
+    activity::authority::App,
+    binder::{
+        Parcel, STATUS_CODE,
+        host_service::{Call, NODE, Service},
+        wire::{Reader, Writer},
+    },
+};
+use std::io;
+
+pub(crate) const ACCESSIBILITY: &str = "android.view.accessibility.IAccessibilityManager";
+pub(crate) const INPUT_METHOD: &str = "com.android.internal.view.IInputMethodManager";
+pub(crate) const CONNECTIVITY: &str = "android.net.IConnectivityManager";
+pub(crate) const NETWORK_MANAGEMENT: &str = "android.os.INetworkManagementService";
+pub(crate) const VOICE_INTERACTION: &str =
+    "com.android.internal.app.IVoiceInteractionManagerService";
+const INPUT_METHOD_CLIENT: &str = "com.android.internal.inputmethod.IInputMethodClient";
+
+/// The nodes this service exports, one per facade.
+pub(crate) const ACCESSIBILITY_NODE: u64 = NODE;
+pub(crate) const INPUT_METHOD_NODE: u64 = 2;
+pub(crate) const CONNECTIVITY_NODE: u64 = 3;
+pub(crate) const NETWORK_MANAGEMENT_NODE: u64 = 4;
+pub(crate) const VOICE_INTERACTION_NODE: u64 = 5;
+
+// IAccessibilityManager.
+const ADD_CLIENT: u32 = 3;
+const GET_RECOMMENDED_TIMEOUT_MILLIS: u32 = 19;
+const GET_FOCUS_STROKE_WIDTH: u32 = 25;
+const GET_FOCUS_COLOR: u32 = 26;
+// IInputMethodManager.
+const ADD_INPUT_METHOD_CLIENT: u32 = 1;
+const START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC: u32 = 13;
+const IS_IME_TRACE_ENABLED: u32 = 25;
+// IInputMethodClient.
+const ON_START_INPUT_RESULT: u32 = 2;
+// IConnectivityManager.
+const GET_PROXY_FOR_NETWORK: u32 = 32;
+// INetworkManagementService.
+const SET_UID_CLEARTEXT_NETWORK_POLICY: u32 = 31;
+// IVoiceInteractionManagerService, one-way.
+const NOTIFY_ACTIVITY_EVENT_CHANGED: u32 = 51;
+
+/// `R.dimen.accessibility_focus_highlight_stroke_width`, in dp.
+const FOCUS_STROKE_WIDTH_DP: f32 = 4.0;
+/// `R.color.accessibility_focus_highlight_color`.
+const FOCUS_COLOR: u32 = 0xbf39_b500;
+/// `UserHandle.USER_CURRENT` and `USER_CURRENT_OR_SELF`.
+const USER_CURRENT: i32 = -2;
+const USER_CURRENT_OR_SELF: i32 = -3;
+/// `StrictMode.NETWORK_POLICY_ACCEPT`.
+const NETWORK_POLICY_ACCEPT: i32 = 0;
+/// `InputBindResult.ResultCode.ERROR_NO_IME`.
+const ERROR_NO_IME: i32 = 6;
+/// What follows the editor in `startInputOrWindowGainedFocusAsync`: the
+/// target SDK, the user, the non-null `ImeOnBackInvokedDispatcher` and its
+/// `ResultReceiver` binder, and the start sequence.
+const START_INPUT_TAIL: usize = 4 + 4 + 4 + 4 + 28 + 4;
+/// Input method clients kept at once: one per process and display.
+const MAX_CLIENTS: usize = 16;
+
+const PING: u32 = 0x5f50_4e47;
+const INTERFACE: u32 = 0x5f4e_5446;
+const UNKNOWN_TRANSACTION: i32 = -74;
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+
+/// `TypedValue.complexToDimensionPixelSize` for a dimension in dp.
+fn pixel_size(dp: f32, density_dpi: u32) -> i32 {
+    let pixels = dp * (density_dpi as f32 / 160.0);
+    let rounded = (pixels + 0.5) as i32;
+    if rounded == 0 && dp > 0.0 { 1 } else { rounded }
+}
+
+/// An `IInputMethodClient` its process registered with `addClient`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Client {
+    uid: u32,
+    pid: u32,
+    handle: u32,
+}
+
+pub(crate) struct Facades<'a, A: App> {
+    app: &'a A,
+    focus_stroke_width: i32,
+    clients: Vec<Client>,
+}
+
+enum Refusal {
+    Exception(i32, String),
+}
+
+fn malformed(_: io::Error) -> Refusal {
+    Refusal::Exception(EX_BAD_PARCELABLE, "malformed request".into())
+}
+
+fn unanswered(reason: impl Into<String>) -> Refusal {
+    Refusal::Exception(EX_UNSUPPORTED_OPERATION, reason.into())
+}
+
+fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
+    if request.is_empty() {
+        Ok(())
+    } else {
+        Err(malformed(io::ErrorKind::InvalidData.into()))
+    }
+}
+
+fn descriptor(node: u64) -> Option<&'static str> {
+    match node {
+        ACCESSIBILITY_NODE => Some(ACCESSIBILITY),
+        INPUT_METHOD_NODE => Some(INPUT_METHOD),
+        CONNECTIVITY_NODE => Some(CONNECTIVITY),
+        NETWORK_MANAGEMENT_NODE => Some(NETWORK_MANAGEMENT),
+        VOICE_INTERACTION_NODE => Some(VOICE_INTERACTION),
+        _ => None,
+    }
+}
+
+/// `InputBindResult.NO_IME` and the sequence of the start it answers.
+fn no_ime(start_input_seq: i32) -> Parcel {
+    let mut writer = Writer::default();
+    writer
+        .interface(INPUT_METHOD_CLIENT)
+        .i32(1)
+        .i32(ERROR_NO_IME);
+    // No input method: a null strong binder.
+    writer.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+    // No accessibility sessions, no channel, no id, sequence -1, and the
+    // spell checker is not suppressed.
+    writer.i32(-1).i32(0).i32(-1).i32(-1).i32(0);
+    writer.i32(start_input_seq);
+    Parcel::new(writer.bytes, Vec::new())
+}
+
+impl<'a, A: App> Facades<'a, A> {
+    pub(crate) fn new(app: &'a A, density_dpi: u32) -> Self {
+        Self {
+            app,
+            focus_stroke_width: pixel_size(FOCUS_STROKE_WIDTH_DP, density_dpi),
+            clients: Vec::new(),
+        }
+    }
+
+    fn add_input_method_client(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        let handle = request.handle().map_err(malformed)?;
+        let _input_connection = request.nullable_binder_token().map_err(malformed)?;
+        let _self_reported_display_id = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if self.clients.iter().any(|client| client.handle == handle) {
+            return Err(unanswered("client already added"));
+        }
+        if self.clients.len() == MAX_CLIENTS {
+            return Err(unanswered("too many input method clients"));
+        }
+        if let Err(error) = self.app.watch(handle) {
+            eprintln!("facades: input method client watch failed: {error}");
+            return Err(unanswered("client not watched"));
+        }
+        self.clients.push(Client {
+            uid: call.uid,
+            pid: call.pid,
+            handle,
+        });
+        Ok(())
+    }
+
+    /// The editor and the input connections are not read: no input method
+    /// receives them. What decides the answer is at both ends.
+    fn start_input(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let _reason = request.i32().map_err(malformed)?;
+        let handle = request.handle().map_err(malformed)?;
+        let window = request.nullable_binder_token().map_err(malformed)?;
+        let _start_input_flags = request.i32().map_err(malformed)?;
+        let _soft_input_mode = request.i32().map_err(malformed)?;
+        let _window_flags = request.i32().map_err(malformed)?;
+        let editor = request.i32().map_err(malformed)? != 0;
+        let between = request
+            .remaining()
+            .checked_sub(START_INPUT_TAIL)
+            .ok_or_else(|| malformed(io::ErrorKind::InvalidData.into()))?;
+        request.take(between).map_err(malformed)?;
+        let _target_sdk = request.i32().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        let dispatcher = request.i32().map_err(malformed)?;
+        let receiver = request.i32().map_err(malformed)?;
+        request.binder_token().map_err(malformed)?;
+        let start_input_seq = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if dispatcher != 1 || receiver != 1 {
+            return Err(malformed(io::ErrorKind::InvalidData.into()));
+        }
+        let client = Client {
+            uid: call.uid,
+            pid: call.pid,
+            handle,
+        };
+        if !self.clients.contains(&client) {
+            return Err(unanswered("unknown input method client"));
+        }
+        // Other users, a missing window and a missing editor take other
+        // r1 paths.
+        if user != 0 || !window || !editor {
+            return Err(unanswered("start input without window, editor or user 0"));
+        }
+        if let Err(error) = self
+            .app
+            .send(handle, ON_START_INPUT_RESULT, no_ime(start_input_seq))
+        {
+            eprintln!("facades: onStartInputResult failed: {error}");
+        }
+        Ok(())
+    }
+
+    fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, Refusal> {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        let mut reply = Writer::default();
+        let descriptor =
+            descriptor(call.node).ok_or_else(|| unanswered(format!("node {}", call.node)))?;
+        request
+            .interface(descriptor)
+            .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+        reply.i32(0);
+        match (call.node, call.code) {
+            (ACCESSIBILITY_NODE, ADD_CLIENT) => {
+                request.binder_token().map_err(malformed)?;
+                let user = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if !matches!(user, 0 | USER_CURRENT | USER_CURRENT_OR_SELF) {
+                    return Err(unanswered("accessibility client of another user"));
+                }
+                // IntPair(client state, relevant event types).
+                reply.i64(0);
+            }
+            (ACCESSIBILITY_NODE, GET_RECOMMENDED_TIMEOUT_MILLIS) => {
+                finish(&request)?;
+                // IntPair(non-interactive, interactive).
+                reply.i64(0);
+            }
+            (ACCESSIBILITY_NODE, GET_FOCUS_STROKE_WIDTH) => {
+                finish(&request)?;
+                reply.i32(self.focus_stroke_width);
+            }
+            (ACCESSIBILITY_NODE, GET_FOCUS_COLOR) => {
+                finish(&request)?;
+                reply.i32(FOCUS_COLOR as i32);
+            }
+            (INPUT_METHOD_NODE, ADD_INPUT_METHOD_CLIENT) => {
+                self.add_input_method_client(call, &mut request)?;
+            }
+            (INPUT_METHOD_NODE, START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC) => {
+                self.start_input(call, &mut request)?;
+            }
+            (INPUT_METHOD_NODE, IS_IME_TRACE_ENABLED) => {
+                finish(&request)?;
+                reply.i32(0);
+            }
+            (CONNECTIVITY_NODE, GET_PROXY_FOR_NETWORK) => {
+                // A null `Network`, or its net id.
+                if request.i32().map_err(malformed)? != 0 {
+                    let _net_id = request.i32().map_err(malformed)?;
+                }
+                finish(&request)?;
+                reply.i32(0);
+            }
+            (NETWORK_MANAGEMENT_NODE, SET_UID_CLEARTEXT_NETWORK_POLICY) => {
+                let uid = request.i32().map_err(malformed)?;
+                let policy = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                // Another uid needs NETWORK_STACK; another policy, netd.
+                if i64::from(uid) != i64::from(call.uid) || policy != NETWORK_POLICY_ACCEPT {
+                    return Err(unanswered(
+                        "cleartext policy other than the caller's default",
+                    ));
+                }
+            }
+            (node, code) => return Err(unanswered(format!("node {node} code {code}"))),
+        }
+        Ok(Parcel::new(reply.bytes, Vec::new()))
+    }
+}
+
+impl<A: App> Service for Facades<'_, A> {
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if self.reply_flags(call.node, call.code) == STATUS_CODE {
+            eprintln!(
+                "facades: unknown node={} code={} uid={}",
+                call.node, call.code, call.uid
+            );
+            return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
+        }
+        let mut reply = Writer::default();
+        match call.code {
+            PING => {}
+            INTERFACE => {
+                reply.string(descriptor(call.node).unwrap_or_default());
+            }
+            _ => match self.dispatch(call) {
+                Ok(parcel) => return parcel,
+                Err(Refusal::Exception(exception, reason)) => {
+                    eprintln!(
+                        "facades: unanswered node={} code={} uid={} exception={exception} reason={reason:?}",
+                        call.node, call.code, call.uid
+                    );
+                    reply.i32(exception).string(&reason).i32(0);
+                }
+            },
+        }
+        Parcel::new(reply.bytes, Vec::new())
+    }
+
+    fn oneway(&mut self, call: &Call<'_>) {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        let accepted = call.node == VOICE_INTERACTION_NODE
+            && call.code == NOTIFY_ACTIVITY_EVENT_CHANGED
+            && request.interface(VOICE_INTERACTION).is_ok()
+            && request.binder_token().is_ok()
+            && request.i32().is_ok()
+            && request.is_empty();
+        if !accepted {
+            eprintln!(
+                "facades: unanswered oneway node={} code={} uid={}",
+                call.node, call.code, call.uid
+            );
+        }
+    }
+
+    fn died(&mut self, cookie: u64) {
+        self.clients
+            .retain(|client| u64::from(client.handle) != cookie);
+    }
+
+    fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        let known = match node {
+            ACCESSIBILITY_NODE => matches!(
+                code,
+                ADD_CLIENT
+                    | GET_RECOMMENDED_TIMEOUT_MILLIS
+                    | GET_FOCUS_STROKE_WIDTH
+                    | GET_FOCUS_COLOR
+            ),
+            INPUT_METHOD_NODE => matches!(
+                code,
+                ADD_INPUT_METHOD_CLIENT
+                    | START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC
+                    | IS_IME_TRACE_ENABLED
+            ),
+            CONNECTIVITY_NODE => code == GET_PROXY_FOR_NETWORK,
+            NETWORK_MANAGEMENT_NODE => code == SET_UID_CLEARTEXT_NETWORK_POLICY,
+            VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
+            _ => false,
+        };
+        if descriptor(node).is_some() && (known || matches!(code, PING | INTERFACE)) {
+            0
+        } else {
+            STATUS_CODE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

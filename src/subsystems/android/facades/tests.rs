@@ -1,0 +1,275 @@
+use super::*;
+use crate::subsystems::android::activity::tests::{CAPTURES, field, hex, masked};
+use std::cell::RefCell;
+
+const UID: u32 = 10009;
+const PID: u32 = 4242;
+const DENSITY_DPI: u32 = 420;
+const TYPE_BINDER: u32 = 0x7362_2a85;
+const TYPE_HANDLE: u32 = 0x7368_2a85;
+/// The handles the broker gives the app's binders, from this one up.
+const FIRST_HANDLE: u32 = 20;
+
+#[derive(Default)]
+struct Recorder {
+    watched: RefCell<Vec<u32>>,
+    sent: RefCell<Vec<(u32, u32, Parcel)>>,
+}
+
+impl App for Recorder {
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        self.sent.borrow_mut().push((handle, code, parcel));
+        Ok(())
+    }
+}
+
+struct Captured {
+    id: String,
+    node: Option<u64>,
+    code: u32,
+    bytes: Vec<u8>,
+    objects: Vec<u64>,
+    reply: Option<Vec<u8>>,
+}
+
+fn objects(line: &str) -> Vec<u64> {
+    match field(line, "objects").unwrap() {
+        "-" => Vec::new(),
+        list => list.split(',').map(|o| o.parse().unwrap()).collect(),
+    }
+}
+
+fn node(interface: &str) -> Option<u64> {
+    match interface {
+        ACCESSIBILITY => Some(ACCESSIBILITY_NODE),
+        INPUT_METHOD => Some(INPUT_METHOD_NODE),
+        CONNECTIVITY => Some(CONNECTIVITY_NODE),
+        NETWORK_MANAGEMENT => Some(NETWORK_MANAGEMENT_NODE),
+        VOICE_INTERACTION => Some(VOICE_INTERACTION_NODE),
+        _ => None,
+    }
+}
+
+/// The captured requests to the facades and the client callback, in order.
+fn conversation() -> Vec<Captured> {
+    let lines: Vec<&str> = CAPTURES.lines().filter(|l| !l.starts_with('#')).collect();
+    lines
+        .iter()
+        .filter(|line| field(line, "dir") == Some("request"))
+        .filter(|line| {
+            let interface = field(line, "interface").unwrap();
+            node(interface).is_some() || interface == INPUT_METHOD_CLIENT
+        })
+        .map(|line| {
+            let id = field(line, "id").unwrap();
+            let reply = lines
+                .iter()
+                .find(|r| field(r, "dir") == Some("reply") && field(r, "id") == Some(id))
+                .map(|r| hex(field(r, "hex").unwrap()));
+            Captured {
+                id: id.into(),
+                node: node(field(line, "interface").unwrap()),
+                code: field(line, "code").unwrap().parse().unwrap(),
+                bytes: hex(field(line, "hex").unwrap()),
+                objects: objects(line),
+                reply,
+            }
+        })
+        .collect()
+}
+
+/// The request as the broker hands it over: each binder of the app becomes
+/// a handle, the same one for the same binder; handles stay handles.
+fn received(bytes: &[u8], objects: &[u64], handles: &mut Vec<u64>) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    for &offset in objects {
+        let at = offset as usize;
+        let kind = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let handle = match kind {
+            TYPE_BINDER => {
+                let pointer = u64::from_le_bytes(bytes[at + 8..at + 16].try_into().unwrap());
+                let index = handles
+                    .iter()
+                    .position(|&p| p == pointer)
+                    .unwrap_or_else(|| {
+                        handles.push(pointer);
+                        handles.len() - 1
+                    });
+                FIRST_HANDLE + index as u32
+            }
+            TYPE_HANDLE => u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap()),
+            other => panic!("object type {other:#x}"),
+        };
+        let mut object = Writer::default();
+        object
+            .i32(TYPE_HANDLE as i32)
+            .i32(0)
+            .i32(handle as i32)
+            .i32(0)
+            .i64(0);
+        bytes[at..at + 24].copy_from_slice(&object.bytes);
+    }
+    bytes
+}
+
+fn call<'a>(node: u64, code: u32, uid: u32, parcel: &'a [u8], objects: &'a [u64]) -> Call<'a> {
+    Call {
+        node,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        code,
+        uid,
+        parcel,
+        objects,
+    }
+}
+
+#[test]
+fn the_focus_stroke_width_follows_the_density() {
+    assert_eq!(pixel_size(4.0, 420), 11);
+    assert_eq!(pixel_size(4.0, 160), 4);
+    assert_eq!(pixel_size(4.0, 480), 12);
+    assert_eq!(pixel_size(4.0, 120), 3);
+    assert_eq!(pixel_size(0.1, 160), 1);
+    assert_eq!(pixel_size(0.0, 160), 0);
+}
+
+#[test]
+fn the_captured_answers_are_reproduced() {
+    let conversation = conversation();
+    let app = Recorder::default();
+    let mut facades = Facades::new(&app, DENSITY_DPI);
+    let mut handles = Vec::new();
+    let (mut answered, mut oneway) = (0, 0);
+    let mut callbacks = Vec::new();
+    for captured in &conversation {
+        let Some(node) = captured.node else {
+            callbacks.push(captured);
+            continue;
+        };
+        let parcel = received(&captured.bytes, &captured.objects, &mut handles);
+        let call = call(node, captured.code, UID, &parcel, &captured.objects);
+        match &captured.reply {
+            None => {
+                facades.oneway(&call);
+                oneway += 1;
+            }
+            Some(expected) => {
+                let reply = facades.answer(&call);
+                assert!(reply.offsets.is_empty(), "reply to {}", captured.id);
+                assert_eq!(&reply.bytes, expected, "reply to {}", captured.id);
+                answered += 1;
+            }
+        }
+    }
+    // Accessibility 3, 19, 25, 26; input method 1, 25, 13; connectivity 32;
+    // network management 31; four voice interaction events.
+    assert_eq!((answered, oneway), (9, 4));
+    // The input method client, the first binder the app sent it.
+    let client = FIRST_HANDLE + 1;
+    assert_eq!(*app.watched.borrow(), [client]);
+    let sent = app.sent.borrow();
+    assert_eq!(sent.len(), callbacks.len());
+    assert_eq!(callbacks.len(), 1);
+    let (handle, code, parcel) = &sent[0];
+    assert_eq!((*handle, *code), (client, callbacks[0].code));
+    assert!(parcel.offsets.is_empty() && callbacks[0].objects.is_empty());
+    assert_eq!(
+        masked(&parcel.bytes, &[]),
+        masked(&callbacks[0].bytes, &[]),
+        "onStartInputResult {}",
+        callbacks[0].id
+    );
+}
+
+fn exception(reply: &Parcel) -> i32 {
+    i32::from_le_bytes(reply.bytes[..4].try_into().unwrap())
+}
+
+#[test]
+fn what_the_facades_cannot_answer_is_refused() {
+    let conversation = conversation();
+    let find = |node, code| {
+        conversation
+            .iter()
+            .find(|c| c.node == Some(node) && c.code == code)
+            .unwrap()
+    };
+    let app = Recorder::default();
+    let mut facades = Facades::new(&app, DENSITY_DPI);
+    let mut handles = Vec::new();
+    let mut ask = |facades: &mut Facades<'_, Recorder>, captured: &Captured, uid| {
+        let parcel = received(&captured.bytes, &captured.objects, &mut handles);
+        facades.answer(&call(
+            captured.node.unwrap(),
+            captured.code,
+            uid,
+            &parcel,
+            &captured.objects,
+        ))
+    };
+    let add = find(INPUT_METHOD_NODE, ADD_INPUT_METHOD_CLIENT);
+    let start = find(INPUT_METHOD_NODE, START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC);
+    let cleartext = find(NETWORK_MANAGEMENT_NODE, SET_UID_CLEARTEXT_NETWORK_POLICY);
+
+    // A start before the client is added, or from another app.
+    assert_eq!(
+        exception(&ask(&mut facades, start, UID)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(exception(&ask(&mut facades, add, UID)), 0);
+    assert_eq!(
+        exception(&ask(&mut facades, add, UID)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(
+        exception(&ask(&mut facades, start, UID + 1)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(app.sent.borrow().is_empty());
+    // A client that died is forgotten.
+    facades.died(u64::from(app.watched.borrow()[0]));
+    assert_eq!(
+        exception(&ask(&mut facades, start, UID)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(app.sent.borrow().is_empty());
+
+    // Another app's cleartext policy, or a policy netd would have to apply.
+    assert_eq!(
+        exception(&ask(&mut facades, cleartext, UID + 1)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    let mut rejecting = cleartext.bytes.clone();
+    let len = rejecting.len();
+    rejecting[len - 4..].copy_from_slice(&1i32.to_le_bytes());
+    let reply = facades.answer(&call(
+        NETWORK_MANAGEMENT_NODE,
+        SET_UID_CLEARTEXT_NETWORK_POLICY,
+        UID,
+        &rejecting,
+        &[],
+    ));
+    assert_eq!(exception(&reply), EX_UNSUPPORTED_OPERATION);
+
+    // Another interface on a facade's node.
+    let timeout = find(ACCESSIBILITY_NODE, GET_RECOMMENDED_TIMEOUT_MILLIS);
+    let reply = facades.answer(&call(
+        CONNECTIVITY_NODE,
+        GET_PROXY_FOR_NETWORK,
+        UID,
+        &timeout.bytes,
+        &[],
+    ));
+    assert_eq!(exception(&reply), EX_SECURITY);
+    // Codes outside the facades are unknown transactions.
+    let reply = facades.answer(&call(ACCESSIBILITY_NODE, 2, UID, &timeout.bytes, &[]));
+    assert_eq!(exception(&reply), UNKNOWN_TRANSACTION);
+    assert_eq!(facades.reply_flags(9, GET_FOCUS_COLOR), STATUS_CODE);
+    assert_eq!(facades.reply_flags(VOICE_INTERACTION_NODE, PING), 0);
+}
