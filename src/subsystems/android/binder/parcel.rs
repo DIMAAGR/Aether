@@ -396,6 +396,8 @@ pub(super) struct Caller {
     pub allocate_graphics: bool,
     // A Service Manager lookup observed by the on-demand count (AET-169).
     pub lookup: Option<String>,
+    // A reference capture id (AET-169 G5), written again with the reply.
+    pub capture: Option<u64>,
 }
 
 pub(super) struct Incoming {

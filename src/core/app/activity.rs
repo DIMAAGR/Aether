@@ -424,6 +424,16 @@ fn session(
             if std::env::var("AETHER_BINDER_COUNT").as_deref() == Ok("1") {
                 command.env("AETHER_TEST_BINDER_COUNT", "1");
             }
+            // AET-169 G5: reference parcels for the chosen platform calls.
+            // The authority validates the selection again before using it.
+            if let Ok(spec) = std::env::var("AETHER_BINDER_CAPTURE")
+                && spec.len() <= 1024
+                && spec
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".:,;_$".contains(&b))
+            {
+                command.env("AETHER_TEST_BINDER_CAPTURE", spec);
+            }
             if let Some(path) = &script {
                 command.env("AETHER_TEST_APP_SCRIPT", path);
             }

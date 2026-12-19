@@ -8,6 +8,7 @@ use super::{
     offers::{Offer, PackageOffers},
     parcel::{Caller, Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
+    reference_capture::ReferenceCapture,
     transaction_count::TransactionCount,
 };
 use crate::{
@@ -129,6 +130,7 @@ impl Drop for RemoteLease {
 pub(super) struct Authority {
     first_use: Option<Box<FirstUse>>,
     transactions: Option<Box<TransactionCount>>,
+    capture: Option<Box<ReferenceCapture>>,
     pub(super) package_offers: Option<Mutex<PackageOffers>>,
     policy: Mutex<Policy>,
     context: Mutex<Context>,
@@ -145,6 +147,7 @@ impl Authority {
         Ok(Self {
             first_use: FirstUse::enabled(),
             transactions: TransactionCount::enabled(),
+            capture: ReferenceCapture::enabled(),
             package_offers: None,
             policy: Mutex::new(Policy::new(channel)?),
             context: Mutex::new(Context {
@@ -1011,6 +1014,15 @@ impl Authority {
             );
             source.lookup = TransactionCount::lookup(target.principal, code, &parcel.bytes);
         }
+        if let Some(capture) = &self.capture {
+            source.capture = capture.request(
+                endpoint.principal,
+                target.principal,
+                &parcel.bytes,
+                &parcel.offsets,
+                code,
+            );
+        }
         let sender = (endpoint.pid, endpoint.principal);
         parcel.transfer(endpoint, source.tid, &target, |file| {
             if file {
@@ -1142,6 +1154,9 @@ impl Authority {
             && parcel.offsets.is_empty()
         {
             count.absent(caller.endpoint.principal, name.clone());
+        }
+        if let (Some(capture), Some(id)) = (&self.capture, caller.capture) {
+            capture.reply(id, status_reply, &parcel.bytes, &parcel.offsets);
         }
         let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
         if caller.transaction.strong_count() == 0 {
