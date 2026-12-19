@@ -19,6 +19,7 @@ pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };
 mod manifest;
+pub(crate) mod parcel_info;
 #[cfg(feature = "keystore")]
 pub(crate) mod settings;
 pub use inventory::{DexFile, Inventory, NativeLibrary};

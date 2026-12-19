@@ -111,6 +111,8 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - As respostas ficam bem abaixo do limite de 28 KiB: `getPackageInfo` 1428 B, `getApplicationInfo` 1208 B e `getContentProvider` 1252 B.
     - O system_server consultou 108 vezes `dropbox` e 51 vezes `stats` sem binder (A5).
 - [ ] G5. Parcelables com igualdade byte a byte.
+  - [x] `ApplicationInfo` e `PackageInfo` r1 ([parcel_info.rs](../src/subsystems/android/package/parcel_info.rs)). A leitura e a reescrita das respostas reais de `getApplicationInfo` e `getPackageInfo` dão **igualdade byte a byte**. Duas respostas para o mesmo pacote só diferem em `createTimestamp`, que a comparação da D deve tratar como campo variável. Formas fora do que a referência produziu (componentes, assinaturas, bundles e referências comprimidas) são recusadas como não suportadas.
+  - [ ] Os demais Parcelables do fluxo: `ContentProviderHolder` (activity 30), `DisplayInfo` (display 1), `Bundle` do `call` de settings e as transações de `IApplicationThread`.
 - [ ] G6. Autoridades de usuários e de pacotes.
 - [ ] G7. Autoridade de permissões.
 - [ ] G8. Configurações (`settings` e `content`), decisão dependente de prova.
