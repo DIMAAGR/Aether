@@ -14,7 +14,7 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 - **Pendente:**
   - Passo 1b (b): o XML do tethering, pelo laboratório.
   - Conferir a lista do pedido ao zygote (69 ids para target 35).
-  - Passo 6: implementar a alternativa (a).
+  - Passo 6, primeiro recorte (commit b4d92ccc): o app admitido parte com a política de API oculta ligada, e o probe aplica o target e as mudanças do ART (`visual: art target=36 disabled=[166236554]`). Falta a validação com janela (calculadora 10/10 e 9/9, Counter) e o controle positivo de um membro `blocked` negado. Home e a Activity Probe ficam para o segundo recorte.
   - Repetir as sessões com janela quando a tela estiver desbloqueada.
 - **Reprodução:** `sh tests/fixtures/aosp-profile/compat_config.sh` e, depois, `target/release/aether run org.fossify.math -l --hold 30` com `grep CompatConfig <sessão>/managed.stderr`.
 
