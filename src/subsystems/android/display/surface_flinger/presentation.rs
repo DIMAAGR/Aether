@@ -458,6 +458,8 @@ impl SurfaceFlinger<'_> {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let full = queue.full;
+        let factor =
+            scene::compat_factor(window.inverse_scale).ok_or(io::ErrorKind::InvalidData)?;
         let waiting = queue.waiting.take();
         if let Some(input) = events
             && let Some(message) = match waiting {
@@ -597,7 +599,14 @@ impl SurfaceFlinger<'_> {
         if app.is(VisualFixture::Input) && events.is_some() && queue.previous.is_some() {
             let idle = queue.frames.is_empty();
             if self.panel.update(
-                (scene.input_panel(window), full),
+                // The presenter composes the panel in Canvas pixels, at the
+                // app's own scale; the scene places it in display pixels.
+                (
+                    scene.input_panel(window).map(|(id, [x, y, scale, alpha])| {
+                        (id, [x / factor, y / factor, scale / factor, alpha])
+                    }),
+                    full,
+                ),
                 producer,
                 &mut self.pending,
                 endpoint,

@@ -18,15 +18,15 @@ struct PresentationArea {
                       width: width, height: height)
     }
 
-    static func canvas(for bounds: CGRect) -> SIMD2<Int>? {
+    static func canvas(for bounds: CGRect, full: SIMD2<Int>) -> SIMD2<Int>? {
         guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
         let aspect = bounds.width / max(1, bounds.height)
-        // Remain inside this session's admitted display. Round to ten
-        // Canvas pixels so Android's 0.9 compatibility scale is integral.
+        // Remain inside the app's whole extent, the first frame's (AET-170).
+        // Round to ten Canvas pixels so a compatibility scale stays integral.
         func bounded(_ value: CGFloat, _ limit: Int) -> Int {
             max(240, min(limit, Int((min(value, CGFloat(limit)) / 10).rounded()) * 10))
         }
-        return SIMD2(bounded(2667 * aspect, 1200), bounded(1200 / aspect, 2667))
+        return SIMD2(bounded(CGFloat(full.y) * aspect, full.x), bounded(CGFloat(full.x) / aspect, full.y))
     }
 
     // Fill the live viewport using the last confirmed drawable. No CPU
@@ -302,6 +302,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var presentTotal = 0.0
     private var displayed = 0
     private var width = 1200, height = 2667
+    // The app's whole extent. A frame that states none is 1200x2667.
+    private var full = SIMD2(1200, 2667)
     private var resizing: SIMD2<Int>?
     private var requested: SIMD2<Int>?
 
@@ -380,8 +382,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             if (index.x >= w || index.y >= target.get_height()) return;
             float3 rgb = float3(pixels[index.y * ((w + 3u) & ~3u) + index.x].rgb) / 255.0f;
             if (pose.w > 0) {
-                float2 display = (float2(index) + 0.5f) * float2(1080.0f/1200,2400.0f/2667);
-                int2 p = int2(floor((display - pose.xy) / pose.z));
+                // The pose is in Canvas pixels, at the app's own scale.
+                float2 canvas = float2(index) + 0.5f;
+                int2 p = int2(floor((canvas - pose.xy) / pose.z));
                 if (all(p >= int2(0)) && all(p < size)) {
                     float4 rgba = float4(panel[p.y * ((size.x+3)&~3) + p.x]) / 255.0f;
                     rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
@@ -459,7 +462,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         w.displayIfNeeded()
         print("window backing scale=\(w.backingScaleFactor)")
         CATransaction.flush()
-        print("window=\(w.windowNumber) source=APK RGBX=1200x2667")
+        print("window=\(w.windowNumber) source=APK RGBX=\(width)x\(height)")
         fflush(stdout)
     }
 
@@ -480,7 +483,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard !closing, !closeDeferred, !ending else { return }
         view.cancel()
         view.presentedSize = nil
-        guard let target = PresentationArea.canvas(for: view.bounds) else { return }
+        guard let target = PresentationArea.canvas(for: view.bounds, full: full) else { return }
         requested = target
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout", target != SIMD2(width, height),
@@ -549,7 +552,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         let start = CACurrentMediaTime()
         let size = meta.width == 0 ? SIMD2(1200, 2667) : SIMD2(Int(meta.width), Int(meta.height))
         if size != SIMD2(width, height) {
-            guard resizing == size else { finish(false); return }
+            // The first frame states the app's whole extent; later ones
+            // change it only as a requested resize.
+            if last == 0 && resizing == nil {
+                full = size
+            } else {
+                guard resizing == size else { finish(false); return }
+            }
             width = size.x
             height = size.y
             layer?.drawableSize = CGSize(width: width, height: height)

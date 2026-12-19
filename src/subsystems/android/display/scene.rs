@@ -18,11 +18,23 @@ const DOWNSCALE: [f32; 13] = [
     0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3,
 ];
 
+/// The r1 factor whose inverse a WindowInfo carries: 1 without scaling.
+/// Dividing by it is exact where multiplying by the inverse is not.
+pub(super) fn compat_factor(inverse: f32) -> Option<f32> {
+    if inverse == 1. {
+        return Some(1.);
+    }
+    DOWNSCALE
+        .iter()
+        .copied()
+        .find(|factor| 1. / factor == inverse)
+}
+
 /// The display as an app sees it at the `inverse` scale of its WindowInfo:
 /// 1 without compatibility scaling, or the inverse of an r1 factor. The
 /// rounding is r1's, half up (1080×2400 at 1/0.9 is 1200×2667).
 pub(super) fn app_extent(display: super::DisplayConfiguration, inverse: f32) -> Option<[i32; 2]> {
-    (inverse == 1. || DOWNSCALE.iter().any(|factor| 1. / factor == inverse)).then(|| {
+    compat_factor(inverse).map(|_| {
         [
             (display.width as f32 * inverse).round() as i32,
             (display.height as f32 * inverse).round() as i32,
@@ -1090,6 +1102,8 @@ mod tests {
         assert_eq!(app_extent(display, 1.), Some([1080, 2400]));
         assert_eq!(app_extent(display, 1.1111112), Some([1200, 2667]));
         assert_eq!(app_extent(display, 1. / 0.5), Some([2160, 4800]));
+        assert_eq!(compat_factor(1.1111112), Some(0.9));
+        assert_eq!(0.9 / compat_factor(1.1111112).unwrap(), 1., "exact");
         for refused in [1.1, 0.9, 2.4, f32::NAN, f32::INFINITY, 0.] {
             assert_eq!(app_extent(display, refused), None, "{refused}");
         }
