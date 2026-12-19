@@ -22,6 +22,16 @@ generate() {
         return out
     }
     function trim(s) { gsub(/^ +| +$/, "", s); return s }
+    # Subtarefas de uma tarefa: caixas de seleção em qualquer nível do arquivo.
+    function subtasks(id,    path, line) {
+        sub_count = 0; sub_checked = 0
+        path = dir file[id]
+        while ((getline line < path) > 0) {
+            if (line ~ /^[ \t]*- \[[xX ]\] /) sub_count++
+            if (line ~ /^[ \t]*- \[[xX]\] /) sub_checked++
+        }
+        close(path)
+    }
     function bar(pct,    n, i, s) {
         n = int(pct / 5 + 0.5); s = ""
         for (i = 0; i < 20; i++) s = s (i < n ? "█" : "░")
@@ -63,6 +73,10 @@ generate() {
             for (i = 1; i <= k; i++) if (state[t[i]] == "Concluída") done[m]++
             pct[m] = k ? int(100 * done[m] / k + 0.5) : 0
             if (!current && done[m] < total[m]) current = m
+            sub_total[m] = 0; sub_done[m] = 0
+            for (i = 1; i <= k; i++) {
+                subtasks(t[i]); sub_total[m] += sub_count; sub_done[m] += sub_checked
+            }
         }
 
         print "# Marcos do Aether"
@@ -73,6 +87,8 @@ generate() {
         print ""
         if (current) {
             printf "**Marco atual: %s** — %d%% (%d de %d tarefas)\n\n", ms_name[current], pct[current], done[current], total[current]
+            if (sub_total[current])
+                printf "Desenvolvimento do marco atual: %d de %d subtarefas marcadas (%d%%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.\n\n", sub_done[current], sub_total[current], int(100 * sub_done[current] / sub_total[current] + 0.5)
         } else {
             print "**Todos os marcos listados estão concluídos.**"
             print ""
@@ -89,6 +105,7 @@ generate() {
             print ""
             printf "## %s · %d%%\n\n", ms_name[m], pct[m]
             if (ms_name[m] ~ /^Pós-M06 /) {
+                printf "Subtarefas marcadas: %d de %d (%d%%).\n\n", sub_done[m], sub_total[m], sub_total[m] ? int(100 * sub_done[m] / sub_total[m] + 0.5) : 0
                 print "[Plano de consolidação](docs/research/consolidacao-pos-m06.md) · [Medição](tasks/043-bench-sessao.md), [coordenação](tasks/116-coordenacao-otimizacoes.md) e [auditoria de abertura](tasks/132-caminho-run.md) orientam a campanha. AET-133 fixa a referência. AET-134 a AET-147 são obrigatórias aqui. [Cache](tasks/044-ativacao-e-cache.md) e [substituições](tasks/129-substituicoes-apos-m06.md) dependem de evidência. Ampliar os apps da [AET-118](tasks/118-android-native-stabilization.md) após a otimização."
                 print ""
             }
@@ -108,6 +125,10 @@ generate() {
                 label = state[id]
                 gsub(/\]\(evidencias\//, "](tasks/evidencias/", label)
                 if (label ~ /\]\([0-9][0-9][0-9]-/) sub(/\]\(/, "](tasks/", label)
+                if (ms_name[m] ~ /^Pós-M06 /) {
+                    subtasks(id)
+                    if (sub_count) label = label " · " sub_checked "/" sub_count " subtarefas"
+                }
                 if (ms_name[m] ~ /^M06 /) {
                     path = dir file[id]
                     count = 0
