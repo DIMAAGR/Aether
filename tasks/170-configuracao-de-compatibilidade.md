@@ -45,6 +45,12 @@ Na referência atual, toda mudança `@Disabled` do framework e dos serviços est
     - [x] `tools/android_session/session.py`. O instantâneo visual reconhece a extensão pelo tamanho do segmento entre as extensões do display nas escalas r1 (`snapshot_extents`). Os 14 tamanhos arredondados a 16 KiB são distintos, e 1200×2667 dá os 12 801 600 bytes do log de referência. O regex do log do preview aceita a extensão real. O limite externo do redimensionamento (240..1200 × 240..2667) continua contendo toda extensão possível em 1,0 e 0,9, e quem confere exatamente é o SF.
     - [ ] Conferir na etapa D o caminho não interativo. O `frame_reader.h` ainda espera 1200×2667 num quadro sem extensão declarada, e o `preview_visual` lança o presenter com outros argumentos. O SF só declara a extensão quando há canal de eventos. Se esse caminho continuar em uso, a correção é o SF declarar a extensão também nele, e não ampliar o leitor.
     - Sem mudança prevista no worker visual do app: ele recebe a extensão nos pacotes de redimensionamento.
+  - [ ] 3d. Harnesses diferenciais que fixam 1200×2667 e passam a tirar a extensão do primeiro quadro (`canvas layer=… extent=`). Eles mudam junto com a ativação do passo 2:
+    - `visual_frames.py` (tamanho padrão);
+    - `visual_cohort.py`, `visual_content.py` e `visual_replay.py` (sequência de redimensionamento `1200x1200`, `1200x750`, `1200x2667`, que em 1,0 passa a ser limitada a 1080 de largura pelo `canvas(for:full:)`);
+    - `visual_ownership.py` (limite de extensão);
+    - `visual_identity_test.py`, `visual_ownership_test.py` e `counter_clicks_test.py` (registros de exemplo).
+    A mudança é de expectativa: a escala 1,0 é o comportamento correto do r1. Os registros de antes e depois ficam na evidência, e nenhum caso é removido ou enfraquecido.
 - [ ] 4. Controles: um app com `DOWNSCALED` + `DOWNSCALE_90` por override continua com escala 0,9, e um sem override fica com 1,0. A lista de mudanças desabilitadas do `bindApplication` deixa de estar vazia.
 - [ ] 5. Nova captura de referência do Counter, para a AET-169 (G9.2 e G9.9), e a matriz do M00 no encerramento, com aprovação conforme o ADR 075.
 
