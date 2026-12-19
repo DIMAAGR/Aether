@@ -1938,6 +1938,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let direct_server = server_bootstrap_probe
         && std::env::var_os("AETHER_TEST_DIRECT_SERVER").as_deref()
             == Some(std::ffi::OsStr::new("1"));
+    // AET-170 step 6: an admitted user app receives in its ART what r1's
+    // nativePostForkChild and applicationInit give it, before any app code.
+    // FrameworkProbe is on the boot class path, in the platform domain.
+    let specialization = visual
+        .filter(|_| probe_app && ui_start.is_some())
+        .map(|app| {
+            let target = app.target_sdk();
+            let disabled = aether::android::runtime::art_disabled_changes(target)
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            (
+                format!("target-sdk={target}"),
+                format!("art-disabled={disabled}"),
+            )
+        });
     let mut art_argv = vec![
         art_entry,
         "-Xint",
@@ -2025,6 +2042,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         FRAMEWORK_ASSET_MANAGER,
                         seq.as_str(),
                     ]);
+                    if let Some((target, disabled)) = &specialization {
+                        art_argv.insert(1, aether::android::runtime::USER_APP_HIDDEN_API_POLICY);
+                        art_argv.extend([target.as_str(), disabled.as_str()]);
+                    }
                 } else {
                     art_argv.extend([
                         "activity-thread",
@@ -2461,7 +2482,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
                         &artifacts.join("framework-probe/visual-v2/worker/classes.dex"),
-                        "0c42c6bb80e10f131977675d38646f12a2c458458d7faf01a11be1f9af64f240",
+                        "439eca7b04f861a7fb1748bcbf2979ec0b4509ff22d1299d998c3164c7175ed8",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {
