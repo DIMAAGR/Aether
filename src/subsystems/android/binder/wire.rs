@@ -166,6 +166,16 @@ impl<'a> Reader<'a> {
     }
 
     /// The strict mode policy and work source belong to the caller's runtime.
+    /// The interface token without checking it: strict mode, work source,
+    /// header and descriptor. For observation only, never for authorization.
+    pub(crate) fn descriptor(&mut self) -> io::Result<String> {
+        self.take(8)?;
+        if self.i32()? as u32 != INTERFACE_HEADER {
+            return Err(invalid());
+        }
+        self.string()
+    }
+
     pub(crate) fn interface(&mut self, descriptor: &str) -> io::Result<()> {
         self.take(8)?;
         if self.i32()? as u32 != INTERFACE_HEADER || self.string()? != descriptor {

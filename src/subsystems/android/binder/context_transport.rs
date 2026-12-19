@@ -1127,6 +1127,7 @@ fn serve_endpoint(
                                         settings_read: false,
                                         window_add: false,
                                         allocate_graphics: false,
+                                        lookup: None,
                                     },
                                     handle,
                                     code,

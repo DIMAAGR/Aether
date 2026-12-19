@@ -8,6 +8,7 @@ use super::{
     offers::{Offer, PackageOffers},
     parcel::{Caller, Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
+    transaction_count::TransactionCount,
 };
 use crate::{
     platforms::{process_identity::ProcessIdentity, unix_rights},
@@ -127,6 +128,7 @@ impl Drop for RemoteLease {
 /// Autoridade compartilhada do domínio experimental, fora dos workers.
 pub(super) struct Authority {
     first_use: Option<Box<FirstUse>>,
+    transactions: Option<Box<TransactionCount>>,
     pub(super) package_offers: Option<Mutex<PackageOffers>>,
     policy: Mutex<Policy>,
     context: Mutex<Context>,
@@ -142,6 +144,7 @@ impl Authority {
     pub(super) fn new(channel: UnixStream, readiness: Option<Readiness>) -> std::io::Result<Self> {
         Ok(Self {
             first_use: FirstUse::enabled(),
+            transactions: TransactionCount::enabled(),
             package_offers: None,
             policy: Mutex::new(Policy::new(channel)?),
             context: Mutex::new(Context {
@@ -998,6 +1001,16 @@ impl Authority {
             .first_use
             .as_ref()
             .and_then(|_| FirstUse::lookup(target.principal, code, &parcel));
+        if let Some(count) = &self.transactions {
+            count.call(
+                endpoint.principal,
+                target.principal,
+                &parcel.bytes,
+                code,
+                flags & super::parcel::ONE_WAY != 0,
+            );
+            source.lookup = TransactionCount::lookup(target.principal, code, &parcel.bytes);
+        }
         let sender = (endpoint.pid, endpoint.principal);
         parcel.transfer(endpoint, source.tid, &target, |file| {
             if file {
@@ -1120,6 +1133,15 @@ impl Authority {
             && (parcel.bytes.len() != 4 || !parcel.offsets.is_empty() || parcel.file.is_some())
         {
             return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        // A null binder is written without an object offset (libbinder
+        // flattenBinder), so a lookup reply with no object found no service.
+        if let (Some(count), Some(name)) = (&self.transactions, &caller.lookup)
+            && matches!(endpoint.principal, FixturePrincipal::ServiceManager)
+            && !status_reply
+            && parcel.offsets.is_empty()
+        {
+            count.absent(caller.endpoint.principal, name.clone());
         }
         let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
         if caller.transaction.strong_count() == 0 {

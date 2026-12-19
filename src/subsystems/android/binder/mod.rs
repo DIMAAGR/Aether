@@ -10,6 +10,7 @@ mod offers;
 mod parcel;
 pub(crate) use node_refs::{STRONG, WEAK};
 mod policy;
+mod transaction_count;
 #[cfg(feature = "keystore")]
 pub(crate) use policy::visual_property_policy;
 pub(crate) mod wire;

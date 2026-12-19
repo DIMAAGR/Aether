@@ -394,6 +394,8 @@ pub(super) struct Caller {
     pub settings_read: bool,
     pub window_add: bool,
     pub allocate_graphics: bool,
+    // A Service Manager lookup observed by the on-demand count (AET-169).
+    pub lookup: Option<String>,
 }
 
 pub(super) struct Incoming {
