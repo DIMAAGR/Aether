@@ -231,6 +231,35 @@ impl SessionAreas {
         }
     }
 
+    /// `sys.powerctl` is a command to init. The broker routes it here only
+    /// for the caller it identified as the SystemServer, the writer in
+    /// `ShutdownThread` → `PowerManagerService.lowLevelShutdown`. Publishing it
+    /// tells the supervisor that the framework finished its own sequence. No
+    /// host power action follows, and it never proves the drain by itself.
+    pub(super) fn request_power(
+        &mut self,
+        publisher: &Publisher,
+        value: &[u8],
+        authorize: impl FnOnce(&str) -> io::Result<bool>,
+    ) -> u32 {
+        let Some((context, _)) = self.info.resolve(POWER_CONTROL) else {
+            return DENIED;
+        };
+        if !matches!(authorize(context), Ok(true)) {
+            return DENIED;
+        }
+        let Some(value) = std::str::from_utf8(value).ok().filter(|v| power_request(v)) else {
+            return INVALID_VALUE;
+        };
+        match self.publish(publisher, context.to_owned(), POWER_CONTROL, value) {
+            Ok(status) => status,
+            Err(error) => {
+                eprintln!("property service: {POWER_CONTROL}: {error}");
+                SET_FAILED
+            }
+        }
+    }
+
     fn publish(
         &mut self,
         publisher: &Publisher,
@@ -280,6 +309,20 @@ fn legal_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"._@:-".contains(&byte))
+}
+
+/// Name of init's power command, published only through `request_power`.
+pub(crate) const POWER_CONTROL: &str = "sys.powerctl";
+
+/// The values `PowerManagerService.lowLevelShutdown` and `lowLevelReboot`
+/// write: the command, then an optional reason after a comma.
+fn power_request(value: &str) -> bool {
+    let (command, reason) = value.split_once(',').unwrap_or((value, ""));
+    matches!(command, "shutdown" | "reboot")
+        && reason.len() <= 64
+        && reason
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_,.:".contains(&byte))
 }
 
 fn valid_type(kind: &str, value: &str) -> bool {
@@ -566,5 +609,16 @@ mod tests {
             assert_ne!(status, [0; 4]);
         }
         Ok(())
+    }
+
+    #[test]
+    fn power_command_accepts_only_init_shutdown_and_reboot_values() {
+        for value in ["shutdown,", "shutdown,aether-session", "reboot", "reboot,userrequested"] {
+            assert!(power_request(value), "{value}");
+        }
+        let long = format!("shutdown,{}", "r".repeat(65));
+        for value in ["", "shutdown x", "reboot,a;b", "thermal-shutdown", "shutdown,\n", &long] {
+            assert!(!power_request(value), "{value}");
+        }
     }
 }

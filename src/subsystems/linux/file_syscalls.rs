@@ -203,6 +203,44 @@ fn explicit_times(bytes: [u8; 32]) -> Result<Result<std::fs::FileTimes, i64>, Pe
         .set_modified(times[1])))
 }
 
+/// fchownat from the SystemServer under /data/system, as `FileUtils.setPermissions`
+/// does after an AtomicFile commit (PackageManagerService.shutdown writes the
+/// package usage with uid system and gid package_info). Aether keeps no group
+/// for arbitrary private files: an existing file answers EPERM, which the
+/// caller logs and survives, a missing one ENOENT. The package list keeps its
+/// fchown by descriptor. Anything else stays out of the contract.
+pub(super) fn system_file_owner(args: [u64; 6]) -> Result<i64, Pending> {
+    const SYSTEM: u32 = 1000;
+    const PACKAGE_INFO: u32 = 1032;
+    const UNCHANGED: u32 = u32::MAX;
+    let (uid, gid, flags) = (args[2] as u32, args[3] as u32, args[4]);
+    if args[0] as i32 != -100
+        || flags != 0
+        || ![SYSTEM, UNCHANGED].contains(&uid)
+        || ![SYSTEM, PACKAGE_INFO, UNCHANGED].contains(&gid)
+    {
+        return Err(Pending("fchownat fora do contrato"));
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if !files
+            .binder_domain()
+            .is_some_and(|domain| domain.is_system_server())
+            || !name.starts_with(b"/data/system/")
+            || name[1..]
+                .split(|byte| *byte == b'/')
+                .any(|part| matches!(part, b"" | b"." | b".."))
+        {
+            return Err(Pending("fchownat fora do diretório de sistema admitido"));
+        }
+        Ok(if files.has_path(name) || files.by_path(name).is_some() {
+            -1 // EPERM
+        } else {
+            -2 // ENOENT
+        })
+    })
+}
+
 pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -222,6 +260,19 @@ pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i
         };
         if let Some(outcome) = volume {
             return Ok(outcome);
+        }
+        // Linux walks a relative path from the working directory. A first
+        // component that no guest view knows fails there with ENOENT, as for
+        // GameManagerSettings' chmod of `AtomicFile[...]` (its toString()).
+        if args[0] as i32 == -100 && !name.starts_with(b"/") {
+            let first = name.split(|byte| *byte == b'/').next().unwrap_or_default();
+            if let Some(path) = super::runtime::child_of_cwd(first)
+                && !files.has_path(&path)
+                && files.by_path(&path).is_none()
+                && !matches!(files.filesystem_by_path(&path), Ok(Some(_)))
+            {
+                return Ok(-2);
+            }
         }
         let root = b"/data/system";
         if !files

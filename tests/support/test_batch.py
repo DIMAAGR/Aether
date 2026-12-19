@@ -157,6 +157,46 @@ class Batch(unittest.TestCase):
             self.assertIn("managed.stderr:2", log)
             self.assertNotIn("Thread-12", log)
 
+    def test_an_uncaught_java_thread_exception_is_a_masked_fatal(self):
+        dead = ('Exception in thread "batterystats-handler" java.lang.UnsatisfiedLinkError: '
+                "No implementation found for boolean nativeIsSupportedFeature()\n")
+        quoted = 'I tag: message mentions Exception in thread "x" mid-line\n'
+        def session(lines):
+            def action(path):
+                path.mkdir(parents=True, exist_ok=True)
+                (path / "server.stderr").write_text(lines)
+            return action
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("dead", "A", "handler died", session(dead)),
+                     Case("quoted", "A", "mention only", session(quoted))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = {r["name"]: r for r in map(json.loads, (root / "results.jsonl").read_text().splitlines())}
+            self.assertEqual(rows["dead"]["reason"], "falha fatal mascarada: exceção não capturada")
+            self.assertEqual(rows["quoted"]["status"], "APPROVED")
+
+    def test_a_lab_session_named_relative_to_the_checkout_is_scanned(self):
+        import batch
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            lab = root / "target/differential/aet-030-window-manager-verified-0123abcd"
+            lab.mkdir(parents=True)
+            (lab / "managed.stderr").write_text('Exception in thread "x" java.lang.Error\n')
+            case = root / "batch/reopen"
+            case.mkdir(parents=True)
+            (case / "stdout.log").write_text(
+                "target/differential/aet-030-window-manager-verified-0123abcd\n"
+                "target/differential/aet-030-window-manager-verified-ffffffff\n")
+            self.assertEqual(batch.sessions(case, root), [case, lab])
+            original = batch.ROOT
+            batch.ROOT = root
+            try:
+                found = batch.fatal(case)
+            finally:
+                batch.ROOT = original
+            self.assertEqual([(label, stream.name, number) for label, stream, number in found],
+                             [("exceção não capturada", "managed.stderr", 1)])
+
     def test_an_unknown_expected_fatal_category_never_starts(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(ValueError):

@@ -769,12 +769,23 @@ impl Authority {
             .as_ref()
             .and_then(|session| session.lock().ok())
             .map_or(0x0024, |mut session| {
-                session.set(name, value, durable, |target| {
+                let authorize = |target: &str| {
                     self.policy
                         .lock()
                         .map_err(|_| ErrorKind::Other)?
                         .set_property(identity, target)
-                })
+                };
+                // Init's power command is accepted only from the SystemServer,
+                // whose ShutdownThread writes it last. Other callers keep the
+                // failure of a session without init actions.
+                if name == crate::subsystems::android::properties::POWER_CONTROL.as_bytes() {
+                    return if matches!(identity, FixturePrincipal::SystemServer) && durable {
+                        session.request_power(value, authorize)
+                    } else {
+                        0x0024
+                    };
+                }
+                session.set(name, value, durable, authorize)
             })
     }
 
@@ -1009,6 +1020,7 @@ impl Authority {
                     flags & super::parcel::ONE_WAY == 0 && Arc::ptr_eq(&caller.endpoint, &target)
                 })
                 .map(|caller| caller.transaction.clone()),
+            queued: std::time::Instant::now(),
         }));
         if result.is_ok() {
             if let (Some(gate), Some(Offer(_, name))) = (packages, &offer)

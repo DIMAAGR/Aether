@@ -20,7 +20,7 @@ mod readiness;
 mod service;
 pub(crate) use reader::PropertyReader;
 pub(crate) use readiness::{Readiness, SessionProduct, serve_readiness};
-pub(crate) use service::{PropertyClient, SessionAreas, serve_participant};
+pub(crate) use service::{POWER_CONTROL, PropertyClient, SessionAreas, serve_participant};
 
 const AREA_SIZE: usize = 128 * 1024;
 const HEADER_SIZE: usize = 128;

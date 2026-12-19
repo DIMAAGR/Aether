@@ -209,6 +209,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         276 => super::file_syscalls::private_rename(args, args[4] as u32),
         34 => readonly_system_directory(args, true),
         53 => readonly_system_directory(args, false),
+        54 => super::file_syscalls::system_file_owner(args),
         26 => super::inotify::create(args),
         27 => super::inotify::add(args),
         28 => super::inotify::remove(args),

@@ -105,6 +105,64 @@ STARTREG_REGISTRATIONS = (
 )
 
 
+# AET-157. BatteryStatsService's handler thread collects CPU power stats
+# through the original r1 CpuPowerStatsCollector over libtimeinstate. Without
+# it the thread dies at boot, and the shutdown waits on it forever.
+CPU_POWER_STATS = (
+    ("6fc43749a34a4ec14d22dfd553abc30c9b1c0e343c6d2afbf302d789433ca2de", "frameworks/base",
+     "services/core/jni/com_android_server_power_stats_CpuPowerStatsCollector.cpp"),
+    ("cbdde5e936d9a923392a82df8ac25f49b8b68b349d31a235b2fffc4cd5243e20", "frameworks/native",
+     "libs/cputimeinstate/cputimeinstate.h"),
+)
+
+
+def upstream_source(digest, repo, path):
+    """The r1 file from the store, fetched once and verified before use."""
+    store = ARTIFACTS["Store"]()
+    target = store.object_path(digest)
+    if not target.exists():
+        with tempfile.TemporaryDirectory() as work:
+            encoded = Path(work) / "source.b64"
+            subprocess.run(["curl", "-fsSL", "--max-time", "30", "-o", encoded,
+                            f"https://android.googlesource.com/platform/{repo}/+/android-15.0.0_r1/{path}?format=TEXT"],
+                           check=True)
+            decoded = Path(work) / "source"
+            subprocess.run(["base64", "-D", "-i", encoded, "-o", decoded], check=True)
+            store.put(decoded, digest)
+    data = target.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"unexpected r1 source: {path}")
+    return data
+
+
+def cpu_power_stats(stage, system, arguments, registrar):
+    source, header = (upstream_source(*entry) for entry in CPU_POWER_STATS)
+    folder = Path("cpu-power-stats")
+    (stage / folder).mkdir()
+    (stage / folder / "cputimeinstate.h").write_bytes(header)
+    # core_jni_helpers.h is libandroid_runtime's; the unit uses only JNIHelp and status_t.
+    include = b'#include "core_jni_helpers.h"\n'
+    if source.count(include) != 1:
+        raise ValueError("unexpected CpuPowerStatsCollector includes")
+    (stage / folder / "CpuPowerStatsCollector.cpp").write_bytes(
+        source.replace(include, b"#include <nativehelper/JNIHelp.h>\n#include <utils/Errors.h>\n"))
+    library = (system / "libtimeinstate.so").read_bytes()
+    if hashlib.sha256(library).hexdigest() != "de30dd0589cec495dde837d2f71d6647f7260a86457def817223edd9691a3c1a":
+        raise ValueError("unexpected libtimeinstate.so")
+    (stage / "libtimeinstate.so").write_bytes(library)
+    arguments.extend([f"-I{folder}", str(folder / "CpuPowerStatsCollector.cpp"), "libtimeinstate.so"])
+    text = registrar.read_text()
+    private = "    if (!register_private_display(env)) return JNI_ERR;"
+    declaration = "int register_android_view_SurfaceSession(JNIEnv*);"
+    if text.count(private) != 1 or text.count(declaration) != 1:
+        raise ValueError("unexpected SurfaceSession registrar")
+    text = text.replace(declaration,
+        "int register_android_server_power_stats_CpuPowerStatsCollector(JNIEnv*);\n" + declaration)
+    registrar.write_text(text.replace(private,
+        "    if (android::register_android_server_power_stats_CpuPowerStatsCollector(env) != 0 || "
+        "env->ExceptionCheck()) return JNI_ERR;\n" + private))
+
+
 def canonical_runtime(stage, system, arguments, registrar, original):
     """Drop the runtime copies; keep hosted overrides, registered after startReg.
 
@@ -277,6 +335,7 @@ def main():
                         "register_android_view_SurfaceControl", "register_android_window_ScreenCapture",
                         "register_com_android_internal_content_NativeLibraryHelper",
                         *(("register_android_view_VelocityTracker",) if args.visual else ())))
+                    cpu_power_stats(stage, args.audio_policy, arguments, registrar)
                 power = stage / next(arg for arg in arguments if arg.endswith("/power_init_input.cpp"))
                 boost = (ROOT / source.with_name("power_boost.inc")).read_bytes()
                 if hashlib.sha256(boost).hexdigest() != "cde9d788325b035d7f929d080e1e5588bc8adcf10d8cddcf32cb3ebd13f44153":

@@ -9,9 +9,15 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
     // Registered on the system main queue before requesting idle. Only a
     // wakeup for the private shell. The receiver never grants CE or launches.
     private boolean consumed;
+    // Set only on the result receiver of the ordered ACTION_SHUTDOWN.
+    private java.util.concurrent.CountDownLatch shutdownDelivered;
 
     @Override
     public void onReceive(android.content.Context context, android.content.Intent intent) {
+        if (shutdownDelivered != null) {
+            shutdownDelivered.countDown();
+            return;
+        }
         if (consumed || !android.content.Intent.ACTION_USER_UNLOCKED.equals(intent.getAction())
                 || intent.getIntExtra("android.intent.extra.user_handle", -1) != 0) return;
         consumed = true;
@@ -323,6 +329,79 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
         System.out.println("headless: package queue drained");
     }
 
+    private static final int SHUTDOWN = 0x53;
+
+    // Gate OUT of the session (AET-157). ShutdownThread.run's own steps, each
+    // through the original method, in its order. Its ProgressDialog needs HWUI
+    // and a display event receiver, absent here, and there are no radios or
+    // vibrator, so those three steps are the only ones left out. The last step
+    // writes sys.powerctl, which the supervisor observes. It never proves the
+    // drain: the supervisor checks that separately before Free.
+    // One shutdown step on its own thread. A step that outlives its deadline is
+    // reported with its Java stack and those of the framework threads it may
+    // wait on. ART suspends them by checkpoint, without a signal. The caller
+    // then never writes sys.powerctl: the supervisor records the drain expired.
+    private static boolean step(String name, long deadline, java.util.concurrent.Callable<?> body)
+            throws Exception {
+        Throwable[] failure = new Throwable[1];
+        Thread worker = new Thread(() -> {
+            try {
+                body.call();
+            } catch (Throwable error) {
+                failure[0] = error;
+            }
+        }, "aether-shutdown-" + name);
+        worker.start();
+        worker.join(deadline);
+        if (failure[0] != null) throw new IllegalStateException("shutdown step " + name, failure[0]);
+        if (!worker.isAlive()) return true;
+        System.out.println("headless: shutdown step " + name + " blocked");
+        for (java.util.Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+            Thread thread = entry.getKey();
+            String trace = java.util.Arrays.toString(entry.getValue());
+            if (thread == worker || trace.contains("BatteryStats") || trace.contains("power.stats")
+                    || thread.getName().toLowerCase(java.util.Locale.ROOT).contains("batterystats")) {
+                System.err.println("aether-shutdown: " + thread.getName() + " " + thread.getState());
+                for (StackTraceElement frame : entry.getValue()) System.err.println("aether-shutdown: \tat " + frame);
+            }
+        }
+        return false;
+    }
+
+    private static void requestShutdown() throws Exception {
+        System.out.println("headless: shutdown requested");
+        Class<?> thread = Class.forName("android.app.ActivityThread");
+        Object current = thread.getMethod("currentActivityThread").invoke(null);
+        android.content.Context context = (android.content.Context)
+                thread.getMethod("getSystemContext").invoke(current);
+        // 1. ACTION_SHUTDOWN to registered receivers, foreground, at most 10 s.
+        HeadlessServer result = new HeadlessServer();
+        result.shutdownDelivered = new java.util.concurrent.CountDownLatch(1);
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_SHUTDOWN);
+        intent.addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND
+                | android.content.Intent.FLAG_RECEIVER_REGISTERED_ONLY);
+        android.os.UserHandle all = (android.os.UserHandle) android.os.UserHandle.class.getField("ALL").get(null);
+        context.sendOrderedBroadcastAsUser(intent, all, null, result, null, 0, null, null);
+        if (!result.shutdownDelivered.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+            System.out.println("headless: shutdown broadcast timed out");
+        }
+        // 2. ActivityManager: activities to sleep, AppOps, UsageStats, BatteryStats, ProcessStats.
+        Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
+        if (!step("activity", 12_000, () -> am.getClass().getMethod("shutdown", int.class).invoke(am, 10_000))) return;
+        // 3. The real PackageManagerService.shutdown, through its local interface.
+        Object binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String.class).invoke(null, "package");
+        ClassLoader services = binder.getClass().getClassLoader();
+        Class<?> internal = Class.forName("android.content.pm.PackageManagerInternal", false, services);
+        Object pm = Class.forName("com.android.server.LocalServices", false, services)
+                .getMethod("getService", Class.class).invoke(null, internal);
+        if (!step("package", 8_000, () -> internal.getMethod("shutdown").invoke(pm))) return;
+        System.out.println("headless: framework shutdown completed");
+        // 4. lowLevelShutdown writes sys.powerctl for init, here the supervisor.
+        Class.forName("com.android.server.power.PowerManagerService", false, services)
+                .getMethod("lowLevelShutdown", String.class).invoke(null, "aether-session");
+    }
+
     public static void main(String[] args) throws Exception {
         Thread listener = new Thread(() -> {
             try {
@@ -347,17 +426,23 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
                     throw new IllegalStateException("no local storage handler");
                 }
                 boolean drainPending = command == 9 && visualInput();
-                if (request >= 5 && (drainPending || System.in.read() == DRAIN_PACKAGES)) {
+                int next = drainPending ? DRAIN_PACKAGES : System.in.read();
+                if (request >= 5 && next == DRAIN_PACKAGES) {
                     drainPackages();
+                    next = System.in.read();
                 }
                 // Fault control on a disposable environment only. Request the
                 // upstream handler reset after the real unlock and app cycle.
-                if (request == 3 && System.in.read() == 4) {
+                if (request == 3 && next == 4) {
                     Object local = read(storage, "mStorageManagerInternal");
                     Method reset = local.getClass().getDeclaredMethod("resetUser", int.class);
                     reset.setAccessible(true);
                     reset.invoke(local, 0);
+                    next = System.in.read();
                 }
+                // The supervisor's last command in every mode. It never
+                // replaces the drain above until the matrix approves it.
+                if (next == SHUTDOWN) requestShutdown();
             } catch (Exception error) {
                 error.printStackTrace(System.err);
             }

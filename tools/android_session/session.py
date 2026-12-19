@@ -732,7 +732,8 @@ class HostedWorker:
         self.query(b"T", 13)
 
     def signal_step(self, action):
-        self.control.settimeout(95 if action == b"V" else 5)
+        # S waits in the Core for the framework's own shutdown (AET-157).
+        self.control.settimeout(95 if action == b"V" else 35 if action == b"S" else 5)
         self.control.sendall(action)
         if self.control.recv(1) != b"+":
             raise RuntimeError("worker refused signal")
@@ -1864,6 +1865,52 @@ def drain_packages(server, logs):
     if server.poll() is not None:
         raise RuntimeError("lost package manager at withdrawal")
     activation_event(logs, "package.drained")
+
+
+SHUTDOWN_DEADLINE = 30
+
+
+def verify_drained(system):
+    """An interrupted JournaledFile or AtomicFile write leaves its .tmp or .new."""
+    found = []
+    for directory, subdirectories, files in os.walk(system):
+        if len(Path(directory).relative_to(system).parts) >= 3:
+            subdirectories.clear()
+        found += [Path(directory, name) for name in files if name.endswith((".tmp", ".new"))]
+    if found:
+        raise RuntimeError(f"drenagem incompleta: {len(found)} escrita(s) interrompida(s), "
+                           f"primeira {found[0].relative_to(system)}")
+
+
+def request_shutdown(server, logs):
+    """Gate OUT of the session (AET-157). The original PowerManagerService
+    runs ShutdownThread to its last write, sys.powerctl. Neither that value
+    nor the return of shutdown proves the drain: it is checked separately.
+    The Rust owner does both for its SystemServer; the LAB process here."""
+    activation_event(logs, "session.shutdown.requested", server)
+    if isinstance(server, HostedWorker):
+        server.signal_step(b"S")
+    else:
+        server.stdin.write(b"S")
+        server.stdin.flush()
+        await_line(server, logs / "managed.stdout", "headless: shutdown requested", 10, suffix=True)
+        area = logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+        deadline = time.monotonic() + SHUTDOWN_DEADLINE
+        while True:
+            if server.poll() is not None:
+                raise RuntimeError("SystemServer exited before sys.powerctl")
+            data = area.read_bytes() if area.exists() else b""
+            try:
+                value = property_value(data, b"sys.powerctl") if b"sys.powerctl\0" in data else b""
+            except AssertionError:
+                value = b""  # being written
+            if value:
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError("drenagem expirada")
+            time.sleep(0.02)
+        verify_drained(logs / "session/data/system")
+    activation_event(logs, "session.drain.completed", server)
 
 
 def await_user_commit(user_store, previous, logs, timeout=5, *, packages=False):
@@ -3173,7 +3220,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if companions:
             # Each new boot owns its volatile areas. PowerManagerService and
             # PackageWatchdog derive values from UserManager and uptime.
-            for context in ("retaildemo_prop", "crashrecovery_prop"):
+            # powerctl_prop holds init's power command, the session's Gate OUT.
+            for context in ("retaildemo_prop", "crashrecovery_prop", "powerctl_prop"):
                 mutable.append(context)
                 with (areas / f"u:object_r:{context}:s0").open("xb") as area:
                     area.write(empty_area)
@@ -4128,6 +4176,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if LAB:
                     expected = health_answers()
                     check_health(observe_health("active", "system_server", expected), expected)
+                drained = False
                 if launching_activity:
                     # destroy finishes an Activity, not a cached Android process.
                     # Require all seven callbacks or a separate negative control.
@@ -4137,6 +4186,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     elif not observe_locked:
                         if direct and package_storage and (visual_launch or (setup and install_activity[1] in VISUAL_FILES)):
                             drain_packages(probe, logs)
+                            drained = True
                         await_user_commit(user_store, boot_notice.result(timeout=1), logs,
                                           packages=package_storage)
                         # Darwin discards proc_pid_rusage counters once a child exits.
@@ -4181,6 +4231,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     # SystemServer withdrawal may itself terminate the app.
                     # Snapshot loss before revocation, then check -15 normally.
                     visual_lost = visual_launch and app_started.result().poll() is not None
+                    # Only the private HeadlessServer controller takes S. The Rust
+                    # owner accepts it after the package drain (Step::Drained).
+                    if (direct and not (control_case or late_reset or setup or observe_locked or transient_locked)
+                            and (LAB or drained)):
+                        request_shutdown(probe, logs)
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")

@@ -226,6 +226,38 @@ Pedido do mantenedor:
 | Reversão | Reverter o commit. A drenagem `P` fica até a matriz passar |
 | Revisão | Se o `ShutdownThread` exigir componente ausente sem equivalente honesto (diálogo, rádio), registrar e decidir com o mantenedor antes de contornar |
 
+### Resultado do build 54 (19/12)
+
+**Sequência implementada.** O passo `S` chega ao `HeadlessServer`, que executa os passos do `ShutdownThread.run` do r1, cada um pelo método original e na ordem original:
+
+1. `ACTION_SHUTDOWN` ordenado, com `FOREGROUND` e `REGISTERED_ONLY`, por até 10 s;
+2. `IActivityManager.shutdown(10000)`, que cobre ATM, AppOps, UsageStats, BatteryStats e ProcessStats;
+3. `PackageManagerInternal.shutdown()`;
+4. `PowerManagerService.lowLevelShutdown`, que grava `sys.powerctl`.
+
+Cada passo roda numa thread com prazo. Ao expirar, o passo imprime as pilhas Java das threads envolvidas e não grava `sys.powerctl`. O supervisor só aceita o valor `shutdown|reboot[,motivo]` do `system_server` durável. Depois verifica o inventário (`*.tmp`, `*.new`) antes do Free.
+
+**Desvio a revisar pelo mantenedor.** A condição de revisão da linha acima foi atingida. `IPowerManager.shutdown` abre o `ProgressDialog` do `ShutdownThread`, que exige HWUI e Choreographer. Sem display, a inicialização falha (status −19), o HWUI aborta e a sessão termina com sinal. Os passos foram compostos sem o diálogo, sem os rádios (não há nenhum) e sem a vibração (não há vibrador). Os demais são os métodos originais. A alternativa seria um `SystemUI` que trate o diálogo. Fica para quando houver display no SystemServer.
+
+**Causas encontradas e corrigidas no caminho, cada uma com evidência no lote indicado:**
+
+| Sintoma | Causa | Correção |
+|---|---|---|
+| `am.shutdown` preso em `BatteryStatsService.awaitCompletion` (`suites/m05/20261219-034616-c27d9988ee`) | A thread `batterystats-handler` morria no boot: JNI `CpuPowerStatsCollector$KernelCpuStatsReader.nativeIsSupportedFeature` ausente | Unidade r1 original `com_android_server_power_stats_CpuPowerStatsCollector.cpp` (6fc43749…) ligada no `libandroid_servers` canônico (`link-window-manager.py`), com `cputimeinstate.h` r1 (cbdde5e9…). Novo lock `8fe6e77e…` e RELRO no `art-images.tsv`. O `libtimeinstate` já era carregado pelo `libandroid_runtime`: **nenhuma biblioteca nova no processo**. Sem BPF, o original responde "sem suporte" e o coletor recua |
+| `ClassNotFoundException: PackageManagerInternal` | Classe dos serviços resolvida no carregador do framework | Carregador do `services` |
+| `sys.powerctl` com `ENOENT` | A sessão só cria as áreas de propriedade que usa, e `powerctl_prop` não existia | Área vazia e mutável `powerctl_prop` nas sessões gerenciada (`boot_files.rs`) e LAB (`session.py`) |
+| `syscall pendente nr=54` | `FileUtils.setPermissions` depois do `AtomicFile` do `PackageUsage` (`fchownat` system:package_info) | Contrato `system_file_owner`: só `system_server`, sob `/data/system`, uid e gid admitidos. EPERM para arquivo existente, porque o Aether não guarda grupo de arquivo privado arbitrário, e ENOENT para ausente. O `fchown` da lista de pacotes por descritor continua igual |
+| `syscall pendente nr=53` (GameManager) | `chmod("AtomicFile[...]")` relativo, o `toString()` do `AtomicFile` | ENOENT quando o primeiro componente relativo não existe em nenhuma visão do convidado, como no Linux |
+
+**Medido (lote `suites/m05/20261219-040828-afec1b2a69`).** Do Gate OUT à drenagem verificada: 435 ms em `reactivation` e 223 ms em `sandbox`, com `headless: framework shutdown completed` e `sys.powerctl` observado. Os casos de reset tardio não pedem o encerramento, por projeto.
+
+**Varredura do ADR 084 ampliada.** Foram dois acréscimos:
+
+- a categoria `exceção não capturada` (`^Exception in thread "`);
+- a leitura das sessões LAB pelo nome relativo. Antes elas só entravam no caso depois do lote e não eram lidas.
+
+O resultado são 7 threads do SystemServer mortas em todo caso com SystemServer, já presentes nos lotes dos builds 52 e 53. A bateria `host` do build 54 ficou em **3/8**. Os 5 casos reprovados falham só por essa categoria, e o fluxo de cada um terminou com o código esperado. **A estabilidade não está demonstrada.** A auditoria e a correção ficaram na [AET-168](168-auditoria-servicos-system-server.md), sem ampliar este build.
+
 ### Testes arquiteturais e comportamentais
 
 | Teste | Garante | Estado |
@@ -349,11 +381,12 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 - [ ] Q1, Q2 e Q3 junto do lote B da AET-156.
 - [x] Investigação do encerramento da sessão diante do Gate OUT e do Free, com proposta registrada (18/12).
 - [x] Gate OUT da sessão: aprovação do mantenedor, investigação complementar e plano com matriz (19/12).
-- [ ] E1. Serviço de propriedades: `sys.powerctl` do `system_server` vira aviso de uso único ao supervisor. Nega os outros papéis.
-- [ ] E2. `managed.rs`: passo `S` com Gate OUT, pedido, espera do aviso com prazo, verificação independente e Free. Eventos por fase.
-- [ ] E3. Controlador do SystemServer: `IPowerManager.shutdown` original pelo byte de controle.
-- [ ] E4. Verificação independente da drenagem: inventário, app e varredura fatal.
-- [ ] E5. Sessão Python: todos os modos pedem `S` antes do Free.
-- [ ] E6. Controles negativos de autoridade, prazo e interrupção.
+- [x] E1. Serviço de propriedades: `sys.powerctl` do `system_server` vira aviso de uso único ao supervisor. Nega os outros papéis.
+- [ ] E2. (Implementado no build 54 com testes unitários. Falta a validação viva no Counter visual, que exige o usuário ocioso.) `managed.rs`: passo `S` com Gate OUT, pedido, espera do aviso com prazo, verificação independente e Free. Eventos por fase.
+- [x] E3. Controlador do SystemServer: os passos originais do `ShutdownThread` pelo byte de controle, sem o diálogo (desvio registrado em "Resultado do build 54"). Build 54.
+- [ ] E4. Verificação independente da drenagem: inventário, app e varredura fatal. (Build 54: inventário `*.tmp`/`*.new` e varredura fatal. Faltam o estado do app e o contador Binder.)
+- [x] E5. Sessão Python: todos os modos com drenagem pedem `S` antes do Free (build 54). Os casos de reset tardio e de controle não pedem, por projeto.
+- [ ] E6. Controles negativos de autoridade, prazo e interrupção. (Build 54: controles offline de prazo, inventário e saída do servidor em `session_shutdown_test.py`, e teste unitário dos valores aceitos. Faltam `sys.powerctl` por `shell` ao vivo, SIGKILL no meio do `ShutdownThread` e a reabertura com integridade.)
 - [ ] E7. Matriz da fase 4 e retirada da drenagem `P` por reflexão.
 - [ ] E8. Retirada do grupo do app pelo supervisor (`kill(-pid)` hoje negado entre workers).
+- [ ] Achado de 19/12: [visual-protocol.sh](../tests/differential/visual-protocol.sh) quebrou desde 2ee5d5c9 (AET-149), com `NoSuchMethodException: HeadlessServer.visualInput(int)`. O método perdeu o argumento quando o pacote passou a vir do catálogo, e o teste não acompanhou. O teste não está em nenhuma bateria. Atualizar o teste para o protocolo atual, sem enfraquecer os casos.

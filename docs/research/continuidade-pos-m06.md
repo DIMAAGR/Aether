@@ -6,6 +6,29 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 01h15 · **Build 54: encerramento ordenado e varredura fatal ampliada.** Base 227aadf6.
+
+- **Entregue (AET-157 E1, E3 e E5; E2, E4 e E6 parciais).**
+  - A sessão LAB direta pede `S` ao controlador.
+  - O controlador executa os passos originais do `ShutdownThread`, sem o diálogo (desvio a revisar).
+  - O `sys.powerctl` é aceito só do `system_server`.
+  - O supervisor verifica o inventário antes do Free.
+  - Gate OUT → drenagem: 223–435 ms.
+- **Causas corrigidas no caminho:**
+  - `batterystats-handler` morto no boot: JNI r1 `CpuPowerStatsCollector`, sem biblioteca nova;
+  - carregador do `PackageManagerInternal`;
+  - área `powerctl_prop`;
+  - contratos de `fchownat` e de `chmod` relativo.
+- **Achado.** A varredura do ADR 084 não lia o `managed.stderr` das sessões LAB e não conhecia `Exception in thread`. Corrigida, ela mostra sete threads do SystemServer mortas desde antes do build 52. A bateria `host` ficou 3/8 por essa categoria. Pedido do mantenedor (19/12): auditar esses serviços sem ampliar o build 54. Tarefa [AET-168](../../tasks/168-auditoria-servicos-system-server.md) aberta na fase 1.
+- **Instrumentos de entrega tardia e spawn do pool:** nenhuma ocorrência na bateria `host`. Validar no A/B do desbloqueio.
+- **Próximo:**
+  - AET-168 A1–A2 (inventário e medição), que também alimenta H2 da regressão do desbloqueio;
+  - E2 vivo no Counter visual (usuário ocioso);
+  - E6 ao vivo;
+  - M1 da mídia;
+  - I4–I6.
+- **Reprodução:** `./target/release/aether test host`. Para varrer um caso: `batch.fatal(<pasta do caso>)`, com `tests/support` no `sys.path`.
+
 19/12, 00h40 · **Build 53: consultas de escalonamento e investigação do desbloqueio.** Base 734fb794.
 
 - **Pedido do mantenedor (19/12).** Aprovados:

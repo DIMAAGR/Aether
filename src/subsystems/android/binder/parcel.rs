@@ -403,6 +403,8 @@ pub(super) struct Incoming {
     pub target: ContextNode,
     pub reply: Caller,
     pub return_to: Option<Weak<()>>,
+    // When the call entered the target's inbox. Only a late pickup is reported.
+    pub queued: std::time::Instant,
 }
 
 pub(super) enum Message {

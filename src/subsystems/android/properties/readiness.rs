@@ -90,6 +90,17 @@ impl Readiness {
         })
     }
 
+    /// See `SessionAreas::request_power`. The caller has identified the SystemServer.
+    pub(crate) fn request_power(
+        &mut self,
+        value: &[u8],
+        authorize: impl FnOnce(&str) -> io::Result<bool>,
+    ) -> u32 {
+        self.session.as_mut().map_or(ERROR_SET_FAILED, |session| {
+            session.request_power(&self.property.publisher, value, authorize)
+        })
+    }
+
     pub(crate) fn update(&mut self, ready: bool) -> io::Result<()> {
         self.property
             .update(if ready { "true" } else { "false" })

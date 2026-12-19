@@ -95,6 +95,22 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### Build 54 · orderly session shutdown and a wider fatal scan (19/12/2026)
+
+[AET-157](../../tasks/157-qualidade-arquitetural.md#resultado-do-build-54-1912) closes the session through Gate OUT, drain and Free instead of a bare SIGTERM.
+
+- **What changed.**
+  - The private SystemServer controller runs the original `ShutdownThread` steps in order: `ACTION_SHUTDOWN`, `am.shutdown`, `PackageManagerInternal.shutdown` and `lowLevelShutdown`. The progress dialog is left out because it needs HWUI. This deviation awaits maintainer review.
+  - The property service accepts `sys.powerctl` only from the durable SystemServer, as a one-shot notice to the supervisor.
+  - The supervisor then checks the private inventory for interrupted writes before Free.
+  - The original r1 `CpuPowerStatsCollector` JNI is linked into the canonical `libandroid_servers` (lock `8fe6e77e…`). Its library, `libtimeinstate`, was already loaded. Without it the `batterystats-handler` thread died at boot and the shutdown waited on it forever.
+  - New honest Linux contracts: `fchownat` under `/data/system` (EPERM or ENOENT), and ENOENT for a relative `chmod` whose first component does not exist.
+- **Checks.**
+  - Unit tests: 475 passed, 5 ignored. Clippy reports no warnings. Offline shutdown controls pass 4/4, batch tests 14/14.
+  - Gate OUT to verified drain: 435 ms (`reactivation`) and 223 ms (`sandbox`).
+  - `aether test host`: **3/8** (`suites/m05/20261219-040828-afec1b2a69`). All five failures come from one category: SystemServer threads that died of uncaught exceptions. Each case's own flow finished with the expected exit code.
+- **Correction to builds 52 and 53.** The ADR 084 scan now reports uncaught Java thread exceptions and reads the LAB session logs, which it used to miss. Their "no fatal signature" result was incomplete. Seven SystemServer threads already died in every session of those builds. Stability is not demonstrated. [AET-168](../../tasks/168-auditoria-servicos-system-server.md) audits those services before any fix.
+
 ### Build 53 · guest scheduling queries and the unlock investigation (19/12/2026)
 
 [AET-156](../../tasks/156-binder-jni-canonico.md#investigação-causal-1912-antes-de-qualquer-otimização-pedido-do-mantenedor) follows the post-unlock regression of build 52 before any optimization.

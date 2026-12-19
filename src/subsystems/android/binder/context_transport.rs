@@ -1185,6 +1185,7 @@ fn serve_endpoint(
                         eligible_transaction(transactions.last(), transactions.len(), message)
                     })? {
                         Some(Message::Call(mut call)) => {
+                            late_pickup(endpoint, tid, &call);
                             received_slots
                                 .insert(slot, std::mem::take(&mut call.parcel.references));
                             let node = call.target;
@@ -1631,4 +1632,23 @@ fn verify_display_channels() -> io::Result<()> {
         worker.join().unwrap()?;
     }
     Ok(())
+}
+
+/// A call that waited for a free pool thread past this is reported once, at
+/// pickup, from the broker's own timestamps. No cost on the ordinary path.
+const LATE_PICKUP: std::time::Duration = std::time::Duration::from_millis(100);
+
+fn late_pickup(endpoint: &Endpoint, tid: i64, call: &super::parcel::Incoming) {
+    let waited = call.queued.elapsed();
+    if waited >= LATE_PICKUP {
+        eprintln!(
+            "binder: entrega tardia {} ms para pid={} tid={tid} code={} de pid={} uid={} oneway={}",
+            waited.as_millis(),
+            endpoint.pid,
+            call.code,
+            call.reply.endpoint.pid,
+            call.reply.endpoint.principal.uid(),
+            call.flags & ONE_WAY != 0
+        );
+    }
 }

@@ -12,6 +12,10 @@ enum Step {
     Select(u8),
     Window,
     Drain,
+    // The app's package writes were drained. Gate OUT may follow.
+    Drained,
+    // The original shutdown ran to sys.powerctl and the drain was verified.
+    Shutdown,
     Stop,
 }
 impl Step {
@@ -23,11 +27,16 @@ impl Step {
         Ok(())
     }
 
+    fn releasable(&self) -> bool {
+        matches!(self, Self::Drained | Self::Shutdown | Self::Stop)
+    }
+
     fn advance(&mut self, op: u8) -> io::Result<u8> {
         let (next, command) = match (&*self, op) {
             (Self::Select(n @ 9), b'V') => (Self::Window, *n),
             (Self::Select(n @ 5), b'V') => (Self::Drain, *n),
-            (Self::Window | Self::Drain, b'Q') => (Self::Stop, b'P'),
+            (Self::Window | Self::Drain, b'Q') => (Self::Drained, b'P'),
+            (Self::Drained, b'S') => (Self::Shutdown, SHUTDOWN),
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         };
         *self = next;
@@ -228,6 +237,61 @@ fn prepare(logs: &Path) -> io::Result<()> {
     )
 }
 
+/// The supervisor's Gate OUT command to the private SystemServer controller.
+const SHUTDOWN: u8 = b'S';
+/// ShutdownThread allows 10 s for ACTION_SHUTDOWN and 10 s for
+/// ActivityManager, then radios. Past this, the drain expired.
+const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(30);
+
+/// Wait for the SystemServer's own last write, `sys.powerctl`, while it is alive.
+fn await_power(logs: &Path, child: &mut Running) -> io::Result<String> {
+    use crate::subsystems::android::properties::{POWER_CONTROL, PropertyReader};
+    use std::time::Instant;
+    let deadline = Instant::now() + SHUTDOWN_DEADLINE;
+    let areas = PropertyReader::open(logs.join("session/dev/__properties__"))?;
+    loop {
+        if child.0.try_wait()?.is_some() {
+            return Err(io::Error::other("SystemServer exited before sys.powerctl"));
+        }
+        if let Some(value) = areas.get(POWER_CONTROL).filter(|v| !v.is_empty()) {
+            return Ok(value);
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "drenagem expirada"));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The framework's word is not proof. An interrupted JournaledFile or
+/// AtomicFile write leaves its `.tmp` or `.new` beside the real file.
+fn verify_drained(system: &Path) -> io::Result<()> {
+    fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) -> io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let name = entry.file_name();
+            let name = name.as_encoded_bytes();
+            if kind.is_dir() && depth > 0 {
+                walk(&entry.path(), depth - 1, found)?;
+            } else if kind.is_file() && (name.ends_with(b".tmp") || name.ends_with(b".new")) {
+                found.push(entry.path());
+            }
+        }
+        Ok(())
+    }
+    let mut found = Vec::new();
+    walk(system, 3, &mut found)?;
+    if let Some(first) = found.first() {
+        return Err(io::Error::other(format!(
+            "drenagem incompleta: {} escrita(s) interrompida(s), primeira {}",
+            found.len(),
+            first.strip_prefix(system).unwrap_or(first).display()
+        )));
+    }
+    Ok(())
+}
+
 const STAGES: [(&[u8], &str, u64); 3] = [
     (
         b"headless: storage handler ready with vold",
@@ -344,7 +408,7 @@ impl Server {
                     let relay = File::from(input.as_fd().try_clone_to_owned()?);
                     unix_rights::send_marked_file(control.as_fd(), &relay)?;
                 }
-                b'P' | b'T' if op[0] == b'P' || step == Step::Stop => {
+                b'P' | b'T' if op[0] == b'P' || step.releasable() => {
                     if services::request(&mut control, &mut child, true, op[0])? {
                         return if op[0] == b'T' {
                             Ok(())
@@ -375,6 +439,16 @@ impl Server {
                         stdin.write_all(&[&[byte][..], &identity].concat())?;
                     } else {
                         stdin.write_all(&[byte])?;
+                    }
+                    if action == b'S' {
+                        // Gate OUT: the framework's own sequence must end in
+                        // sys.powerctl, and the drain is checked apart from it.
+                        let value = await_power(&logs, &mut child)?;
+                        verify_drained(&logs.join("session/data/system"))?;
+                        if trace {
+                            child_sample::mark(&logs, "session.drain.completed")?;
+                        }
+                        eprintln!("managed: framework shutdown {value}, drain verified");
                     }
                     if action == b'V' {
                         let mut file = reader.take().ok_or(io::ErrorKind::InvalidData)?;
@@ -519,8 +593,33 @@ mod tests {
         assert_eq!(step.advance(b'V').unwrap(), 5);
         assert!(step.advance(b'V').is_err());
         assert_eq!(step.advance(b'Q').unwrap(), b'P');
-        assert_eq!(step, Step::Stop);
+        assert_eq!(step, Step::Drained);
+        assert!(step.releasable());
         assert!(step.advance(b'Q').is_err());
         assert!(step.advance(b'V').is_err());
+        assert_eq!(step.advance(b'S').unwrap(), SHUTDOWN);
+        assert_eq!(step, Step::Shutdown);
+        assert!(step.releasable());
+        assert!(step.advance(b'S').is_err());
+        // Installation has no private controller and is released directly.
+        assert!(Step::Stop.releasable() && Step::Stop.advance(b'S').is_err());
+        assert!(!Step::Select(5).releasable() && !Step::Window.releasable());
+    }
+
+    #[test]
+    fn interrupted_journals_fail_the_drain() -> io::Result<()> {
+        let root = std::env::temp_dir().join(format!("aether-drain-{}", std::process::id()));
+        let users = root.join("users/0");
+        fs::create_dir_all(&users)?;
+        fs::write(root.join("packages.list"), b"")?;
+        fs::write(root.join("packages.xml.reservecopy"), b"")?;
+        verify_drained(&root)?;
+        fs::write(users.join("settings.xml.new"), b"")?;
+        let error = verify_drained(&root).unwrap_err().to_string();
+        assert!(error.contains("users/0/settings.xml.new"), "{error}");
+        fs::remove_file(users.join("settings.xml.new"))?;
+        fs::write(root.join("packages.list.tmp"), b"")?;
+        assert!(verify_drained(&root).is_err());
+        fs::remove_dir_all(&root)
     }
 }

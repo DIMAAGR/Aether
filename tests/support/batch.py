@@ -77,17 +77,23 @@ def render(number, group, title, state, log):
 
 
 SESSION = re.compile(r"evidência (/.+/activity-[a-f0-9]{32})")
+# LAB sessions are named relative to the checkout and moved into the case
+# only after the batch (suite_store.collect): scan them where they are.
+LAB_SESSION = re.compile(r"target/differential/aet-030-window-manager-verified-[a-f0-9]{8}")
+ROOT = Path(__file__).resolve().parents[2]
 
 
-def sessions(path):
+def sessions(path, root=None):
     """Sessions under the case, and those its output names before suite_store collects them."""
     found = [path]
     for pattern in ("*/stdout.log", "*/*/stdout.log", "stdout.log"):
         for log in path.glob(pattern):
             for line in log.read_text(errors="replace").splitlines():
                 match = SESSION.fullmatch(line.strip())
-                if match and Path(match[1]).is_dir() and not Path(match[1]).is_symlink():
-                    found.append(Path(match[1]))
+                folder = Path(match[1]) if match else (
+                    (root or ROOT) / line.strip() if LAB_SESSION.fullmatch(line.strip()) else None)
+                if folder and folder.is_dir() and not folder.is_symlink():
+                    found.append(folder)
     return found
 
 
@@ -118,6 +124,8 @@ FATAL = (
     ("log fatal do Android", re.compile(rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +\d+ +\d+ F ")),
     ("exceção fatal Java", re.compile(rb"FATAL EXCEPTION")),
     ("sinal fatal", re.compile(rb"Fatal signal \d+")),
+    # Java's default handler: the thread died. Fatal in system_server (RuntimeInit).
+    ("exceção não capturada", re.compile(rb'^Exception in thread "')),
 )
 
 

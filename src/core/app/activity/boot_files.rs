@@ -68,7 +68,13 @@ fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> 
             "camera_config_prop",
         ]);
     }
-    names.extend(["retaildemo_prop", "crashrecovery_prop", "system_lmk_prop"]);
+    // powerctl_prop receives init's power command, the session's Gate OUT.
+    names.extend([
+        "retaildemo_prop",
+        "crashrecovery_prop",
+        "system_lmk_prop",
+        "powerctl_prop",
+    ]);
     let mut list = String::new();
     for name in names {
         let guest = path(name);
