@@ -6,7 +6,7 @@ use crate::subsystems::android::{
 
 /// The reference request read back into the arguments that vary. Object
 /// contents are skipped: they are pointers and handles of that run.
-fn read(bytes: &[u8]) -> BindApplication {
+pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplication {
     let mut r = Reader::new(bytes);
     let word = |r: &mut Reader<'_>| r.i32().unwrap();
     r.interface(DESCRIPTOR).unwrap();

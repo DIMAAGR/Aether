@@ -1,0 +1,448 @@
+//! The activity authority as a host Binder service (AET-169 G9.4–G9.6,
+//! G9.8): `activity`, `activity_task` and the `IActivityClientController`
+//! node, for one admitted app with one activity, in the order the r1
+//! reference drives them.
+//!
+//! - `attachApplication` from the process the composition started binds it:
+//!   `bindApplication`, then `setProcessState(CACHED_EMPTY)`.
+//! - `finishAttachApplication` starts the activity: launch and resume, top
+//!   resumed, then `setProcessState(TOP)`.
+//! - [`ActivityAuthority::finish`] ends it: top resumed lost and pause;
+//!   `activityPaused` brings the destroy.
+//!
+//! Calls from another process, out of order or naming another activity are
+//! refused. What the authority cannot answer faithfully is refused with
+//! `UnsupportedOperationException` and logged as `unanswered`.
+use super::{
+    bind::{self, BindApplication},
+    transaction::{self, Item, LaunchActivity, Token},
+};
+use crate::subsystems::android::binder::{
+    Parcel, STATUS_CODE, SharedRegion,
+    host_service::{Call, HostService, NODE, Service, push_binder},
+    wire::{Reader, Writer},
+};
+use std::{fs::File, io, sync::Arc};
+
+pub(crate) const ACTIVITY_MANAGER: &str = "android.app.IActivityManager";
+pub(crate) const ACTIVITY_TASK_MANAGER: &str = "android.app.IActivityTaskManager";
+pub(crate) const CLIENT_CONTROLLER: &str = "android.app.IActivityClientController";
+/// The nodes this authority exports.
+pub(crate) const ACTIVITY_MANAGER_NODE: u64 = NODE;
+pub(crate) const ACTIVITY_TASK_MANAGER_NODE: u64 = 2;
+pub(crate) const CONTROLLER_NODE: u64 = 3;
+pub(crate) const ACTIVITY_TOKEN: u64 = 4;
+const ASSIST_TOKEN: u64 = 5;
+const SHAREABLE_TOKEN: u64 = 6;
+const CALLER_INFO_TOKEN: u64 = 7;
+
+// IActivityManager.
+const ATTACH_APPLICATION: u32 = 25;
+const FINISH_ATTACH_APPLICATION: u32 = 26;
+/// Refused until the provider holder (G9.7).
+const GET_CONTENT_PROVIDER: u32 = 30;
+const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
+// IActivityTaskManager.
+const GET_ACTIVITY_CLIENT_CONTROLLER: u32 = 17;
+// IActivityClientController.
+const ACTIVITY_IDLE: u32 = 1;
+const ACTIVITY_RESUMED: u32 = 2;
+const ACTIVITY_TOP_RESUMED_STATE_LOST: u32 = 4;
+const ACTIVITY_PAUSED: u32 = 5;
+const ACTIVITY_DESTROYED: u32 = 7;
+const REPORT_SIZE_CONFIGURATIONS: u32 = 10;
+const GET_DISPLAY_ID: u32 = 21;
+const SET_TASK_DESCRIPTION: u32 = 46;
+// IApplicationThread.
+const SET_PROCESS_STATE: u32 = 41;
+/// `ActivityManager.PROCESS_STATE_*`.
+const PROCESS_STATE_TOP: i32 = 2;
+const PROCESS_STATE_CACHED_EMPTY: i32 = 19;
+
+const PING: u32 = 0x5f50_4e47;
+const INTERFACE: u32 = 0x5f4e_5446;
+const UNKNOWN_TRANSACTION: i32 = -74;
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_STATE: i32 = -5;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+
+/// What the authority needs from the app's process.
+pub(crate) trait App {
+    /// Keep its `IApplicationThread` past the call and learn of its death.
+    fn watch(&self, handle: u32) -> io::Result<()>;
+    /// Call it without waiting.
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()>;
+}
+
+impl App for HostService {
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        HostService::watch(self, handle, handle.into())
+    }
+
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        self.notify_parcel(handle, code, parcel)
+    }
+}
+
+/// The process the composition asked the zygote for, and what it will run.
+pub(crate) struct Start {
+    pub(crate) uid: u32,
+    pub(crate) pid: u32,
+    pub(crate) start_seq: i64,
+    pub(crate) bind: BindApplication,
+    /// The serialized system font map and its size.
+    pub(crate) font_map: Option<(Arc<File>, u64)>,
+    /// The launch item; the authority sets its tokens.
+    pub(crate) launch: LaunchActivity,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Starting,
+    Attached,
+    Resumed,
+    Pausing,
+    Destroying,
+    Destroyed,
+}
+
+/// `checkPermission(permission, uid, deviceId)` of the permission authority.
+pub(crate) type CheckPermission<'a> = Box<dyn Fn(&str, u32, i32) -> i32 + Send + 'a>;
+
+pub(crate) struct ActivityAuthority<'a, A: App> {
+    app: &'a A,
+    start: Start,
+    state: State,
+    thread: Option<u32>,
+    check_permission: CheckPermission<'a>,
+}
+
+enum Refusal {
+    Exception(i32, String),
+}
+
+fn malformed(_: io::Error) -> Refusal {
+    Refusal::Exception(EX_BAD_PARCELABLE, "malformed request".into())
+}
+
+fn unanswered(reason: impl Into<String>) -> Refusal {
+    Refusal::Exception(EX_UNSUPPORTED_OPERATION, reason.into())
+}
+
+fn out_of_order(state: State) -> Refusal {
+    Refusal::Exception(EX_ILLEGAL_STATE, format!("activity is {state:?}"))
+}
+
+fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
+    if request.is_empty() {
+        Ok(())
+    } else {
+        Err(malformed(io::ErrorKind::InvalidData.into()))
+    }
+}
+
+impl<'a, A: App> ActivityAuthority<'a, A> {
+    pub(crate) fn new(
+        app: &'a A,
+        start: Start,
+        check_permission: CheckPermission<'a>,
+    ) -> Self {
+        Self {
+            app,
+            start,
+            state: State::Starting,
+            thread: None,
+            check_permission,
+        }
+    }
+
+    fn send(&self, code: u32, parcel: Parcel) {
+        let Some(thread) = self.thread else {
+            return;
+        };
+        if let Err(error) = self.app.send(thread, code, parcel) {
+            eprintln!("activity-authority: send code={code} failed: {error}");
+        }
+    }
+
+    fn set_process_state(&self, state: i32) {
+        let mut writer = Writer::default();
+        writer.interface(bind::DESCRIPTOR).i32(state);
+        self.send(SET_PROCESS_STATE, Parcel::new(writer.bytes, Vec::new()));
+    }
+
+    fn schedule(&self, items: &[Item]) {
+        let (bytes, offsets) = transaction::schedule(items);
+        self.send(
+            transaction::SCHEDULE_TRANSACTION,
+            Parcel::new(bytes, offsets),
+        );
+    }
+
+    fn token() -> Token {
+        Token::Node(ACTIVITY_TOKEN)
+    }
+
+    /// The process has its thread: bind it.
+    fn attach(&mut self, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let thread = request.handle().map_err(malformed)?;
+        let seq = request.i64().map_err(malformed)?;
+        finish(request)?;
+        if self.state != State::Starting {
+            return Err(out_of_order(self.state));
+        }
+        if seq != self.start.start_seq {
+            return Err(Refusal::Exception(EX_SECURITY, "unknown start".into()));
+        }
+        self.app
+            .watch(thread)
+            .map_err(|_| Refusal::Exception(EX_ILLEGAL_STATE, "thread unavailable".into()))?;
+        self.thread = Some(thread);
+        self.state = State::Attached;
+        let (bytes, offsets) = self.start.bind.write();
+        let mut parcel = Parcel::new(bytes, offsets);
+        if let Some((file, size)) = &self.start.font_map {
+            parcel.file = Some(file.clone());
+            parcel.region = Some(SharedRegion::Fonts(*size));
+        }
+        self.send(bind::BIND_APPLICATION, parcel);
+        self.set_process_state(PROCESS_STATE_CACHED_EMPTY);
+        Ok(())
+    }
+
+    /// `ActivityTaskSupervisor.realStartActivityLocked` for the one activity.
+    fn launch(&mut self) {
+        let mut launch = self.start.launch.clone();
+        launch.token = Self::token();
+        launch.assist_token = Token::Node(ASSIST_TOKEN);
+        launch.shareable_activity_token = Token::Node(SHAREABLE_TOKEN);
+        launch.initial_caller_info_access_token = Token::Node(CALLER_INFO_TOKEN);
+        launch.activity_client_controller = Token::Null;
+        launch.task_fragment_token = Token::Null;
+        self.schedule(&[
+            Item::Launch(Box::new(launch)),
+            Item::Resume {
+                token: Self::token(),
+                proc_state: -1,
+                update_proc_state: false,
+                forward: true,
+                send_compat_fake_focus: false,
+            },
+        ]);
+        self.schedule(&[Item::TopResumedChange {
+            token: Self::token(),
+            on_top: true,
+        }]);
+        self.set_process_state(PROCESS_STATE_TOP);
+        self.state = State::Resumed;
+    }
+
+    /// The session ends: the activity loses the top and pauses as finishing.
+    pub(crate) fn finish(&mut self) {
+        if self.state != State::Resumed {
+            return;
+        }
+        self.state = State::Pausing;
+        self.schedule(&[
+            Item::TopResumedChange {
+                token: Self::token(),
+                on_top: false,
+            },
+            Item::Pause {
+                token: Self::token(),
+                finished: true,
+                user_leaving: false,
+                dont_report: false,
+                auto_entering_pip: false,
+            },
+        ]);
+    }
+
+    fn activity(request: &mut Reader<'_>) -> Result<(), Refusal> {
+        match request.nullable_local_binder().map_err(malformed)? {
+            Some(ACTIVITY_TOKEN) => Ok(()),
+            _ => Err(Refusal::Exception(EX_SECURITY, "unknown activity".into())),
+        }
+    }
+
+    fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, Refusal> {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        let mut reply = Writer::default();
+        let mut offsets = Vec::new();
+        reply.i32(0);
+        let own = call.uid == self.start.uid && call.pid == self.start.pid;
+        match (call.node, call.code) {
+            (ACTIVITY_MANAGER_NODE, CHECK_PERMISSION_FOR_DEVICE) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                let permission = request.string().map_err(malformed)?;
+                let _pid = request.i32().map_err(malformed)?;
+                let uid = request.i32().map_err(malformed)?;
+                let device = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                let uid = u32::try_from(uid).map_err(|_| unanswered("negative uid"))?;
+                reply.i32((self.check_permission)(&permission, uid, device));
+                return Ok(Parcel::new(reply.bytes, offsets));
+            }
+            _ if !own => {
+                return Err(Refusal::Exception(
+                    EX_SECURITY,
+                    "not the started app".into(),
+                ));
+            }
+            (ACTIVITY_MANAGER_NODE, ATTACH_APPLICATION) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                self.attach(&mut request)?;
+            }
+            (ACTIVITY_MANAGER_NODE, FINISH_ATTACH_APPLICATION) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                let seq = request.i64().map_err(malformed)?;
+                let _created = request.i64().map_err(malformed)?;
+                finish(&request)?;
+                if self.state != State::Attached || seq != self.start.start_seq {
+                    return Err(out_of_order(self.state));
+                }
+                self.launch();
+            }
+            (ACTIVITY_TASK_MANAGER_NODE, GET_ACTIVITY_CLIENT_CONTROLLER) => {
+                request
+                    .interface(ACTIVITY_TASK_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                finish(&request)?;
+                push_binder(&mut reply, &mut offsets, CONTROLLER_NODE);
+            }
+            (CONTROLLER_NODE, code) => {
+                request
+                    .interface(CLIENT_CONTROLLER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                match code {
+                    GET_DISPLAY_ID => {
+                        Self::activity(&mut request)?;
+                        finish(&request)?;
+                        reply.i32(0);
+                    }
+                    // The task description only colours recents, which this
+                    // runtime does not show.
+                    SET_TASK_DESCRIPTION => Self::activity(&mut request)?,
+                    ACTIVITY_TOP_RESUMED_STATE_LOST => finish(&request)?,
+                    ACTIVITY_PAUSED => {
+                        Self::activity(&mut request)?;
+                        finish(&request)?;
+                        if self.state != State::Pausing {
+                            return Err(out_of_order(self.state));
+                        }
+                        self.state = State::Destroying;
+                        self.schedule(&[Item::Destroy {
+                            token: Self::token(),
+                            finished: true,
+                        }]);
+                    }
+                    code => return Err(unanswered(format!("controller code {code}"))),
+                }
+            }
+            (node, code) => return Err(unanswered(format!("node {node} code {code}"))),
+        }
+        Ok(Parcel::new(reply.bytes, offsets))
+    }
+}
+
+impl<A: App> Service for ActivityAuthority<'_, A> {
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if self.reply_flags(call.node, call.code) == STATUS_CODE {
+            eprintln!(
+                "activity-authority: unknown node={} code={} uid={}",
+                call.node, call.code, call.uid
+            );
+            return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
+        }
+        let mut reply = Writer::default();
+        match call.code {
+            PING => {}
+            INTERFACE => {
+                reply.string(match call.node {
+                    ACTIVITY_TASK_MANAGER_NODE => ACTIVITY_TASK_MANAGER,
+                    CONTROLLER_NODE => CLIENT_CONTROLLER,
+                    _ => ACTIVITY_MANAGER,
+                });
+            }
+            _ => match self.dispatch(call) {
+                Ok(parcel) => return parcel,
+                Err(Refusal::Exception(exception, reason)) => {
+                    eprintln!(
+                        "activity-authority: unanswered node={} code={} uid={} exception={exception} reason={reason:?}",
+                        call.node, call.code, call.uid
+                    );
+                    reply.i32(exception).string(&reason).i32(0);
+                }
+            },
+        }
+        Parcel::new(reply.bytes, Vec::new())
+    }
+
+    fn oneway(&mut self, call: &Call<'_>) {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        let accepted = call.node == CONTROLLER_NODE
+            && call.uid == self.start.uid
+            && request.interface(CLIENT_CONTROLLER).is_ok()
+            && match call.code {
+                ACTIVITY_IDLE | ACTIVITY_RESUMED | REPORT_SIZE_CONFIGURATIONS => {
+                    Self::activity(&mut request).is_ok()
+                }
+                ACTIVITY_DESTROYED => {
+                    let destroyed = Self::activity(&mut request).is_ok()
+                        && request.is_empty()
+                        && self.state == State::Destroying;
+                    if destroyed {
+                        self.state = State::Destroyed;
+                    }
+                    destroyed
+                }
+                _ => false,
+            };
+        if !accepted {
+            eprintln!(
+                "activity-authority: unanswered oneway node={} code={} uid={}",
+                call.node, call.code, call.uid
+            );
+        }
+    }
+
+    fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        let known = match node {
+            ACTIVITY_MANAGER_NODE => matches!(
+                code,
+                ATTACH_APPLICATION
+                    | FINISH_ATTACH_APPLICATION
+                    | GET_CONTENT_PROVIDER
+                    | CHECK_PERMISSION_FOR_DEVICE
+            ),
+            ACTIVITY_TASK_MANAGER_NODE => code == GET_ACTIVITY_CLIENT_CONTROLLER,
+            CONTROLLER_NODE => matches!(
+                code,
+                GET_DISPLAY_ID
+                    | SET_TASK_DESCRIPTION
+                    | ACTIVITY_TOP_RESUMED_STATE_LOST
+                    | ACTIVITY_PAUSED
+                    | ACTIVITY_IDLE
+                    | ACTIVITY_RESUMED
+                    | ACTIVITY_DESTROYED
+                    | REPORT_SIZE_CONFIGURATIONS
+            ),
+            _ => false,
+        };
+        if known || matches!(code, PING | INTERFACE) {
+            0
+        } else {
+            STATUS_CODE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

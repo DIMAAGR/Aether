@@ -1,0 +1,291 @@
+use super::*;
+use crate::subsystems::android::activity::{bind, tests::masked};
+use std::cell::RefCell;
+
+const CAPTURES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/quickcore/r1-counter-captures-g9.txt"
+));
+const UID: u32 = 10009;
+const PID: u32 = 4242;
+const THREAD: u32 = 9;
+const TYPE_BINDER: u32 = 0x7362_2a85;
+const TYPE_HANDLE: u32 = 0x7368_2a85;
+
+#[derive(Default)]
+struct Recorder {
+    watched: RefCell<Vec<u32>>,
+    sent: RefCell<Vec<(u32, u32, Parcel)>>,
+}
+
+impl App for Recorder {
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        self.sent.borrow_mut().push((handle, code, parcel));
+        Ok(())
+    }
+}
+
+struct Captured {
+    id: u32,
+    to_app: bool,
+    interface: String,
+    code: u32,
+    bytes: Vec<u8>,
+    objects: Vec<u64>,
+    reply: Option<(Vec<u8>, Vec<u64>)>,
+}
+
+fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.split(' ')
+        .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
+}
+
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn objects(line: &str) -> Vec<u64> {
+    match field(line, "objects").unwrap() {
+        "-" => Vec::new(),
+        list => list.split(',').map(|o| o.parse().unwrap()).collect(),
+    }
+}
+
+fn conversation() -> Vec<Captured> {
+    let lines: Vec<&str> = CAPTURES.lines().filter(|l| !l.starts_with('#')).collect();
+    lines
+        .iter()
+        .filter(|line| field(line, "dir") == Some("request"))
+        .map(|line| {
+            let id = field(line, "id").unwrap();
+            let reply = lines
+                .iter()
+                .find(|r| field(r, "dir") == Some("reply") && field(r, "id") == Some(id))
+                .map(|r| (hex(field(r, "hex").unwrap()), objects(r)));
+            Captured {
+                id: id.parse().unwrap(),
+                to_app: field(line, "target") == Some("dev.aether.probes.counter"),
+                interface: field(line, "interface").unwrap().into(),
+                code: field(line, "code").unwrap().parse().unwrap(),
+                bytes: hex(field(line, "hex").unwrap()),
+                objects: objects(line),
+                reply,
+            }
+        })
+        .collect()
+}
+
+/// The request as the broker hands it over: the app's own binders become
+/// handles, and handles to this authority's nodes become its binders.
+fn received(bytes: &[u8], objects: &[u64]) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    for &offset in objects {
+        let at = offset as usize;
+        let kind = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let mut object = Writer::default();
+        match kind {
+            TYPE_BINDER => {
+                object
+                    .i32(TYPE_HANDLE as i32)
+                    .i32(0)
+                    .i32(THREAD as i32)
+                    .i32(0)
+                    .i64(0);
+            }
+            TYPE_HANDLE => {
+                object
+                    .i32(TYPE_BINDER as i32)
+                    .i32(0)
+                    .i64(ACTIVITY_TOKEN as i64)
+                    .i64(ACTIVITY_TOKEN as i64);
+            }
+            other => panic!("object type {other:#x}"),
+        }
+        bytes[at..at + 24].copy_from_slice(&object.bytes);
+    }
+    bytes
+}
+
+fn node(interface: &str) -> Option<u64> {
+    match interface {
+        ACTIVITY_MANAGER => Some(ACTIVITY_MANAGER_NODE),
+        ACTIVITY_TASK_MANAGER => Some(ACTIVITY_TASK_MANAGER_NODE),
+        CLIENT_CONTROLLER => Some(CONTROLLER_NODE),
+        _ => None,
+    }
+}
+
+fn start(conversation: &[Captured]) -> Start {
+    let to_app = |code| {
+        conversation
+            .iter()
+            .find(|c| c.to_app && c.interface == bind::DESCRIPTOR && c.code == code)
+            .unwrap()
+    };
+    let bind = bind::tests::read(&to_app(bind::BIND_APPLICATION).bytes);
+    let items =
+        transaction::read_schedule(&to_app(transaction::SCHEDULE_TRANSACTION).bytes).unwrap();
+    let Item::Launch(launch) = &items[0] else {
+        panic!("launch first");
+    };
+    Start {
+        uid: UID,
+        pid: PID,
+        start_seq: 11,
+        bind,
+        font_map: Some((Arc::new(File::open("/dev/null").unwrap()), 4096)),
+        launch: (**launch).clone(),
+    }
+}
+
+#[test]
+fn the_captured_conversation_is_reproduced() {
+    let conversation = conversation();
+    let app = Recorder::default();
+    let mut authority = ActivityAuthority::new(&app, start(&conversation), Box::new(|_, _, _| -1));
+    let mut answered = 0;
+    for captured in &conversation {
+        if captured.to_app {
+            // The session end, as the supervisor would signal it, comes just
+            // before the reference paused the activity.
+            if captured.code == transaction::SCHEDULE_TRANSACTION
+                && transaction::read_schedule(&captured.bytes).unwrap().len() == 2
+                && answered > 0
+                && matches!(
+                    transaction::read_schedule(&captured.bytes).unwrap()[1],
+                    Item::Pause { .. }
+                )
+            {
+                authority.finish();
+            }
+            continue;
+        }
+        let Some(node) = node(&captured.interface) else {
+            continue;
+        };
+        let parcel = received(&captured.bytes, &captured.objects);
+        let call = Call {
+            node,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            code: captured.code,
+            uid: UID,
+            parcel: &parcel,
+            objects: &captured.objects,
+        };
+        match &captured.reply {
+            // getContentProvider("settings") waits for the provider holder (G9.7).
+            Some(_) if node == ACTIVITY_MANAGER_NODE && captured.code == GET_CONTENT_PROVIDER => {
+                let reply = authority.answer(&call);
+                let status = i32::from_le_bytes(reply.bytes[..4].try_into().unwrap());
+                assert_eq!(status, EX_UNSUPPORTED_OPERATION);
+            }
+            None => authority.oneway(&call),
+            Some((expected, expected_objects)) => {
+                let reply = authority.answer(&call);
+                assert_eq!(&reply.offsets, expected_objects, "reply to {}", captured.id);
+                assert_eq!(
+                    masked(
+                        &[&[0; 8][..], &reply.bytes].concat(),
+                        &shift(&reply.offsets)
+                    ),
+                    masked(&[&[0; 8][..], expected].concat(), &shift(expected_objects)),
+                    "reply to {}",
+                    captured.id
+                );
+                answered += 1;
+            }
+        }
+    }
+    assert_eq!(answered, 12);
+    assert_eq!(authority.state, State::Destroyed);
+    assert_eq!(*app.watched.borrow(), [THREAD]);
+    // scheduleEnterAnimationComplete comes from the window transition (G10).
+    let expected: Vec<_> = conversation
+        .iter()
+        .filter(|c| c.to_app && c.interface == bind::DESCRIPTOR && c.code != 44)
+        .collect();
+    let sent = app.sent.borrow();
+    assert_eq!(sent.len(), expected.len());
+    for ((handle, code, parcel), captured) in sent.iter().zip(expected) {
+        assert_eq!((*handle, *code), (THREAD, captured.code), "{}", captured.id);
+        assert_eq!(parcel.offsets, captured.objects, "{}", captured.id);
+        assert_eq!(
+            masked(&parcel.bytes, &parcel.offsets),
+            masked(&captured.bytes, &captured.objects),
+            "{}",
+            captured.id
+        );
+    }
+    assert!(matches!(sent[0].2.region, Some(SharedRegion::Fonts(4096))));
+}
+
+/// Reply objects shifted past the eight masked header bytes.
+fn shift(offsets: &[u64]) -> Vec<u64> {
+    offsets.iter().map(|o| o + 8).collect()
+}
+
+#[test]
+fn calls_from_elsewhere_or_out_of_order_are_refused() {
+    let conversation = conversation();
+    let app = Recorder::default();
+    let mut authority = ActivityAuthority::new(&app, start(&conversation), Box::new(|_, _, _| -1));
+    let attach = conversation
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
+        .unwrap();
+    let finish_attach = conversation
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == FINISH_ATTACH_APPLICATION)
+        .unwrap();
+    let status = |reply: Parcel| i32::from_le_bytes(reply.bytes[..4].try_into().unwrap());
+    let parcel = received(&attach.bytes, &attach.objects);
+    let mut answer = |uid: u32, code: u32, parcel: &[u8], objects: &[u64]| {
+        authority.answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            pid: PID,
+            security_context: b"",
+            code,
+            uid,
+            parcel,
+            objects,
+        })
+    };
+    // Another app, then finishing before attaching.
+    assert_eq!(
+        status(answer(
+            UID + 1,
+            ATTACH_APPLICATION,
+            &parcel,
+            &attach.objects
+        )),
+        EX_SECURITY
+    );
+    assert_eq!(
+        status(answer(
+            UID,
+            FINISH_ATTACH_APPLICATION,
+            &finish_attach.bytes,
+            &[]
+        )),
+        EX_ILLEGAL_STATE
+    );
+    assert_eq!(
+        status(answer(UID, ATTACH_APPLICATION, &parcel, &attach.objects)),
+        0
+    );
+    assert_eq!(
+        status(answer(UID, ATTACH_APPLICATION, &parcel, &attach.objects)),
+        EX_ILLEGAL_STATE
+    );
+    assert_eq!(status(answer(UID, 99, &[], &[])), UNKNOWN_TRANSACTION);
+    assert_eq!(app.sent.borrow().len(), 2);
+}
