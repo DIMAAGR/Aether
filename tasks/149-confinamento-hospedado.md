@@ -188,3 +188,7 @@ Pedido do mantenedor: saber pela CLI quais apps estão instalados. O Aether Stud
 - [x] Controles negativos originados no código nativo do convidado, inclusive `svc` direto. [Build 38](#resultado-do-build-38).
 - [ ] Custo de abertura dentro da dispersão sem perfil, ou custo publicado e aceito.
 - [ ] Matrizes da série AET-148 aprovadas em cada build.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Continua. Os workers das autoridades novas recebem o mesmo confinamento e concessões nomeadas. Os processos de app não mudam. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

@@ -6,6 +6,33 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12, 18h00 · **AET-169 etapa B concluída: arquitetura, matriz, apresentação, regimes, plano, reavaliação e validação.** Base 034c08f7.
+
+- **Documento:** [docs/architecture/quickcore.md](../architecture/quickcore.md), revisão 2. Incorpora as nove correções da revisão externa aprovada pelo mantenedor:
+  - o QuickCore compõe, e a semântica fica nos subsistemas;
+  - o Service Manager só resolve nomes;
+  - transação oneway sem PID;
+  - operações do QGK completas;
+  - resolução genérica de capacidades;
+  - dono do SettingsProvider;
+  - indisponibilidade separada de contrato não implementado;
+  - vários consumidores;
+  - manifesto do regime.
+
+  A questão aberta do ADR 085 ficou registrada como decidida: `host_service`.
+- **Evidências:**
+  - `tasks/evidencias/169/matriz_b2.py` e `matriz-b2.tsv`. Reprodução: `python3 matriz_b2.py target/differential/suites/aet-169/20261219-084249-baseline-b55 <Context.java r1>`. O `Context.java` r1 tem sha256 3142929d…; baixe-o do gitiles em android-15.0.0_r1, `core/java/android/content/Context.java`.
+  - Notas "Reavaliação pela AET-169" nas tarefas 125, 146, 148, 149, 153, 154, 156, 157 e 168.
+- **Fato novo:** o SettingsProvider roda dentro do system_server. A decisão sobre o dono de `settings` e de `content` depende de prova no início do G8, e o G9 espera por ela.
+- **Próximo:** etapa C no branch `quickcore/aet-169`, com o regime padrão SystemServer. Os grupos seguem esta ordem:
+  - G1: instrumentos, com I-169-1, o contador Binder, `contrato ausente` e o manifesto;
+  - G2: `enum Regime`;
+  - G3: transporte do `host_service`;
+  - G4 e G5: AIDL e Parcelables;
+  - G6 a G12: as autoridades.
+
+  Durante a C, só `cargo check`, clippy e testes unitários. Nenhuma bateria antes do fim da C.
+
 19/12, 15h00 · **AET-169 etapa A: inventário, dependências, estado, revisão e contratos.** Base 583ce2da.
 
 - **Concluídas:** A1–A7 e A9. Evidências em `tasks/evidencias/169/`:

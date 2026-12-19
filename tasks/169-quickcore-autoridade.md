@@ -72,9 +72,9 @@ Tipos de dependência distinguidos em cada responsabilidade:
 - [x] B2. Matriz de responsabilidades: contratos preservados, responsabilidades eliminadas, autoridades reutilizadas e fachadas de compatibilidade.
 - [x] B3. Apresentação dos serviços aos apps (nome, descritor e semântica Binder), a questão aberta do ADR 085.
 - [x] B4. Seleção explícita e isolada dos três regimes, sem condicionais espalhadas, com os mesmos insumos.
-- [ ] B5. Plano integral de implementação, ordem de dependência, commits por conjunto de responsabilidades, riscos e estratégia de reversão.
-- [ ] B6. Reavaliação das tarefas coordenadas (AET-125, 146, 148, 149, 153, 154, 156, 157, 165, 168) diante da arquitetura definitiva.
-- [ ] B7. Matriz de validação e de desempenho: as métricas do pedido nos três regimes, os controles negativos e o custo do primeiro uso.
+- [x] B5. Plano integral de implementação, ordem de dependência, commits por conjunto de responsabilidades, riscos e estratégia de reversão.
+- [x] B6. Reavaliação das tarefas coordenadas (AET-125, 146, 148, 149, 153, 154, 156, 157, 165, 168) diante da arquitetura definitiva.
+- [x] B7. Matriz de validação e de desempenho: as métricas do pedido nos três regimes, os controles negativos e o custo do primeiro uso.
 
 ## Etapa C — implementação integral em lote (branch dedicado)
 
@@ -328,6 +328,25 @@ Os cinco APKs de terceiros que o mantenedor escolheu (calculadora Fossify, AOSP 
 - **B4.** `enum Regime` num único ponto da composição, com os mesmos insumos nos três regimes. Cada sessão grava um manifesto com as responsabilidades ativas, eliminadas e indisponíveis, para separar redução de trabalho de ausência de funcionalidade. Nenhum nome é retirado silenciosamente. O núcleo só muda de dono no QuickCore.
 - **Fato medido novo:** o SettingsProvider roda dentro do system_server. Na baseline, o PID 32831 abre o APK, e o installd usa UID 1000. Sem SystemServer, ele fica sem processo, e o dono de `settings` e de `content` é decisão aberta (seção 7).
 - **Indisponibilidade ≠ contrato não implementado.** "Não encontrado" não é resposta padrão: `ActivityManager.getService()` falharia com NPE. A resposta de cada nome vem da referência com a capacidade ausente.
+
+### B5–B7 — plano, tarefas coordenadas e validação (19/12)
+
+- **B5** ([seção 10](../docs/architecture/quickcore.md#10-plano-de-implementação-b5)). Branch `quickcore/aet-169`, com o regime padrão SystemServer. São 12 grupos em ordem de dependência:
+  - G1 instrumentos e G2 regimes;
+  - G3 transporte, G4 tabelas AIDL e G5 Parcelables;
+  - G6 usuários e pacotes, G7 permissões e G8 configurações;
+  - G9 atividades, G10 fachadas e ofertas, G11 Híbrido e G12 QuickCore completo.
+
+  O plano mapeia os pontos de composição existentes (`binder_services.rs`, `managed.rs`, `host_service.rs`, `zygote.rs`, `package_list.rs` e `readiness.rs`) e registra riscos e reversão por regime, grupo e interface.
+- **B6** ([seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6)). As dez tarefas coordenadas foram reavaliadas, e cada arquivo recebeu a nota "Reavaliação pela AET-169":
+  - AET-148 está concluída e é a base da composição;
+  - AET-168 foi absorvida pela etapa A;
+  - AET-125 vira o mecanismo das ofertas;
+  - AET-153 vai para a autoridade nativa;
+  - AET-154 é o conjunto de aceitação;
+  - AET-156 continua no processo do app.
+- **B7** ([seção 12](../docs/architecture/quickcore.md#12-validação-e-desempenho-b7)). A matriz funcional tem casos positivos e controles negativos por conjunto. O desempenho é medido com os regimes intercalados, contra os valores da baseline b55, e cada resultado leva o manifesto do regime.
+- **Pendente antes da C:** a decisão de `settings` e `content` depende de prova no início do G8, e o G9 espera por ela. A1 e A8 se completam com o G1.
 
 ## Critérios de saída
 

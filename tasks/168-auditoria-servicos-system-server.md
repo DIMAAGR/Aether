@@ -143,3 +143,7 @@ Regra aplicada: nenhuma biblioteca Android nova entra antes da comparação com 
 - Nenhuma `exceção não capturada` nos casos positivos da bateria `host` (ADR 084).
 - Cada serviço da tabela classificado com evidência medida e controle negativo.
 - Nenhuma biblioteca Android nova sem a avaliação registrada nesta tarefa.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Absorvida pela etapa A da AET-169 (A2, A4 e A8). O custo do statsd fica como medida de referência. As fases restantes encerram como absorvidas. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

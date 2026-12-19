@@ -124,3 +124,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [ ] S5. Dez execuções intercaladas por regime comparável.
 - [ ] S6. Contabilização sob demanda de memória e GPU pelas autoridades existentes.
 - [ ] S7. Comparar com as metas da tabela, com causa e custo removível de cada desvio.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+As medidas passam a cobrir os três regimes na etapa G da AET-169. As medidas exclusivas do SystemServer param. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

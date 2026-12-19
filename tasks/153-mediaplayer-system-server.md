@@ -148,3 +148,7 @@ Consequência: começar pelo `MediaPlayer` está certo para o JNI, para o AOSP M
 - [ ] P6: JNI de mídia no perfil do app, depois da AET-156 e com decisão do mantenedor sobre o serviço de reprodução (ADR 071).
 - [ ] P5: `media.player` ausente, se H5 se confirmar.
 - [ ] Validação em lote: matriz, auditorias, fixture antes e depois, sessão com o gatilho.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+A multimídia evolui na autoridade nativa definitiva. Os passos que só corrigem o caminho do SystemServer ficam restritos ao necessário para mantê-lo como referência. A lacuna do contrato de volume (AET-169 A5) vai para a etapa E. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

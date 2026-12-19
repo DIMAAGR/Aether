@@ -417,3 +417,7 @@ Plano conjunto de 17/12, dependente da correlação AET-133 e dos controles de r
 Comparação histórica individual de 1a7ed01bf7 para 49b8b17b0f. Preparação agregada de 29,146 s para 22,008 s, menos 7,138 s. O temporário completo passou de 52,419 para 48,272 s. A instalação oscilou de 13,223 para 16,476 s. O pacote instalado até Metal passou de 8,559 para 9,197 s. A variação de carga não foi controlada. Não inferir ganho sustentado de abertura.
 
 Reproduzir com target/release/aether test m06 --only v6-temporary --only v6-public. Seguir sessões conforme temporary.json, extrair diferenças entre monotonic_ns do primeiro evento e shell.spawn, direct.request, user.unlock.observed e o último evento. Conferir StartCameraServiceProxy em managed.stderr, contar user.settings.* por sessão e usar public_sample para o pacote instalado. Aprovados 3/3, 18 casos de host_readiness_test.py, 18 de activity-shutdown-test.py, teste Rust provisioning_has_no_application_or_allocator, Clippy e M00 integral 3c8cb4ccab. Regressão integral M05/M06 pendente.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Esta tarefa passa a fornecer o mecanismo das 89 ofertas sob demanda e das fachadas do regime QuickCore (grupo G10). Os itens que só aguardam ofertas do SystemServer ficam como referência. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

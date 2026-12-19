@@ -340,3 +340,7 @@ Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. Três matrizes. 35a: 
 A causa da configuração recusada na 35b continua aberta. O XML temporário não foi preservado e as repetições passaram. A próxima recusa trará o nome. A [bateria da calculadora](evidencias/118/external/calculator-b35.jsonl) repetiu a referência do build 34 em todos os passos.
 
 **Encerramento com drenagem (18/12).** A sequência Gate OUT → drenagem pelo `shutdown` original → Free proposta na [AET-157](157-qualidade-arquitetural.md#encerramento-da-sessão-operações-assíncronas-e-gate-out-e-free-1812) pertence à sessão em Rust. Não duplicar na sessão em Python.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Concluída. A sessão Rust é a base da composição onde entra a seleção do regime (grupo G2). Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

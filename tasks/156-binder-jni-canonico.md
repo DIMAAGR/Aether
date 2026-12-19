@@ -666,3 +666,7 @@ O caminho do Binder do Aether continua um só: `libbinder` original sobre a UAPI
 - [ ] Lote B · casos com janela da matriz (M06, `media`, calculadora) e A/B do build 50, com o Mac ocioso.
 - [ ] I2b: tirar dos `libandroid_servers*` as cópias do `libandroid_runtime` e de `inputflinger_base` e religar ao `AndroidRuntime::getJNIEnv()`. Pré-requisito do SystemServer canônico (I1 no servidor) e da retirada da ponte `binderFrameworkEnv`.
 - [ ] I4 a I6.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Continua no processo do app, que não muda. Os itens exclusivos do system_server perdem prioridade. O Parcel canônico é pré-requisito dos grupos G3 e G5. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

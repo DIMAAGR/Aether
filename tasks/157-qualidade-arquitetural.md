@@ -390,3 +390,7 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 - [ ] E7. Matriz da fase 4 e retirada da drenagem `P` por reflexão.
 - [ ] E8. Retirada do grupo do app pelo supervisor (`kill(-pid)` hoje negado entre workers).
 - [ ] Achado de 19/12: [visual-protocol.sh](../tests/differential/visual-protocol.sh) quebrou desde 2ee5d5c9 (AET-149), com `NoSuchMethodException: HeadlessServer.visualInput(int)`. O método perdeu o argumento quando o pacote passou a vir do catálogo, e o teste não acompanhou. O teste não está em nenhuma bateria. Atualizar o teste para o protocolo atual, sem enfraquecer os casos.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Os critérios do QGK valem para as autoridades novas. O encerramento ordenado do SystemServer vira referência e passa ao QuickCore no grupo G9. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

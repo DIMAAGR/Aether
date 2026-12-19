@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · QuickCore design, stage B (19/12/2026)
+
+[AET-169](../../tasks/169-quickcore-autoridade.md#resultados-da-etapa-b) completes stage B with a design document. Nothing in it was implemented yet: [QuickCore architecture](../architecture/quickcore.md).
+
+- **Boundaries.** QuickCore composes, supervises and drives the environment lifecycle. Activities, packages, permissions, users and settings get their own subsystem authorities. Calls reach those authorities directly after the Service Manager resolves the name.
+- **Service presentation.** Services keep their r1 names, descriptors and codes as `host_service` nodes. UID and SID are authoritative. A one-way call carries no PID. Ordering, reentrancy, death and Parcelable byte equality are proof criteria. Recorded as decided in ADR 085.
+- **Responsibility matrix.** [171 rows](../../tasks/evidencias/169/matriz-b2.tsv), joined from the stage A tables and from the Counter's first app-side Binder calls in the b55 baseline. The ten named services the app calls are the same in all six openings.
+- **New measured fact.** SettingsProvider runs inside system_server (PID 32831 opens its APK; installd creates its data as UID 1000). Without SystemServer it needs an owner, and that decision depends on proof.
+- **Plan.** Twelve dependency-ordered groups on branch `quickcore/aet-169`, with SystemServer as the default regime. The plan also reevaluates ten coordinated tasks and sets up a validation matrix. Regimes run interleaved, and every result carries a manifest of active, removed and unavailable responsibilities.
+
 ### AET-169 · build 55 baseline for the QuickCore comparison (19/12/2026)
 
 [AET-169](../../tasks/169-quickcore-autoridade.md#a0--baseline-imutável-do-build-55-1912) fixes the reference that the three regimes (Hybrid, SystemServer, QuickCore) will be compared against.

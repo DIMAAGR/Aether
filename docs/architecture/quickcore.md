@@ -99,7 +99,7 @@ Continua upstream o que não exige SystemServer: Service Manager, linker, namesp
 | Morte e referências | `linkToDeath` nos dois sentidos, contagem de referências dos nós do app | Nós do broker e [NodeHold](../../src/subsystems/android/binder/node_refs.rs). A morte do app vira Gate OUT. A drenagem antecede o Free. |
 | Parcelables | `ApplicationInfo`, `ActivityInfo`, `Configuration`… | Codificadores Rust escritos a partir do `writeToParcel` r1, com **igualdade byte a byte** contra a referência nos mesmos dados. |
 
-Hoje o `host_service` atende um serviço pequeno, e isso não demonstra que atende AMS, PMS ou WMS. Cada garantia marcada acima como não demonstrada vira critério da C1, com teste próprio, antes de qualquer transferência.
+Hoje o `host_service` já atende dez serviços nativos: installd, vold, storaged, netd, keystore, gatekeeper, health, alocador gráfico, SurfaceFlinger e AudioPolicy. Nenhum deles tem Parcelables grandes, callbacks para o app nem reentrada como AMS, PMS e WMS. Isso não demonstra que o mecanismo atende esses três. Cada garantia marcada acima como não demonstrada vira critério da C1, com teste próprio, antes de qualquer transferência.
 
 | Alternativa | Avaliação |
 |---|---|
@@ -242,3 +242,157 @@ Na coluna `dono_quickcore`, "fundamental do QuickCore" quer dizer **dono no ambi
 - PermissionPolicyService, que depende da questão aberta da A5 sobre as permissões em tempo de execução.
 
 Os 31 casos de dependência do tipo 1 (necessária aos apps) incluem `settings` e `content`, usados pelo `ContentResolver` do framework sem `getSystemService`.
+
+## 10. Plano de implementação (B5)
+
+**Branch.** `quickcore/aet-169`, criado a partir da `main` no commit que fecha a etapa B. O regime padrão continua sendo **SystemServer**. A `main`, a tag `baseline/b55` e o caminho de produção atual não mudam até a aprovação da etapa F (ADR 085, organização).
+
+**Pontos de composição existentes:**
+
+| Ponto | Arquivo | Papel no plano |
+|---|---|---|
+| Perfis de workers por papel | [binder_services.rs](../../src/core/app/activity/binder_services.rs) (`Service::profile`) | Os workers das autoridades novas entram aqui, com concessões nomeadas |
+| SystemServer da sessão | [managed.rs](../../src/core/app/activity/managed.rs) | Só é composto nos regimes SystemServer e Híbrido |
+| Registro de serviços nativos | [host_service.rs](../../src/subsystems/android/binder/host_service.rs) (`register_with_security_context`) | Apresentação dos nomes (seção 3) |
+| Protocolo do zygote | [zygote.rs](../../src/subsystems/android/zygote.rs) | A autoridade de atividades pede o processo do app pelo mesmo protocolo r1 |
+| Registro de pacotes | [package_list.rs](../../src/core/app/activity/package_list.rs), [catalog.rs](../../src/core/app/activity/catalog.rs) | Hoje é oráculo. Passa a ser escrito pela autoridade de pacotes |
+| Prontidão | [readiness.rs](../../src/core/app/activity/readiness.rs) | Await por dono, sem observar ofertas do SystemServer |
+
+**Grupos, em ordem de dependência.** Cada grupo é um commit coerente no branch. Nenhum dispara bateria funcional (ADR 075). Durante a C só rodam `cargo check`, clippy e testes unitários (C4).
+
+| # | Grupo | Conteúdo | Depende de |
+|---|---|---|---|
+| G1 | Instrumentos (C3) | Instrumentos de observação. | — |
+| G2 | Regimes (C2) | Seleção e composição do regime. | G1 |
+| G3 | Transporte | Garantias do `host_service` para os contratos novos. | — |
+| G4 | Tabelas AIDL r1 | Descritores e códigos das interfaces transferidas. | — |
+| G5 | Parcelables | Codificadores Rust dos Parcelables trocados com o app. | G4 |
+| G6 | Usuários e pacotes | Autoridades de usuários e de pacotes. | G2, G3, G5 |
+| G7 | Permissões | Autoridade de permissões. | G6 |
+| G8 | Configurações | Dono de `settings` e `content`. | G6, decisão da seção 7 |
+| G9 | Atividades | Autoridade de atividades. | G6, G7, G8 |
+| G10 | Fachadas e ofertas | Fachadas de compatibilidade e ofertas sob demanda. | G2, G3 |
+| G11 | Híbrido | Transferência da periferia. | G2, G10 |
+| G12 | Regime QuickCore completo | Sessão sem SystemServer. | G6–G10 |
+
+O conteúdo de cada grupo:
+
+- **G1. Instrumentos (C3).**
+  - I-169-1: o apresentador só fecha depois de apresentar ou devolver o quadro em voo.
+  - Contador Binder por nome, código e descritor, incluindo os nós anônimos e os dois sentidos (completa A0 e A8).
+  - Contador de `contrato ausente` no broker.
+  - Gravação do manifesto do regime.
+- **G2. Regimes (C2).**
+  - `enum Regime` em `core/app` e opção `--regime` na CLI do laboratório.
+  - A composição escolhe os perfis de workers e se compõe ou não o `managed.rs`.
+  - O manifesto lê a matriz B2.
+- **G3. Transporte.** Garantias do `host_service`:
+  - ordem FIFO de oneway por nó;
+  - transação aninhada no mesmo fio;
+  - pool de fios por autoridade;
+  - `linkToDeath` nos dois sentidos;
+  - chamada da autoridade a nós anônimos do app (`IApplicationThread`) como cliente.
+
+  Cada item tem teste unitário com o broker local.
+- **G4. Tabelas AIDL r1.**
+  - Descritor e códigos `TRANSACTION_*` das interfaces transferidas, extraídos das classes `Stub` r1 por script.
+  - Tabelas versionadas com digest da fonte.
+  - Teste de cobertura: código sem dono responde como o `Stub` r1.
+- **G5. Parcelables.**
+  - Codificadores Rust de `ApplicationInfo`, `ActivityInfo`, `PackageInfo`, `Configuration`, `ParceledListSlice` e `Bundle` (subconjunto tipado).
+  - Fixtures capturadas da referência para a igualdade byte a byte, comparada na etapa D.
+- **G6. Usuários e pacotes.**
+  - Autoridade de usuários: um usuário, `userlist.xml`.
+  - Autoridade de pacotes: consultas do PMS a partir do catálogo assinado e do mesmo cache de análise. `packages.list` e `packages.xml` passam a ter um só escritor.
+  - Os códigos observados vêm primeiro: `package` 3, 9, 20, 104, 110, 145 e 209.
+- **G7. Permissões.**
+  - Permissões de instalação, AppOps (modo padrão) e concessões de URI com Revoke.
+  - As permissões em tempo de execução dependem da questão da A5 (PermissionController com UID 10006 recusado pelo zygote) e são decididas no G7 com a referência.
+- **G8. Configurações.** Dono de `settings` e de `content`, conforme a decisão da seção 7.
+- **G9. Atividades.**
+  - Pedido do processo ao zygote, `attachApplication` e `bindApplication`.
+  - Transações de ciclo de vida, acoplamento com a autoridade de janelas, resultados e finalização.
+  - Os códigos observados vêm primeiro: `activity` 25, 26, 30 e 257, e `activity_task` 17.
+  - Encerramento ordenado pelo QuickCore.
+- **G10. Fachadas e ofertas.**
+  - `accessibility`, `input_method`, `connectivity`, `network_management` e `voiceinteraction` respondem como um aparelho com a capacidade inativa, com a resposta tirada da referência.
+  - As demais fachadas seguem a matriz B2.
+  - As 89 ofertas sob demanda usam o mecanismo da AET-125.
+- **G11. Híbrido.**
+  - Transferência da periferia pelos `config.disable_*` e pela ausência de recurso, conforme a matriz.
+  - Tabela estática de donos por build.
+- **G12. Regime QuickCore completo.** Composição sem `managed.rs`, com o encerramento conduzido pelo QuickCore.
+
+**Riscos:**
+
+| Risco | Mitigação |
+|---|---|
+| G9 é o maior grupo, e a semântica de Activity tem casos implícitos (resultados, `onNewIntent`, configuração) | Implementar a operação inteira do catálogo, comparar na D contra a referência e não declarar suporte por capacidade não demonstrada |
+| Divergência de Parcelables | Igualdade byte a byte. Contingência: fachada Java por interface (seção 3) |
+| Impasse por reentrada | Testes de G3 antes de G6–G9 |
+| SettingsProvider sem dono | Decisão dependente de prova no início do G8, pelos critérios da seção 7 (igualdade de valores e custo do primeiro `get`). O G9 espera essa decisão |
+| Permissões em tempo de execução | Questão da A5, resolvida com a referência no G7 |
+| Duas autoridades sobre um estado no Híbrido | Tabela estática de donos e o mapa A7. O SystemServer não sobe o serviço transferido |
+| Ganho falso por ausência de funcionalidade | Manifesto do regime e contagem de `contrato ausente` (seção 4) |
+
+**Reversão:**
+
+- Por regime: o padrão SystemServer não depende de nenhum grupo novo.
+- Por grupo: um revert no branch, porque cada grupo só é composto quando o regime o pede.
+- Por interface: a fachada Java registrada.
+- A `main` não recebe nada antes da etapa F.
+
+## 11. Tarefas coordenadas (B6)
+
+Reavaliação diante desta arquitetura. O ADR 085 suspende a otimização exclusiva do SystemServer, salvo o necessário para mantê-lo como referência válida.
+
+| Tarefa | Situação | Diante do QuickCore |
+|---|---|---|
+| [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md) · serviços sob demanda | 3/35 | Passa a ser o mecanismo das 89 ofertas sob demanda e das fachadas (G10). Os itens que só aguardam ofertas do SystemServer viram referência. |
+| [AET-146](../../tasks/146-escala.md) · escala e memória | 1/7 | As medidas passam a cobrir os três regimes na etapa G. As medidas exclusivas do SystemServer param. |
+| [AET-148](../../tasks/148-sessao-rust.md) · sessão Rust | 36/36 | Concluída. É a base da composição onde entra o `enum Regime` (G2). |
+| [AET-149](../../tasks/149-confinamento-hospedado.md) · confinamento | 58/68 | Continua. Os workers das autoridades novas recebem o mesmo confinamento e concessões nomeadas. Os processos de app não mudam. |
+| [AET-153](../../tasks/153-mediaplayer-system-server.md) · MediaPlayer | 3/14 | Multimídia na autoridade nativa definitiva (ADR 085). Os passos que só corrigem o caminho do SystemServer ficam restritos ao necessário para a referência. A lacuna de volume (A5) vai para a etapa E. |
+| [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · catálogo | 2/8 | Continua na produção atual. Os apps do catálogo são o conjunto de aceitação da D e da F, e cada app novo acrescenta seus contratos estáticos à A6. |
+| [AET-156](../../tasks/156-binder-jni-canonico.md) · JNI canônico | 10/20 | Continua no processo do app, que não muda. Os itens só do system_server perdem prioridade. O Parcel canônico é pré-requisito de G3 e G5. |
+| [AET-157](../../tasks/157-qualidade-arquitetural.md) · qualidade | 9/25 | Os critérios do QGK valem para as autoridades novas. O encerramento ordenado do SystemServer vira referência e passa ao QuickCore no G9. |
+| AET-165 · Inspector (Studio) | branch do Studio, somente leitura | Consome Inspect e o manifesto do regime. Nada muda na linha principal. |
+| [AET-168](../../tasks/168-auditoria-servicos-system-server.md) · auditoria do SystemServer | 0/7 | Absorvida pela etapa A (A2, A4 e A8). O custo do statsd fica como medida de referência. As fases restantes encerram como absorvidas. |
+
+## 12. Validação e desempenho (B7)
+
+**Funcional (D e F)**, nos três regimes, com a mesma semente:
+
+| Conjunto | Caso positivo | Controle negativo |
+|---|---|---|
+| Apresentação Binder | Nome, descritor e código respondem como a referência | Descritor errado recusado, código desconhecido como no `Stub` r1, chamada de UID sem direito recusada |
+| Identidade | UID e SID corretos em síncronas e oneway | Autorização baseada em PID numa oneway é recusada (teste estático e unitário) |
+| Parcelables | Igualdade byte a byte nos mesmos dados | Fixture alterada falha |
+| Ciclo de vida | Os sete eventos até `destroy` (AET-031), resultado e reabertura | Morte do app no meio: Gate OUT único, sem callback órfão |
+| Vários apps | Dois apps no mesmo ambiente | Fechar um não encerra as autoridades do outro |
+| Settings | Valores, alteração com permissão, observador notificado | Escrita sem `WRITE_SECURE_SETTINGS` recusada |
+| Indisponibilidade | Resposta por nome igual à da referência sem a capacidade | Nenhum nome do núcleo ausente. `contrato ausente` igual a zero no catálogo |
+| Estado | Um escritor por estado (A7) em cada regime | Segundo escritor detectado reprova |
+| Catálogo | Apps da AET-154 abrem, interagem e fecham | ADR 084: log fatal reprova o caso positivo |
+| Baseline | M00, M05 e M06 preservados | — |
+
+**Desempenho (G)**, com execução intercalada dos regimes (S, H, Q, S, H, Q…) para neutralizar deriva térmica e de carga:
+
+- mediana, p95, p99 e dispersão;
+- usuário ocioso (≥ 60 s) antes de cada sessão;
+- comparação contra a `baseline/b55`.
+
+| Métrica | Instrumento | Baseline b55 |
+|---|---|---|
+| CLI até prepare | `session.prepare` | 627,4 ms |
+| Prontidão de `package` (b55: ofertas) | activation.jsonl | 4848,7 ms |
+| Spawn da Activity | activation.jsonl | 8548,5 ms |
+| Primeiro quadro apresentado | apresentador (`presented=1`) | 10905,2 ms |
+| Fechamento até retirada | activation.jsonl | 320,0 ms |
+| Clique até a tela (p50, p95 e p99) | `counter-audit` e timeline.py, depois do I-169-1 | pendente (I-169-1) |
+| CPU ociosa, fios e wakeups | instrumentos da AET-168 | A8 |
+| Memória por processo | amostra do worker | managed inutilizável (A0) |
+| Transações Binder por operação | contador G1 | pendente (G1) |
+| Custo do primeiro uso de cada oferta | Gate IN até a primeira resposta | — |
+
+Cada linha de resultado leva o manifesto do regime. Um ganho só conta se a responsabilidade correspondente estiver **ativa** ou **legitimamente eliminada** no manifesto.

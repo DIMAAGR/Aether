@@ -111,3 +111,7 @@ Bateria estática (`tasks/evidencias/118/external_battery.sh`), sem executar có
 - [x] Procedência dos APKs de multimídia (18/12): Fossify Music Player da F-Droid conferido. O arquivo da Uptodown foi descartado, e a variante do AOSP Music fica em aberto.
 - [ ] Análise prévia de Fossify Notes, AOSP Music e OpenCalc.
 - [ ] Fixture mínima de `MediaPlayer` e leitura do AOSP para a AET-153.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Continua na produção atual. Os apps do catálogo são o conjunto de aceitação das etapas D e F da AET-169, e cada app novo acrescenta seus contratos estáticos à tabela A6. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).
