@@ -12,6 +12,17 @@ Usar Input e Layout lado a lado. Alternar foco, minimizar, mover entre escalas 1
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 2/6 concluídas.
+
+- [x] S1. Arraste e retorno ao tamanho (16/12).
+- [x] S2. Publicação da cena e entrada concorrente, foco da automação e reanálise sem janela (M06 44/44).
+- [ ] S3. Medir teclado, composição, scroll, foco, arraste e resize contínuo com travessias AppKit, Rust, Binder, Java e ART.
+- [ ] S4. Consolidar só a geometria superada antes do envio.
+- [ ] S5. Matriz Input e Layout lado a lado: foco, minimizar, escalas 1× e 2×, quadrado e paisagem.
+- [ ] S6. Aceite: zero evento para janela incorreta, zero perda de texto ou scroll, menor p95 até atualização.
+
 ## Arraste e retorno em 16/12/2026
 
 A apresentação usava ajuste proporcional mesmo com um quadro antigo e um novo formato. Isso deixa margens até a resposta do produtor. Durante o pedido, Core Animation cobre o retângulo novo com o último drawable, centralizado e recortado temporariamente. O conteúdo das bordas pode sair de vista nesse intervalo. Não esticar, copiar pixels, liberar o produtor antes da confirmação ou encaminhar cliques em coordenadas antigas. Retomar ajuste e entrada juntos quando a geometria corrente for confirmada. Uma janela que retorna ao mesmo tamanho sem pedido pendente não precisa de outro quadro.

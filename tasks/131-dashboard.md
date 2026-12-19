@@ -9,6 +9,19 @@
 - Sem enfraquecer admissão, supervisão, dependências ou isolamento.
 - Medir impacto em repouso e no benchmark. Validar integração, Clippy e M00.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 6/8 concluídas.
+
+- [x] S1. Seis abas adaptativas com dados verificáveis, histórico, filtros e comandos (16/12, Rust 4/4, Clippy).
+- [x] S2. Journal incremental, logs limitados, restauração em terminal e reconexão sem controlar a sessão (PTY de 16/12).
+- [x] S3. Visibilidade por critério na aba Tasks (16/12).
+- [x] S4. Versão e build pelo ADR 078.
+- [x] S5. Atualização ao vivo dos testes (0.6.1+3) e lista de testes internos em Detalhes (0.6.2+5, build 8).
+- [x] S6. Integração, Clippy e M00 do recorte de 16/12 (4eae237a12, 397 testes Rust).
+- [ ] S7. Ensaio prolongado em repouso e repetição contrabalanceada do impacto no benchmark.
+- [ ] S8. Integração, Clippy e M00 repetidos no encerramento, sem enfraquecer admissão, supervisão ou isolamento.
+
 ## Uso no checkout
 
 ```sh

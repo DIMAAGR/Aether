@@ -12,6 +12,19 @@ Comparar chave autorizada e chave que exige autenticação ausente, recusa cruza
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 2/8 concluídas.
+
+- [x] S1. Rastrear IKeystoreAuthorization e o chamador de onDeviceUnlocked (contratos r1, sessão 2d86c3908b).
+- [x] S2. Prontidão privada, falha do armazenamento externo e confirmação privada de installd.
+- [ ] S3. Vincular a disponibilidade de CE à prova real do ambiente e à política de chave.
+- [ ] S4. Separar Store::initialize_user da recuperação exclusiva do registro existente.
+- [ ] S5. Permissão específica por método em binder/policy.rs com origem autenticada.
+- [ ] S6. Invalidar por morte, reset ou troca de ambiente antes de reutilizar o volume.
+- [ ] S7. Matriz: credencial ausente, inválida e correta, recusa cruzada, morte no desbloqueio, reabertura.
+- [ ] S8. Aceite: zero operação protegida sem prova, zero autorização antiga após revogação, nenhum token sintetizado.
+
 ## Interrupção na primeira instalação
 
 O [controle de 16/12/2026](evidencias/139/recovery-17deab895d.jsonl) recusou a recuperação e bloqueou preparo e reabertura. O diagnóstico de campos sem valores confirmou android_id intacto, inclusão de accessibility_enabled e nas_settings_updated e atualização de zen_settings_updated. Em Android 15 r1, NotificationManagerService.java, linhas 930–962 e 11271–11284, resetDefaultAssistantsIfNecessary grava o marcador de migração antes de aprovar o assistente padrão. Na tentativa interrompida o log de aprovação precedeu a falha de importação em 179 ms. O marcador pode chegar ao disco somente na recuperação.

@@ -12,6 +12,19 @@ Comparar rota upstream e candidata com dependência retirada, morte, cancelament
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 3/8 concluídas.
+
+- [x] S1. Perfil de texto, áudio e conectividade, ativação e demanda do Counter.
+- [x] S2. Trabalho disparado pelo modelo de dispositivo e origem das tentativas.
+- [x] S3. Instalação visual e áudio lógico (resultado parcial de 17/12).
+- [ ] S4. Cruzar 146 componentes e 223 relações com despachos, callbacks, LocalServices, JNI e efeitos persistentes. Coordenado agora pela [AET-169](169-quickcore-autoridade.md) A2/A4.
+- [ ] S5. Remover inicializadores sem consumidor comprovado.
+- [ ] S6. Extrair os contratos mínimos de AMS e ATMS sem processo global obrigatório.
+- [ ] S7. Matriz: dependência retirada, morte, cancelamento e duas sessões.
+- [ ] S8. Aceite: prontidão sem o SystemServer original na rota migrada, zero autoridade dupla, liberação após o último consumidor.
+
 ## Perfil de texto por consumidor em 16/12/2026
 
 Android 15 r1, SystemServer.java, startOtherServices, linhas 1456 e 2023. A propriedade upstream config.disable_systemtextclassifier usa o contexto config_prop do produto. O domínio exige um único consumidor visual revisado e display autorizado. A decisão é local à geração, antes de publicar propriedades. Somente Hello e Counter assinados usam este recorte, por inspeção das Activities sem edição ou seleção. Preservar Input e Layout. Reavaliar em qualquer alteração das fixtures. A reversão remove a escolha de produto na nova sessão.

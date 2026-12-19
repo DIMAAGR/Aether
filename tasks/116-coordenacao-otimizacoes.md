@@ -32,6 +32,19 @@ Executar o conjunto A e os conjuntos da operação. Registrar controle, dispers�
 
 Executar e registrar os conjuntos aplicáveis do [plano A–F](../docs/research/architecture-migration.md#validações-reproduzíveis) e a [baseline M00](../docs/engineering/baseline-m00.md). O [mapa de responsabilidades](../docs/research/architecture-proposal.md#árvore-proposta-e-destinos) fixa as fronteiras.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 2/8 concluídas.
+
+- [x] S1. Mapa transitivo das 146 classes e 223 relações do DEX ([closure.tsv](evidencias/125/closure.tsv)).
+- [x] S2. Ordem da campanha do Counter fixada a partir da AET-133.
+- [ ] S3. Cruzar ofertas e callbacks por geração, separando eliminação de trabalho de variação de carga.
+- [ ] S4. Atribuir a espera ao supervisor e separar o custo inclusivo da criação do PackageManager.
+- [ ] S5. Classificar cada operação (eliminar, adiar, paralelizar, reutilizar, manter) por custo exclusivo, impacto e risco. Coordenado agora pela [AET-169](169-quickcore-autoridade.md) A1/A8.
+- [ ] S6. Impedir que runner, ART, PackageManager e serviços contabilizem o mesmo ganho ([AET-169](169-quickcore-autoridade.md) etapa G).
+- [ ] S7. Executar o conjunto A e os conjuntos da operação com controle, dispersão, RSS/footprint e critério de parada.
+- [ ] S8. Reversão isolada por alteração, conferindo W^X, identidade de artefatos e invalidação.
+
 ## Unidade de rollback
 
 Reverter a otimização na tarefa que a implementou, preservando a organização.

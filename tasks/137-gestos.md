@@ -12,6 +12,19 @@ Exigir 0 → 1 → 2 confirmado, mesma janela e PID, zero perda ou reordenação
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 5/8 concluídas.
+
+- [x] S1. Primeiro cruzamento de clique imediato e espaçado (16/12).
+- [x] S2. Atribuir os 190 ms por trecho.
+- [x] S3. Clique até a tela no build 45 (18/12).
+- [x] S4. Travar o mais recente: implementado na [AET-143](143-quadros.md) (build 46).
+- [x] S5. Recibo antes da apresentação: implementado como liberação do exibido na trava do sucessor ([AET-143](143-quadros.md), build 47).
+- [ ] S6. Investigar os 32 ms de submissão até apresentação (`CAMetalLayer`).
+- [ ] S7. Repetir com interação física sem captura e com a referência Android.
+- [ ] S8. Aceite: 0 → 1 → 2 confirmado, mesma janela e PID, p50/p95 por trecho e menor p95 até o drawable em cada regime.
+
 ## Primeiro cruzamento em 16/12/2026
 
 Mac ARM64, Android 15, APK instalado inalterado. Repetir o [protocolo da AET-133](133-correlacao-counter.md) com AETHER_COUNTER_PREPARE=1. O primeiro dígito ativa AETHER_COUNTER_SETTLE=1 (agendar cada clique 1 s depois da confirmação anterior). O segundo ativa AETHER_COUNTER_TEXT=1 (TextWatcher e OnDrawListener na fixture, exigir --require-text no replay). Cada linha é uma sessão. Tempos em ms.

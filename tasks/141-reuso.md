@@ -12,6 +12,19 @@ Comparar bytes lidos, chamadas, faltas e custo exclusivo com cache frio e quente
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 4/8 concluídas.
+
+- [x] S1. Projeções APEX sem leituras repetidas (16/12).
+- [x] S2. Reuso por geração e verificação em blocos (builds 25 a 28).
+- [x] S3. Catálogo HWUI por worker e DEX de laboratório fora do snapshot (builds 29 e 30).
+- [x] S4. Identidade estrita e conteúdo integral no lugar de ctime (build 32).
+- [ ] S5. Separar scanner e escrita de settings por instalação, build, sessão e app.
+- [ ] S6. Demonstrar invalidação atômica em update e remoção.
+- [ ] S7. Comparação consolidada de bytes, chamadas, faltas e custo exclusivo com cache frio e quente.
+- [ ] S8. Recusa integral de mutação concorrente, manifesto trocado e cache de outro ambiente.
+
 ## Projeções APEX em 16/12/2026
 
 O caminho anterior lia os quatro contêineres e todas as árvores em stage_role_apex e repetia a validação em check_classpaths. O supervisor agora confere o conteúdo da árvore privada que o consumidor vai usar e passa a mesma árvore para a análise dos classpaths. A leitura avulsa mantém a verificação integral. Preservar pins, revogação imediatamente antes da publicação, entradas exatas, verificação do contêiner na abertura pelo worker Rust, metadados e controle de Tethering. Rejeitar links, duplicações e erro de leitura. Não reter confiança entre sessões.

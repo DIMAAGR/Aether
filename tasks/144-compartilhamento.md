@@ -23,6 +23,17 @@ Reprodução com tests/differential/worker_inventory.py. Aplicar group a cada ac
 3. Avaliar serviço comum apenas no mesmo domínio com concessões por consumidor. Separar autoridade de credenciais, heaps, UID, permissões, Binder, dados CE/DE, foco, gráficos, Activities e revogação. Entre ambientes independentes começar somente com páginas públicas verificadas. Avaliar áudio, Metal, ANGLE e falha do provedor. Exigir ADR para nova autoridade de processo. Sem daemon antecipado.
 4. Exercitar duas aquisições, cancelamento durante preparação, falha na inicialização, saída em ambas as ordens, morte, pressão, expiração e reativação. Exigir zero acesso entre ambientes, independência do sobrevivente, zero órfãos após último OUT e redução de trabalho e footprint incremental contra controle sob mesma pressão. Reverter à composição privada por geração. Matriz de custo na AET-146.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 2/6 concluídas.
+
+- [x] S1. Inventário de 368 vidas de workers e consumo por processo na composição pública.
+- [x] S2. Limite de confiança do alocador gráfico.
+- [ ] S3. Item 1: cruzar session.py com catalog, visual_request e domain e medir a composição efetiva.
+- [ ] S4. Item 2: reabertura de projeção imutável por descritor somente leitura contra clones individuais.
+- [ ] S5. Item 3: serviço comum só no mesmo domínio, com concessões por consumidor.
+- [ ] S6. Item 4: duas aquisições, cancelamento, falha, saída nas duas ordens, morte, pressão, expiração e reativação.
+
 ## Limite de confiança do alocador
 
 Em 0828d3f, graphics_allocator.rs:11–14,83–108,149–198 distingue o produtor visual por UID 10009 e contexto SELinux. Mantém saldo e sockets pendentes na instância e recupera créditos por EOF na próxima aquisição visual. display/window_authority.rs:104–129 também verifica 10009, pacote do canal, PID autorizado, camada e fila. O mesmo UID local pode ocorrer nos dois ambientes. Preservar a fronteira de domínio atual até que cada operação seja ligada à identidade admitida, geração do domínio e proprietário da concessão. Não ampliar a lista de UIDs para compartilhar o worker.

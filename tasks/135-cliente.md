@@ -12,6 +12,20 @@ Comparar chamadas e recusas em instalação, troca de certificado, remoção dur
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 4/9 concluídas.
+
+- [x] S1. Inventariar as seis primeiras transações do shell (fronteira Binder e proxies).
+- [x] S2. Medir o custo da espera da VM auxiliar.
+- [x] S3. Resolução por operação no catálogo e cliente visual síncrono.
+- [x] S4. Separar esperas de áudio e armazenamento, consulta imediata e vínculo direto do despacho (builds 15, 21 e 22).
+- [ ] S5. Confrontar catálogo assinado, versão, usuário, componente e UID com o PackageManager.
+- [ ] S6. Portar o cliente com contratos AIDL e identidade shell isolada.
+- [ ] S7. Avaliar a eliminação do processo sem transferir o UID 2000 ao servidor.
+- [ ] S8. Matriz de recusas: troca de certificado, remoção durante resolução, UID incorreto, usuário bloqueado, recusa de AMS.
+- [ ] S9. Aceite: zero ART de lançamento adicional, nenhum start indevido, menos CPU por abertura.
+
 ## Fronteira Binder em 16/12/2026
 
 [Sete sessões](evidencias/140/pre-spawn.jsonl) e [cliente atual](../tests/fixtures/framework-probe/InstallActivityProbe.java). As seis chaves de primeiro despacho são as duas consultas de descritor 1598968902, package 169 e 11, activity 114 e 140. A leitura do cliente associa essas operações a hasSigningCertificate, getActivityInfo, isUserRunning e startActivityAsUserWithFeature. Não usar os números como ABI universal. A coleta de primeiro uso não contabiliza repetições. Conferir argumentos, respostas Parcelable, códigos gerados pelo AIDL da referência e repetição de identidade após desbloqueio.

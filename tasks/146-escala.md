@@ -112,3 +112,15 @@ target/release/aether dashboard --run 4e8b2edfa1 --tab Performance
 [Plano do build 23](148-sessao-rust.md#resolução-e-despacho-sem-retransmissão-no-build-23) · espera de PM e envio direto do despacho no Core.
 
 [Resultado do build 23](148-sessao-rust.md#resultado-do-build-23) · despacho direto em Rust, três aberturas verificadas. Ganho de latência global inconclusivo.
+
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados acima. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 1/7 concluídas.
+
+- [x] S1. Atribuição por processo (build 19) e cobertura da retirada (build 20).
+- [ ] S2. Matriz comum: frio, quente, segundo app, concorrente, 30 s, recuperação.
+- [ ] S3. Escala com 1 e 2 apps, depois 4 e 8 com capacidade demonstrada.
+- [ ] S4. Memória por classe, FDs, threads, faltas, energia, wakeups e trocas de contexto.
+- [ ] S5. Dez execuções intercaladas por regime comparável.
+- [ ] S6. Contabilização sob demanda de memória e GPU pelas autoridades existentes.
+- [ ] S7. Comparar com as metas da tabela, com causa e custo removível de cada desvio.
