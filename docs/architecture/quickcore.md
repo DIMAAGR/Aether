@@ -22,6 +22,13 @@ A compatibilidade é externa (ADR 085, regra 5). Do processo do app, observa-se:
    - `input_method` (3), `accessibility` (4), `connectivity` (1), `network_management` (1) e `voiceinteraction` (1);
    - além dos que já são do Aether: `SurfaceFlinger`, `SurfaceFlingerAIDL` e o alocador gráfico.
 
+   Pelas [tabelas AIDL r1](../../tests/differential/aidl/r1-transactions.tsv) do G4, esses códigos são:
+   - `activity`: `attachApplication`, `finishAttachApplication`, `getContentProvider` e `checkPermissionForDevice`;
+   - `activity_task`: `getActivityClientController`;
+   - `package`: `getPackageInfo`, `getApplicationInfo`, `getPackagesForUid`, `hasSystemFeature`, `notifyDexLoad`, `getSdkSandboxPackageName` e `queryProperty`;
+   - `window`: `openSession`, `getCurrentAnimatorScale` e `hasNavigationBar`;
+   - `display`: `getDisplayInfo`, `registerCallbackWithEventMask`, `getPreferredWideGamutColorSpaceId` e `getOverlaySupport`.
+
    Esse conjunto é **referência de validação, não insumo de ativação** (seção 6). Ele mostra o mínimo que um app simples já exige. Os cinco APKs externos citam 41 serviços (A6).
 2. **Chamadas do sistema ao app** por nós anônimos: `IApplicationThread` (bindApplication, scheduleTransaction), `IWindow` e callbacks registrados pelo app. O instrumento `binder-first` só vê nomes. O contador da C3 identifica esses nós pelo descritor.
 3. **Provedores de conteúdo do sistema**, sobretudo `settings`, com consultas, alterações e observadores (seção 7).
@@ -202,7 +209,7 @@ Hoje, [user_settings.rs](../../src/subsystems/android/user_settings.rs) só vali
 
 O dono de `content` (registro de observadores, `notifyChange` e sincronização) entra na mesma decisão, porque o provedor notifica por ele.
 
-**Decisão:** exige investigação. Medidas: o custo do primeiro `Settings.*.get` e a igualdade dos valores contra a referência.
+**Decisão:** exige investigação. Medidas: o custo do primeiro `Settings.*.get` e a igualdade dos valores contra a referência. A investigação a partir das fontes r1 está em [settings-g8.md](../../tasks/evidencias/169/settings-g8.md). O manifesto confirma `android:process="system"`. O `call` do provedor é o código 21, que o broker já reconhece em `settings_read`.
 
 ## 8. Indisponibilidade e contrato não implementado
 
