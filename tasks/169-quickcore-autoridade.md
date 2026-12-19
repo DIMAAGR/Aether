@@ -104,6 +104,12 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - `package`: 3 `getPackageInfo`, 9 `getApplicationInfo`, 20 `getPackagesForUid`, 104 `hasSystemFeature`, 110 `notifyDexLoad` (oneway), 145 `getSdkSandboxPackageName` e 209 `queryProperty`;
     - `window`: 4 `openSession`, 41 `getCurrentAnimatorScale` e 73 `hasNavigationBar`;
     - `display`: 1 `getDisplayInfo`, 5 `registerCallbackWithEventMask`, 41 `getPreferredWideGamutColorSpaceId` e 55 `getOverlaySupport`.
+  - **Captura de referência (19/12)**, uma sessão do Counter no regime SystemServer, com exit 0:
+    - Fixtures: [r1-counter-captures.txt](../tests/fixtures/quickcore/r1-counter-captures.txt), com 48 pedidos e 43 respostas. Só há caminhos do convidado.
+    - Contagem: [binder-count-capture-g5.tsv](evidencias/169/binder-count-capture-g5.tsv). O app fez 130 chamadas ao sistema numa abertura com `--hold 3`.
+    - A tabela ganhou `IActivityClientController` (16 interfaces). Nos 50 pares interface/código nomeados na contagem, o flag oneway observado concorda com o r1 em **50 de 50**.
+    - As respostas ficam bem abaixo do limite de 28 KiB: `getPackageInfo` 1428 B, `getApplicationInfo` 1208 B e `getContentProvider` 1252 B.
+    - O system_server consultou 108 vezes `dropbox` e 51 vezes `stats` sem binder (A5).
 - [ ] G5. Parcelables com igualdade byte a byte.
 - [ ] G6. Autoridades de usuários e de pacotes.
 - [ ] G7. Autoridade de permissões.
