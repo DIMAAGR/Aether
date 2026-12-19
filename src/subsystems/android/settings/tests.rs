@@ -1,11 +1,11 @@
 use super::*;
+use std::collections::BTreeMap;
 
 const CAPTURES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/quickcore/r1-counter-captures.txt"
 ));
 const UID: u32 = 10009;
-const LABEL: [u8; 36] = *b"2aca1958-57e1-42d9-bd70-e6b1c0fe4492";
 
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     line.split(' ')
@@ -59,12 +59,12 @@ fn caller(uid: u32) -> Option<Caller> {
 }
 
 fn authority(rows: &[(&str, Option<&str>)], region: bool) -> SettingsAuthority {
-    let file = Arc::new(File::open("/dev/null").unwrap());
-    SettingsAuthority::new(
-        table::store(rows),
-        Generations::new(region.then_some((LABEL, file))),
-        Box::new(caller),
-    )
+    let generations = if region {
+        Generations::create().unwrap()
+    } else {
+        Generations::unavailable()
+    };
+    SettingsAuthority::new(table::store(rows), generations, Box::new(caller))
 }
 
 fn call<'a>(code: u32, uid: u32, parcel: &'a [u8], objects: &'a [u64]) -> Call<'a> {
@@ -143,7 +143,7 @@ fn captured_requests_get_the_captured_replies() {
         let reply = authority.answer(&call(CALL, UID, &request, &objects));
         assert_eq!(reply.offsets, [196]);
         assert!(reply.file.is_some());
-        assert!(matches!(reply.region, Some(SharedRegion::Settings(LABEL))));
+        assert!(matches!(reply.region, Some(SharedRegion::Settings(_))));
         // The descriptor number is the reference's own; the broker writes ours.
         let mut masked = expected.clone();
         masked[204..212].copy_from_slice(&reply.bytes[204..212]);

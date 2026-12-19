@@ -134,13 +134,15 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
   - [x] G8.1 Decisão com a captura: três `GET_global` com geração, valores nulos, nenhum `content`. **Autoridade Rust restrita à leitura com geração**; o restante é contrato ausente contado. Contingência: SettingsProvider num processo ART. Registro em [quickcore.md §7](../docs/architecture/quickcore.md#7-configurações-settings) e [settings-g8.md](evidencias/169/settings-g8.md).
   - [x] G8.2 Armazém: `settings_global.xml` do usuário 0 lido pelo leitor ABX existente (`binary_xml`): nome e valor nulo ou presente, em unidades UTF-16 decodificadas do UTF-8 modificado. `valueBase64` é recusado (0 ocorrências em 44 tabelas reais de `target/differential`). As tabelas `secure` e `system` ficam para quando houver consumidor: a captura não as lê. Código: `src/subsystems/android/settings/table.rs`.
   - [x] G8.3 `call` 21 `GET_global`: pedido (`AttributionSource`, autoridade, método, argumento, `Bundle` de extras) e resposta `Bundle` em ordem de `String.hashCode`, com `enforceSettingReadable` sobre a tabela de chaves r1 (`tests/fixtures/quickcore/r1-settings-global.tsv`, gerada por `tests/differential/settings_tables.py`: 575 chaves, 516 legíveis). As três respostas capturadas saem iguais byte a byte, só com o número do descritor mascarado. `GET_secure`, `GET_system`, `GET_config` e escritas são recusados com a `UnsupportedOperationException` do `DatabaseUtils` e contados. Código: `src/subsystems/android/settings/`.
-  - [ ] G8.4 Geração: índice por chave na ordem de criação e geração por namespace no `MemoryIntArray`, sobre a região `SharedRegion::Settings` que o broker já transfere.
+  - [x] G8.4 Geração: o hospedeiro cria a memória compartilhada (16 KiB, rótulo UUID v4 aleatório como o `MemoryIntArray` r1), guarda o único mapeamento gravável e exporta o descritor somente leitura que o broker transporta como `SharedRegion::Settings`. Índice por chave no primeiro espaço livre, valor inicial 1, e o índice compartilhado `""` para chaves não declaradas e nulas. Sem região, a resposta sai sem dados de geração, como no r1 sem armazenamento. Teste: o app lê pelo descritor exportado o que a autoridade grava. Código: `src/subsystems/android/settings/generation.rs`.
   - [ ] G8.5 `getContentProvider("settings")` (activity 30): `ContentProviderHolder` com o `ProviderInfo` do SettingsProvider. Depende do `ApplicationInfo` de pacote de sistema com `sharedUserId`, que o G6 ainda recusa. Entra com o G9.
   - [ ] G8.6 Observadores (`content` 1–3), escritas, `LIST_*`, `RESET_*` e monitores: recusados e contados como contrato ausente até haver consumidor.
 - [ ] G9. Autoridade de atividades.
 - [ ] G10. Fachadas e ofertas sob demanda.
 - [ ] G11. Regime Híbrido.
 - [ ] G12. Regime QuickCore completo.
+  - [ ] G12.1 Broker: aceitar `SharedRegion::Settings` na resposta do principal da autoridade de configurações, além do `SystemServer`, com as mesmas condições de chamador (`settings_read`, arquivos permitidos, resposta não só de status). O principal só existe com a composição (critério 1 do QGK).
+  - [ ] G12.2 Remover os `expect(dead_code)` dos módulos do G5 ao G8 ao compô-los.
 
 ## Etapas D a G — validação, correção, revalidação e desempenho
 

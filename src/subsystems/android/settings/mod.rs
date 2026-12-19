@@ -16,6 +16,7 @@
     )
 )]
 mod bundle;
+mod generation;
 mod table;
 
 use crate::subsystems::android::binder::{
@@ -24,7 +25,8 @@ use crate::subsystems::android::binder::{
     wire::{Reader, Writer},
 };
 use bundle::Reply;
-use std::{collections::BTreeMap, fs::File, io, sync::Arc};
+pub(crate) use generation::Generations;
+use std::io;
 pub(crate) use table::Store;
 use table::{Key, Keys};
 
@@ -52,8 +54,6 @@ const GENERATION: &str = "_generation";
 const VALUE: &str = "value";
 /// `GenerationRegistry.DEFAULT_MAP_KEY_FOR_UNSET_SETTINGS`.
 const UNSET: &str = "";
-/// `MemoryIntArray.getMaxSize()`.
-const GENERATION_SLOTS: usize = 1024;
 /// `Settings.Global.MULTI_SIM_DATA_CALL_SUBSCRIPTION`, which r1 also gates
 /// on `READ_PRIVILEGED_PHONE_STATE` from target SDK 31.
 const MULTI_SIM_DATA_CALL: &str = "multi_sim_data_call";
@@ -68,39 +68,6 @@ pub(crate) struct Caller {
     pub(crate) test_only: bool,
     /// `isSystemApp() || isSignedWithPlatformKey()`.
     pub(crate) privileged: bool,
-}
-
-/// The global table's `MemoryIntArray`: the region exported to the app and
-/// the index each key was given. `GenerationRegistry` gives a predefined or
-/// set key its own index, from the first free slot, and every other unset
-/// key the shared `""` index.
-pub(crate) struct Generations {
-    /// The region's label and its read-only descriptor. Without one, r1
-    /// answers with no generation data, as when the store is at capacity.
-    pub(crate) region: Option<([u8; 36], Arc<File>)>,
-    values: Vec<i32>,
-    indices: BTreeMap<String, usize>,
-}
-
-impl Generations {
-    pub(crate) fn new(region: Option<([u8; 36], Arc<File>)>) -> Self {
-        Self {
-            region,
-            values: vec![0; GENERATION_SLOTS],
-            indices: BTreeMap::new(),
-        }
-    }
-
-    /// `getKeyIndexLocked` with `createIfNotExist`.
-    fn index(&mut self, key: &str) -> Option<usize> {
-        if let Some(&index) = self.indices.get(key) {
-            return Some(index);
-        }
-        let index = self.values.iter().position(|&value| value == 0)?;
-        self.values[index] = 1;
-        self.indices.insert(key.into(), index);
-        Some(index)
-    }
 }
 
 pub(crate) struct SettingsAuthority {
@@ -237,16 +204,16 @@ impl SettingsAuthority {
         let value = self.global.get(name);
         let mut entries = vec![(VALUE, Reply::String(value))];
         let mut region = None;
-        if tracking && let Some(exported) = self.generations.region.clone() {
+        if tracking {
             let key = if value.is_some() || self.keys.get(name).is_some() {
                 name
             } else {
                 UNSET
             };
-            if let Some(index) = self.generations.index(key) {
+            if let Some((index, generation, exported)) = self.generations.track(key) {
                 entries.push((TRACK_GENERATION, Reply::IntArray));
                 entries.push((GENERATION_INDEX, Reply::Integer(index as i32)));
-                entries.push((GENERATION, Reply::Integer(self.generations.values[index])));
+                entries.push((GENERATION, Reply::Integer(generation)));
                 region = Some(exported);
             }
         }
