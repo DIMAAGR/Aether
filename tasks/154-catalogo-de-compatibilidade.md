@@ -64,6 +64,23 @@ A classificação final usa a escala do README: Perfect, Usable, Partial, Boots,
 
 Os digests vêm do [inventário de 16/12](evidencias/118/inventory.json). Uma versão mais nova exige conferir de novo a assinatura e o digest.
 
+## Bateria estática do build 52 (18/12/2026)
+
+A bateria rodou sobre as cópias privadas já conferidas, sem executar código dos APKs:
+
+- Fossify Calculator;
+- Fossify Music Player;
+- `Music.apk` da referência;
+- `aosp-music.apk`;
+- o instalador Uptodown.
+
+Todos os passos foram aprovados, como no build 49:
+
+- a calculadora, admitida, passou também no `install --check`;
+- nos demais, a instalação e a execução sem linha revisada foram recusadas antes de qualquer worker, sem ambiente novo.
+
+O build 52 não mudou a admissão. Resultados em `external/*-b52.jsonl`. A próxima rodada vem dentro de 3 a 5 builds.
+
 ## Procedência dos APKs de multimídia (18/12/2026, build 49)
 
 Bateria estática (`tasks/evidencias/118/external_battery.sh`), sem executar código do APK. Em todos os casos a instalação e a execução sem linha revisada foram recusadas antes de qualquer worker, sem ambiente novo. Resultados em [external/](evidencias/118/external/).
