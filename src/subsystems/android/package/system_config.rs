@@ -1,8 +1,12 @@
-//! Android 15 r1 system features as `SystemConfig` collects them (AET-169
-//! G6.4): `<feature>` and `<unavailable-feature>` from the `etc/sysconfig`
-//! and `etc/permissions` XML of every partition and APEX, plus the features
-//! `readAllPermissions` adds from device state. Every partition r1 reads
-//! there allows features, so the caller passes all those files.
+//! The parts of the Android 15 r1 `SystemConfig` the QuickCore authorities
+//! read (AET-169 G6.4, G7.2), from the `etc/sysconfig` and
+//! `etc/permissions` XML of every partition and APEX:
+//!
+//! - `<feature>` and `<unavailable-feature>`, plus the features
+//!   `readAllPermissions` adds from device state. Every partition r1 reads
+//!   allows features.
+//! - `<split-permission>`, allowed only where r1 sets `ALLOW_PERMISSIONS`:
+//!   system, system_ext and product, not vendor, odm, oem or an APEX.
 //!
 //! The XML reader accepts only what those files use: a declaration,
 //! comments, elements and attributes with the predefined entities. A
@@ -200,12 +204,42 @@ pub(crate) struct SystemFeatures {
     available: BTreeMap<String, i32>,
 }
 
+/// `PermissionManager.SplitPermissionInfo`: apps targeting below
+/// `target_sdk` that request `split` also get `new` as implicit
+/// permissions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SplitPermission {
+    pub(crate) split: String,
+    pub(crate) new: Vec<String>,
+    pub(crate) target_sdk: i32,
+}
+
+/// What the authorities read from the configuration.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SystemConfig {
+    pub(crate) features: SystemFeatures,
+    pub(crate) split_permissions: Vec<SplitPermission>,
+}
+
+/// `Build.VERSION_CODES.CUR_DEVELOPMENT`.
+const CUR_DEVELOPMENT: i32 = 10000;
+
+/// Where a configuration file lives decides what it may declare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Partition {
+    /// system, system_ext and product: everything read here.
+    Platform,
+    /// vendor, odm, oem and APEX modules: features only.
+    Device,
+}
+
 /// Collects the files, then [`Collector::finish`] applies the device state
 /// and the unavailable features last, as r1 does.
 #[derive(Default)]
 pub(crate) struct Collector {
     available: BTreeMap<String, i32>,
     unavailable: BTreeSet<String>,
+    splits: Vec<SplitPermission>,
     low_ram: bool,
 }
 
@@ -225,9 +259,11 @@ impl Collector {
     }
 
     /// One `etc/sysconfig` or `etc/permissions` XML file.
-    pub(crate) fn read(&mut self, text: &str) -> io::Result<()> {
+    pub(crate) fn read(&mut self, text: &str, partition: Partition) -> io::Result<()> {
         let mut depth = 0usize;
         let mut root = false;
+        // The <split-permission> being read, and whether it is allowed.
+        let mut split: Option<SplitPermission> = None;
         for token in tokens(text)? {
             match token {
                 Token::Start {
@@ -259,7 +295,30 @@ impl Collector {
                             ("unavailable-feature", Some(feature)) => {
                                 self.unavailable.insert(feature.to_owned());
                             }
+                            ("split-permission", Some(permission))
+                                if partition == Partition::Platform && !empty =>
+                            {
+                                // A bad targetSdk skips the element.
+                                let target_sdk = match get("targetSdk") {
+                                    None | Some("") => Some(CUR_DEVELOPMENT + 1),
+                                    Some(value) => value.parse().ok(),
+                                };
+                                split = target_sdk.map(|target_sdk| SplitPermission {
+                                    split: permission.to_owned(),
+                                    new: Vec::new(),
+                                    target_sdk,
+                                });
+                            }
                             _ => {}
+                        }
+                    } else if depth == 2 && name == "new-permission" {
+                        let new = attributes
+                            .iter()
+                            .find(|(k, _)| k == "name")
+                            .map(|(_, v)| v.as_str())
+                            .filter(|v| !v.is_empty());
+                        if let (Some(split), Some(new)) = (split.as_mut(), new) {
+                            split.new.push(new.to_owned());
                         }
                     }
                     if !empty {
@@ -273,6 +332,11 @@ impl Collector {
                     depth = depth
                         .checked_sub(1)
                         .ok_or_else(|| invalid("unbalanced configuration"))?;
+                    if depth == 1 {
+                        if let Some(split) = split.take().filter(|s| !s.new.is_empty()) {
+                            self.splits.push(split);
+                        }
+                    }
                 }
             }
         }
@@ -282,7 +346,7 @@ impl Collector {
         Ok(())
     }
 
-    pub(crate) fn finish(mut self, device: &DeviceState) -> SystemFeatures {
+    pub(crate) fn finish(mut self, device: &DeviceState) -> SystemConfig {
         if device.file_encrypted {
             self.add("android.software.file_based_encryption", 0);
             self.add("android.software.securely_removes_users", 0);
@@ -317,8 +381,11 @@ impl Collector {
         for name in &self.unavailable {
             self.available.remove(name);
         }
-        SystemFeatures {
-            available: self.available,
+        SystemConfig {
+            features: SystemFeatures {
+                available: self.available,
+            },
+            split_permissions: self.splits,
         }
     }
 }
@@ -351,14 +418,19 @@ mod tests {
     #[test]
     fn features_follow_the_r1_rules() {
         let mut collector = Collector::new(false);
-        collector.read(HANDHELD).unwrap();
+        collector.read(HANDHELD, Partition::Platform).unwrap();
         collector
-            .read("<config><unavailable-feature name=\"android.software.backup\"/></config>")
+            .read(
+                "<config><unavailable-feature name=\"android.software.backup\"/></config>",
+                Partition::Device,
+            )
             .unwrap();
-        let features = collector.finish(&DeviceState {
-            initial_sdk: 35,
-            ..DeviceState::default()
-        });
+        let features = collector
+            .finish(&DeviceState {
+                initial_sdk: 35,
+                ..DeviceState::default()
+            })
+            .features;
         // The highest version wins; the Counter asks for 0x403000..0x400000.
         assert!(features.has("android.hardware.vulkan.version", 0x40_3000));
         assert!(!features.has("android.hardware.vulkan.version", 0x40_3001));
@@ -379,11 +451,13 @@ mod tests {
     #[test]
     fn low_ram_devices_drop_not_low_ram_features() {
         let mut collector = Collector::new(true);
-        collector.read(HANDHELD).unwrap();
-        let features = collector.finish(&DeviceState {
-            low_ram: true,
-            ..DeviceState::default()
-        });
+        collector.read(HANDHELD, Partition::Platform).unwrap();
+        let features = collector
+            .finish(&DeviceState {
+                low_ram: true,
+                ..DeviceState::default()
+            })
+            .features;
         assert!(!features.has("android.software.picture_in_picture", 0));
         assert!(features.has("android.hardware.ram.low", 0));
         assert!(!features.has("android.hardware.ram.normal", 0));
@@ -396,12 +470,48 @@ mod tests {
     fn the_reference_profile_files_declare_no_feature() {
         let mut collector = Collector::new(false);
         collector
-            .read("<permissions><privapp-permissions package=\"p\"/></permissions>")
+            .read(
+                "<permissions><privapp-permissions package=\"p\"/></permissions>",
+                Partition::Platform,
+            )
             .unwrap();
-        let features = collector.finish(&DeviceState::default());
+        let features = collector.finish(&DeviceState::default()).features;
         assert!(!features.has("android.hardware.vulkan.version", 0x40_0000));
         assert!(!features.has("android.software.picture_in_picture", 0));
         assert!(!features.has("android.hardware.type.watch", 0));
+    }
+
+    #[test]
+    fn split_permissions_come_only_from_platform_partitions() {
+        const SPLITS: &str = r#"<permissions>
+    <split-permission name="android.permission.ACCESS_FINE_LOCATION" targetSdk="29">
+        <new-permission name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    </split-permission>
+    <split-permission name="android.permission.WRITE_EXTERNAL_STORAGE">
+        <new-permission name="android.permission.READ_EXTERNAL_STORAGE" />
+    </split-permission>
+    <split-permission name="a.B" targetSdk="x"><new-permission name="a.C"/></split-permission>
+    <split-permission name="a.D"><new-permission name=""/></split-permission>
+</permissions>"#;
+        let mut collector = Collector::new(false);
+        collector.read(SPLITS, Partition::Platform).unwrap();
+        collector.read(SPLITS, Partition::Device).unwrap();
+        let config = collector.finish(&DeviceState::default());
+        assert_eq!(
+            config.split_permissions,
+            [
+                SplitPermission {
+                    split: "android.permission.ACCESS_FINE_LOCATION".into(),
+                    new: vec!["android.permission.ACCESS_BACKGROUND_LOCATION".into()],
+                    target_sdk: 29,
+                },
+                SplitPermission {
+                    split: "android.permission.WRITE_EXTERNAL_STORAGE".into(),
+                    new: vec!["android.permission.READ_EXTERNAL_STORAGE".into()],
+                    target_sdk: CUR_DEVELOPMENT + 1,
+                },
+            ]
+        );
     }
 
     #[test]
@@ -415,7 +525,12 @@ mod tests {
             "<permissions/><permissions/>",
             "<permissions a='1'a='2'/>",
         ] {
-            assert!(Collector::new(false).read(text).is_err(), "{text}");
+            assert!(
+                Collector::new(false)
+                    .read(text, Partition::Platform)
+                    .is_err(),
+                "{text}"
+            );
         }
         assert_eq!(unescape("a&amp;b&#x41;&#66;").unwrap(), "a&bAB");
     }

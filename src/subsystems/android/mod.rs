@@ -16,6 +16,7 @@ pub mod keystore;
 pub mod lmkd;
 pub mod netd;
 pub mod package;
+pub(crate) mod permissions;
 #[doc(hidden)]
 pub mod properties;
 pub mod runtime;

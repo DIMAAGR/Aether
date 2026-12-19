@@ -707,6 +707,12 @@ fn set(target: &mut i32, on: bool, bit: i32) {
     }
 }
 
+/// The effective `targetSdkVersion` of a manifest, as the parser reads it.
+pub(crate) fn target_sdk(manifest: &Manifest) -> io::Result<i32> {
+    let min_sdk = sdk_level(manifest.min_sdk.as_deref(), 1, "minSdkVersion")?;
+    sdk_level(manifest.target_sdk.as_deref(), min_sdk, "targetSdkVersion")
+}
+
 fn check_flags(parsed: &Parsed, flags: i64) -> io::Result<()> {
     if flags & !ANSWERED_FLAGS != 0 {
         return Err(unsupported(format!(

@@ -1,7 +1,7 @@
 use super::inventory::{KNOWN_ABIS, dex_order, native_abi};
 use super::{
     ApkError, DexFile, ErrorKind, Inventory, LIBRARY_ALIGNMENT, MAX_APK_SIZE, MAX_ENTRY_SIZE,
-    MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED, NativeLibrary, dex, manifest,
+    MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED, Manifest, NativeLibrary, dex, manifest,
 };
 use crate::shared::algorithms::digest::sha256_hex;
 use crate::shared::codecs::zip::{Entry, Method, ZipArchive};
@@ -99,6 +99,22 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
         images.push((sha256_hex(apk), whole));
     }
     Ok(images)
+}
+
+/// The manifest of the platform package (`framework-res.apk`), which has
+/// no code and the only name without a separator (AET-169 G7.1).
+#[expect(
+    dead_code,
+    reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+)]
+pub(crate) fn platform_manifest(bytes: &[u8]) -> Result<Manifest, ApkError> {
+    let archive = ZipArchive::parse(bytes)?;
+    let mut budget = Budget(MAX_TOTAL_EXTRACTED);
+    let entry = archive
+        .find(MANIFEST)
+        .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
+    let bytes = budget.read(&archive, entry, MAX_MANIFEST_SIZE)?;
+    manifest::parse_platform(&bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))
 }
 
 /// Inventário estático dos bytes de um APK.

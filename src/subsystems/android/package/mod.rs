@@ -22,9 +22,24 @@ pub(crate) mod app_info;
 pub(crate) mod authority;
 mod manifest;
 pub(crate) mod parcel_info;
+pub(crate) mod permission_decl;
+
+/// The probe APK manifests the authority tests start from.
+#[cfg(test)]
+pub(crate) mod inspection_for_tests {
+    pub(crate) fn counter() -> super::Manifest {
+        let apk = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/visual-probes/build/counter-unsigned.apk"
+        );
+        super::inspection::inspect_file(std::path::Path::new(apk))
+            .unwrap()
+            .manifest
+    }
+}
 #[cfg(feature = "keystore")]
 pub(crate) mod settings;
-pub(crate) mod system_features;
+pub(crate) mod system_config;
 pub use inventory::{DexFile, Inventory, NativeLibrary};
 
 pub use dex::DexHeader;

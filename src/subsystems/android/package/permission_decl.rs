@@ -1,0 +1,436 @@
+//! Permission declarations and requests of a parsed package (AET-169 G7),
+//! with the Android 15 r1 parser rules: `ParsedPermissionUtils.
+//! parsePermission` for `<permission>`, `ParsingPackageUtils.
+//! parseUsesPermission` for `<uses-permission>`, then
+//! `convertCompatPermissions` and `convertSplitPermissions`.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+use super::{
+    Manifest,
+    axml::{Attribute, Value},
+    manifest::{AndroidAttr, find},
+    system_config::{SplitPermission, SystemFeatures},
+};
+use std::io::{self, ErrorKind};
+
+const NAME: AndroidAttr = AndroidAttr {
+    name: "name",
+    id: 0x0101_0003,
+};
+const PROTECTION_LEVEL: AndroidAttr = AndroidAttr {
+    name: "protectionLevel",
+    id: 0x0101_0009,
+};
+const MIN_SDK: AndroidAttr = AndroidAttr {
+    name: "minSdkVersion",
+    id: 0x0101_020c,
+};
+const MAX_SDK: AndroidAttr = AndroidAttr {
+    name: "maxSdkVersion",
+    id: 0x0101_0271,
+};
+const REQUIRED_FEATURE: AndroidAttr = AndroidAttr {
+    name: "requiredFeature",
+    id: 0x0101_0554,
+};
+const REQUIRED_NOT_FEATURE: AndroidAttr = AndroidAttr {
+    name: "requiredNotFeature",
+    id: 0x0101_0555,
+};
+const USES_PERMISSION_FLAGS: AndroidAttr = AndroidAttr {
+    name: "usesPermissionFlags",
+    id: 0x0101_0644,
+};
+
+/// `Build.VERSION.SDK_INT` and `RESOURCES_SDK_INT` of the reference.
+pub(crate) const DEVICE_SDK: i32 = 35;
+
+// PermissionInfo
+pub(crate) const PROTECTION_MASK_BASE: i32 = 0xf;
+pub(crate) const PROTECTION_NORMAL: i32 = 0;
+pub(crate) const PROTECTION_DANGEROUS: i32 = 1;
+pub(crate) const PROTECTION_SIGNATURE: i32 = 2;
+const PROTECTION_SIGNATURE_OR_SYSTEM: i32 = 3;
+pub(crate) const PROTECTION_INTERNAL: i32 = 4;
+pub(crate) const PROTECTION_FLAG_PRIVILEGED: i32 = 0x10;
+const PROTECTION_FLAG_APPOP: i32 = 0x40;
+const PROTECTION_FLAG_INSTANT: i32 = 0x1000;
+pub(crate) const PROTECTION_FLAG_RUNTIME_ONLY: i32 = 0x2000;
+const PROTECTION_FLAG_VENDOR_PRIVILEGED: i32 = 0x8000;
+
+fn unsupported(what: impl Into<String>) -> io::Error {
+    io::Error::new(ErrorKind::Unsupported, what.into())
+}
+fn invalid(what: impl Into<String>) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, what.into())
+}
+
+fn string(attributes: &[Attribute], attr: AndroidAttr, tag: &str) -> io::Result<Option<String>> {
+    match find(attributes, attr) {
+        None => Ok(None),
+        Some(Value::Str(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(unsupported(format!(
+            "<{tag}> android:{} that is not a literal",
+            attr.name
+        ))),
+    }
+}
+
+fn int(attributes: &[Attribute], attr: AndroidAttr, tag: &str) -> io::Result<Option<i32>> {
+    match find(attributes, attr) {
+        None => Ok(None),
+        Some(Value::Int(value)) => Ok(Some(*value as i32)),
+        Some(_) => Err(unsupported(format!(
+            "<{tag}> android:{} that is not an integer",
+            attr.name
+        ))),
+    }
+}
+
+/// A permission a package defines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Definition {
+    pub(crate) name: String,
+    pub(crate) package: String,
+    /// After `PermissionInfo.fixProtectionLevel`.
+    pub(crate) protection_level: i32,
+}
+
+impl Definition {
+    pub(crate) fn base(&self) -> i32 {
+        self.protection_level & PROTECTION_MASK_BASE
+    }
+}
+
+/// `PermissionInfo.fixProtectionLevel`.
+fn fix_protection_level(mut level: i32) -> i32 {
+    if level == PROTECTION_SIGNATURE_OR_SYSTEM {
+        level = PROTECTION_SIGNATURE | PROTECTION_FLAG_PRIVILEGED;
+    }
+    if level & PROTECTION_FLAG_VENDOR_PRIVILEGED != 0 && level & PROTECTION_FLAG_PRIVILEGED == 0 {
+        level &= !PROTECTION_FLAG_VENDOR_PRIVILEGED;
+    }
+    level
+}
+
+/// The `<permission>` elements of a manifest.
+pub(crate) fn definitions(manifest: &Manifest) -> io::Result<Vec<Definition>> {
+    let mut out = Vec::new();
+    for attributes in &manifest.declared.permissions {
+        let name = string(attributes, NAME, "permission")?
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| invalid("<permission> without a name"))?;
+        if int(attributes, MAX_SDK, "permission")?.is_some_and(|max| max < DEVICE_SDK) {
+            continue;
+        }
+        let level = fix_protection_level(
+            int(attributes, PROTECTION_LEVEL, "permission")?.unwrap_or(PROTECTION_NORMAL),
+        );
+        let base = level & PROTECTION_MASK_BASE;
+        let other = level
+            & !PROTECTION_MASK_BASE
+            & !(PROTECTION_FLAG_APPOP | PROTECTION_FLAG_INSTANT | PROTECTION_FLAG_RUNTIME_ONLY);
+        if other != 0 && base != PROTECTION_SIGNATURE && base != PROTECTION_INTERNAL {
+            return Err(invalid(format!(
+                "<permission> {name} has signature flags on another base"
+            )));
+        }
+        out.push(Definition {
+            name,
+            package: manifest.package.clone(),
+            protection_level: level,
+        });
+    }
+    Ok(out)
+}
+
+/// A permission a package requests, after the r1 parse filters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Requested {
+    pub(crate) name: String,
+    pub(crate) flags: i32,
+    /// Added by `convertCompatPermissions` or `convertSplitPermissions`.
+    pub(crate) implicit: bool,
+}
+
+/// `CompatibilityPermissionInfo.COMPAT_PERMS`, in r1 order.
+const COMPAT_PERMISSIONS: [(&str, i32); 3] = [
+    ("android.permission.POST_NOTIFICATIONS", 33),
+    ("android.permission.WRITE_EXTERNAL_STORAGE", 4),
+    ("android.permission.READ_PHONE_STATE", 4),
+];
+
+/// The requested permissions of a manifest with the given target SDK.
+pub(crate) fn requested(
+    manifest: &Manifest,
+    target_sdk: i32,
+    features: &SystemFeatures,
+    splits: &[SplitPermission],
+) -> io::Result<Vec<Requested>> {
+    let mut out: Vec<Requested> = Vec::new();
+    for (tag, attributes) in &manifest.declared.uses_permissions {
+        let Some(name) = string(attributes, NAME, tag)? else {
+            continue;
+        };
+        let min = int(attributes, MIN_SDK, tag)?.unwrap_or(i32::MIN);
+        let max = int(attributes, MAX_SDK, tag)?.unwrap_or(i32::MAX);
+        if DEVICE_SDK < min || DEVICE_SDK > max {
+            continue;
+        }
+        if let Some(feature) = string(attributes, REQUIRED_FEATURE, tag)? {
+            if !features.has(&feature, 0) {
+                continue;
+            }
+        }
+        if let Some(feature) = string(attributes, REQUIRED_NOT_FEATURE, tag)? {
+            if features.has(&feature, 0) {
+                continue;
+            }
+        }
+        let flags = int(attributes, USES_PERMISSION_FLAGS, tag)?.unwrap_or(0);
+        match out.iter().find(|r| r.name == name) {
+            Some(previous) if previous.flags != flags => {
+                return Err(invalid(format!(
+                    "conflicting uses-permission flags for {name}"
+                )));
+            }
+            Some(_) => {}
+            None => out.push(Requested {
+                name,
+                flags,
+                implicit: false,
+            }),
+        }
+    }
+    let implicit = |out: &mut Vec<Requested>, name: &str| {
+        if !out.iter().any(|r| r.name == name) {
+            out.push(Requested {
+                name: name.to_owned(),
+                flags: 0,
+                implicit: true,
+            });
+        }
+    };
+    for (name, sdk) in COMPAT_PERMISSIONS {
+        if target_sdk >= sdk {
+            break;
+        }
+        implicit(&mut out, name);
+    }
+    for split in splits {
+        if target_sdk >= split.target_sdk || !out.iter().any(|r| r.name == split.split) {
+            continue;
+        }
+        for name in &split.new {
+            implicit(&mut out, name);
+        }
+    }
+    Ok(out)
+}
+
+/// A manifest with permission requests and declarations, for the tests of
+/// the authorities that consume them.
+#[cfg(test)]
+pub(crate) fn test_manifest(
+    package: &str,
+    target_sdk: i32,
+    uses: &[&str],
+    defined: &[(&str, i32)],
+) -> Manifest {
+    let attribute = |name: &str, value: Value| Attribute {
+        namespace: Some("http://schemas.android.com/apk/res/android".into()),
+        name: name.into(),
+        resource_id: None,
+        value,
+    };
+    let mut manifest = Manifest {
+        package: package.into(),
+        target_sdk: Some(target_sdk.to_string()),
+        ..Manifest::default()
+    };
+    manifest.declared.uses_permissions = uses
+        .iter()
+        .map(|name| {
+            (
+                "uses-permission".to_owned(),
+                vec![attribute("name", Value::Str((*name).into()))],
+            )
+        })
+        .collect();
+    manifest.declared.permissions = defined
+        .iter()
+        .map(|(name, level)| {
+            vec![
+                attribute("name", Value::Str((*name).into())),
+                attribute("protectionLevel", Value::Int((*level).into())),
+            ]
+        })
+        .collect();
+    manifest
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subsystems::android::package::system_config::{Collector, DeviceState};
+
+    fn attribute(name: &str, value: Value) -> Attribute {
+        Attribute {
+            namespace: Some("http://schemas.android.com/apk/res/android".into()),
+            name: name.into(),
+            resource_id: None,
+            value,
+        }
+    }
+
+    fn manifest(uses: Vec<(&str, Vec<Attribute>)>, permissions: Vec<Vec<Attribute>>) -> Manifest {
+        let mut manifest = Manifest {
+            package: "dev.app".into(),
+            ..Manifest::default()
+        };
+        manifest.declared.uses_permissions = uses
+            .into_iter()
+            .map(|(tag, attributes)| (tag.to_owned(), attributes))
+            .collect();
+        manifest.declared.permissions = permissions;
+        manifest
+    }
+
+    fn named(name: &str) -> Attribute {
+        attribute("name", Value::Str(name.into()))
+    }
+
+    #[test]
+    fn requests_follow_the_parser_filters() {
+        let manifest = manifest(
+            vec![
+                ("uses-permission", vec![named("a.KEEP")]),
+                ("uses-permission", vec![named("a.KEEP")]),
+                (
+                    "uses-permission",
+                    vec![named("a.OLD"), attribute("maxSdkVersion", Value::Int(28))],
+                ),
+                (
+                    "uses-permission-sdk-23",
+                    vec![
+                        named("a.FEATURE"),
+                        attribute("requiredFeature", Value::Str("f.x".into())),
+                    ],
+                ),
+                (
+                    "uses-permission",
+                    vec![
+                        named("a.NOT_FEATURE"),
+                        attribute("requiredNotFeature", Value::Str("f.x".into())),
+                    ],
+                ),
+                (
+                    "uses-permission",
+                    vec![named("android.permission.WRITE_EXTERNAL_STORAGE")],
+                ),
+            ],
+            vec![],
+        );
+        let config = Collector::new(false).finish(&DeviceState::default());
+        let splits = [SplitPermission {
+            split: "android.permission.WRITE_EXTERNAL_STORAGE".into(),
+            new: vec!["android.permission.READ_EXTERNAL_STORAGE".into()],
+            target_sdk: 10001,
+        }];
+        let names = |target: i32| -> Vec<(String, bool)> {
+            requested(&manifest, target, &config.features, &splits)
+                .unwrap()
+                .into_iter()
+                .map(|r| (r.name, r.implicit))
+                .collect()
+        };
+        let explicit = [
+            ("a.KEEP".to_owned(), false),
+            ("a.NOT_FEATURE".to_owned(), false),
+            (
+                "android.permission.WRITE_EXTERNAL_STORAGE".to_owned(),
+                false,
+            ),
+        ];
+        let mut at_35 = explicit.to_vec();
+        at_35.push(("android.permission.READ_EXTERNAL_STORAGE".into(), true));
+        assert_eq!(names(35), at_35);
+        let mut at_30 = explicit.to_vec();
+        at_30.push(("android.permission.POST_NOTIFICATIONS".into(), true));
+        at_30.push(("android.permission.READ_EXTERNAL_STORAGE".into(), true));
+        assert_eq!(names(30), at_30);
+        assert_eq!(names(10001), explicit);
+    }
+
+    #[test]
+    fn conflicting_flags_and_references_are_refused() {
+        let conflict = manifest(
+            vec![
+                ("uses-permission", vec![named("a.X")]),
+                (
+                    "uses-permission",
+                    vec![
+                        named("a.X"),
+                        attribute("usesPermissionFlags", Value::Int(0x10000)),
+                    ],
+                ),
+            ],
+            vec![],
+        );
+        let features = SystemFeatures::default();
+        assert_eq!(
+            requested(&conflict, 35, &features, &[]).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+        let reference = manifest(
+            vec![(
+                "uses-permission",
+                vec![attribute("name", Value::Reference(1))],
+            )],
+            vec![],
+        );
+        assert_eq!(
+            requested(&reference, 35, &features, &[])
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Unsupported
+        );
+    }
+
+    #[test]
+    fn definitions_are_fixed_and_validated() {
+        let level = |value: i32| {
+            vec![
+                named("dev.app.P"),
+                attribute("protectionLevel", Value::Int(value.into())),
+            ]
+        };
+        let defined =
+            definitions(&manifest(vec![], vec![level(3), vec![named("dev.app.N")]])).unwrap();
+        assert_eq!(
+            defined[0].protection_level,
+            PROTECTION_SIGNATURE | PROTECTION_FLAG_PRIVILEGED
+        );
+        assert_eq!(defined[1].protection_level, PROTECTION_NORMAL);
+        assert_eq!(defined[1].package, "dev.app");
+        let bad = definitions(&manifest(
+            vec![],
+            vec![level(PROTECTION_DANGEROUS | PROTECTION_FLAG_PRIVILEGED)],
+        ));
+        assert_eq!(bad.unwrap_err().kind(), ErrorKind::InvalidData);
+        let old = vec![
+            named("dev.app.O"),
+            attribute("maxSdkVersion", Value::Int(30)),
+        ];
+        assert!(
+            definitions(&manifest(vec![], vec![old]))
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

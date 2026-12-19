@@ -102,6 +102,11 @@ pub(super) struct Declared {
     /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
     /// answers depend on it.
     pub(super) application_metadata: bool,
+    /// `<uses-permission>`, `<uses-permission-sdk-23>` and
+    /// `<uses-permission-sdk-m>`, in manifest order, with the tag.
+    pub(super) uses_permissions: Vec<(String, Vec<Attribute>)>,
+    /// `<permission>` declarations.
+    pub(super) permissions: Vec<Vec<Attribute>>,
     pub(super) unmodelled: Vec<String>,
 }
 
@@ -134,6 +139,31 @@ pub struct ActivityDeclaration {
 }
 
 pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
+    parse_as(bytes, false)
+}
+
+/// The `framework-res.apk` manifest: the one package whose name, `android`,
+/// has no separator. r1 `ParsingPackageUtils.parseBaseApk` exempts exactly
+/// that name; an admitted app never gets this exemption.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+pub(super) fn parse_platform(bytes: &[u8]) -> Result<Manifest, String> {
+    let manifest = parse_as(bytes, true)?;
+    if manifest.package != "android" {
+        return Err(format!(
+            "`{}` is not the platform package",
+            manifest.package
+        ));
+    }
+    Ok(manifest)
+}
+
+fn parse_as(bytes: &[u8], platform: bool) -> Result<Manifest, String> {
     let events = axml::parse(bytes)?;
     let mut manifest = Manifest::default();
     let mut package = None;
@@ -161,6 +191,30 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                         if let Some(permission) = string(attributes, NAME) {
                             manifest.permissions.push(permission);
                         }
+                        manifest
+                            .declared
+                            .uses_permissions
+                            .push((name.clone(), attributes.clone()));
+                    }
+                    (Some("manifest"), "uses-permission-sdk-23" | "uses-permission-sdk-m") => {
+                        manifest
+                            .declared
+                            .uses_permissions
+                            .push((name.clone(), attributes.clone()));
+                    }
+                    (Some("manifest"), "permission") => {
+                        manifest.declared.permissions.push(attributes.clone());
+                    }
+                    (
+                        Some(
+                            "uses-permission" | "uses-permission-sdk-23" | "uses-permission-sdk-m",
+                        ),
+                        child,
+                    ) if stack.len() == 2 => {
+                        manifest
+                            .declared
+                            .unmodelled
+                            .push(format!("<uses-permission>/<{child}>"));
                     }
                     (Some("manifest"), "application") => {
                         if manifest.declared.application.is_some() {
@@ -256,7 +310,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
     }
 
     manifest.package = package.ok_or("manifesto sem atributo `package`")?;
-    if !is_package_name(&manifest.package) {
+    if !(platform && manifest.package == "android") && !is_package_name(&manifest.package) {
         return Err(format!("nome de pacote inválido `{}`", manifest.package));
     }
     manifest.launcher_activity = manifest
@@ -566,6 +620,20 @@ mod tests {
             (1, 1, 2)
         );
         assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
+    }
+
+    #[test]
+    fn only_the_platform_entry_accepts_the_android_package() {
+        let root = |package: &str| {
+            compile(
+                &E("manifest", vec![], vec![E("application", vec![], vec![])]),
+                package,
+            )
+        };
+        assert!(parse(&root("android")).is_err());
+        assert_eq!(parse_platform(&root("android")).unwrap().package, "android");
+        assert!(parse_platform(&root("dev.aether.probe")).is_err());
+        assert!(parse_platform(&root("other")).is_err());
     }
 
     #[test]

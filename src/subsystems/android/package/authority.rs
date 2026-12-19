@@ -19,7 +19,7 @@ use super::{
     Manifest,
     app_info::{self, PackageState},
     parcel_info,
-    system_features::SystemFeatures,
+    system_config::SystemFeatures,
 };
 use crate::subsystems::android::binder::{
     Parcel, STATUS_CODE,
@@ -246,7 +246,7 @@ impl Service for PackageAuthority {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{inspection, system_features};
+    use super::super::{inspection, system_config};
     use super::*;
     use std::sync::{
         Arc,
@@ -310,9 +310,12 @@ mod tests {
             0x17, 0xf1, 0x1b, 0x05, 0x4f, 0xb5, 0x8a, 0xbf, 0x43, 0x1d, 0xb3, 0x45, 0xee, 0xa6,
             0x53, 0xe1,
         ];
-        let mut features = system_features::Collector::new(false);
+        let mut features = system_config::Collector::new(false);
         features
-            .read("<permissions><privapp-permissions package=\"p\"/></permissions>")
+            .read(
+                "<permissions><privapp-permissions package=\"p\"/></permissions>",
+                system_config::Partition::Platform,
+            )
             .unwrap();
         PackageAuthority {
             packages: vec![Installed {
@@ -327,7 +330,9 @@ mod tests {
                     stopped: false,
                 },
             }],
-            features: features.finish(&system_features::DeviceState::default()),
+            features: features
+                .finish(&system_config::DeviceState::default())
+                .features,
             sdk_sandbox: Some("com.android.sdksandbox".into()),
             system_properties: BTreeSet::new(),
             elapsed_nanos: Box::new(move || clock.load(Ordering::Relaxed)),
