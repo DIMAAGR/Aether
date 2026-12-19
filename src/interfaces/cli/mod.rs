@@ -22,7 +22,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether list apps [--json] (build keystore)
      aether resolve <nome|pacote> (build keystore)
      aether install [--check] <caminho.apk> (build keystore)
-     aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold <segundos>] (build keystore)
+     aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold <segundos>] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether dashboard [--compact|--inline] [--run <id>] [--tab <aba>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
      aether test graphics [--hold <segundos>]
@@ -184,7 +184,7 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String]) -> i32 {
-    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold segundos] ou aether install [--check] <caminho.apk>";
+    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold segundos] [--regime systemserver|hybrid|quickcore] ou aether install [--check] <caminho.apk>";
     let result = match (action, args) {
         ("resolve", [target]) => aether::activity::resolve_visual(target).map(|component| {
             println!("{component}");
@@ -198,10 +198,10 @@ fn visual(action: &str, args: &[String]) -> i32 {
         }
         ("install", [apk]) => aether::activity::install_visual(std::path::Path::new(apk)),
         ("run", args) => {
-            let Some((target, hold, logging)) = parse_launch(args) else {
+            let Some((target, hold, logging, regime)) = parse_launch(args) else {
                 return usage_error(HELP);
             };
-            aether::activity::launch_visual_with_logs(target, hold, logging)
+            aether::activity::launch_visual_with_logs(target, hold, logging, regime)
         }
         _ => return usage_error(HELP),
     };
@@ -216,9 +216,17 @@ fn visual(action: &str, args: &[String]) -> i32 {
 }
 
 #[cfg(feature = "keystore")]
-fn parse_launch(mut args: &[String]) -> Option<(&str, u16, aether::activity::LaunchLogs)> {
-    use aether::activity::LaunchLogs;
+fn parse_launch(
+    mut args: &[String],
+) -> Option<(
+    &str,
+    u16,
+    aether::activity::LaunchLogs,
+    aether::activity::Regime,
+)> {
+    use aether::activity::{LaunchLogs, Regime};
     let (mut target, mut hold, mut log, mut filter) = (None, 0, false, None);
+    let mut regime = None;
     while !args.is_empty() {
         match args {
             [flag, rest @ ..] if flag == "-l" && !log => {
@@ -231,6 +239,10 @@ fn parse_launch(mut args: &[String]) -> Option<(&str, u16, aether::activity::Lau
             }
             [flag, kind, rest @ ..] if flag == "--only" && filter.is_none() => {
                 filter = Some(kind.as_str());
+                args = rest
+            }
+            [flag, value, rest @ ..] if flag == "--regime" && regime.is_none() => {
+                regime = Some(Regime::parse(value)?);
                 args = rest
             }
             [flag, value, rest @ ..] if flag == "--hold" && hold == 0 => {
@@ -261,7 +273,7 @@ fn parse_launch(mut args: &[String]) -> Option<(&str, u16, aether::activity::Lau
         (false, None) => LaunchLogs::Off,
         _ => return None,
     };
-    Some((target?, hold, mode))
+    Some((target?, hold, mode, regime.unwrap_or_default()))
 }
 
 #[cfg(all(test, feature = "keystore"))]
@@ -269,7 +281,8 @@ fn parse_launch(mut args: &[String]) -> Option<(&str, u16, aether::activity::Lau
 fn launch_logging_is_opt_in() {
     use aether::activity::LaunchLogs;
     let mode = |s: &str| {
-        parse_launch(&s.split_whitespace().map(String::from).collect::<Vec<_>>()).map(|(_, _, m)| m)
+        parse_launch(&s.split_whitespace().map(String::from).collect::<Vec<_>>())
+            .map(|(_, _, m, _)| m)
     };
     assert_eq!(mode("counter"), Some(LaunchLogs::Off));
     assert_eq!(mode("-l counter --hold 4"), Some(LaunchLogs::Full));
@@ -301,5 +314,28 @@ fn launch_logging_is_opt_in() {
         "counter --hold 0",
     ] {
         assert_eq!(mode(args), None)
+    }
+}
+
+#[cfg(all(test, feature = "keystore"))]
+#[test]
+fn regime_is_explicit_and_defaults_to_the_reference() {
+    use aether::activity::Regime;
+    let regime = |s: &str| {
+        parse_launch(&s.split_whitespace().map(String::from).collect::<Vec<_>>())
+            .map(|(_, _, _, r)| r)
+    };
+    assert_eq!(regime("counter"), Some(Regime::SystemServer));
+    assert_eq!(
+        regime("counter --regime quickcore"),
+        Some(Regime::QuickCore)
+    );
+    assert_eq!(regime("--regime hybrid -l counter"), Some(Regime::Hybrid));
+    for args in [
+        "counter --regime",
+        "counter --regime QuickCore",
+        "counter --regime quickcore --regime hybrid",
+    ] {
+        assert_eq!(regime(args), None)
     }
 }

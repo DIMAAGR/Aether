@@ -125,6 +125,7 @@ mod install_receipt;
 mod package_cache;
 mod package_list;
 mod readiness;
+mod regime;
 mod reuse;
 mod role_apex;
 mod snapshot;
@@ -133,6 +134,7 @@ mod trace_match;
 mod visual;
 mod visual_request;
 mod volume;
+pub use regime::Regime;
 pub use visual::{
     Installation, LaunchLogs, check_visual_source, install_visual, launch_visual,
     launch_visual_with_logs, list_apps, resolve_visual,
@@ -276,6 +278,7 @@ fn uptime_ns() -> io::Result<i64> {
 struct Launch {
     entry: catalog::Entry,
     marks: Option<(i64, i64)>,
+    regime: Regime,
 }
 
 #[derive(PartialEq)]
@@ -305,6 +308,12 @@ fn session(
     if hosted != lease.is_some() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
+    // AET-169 B4: the single regime decision of the session composition.
+    let regime = match &phase {
+        Phase::Preview(_, Some(launch)) => launch.regime,
+        _ => Regime::default(),
+    };
+    regime.composable()?;
     let mut command = Command::new("python3");
     #[cfg(feature = "counter-audit")]
     let audit = logging == LaunchLogs::Full
@@ -411,6 +420,10 @@ fn session(
         command.env("AETHER_TEST_ACTIVATION_TRACE", "1");
         if hosted && matches!(phase, Phase::Preview(..)) {
             command.env("AETHER_TEST_FIRST_USE", "1");
+            // AET-169 A8/G1: the on-demand Binder count, in any regime.
+            if std::env::var("AETHER_BINDER_COUNT").as_deref() == Ok("1") {
+                command.env("AETHER_TEST_BINDER_COUNT", "1");
+            }
             if let Some(path) = &script {
                 command.env("AETHER_TEST_APP_SCRIPT", path);
             }
@@ -628,6 +641,9 @@ fn session(
     } else {
         Ok(visual_request::VisualOutcome::Complete)
     };
+    if hosted {
+        fs::write(session_logs.join("regime.json"), regime.manifest())?;
+    }
     let result = worker.wait()?;
     let mut observed = Ok(());
     for monitor in monitors {

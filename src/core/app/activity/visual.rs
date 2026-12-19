@@ -148,15 +148,27 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
     Ok(format!("{}/{}", app.package(), entry.component))
 }
 
+/// What the caller asked of one opening of an installed app.
+struct Opening {
+    hold: u16,
+    logs: LaunchLogs,
+    start: Option<i64>,
+    regime: super::Regime,
+}
+
 fn open(
     dir: &Path,
     reservation: &Reservation,
     lease: &volume::Lease,
     app: AdmittedApp,
-    hold: u16,
-    logs: LaunchLogs,
-    start: Option<i64>,
+    opening: Opening,
 ) -> io::Result<bool> {
+    let Opening {
+        hold,
+        logs,
+        start,
+        regime,
+    } = opening;
     let store = dir.join("volume");
     lease.binding.checked(&store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
@@ -170,7 +182,14 @@ fn open(
         &store,
         &client,
         app.digest(),
-        Phase::Preview(Some(hold), Some(Launch { entry, marks })),
+        Phase::Preview(
+            Some(hold),
+            Some(Launch {
+                entry,
+                marks,
+                regime,
+            }),
+        ),
         logs,
         Some(lease),
     )
@@ -185,9 +204,15 @@ pub enum LaunchLogs {
 }
 
 pub fn launch_visual(target: &str, hold: u16) -> io::Result<bool> {
-    launch_visual_with_logs(target, hold, LaunchLogs::Off)
+    launch_visual_with_logs(target, hold, LaunchLogs::Off, super::Regime::default())
 }
-pub fn launch_visual_with_logs(target: &str, hold: u16, logs: LaunchLogs) -> io::Result<bool> {
+pub fn launch_visual_with_logs(
+    target: &str,
+    hold: u16,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    regime.composable()?;
     let start = (logs == LaunchLogs::Full).then(uptime_ns).transpose()?;
     if hold > 300 {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -206,9 +231,15 @@ pub fn launch_visual_with_logs(target: &str, hold: u16, logs: LaunchLogs) -> io:
         }
         let reservation = reserve(&dir)?;
         let lease = volume::Lease::acquire(&reservation.0, false)?;
-        return open(&dir, &reservation, &lease, app, hold, logs, start);
+        let opening = Opening {
+            hold,
+            logs,
+            start,
+            regime,
+        };
+        return open(&dir, &reservation, &lease, app, opening);
     }
-    create(Path::new(target), Some(hold), logs)
+    create(Path::new(target), Some(hold), logs, regime)
 }
 
 /// Static preflight only. No grant, environment creation or worker startup.
@@ -218,10 +249,17 @@ pub fn check_visual_source(path: &Path) -> io::Result<&'static str> {
 }
 
 pub fn install_visual(path: &Path) -> io::Result<bool> {
-    create(path, None, LaunchLogs::Off)
+    create(path, None, LaunchLogs::Off, super::Regime::default())
 }
 
-fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<bool> {
+fn create(
+    path: &Path,
+    temporary: Option<u16>,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    // Refuse before installing anything when the regime cannot be composed.
+    regime.composable()?;
     let (app, bytes) = source(path)?;
     let root = workspace()?;
     let dir = if temporary.is_some() {
@@ -255,7 +293,13 @@ fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<b
         private_files::publish(pinned, b"identity", &owner, false)?;
         catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
         if let Some(hold) = temporary {
-            open(&dir, &reservation, &lease, app, hold, logs, None)
+            let opening = Opening {
+                hold,
+                logs,
+                start: None,
+                regime,
+            };
+            open(&dir, &reservation, &lease, app, opening)
         } else {
             println!("{} instalado. Use aether run {}", app.package(), app.stem());
             Ok(true)
