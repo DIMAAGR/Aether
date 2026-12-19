@@ -10,7 +10,7 @@
     not(test),
     expect(
         dead_code,
-        reason = "consumed by the G6 package authority (AET-169 B5); remove when it lands"
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
 use crate::subsystems::android::binder::wire::{Reader, Writer};
@@ -269,7 +269,7 @@ pub(crate) struct ApplicationInfo {
     pub(crate) gwp_asan_mode: i32,
     pub(crate) memtag_mode: i32,
     pub(crate) native_heap_zero_initialized: i32,
-    /// `Parcelling.BuiltIn.ForBoolean`: -1 null, 0 false, 1 true.
+    /// `Parcelling.BuiltIn.ForBoolean`: 1 null, 0 false, -1 true.
     pub(crate) request_raw_external_storage_access: i32,
     /// `SystemClock.elapsedRealtimeNanos` when the object was built; it
     /// differs between two answers for the same package.

@@ -1,0 +1,462 @@
+//! The QuickCore package authority (AET-169 G6.5): `IPackageManager` as a
+//! host Binder service for the codes an admitted app was observed to use,
+//! answered from the admitted packages and the system features.
+//!
+//! What this authority cannot answer faithfully is refused with
+//! `UnsupportedOperationException` and logged as `unanswered`, so the
+//! regime manifest and stage D count it. It never answers `null` for a
+//! package it does not know, since that package may be a system package
+//! the reference would have shown. Codes outside the table get
+//! `UNKNOWN_TRANSACTION`, as the r1 `Stub.onTransact` default does.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+use super::{
+    Manifest,
+    app_info::{self, PackageState},
+    parcel_info,
+    system_features::SystemFeatures,
+};
+use crate::subsystems::android::binder::{
+    Parcel, STATUS_CODE,
+    host_service::{Call, NODE, Service},
+    wire::{Reader, Writer},
+};
+use std::{collections::BTreeSet, io};
+
+pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
+const GET_PACKAGE_INFO: u32 = 3;
+const GET_APPLICATION_INFO: u32 = 9;
+const GET_PACKAGES_FOR_UID: u32 = 20;
+const HAS_SYSTEM_FEATURE: u32 = 104;
+const NOTIFY_DEX_LOAD: u32 = 110;
+const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
+const QUERY_PROPERTY: u32 = 209;
+const PING: u32 = 0x5f50_4e47;
+const INTERFACE: u32 = 0x5f4e_5446;
+const ANSWERED: [u32; 7] = [
+    GET_PACKAGE_INFO,
+    GET_APPLICATION_INFO,
+    GET_PACKAGES_FOR_UID,
+    HAS_SYSTEM_FEATURE,
+    NOTIFY_DEX_LOAD,
+    GET_SDK_SANDBOX_PACKAGE_NAME,
+    QUERY_PROPERTY,
+];
+const UNKNOWN_TRANSACTION: i32 = -74;
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+/// `Process.FIRST_APPLICATION_UID`.
+const FIRST_APPLICATION_UID: u32 = 10000;
+
+/// A package this authority installed for user 0.
+pub(crate) struct Installed {
+    pub(crate) manifest: Manifest,
+    pub(crate) state: PackageState,
+}
+
+/// What the composition gives the authority.
+pub(crate) struct PackageAuthority {
+    pub(crate) packages: Vec<Installed>,
+    pub(crate) features: SystemFeatures,
+    /// `PackageManagerService.mRequiredSdkSandboxPackage`, resolved from
+    /// the image at boot.
+    pub(crate) sdk_sandbox: Option<String>,
+    /// `<property>` names declared by system packages. Admitted packages
+    /// that declare properties are refused at derivation.
+    pub(crate) system_properties: BTreeSet<String>,
+    /// `SystemClock.elapsedRealtimeNanos` of the guest.
+    pub(crate) elapsed_nanos: Box<dyn Fn() -> i64 + Send>,
+}
+
+enum Refusal {
+    /// An exception reply, with the reason logged.
+    Exception(i32, String),
+}
+
+fn malformed(_: io::Error) -> Refusal {
+    Refusal::Exception(EX_BAD_PARCELABLE, "malformed request".into())
+}
+
+fn unanswered(reason: impl Into<String>) -> Refusal {
+    Refusal::Exception(EX_UNSUPPORTED_OPERATION, reason.into())
+}
+
+impl PackageAuthority {
+    fn own(&self, uid: u32, name: &str) -> Result<&Installed, Refusal> {
+        self.packages
+            .iter()
+            .find(|p| p.manifest.package == name && p.state.app_id as u32 == uid)
+            .ok_or_else(|| unanswered(format!("package {name} for uid {uid}")))
+    }
+
+    fn info(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
+        let name = request.nullable_string().map_err(malformed)?;
+        let flags = request.i64().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if user != 0 {
+            return Err(unanswered(format!("user {user}")));
+        }
+        let name = name.ok_or_else(|| unanswered("a null package name"))?;
+        let package = self.own(call.uid, &name)?;
+        let now = (self.elapsed_nanos)();
+        let refused = |error: io::Error| unanswered(error.to_string());
+        Ok(if call.code == GET_PACKAGE_INFO {
+            let info = app_info::package_info(&package.manifest, &package.state, flags, now)
+                .map_err(refused)?;
+            parcel_info::package_reply(Some(&info))
+        } else {
+            let info = app_info::application_info(&package.manifest, &package.state, flags, now)
+                .map_err(refused)?;
+            parcel_info::application_reply(Some(&info))
+        })
+    }
+
+    fn dispatch(&self, call: &Call<'_>) -> Result<Vec<u8>, Refusal> {
+        let mut request = Reader::new(call.parcel);
+        request
+            .interface(DESCRIPTOR)
+            .map_err(|_| Refusal::Exception(EX_SECURITY, "interface token".into()))?;
+        if !call.objects.is_empty() {
+            return Err(unanswered("objects in a request"));
+        }
+        let mut reply = Writer::default();
+        reply.i32(0);
+        match call.code {
+            GET_PACKAGE_INFO | GET_APPLICATION_INFO => return self.info(call, &mut request),
+            GET_PACKAGES_FOR_UID => {
+                let uid = request.i32().map_err(malformed)? as u32;
+                finish(&mut request)?;
+                if uid != call.uid || uid < FIRST_APPLICATION_UID {
+                    // Visibility of other UIDs needs the system packages.
+                    return Err(unanswered(format!("packages of uid {uid}")));
+                }
+                let names: Vec<&str> = self
+                    .packages
+                    .iter()
+                    .filter(|p| p.state.app_id as u32 == uid)
+                    .map(|p| p.manifest.package.as_str())
+                    .collect();
+                if names.is_empty() {
+                    return Err(unanswered(format!("packages of uid {uid}")));
+                }
+                reply.i32(names.len() as i32);
+                for name in names {
+                    reply.string(name);
+                }
+            }
+            HAS_SYSTEM_FEATURE => {
+                let name = request.string().map_err(malformed)?;
+                let version = request.i32().map_err(malformed)?;
+                finish(&mut request)?;
+                reply.i32(i32::from(self.features.has(&name, version)));
+            }
+            GET_SDK_SANDBOX_PACKAGE_NAME => {
+                finish(&mut request)?;
+                match &self.sdk_sandbox {
+                    Some(name) => reply.string(name),
+                    None => reply.i32(-1),
+                };
+            }
+            QUERY_PROPERTY => {
+                let name = request.nullable_string().map_err(malformed)?;
+                let _component_type = request.i32().map_err(malformed)?;
+                finish(&mut request)?;
+                if name
+                    .as_ref()
+                    .is_some_and(|n| self.system_properties.contains(n))
+                {
+                    return Err(unanswered("a property declared by a system package"));
+                }
+                // A non-null, empty ParceledListSlice.
+                reply.i32(1).i32(0);
+            }
+            code => return Err(unanswered(format!("code {code}"))),
+        }
+        Ok(reply.bytes)
+    }
+}
+
+fn finish(request: &mut Reader<'_>) -> Result<(), Refusal> {
+    if request.is_empty() {
+        Ok(())
+    } else {
+        Err(Refusal::Exception(
+            EX_BAD_PARCELABLE,
+            "trailing request data".into(),
+        ))
+    }
+}
+
+impl Service for PackageAuthority {
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if self.reply_flags(call.node, call.code) == STATUS_CODE {
+            eprintln!(
+                "package-authority: unknown code={} uid={}",
+                call.code, call.uid
+            );
+            return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
+        }
+        let mut reply = Writer::default();
+        match call.code {
+            PING => {}
+            INTERFACE => {
+                reply.string(DESCRIPTOR);
+            }
+            _ => match self.dispatch(call) {
+                Ok(bytes) => return Parcel::new(bytes, Vec::new()),
+                Err(Refusal::Exception(exception, reason)) => {
+                    eprintln!(
+                        "package-authority: unanswered code={} uid={} exception={exception} reason={reason}",
+                        call.code, call.uid
+                    );
+                    reply.i32(exception).string(&reason).i32(0);
+                }
+            },
+        }
+        Parcel::new(reply.bytes, Vec::new())
+    }
+
+    // notifyDexLoad records secondary dex use for background dexopt, which
+    // this runtime does not run; the app observes nothing either way.
+    fn oneway(&mut self, call: &Call<'_>) {
+        let mut request = Reader::new(call.parcel);
+        if call.code != NOTIFY_DEX_LOAD || request.interface(DESCRIPTOR).is_err() {
+            eprintln!(
+                "package-authority: unanswered oneway code={} uid={}",
+                call.code, call.uid
+            );
+        }
+    }
+
+    fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node == NODE && (ANSWERED.contains(&code) || matches!(code, PING | INTERFACE)) {
+            0
+        } else {
+            STATUS_CODE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{inspection, system_features};
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering},
+    };
+
+    const CAPTURES: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/quickcore/r1-counter-captures.txt"
+    ));
+    const UID: u32 = 10009;
+
+    fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+        line.split(' ')
+            .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
+    }
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// Request and reply pairs the app exchanged with the reference.
+    fn exchanges() -> Vec<(u32, Vec<u8>, Option<Vec<u8>>)> {
+        let lines: Vec<&str> = CAPTURES.lines().collect();
+        lines
+            .iter()
+            .filter(|line| {
+                field(line, "dir") == Some("request")
+                    && field(line, "interface") == Some(DESCRIPTOR)
+            })
+            .map(|line| {
+                let id = field(line, "id").unwrap();
+                let reply = lines.iter().find(|reply| {
+                    field(reply, "dir") == Some("reply") && field(reply, "id") == Some(id)
+                });
+                (
+                    field(line, "code").unwrap().parse().unwrap(),
+                    hex(field(line, "hex").unwrap()),
+                    reply.map(|reply| hex(field(reply, "hex").unwrap())),
+                )
+            })
+            .collect()
+    }
+
+    fn authority(clock: Arc<AtomicI64>) -> PackageAuthority {
+        let apk = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/visual-probes/build/counter-unsigned.apk"
+        );
+        let manifest = inspection::inspect_file(std::path::Path::new(apk))
+            .unwrap()
+            .manifest;
+        let first = [
+            0x0d, 0x18, 0x90, 0x65, 0xe5, 0xd5, 0xa7, 0xc2, 0x90, 0x5e, 0x05, 0x00, 0x52, 0xdd,
+            0x15, 0x14,
+        ];
+        let second = [
+            0x17, 0xf1, 0x1b, 0x05, 0x4f, 0xb5, 0x8a, 0xbf, 0x43, 0x1d, 0xb3, 0x45, 0xee, 0xa6,
+            0x53, 0xe1,
+        ];
+        let mut features = system_features::Collector::new(false);
+        features
+            .read("<permissions><privapp-permissions package=\"p\"/></permissions>")
+            .unwrap();
+        PackageAuthority {
+            packages: vec![Installed {
+                manifest,
+                state: PackageState {
+                    code_path: app_info::code_path("dev.aether.probes.counter", &first, &second),
+                    app_id: UID as i32,
+                    se_info: app_info::default_se_info(10000),
+                    primary_cpu_abi: None,
+                    first_install_time: 1_797_572_248_884,
+                    last_update_time: 1_797_572_248_884,
+                    stopped: false,
+                },
+            }],
+            features: features.finish(&system_features::DeviceState::default()),
+            sdk_sandbox: Some("com.android.sdksandbox".into()),
+            system_properties: BTreeSet::new(),
+            elapsed_nanos: Box::new(move || clock.load(Ordering::Relaxed)),
+        }
+    }
+
+    fn call<'a>(code: u32, uid: u32, parcel: &'a [u8]) -> Call<'a> {
+        Call {
+            node: NODE,
+            pid: 2,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            code,
+            uid,
+            parcel,
+            objects: &[],
+        }
+    }
+
+    /// The timestamp the reference wrote, so a reply can be compared whole.
+    fn timestamp(code: u32, reply: &[u8]) -> i64 {
+        match code {
+            GET_APPLICATION_INFO => {
+                parcel_info::read_application_reply(reply)
+                    .unwrap()
+                    .unwrap()
+                    .create_timestamp
+            }
+            GET_PACKAGE_INFO => {
+                parcel_info::read_package_reply(reply)
+                    .unwrap()
+                    .unwrap()
+                    .application_info
+                    .unwrap()
+                    .create_timestamp
+            }
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn captured_requests_get_the_captured_replies() {
+        let clock = Arc::new(AtomicI64::new(0));
+        let mut authority = authority(clock.clone());
+        let exchanges = exchanges();
+        let mut answered = BTreeSet::new();
+        for (code, request, reply) in &exchanges {
+            let call = call(*code, UID, request);
+            match reply {
+                Some(expected) => {
+                    clock.store(timestamp(*code, expected), Ordering::Relaxed);
+                    assert_eq!(authority.reply_flags(NODE, *code), 0);
+                    let built = authority.answer(&call);
+                    assert_eq!(&built.bytes, expected, "code {code}");
+                    assert!(built.offsets.is_empty());
+                    answered.insert(*code);
+                }
+                None => {
+                    assert_eq!(*code, NOTIFY_DEX_LOAD, "only the oneway lacks a reply");
+                    authority.oneway(&call);
+                }
+            }
+        }
+        let expected: BTreeSet<u32> = ANSWERED
+            .into_iter()
+            .filter(|code| *code != NOTIFY_DEX_LOAD)
+            .collect();
+        // notifyDexLoad (oneway) was outside the G5 capture selection.
+        assert_eq!(answered, expected);
+    }
+
+    fn exception(reply: &[u8]) -> i32 {
+        Reader::new(reply).i32().unwrap()
+    }
+
+    #[test]
+    fn what_cannot_be_answered_is_refused() {
+        let clock = Arc::new(AtomicI64::new(0));
+        let mut authority = authority(clock);
+        let exchanges = exchanges();
+        let request = |code: u32| {
+            exchanges
+                .iter()
+                .find(|(c, ..)| *c == code)
+                .map(|(_, request, _)| request.clone())
+                .unwrap()
+        };
+        // Another UID asking for the app, or the app asking for another UID.
+        let info = request(GET_APPLICATION_INFO);
+        let reply = authority.answer(&call(GET_APPLICATION_INFO, 10010, &info));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        let mut other = Writer::default();
+        other
+            .interface(DESCRIPTOR)
+            .string("com.android.settings")
+            .i64(0)
+            .i32(0);
+        let reply = authority.answer(&call(GET_PACKAGE_INFO, UID, &other.bytes));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        let mut uid = Writer::default();
+        uid.interface(DESCRIPTOR).i32(1000);
+        let reply = authority.answer(&call(GET_PACKAGES_FOR_UID, UID, &uid.bytes));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        // Request flags that ask for components.
+        let mut activities = Writer::default();
+        activities
+            .interface(DESCRIPTOR)
+            .string("dev.aether.probes.counter")
+            .i64(1)
+            .i32(0);
+        let reply = authority.answer(&call(GET_PACKAGE_INFO, UID, &activities.bytes));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        // A wrong token, trailing data and an unknown code.
+        let mut token = Writer::default();
+        token.interface("android.os.IOther").i32(UID as i32);
+        let reply = authority.answer(&call(GET_PACKAGES_FOR_UID, UID, &token.bytes));
+        assert_eq!(exception(&reply.bytes), EX_SECURITY);
+        let mut trailing = request(GET_SDK_SANDBOX_PACKAGE_NAME);
+        trailing.extend_from_slice(&[0; 4]);
+        let reply = authority.answer(&call(GET_SDK_SANDBOX_PACKAGE_NAME, UID, &trailing));
+        assert_eq!(exception(&reply.bytes), EX_BAD_PARCELABLE);
+        assert_eq!(authority.reply_flags(NODE, 1), STATUS_CODE);
+        let reply = authority.answer(&call(1, UID, &trailing));
+        assert_eq!(reply.bytes, UNKNOWN_TRANSACTION.to_le_bytes());
+        // A property a system package declares.
+        authority
+            .system_properties
+            .insert("android.window.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS".into());
+        let property = request(QUERY_PROPERTY);
+        let reply = authority.answer(&call(QUERY_PROPERTY, UID, &property));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+    }
+}

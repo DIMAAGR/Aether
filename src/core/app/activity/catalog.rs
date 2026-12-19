@@ -218,23 +218,22 @@ mod tests {
     // declared Activity, a disabled sibling alias and one arm64 library.
     fn matching(app: AdmittedApp) -> Inventory {
         let target = format!("{}.Target", app.package());
+        let mut manifest = Manifest::default();
+        manifest.package = app.package().into();
+        manifest.version_code = Some(app.version());
+        manifest.target_sdk = Some(app.target_sdk().to_string());
+        manifest.launcher_activity = Some(app.launcher().into());
+        manifest.activity_declarations = vec![
+            declared(&target, None, true),
+            declared(&format!("{target}.Off"), Some(&target), false),
+            declared(app.launcher(), Some(&target), true),
+        ];
+        manifest.processes = vec![app.package().into()];
         Inventory {
             size: 1,
             sha256: app.digest().into(),
             entries: 1,
-            manifest: Manifest {
-                package: app.package().into(),
-                version_code: Some(app.version()),
-                target_sdk: Some(app.target_sdk().to_string()),
-                launcher_activity: Some(app.launcher().into()),
-                activity_declarations: vec![
-                    declared(&target, None, true),
-                    declared(&format!("{target}.Off"), Some(&target), false),
-                    declared(app.launcher(), Some(&target), true),
-                ],
-                processes: vec![app.package().into()],
-                ..Manifest::default()
-            },
+            manifest,
             dex: vec![],
             native: vec![NativeLibrary {
                 abi: "arm64-v8a".into(),

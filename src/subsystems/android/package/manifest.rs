@@ -14,9 +14,9 @@ const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
 
 /// Atributos `android:` usados aqui, com seus identificadores de recurso.
 #[derive(Clone, Copy)]
-struct AndroidAttr {
-    name: &'static str,
-    id: u32,
+pub(super) struct AndroidAttr {
+    pub(super) name: &'static str,
+    pub(super) id: u32,
 }
 
 const NAME: AndroidAttr = AndroidAttr {
@@ -82,7 +82,46 @@ pub struct Manifest {
     pub services: usize,
     pub providers: usize,
     pub receivers: usize,
+    /// Raw attributes that become `ApplicationInfo` (AET-169 G6).
+    pub(super) declared: Declared,
 }
+
+/// Raw attributes of the elements the r1 `ParsingPackageUtils` turns into
+/// `ApplicationInfo`, kept as declared so the package authority applies the
+/// r1 defaults itself. Elements that change an answer but are not modelled
+/// yet are named in `unmodelled`, so a derivation refuses them instead of
+/// answering as if they were absent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Declared {
+    pub(super) manifest: Vec<Attribute>,
+    pub(super) application: Option<Vec<Attribute>>,
+    /// The last `<supports-screens>`: r1 overwrites on each one.
+    pub(super) supports_screens: Option<Vec<Attribute>>,
+    /// Every `<profileable>` under `<application>`; r1 combines them.
+    pub(super) profileable: Vec<Vec<Attribute>>,
+    /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
+    /// answers depend on it.
+    pub(super) application_metadata: bool,
+    pub(super) unmodelled: Vec<String>,
+}
+
+/// `<manifest>` and `<application>` children that would change a package
+/// answer and have no model here yet.
+const UNMODELLED: &[(&str, &str)] = &[
+    ("manifest", "uses-split"),
+    ("manifest", "original-package"),
+    ("manifest", "adopt-permissions"),
+    ("manifest", "uses-sdk-library"),
+    ("application", "processes"),
+    ("application", "property"),
+    ("application", "uses-library"),
+    ("application", "uses-native-library"),
+    ("application", "uses-static-library"),
+    ("application", "uses-sdk-library"),
+    ("application", "library"),
+    ("application", "static-library"),
+    ("application", "sdk-library"),
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivityDeclaration {
@@ -112,6 +151,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                 let parent = stack.last().map(String::as_str);
                 match (parent, name.as_str()) {
                     (None, "manifest") => {
+                        manifest.declared.manifest = attributes.clone();
                         package = plain(attributes, "package");
                         manifest.version_code = int(attributes, VERSION_CODE);
                         manifest.version_name = string(attributes, VERSION_NAME);
@@ -123,7 +163,29 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                         }
                     }
                     (Some("manifest"), "application") => {
+                        if manifest.declared.application.is_some() {
+                            return Err("mais de um <application>".into());
+                        }
+                        manifest.declared.application = Some(attributes.clone());
                         manifest.processes.extend(string(attributes, PROCESS));
+                    }
+                    (Some("manifest"), "supports-screens") => {
+                        manifest.declared.supports_screens = Some(attributes.clone());
+                    }
+                    (Some("application"), "meta-data") if stack.len() == 2 => {
+                        manifest.declared.application_metadata = true;
+                    }
+                    (Some("application"), "profileable") if stack.len() == 2 => {
+                        manifest.declared.profileable.push(attributes.clone());
+                    }
+                    (Some(parent @ ("manifest" | "application")), child)
+                        if stack.len() == 1 + usize::from(parent == "application")
+                            && UNMODELLED.contains(&(parent, child)) =>
+                    {
+                        manifest
+                            .declared
+                            .unmodelled
+                            .push(format!("<{parent}>/<{child}>"));
                     }
                     (Some("application"), "service" | "provider" | "receiver")
                         if stack.len() == 2 =>
@@ -222,7 +284,7 @@ fn plain(attributes: &[Attribute], name: &str) -> Option<String> {
         })
 }
 
-fn find(attributes: &[Attribute], attr: AndroidAttr) -> Option<&Value> {
+pub(super) fn find(attributes: &[Attribute], attr: AndroidAttr) -> Option<&Value> {
     attributes
         .iter()
         .find(|a| match a.resource_id {

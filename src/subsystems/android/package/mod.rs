@@ -18,10 +18,13 @@ pub(crate) use inspection::inspect_with_native;
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };
+pub(crate) mod app_info;
+pub(crate) mod authority;
 mod manifest;
 pub(crate) mod parcel_info;
 #[cfg(feature = "keystore")]
 pub(crate) mod settings;
+pub(crate) mod system_features;
 pub use inventory::{DexFile, Inventory, NativeLibrary};
 
 pub use dex::DexHeader;
