@@ -68,10 +68,10 @@ Tipos de dependência distinguidos em cada responsabilidade:
 
 ## Etapa B — projeto completo
 
-- [ ] B1. Arquitetura do QuickCore e fronteiras das autoridades dos subsistemas, com a composição pelo QGK (Gate IN, Await, Couple, Execute, Gate OUT, Free, Retain e Trim, identidade e geração, consumidores, prontidão, inspeção, revogação).
-- [ ] B2. Matriz de responsabilidades: contratos preservados, responsabilidades eliminadas, autoridades reutilizadas e fachadas de compatibilidade.
-- [ ] B3. Apresentação dos serviços aos apps (nome, descritor e semântica Binder), a questão aberta do ADR 085.
-- [ ] B4. Seleção explícita e isolada dos três regimes, sem condicionais espalhadas, com os mesmos insumos.
+- [x] B1. Arquitetura do QuickCore e fronteiras das autoridades dos subsistemas, com a composição pelo QGK (Gate IN, Await, Couple, Execute, Gate OUT, Free, Retain e Trim, identidade e geração, consumidores, prontidão, inspeção, revogação).
+- [x] B2. Matriz de responsabilidades: contratos preservados, responsabilidades eliminadas, autoridades reutilizadas e fachadas de compatibilidade.
+- [x] B3. Apresentação dos serviços aos apps (nome, descritor e semântica Binder), a questão aberta do ADR 085.
+- [x] B4. Seleção explícita e isolada dos três regimes, sem condicionais espalhadas, com os mesmos insumos.
 - [ ] B5. Plano integral de implementação, ordem de dependência, commits por conjunto de responsabilidades, riscos e estratégia de reversão.
 - [ ] B6. Reavaliação das tarefas coordenadas (AET-125, 146, 148, 149, 153, 154, 156, 157, 165, 168) diante da arquitetura definitiva.
 - [ ] B7. Matriz de validação e de desempenho: as métricas do pedido nos três regimes, os controles negativos e o custo do primeiro uso.
@@ -308,6 +308,26 @@ Os cinco APKs de terceiros que o mantenedor escolheu (calculadora Fossify, AOSP 
   - `usb` aparece no Music Player e na calculadora;
   - o Desk Clock cita só 6 nomes.
 - **Fora do `SystemServiceRegistry`:** serviços que os módulos Mainline registram pelos próprios inicializadores, como `media_session` (MediaFrameworkInitializer), não entram nesta tabela. Eles ficam para a B, a partir dos inicializadores de cada módulo.
+
+## Resultados da etapa B
+
+### B1–B4 — arquitetura, matriz, apresentação e regimes (19/12)
+
+[docs/architecture/quickcore.md](../docs/architecture/quickcore.md), revisão 2. A direção foi aprovada pelo mantenedor depois de uma revisão externa, cujas nove correções entraram no documento:
+
+- **B1.** O QuickCore (`core/app`) compõe, supervisiona e conduz o ciclo de vida do ambiente. A semântica fica nas autoridades dos subsistemas: atividades, pacotes, permissões, usuários, configurações, gráfica e áudio. O documento traz a justificativa do critério 6 do QGK e as operações do QGK onde o contrato as exige (Cancel, Revoke, Try, Retain, Trim, Inspect e Reset). Gate OUT não é Free, e vários apps compartilham as autoridades. A resolução de capacidades é genérica, sem perfil por APK.
+- **B2.** [matriz-b2.tsv](evidencias/169/matriz-b2.tsv), gerada por [matriz_b2.py](evidencias/169/matriz_b2.py) a partir de A2, A6 e dos primeiros despachos de app das seis aberturas da baseline. São 171 linhas:
+  - as 146 classes;
+  - 24 nomes publicados direto pelo `SystemServer.java`;
+  - o SettingsProvider.
+
+  Distribuição: sob demanda 89, fachada de compatibilidade 17, interna dispensável 15, legitimamente indisponível 14, já exercida pelo Aether 13, hospedeiro 11, fundamental 9 e exige investigação 3.
+
+  As três que exigem investigação são SettingsProvider, ContentService e PermissionPolicyService. Há 31 dependências do tipo 1, necessárias aos apps.
+- **B3.** `host_service` no Service Manager original, com o mesmo nome, descritor e códigos r1. UID e SID são autoritativos, e oneway não traz PID. Ordem oneway, reentrada, concorrência e morte viram critérios da C1. Decisão registrada no [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).
+- **B4.** `enum Regime` num único ponto da composição, com os mesmos insumos nos três regimes. Cada sessão grava um manifesto com as responsabilidades ativas, eliminadas e indisponíveis, para separar redução de trabalho de ausência de funcionalidade. Nenhum nome é retirado silenciosamente. O núcleo só muda de dono no QuickCore.
+- **Fato medido novo:** o SettingsProvider roda dentro do system_server. Na baseline, o PID 32831 abre o APK, e o installd usa UID 1000. Sem SystemServer, ele fica sem processo, e o dono de `settings` e de `content` é decisão aberta (seção 7).
+- **Indisponibilidade ≠ contrato não implementado.** "Não encontrado" não é resposta padrão: `ActivityManager.getService()` falharia com NPE. A resposta de cada nome vem da referência com a capacidade ausente.
 
 ## Critérios de saída
 

@@ -484,7 +484,7 @@ Native execution means guest code runs on your CPU, so containment comes before 
 | | |
 | :--- | :--- |
 | [Strategy](docs/foundation/estrategia.md) · [Identity and versioning](docs/foundation/identidade.md) | What Aether is, and what it will not become |
-| [Architecture](docs/architecture/arquitetura.md) · [QGK](docs/architecture/qgk.md) | How the pieces fit and who owns what |
+| [Architecture](docs/architecture/arquitetura.md) · [QGK](docs/architecture/qgk.md) · [QuickCore](docs/architecture/quickcore.md) | How the pieces fit and who owns what |
 | [Decisions (ADRs)](docs/decisions/decisoes.md) | Every architectural decision and the reasons behind it |
 | [Compatibility matrix](docs/compatibility/matriz.md) · [Android contracts](docs/compatibility/contratos.md) | What works, scoped to the evidence behind it |
 | [Engineering log](docs/progress/engineering-log.md) | Build-by-build results, measurements and milestone notes |

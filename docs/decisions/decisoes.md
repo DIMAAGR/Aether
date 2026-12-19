@@ -1306,9 +1306,23 @@ Incrementar N uma vez por entrega executável distinta que se disponibiliza para
 - **Organização.** A implementação estrutural acontece num branch dedicado. A `main` e os builds históricos ficam preservados. A arquitetura não é publicada como estável nem integrada à `main` antes das validações. Commits coerentes por conjunto de responsabilidades não disparam matrizes completas.
 - **Coordenação.** O trabalho exclusivo do SystemServer deixa de receber otimização, exceto o necessário para mantê-lo como referência funcional e para manter os testes diferenciais válidos. A multimídia (AET-153) evolui sobre a autoridade nativa definitiva.
 
-**Questão aberta, a decidir na etapa B da AET-169.**
+**Questão aberta, decidida na etapa B da AET-169 (19/12/2026).**
 
 - Como apresentar aos aplicativos os serviços cuja implementação muda de processo, preservando nomes, descritores e semântica Binder.
+
+**Decisão.** O mantenedor aprovou a direção da [arquitetura do QuickCore](../architecture/quickcore.md) (B1, B3 e B4) depois de uma revisão externa. As correções da revisão entraram no documento.
+
+- O serviço mantém nome, descritor AIDL e códigos r1, e é registrado no Service Manager original como `host_service` do domínio Binder da sessão.
+- O Service Manager só resolve a referência. As transações vão direto ao nó da autoridade, e nem ele nem o QuickCore ficam no caminho frequente.
+- UID e SID são autoritativos. Uma transação oneway não traz PID.
+- Ordem oneway, reentrada, concorrência, morte e referências são critérios a provar na implementação, e não garantias presumidas do `host_service` atual.
+- **Alternativas.** Uma fachada Java num processo ART enxuto é aceita **por interface**, mediante evidência de custo. Alterar os managers do app é rejeitado. Encaminhar ao SystemServer é proibido no regime QuickCore.
+- **Fronteira.** O QuickCore compõe, supervisiona e conduz o ciclo de vida. A semântica de atividades, pacotes, permissões, usuários e configurações fica nas autoridades dos subsistemas (QGK §3).
+- **Critério 6 do QGK.** A duplicação de PackageManager e ActivityManager se justifica por três registros:
+  - o custo medido (PMS com 43% do boot por classe);
+  - a autoridade duplicada de sete estados (A7);
+  - o objetivo deste ADR.
+- **Condição de revisão.** Um contrato cujo codificador Rust não alcance a igualdade byte a byte com custo proporcional passa à fachada Java por interface. A troca é registrada na tarefa.
 
 **Revisão.** Só por decisão do mantenedor.
 
