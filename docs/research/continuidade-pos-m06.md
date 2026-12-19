@@ -6,6 +6,18 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12 · **AET-169 G9.9.3b.1 e AET-170 passo 1** (branch `quickcore/aet-169`, último commit fd958fc3).
+
+- **Feito:**
+  - G9.9.3b decidido como aplicação da ordem do ADR 085, sem ADR novo: camada e cena na autoridade de display, entrada por despachante Rust. A condição de revisão está na tarefa.
+  - G9.9.3b.1: codec r1 do `InputMessage` (`display/input_message.rs`), com 8 testes que repetem o `StructLayout_test.cpp`.
+  - AET-170 passo 1: os 8 XML de `compatconfig` da imagem de `reference.lock` (`src/core/app/activity/compat_config.lock`, `tests/fixtures/aosp-profile/compat_config.sh`), no armazém. A publicação espera o passo 3.
+  - Lib: 549 testes aprovados e 5 ignorados. Clippy limpo nas duas configurações.
+- **Pendente:**
+  - AET-170 passo 3: escala vinda do `CompatibilityInfo` nos cinco donos inventariados na tarefa. Os passos 2 e 3 vão no mesmo lote.
+  - G9.9.3b.2–4: camada da janela no estado da cena, despachante e sessão.
+- **Reprodução:** `tests/fixtures/aosp-profile/compat_config.sh` e `CARGO_INCREMENTAL=0 cargo test --release --features keystore --lib`.
+
 19/12 · **AET-169 etapa C: G9.9 (janelas e display) no branch `quickcore/aet-169`** (último commit eb086568).
 
 - **Feito:**
