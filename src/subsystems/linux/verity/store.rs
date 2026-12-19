@@ -167,9 +167,14 @@ impl IntegrityEnvironment {
         let (head, _) = read_object(&store.anchor, HEAD, 80)?;
         let mut head = head.as_slice();
         let meta = store.objects.metadata()?;
-        if field(&mut head, 8)? != MAGIC
-            || field(&mut head, 16)? != identity
-            || u64::from_le_bytes(fixed(&mut head)?) != meta.dev()
+        // The recorded device number is not compared: APFS assigns it at
+        // mount time, and a restart can change it (AET-171). The objects must
+        // share the anchor's file system, and their inode still binds them.
+        if field(&mut head, 8)? != MAGIC || field(&mut head, 16)? != identity {
+            return Err(invalid());
+        }
+        let _device: [u8; 8] = fixed(&mut head)?;
+        if meta.dev() != store.anchor.metadata()?.dev()
             || u64::from_le_bytes(fixed(&mut head)?) != meta.ino()
         {
             return Err(invalid());
@@ -442,7 +447,19 @@ mod tests {
         // cannot change the snapshot selected on reopen.
         fs::write(one.object(b"stage-interrupted".to_vec()), b"truncated").unwrap();
         assert_eq!(one.open(id).unwrap().read(b"/entry").unwrap(), b"session A");
-        fs::remove_file(one.0.join("anchor/head")).unwrap();
+        // A restart may renumber the device (AET-171); the inode still binds.
+        let head = one.0.join("anchor/head");
+        let original = fs::read(&head).unwrap();
+        let mut renumbered = original.clone();
+        renumbered[24] ^= 1;
+        fs::write(&head, &renumbered).unwrap();
+        assert_eq!(one.open(id).unwrap().read(b"/entry").unwrap(), b"session A");
+        let mut moved = original.clone();
+        moved[32] ^= 1;
+        fs::write(&head, &moved).unwrap();
+        assert!(one.open(id).is_err());
+        fs::write(&head, &original).unwrap();
+        fs::remove_file(&head).unwrap();
         assert!(one.open(id).is_err());
     }
 }

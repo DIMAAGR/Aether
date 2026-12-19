@@ -1986,26 +1986,29 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
             ("com.android.permissioncontroller", "user_de", "platform:privapp"),
             ("com.android.safetycenter.resources", "user_de", "default:privapp"),
             ("com.android.sdksandbox", "user", "sdk_sandbox")):
-        expected[package] = (f"/data/{parent}/0/{package}", f"{seinfo}:targetSdkVersion=10000:partition=system")
+        # The image's packages target 35. Before the compat config was
+        # published (AET-170), SELINUX_LATEST_CHANGES made every seinfo 10000.
+        expected[package] = (f"/data/{parent}/0/{package}", f"{seinfo}:targetSdkVersion=35:partition=system")
     if system_providers:
         for package in PROVIDER_PACKAGES:
             expected[package] = (f"/data/user_de/0/{package}", "platform:privapp:targetSdkVersion=35:partition=system")
     if tethering:
         expected["com.android.connectivity.resources"] = (
-            "/data/user_de/0/com.android.connectivity.resources", "default:privapp:targetSdkVersion=10000:partition=system")
+            "/data/user_de/0/com.android.connectivity.resources", "default:privapp:targetSdkVersion=35:partition=system")
     if module_metadata:
         expected[MODULE["PACKAGE"]] = ("/data/user/0/" + MODULE["PACKAGE"],
-                                       "default:targetSdkVersion=10000:partition=product")
+                                       "default:targetSdkVersion=35:partition=product")
     if fused_location:
         expected[FUSED["PACKAGE"]] = ("/data/user_de/0/" + FUSED["PACKAGE"],
                                       "platform:privapp:targetSdkVersion=35:partition=system")
     probe = installed_package(activity)
     reopened_probe = bool(activity and (len(activity) == 3 or HOME_PROFILE))
     if activity:
-        expected[probe] = ("/data/user/0/" + probe, "default:targetSdkVersion=10000")
+        target = VISUAL_ROWS[activity[1]][6] if activity[1] in VISUAL_ROWS else "35"
+        expected[probe] = ("/data/user/0/" + probe, f"default:targetSdkVersion={target}")
         apps[probe] = activity_uid(service, 3 if reopened_probe else 1, probe)
     if HOME_PROFILE:
-        expected[HOME] = ("/data/user/0/" + HOME, "default:targetSdkVersion=10000")
+        expected[HOME] = ("/data/user/0/" + HOME, "default:targetSdkVersion=35")
         apps[HOME] = activity_uid(service, 3 if len(activity) == 3 else 1, HOME)
         if apps[HOME] != "10010" or apps[probe] != "10009":
             raise RuntimeError("unexpected HOME or Activity identity")

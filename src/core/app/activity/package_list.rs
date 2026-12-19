@@ -15,8 +15,10 @@ fn denied(reason: &str) -> io::Error {
 }
 
 // Settings.writePackageListLPr: name, uid, debuggable, data path, seinfo,
-// gids, profileable, longVersionCode, profileableFromShell, installer.
-fn check(bytes: &[u8], package: &str, version: i64) -> io::Result<()> {
+// gids, profileable, longVersionCode, profileableFromShell, installer. The
+// seinfo carries the app's target SDK: `SELINUX_LATEST_CHANGES` is disabled
+// in the platform compat config the image ships (AET-170).
+fn check(bytes: &[u8], package: &str, version: i64, target_sdk: u16) -> io::Result<()> {
     if bytes.len() > LIMIT {
         return Err(denied("oversized"));
     }
@@ -27,12 +29,13 @@ fn check(bytes: &[u8], package: &str, version: i64) -> io::Result<()> {
     let path = format!("/data/user/0/{package}");
     // The longVersionCode is the admitted row's, never the app's claim alone.
     let version = version.to_string();
+    let seinfo = format!("default:targetSdkVersion={target_sdk}");
     let expected = [
         package,
         "10009",
         "0",
         path.as_str(),
-        "default:targetSdkVersion=10000",
+        seinfo.as_str(),
         "none",
         "0",
         version.as_str(),
@@ -77,7 +80,7 @@ pub(super) fn verify(logs: &Path, app: AdmittedApp) -> io::Result<()> {
     }
     let mut bytes = Vec::new();
     file.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    check(&bytes, app.package(), app.version())
+    check(&bytes, app.package(), app.version(), app.target_sdk())
 }
 
 #[cfg(test)]
@@ -85,7 +88,7 @@ mod tests {
     use super::*;
 
     const APP: &str = "dev.aether.probes.counter";
-    const SYSTEM: &str = "android.ext.shared 10001 0 /data/user_de/0/android.ext.shared platform:privapp:targetSdkVersion=10000:partition=system none 0 1 1 @system\n";
+    const SYSTEM: &str = "android.ext.shared 10001 0 /data/user_de/0/android.ext.shared platform:targetSdkVersion=35:partition=system none 0 1 1 @system\n";
 
     fn line(fields: &[&str]) -> String {
         fields.join(" ") + "\n"
@@ -98,7 +101,7 @@ mod tests {
             "10009",
             "0",
             path.as_str(),
-            "default:targetSdkVersion=10000",
+            "default:targetSdkVersion=35",
             "none",
             "0",
             "1",
@@ -114,7 +117,7 @@ mod tests {
     #[test]
     fn requires_the_exact_unique_app_record() {
         let good = SYSTEM.to_owned() + &app(None);
-        assert!(check(good.as_bytes(), APP, 1).is_ok());
+        assert!(check(good.as_bytes(), APP, 1, 35).is_ok());
         for (i, value) in [
             (1, "10010"),
             (2, "1"),
@@ -125,7 +128,7 @@ mod tests {
             (9, "com.android.vending"),
         ] {
             let text = SYSTEM.to_owned() + &app(Some((i, value)));
-            assert!(check(text.as_bytes(), APP, 1).is_err(), "field {i}");
+            assert!(check(text.as_bytes(), APP, 1, 35).is_err(), "field {i}");
         }
         let cases = [
             SYSTEM.to_owned(),
@@ -137,13 +140,18 @@ mod tests {
             "short line\n".to_owned() + &app(None),
         ];
         for text in cases {
-            assert!(check(text.as_bytes(), APP, 1).is_err(), "{text}");
+            assert!(check(text.as_bytes(), APP, 1, 35).is_err(), "{text}");
         }
-        assert!(check(b"\xff\n", APP, 1).is_err());
-        assert!(check(&vec![b'a'; LIMIT + 1], APP, 1).is_err());
-        assert!(check(good.as_bytes(), "dev.aether.probes.hello", 1).is_err());
+        assert!(check(b"\xff\n", APP, 1, 35).is_err());
+        assert!(check(&vec![b'a'; LIMIT + 1], APP, 1, 35).is_err());
+        assert!(check(good.as_bytes(), "dev.aether.probes.hello", 1, 35).is_err());
         // Another versionCode than the admitted row's is refused.
-        assert!(check(good.as_bytes(), APP, 10).is_err());
+        assert!(check(good.as_bytes(), APP, 10, 35).is_err());
+        // So is the seinfo of another target SDK, including the 10000 that
+        // every app got while the image had no compat config.
+        assert!(check(good.as_bytes(), APP, 1, 36).is_err());
+        let latest = good.replace("targetSdkVersion=35 none", "targetSdkVersion=10000 none");
+        assert!(check(latest.as_bytes(), APP, 1, 35).is_err());
     }
 
     #[test]

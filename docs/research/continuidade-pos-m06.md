@@ -6,6 +6,18 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 
+19/12 · **AET-171 e AET-170 passo 4a** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - AET-171: as instalações voltam a abrir depois da reinicialização, que renumerou o volume.
+  - AET-170 4a: os perfis do zygote, o `packages.list` e o `session.py` seguem a configuração de compatibilidade, e o zygote aceita o `--disabled-compat-changes`. Calculadora e Counter abriram em 1080×2400, sem logs fatais (lote `20261219-215927-discover-g10`, fixado).
+  - G10.2, descoberta: na abertura, a calculadora não chama nenhuma das 12 fachadas. A contagem está em `tasks/evidencias/169/binder-count-discover-g10.tsv`.
+- **Pendente:**
+  - G10.2: uma sessão com interação, pelo build `counter-audit` e o roteiro da calculadora, para achar chamadas às fachadas.
+  - AET-170: a lista de mudanças desabilitadas no ART, o passo 4 (overrides) e o passo 5.
+  - A M00 das AET-170 e 171 no encerramento do lote.
+- **Reprodução:** `python3 tasks/evidencias/169/capture_g10.py $PWD/target/release/aether target/differential/suites/aet-169/<UTC>-discover-g10 discover`.
+
 19/12 · **AET-169 G9.9.3b.2–4: janela de app, despachante e sessão de janelas** (branch `quickcore/aet-169`).
 
 - **Feito:**

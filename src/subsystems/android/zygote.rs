@@ -36,11 +36,18 @@ fn command(input: &mut impl BufRead) -> io::Result<Option<Vec<String>>> {
 
 // Fixed launch profiles. No wrapper, custom class, child zygote,
 // additional groups, debugging flags or host path can be requested.
+//
+// The runtime flags and seinfo are what r1 ProcessList asks with the
+// platform compat config the image ships (AET-170): GWP-ASan at
+// `GWP_ASAN_LEVEL_LOTTERY` for a system app and `GWP_ASAN_LEVEL_DEFAULT` for
+// a user app, since the `GWP_ASAN` change is disabled, and the app's own
+// target SDK in the seinfo, since `SELINUX_LATEST_CHANGES` is too. Without
+// the config, every disabled change applied: `ALWAYS` and 10000.
 const SYSTEM_UI: &[&str] = &[
     "--runtime-args",
     "--setuid=1000",
     "--setgid=1000",
-    "--runtime-flags=21039104",
+    "--runtime-flags=18941952",
     "--mount-external-installer",
     "--target-sdk-version=35",
     "--setgroups=1000,9997,1079,1077",
@@ -55,12 +62,12 @@ const PROBE: &[&str] = &[
     "--runtime-args",
     "--setuid=10009",
     "--setgid=10009",
-    "--runtime-flags=21047296",
+    "--runtime-flags=23144448",
     "--mount-external-default",
     "--target-sdk-version=35",
     "--setgroups=50009,20009,9997",
     "--nice-name=dev.aether.activityprobe",
-    "--seinfo=default:targetSdkVersion=10000:complete",
+    "--seinfo=default:targetSdkVersion=35:complete",
     "--app-data-dir=/data/user/0/dev.aether.activityprobe",
     "--package-name=dev.aether.activityprobe",
     "--is-top-app",
@@ -70,12 +77,12 @@ const HOME: &[&str] = &[
     "--runtime-args",
     "--setuid=10010",
     "--setgid=10010",
-    "--runtime-flags=21047296",
+    "--runtime-flags=23144448",
     "--mount-external-default",
     "--target-sdk-version=35",
     "--setgroups=50010,20010,9997",
     "--nice-name=dev.aether.home",
-    "--seinfo=default:targetSdkVersion=10000:complete",
+    "--seinfo=default:targetSdkVersion=35:complete",
     "--app-data-dir=/data/user/0/dev.aether.home",
     "--package-name=dev.aether.home",
     "--is-top-app",
@@ -105,6 +112,13 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
                     // ProcessList passes the manifest's targetSdkVersion, the
                     // one the reviewed row pins (35 for the SDK fixtures).
                     *given == format!("--target-sdk-version={}", app.target_sdk())
+                } else if expected.starts_with("--seinfo=") {
+                    // SELinuxMMAC writes the same target SDK into the seinfo.
+                    *given
+                        == format!(
+                            "--seinfo=default:targetSdkVersion={}:complete",
+                            app.target_sdk()
+                        )
                 } else {
                     given == expected
                 }
@@ -142,6 +156,38 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
         0,
         visual.map_or(u64::from(head == HOME), |app| app.tag()),
     ])
+}
+
+/// Changes a platform compat config can disable: the image declares 272.
+const MAX_DISABLED_CHANGES: usize = 512;
+
+/// The start request without r1 `--disabled-compat-changes`, which
+/// ZygoteProcess passes just before the class once the image's compat config
+/// disables a change for the app (AET-170). Only its form is checked: change
+/// ids in increasing order, as `CompatConfig.getDisabledChanges` sorts them.
+/// The list grants nothing; the app installs it from `bindApplication`.
+fn without_disabled_changes(args: &[String]) -> Option<Vec<String>> {
+    const PREFIX: &str = "--disabled-compat-changes=";
+    let Some(at) = args.len().checked_sub(3) else {
+        return Some(args.to_vec());
+    };
+    let Some(list) = args[at].strip_prefix(PREFIX) else {
+        return (!args.iter().any(|arg| arg.starts_with(PREFIX))).then(|| args.to_vec());
+    };
+    let mut last = 0u64;
+    let mut count = 0;
+    for id in list.split(',') {
+        let value = id.parse::<u64>().ok()?;
+        if value <= last || id != value.to_string() {
+            return None;
+        }
+        last = value;
+        count += 1;
+    }
+    if count > MAX_DISABLED_CHANGES || args[..at].iter().any(|arg| arg.starts_with(PREFIX)) {
+        return None;
+    }
+    Some([&args[..at], &args[at + 1..]].concat())
 }
 
 fn system_ui(args: &[String]) -> Option<[u64; 4]> {
@@ -214,7 +260,11 @@ fn serve(mut socket: &UnixStream, mut control: UnixStream) -> io::Result<()> {
                 socket.write_all(&(-1i32).to_be_bytes())?;
             }
             [first, ..] if first == "--runtime-args" => {
-                let pid = if let Some(request) = system_ui(&args).or_else(|| probe(&args)) {
+                let admitted = without_disabled_changes(&args);
+                let pid = if let Some(request) = admitted
+                    .as_deref()
+                    .and_then(|args| system_ui(args).or_else(|| probe(args)))
+                {
                     let pid = exchange(&mut control, request)?;
                     if pid <= 0 { -1 } else { pid }
                 } else {
@@ -379,6 +429,46 @@ mod admission {
     }
 
     #[test]
+    fn disabled_compat_changes_come_sorted_just_before_the_class() {
+        let mut args = request();
+        let class = args.len() - 2;
+        args.insert(
+            class,
+            "--disabled-compat-changes=132649864,135634846".into(),
+        );
+        assert_eq!(
+            without_disabled_changes(&args).and_then(|args| system_ui(&args)),
+            Some([6, 44, 47, 60])
+        );
+        for list in [
+            "",
+            "2,1",
+            "1,1",
+            "01",
+            "1,,2",
+            "-1",
+            "x",
+            "18446744073709551616",
+        ] {
+            let mut bad = request();
+            bad.insert(class, format!("--disabled-compat-changes={list}"));
+            assert!(without_disabled_changes(&bad).is_none(), "{list:?}");
+        }
+        let too_many = (1..=MAX_DISABLED_CHANGES as u64 + 1)
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut bad = request();
+        bad.insert(class, format!("--disabled-compat-changes={too_many}"));
+        assert!(without_disabled_changes(&bad).is_none());
+        // Anywhere else it is refused.
+        let mut early = request();
+        early.insert(3, "--disabled-compat-changes=1".into());
+        assert!(without_disabled_changes(&early).is_none());
+        assert_eq!(without_disabled_changes(&request()), Some(request()));
+    }
+
+    #[test]
     fn probe_has_no_system_identity_or_alternate_entry_point() {
         let mut args: Vec<_> = PROBE.iter().map(|v| v.to_string()).collect();
         args.extend(
@@ -408,6 +498,10 @@ mod admission {
                     v.replace(
                         "--target-sdk-version=35",
                         &format!("--target-sdk-version={}", app.target_sdk()),
+                    )
+                    .replace(
+                        "targetSdkVersion=35:",
+                        &format!("targetSdkVersion={}:", app.target_sdk()),
                     )
                 })
                 .collect();

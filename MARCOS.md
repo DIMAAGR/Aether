@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: Pós-M06 · Segunda campanha** — 7% (2 de 28 tarefas)
+**Marco atual: Pós-M06 · Segunda campanha** — 7% (2 de 29 tarefas)
 
-Desenvolvimento do marco atual: 200 de 395 subtarefas marcadas (51%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 205 de 401 subtarefas marcadas (51%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Desenvolvimento do marco atual: 200 de 395 subtarefas marcadas (51%). Uma tarefa
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **Pós-M06 · Segunda campanha** ← atual | `█░░░░░░░░░░░░░░░░░░░` 7% | 2 de 28 |
+| **Pós-M06 · Segunda campanha** ← atual | `█░░░░░░░░░░░░░░░░░░░` 7% | 2 de 29 |
 | M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 1 |
 | M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 3 |
 | M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 11 |
@@ -97,7 +97,7 @@ Desenvolvimento do marco atual: 200 de 395 subtarefas marcadas (51%). Uma tarefa
 
 ## Pós-M06 · Segunda campanha · 7%
 
-Subtarefas marcadas: 200 de 395 (51%).
+Subtarefas marcadas: 205 de 401 (51%).
 
 [Plano de consolidação](docs/research/consolidacao-pos-m06.md) · [Medição](tasks/043-bench-sessao.md), [coordenação](tasks/116-coordenacao-otimizacoes.md) e [auditoria de abertura](tasks/132-caminho-run.md) orientam a campanha. AET-133 fixa a referência. AET-134 a AET-147 são obrigatórias aqui. [Cache](tasks/044-ativacao-e-cache.md) e [substituições](tasks/129-substituicoes-apos-m06.md) dependem de evidência. Ampliar os apps da [AET-118](tasks/118-android-native-stabilization.md) após a otimização.
 
@@ -130,7 +130,8 @@ Subtarefas marcadas: 200 de 395 (51%).
 | [AET-157](tasks/157-qualidade-arquitetural.md) · Qualidade arquitetural idiomática em Rust sobre o QGK | Fase 1: linha de base, oportunidades Q1–Q6, matriz de integração ao QGK. Build 54: encerramento ordenado (E1, E3, E5; E2, E4, E6 parciais), Gate OUT → drenagem em 223–435 ms. `host` 3/8 pela categoria `exceção não capturada` do ADR 084, tratada na AET-168. Precedência do QGK no ADR 083 e princípios subordinados no ADR 082 · 9/25 subtarefas | [AET-156](tasks/156-binder-jni-canonico.md), [AET-148](tasks/148-sessao-rust.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md) |
 | [AET-168](tasks/168-auditoria-servicos-system-server.md) · Auditoria arquitetural dos serviços do SystemServer | Fase 1 aberta em 19/12. A varredura do ADR 084 no build 54 mostrou sete threads do SystemServer mortas por exceção não capturada em todo caso com SystemServer, presentes desde antes do build 52. Classificação por serviço, custos e ativação sob demanda pelo QGK. Build 55: SystemServer ocioso a cerca de 2% de um núcleo e 160 wakeups/s. 45% vem do `libstatssocket` repetindo atoms a cada 5 ms sem `statsd`, e 25% da sondagem do tethering · 0/7 subtarefas | [AET-157](tasks/157-qualidade-arquitetural.md), [AET-156](tasks/156-binder-jni-canonico.md), [AET-153](tasks/153-mediaplayer-system-server.md) |
 | [AET-169](tasks/169-quickcore-autoridade.md) · QuickCore como autoridade fundamental do ambiente hospedado | Etapa C (implementação integral em lote) no branch `quickcore/aet-169`, depois das etapas A e B (ADR 085 e complemento). Tarefa coordenadora, com três regimes (Híbrido, SystemServer, QuickCore) e execução em lote nas etapas A–G. 54/86 subtarefas. Na etapa C, já entraram os codecs e as autoridades de atividades, das fachadas, de display, de janelas, do despachante de entrada e da sessão de janelas (G9.9, G10.1), validados só com testes unitários. Faltam G9.8, G10.2–G12 e as etapas D–G. A0 e A8 aguardam a bateria D. Destino de cada responsabilidade do SystemServer: Aether, hospedeiro, sob demanda pelo QGK ou omissão por contrato. Dono único por estado e SystemServer original como referência diferencial. Insumos: `closure.tsv` da AET-116/125 e medições da AET-168 · 54/86 subtarefas | [AET-168](tasks/168-auditoria-servicos-system-server.md), [AET-119](tasks/119-substituicao-seletiva-componentes.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md), [AET-130](tasks/130-consolidacao-qgk.md) |
-| [AET-170](tasks/170-configuracao-de-compatibilidade.md) · Configuração de compatibilidade da plataforma na imagem da sessão | Em andamento desde 19/12, encontrada pela AET-169. Passos 1–3 concluídos em 19/12: os 8 XML da imagem de referência são publicados, e a pilha visual tira a extensão da escala do app. Faltam os controles com override e a nova captura de referência, que são validação em lote. A sessão não tem `etc/compatconfig`, e o r1 trata mudança desconhecida como habilitada. Toda mudança `@Disabled` fica ativa, inclusive `DOWNSCALED_INVERSE` + `DOWNSCALE_90`, o que dá a escala 0,9 vista no Counter. Plano: fixar os XML do r1, tornar o compositor independente da escala e capturar de novo a referência. · 7/12 subtarefas | — |
+| [AET-170](tasks/170-configuracao-de-compatibilidade.md) · Configuração de compatibilidade da plataforma na imagem da sessão | Em andamento desde 19/12, encontrada pela AET-169. Passos 1–3 concluídos em 19/12: os 8 XML da imagem de referência são publicados, e a pilha visual tira a extensão da escala do app. Na primeira sessão com os XML (19/12), Counter e calculadora rodaram em 1080×2400, depois de corrigidos os perfis do zygote, o `packages.list` e o `--disabled-compat-changes` (passo 4a). Faltam os controles com override, a lista no ART e a nova captura de referência, que são validação em lote. A sessão não tem `etc/compatconfig`, e o r1 trata mudança desconhecida como habilitada. Toda mudança `@Disabled` fica ativa, inclusive `DOWNSCALED_INVERSE` + `DOWNSCALE_90`, o que dá a escala 0,9 vista no Counter. Plano: fixar os XML do r1, tornar o compositor independente da escala e capturar de novo a referência. · 8/13 subtarefas | — |
+| [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Em andamento desde 19/12, encontrada pela AET-169. Depois de uma reinicialização, o APFS deu outro `st_dev` ao volume, e o registro do lançador e o cabeçalho do armazém de integridade, que gravam esse número, passaram a recusar todo app instalado. Os dois passam a vincular pelo inode, com a exigência de mesmo sistema de arquivos do diretório pai. O formato não muda, e as instalações voltam a abrir sem migração. Validada em 19/12: Counter e calculadora abrem de novo (exit 0, sem logs fatais). Falta a M00 no encerramento do lote. · 4/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
 
 ## M07 · Flutter Compatibility · 0%
 

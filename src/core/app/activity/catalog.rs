@@ -67,6 +67,28 @@ pub(super) fn admit(
     Ok(())
 }
 
+/// Whether a stored launcher record is the expected one, the device number
+/// (the third field) aside.
+fn same_record(stored: &[u8], expected: &str) -> bool {
+    let Ok(stored) = std::str::from_utf8(stored) else {
+        return false;
+    };
+    let (Some(stored), Some(expected)) = (stored.strip_suffix('\n'), expected.strip_suffix('\n'))
+    else {
+        return false;
+    };
+    let (stored, expected): (Vec<&str>, Vec<&str>) =
+        (stored.split(' ').collect(), expected.split(' ').collect());
+    stored.len() == expected.len()
+        && stored.len() > 3
+        && stored[2].parse::<u64>().is_ok()
+        && stored
+            .iter()
+            .zip(&expected)
+            .enumerate()
+            .all(|(field, (a, b))| field == 2 || a == b)
+}
+
 impl Entry {
     /// The reviewed signer and launcher of an admitted row.
     pub(super) fn pins(app: AdmittedApp) -> io::Result<(&'static str, &'static str)> {
@@ -120,6 +142,9 @@ impl Entry {
         ))
     }
 
+    /// The launcher record must be the expected one but for the device
+    /// number: APFS assigns it at mount time, so a restart can change it
+    /// (AET-171). The volume's inode, which APFS never reuses, still binds it.
     pub(super) fn resolve(
         dir: &File,
         volume: &File,
@@ -130,9 +155,14 @@ impl Entry {
         if identity(volume)? != entry.owner || sha256_hex(bytes) != app.digest() {
             return Err(DENIED.into());
         }
+        // The volume lives on the installation's own file system; the device
+        // number recorded with it is not compared (AET-171).
+        if volume.metadata()?.dev() != dir.metadata()?.dev() {
+            return Err(DENIED.into());
+        }
         let expected = entry.record(volume)?;
         match private_files::read_object(dir, NAME, 512) {
-            Ok((data, _)) if data == expected.as_bytes() => {}
+            Ok((data, _)) if same_record(&data, &expected) => {}
             Ok(_) => return Err(DENIED.into()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 // First committed install or migration from a pre-catalog volume.
@@ -359,6 +389,36 @@ mod tests {
                 entry.record(&dir)?
             );
             assert!(Entry::resolve(&dir, &dir, entry.app, b"changed").is_err());
+            // A restart may renumber the device; nothing else may change.
+            let expected = entry.record(&dir)?;
+            let fields: Vec<&str> = expected.trim_end().split(' ').collect();
+            let with = |at: usize, value: &str| {
+                let mut changed = fields.clone();
+                changed[at] = value;
+                changed.join(" ") + "\n"
+            };
+            assert!(same_record(expected.as_bytes(), &expected));
+            assert!(same_record(with(2, "16777229").as_bytes(), &expected));
+            for (at, value) in [
+                (1, "0"),
+                (3, "1"),
+                (4, "00"),
+                (5, "00"),
+                (6, "other"),
+                (7, "Other"),
+            ] {
+                assert!(
+                    !same_record(with(at, value).as_bytes(), &expected),
+                    "field {at}"
+                );
+            }
+            assert!(!same_record(with(2, "x").as_bytes(), &expected));
+            assert!(!same_record(expected.trim_end().as_bytes(), &expected));
+            assert!(!same_record((expected.clone() + "x").as_bytes(), &expected));
+            assert!(!same_record(
+                format!("{} 2\n", expected.trim_end()).as_bytes(),
+                &expected
+            ));
             assert!(!root.join("launcher-v1").exists());
             assert!(Entry::preparation(&dir, entry.app.digest()).is_err());
             assert!(Entry::preparation(&dir, "unknown").is_err());

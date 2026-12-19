@@ -95,6 +95,20 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-171 and AET-170 · Installs after a host restart, and the first sessions at scale 1.0 (19/12/2026)
+
+On branch `quickcore/aet-169`.
+
+- **AET-171.** After the 17:08 restart, APFS gave the data volume another `st_dev`, and every installed app was refused (`permission denied`). Two persisted records bound the device number: the launcher record and the volume's integrity-store head. Both now bind the inode and require the same file system as the parent directory. The on-disk format is unchanged, so existing installs reopen without migration.
+- **AET-170, step 4a.** The first session with the published compat XMLs was refused by the Aether zygote. Its fixed profiles, the `packages.list` oracle and `session.py` had pinned what r1 asks while every disabled change applied: GWP-ASan `ALWAYS` (now `DEFAULT` for user apps, flags 23144448, and `LOTTERY` for system apps, 18941952) and seinfo `targetSdkVersion=10000` (now the package's own). r1 also passes `--disabled-compat-changes`, which the zygote now accepts only before the class, sorted. Gap recorded: ART does not receive the list yet.
+
+| Check | Result |
+| --- | --- |
+| `aether resolve` Counter and calculator | answers again, no reinstall |
+| Sessions, batch `20261219-215927-discover-g10` | calculator and Counter: exit 0, 10 frames, `RGBX=1080x2400`, no fatal logs |
+| `cargo test --release --features keystore --lib` | 565 passed, 5 ignored; `catalog_signed_install_reopen_and_retirement` (ignored by default) passes |
+| Clippy `-D warnings`, with and without `keystore` | clean |
+
 ### AET-169 · QuickCore window session, stage C (19/12/2026)
 
 On branch `quickcore/aet-169`. The [AET-169](../../tasks/169-quickcore-autoridade.md) window session now has an authority that does not depend on the SystemServer. It shares the host service with the compositor (decision (b) of G9.9.3b). Its routing is composed in G12.5.
