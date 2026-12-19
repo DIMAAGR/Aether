@@ -38,6 +38,8 @@ Na referência atual, toda mudança `@Disabled` do framework e dos serviços est
     - `platforms/macos/android_window.swift`: Canvas 1200×2667 e amostragem `1080/1200`, `2400/2667`;
     - `tools/android_session/session.py`: verificações de 1200×2667 e do quadro RGBX.
   - Regra: a escala sai do `CompatibilityInfo`, ou da matriz que o WMS aplica, e a extensão sai do buffer. Nenhum valor fixo de 0,9 ou 1,0 fica no lugar.
+  - [x] 3a. Cena e `scene_wire`: a escala do `WindowInfo` é 1 ou o inverso de um fator r1 (`DOWNSCALE_90` a `_30`), e a extensão do app sai do display nessa escala, com o arredondamento do r1 (`app_extent`). A matriz só pode ser uniforme e de um fator r1. O recorte do buffer volta ao display pela escala do caminho. Os testes cobrem as escalas 1, 0,9 e 0,5 e recusam matrizes não uniformes, com cisalhamento ou fora dos fatores.
+  - [ ] 3b. Apresentação: `presentation.rs` (extensão inicial, redimensionamento e mapeamento do toque), `presentation/panel.rs`, o presenter Swift e `session.py` recebem a extensão do buffer em vez de 1200×2667.
 - [ ] 4. Controles: um app com `DOWNSCALED` + `DOWNSCALE_90` por override continua com escala 0,9, e um sem override fica com 1,0. A lista de mudanças desabilitadas do `bindApplication` deixa de estar vazia.
 - [ ] 5. Nova captura de referência do Counter, para a AET-169 (G9.2 e G9.9), e a matriz do M00 no encerramento, com aprovação conforme o ADR 075.
 

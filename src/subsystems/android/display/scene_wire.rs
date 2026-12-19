@@ -114,7 +114,7 @@ fn no_binder(r: &mut Reader<'_>) -> io::Result<()> {
     Ok(())
 }
 
-fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
+fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Result<InputSink> {
     if r.i32()? != 1 {
         return Err(unsupported());
     }
@@ -134,6 +134,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
     let package = r.string()?;
     let config = r.i32()?;
     let display = r.i32()?;
+    let extent = super::scene::app_extent(screen, scale);
     let panel = kind == 1002
         && uid == 10009
         && package == "dev.aether.probes.input"
@@ -156,7 +157,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             || (!panel && kind != 1)
             || timeout != 5_000_000_000
             || inset != 0
-            || scale != 1.1111112
+            || extent.is_none()
             || pid == 0
             || (!panel && config & !PAUSE_DISPATCHING != 0)
             || display != 0
@@ -178,6 +179,7 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
         {
             return Err(invalid());
         }
+        let [width, height] = extent.ok_or_else(unsupported)?;
         let mut region = Reader::new(blob(r)?);
         let bounds = [
             region.i32()?,
@@ -191,13 +193,15 @@ fn input_sink(r: &mut Reader<'_>) -> io::Result<InputSink> {
             // It never expands the primary window's input grant.
             let [count, left, top, right, bottom] = bounds;
             count == 1
-                && (0..=1200).contains(&right)
-                && (0..=2667).contains(&bottom)
+                && (0..=width).contains(&right)
+                && (0..=height).contains(&bottom)
                 && (0..=right).contains(&left)
                 && (0..=bottom).contains(&top)
         } else {
-            bounds == [1, 0, 0, 1200, 2667]
-                || (uid == 10009 && matches!(bounds, [1, 0, 0, 240..=1200, 240..=2667]))
+            bounds == [1, 0, 0, width, height]
+                || (uid == 10009
+                    && matches!(bounds, [1, 0, 0, right, bottom]
+                        if (240..=width).contains(&right) && (240..=height).contains(&bottom)))
         };
         if !valid_region {
             eprintln!("surfaceflinger: invalid local region {bounds:?} panel={panel}");
@@ -531,7 +535,11 @@ fn read_completion(
     Ok(())
 }
 
-fn layer(r: &mut Reader<'_>, group: &mut Option<Completion>) -> io::Result<(LayerId, Update)> {
+fn layer(
+    r: &mut Reader<'_>,
+    group: &mut Option<Completion>,
+    display: super::DisplayConfiguration,
+) -> io::Result<(LayerId, Update)> {
     let id = surface(r)?;
     if r.i32()? != id.sequence() {
         return Err(invalid());
@@ -564,7 +572,7 @@ fn layer(r: &mut Reader<'_>, group: &mut Option<Completion>) -> io::Result<(Laye
     r.take(12)?; // RGB, unused when eColorChanged is unset
     let alpha = float(r)?;
     let sink = if what & INPUT != 0 {
-        Some(input_sink(r)?)
+        Some(input_sink(r, display)?)
     } else {
         empty(r)?;
         None
@@ -764,7 +772,7 @@ pub(super) fn transaction(
         return Err(invalid());
     }
     let mut completion = None;
-    let layers = r.list(|r| layer(r, &mut completion))?;
+    let layers = r.list(|r| layer(r, &mut completion, display))?;
     match r.i32()? {
         0 => {}
         1 => display_state(r, display)?,
@@ -880,15 +888,25 @@ mod tests {
         write_window(&mut w, &mut offsets, &window);
         assert_eq!(offsets.len(), 1);
         let mut r = Reader::with_objects(&w.bytes, &offsets);
-        let sink = input_sink(&mut r).unwrap();
+        let sink = input_sink(&mut r, screen()).unwrap();
         assert_eq!(sink, window.sink);
         assert_eq!(sink.endpoint.handles(), &[14]);
         assert!(sink.endpoint.channel().is_none());
         assert!(r.is_empty());
-        assert!(input_sink(&mut Reader::new(&w.bytes)).is_err());
+        assert!(input_sink(&mut Reader::new(&w.bytes), screen()).is_err());
         for end in 0..w.bytes.len() {
-            assert!(input_sink(&mut Reader::with_objects(&w.bytes[..end], &offsets)).is_err());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&w.bytes[..end], &offsets),
+                    screen()
+                )
+                .is_err()
+            );
         }
+    }
+
+    fn screen() -> DisplayConfiguration {
+        DisplayConfiguration::new(1080, 2400, 420).unwrap()
     }
 
     #[test]
@@ -912,13 +930,13 @@ mod tests {
         };
         write_window(&mut w, &mut Vec::new(), &window);
         let mut r = Reader::new(&w.bytes);
-        assert_eq!(input_sink(&mut r).unwrap(), window.sink);
+        assert_eq!(input_sink(&mut r, screen()).unwrap(), window.sink);
         assert!(r.is_empty());
         for end in 0..w.bytes.len() {
-            assert!(input_sink(&mut Reader::new(&w.bytes[..end])).is_err());
+            assert!(input_sink(&mut Reader::new(&w.bytes[..end]), screen()).is_err());
         }
         w.bytes[12] = 1;
-        assert!(input_sink(&mut Reader::new(&w.bytes)).is_err());
+        assert!(input_sink(&mut Reader::new(&w.bytes), screen()).is_err());
     }
 
     #[test]

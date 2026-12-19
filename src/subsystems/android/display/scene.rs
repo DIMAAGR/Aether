@@ -11,6 +11,25 @@ const EFFECT: u32 = 0x20000;
 const TYPE_MASK: u32 = 0xf0000;
 const MAX_LAYERS: usize = 4096;
 
+// r1 `CompatModePackages.getScalingFactor`, DOWNSCALE_90 to DOWNSCALE_30.
+// With DOWNSCALED_INVERSE the app scale is the factor: WMS places the app's
+// layers with that uniform matrix and its WindowInfo carries the inverse.
+const DOWNSCALE: [f32; 13] = [
+    0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3,
+];
+
+/// The display as an app sees it at the `inverse` scale of its WindowInfo:
+/// 1 without compatibility scaling, or the inverse of an r1 factor. The
+/// rounding is r1's, half up (1080×2400 at 1/0.9 is 1200×2667).
+pub(super) fn app_extent(display: super::DisplayConfiguration, inverse: f32) -> Option<[i32; 2]> {
+    (inverse == 1. || DOWNSCALE.iter().any(|factor| 1. / factor == inverse)).then(|| {
+        [
+            (display.width as f32 * inverse).round() as i32,
+            (display.height as f32 * inverse).round() as i32,
+        ]
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct LayerId(i32);
 
@@ -513,13 +532,16 @@ impl Scene {
                     return Err(Error::Unsupported);
                 }
                 if placement.matrix != [1., 0., 0., 1.] {
+                    let [factor, skew_x, skew_y, factor_y] = placement.matrix;
                     if matches!(sink.endpoint, Endpoint::Consumer)
                         || inverse_scale != 1.
-                        || placement.matrix != [0.9, 0., 0., 0.9]
+                        || [skew_x, skew_y] != [0., 0.]
+                        || factor_y != factor
+                        || !DOWNSCALE.contains(&factor)
                     {
                         return Err(Error::Unsupported);
                     }
-                    inverse_scale = 1. / placement.matrix[0];
+                    inverse_scale = 1. / factor;
                 }
                 path.push((placement.z, cursor));
                 can_occlude |= placement.can_occlude;
@@ -546,18 +568,20 @@ impl Scene {
                             eprintln!("surfaceflinger: invalid crop ancestor for {id:?}");
                             return Err(Error::Owner);
                         }
-                        // The admitted 1200x2667 CPU buffer maps to the 1080x2400
+                        // The app's buffer, in its own scale, maps back to the
                         // display. Clip to the inherited bounds after latch.
                         if self.latched == Some(id) {
+                            let shown =
+                                |extent: i32| (extent as f32 / inverse_scale).round() as i32;
                             region = [
                                 region[0].max(0),
                                 region[1].max(0),
                                 region[2]
                                     .min(display.width as i32)
-                                    .min((channel.extent[0] * 9 + 5) / 10),
+                                    .min(shown(channel.extent[0])),
                                 region[3]
                                     .min(display.height as i32)
-                                    .min((channel.extent[1] * 9 + 5) / 10),
+                                    .min(shown(channel.extent[1])),
                             ];
                         } else {
                             region = [0; 4];
@@ -1058,6 +1082,89 @@ mod tests {
         assert!(!std::sync::Arc::ptr_eq(&offered, &scene.windows));
         assert_eq!(offered.len(), 1);
         assert!(scene.windows.is_empty());
+    }
+
+    #[test]
+    fn the_app_extent_follows_the_r1_compat_factors() {
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        assert_eq!(app_extent(display, 1.), Some([1080, 2400]));
+        assert_eq!(app_extent(display, 1.1111112), Some([1200, 2667]));
+        assert_eq!(app_extent(display, 1. / 0.5), Some([2160, 4800]));
+        for refused in [1.1, 0.9, 2.4, f32::NAN, f32::INFINITY, 0.] {
+            assert_eq!(app_extent(display, refused), None, "{refused}");
+        }
+    }
+
+    // After AET-170 the Counter is not downscaled: its buffer is the
+    // display, under an identity matrix, and the latched region is whole.
+    // A downscaled path still clips the buffer back to display pixels.
+    fn app_window(matrix: [f32; 4], extent: [i32; 2]) -> Result<Scene, Error> {
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut scene = Scene::default();
+        let root = create(&mut scene, 1, None);
+        let layer = scene.create(
+            1,
+            Creation {
+                name: "app".into(),
+                flags: BUFFER_STATE,
+                parent: Some(root),
+                metadata: BTreeMap::from([
+                    (1, 10009u32.to_le_bytes().to_vec()),
+                    (6, 84u32.to_le_bytes().to_vec()),
+                ]),
+            },
+        )?;
+        let sink = Update {
+            sink: Some(InputSink {
+                uid: 10009,
+                name: "app".into(),
+                pid: 84,
+                config: 0,
+                scale: 1. / matrix[0],
+                endpoint: Endpoint::Channel(Channel {
+                    flags: 0x81810120u32 as i32,
+                    extent,
+                    panel: false,
+                    occlusion: 0,
+                    package: "dev.aether.probes.counter".into(),
+                    handles: [1, 2, 3],
+                    application: "app".into(),
+                    crop: root,
+                }),
+            }),
+            hidden: Some(false),
+            ..Default::default()
+        };
+        let placement = Update {
+            layer_stack: Some(0),
+            hidden: Some(false),
+            matrix: Some(matrix),
+            ..Default::default()
+        };
+        scene.apply(1, vec![(root, placement), (layer, sink)], display)?;
+        scene.latch(layer, display)?;
+        Ok(scene)
+    }
+
+    #[test]
+    fn a_latched_channel_maps_its_buffer_at_any_compat_scale() {
+        for (factor, extent) in [(1., [1080, 2400]), (0.9, [1200, 2667]), (0.5, [2160, 4800])] {
+            let scene = app_window([factor, 0., 0., factor], extent).unwrap();
+            assert_eq!(scene.windows[0].region, [0, 0, 1080, 2400], "{factor}");
+            assert_eq!(scene.windows[0].inverse_scale, 1. / factor);
+        }
+        for matrix in [
+            [0.88, 0., 0., 0.88],
+            [0.9, 0., 0., 0.8],
+            [0.9, 0.1, 0., 0.9],
+            [1.25, 0., 0., 1.25],
+        ] {
+            assert_eq!(
+                app_window(matrix, [1200, 2667]).err(),
+                Some(Error::Unsupported),
+                "{matrix:?}"
+            );
+        }
     }
 
     #[test]
