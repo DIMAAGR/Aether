@@ -57,14 +57,14 @@ Tipos de dependência distinguidos em cada responsabilidade:
 
 - [ ] A0. *(parcial: falta a medida de cliques, ver resultados)* **Baseline imutável** do build atual (55): binários, bibliotecas, manifests, configurações, fixtures e evidências de desempenho, com digests e um lote de medição fixado.
 - [x] A1. **Auditoria das otimizações existentes**, cada uma classificada como reutilizável integralmente, reutilizável com adaptação, específica do SystemServer, dispensável ou dependente de investigação. Itens: Binder e Parcel, JNI canônico, deduplicação de bibliotecas e autoridades, carregador ELF, TLS, memória, execução ARM64, renderização e Metal, latência, confinamento, armazenamento, threads, encerramento ordenado e integração ao QGK.
-- [ ] A2. **Inventário das responsabilidades** (Q1), cobrindo as 146 classes, os serviços iniciados e os contratos fora do mapa estático. Para cada uma: responsabilidade real, contratos públicos e internos, consumidores diretos e indiretos, dependências (Java, JNI, Binder, ART, nativas, Linux), papel na inicialização, execução e encerramento, estado persistente e integridade, identidade e autorização, custos, autoridade equivalente no Aether, capacidade equivalente no macOS e necessidade real.
+- [x] A2. **Inventário das responsabilidades** (Q1), cobrindo as 146 classes, os serviços iniciados e os contratos fora do mapa estático. Para cada uma: responsabilidade real, contratos públicos e internos, consumidores diretos e indiretos, dependências (Java, JNI, Binder, ART, nativas, Linux), papel na inicialização, execução e encerramento, estado persistente e integridade, identidade e autorização, custos, autoridade equivalente no Aether, capacidade equivalente no macOS e necessidade real.
 - [x] A3. **Consistência da coluna `iniciado_b54`.** A primeira passagem só reconheceu os serviços iniciados por `SystemServiceManager: Starting`. Os construídos diretamente (por exemplo `PackageManagerService`, `ActivityManagerService` e `WindowManagerService`) aparecem como "não", e isso está errado. É preciso separar os serviços realmente não iniciados dos não identificados pelos marcadores.
 - [x] A4. **Dependências invisíveis ao fecho estático:** chamadas internas entre serviços, JNI, reflexão, callbacks, broadcasts, contratos Binder e AIDL, e trabalho assíncrono e agendado (jobs, alarmes, handlers). Nenhuma classe fica "sob demanda" ou "dispensável" só por não aparecer nas cinco operações.
 - [ ] A5. **Revisão dirigida** das responsabilidades de permissões, integridade, concessões de URI, identidade, notificações, áudio, armazenamento e tarefas em segundo plano.
 - [ ] A6. **Contratos usados por aplicativos fora do catálogo** (SDK público e AIDL), além dos que as fixtures exercitam.
 - [ ] A7. **Mapa de estado e de donos** (Q2): leitores, escritores e persistência por estado, como base do dono único no regime Híbrido.
 - [ ] A8. **Custos por responsabilidade:** CPU, memória, threads, wakeups e Binder, com os instrumentos da AET-168 e a contagem Binder sob demanda.
-- [ ] A9. **Host Native First por domínio:** áudio e multimídia, câmera, energia, temperatura, armazenamento, janelas e displays, entrada, notificações, localização, rede, estatísticas, gerenciamento de aplicativos, processos e ciclo de vida de atividades.
+- [x] A9. **Host Native First por domínio:** áudio e multimídia, câmera, energia, temperatura, armazenamento, janelas e displays, entrada, notificações, localização, rede, estatísticas, gerenciamento de aplicativos, processos e ciclo de vida de atividades.
 
 ## Etapa B — projeto completo
 
@@ -186,9 +186,36 @@ Nenhuma otimização R ou A depende de código Java do SystemServer. Ficam dois 
 - **Nove destinos "hospedeiro" têm dependentes:** Battery, Audio, Font, Location, Notification, Power, Thermal, DeviceStorageMonitor e TimeZoneDetector. Neles, a autoridade do hospedeiro precisa oferecer aos dependentes o mesmo contrato interno (`*Internal`) ou a mesma interface Binder.
 - **Dependências nativas pedidas por serviços iniciados:**
   - já atendidas por autoridades Rust: `installd`, `vold` e `gatekeeper`;
-  - ausentes: `storaged` (StorageManager e StatsPull), `logd` (LogcatManager), `dumpstate` (Bugreport), `apexservice` (BinaryTransparency), `incident` e `platform_compat` (PMS).
+  - `storaged` parcial: o Rust atende só `onUserStarted`, e o StatsPull pede também estatísticas;
+  - ausentes: `logd` (LogcatManager), `dumpstate` (Bugreport), `apexservice` (BinaryTransparency), `incident` e `platform_compat` (PMS).
 - **Mainline:** `STATS_MANAGER`, `CONNECTIVITY_SERVICE` e `ROLE_SERVICE` são pedidos por serviços do núcleo, o que liga `StatsCompanion`, Connectivity e Role ao boot.
 - O JNI se concentra em `HintManagerService` (13), `PowerManagerService` (7), `VibratorManagerService` (7), `SensorService` (6) e `AlarmManagerService` (5). Esses são candidatos naturais a hospedeiro ou Rust, já que a parte nativa é o contrato com o hardware.
+
+### A2 — inventário integral das responsabilidades (19/12)
+
+[responsabilidades-a2.tsv](evidencias/169/responsabilidades-a2.tsv), gerado por [inventario_a2.py](evidencias/169/inventario_a2.py), tem uma linha por classe das 146. Reúne a Q1, a A3 e a A4 com o que a fonte r1 declara:
+
+- responsabilidade, na primeira frase do Javadoc (128 classes; 18 não têm Javadoc de classe);
+- contratos publicados, Binder e locais;
+- estado persistente (17 classes);
+- permissões verificadas;
+- threads próprias (32 classes, para cruzar com a CPU por thread da AET-168);
+- ganchos de boot e de usuário;
+- ganchos de encerramento;
+- operações e custo de boot da Q1;
+- domínio, autoridade do Aether e capacidade do macOS (A9).
+
+Os consumidores diretos são os dependentes da A4 e os nomes Binder publicados, que os apps alcançam pelo SDK. O custo em execução por responsabilidade fica com a A8. A coluna de estado persistente reconhece só os padrões `AtomicFile`, XML e `/data/system`. Ela não vê nomes montados em tempo de execução (por exemplo, o `userlist.xml` do `UserManagerService`), e a A7 completa essa parte.
+
+### A9 — Host Native First por domínio (19/12)
+
+[host-native-a9.md](evidencias/169/host-native-a9.md) com a junção [dominios-a9.tsv](evidencias/169/dominios-a9.tsv). São 16 domínios e cada classe está em exatamente um. Propostas para a etapa B:
+
+- **Núcleo fundamental do QuickCore:** processos e ciclo de vida, gerenciamento de aplicativos e permissões. São 57 classes, 51 iniciadas, e concentram 17 das 24 classes com operação.
+- **Autoridades existentes estendidas:** janelas, entrada (despacho direto ao InputChannel), energia e armazenamento.
+- **Hospedeiro:** áudio (AET-153), localização e tempo, rede, notificações e temperatura.
+- **Omissão por contrato com recusa limpa:** estatísticas e diagnóstico (o laço do statsd medido na AET-168), sensores e câmera.
+- **Fachadas mínimas obrigatórias** para as classes com dependentes no boot (A4).
 
 ## Critérios de saída
 
