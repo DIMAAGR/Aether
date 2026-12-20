@@ -76,6 +76,7 @@ fn utf16(bytes: &[u8]) -> io::Result<Vec<u16>> {
 
 /// The values of one settings table. A null value and an absent row read
 /// the same to an app; both map to `None`.
+#[derive(Default)]
 pub(crate) struct Store(BTreeMap<String, Option<Vec<u16>>>);
 
 impl Store {

@@ -197,8 +197,7 @@ pub(crate) fn captured_profile() -> Vec<(String, CoreSetting)> {
         .unwrap()
 }
 
-#[cfg(test)]
-fn image_defaults() -> Defaults {
+pub(crate) fn image_defaults() -> Defaults {
     // framework-res 0x010e004b and FeatureFlagsImpl in the pinned framework.jar.
     Defaults {
         analog_clock_seconds_hand_fps: 1,

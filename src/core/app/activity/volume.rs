@@ -1,6 +1,7 @@
 //! One private volume per hosted application. The directory flock is on
 //! the store, never on data (whose independent writer is owned by Linux).
 use super::*;
+use crate::android::settings::Store;
 use std::os::fd::AsFd;
 
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
@@ -41,7 +42,64 @@ pub(super) struct Lease {
     pub(super) binding: Binding,
 }
 
+pub(super) struct SettingsTables {
+    pub(super) global: Store,
+    pub(super) secure: Store,
+    pub(super) system: Store,
+    pub(super) config: Store,
+}
+
 impl Lease {
+    /// Only the admitted session reads this projection, before the worker
+    /// starts. Refuse pending AtomicFile recovery without mutating the volume.
+    pub(super) fn settings(&self) -> io::Result<SettingsTables> {
+        let user = user_directory(&self.root)?;
+        let before = user.metadata()?;
+        let mut versions = Vec::with_capacity(4);
+        let mut read = |name: &'static str| -> io::Result<Store> {
+            for suffix in [".bak", ".new"] {
+                match private_files::open(
+                    &user,
+                    format!("{name}{suffix}").as_bytes(),
+                    true,
+                    false,
+                    false,
+                ) {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                    Err(error) => return Err(error),
+                    Ok(_) => return Err(io::ErrorKind::Unsupported.into()),
+                }
+            }
+            match private_files::read_versioned_object(&user, name.as_bytes(), 1 << 20) {
+                Ok((bytes, version)) => {
+                    versions.push((name, version));
+                    Store::read(&bytes)
+                }
+                Err(error)
+                    if name == "settings_config.xml" && error.kind() == io::ErrorKind::NotFound =>
+                {
+                    Ok(Store::default())
+                }
+                Err(error) => Err(error),
+            }
+        };
+        let tables = SettingsTables {
+            global: read("settings_global.xml")?,
+            secure: read("settings_secure.xml")?,
+            system: read("settings_system.xml")?,
+            config: read("settings_config.xml")?,
+        };
+        for (name, version) in versions {
+            let file = private_files::open(&user, name.as_bytes(), true, false, false)?;
+            private_files::same_version(&version, &file.metadata()?)?;
+        }
+        private_files::same_version(&before, &user_directory(&self.root)?.metadata()?)?;
+        if key(&private_files::open_directory(&self.root, b"data")?)? != self.binding.data {
+            return Err(DENIED.into());
+        }
+        Ok(tables)
+    }
+
     pub(super) fn acquire(parent: &File, create: bool) -> io::Result<Self> {
         if create {
             private_files::make_directory(parent, b"volume")?;
@@ -98,6 +156,42 @@ mod tests {
         let parent = File::open(&dir.0)?;
         let lease = Lease::acquire(&parent, true)?;
         Ok((dir, parent, lease))
+    }
+
+    #[test]
+    fn settings_require_private_tables_and_an_unambiguous_generation() -> io::Result<()> {
+        let (tree, _parent, lease) = fixture()?;
+        let path = tree.0.join("volume/data/system/users/0");
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&path)?;
+        let user = user_directory(&lease.root)?;
+        let empty = b"ABX\0\x10\x32\xff\xff\0\x08settings\x33\0\0\x11";
+        for name in [
+            "settings_global.xml",
+            "settings_system.xml",
+            "settings_secure.xml",
+        ] {
+            assert!(lease.settings().is_err());
+            private_files::publish(&user, name.as_bytes(), empty, false)?;
+        }
+        lease.settings()?;
+        let config = b"settings_config.xml";
+        private_files::publish(&user, config, b"invalid", false)?;
+        assert!(lease.settings().is_err());
+        private_files::remove(&user, config)?;
+        symlink("settings_global.xml", path.join("settings_config.xml"))?;
+        assert!(lease.settings().is_err());
+        private_files::remove(&user, config)?;
+        for name in ["settings_config.xml.bak", "settings_secure.xml.new"] {
+            private_files::publish(&user, name.as_bytes(), empty, false)?;
+            assert!(lease.settings().is_err());
+            private_files::remove(&user, name.as_bytes())?;
+        }
+        private_files::publish(&user, config, empty, false)?;
+        lease.settings()?;
+        Ok(())
     }
 
     #[test]

@@ -168,6 +168,30 @@ pub(super) fn quickcore(
             info.uid
         );
     }
+    // The initial projection is a binding input. Keep Global in its sole
+    // authority and release the other read-only tables after projection.
+    let tables = lease.settings().map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("quickcore · tabelas de configurações: {e}"),
+        )
+    })?;
+    let settings =
+        crate::android::settings::SettingsAuthority::for_application(tables.global, &info)?;
+    let core = settings
+        .core_settings(
+            &tables.secure,
+            &tables.system,
+            &tables.config,
+            &system_profile::core_defaults()?,
+        )
+        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · coreSettings: {e}")))?;
+    if logs == LaunchLogs::Full {
+        println!(
+            "quickcore · coreSettings · {} entradas para o vínculo",
+            core.len()
+        );
+    }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         format!(

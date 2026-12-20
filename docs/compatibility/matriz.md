@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4n](../../tasks/evidencias/169/regimes.md#build-61) · Projeção inicial de 20 entradas em dois volumes instalados. Saída 3 antes do processo nos dois casos. Comparar conteúdo e entrega em D.
+
 [AET-169 · G12.4m](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade usa o UID exato, SDK e indicador testOnly do ApplicationInfo do pacote comum instalado.
 
 [AET-169 · G12.4l](../../tasks/evidencias/169/vinculo-g12.md) · O leitor de configurações aceita a seção opcional namespaceHashes após settings sem importar linhas dessa seção.

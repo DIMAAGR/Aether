@@ -166,6 +166,18 @@ pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifes
         .map_err(|error| io::Error::new(BAD, error.message))
 }
 
+/// The resource integer belongs to GRANTS[0], authenticated with the
+/// platform manifest. The six generated flags belong to this framework.jar.
+/// Their extraction is recorded in AET-169 G12.4b.
+pub(super) fn core_defaults() -> io::Result<crate::android::settings::core_settings::Defaults> {
+    const FRAMEWORK: &str = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c";
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store/sha256");
+    let store = package_cache::directory(&root)?;
+    let jar = source(&store, &format!("/{}/{FRAMEWORK}", &FRAMEWORK[..2]))?;
+    verify(&jar, FRAMEWORK)?;
+    Ok(crate::android::settings::core_settings::image_defaults())
+}
+
 /// Read only when composing the settings authority, from the owned image.
 #[cfg_attr(
     not(test),
@@ -320,6 +332,7 @@ mod tests {
         use crate::android::{package::inspection_for_tests, permissions::Permissions};
         assert!(split_permissions()?.is_empty());
         let mut permissions = Permissions::new(&platform_manifest()?)?;
+        assert_eq!(core_defaults()?.analog_clock_seconds_hand_fps, 1);
         let uid = 10009;
         permissions.install(uid, &inspection_for_tests::counter(), None, || {
             panic!("no splits for Counter")

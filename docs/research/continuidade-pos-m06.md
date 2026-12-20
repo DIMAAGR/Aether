@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4n** sobre `341a4daf`. [Build 61](../../tasks/evidencias/169/regimes.md#build-61). Counter e calculadora chegam a 20 entradas de coreSettings e encerram com 3 antes do processo. Biblioteca 622 aprovados e oito ignorados, painel 29 aprovados. Investigar a inicialização de fontes no vínculo visual e a composição do lançamento. Seguem 56/86 e 212/407.
+
 20/12 · **G12.4m** sobre `af73c5fc`. [Leitor admitido e índice sob demanda](../../tasks/evidencias/169/vinculo-g12.md), 621 aprovados e oito ignorados. Preparar a projeção na CLI instalada em G12.4n, ainda sem iniciar um worker.
 
 20/12 · **G12.4l** sobre `299110dc`. [Estrutura ABX de SettingsState](../../tasks/evidencias/169/vinculo-g12.md), 620 aprovados e oito ignorados. Vincular a leitura das quatro tabelas à instância instalada e ao diretório do usuário 0. Tratar apenas a ausência comprovada de Config como tabela vazia.
