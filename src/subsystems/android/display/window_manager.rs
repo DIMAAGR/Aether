@@ -192,10 +192,10 @@ impl<'a, A: App> WindowManager<'a, A> {
         self.windows.admit(process)
     }
 
-    pub(super) fn shown_connection(
+    pub(super) fn shown_connections(
         &mut self,
-    ) -> io::Result<Option<&mut super::input_dispatcher::Connection>> {
-        self.windows.shown_connection()
+    ) -> impl Iterator<Item = &mut super::input_dispatcher::Connection> {
+        self.windows.shown_connections()
     }
 
     pub(super) fn target_connection(

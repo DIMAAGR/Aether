@@ -30,35 +30,37 @@ use std::{
 fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::io::Result<bool> {
     use crate::platforms::fd_events::{Interest, poll};
     use std::io::ErrorKind;
-    let (fd, disconnect, extra, other, deadline) = match host {
-        HostEvent::Readable(fd) => (fd, false, None, None, None),
-        HostEvent::Disconnect(fd) => (fd, true, None, None, None),
-        HostEvent::DisconnectUntil(fd, limit) => (fd, true, None, None, Some(limit)),
+    let (fd, disconnect, extra, deadline) = match host {
+        HostEvent::Readable(fd) => (fd, false, [None; 3], None),
+        HostEvent::Disconnect(fd) => (fd, true, [None; 3], None),
+        HostEvent::DisconnectUntil(fd, limit) => (fd, true, [None; 3], Some(limit)),
         HostEvent::Display {
             display,
             preview,
-            input,
+            input: [base, dialog],
             deadline,
-        } => (
-            display,
-            true,
-            preview.or(input),
-            preview.and(input),
-            deadline,
-        ),
+        } => (display, true, [preview, base, dialog], deadline),
         HostEvent::Activity {
             display,
             finish,
             storage,
             deadline,
-        } => (display, true, Some(finish), storage, deadline),
+        } => (display, true, [Some(finish), storage, None], deadline),
     };
-    let interests = [signal, fd, extra.unwrap_or(fd), other.unwrap_or(fd)].map(|fd| Interest {
+    // Only live endpoints enter poll. Activity storage retains slot 3,
+    // so revocation keeps priority over concurrent finish and Binder.
+    let mut fds = [signal, fd, fd, fd, fd];
+    let mut count = 2;
+    for descriptor in extra.into_iter().flatten() {
+        fds[count] = descriptor;
+        count += 1;
+    }
+    let interests = fds.map(|fd| Interest {
         fd,
         read: true,
         write: false,
     });
-    let interests = &interests[..2 + usize::from(extra.is_some()) + usize::from(other.is_some())];
+    let interests = &interests[..count];
     loop {
         let ready = match poll(
             interests,
@@ -122,13 +124,46 @@ fn native_event_and_broker_close_remain_observable_together() {
                 HostEvent::Display {
                     display: display.as_fd(),
                     preview,
-                    input: Some(response.as_fd()),
+                    input: [Some(response.as_fd()), None],
                     deadline: None
                 }
             )
             .unwrap()
         );
     }
+    // Keep Binder readable. If the modal descriptor is skipped, poll
+    // returns immediately for Binder alone and host_ready must be false.
+    write_marker(broker.as_fd()).unwrap();
+    let (quiet, _peer) = UnixStream::pair().unwrap();
+    for preview in [None, Some(host.as_fd())] {
+        for base in [None, Some(quiet.as_fd())] {
+            assert!(
+                host_ready(
+                    signal.as_fd(),
+                    HostEvent::Display {
+                        display: display.as_fd(),
+                        preview,
+                        input: [base, Some(response.as_fd())],
+                        deadline: None
+                    }
+                )
+                .unwrap()
+            );
+        }
+    }
+    assert!(
+        !host_ready(
+            signal.as_fd(),
+            HostEvent::Display {
+                display: display.as_fd(),
+                preview: None,
+                input: [Some(quiet.as_fd()), None],
+                deadline: None
+            }
+        )
+        .unwrap()
+    );
+    read_marker(signal.as_fd()).unwrap();
     write_marker(writer.as_fd()).unwrap();
     assert!(ready().unwrap());
     drop(broker);

@@ -383,19 +383,23 @@ impl Service for SurfaceFlinger<'_> {
             }
             _ => None,
         };
-        let mut input = None;
-        if let Some(WindowSlot::Ready(manager)) = &mut self.managed
-            && let Some(connection) = manager.shown_connection()?
-        {
-            match connection.monitor(std::time::Instant::now())? {
-                Some((channel, limit)) => {
-                    input = Some(channel);
-                    deadline = deadline.into_iter().chain(limit).min();
+        let mut input = [None; 2];
+        if let Some(WindowSlot::Ready(manager)) = &mut self.managed {
+            let now = std::time::Instant::now();
+            for (index, connection) in manager.shown_connections().enumerate() {
+                let slot = input
+                    .get_mut(index)
+                    .ok_or(io::ErrorKind::PermissionDenied)?;
+                match connection.monitor(now)? {
+                    Some((channel, limit)) => {
+                        *slot = Some(channel);
+                        deadline = deadline.into_iter().chain(limit).min();
+                    }
+                    None => self.windows.cancel_focus(),
                 }
-                None => self.windows.cancel_focus(),
             }
         }
-        if preview.is_none() && input.is_none() && deadline.is_none() {
+        if preview.is_none() && input.iter().all(Option::is_none) && deadline.is_none() {
             return Ok(Some(HostEvent::Disconnect(fd.as_fd())));
         }
         Ok(Some(HostEvent::Display {

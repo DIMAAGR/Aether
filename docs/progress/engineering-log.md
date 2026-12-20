@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Monitor base and dialog input acknowledgements in the same host poll (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The existing poll monitors both channels and the earliest deadline. Simultaneous Binder and second-channel readiness and the Binder-only negative control passed. Release tests passed 750 with 18 ignored and Clippy passed in both profiles.
+
 ### AET-169 · Bind modal submissions to the held base and the exact Metal receipt (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The compositor can lend the held base only to a local modal overlay. Scene identity, buffer lifetime and receipt tests passed. Release tests passed 750 with 18 ignored and Clippy passed twice. Admission and actual delivery remain pending.

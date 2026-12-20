@@ -414,14 +414,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
         Ok(())
     }
 
-    /// The direct product has one base window for its sole admitted app.
-    pub(super) fn shown_connection(&mut self) -> io::Result<Option<&mut Connection>> {
-        let mut shown = self.windows.iter_mut().filter(|w| w.shown);
-        let current = shown.next();
-        if shown.next().is_some() {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        Ok(current.map(|window| &mut window.connection))
+    /// A window losing focus can still owe a finished or timeline message.
+    /// Poll both channels without granting either one input authority.
+    pub(super) fn shown_connections(&mut self) -> impl Iterator<Item = &mut Connection> {
+        self.windows
+            .iter_mut()
+            .filter(|w| w.shown)
+            .map(|w| &mut w.connection)
     }
 
     pub(super) fn target_connection(

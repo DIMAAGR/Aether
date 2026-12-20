@@ -215,3 +215,9 @@ Mac ARM64. Evidências finais run-20261220-181319.ZXiT3FyE e 181319.SSOtvq0s, cl
 20/12 · O compositor consulta a cena somente para o gerenciador local. Exige base latched, primeira camada visível acima, IDs de proprietário e pacote iguais, canais locais, mesma escala e dois produtores vivos. O WindowInfo remoto não preenche a relação modal. O painel Input conserva o caminho anterior. A fila fornece a referência de leitura já autenticada da base na abertura e apenas o número apresentado nas atualizações e na retirada. Rejeita base em voo, liberada, de outro produtor ou fora do cache na abertura. Nenhum novo mapeamento em repouso. O recibo exige a sequência completa, inclusive a família. A retirada não consome quadro Android.
 
 Mac ARM64, run-20261220-181705.6YyVTO4A e 181705.ZhOUV74T, formatação e 750 aprovados, 18 ignorados. Clippy release 181735.4Se3ibDj e 181743.lceGILiS. Controles de ordem, morte, camada divergente, cache, posse, sequência de outra família e repetição. Ainda pendentes atribuição da relação pela janela, canais, entrada, retirada com foco e prova integrada em D.
+
+## G12.5ad.1 · Confirmações de dois canais
+
+20/12 · O HostEvent de display agrega até dois canais locais junto do socket de apresentação, do display e do sinal Binder. O poll inclui só descritores vivos sem criar outro laço ou thread. Preservados o prazo mais próximo e o índice da revogação de storage na atividade. A perda de foco não dispensa respostas finished e timeline. Observar o canal não autoriza despacho.
+
+Mac ARM64, run-20261220-181931.KoDkFXMj, 181932.7DN26BOJ, 182006.Y96nDWQ3 e 182013.uPj76oiy. Formatação, 750 aprovados, 18 ignorados e Clippy release nos dois perfis. Controle com Binder simultaneamente legível e segundo canal ativo, com e sem preview e primeiro canal. Controle negativo com Binder isolado. Admissão de diálogo ainda fechada.
