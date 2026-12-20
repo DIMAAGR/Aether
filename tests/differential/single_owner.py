@@ -41,7 +41,8 @@ ROLES = {
         f"{RUNTIME}/libaether_runtime_assets.so",
         f"{PROBE}/libaether_system_server_process_cpuset.so",
         f"{PROBE}/libaether_alarm_session.so",
-        "target/m05-window-manager/layer-profile/libandroid_servers-audio-policy-canonical.so",
+        "target/m05-window-manager/layer-profile/" +
+        Path(__file__).with_name("audio-policy-canonical-jni.lock").read_text().split()[1],
     ],
     "app": [
         f"{RUNTIME}/libaether_runtime_activity.so",

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Declare SDR conversion capabilities in the managed display bridge (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Reproduced the old managed JNI and both legacy recipes. The scoped SDR capability query preserves dynamic symbols and dependencies. ELF and single-owner checks passed, 741 release tests passed, 17 ignored, both Clippy profiles passed. Guest readiness pending.
+
 ### AET-169 · Serve the session virtual keyboard from pinned Android key definitions (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Input 3 and 2 share the dispatcher’s virtual id. Offline generation uses pinned AOSP inputs. 741 release tests passed, 17 ignored. Both Clippy profiles, formatting and regeneration passed. Binder comparison pending.

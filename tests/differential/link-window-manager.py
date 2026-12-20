@@ -331,6 +331,7 @@ def main():
                     "    if (android::register_android_window_ScreenCapture(env) != 0 || "
                     "env->ExceptionCheck()) return JNI_ERR;\n" + private))
                 if args.canonical_runtime:
+                    arguments.append("-DAETHER_SDR_OUTPUT")
                     canonical_runtime(stage, args.audio_policy, arguments, registrar, (
                         "register_android_view_SurfaceControl", "register_android_window_ScreenCapture",
                         "register_com_android_internal_content_NativeLibraryHelper",

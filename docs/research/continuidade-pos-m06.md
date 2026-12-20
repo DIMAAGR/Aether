@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.5 · Conversão HDR na prontidão de display**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Depois do build 75. Adaptação JNI do perfil SDR nos dois regimes gerenciados. A0 intacta. Próximo bloqueio é a inicialização de HardwarePropertiesManagerService em perfil sem HAL térmica.
+
 20/12 · **G10.3ad · Identidade do dispositivo de entrada**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Após o build 75, teclado implementado no modelo. Coleta condicionada a 60 s ociosos, sem sessão concorrente. Avançar em G11 e nas janelas sem alterar a referência.
 
 20/12 · [Build 75](../../tasks/evidencias/043/cli.md) disponível sobre 2e48643b. CLI e dashboard 0.9.2. Etapa C, 66/86. Próximo contrato de entrada é a identidade do teclado virtual emitida no despachante local. Confrontar 3 e 2 com o mapa AOSP e a captura isolada. Preservar as restrições de janelas, Activity e prioridade.
