@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4aa** sobre e4e13afa, [build 63](../../tasks/evidencias/169/regimes.md#build-63). Counter e Calculadora chegam ao plano sem processo. 643 testes de biblioteca, oito ignorados, mais um perfil e 29 do painel. Segue G12.2d para reaproveitar o testemunho de installd e as verificações de dados do app no caminho direto.
+
 20/12 · **G12.4z** sobre 0bef0390, [build 62](../../tasks/evidencias/169/regimes.md#build-62). Counter chega à preparação do lançamento, Calculadora recusa alias. 642 testes de biblioteca, oito ignorados, mais um perfil e 29 do painel. Segue G12.4aa para ActivityInfo do alias e depois a composição do processo sem SystemServer.
 
 20/12 · **G12.4y** sobre `940059ab`. [Visibilidade da origem no registro do lançamento](../../tasks/evidencias/169/vinculo-g12.md), 642 aprovados e oito ignorados. G12.4z · compor a preparação da CLI com InitialActivity e conferir o ponto de parada anterior ao processo.

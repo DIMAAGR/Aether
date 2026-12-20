@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Alias launch plan in build 63 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/regimes.md#build-63) · Both installed profiles reached the initial plan and returned 3 before guest startup. Release builds, scoped formatting, both Clippy profiles, 643 library tests, a separate pinned profile check, 29 dashboard tests, dashboard Clippy and PTY passed. Eight library tests ignored. Differential validation pending.
+
 ### AET-169 · Initial launch plan and dashboard 62 (20/12/2026)
 
 [Evidence](../../tasks/evidencias/169/regimes.md#build-62) · Counter reached the initial plan. Math stopped at the direct launcher check. Both returned 3 before guest startup. Release builds, scoped formatting and both Clippy profiles passed after narrowing the unused code expectation. Library 642 passed, eight ignored, plus the pinned profile. Dashboard 29 passed, Clippy and PTY including hangup passed. [Old terminal observation](../../tasks/131-dashboard.md) remains distinct from the PTY control.

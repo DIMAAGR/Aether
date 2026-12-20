@@ -46,11 +46,7 @@ impl Intent {
         const MULTIPLE_TASK: i32 = 0x0800_0000;
         const NEW_DOCUMENT: i32 = 0x0008_0000;
         let component = &info.component;
-        if info.launch_mode != 0
-            || info.target_activity.is_some()
-            || !component.enabled
-            || !component.exported
-        {
+        if info.launch_mode != 0 || !component.enabled || !component.exported {
             return Err(unsupported());
         }
         let package = component
@@ -65,6 +61,9 @@ impl Intent {
             .ok_or(ErrorKind::InvalidData)?;
         if package.is_empty()
             || class.is_empty()
+            // ActivityThread resolves the target class. The explicit
+            // component delivered in the intent remains the exported alias.
+            || info.target_activity.as_ref().is_some_and(|target| target.is_empty() || target == class)
             || component.application.item.package_name.as_deref() != Some(package)
         {
             return Err(ErrorKind::InvalidData.into());

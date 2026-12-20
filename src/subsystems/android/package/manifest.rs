@@ -52,7 +52,7 @@ const PROCESS: AndroidAttr = AndroidAttr {
     name: "process",
     id: 0x0101_0011,
 };
-const TARGET_ACTIVITY: AndroidAttr = AndroidAttr {
+pub(super) const TARGET_ACTIVITY: AndroidAttr = AndroidAttr {
     name: "targetActivity",
     id: 0x0101_0202,
 };
@@ -98,6 +98,9 @@ pub(super) struct Declared {
     /// Only an unambiguous, direct launcher with a plain MAIN/LAUNCHER
     /// filter. Inventory still records the first candidate in other cases.
     pub(super) launcher: Option<Vec<Attribute>>,
+    /// Export policy belongs to the alias, theme and launch policy to
+    /// its earlier, direct target. Keep only the selected pair.
+    pub(super) launcher_alias: Option<(Vec<Attribute>, Vec<Attribute>)>,
     /// The last `<supports-screens>`: r1 overwrites on each one.
     pub(super) supports_screens: Option<Vec<Attribute>>,
     /// Every `<profileable>` under `<application>`; r1 combines them.
@@ -170,6 +173,22 @@ pub(super) fn with_provider(bytes: &[u8]) -> Result<(Manifest, Vec<Attribute>), 
     Ok((manifest, provider))
 }
 
+/// Only earlier plain activities are eligible. The package authority
+/// checks uniqueness against the complete inventory before use.
+fn alias_pair(
+    package: Option<&str>,
+    alias: Option<&[Attribute]>,
+    targets: &[&[Attribute]],
+) -> Option<(Vec<Attribute>, Vec<Attribute>)> {
+    let package = package?;
+    let alias = alias?;
+    let name = qualify(package, &string(alias, TARGET_ACTIVITY)?);
+    let target = targets.iter().find(
+        |attrs| matches!(find(attrs, NAME), Some(Value::Str(raw)) if qualify(package,raw) == name),
+    )?;
+    Some((alias.to_vec(), target.to_vec()))
+}
+
 fn parse_as(
     bytes: &[u8],
     platform: bool,
@@ -183,6 +202,8 @@ fn parse_as(
     let mut activity: Option<ActivityDeclaration> = None;
     let mut activity_is_launcher = false;
     let mut launcher_attrs = None;
+    // Borrow candidates from the parsed AXML only until launcher selection.
+    let mut targets: Vec<&[Attribute]> = Vec::new();
     let mut seen_filter = false;
     let mut filter = (false, false);
 
@@ -195,7 +216,9 @@ fn parse_as(
                 let parent = stack.last().map(String::as_str);
                 if activity.is_some() {
                     let plain = match (stack.len(), parent, name.as_str()) {
-                        (3, Some("activity"), "intent-filter") if !seen_filter => {
+                        (3, Some("activity" | "activity-alias"), "intent-filter")
+                            if !seen_filter =>
+                        {
                             seen_filter = true;
                             attributes.is_empty()
                         }
@@ -309,7 +332,7 @@ fn parse_as(
                             target_activity: string(attributes, TARGET_ACTIVITY),
                         });
                         activity_is_launcher = false;
-                        launcher_attrs = (name == "activity").then_some(attributes);
+                        launcher_attrs = Some(attributes);
                         seen_filter = false;
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
@@ -338,10 +361,26 @@ fn parse_as(
                             if activity_is_launcher && declaration.enabled {
                                 if manifest.launcher_activity.is_none() {
                                     manifest.launcher_activity = Some(declaration.name.clone());
-                                    manifest.declared.launcher = launcher_attrs.cloned();
+                                    if declaration.is_alias {
+                                        manifest.declared.launcher_alias = alias_pair(
+                                            package.as_deref(),
+                                            launcher_attrs.map(Vec::as_slice),
+                                            &targets,
+                                        );
+                                    } else {
+                                        manifest.declared.launcher = launcher_attrs.cloned();
+                                    }
                                 } else {
                                     manifest.declared.launcher = None;
+                                    manifest.declared.launcher_alias = None;
                                 }
+                            }
+                            if manifest.launcher_activity.is_none()
+                                && !declaration.is_alias
+                                && !seen_filter
+                                && let Some(attrs) = launcher_attrs
+                            {
+                                targets.push(attrs);
                             }
                             manifest.activity_declarations.push(declaration);
                         }
@@ -452,12 +491,16 @@ mod tests {
     enum V {
         S(&'static str),
         B(bool),
+        R(u32),
     }
 
     // A tree element: name, android: attributes, children.
     struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
 
-    const IDS: [(&str, u32); 7] = [
+    const IDS: [(&str, u32); 10] = [
+        ("theme", 0x0101_0000),
+        ("icon", 0x0101_0002),
+        ("exported", 0x0101_0010),
         ("name", 0x0101_0003),
         ("sharedUserId", 0x0101_000b),
         ("enabled", 0x0101_000e),
@@ -511,6 +554,7 @@ mod tests {
                         let i = index(v, pool);
                         (i, 0x03, i)
                     }
+                    V::R(id) => (u32::MAX, 0x01, *id),
                     V::B(b) => (u32::MAX, 0x12, if *b { u32::MAX } else { 0 }),
                 };
                 attrs.push((ns, key, raw, kind, data));
@@ -599,6 +643,71 @@ mod tests {
             let manifest = read(entries);
             assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
             assert!(manifest.declared.launcher.is_none());
+        }
+    }
+
+    #[test]
+    fn exported_alias_keeps_intent_identity_and_inherits_the_private_target_theme() {
+        use crate::android::{
+            activity::intent::Intent,
+            package::{app_info::launcher_info, parcel_info::ApplicationInfo},
+        };
+        let target = || {
+            E(
+                "activity",
+                vec![
+                    ("name", V::S(".Splash")),
+                    ("exported", V::B(false)),
+                    ("theme", V::R(42)),
+                ],
+                vec![],
+            )
+        };
+        let alias = |exported| {
+            launcher(
+                "activity-alias",
+                vec![
+                    ("name", V::S(".Green")),
+                    ("targetActivity", V::S("dev.calc.Splash")),
+                    ("exported", V::B(exported)),
+                    ("icon", V::R(31)),
+                ],
+            )
+        };
+        let app = ApplicationInfo {
+            enabled: true,
+            private_flags: 1 << 12,
+            permission: Some("dev.calc.PRIVATE".into()),
+            item: crate::android::package::parcel_info::ItemInfo {
+                package_name: Some("dev.calc".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let project = |entries| {
+            let root = E("manifest", vec![], vec![E("application", vec![], entries)]);
+            let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+            launcher_info(&manifest, &app, false)
+        };
+        let info = project(vec![target(), alias(true)]).unwrap();
+        assert_eq!(info.target_activity.as_deref(), Some("dev.calc.Splash"));
+        assert_eq!((info.theme, info.component.item.icon), (42, 31));
+        assert_eq!(info.permission, None);
+        assert_eq!(
+            Intent::launcher(&info).unwrap().component,
+            Some(("dev.calc".into(), "dev.calc.Green".into()))
+        );
+        let mut complex = target();
+        complex.2.push(E("meta-data", vec![], vec![]));
+        for entries in [
+            vec![alias(true)],
+            vec![target(), alias(false)],
+            vec![alias(true), target()],
+            vec![target(), target(), alias(true)],
+            vec![target(), alias(true), alias(true)],
+            vec![complex, alias(true)],
+        ] {
+            assert!(project(entries).is_err());
         }
     }
 

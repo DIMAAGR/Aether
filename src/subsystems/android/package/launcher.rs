@@ -1,9 +1,21 @@
-//! ParsedActivityUtils and PackageInfoUtils for the direct launcher.
+//! ParsedActivityUtils and PackageInfoUtils for direct and aliased launchers.
 use super::*;
 use crate::android::package::parcel_info::{ActivityInfo, ComponentInfo};
 
 const EXPORTED: AndroidAttr = attr("exported", 0x0101_0010);
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
+
+fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr]) -> io::Result<()> {
+    if supported
+        .iter()
+        .filter(|&&a| element.value(a).is_some())
+        .count()
+        != element.attributes.len()
+    {
+        return Err(unsupported("unknown or duplicate launcher attribute"));
+    }
+    Ok(())
+}
 
 pub(crate) fn launcher_info(
     manifest: &Manifest,
@@ -14,42 +26,74 @@ pub(crate) fn launcher_info(
         .launcher_activity
         .as_deref()
         .ok_or_else(|| invalid("missing launcher"))?;
-    let attributes = manifest
-        .declared
-        .launcher
-        .as_deref()
-        .ok_or_else(|| unsupported("requires one direct launcher with a plain filter"))?;
+    let unique = |class: &str| {
+        let mut matches = manifest
+            .activity_declarations
+            .iter()
+            .filter(|a| a.name == class);
+        let entry = matches.next().ok_or_else(|| invalid("missing activity"))?;
+        if matches.next().is_some() || !entry.enabled {
+            return Err(invalid("ambiguous or disabled activity"));
+        }
+        Ok(entry)
+    };
+    let launcher = unique(name)?;
+    let (attributes, target_activity, icon) = match (
+        &manifest.declared.launcher,
+        &manifest.declared.launcher_alias,
+    ) {
+        (Some(attrs), None) if !launcher.is_alias => (attrs, None, 0),
+        (None, Some((alias, target))) if launcher.is_alias => {
+            use crate::android::package::manifest::TARGET_ACTIVITY;
+            let entry = Element {
+                tag: "activity-alias",
+                attributes: alias,
+            };
+            check_attributes(
+                &entry,
+                &[NAME, ENABLED, EXPORTED, TARGET_ACTIVITY, ICON, ROUND_ICON],
+            )?;
+            let dest = class_name(&manifest.package, entry.string(TARGET_ACTIVITY)?)
+                .ok_or_else(|| invalid("missing alias target"))?;
+            if unique(&dest)?.is_alias
+                || launcher.target_activity.as_ref() != Some(&dest)
+                || class_name(&manifest.package, entry.string(NAME)?).as_deref() != Some(name)
+                || !entry.bool(true, ENABLED)?
+                || !entry.bool(false, EXPORTED)?
+            {
+                return Err(invalid("unavailable launcher alias"));
+            }
+            (target, Some(dest), entry.resource(ICON)?)
+        }
+        _ => {
+            return Err(unsupported(
+                "requires one launcher with a supported filter and target",
+            ));
+        }
+    };
     let element = Element {
         tag: "activity",
         attributes,
     };
-    let supported = [
-        NAME,
-        ENABLED,
-        EXPORTED,
-        DOCUMENT_MODE,
-        THEME,
-        HARDWARE_ACCELERATED,
-    ];
-    if supported
-        .iter()
-        .filter(|&&a| element.value(a).is_some())
-        .count()
-        != attributes.len()
-    {
-        return Err(unsupported("unknown or duplicate launcher attribute"));
-    }
+    check_attributes(
+        &element,
+        &[
+            NAME,
+            ENABLED,
+            EXPORTED,
+            DOCUMENT_MODE,
+            THEME,
+            HARDWARE_ACCELERATED,
+        ],
+    )?;
+    // ParsedActivityImpl.makeAlias inherits launch policy, not exported,
+    // enabled or permission. A private target remains private.
     if app.item.package_name.as_deref() != Some(manifest.package.as_str())
-        || class_name(&manifest.package, element.string(NAME)?).as_deref() != Some(name)
-        || manifest
-            .activity_declarations
-            .iter()
-            .filter(|a| a.name == name)
-            .count()
-            != 1
+        || class_name(&manifest.package, element.string(NAME)?).as_deref()
+            != Some(target_activity.as_deref().unwrap_or(name))
         || !app.enabled
         || !element.bool(true, ENABLED)?
-        || !element.bool(false, EXPORTED)?
+        || (!element.bool(false, EXPORTED)? && target_activity.is_none())
     {
         return Err(invalid("unavailable launcher or mismatched application"));
     }
@@ -80,6 +124,7 @@ pub(crate) fn launcher_info(
         component: ComponentInfo {
             item: ItemInfo {
                 name: Some(name.to_owned()),
+                icon,
                 package_name: Some(manifest.package.clone()),
                 show_user_icon: USER_NULL,
                 ..ItemInfo::default()
@@ -93,7 +138,12 @@ pub(crate) fn launcher_info(
         },
         theme: element.resource(THEME)?,
         document_launch_mode,
-        permission: app.permission.clone(),
+        permission: if target_activity.is_none() {
+            app.permission.clone()
+        } else {
+            None
+        },
+        target_activity,
         task_affinity: app.task_affinity.clone(),
         flags,
         private_flags: 1 << 1, // PRIVATE_FLAG_HOME_TRANSITION_SOUND
