@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7l](../../tasks/evidencias/169/pacotes-g6.md) · O escritor recupera os dados públicos de um signatário somente para os bytes exatos de um APK admitido, conferindo também o resumo do certificado.
+
 [AET-169 · G6.7k](../../tasks/evidencias/169/pacotes-g6.md) · O registro ABX da instalação comum preserva as flags de varredura antes de aplicar o estado do usuário, inclusive Direct Boot parcial em componentes concretos.
 
 [AET-169 · G6.7j](../../tasks/evidencias/169/pacotes-g6.md) · O QuickCore confere os inodes CE e DE lidos nas restrições seladas contra os dois diretórios que já valida antes de solicitar OPN1.

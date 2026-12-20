@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7l (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Recovered public signing metadata for the four local admitted APKs and rejected truncated copies in a separate offline check. Kept the Rust 1.85 minimum. 719 passed, sixteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7k (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · A retained Fossify package entry exposed a missing component-level direct boot bit. Rechecked the corrected manifest projection and the package attributes independently, including refusals for unresolved references. The initial synthetic fixture lacked a target SDK and now explicitly exercises API 35. 717 passed, fifteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -2,6 +2,7 @@
 //! modified UTF-8 or treating an unrelated nested package as the platform.
 mod entry;
 mod initial;
+mod signing;
 
 use super::super::binary_xml::{Attributes, Records, named_records, records_with_flat_entry};
 use super::app_info::{PackageState, default_se_info};

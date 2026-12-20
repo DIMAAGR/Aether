@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7l** sobre `b6a2dc87`. [Identidade de assinatura para instalação temporária](../../tasks/evidencias/169/pacotes-g6.md), 719 aprovados e dezesseis ignorados. Compor índices de certificados na ordem de escrita e identificadores de chave na ordem de instalação.
+
 20/12 · **G6.7k** sobre `6194f125`. [Atributos de instalação e Direct Boot](../../tasks/evidencias/169/pacotes-g6.md), 717 aprovados e quinze ignorados. Prosseguir com os dados de assinatura do pacote admitido e a tabela compartilhada do documento.
 
 20/12 · [Revisão da etapa C](../../tasks/evidencias/169/cobertura-c.md) sobre ff6bc743. 62/86. Continuar G6.7k com os atributos de package. G9.8 aguarda prova de saída.

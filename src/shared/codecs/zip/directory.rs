@@ -64,7 +64,25 @@ impl<'a> ZipArchive<'a> {
             ));
         }
         check_overlaps(&entries)?;
-        Ok(Self { bytes, entries })
+        // All validated local records end before the directory.
+        Ok(Self {
+            bytes: &bytes[..cd_offset as usize],
+            entries,
+        })
+    }
+
+    /// Unclaimed interval after the last payload, before the directory.
+    /// May include a data descriptor. No interpretation of container metadata.
+    #[cfg(feature = "keystore")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "G6.7 temporary package writer"))]
+    pub(crate) fn trailing_data(&self) -> &'a [u8] {
+        let end = self
+            .entries
+            .iter()
+            .map(|e| e.data_offset + e.compressed_size)
+            .max()
+            .unwrap_or(0);
+        &self.bytes[end as usize..]
     }
 
     pub(crate) fn entries(&self) -> &[Entry] {
