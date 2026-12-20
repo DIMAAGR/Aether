@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 81](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.4. Etapa C, 66/86. G9.8g e G11.13e na entrega. Comparação intercalada da CLI em preparação, apenas com dados sintéticos em C.
+
 20/12 · **G11.13e · Escrita no final do volume**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). 195051.ykd5ixhr no Android e 194827.ADfimC1U local. Conferir no próximo build.
 
 20/12 · **G11.13d · Crescimento e reabertura do índice**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). O Icing usa SEEK_END explícito. Investigar separadamente o limite do volume para descritores O_APPEND.

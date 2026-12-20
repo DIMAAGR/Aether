@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 81
+
+20/12/2026 · 0.10.4+81, ADR 078. Validação da sessão visual nas confirmações do ciclo de vida (G9.8g) e escrita ao fim do volume com preservação do cursor em pwrite64 (G11.13e). Mantidos os perfis, a restrição de prioridade e o caminho CLI até Metal.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 195148.Je45HW3d (rustfmt), 195148.cW6iTaOd (CLI 8), 195231.I9mWpMlW (AppSearch local 1), 195231.HAEAxKau e 195236.3D75odSn (build dashboard e CLI), 195241.9bouTim4 e 195242.nfK5Imy4 (versões), 195242.Q5jt8Y3q (terminal), 195249.Six49TJK (biblioteca 772 e 18 ignorados), 195340.NbcMSirP e 195340.leg4Qz0Z (dois ignorados em separado, transição da calculadora e perfil Counter), 195341.kMod6FOE e 195355.HW0PGoOp (Clippy com e sem keystore), 195404.Swnua0ed e 195408.cQ1fgyM5 (dashboard 16 e Clippy). Sem boot ou medição de desempenho.
+
 ## Build 80
 
 20/12/2026 · 0.10.3+80, ADR 078. Inclui a autorização de mapeamentos do índice do AppSearch em G11.13b/c, a resposta de display sob demanda em G10.3af e as contagens por sessão do --bench (G12.2ai). Sem mudança de regime ou concessão de prioridade.

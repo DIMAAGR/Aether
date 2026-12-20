@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 81
+
+[CLI e dashboard](../043/cli.md) em 0.10.4. Validação da sessão visual nas confirmações do ciclo de vida (G9.8g) e escrita ao fim do volume com preservação do cursor em pwrite64 (G11.13e). Mantidos os perfis, a restrição de prioridade e o caminho CLI até Metal.
+
 ## Build 80
 
 [CLI e dashboard](../043/cli.md) em 0.10.3. Inclui a autorização de mapeamentos do índice do AppSearch em G11.13b/c, a resposta de display sob demanda em G10.3af e as contagens por sessão do --bench (G12.2ai). Sem mudança de regime ou concessão de prioridade.

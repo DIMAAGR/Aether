@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 81 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.4 build 81. The release library passed 772 tests with 18 skipped. Two of those passed separately. Eight CLI checks, one AppSearch fixture, 16 dashboard checks, terminal updates and Clippy passed. No live Android app run.
+
 ### AET-169 · Honor append semantics and bound writes at the effective file end (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The prior volume test failed with EFBIG. The focused replay and all 42 descriptor tests passed after correction, as did both Clippy profiles. A dedicated Android 15 probe confirmed append bytes and cursor positions. No integrated APK verdict.
