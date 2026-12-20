@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7e](../../tasks/evidencias/169/pacotes-g6.md) · O armazém troca os dois nomes de um par existente na mesma geração e preserva a leitura do objeto já aberto.
+
 [AET-169 · G6.7d](../../tasks/evidencias/169/pacotes-g6.md) · A transformação em memória retira stopped e nl do pacote selecionado e mantém intactos os demais valores tipados.
 
 [AET-169 · build 66](../../tasks/evidencias/169/regimes.md#build-66) · Counter e Fossify Math falharam antes de servicemanager.ready no build 65. Corrigida a publicação de /data/system e verificados produtor e leitor locais. Execução real pendente.

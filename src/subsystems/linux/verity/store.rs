@@ -256,6 +256,15 @@ impl IntegrityEnvironment {
         Ok(data)
     }
 
+    fn seal(&self, data: &[u8]) -> io::Result<SealedObject> {
+        if data.len() > MAX_BYTES {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let measurement = measure(data);
+        let inode = self.install_object(&object_name(b"b-", &measurement), data)?;
+        Ok(SealedObject { measurement, inode })
+    }
+
     /// Host-only replacement after the caller has checked write/namespace authority.
     pub fn replace(&mut self, name: &[u8], data: &[u8], mode: u32) -> io::Result<[u8; 32]> {
         self.replace_and_retire(name, data, mode, None)
@@ -273,19 +282,16 @@ impl IntegrityEnvironment {
         self.check()?;
         if !valid_name(name)
             || retire.is_some_and(|old| !valid_name(old) || old == name)
-            || data.len() > MAX_BYTES
             || mode & !0o777 != 0
             || (self.entries.len() >= MAX_ENTRIES && !self.entries.contains_key(name))
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let measurement = measure(data);
-        let inode = self.install_object(&object_name(b"b-", &measurement), data)?;
+        let object = self.seal(data)?;
         let mut entries = self.entries.clone();
         if let Some(old) = retire {
             entries.remove(old);
         }
-        let object = SealedObject { measurement, inode };
         entries.insert(name.to_vec(), Record { object, mode });
         self.commit(entries)?;
         Ok(object)
@@ -347,6 +353,32 @@ impl IntegrityEnvironment {
         Ok(())
     }
 
+    /// Replace an existing, consistent pair in one generation. The owner
+    /// must hold the volume lease and authorize the namespace. Never create
+    /// a missing replica or disturb an in-flight recovery.
+    #[cfg(feature = "keystore")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "G6.7 first component use"))]
+    pub(crate) fn replace_replicas(
+        &mut self,
+        name: &[u8],
+        reserve: &[u8],
+        backup: &[u8],
+        mode: u32,
+        data: &[u8],
+    ) -> io::Result<()> {
+        self.check()?;
+        if name == reserve || !valid_name(backup) {
+            return Err(invalid());
+        }
+        self.check_replicas(name, reserve, backup, mode)?;
+        let object = self.seal(data)?;
+        let mut entries = self.entries.clone();
+        for key in [name, reserve] {
+            entries.get_mut(key).ok_or_else(invalid)?.object = object;
+        }
+        self.commit(entries)
+    }
+
     /// Returns only bytes that were verified in the same buffer.
     pub fn read(&self, name: &[u8]) -> io::Result<Vec<u8>> {
         let record = self.entries.get(name).ok_or(io::ErrorKind::NotFound)?;
@@ -389,6 +421,66 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn replica_publication_advances_one_generation_and_preserves_open_objects() -> io::Result<()> {
+        let fixture = Fixture::new();
+        let mut store = fixture.create()?;
+        let id = store.identity();
+        let main = b"/data/system/test.xml".as_slice();
+        let reserve = b"/data/system/test.xml.reservecopy".as_slice();
+        let backup = b"/data/system/test-backup.xml".as_slice();
+        let other = b"/data/system/other.xml";
+        for path in [main, reserve, other] {
+            store.replace(path, b"old", 0o660)?;
+        }
+        let generation = store.generation;
+        let pinned = store.entries[main].object;
+        store.replace_replicas(main, reserve, backup, 0o660, b"new")?;
+        assert_eq!(store.verified(pinned)?, b"old");
+        drop(store);
+        let reopened = fixture.open(id)?;
+        assert_eq!(reopened.generation, generation + 1);
+        reopened.check_replicas(main, reserve, backup, 0o660)?;
+        assert_eq!(reopened.read(main)?, b"new");
+        assert_eq!(reopened.read(reserve)?, b"new");
+        assert_eq!(reopened.read(other)?, b"old");
+        Ok(())
+    }
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn replica_replacement_never_repairs_or_overrides_recovery() -> io::Result<()> {
+        let fixture = Fixture::new();
+        let mut store = fixture.create()?;
+        let main = b"/data/system/test.xml".as_slice();
+        let reserve = b"/data/system/test.xml.reservecopy".as_slice();
+        let backup = b"/data/system/test-backup.xml".as_slice();
+        let refuse = |store: &mut IntegrityEnvironment, second: &[u8], data: &[u8]| {
+            let generation = store.generation;
+            assert!(
+                store
+                    .replace_replicas(main, second, backup, 0o660, data)
+                    .is_err()
+            );
+            assert_eq!(store.generation, generation);
+            assert_eq!(store.read(main).unwrap(), b"old");
+        };
+        store.replace(main, b"old", 0o660)?;
+        refuse(&mut store, main, b"new");
+        refuse(&mut store, reserve, b"new");
+        store.replace(reserve, b"different", 0o660)?;
+        refuse(&mut store, reserve, b"new");
+        store.replace(reserve, b"old", 0o600)?;
+        refuse(&mut store, reserve, b"new");
+        store.replace(reserve, b"old", 0o660)?;
+        refuse(&mut store, reserve, &vec![0; MAX_BYTES + 1]);
+        store.replace(backup, b"recovery", 0o660)?;
+        refuse(&mut store, reserve, b"new");
+        assert_eq!(store.read(backup)?, b"recovery");
+        Ok(())
     }
 
     #[test]

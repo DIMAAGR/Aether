@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7e (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Both replica names changed together on a temporary volume. Recovery, mismatch and oversized input controls left the generation unchanged. 688 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7d (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · First-use ABX rewriting preserves typed data, nested records and interned references. No installed volume was modified. 686 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
