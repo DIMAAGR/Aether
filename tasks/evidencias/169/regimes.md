@@ -51,3 +51,13 @@ Clippy com e sem keystore 231757.Bm9UyY3R e 231817.3s7VRjNX. Painel 29/29 em 231
 G7.3a sobre bf7da36d. Ao aplicar um manifesto, filtrar declarações pelo SDK, consultar features somente diante de uma condição efetiva e ler regras de divisão apenas se restarem pedidos explícitos ou implícitos. Uma condição sem informação disponível recusa a projeção. O teste do Counter falha se o leitor de splits for chamado. A Calculadora tem um pedido explícito, sem condição de feature, observado por aapt2 em 231732.tGw1G6dn.
 
 A implementação anterior registrava as definições novas antes de terminar a avaliação dos pedidos. Uma recusa tardia podia deixar a definição sem app. A autoridade agora considera o proprietário já registrado primeiro e só publica definições e estado após avaliar o conjunto. Testes preservam o registro e a concessão anterior após recusa por assinatura de outro pacote ou falha de leitura. Rustfmt dirigido 231939.y3sNMD4s, 593 unitários aprovados e sete ignorados 231939.bcsthvcy, Clippy com e sem keystore 232021.jJ8CUTBM e 232031.42Zb4taW.
+
+## Build 60
+
+G7.3b sobre 464f281a. Usar a instalação conferida e o registro de framework-res, sem reescrever o volume. O nome install em Permissions é a projeção em memória das regras de instalação inicial. Permissões de execução continuam sem concessão no perfil G7.6. A condição de feature ainda indisponível recusa o pedido em vez de assumir ausência. Os XML aceitos para divisão no perfil são o privapp da imagem e o location provider do Store, com os mesmos pinos da publicação. O Collector entrega as regras sem construir uma lista de features do dispositivo. Os XML dos APEX não são fonte de splits em r1.
+
+Build release da CLI 232109.iyVNAoyn, dashboard 232143.5Nqd2uIR, rustfmt dirigido 232109.AwVJzNAM e versão 232155.C3A39m5E. Os mesmos comandos do build 59 atingiram a projeção de permissões para o UID local do Counter (232155.ABIbAr2c) e Calculadora (232156.WfwESDbt). Saída 3 esperada no limite da preparação. Em D observar os quatro pedidos do Counter e as recusas na sessão, com controle de UID divergente.
+
+Biblioteca 232147.W23v8uTH com 593 aprovados e oito ignorados. Controle da imagem instalado à parte em 232222.5wMYeygx, duas fontes sem splits e três permissões distintas do Counter negadas. Painel 29/29 em 232241.Hlb0v4Tc. Clippy com keystore passou em 232222.gA6EK4It, sem keystore detectou método não exercitado no teste em 232234.phuSlueK. Acrescentada comparação das regras com e sem construção de features, entre perfis de RAM. Rustfmt 232254.NNf2q7XP e Clippy sem e com keystore 232255.C9BcDNAV e 232302.WuOrz81u passaram.
+
+Após o controle adicional a biblioteca manteve 593 aprovados e oito ignorados em 232310.1RO8pnK3.

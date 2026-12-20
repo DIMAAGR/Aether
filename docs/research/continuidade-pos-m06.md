@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **Build 60** sobre `464f281a`. [G7.3b](../../tasks/evidencias/169/regimes.md#build-60) projetou permissões nos dois volumes instalados. 593 aprovados, oito ignorados. Controle dos arquivos fixados aprovado separadamente. Seguir com CompatibilityInfo do vínculo e a escala do G9.9, mantendo o display parametrizado.
+
 19/12 · **G7.3a** sobre `bf7da36d`. [Permissões](../../tasks/evidencias/169/regimes.md#permissões-por-operação) com publicação só no sucesso. 593 aprovados e sete ignorados. Compor com o framework-res e as duas fontes de regras de divisão do perfil.
 
 19/12 · **Build 59** sobre `2e262ffb`. [G12.4h](../../tasks/evidencias/169/regimes.md#build-59) preparou ApplicationInfo e compatibilidade para o Counter e a Calculadora. 592 aprovados, sete ignorados. Seguir com a aplicação do G7 ao pacote instalado, sem inferir features desconhecidas. Alias da Calculadora segue fora do launcher G12.4d.

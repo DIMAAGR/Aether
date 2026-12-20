@@ -146,14 +146,27 @@ pub(super) fn quickcore(
     }
     let platform = system_profile::platform_manifest()
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
-    let _permissions = Permissions::new(&platform).map_err(|e| {
+    let mut permissions = Permissions::new(&platform).map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("quickcore · permissões da plataforma: {e}"),
         )
     })?;
+    // Neither a missing feature table nor a failed split lookup is an
+    // implicit grant. No runtime grants are persisted by this projection.
+    permissions
+        .install(
+            u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?,
+            &apk.manifest,
+            None,
+            system_profile::split_permissions,
+        )
+        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · permissões do pacote: {e}")))?;
     if logs == LaunchLogs::Full {
-        println!("quickcore · registro de permissões da plataforma pronto");
+        println!(
+            "quickcore · permissões preparadas em memória para UID {}",
+            info.uid
+        );
     }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

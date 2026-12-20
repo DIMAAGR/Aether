@@ -15,6 +15,10 @@ const GRANTS: [(&str, &str); 2] = [
         "0d8ff3383e2791b17c41e34e1b436d26ade495bde9448e520eb54295e7957dc0",
     ),
 ];
+const PRIVAPP: (&str, &str) = (
+    "/system/etc/permissions/privapp-permissions-platform.xml",
+    "a1c5e0729f570d5ea234019446508133b96f167399081118b9db26eaec092955",
+);
 const STORE: [(&str, &str); 4] = [
     (
         "/product/app/ModuleMetadata/ModuleMetadata.apk",
@@ -66,7 +70,7 @@ fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
         .collect()
 }
 
-pub(super) fn compat_document(root: &File, path: &str, digest: &str) -> io::Result<String> {
+pub(super) fn verified_xml(root: &File, path: &str, digest: &str) -> io::Result<String> {
     const LIMIT: u64 = 1 << 20;
     let mut xml = String::new();
     source(root, path)?
@@ -85,7 +89,7 @@ pub(super) fn compat_changes(
     let store = package_cache::directory(&base.join("sha256"))?;
     let mut docs = role_apex::compat_documents(&base)?;
     for (_, digest) in compat_config()? {
-        docs.push(compat_document(
+        docs.push(verified_xml(
             &store,
             &format!("/{}/{digest}", &digest[..2]),
             digest,
@@ -95,6 +99,32 @@ pub(super) fn compat_changes(
         target_sdk,
         docs.iter().map(String::as_str),
     )
+}
+
+/// Only platform partitions may supply split permissions. This product
+/// publishes one system XML from the image and the rest from the Store.
+/// Feature discovery is a separate operation and needs the device state.
+pub(super) fn split_permissions()
+-> io::Result<Vec<crate::android::package::system_config::SplitPermission>> {
+    use crate::android::package::system_config::{Collector, Partition};
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let system =
+        package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::SYSTEM))?;
+    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let mut collector = Collector::default();
+    collector.read(
+        &verified_xml(&system, PRIVAPP.0, PRIVAPP.1)?,
+        Partition::Platform,
+    )?;
+    for (guest, digest) in STORE {
+        if guest.starts_with("/system/etc/permissions/")
+            || guest.starts_with("/system/etc/sysconfig/")
+        {
+            let path = format!("/{}/{digest}", &digest[..2]);
+            collector.read(&verified_xml(&store, &path, digest)?, Partition::Platform)?;
+        }
+    }
+    Ok(collector.into_splits())
 }
 
 fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
@@ -225,12 +255,7 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
             defer_packages,
         )?;
     }
-    publish(
-        "/system/etc/permissions/privapp-permissions-platform.xml",
-        "a1c5e0729f570d5ea234019446508133b96f167399081118b9db26eaec092955",
-        false,
-        false,
-    )?;
+    publish(PRIVAPP.0, PRIVAPP.1, false, false)?;
     for (guest, digest) in STORE {
         publish(guest, digest, true, false)?;
     }
@@ -286,6 +311,29 @@ mod tests {
         let expected = crate::android::activity::authority::captured_settings();
         let timestamp = expected.component.application.create_timestamp;
         assert_eq!(settings_provider(&system, timestamp)?, expected);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the pinned APK and platform XML"]
+    fn installed_permission_profile_matches_counter_checks() -> io::Result<()> {
+        use crate::android::{package::inspection_for_tests, permissions::Permissions};
+        assert!(split_permissions()?.is_empty());
+        let mut permissions = Permissions::new(&platform_manifest()?)?;
+        let uid = 10009;
+        permissions.install(uid, &inspection_for_tests::counter(), None, || {
+            panic!("no splits for Counter")
+        })?;
+        for name in [
+            "STATUS_BAR_SERVICE",
+            "INTERACT_ACROSS_USERS",
+            "INTERACT_ACROSS_USERS_FULL",
+        ] {
+            assert_eq!(
+                permissions.check(Some(&format!("android.permission.{name}")), uid, 0, uid)?,
+                -1
+            );
+        }
         Ok(())
     }
 

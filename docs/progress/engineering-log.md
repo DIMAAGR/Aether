@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Build 60 installed permission state (19/12/2026)
+
+[Local projection](../../tasks/evidencias/169/regimes.md#build-60) reached in-memory permissions for Counter and Calculator. The pinned platform manifest reproduced the three distinct Counter permission denials. 593 library tests passed, eight ignored. The pinned input test passed separately. No runtime grant or process start.
+
 ### AET-169 · Permission projection (19/12/2026)
 
 [Permission installation](../../tasks/evidencias/169/regimes.md#permissões-por-operação) skips split rules without requests and leaves the registry unchanged on failure. Both Clippy profiles and 593 library tests passed, seven ignored.

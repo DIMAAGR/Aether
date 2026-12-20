@@ -56,7 +56,7 @@ pub(super) fn compat_documents(base: &Path) -> io::Result<Vec<String>> {
             if path.starts_with("/etc/compatconfig/") {
                 let digest = fields.nth(4).ok_or(BAD)?;
                 let tree = files::open_directory(&dir, b"tree")?;
-                docs.push(system_profile::compat_document(&tree, path, digest)?);
+                docs.push(system_profile::verified_xml(&tree, path, digest)?);
             }
         }
     }
