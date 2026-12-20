@@ -8,9 +8,10 @@ mod layout;
 mod seapp;
 mod storage;
 
+use super::admission::AdmittedApp;
 use super::binder::{
-    Domain, FixturePrincipal,
-    host_service::{Call, HostClient, HostService, Stability},
+    Domain, FixturePrincipal, Parcel,
+    host_service::{Call, HostClient, HostEvent, HostService, Service, Stability},
     wire::{Reader, Writer},
 };
 use app_data::{AppData, CreateArgs, Created};
@@ -20,6 +21,7 @@ use std::{
     io::{self, Write},
     os::unix::{fs::MetadataExt, net::UnixStream},
 };
+use std::{io::Read, os::fd::AsFd};
 
 const DESCRIPTOR: &str = "android.os.IInstalld";
 
@@ -159,6 +161,57 @@ impl Failure {
     }
 }
 
+/// Only the supervisor selects the operation and the admitted package.
+#[doc(hidden)]
+pub enum Receipt {
+    Creation(String),
+    Installed(AdmittedApp),
+}
+
+struct Installed<'a> {
+    data: AppData<'a>,
+    app: AdmittedApp,
+    pending: Option<UnixStream>,
+}
+
+impl Service for Installed<'_> {
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        // No Binder transaction can produce the private opening receipt.
+        Parcel::new(answer(&mut None, &self.data, call), Vec::new())
+    }
+
+    fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
+        let Some(stream) = &mut self.pending else {
+            return Ok(None);
+        };
+        let mut request = [0];
+        loop {
+            match stream.read(&mut request) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    return Ok(self
+                        .pending
+                        .as_ref()
+                        .map(|s| HostEvent::Readable(s.as_fd())));
+                }
+                Ok(1) if request[0] == b'O' => break,
+                Ok(_) => return Err(io::ErrorKind::PermissionDenied.into()),
+                Err(error) => return Err(error),
+            }
+        }
+        let mut stream = self.pending.take().ok_or(io::ErrorKind::NotConnected)?;
+        let (ce, de) = self.data.installed_inodes(self.app)?;
+        let mut record = b"OPN1".to_vec();
+        record.extend(FixturePrincipal::VisualProbe(self.app).uid().to_le_bytes());
+        record.extend(i32::from(self.app.target_sdk()).to_le_bytes());
+        record.extend(ce.to_le_bytes());
+        record.extend(de.to_le_bytes());
+        record.extend(self.app.package().as_bytes());
+        stream.write_all(&record)?;
+        Ok(None)
+    }
+}
+
 /// Register with the original Service Manager and answer until the session
 /// ends. `storage` becomes the session's `/data`; `seapp_contexts` is the file
 /// of the same image as the session policy.
@@ -168,7 +221,24 @@ pub fn serve(
     storage: File,
     seapp_contexts: &str,
     reopen: bool,
-    mut proof: Option<(String, UnixStream)>,
+    proof: Option<(String, UnixStream)>,
+) -> io::Result<()> {
+    serve_with_receipt(
+        channel,
+        storage,
+        seapp_contexts,
+        reopen,
+        proof.map(|(package, stream)| (Receipt::Creation(package), stream)),
+    )
+}
+
+#[doc(hidden)]
+pub fn serve_with_receipt(
+    channel: UnixStream,
+    storage: File,
+    seapp_contexts: &str,
+    reopen: bool,
+    mut proof: Option<(Receipt, UnixStream)>,
 ) -> io::Result<()> {
     let volume = if proof.is_some() {
         if !reopen {
@@ -208,7 +278,20 @@ pub fn serve(
                 .require_initial_access(label, class, permissions)
         }),
     };
-    service.run(&mut |call: &Call<'_>| answer(&mut proof, &app_data, call))
+    let mut creation = match proof {
+        Some((Receipt::Installed(app), stream)) => {
+            // Stay on the existing Binder loop until the owner asks to open.
+            stream.set_nonblocking(true)?;
+            return service.run(&mut Installed {
+                data: app_data,
+                app,
+                pending: Some(stream),
+            });
+        }
+        Some((Receipt::Creation(package), stream)) => Some((package, stream)),
+        None => None,
+    };
+    service.run(&mut |call: &Call<'_>| answer(&mut creation, &app_data, call))
 }
 
 fn transaction(method: &str) -> u32 {
@@ -481,6 +564,62 @@ mod tests {
         assert_eq!(transaction("createAppDataBatched"), 5);
         assert_eq!(transaction("cleanupInvalidPackageDirs"), 49);
         assert_eq!(transaction("enableFsverity"), 52);
+    }
+
+    #[test]
+    fn installed_receipt_waits_for_private_demand_and_closes_once() -> io::Result<()> {
+        use crate::android::{package::app_info::default_se_info, visual_fixture::VisualFixture};
+        let app = VisualFixture::Counter.app();
+        let sdk = i32::from(app.target_sdk());
+        let uid = FixturePrincipal::VisualProbe(app).uid();
+        for request in [None, Some(b'X'), Some(b'O')] {
+            let sandbox = Sandbox::new();
+            let (mut control, writer) = UnixStream::pair()?;
+            control.set_read_timeout(Some(std::time::Duration::from_secs(1)))?;
+            writer.set_nonblocking(true)?;
+            let mut installed = Installed {
+                data: app_data(&sandbox),
+                app,
+                pending: Some(writer),
+            };
+            // No roots yet. Arming the wait must not inspect or create them.
+            assert!(matches!(
+                installed.event_source()?,
+                Some(HostEvent::Readable(_))
+            ));
+            let Some(request) = request else {
+                drop(control);
+                assert!(installed.event_source().is_err());
+                continue;
+            };
+            control.write_all(&[request])?;
+            if request != b'O' {
+                assert!(
+                    matches!(installed.event_source(),Err(e) if e.kind()==io::ErrorKind::PermissionDenied)
+                );
+                continue;
+            }
+            let created = installed.data.create_app_data(&CreateArgs {
+                package: app.package().into(),
+                app: uid as i32,
+                flags: 3,
+                target_sdk: sdk,
+                seinfo: format!("{}:complete", default_se_info(sdk)),
+                ..CreateArgs::default()
+            });
+            created.status.unwrap();
+            assert!(installed.event_source()?.is_none());
+            assert!(installed.event_source()?.is_none());
+            let mut bytes = Vec::new();
+            control.read_to_end(&mut bytes)?;
+            assert_eq!(&bytes[..4], b"OPN1");
+            assert_eq!(&bytes[4..8], &uid.to_le_bytes());
+            assert_eq!(&bytes[8..12], &sdk.to_le_bytes());
+            assert_eq!(&bytes[12..20], &created.ce_inode.to_le_bytes());
+            assert_eq!(&bytes[20..28], &created.de_inode.to_le_bytes());
+            assert_eq!(&bytes[28..], app.package().as_bytes());
+        }
+        Ok(())
     }
 
     #[test]

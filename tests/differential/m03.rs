@@ -475,18 +475,26 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
             return Err("uso: installd CANAL DIRETORIO SEAPP_CONTEXTS".into());
         };
         let (mode, proof) = match mode {
-            [flag, option, fd, package] if flag == "--reopen" && option == "--receipt" => {
+            [flag, option, fd, target]
+                if flag == "--reopen"
+                    && matches!(option.as_str(), "--receipt" | "--installed-receipt") =>
+            {
+                use aether::android::{admission::AdmittedApp, installd::Receipt};
+                let receipt = if option == "--installed-receipt" {
+                    Receipt::Installed(
+                        AdmittedApp::from_digest(target).ok_or("aplicativo ausente do catálogo")?,
+                    )
+                } else {
+                    Receipt::Creation(target.clone())
+                };
                 if fd.parse::<i32>()? == channel.parse::<i32>()? {
                     return Err("canal de recibo duplicado".into());
                 }
-                (
-                    &mode[..1],
-                    Some((package.clone(), inherited_policy_stream(fd)?)),
-                )
+                (&mode[..1], Some((receipt, inherited_policy_stream(fd)?)))
             }
             _ => (mode, None),
         };
-        Ok(aether::android::installd::serve(
+        Ok(aether::android::installd::serve_with_receipt(
             inherited_policy_stream(channel)?,
             fs::OpenOptions::new()
                 .read(true)

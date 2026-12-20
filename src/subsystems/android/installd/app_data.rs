@@ -251,7 +251,6 @@ impl AppData<'_> {
 
     // Opening installed code never repairs ownership, walks app contents
     // or reconciles SDK sandboxes. Both roots must already be usable.
-    #[cfg_attr(not(test), expect(dead_code, reason = "G12.2i private open receipt"))]
     pub(super) fn installed_inodes(&self, app: AdmittedApp) -> io::Result<(u64, u64)> {
         let uid = FixturePrincipal::VisualProbe(app).uid();
         let sdk = i32::from(app.target_sdk());

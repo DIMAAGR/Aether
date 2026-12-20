@@ -22,14 +22,14 @@ fn data_id(volume: &File) -> io::Result<(u64, u64)> {
 }
 
 // A partial write never restarts the deadline. ICE1 can be followed by
-// APP1 in the same buffer, but APP1 must be followed by EOF.
+// APP1 in the same buffer. Both final record types require EOF.
 fn expect(
     reader: &mut UnixStream,
     expected: &[u8],
     eof: bool,
     timeout: Duration,
 ) -> io::Result<()> {
-    // The writer closes immediately after APP1. Drain queued bytes and EOF
+    // The writer closes after the final record. Drain queued bytes and EOF
     // without changing socket timeouts on an already disconnected peer.
     reader.set_nonblocking(true)?;
     let deadline = Instant::now() + timeout;
@@ -98,17 +98,42 @@ impl Grant {
 }
 
 impl Registered {
-    pub(super) fn consume(
+    pub(super) fn open(
         mut self,
         volume: &File,
         app: AdmittedApp,
         ce: u64,
         de: u64,
     ) -> io::Result<()> {
-        let mut expected = b"APP1".to_vec();
+        if data_id(volume)? != self.data {
+            return Err(DENIED.into());
+        }
+        self.reader.write_all(b"O")?;
+        self.verify(b"OPN1", volume, app, ce, de)
+    }
+
+    pub(super) fn consume(
+        self,
+        volume: &File,
+        app: AdmittedApp,
+        ce: u64,
+        de: u64,
+    ) -> io::Result<()> {
+        self.verify(b"APP1", volume, app, ce, de)
+    }
+
+    fn verify(
+        mut self,
+        tag: &[u8; 4],
+        volume: &File,
+        app: AdmittedApp,
+        ce: u64,
+        de: u64,
+    ) -> io::Result<()> {
+        let mut expected = tag.to_vec();
         let uid = crate::android::binder::FixturePrincipal::VisualProbe(app).uid();
         expected.extend(uid.to_le_bytes());
-        // installd's CreateAppData carries the manifest's targetSdkVersion.
+        // Both operations bind the manifest targetSdkVersion.
         expected.extend(i32::from(app.target_sdk()).to_le_bytes());
         expected.extend(ce.to_le_bytes());
         expected.extend(de.to_le_bytes());

@@ -247,7 +247,7 @@ impl InstalledCode {
     ) -> io::Result<T> {
         self.verify_dispatch_target(root, volume, owner)?;
         let (ce, de) = self.data_inodes(volume, &self.version)?;
-        witness.consume(volume, self.app, ce, de)?;
+        witness.open(volume, self.app, ce, de)?;
         self.verify_dispatch_target(root, volume, owner)?;
         if self.data_inodes(volume, &self.version)? != (ce, de) {
             return Err(DENIED.into());
@@ -779,6 +779,9 @@ mod tests {
                 witness?.consume(volume, plan.code.app, 13, 17)
             };
             check(&frame, false)?;
+            let mut other = frame.clone();
+            other[20..24].copy_from_slice(b"OPN1");
+            assert!(check(&other, false).is_err());
             for i in 0..frame.len() {
                 assert!(check(&frame[..i], false).is_err());
                 let mut bad = frame.clone();
@@ -795,6 +798,7 @@ mod tests {
     fn direct_storage_requires_live_installd_and_matching_app_data() -> io::Result<()> {
         for fault in [
             "ok", "label", "owner", "inodes", "cancel", "apk", "late_apk", "late_ce", "endpoint",
+            "creation",
         ] {
             fixture(|root, volume, request| {
                 let owner = [5; 16];
@@ -825,14 +829,18 @@ mod tests {
                 writer.write_all(&data.ino().to_le_bytes())?;
                 let witness = grant.register(volume)?;
                 if fault != "cancel" {
-                    writer.write_all(b"APP1")?;
+                    writer.write_all(if fault == "creation" {
+                        b"APP1"
+                    } else {
+                        b"OPN1"
+                    })?;
                     writer.write_all(&10009_i32.to_le_bytes())?;
                     writer.write_all(&35_i32.to_le_bytes())?;
                     writer.write_all(&ce.to_le_bytes())?;
                     writer.write_all(&if fault == "inodes" { ce } else { de }.to_le_bytes())?;
                     writer.write_all(code.app.package().as_bytes())?;
                 }
-                drop(writer);
+                writer.shutdown(std::net::Shutdown::Write)?;
                 if fault == "owner" {
                     private_files::publish(volume, b"identity", &[4; 16], true)?;
                 }
@@ -858,6 +866,13 @@ mod tests {
                     Ok(client)
                 });
                 assert_eq!(result.is_ok(), fault == "ok", "{fault}");
+                let mut request = Vec::new();
+                writer.read_to_end(&mut request)?;
+                if matches!(fault, "owner" | "label" | "apk") {
+                    assert!(request.is_empty());
+                } else {
+                    assert_eq!(request, b"O");
+                }
                 assert_eq!(
                     peer.is_some(),
                     matches!(fault, "ok" | "late_apk" | "late_ce" | "endpoint")

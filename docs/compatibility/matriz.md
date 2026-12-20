@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2i](../../tasks/evidencias/169/vinculo-g12.md) · A abertura instalada usa OPN1 após ICE1 e um pedido O no canal privado, separado do APP1 de criação.
+
 [AET-169 · G12.2h](../../tasks/evidencias/169/vinculo-g12.md) · O installd pode verificar as duas raízes existentes por descritor sem chamar createAppData.
 
 [AET-169 · G12.2g](../../tasks/evidencias/169/vinculo-g12.md) · O processo visual direto aplica o confinamento e aguarda um byte no pipe privado antes de carregar a imagem, o linker ou o convidado.
