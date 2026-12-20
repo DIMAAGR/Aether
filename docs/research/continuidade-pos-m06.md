@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4ar · Recibos do compositor entre Activities**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). O Android destrói a superfície em setWindowStopped. Recriar o produtor no retorno e manter o canal.
+
 20/12 · **G12.4aq · Foco e custódia de duas janelas**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Conservar a ordem de recibos por apresentação sem confundir números de quadro de produtores independentes. Não reaproveitar entrada pendente.
 
 20/12 · **G12.4ap · Recibo do menu no laboratório**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Coletor atualizado. O quadro 1 de 7a8b03b9 não comprova menu. Prosseguir com parada e retorno da origem.

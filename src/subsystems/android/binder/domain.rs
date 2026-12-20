@@ -31,25 +31,25 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
     use crate::platforms::fd_events::{Interest, poll};
     use std::io::ErrorKind;
     let (fd, disconnect, extra, deadline) = match host {
-        HostEvent::Readable(fd) => (fd, false, [None; 3], None),
-        HostEvent::Disconnect(fd) => (fd, true, [None; 3], None),
-        HostEvent::DisconnectUntil(fd, limit) => (fd, true, [None; 3], Some(limit)),
+        HostEvent::Readable(fd) => (fd, false, [None; 4], None),
+        HostEvent::Disconnect(fd) => (fd, true, [None; 4], None),
+        HostEvent::DisconnectUntil(fd, limit) => (fd, true, [None; 4], Some(limit)),
         HostEvent::Display {
             display,
             preview,
-            input: [base, dialog],
+            input: [base, second, third],
             deadline,
-        } => (display, true, [preview, base, dialog], deadline),
+        } => (display, true, [preview, base, second, third], deadline),
         HostEvent::Activity {
             display,
             finish,
             storage,
             deadline,
-        } => (display, true, [Some(finish), storage, None], deadline),
+        } => (display, true, [Some(finish), storage, None, None], deadline),
     };
     // Only live endpoints enter poll. Activity storage retains slot 3,
     // so revocation keeps priority over concurrent finish and Binder.
-    let mut fds = [signal, fd, fd, fd, fd];
+    let mut fds = [signal, fd, fd, fd, fd, fd];
     let mut count = 2;
     for descriptor in extra.into_iter().flatten() {
         fds[count] = descriptor;
@@ -124,7 +124,7 @@ fn native_event_and_broker_close_remain_observable_together() {
                 HostEvent::Display {
                     display: display.as_fd(),
                     preview,
-                    input: [Some(response.as_fd()), None],
+                    input: [Some(response.as_fd()), None, None],
                     deadline: None
                 }
             )
@@ -143,7 +143,7 @@ fn native_event_and_broker_close_remain_observable_together() {
                     HostEvent::Display {
                         display: display.as_fd(),
                         preview,
-                        input: [base, Some(response.as_fd())],
+                        input: [base, None, Some(response.as_fd())],
                         deadline: None
                     }
                 )
@@ -157,7 +157,7 @@ fn native_event_and_broker_close_remain_observable_together() {
             HostEvent::Display {
                 display: display.as_fd(),
                 preview: None,
-                input: [Some(quiet.as_fd()), None],
+                input: [Some(quiet.as_fd()), None, None],
                 deadline: None
             }
         )

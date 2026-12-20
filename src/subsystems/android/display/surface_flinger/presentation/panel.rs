@@ -56,6 +56,10 @@ impl Panel {
                 .is_some_and(|(wire, change)| wire & MODAL_BIT != 0 && change == Some(id))
     }
 
+    pub(in crate::subsystems::android::display::surface_flinger) fn idle_for_switch(&self) -> bool {
+        !self.modal && !self.busy() && self.displayed_dialog.is_none()
+    }
+
     pub(super) fn modal(&self) -> bool {
         self.modal
     }
@@ -235,14 +239,14 @@ impl Queue {
         producer: u32,
         opening: bool,
     ) -> io::Result<(u32, Option<Arc<File>>)> {
-        let (buffer, frame) = self.previous.ok_or(io::ErrorKind::InvalidData)?;
+        let (buffer, _) = self.previous.ok_or(io::ErrorKind::InvalidData)?;
         if self.released || self.in_flight.is_some() || buffer >> 32 != u64::from(producer) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let number = u32::try_from(frame)
-            .ok()
-            .filter(|n| *n != 0)
-            .ok_or(io::ErrorKind::InvalidData)?;
+        let number = self.serial;
+        if number == 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let file = if opening {
             let entry = self
                 .cache

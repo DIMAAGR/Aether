@@ -105,6 +105,7 @@ pub(super) struct Queue {
     // latched. It stays the displayed frame for statistics and ordering.
     released: bool,
     in_flight: Option<i64>,
+    serial: u32,
     receipt: [u8; 8],
     filled: usize,
     gesture: Option<i64>,
@@ -113,7 +114,27 @@ pub(super) struct Queue {
     finish_sent: bool,
 }
 
+// Keep original frame ids where possible. A newly visible producer
+// can restart at one, but the Metal receipt must never alias an old offer.
+fn next_serial(last: u32, frame: i64) -> io::Result<u32> {
+    let number = u32::try_from(frame)
+        .ok()
+        .filter(|n| *n != 0)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    Ok(number.max(last.checked_add(1).ok_or(io::ErrorKind::InvalidData)?))
+}
+
 impl Queue {
+    pub(super) fn can_switch(&self) -> bool {
+        self.presented_base()
+            && self.in_flight.is_none()
+            && self.filled == 0
+            && self.waiting.is_none()
+            && self.requested.is_none()
+            && self.gesture.is_none()
+            && matches!(&self.keys, Keys::Local(keys) if keys.is_empty())
+    }
+
     // The map has already withdrawn the layer and the endpoint is detached.
     // Release our references only. Client mappings have independent lifetimes.
     pub(super) fn retire(self, id: scene::LayerId, died: bool) {
@@ -156,6 +177,7 @@ impl Queue {
             previous: None,
             released: false,
             in_flight: None,
+            serial: 0,
             receipt: [0; 8],
             filled: 0,
             gesture: None,
@@ -327,10 +349,9 @@ impl Queue {
             return Ok(Some(value));
         }
         if self.in_flight.is_none()
-            || !self
-                .frames
-                .front()
-                .is_some_and(|(frame, _)| frame.number == i64::from_le_bytes(self.receipt))
+            || self.frames.is_empty()
+            || self.serial == 0
+            || value != i64::from(self.serial)
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -499,7 +520,7 @@ impl SurfaceFlinger<'_> {
                 let target = dialog.map_or(window, |(w, _)| w);
                 let focused = self.windows.permits_input(target);
                 let expired = waiting.is_some_and(|event| std::time::Instant::now() >= event.until);
-                if !focused || queue.previous.is_none() || expired {
+                if !focused || self.offered != Some(id) || queue.previous.is_none() || expired {
                     eprintln!("surfaceflinger: input refused focus={focused} expired={expired}");
                     return Ok(());
                 }
@@ -625,11 +646,12 @@ impl SurfaceFlinger<'_> {
                 );
             }
             queue.held = queue.charges.remove(&frame.buffer).flatten();
-            if queue.previous.is_none() {
+            if !self.announced {
                 let mut visible = [0u8; 13];
                 visible[0] = 7;
                 visible[1..5].copy_from_slice(&producer.to_be_bytes());
                 input.write_all(&visible)?;
+                self.announced = true;
             }
             queue.previous = Some((frame.buffer, frame.number));
             queue.released = false;
@@ -706,16 +728,19 @@ impl SurfaceFlinger<'_> {
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        let serial = next_serial(self.last_serial, frame.number)?;
         unix_rights::send_marked_file(endpoint.as_fd(), file)?;
         endpoint.write_all(&producer.to_le_bytes())?;
         if events.is_some() {
             // Explicit extent even for legacy sizes. The receipt names
-            // only the Android frame in the low word.
+            // the session serial in the low word. Android callbacks keep frame.number.
             let wire = (1i64 << 61)
                 | (i64::from(frame.width) << 48)
                 | (i64::from(frame.height) << 32)
-                | frame.number;
+                | i64::from(serial);
             endpoint.write_all(&wire.to_le_bytes())?;
+            self.last_serial = serial;
+            queue.serial = serial;
             self.windows
                 .latch(id, display)
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
@@ -1095,9 +1120,10 @@ mod tests {
         assert!(q.modal_base(84, true).is_err());
         q.frames.pop_front();
         q.previous = Some((id, 1));
+        q.serial = 15;
         assert!(q.modal_base(83, true).is_err());
         let (frame, base) = q.modal_base(84, true).unwrap();
-        assert_eq!(frame, 1);
+        assert_eq!(frame, 15);
         assert!(Arc::ptr_eq(&base.unwrap(), &q.cache[&id].file));
         q.in_flight = Some(7);
         assert!(q.modal_base(84, true).is_err());
@@ -1319,6 +1345,36 @@ mod tests {
     }
 
     #[test]
+    fn the_new_surface_cannot_acknowledge_the_old_offer() {
+        let (mut socket, mut sender) = UnixStream::pair().unwrap();
+        let mut q = Queue::new(&frame(2, 1), true);
+        q.enqueue(frame(2, 1), Some(&File::open("/dev/null").unwrap()))
+            .unwrap();
+        q.in_flight = Some(7);
+        q.serial = next_serial(15, 1).unwrap();
+        assert_eq!(q.serial, 16);
+        for stale in [1i64, 15] {
+            sender.write_all(&stale.to_le_bytes()).unwrap();
+            assert!(q.receipt(&mut socket).is_err());
+        }
+        sender.write_all(&16i64.to_le_bytes()).unwrap();
+        assert_eq!(q.receipt(&mut socket).unwrap(), Some(16));
+        assert_eq!(q.frames.front().unwrap().0.number, 1);
+        assert_eq!(next_serial(16, 16).unwrap(), 17);
+        assert_eq!(next_serial(17, 42).unwrap(), 42);
+        assert!(next_serial(u32::MAX, 1).is_err());
+        q.previous = Some((2, 1));
+        assert!(!q.can_switch());
+        q.in_flight = None;
+        assert!(q.can_switch());
+        q.gesture = Some(1);
+        assert!(!q.can_switch());
+        q.gesture = None;
+        q.filled = 1;
+        assert!(!q.can_switch());
+    }
+
+    #[test]
     fn only_a_complete_matching_receipt_can_advance_the_display() {
         let (mut socket, mut sender) = UnixStream::pair().unwrap();
         socket.set_nonblocking(true).unwrap();
@@ -1328,6 +1384,7 @@ mod tests {
         sender.write_all(&4_i64.to_le_bytes()).unwrap();
         assert!(q.receipt(&mut socket).is_err());
         q.in_flight = Some(12);
+        q.serial = 4;
         sender.write_all(&3_i64.to_le_bytes()).unwrap();
         assert!(q.receipt(&mut socket).is_err());
         sender.write_all(&[4]).unwrap();

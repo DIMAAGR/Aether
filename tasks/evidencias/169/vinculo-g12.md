@@ -442,3 +442,7 @@ Release keystore, logs run-20261220-203100.c4trrcNb (47 testes), 203125.sKqUy3Yf
 ## G12.4aq · Foco e custódia de duas janelas
 
 20/12 · Apenas o publicador de janela autenticado pode pedir avanço ou retorno. A origem conserva o próprio canal, SurfaceControl e observação do token. A cena retira a visibilidade e o foco, impede o segundo avanço e permite retomar o cliente da mesma sessão. Modelo de uma origem retida. Teste com dois clientes, colisão, apresentação prévia, repetição, morte dos dois tokens e contagem de liberações. A primeira compilação 204350.Ht3WFPVD apontou transferência indevida no teste, corrigida preservando o Parcel. Release 204407.CV5FdORU 48 aprovados e um ignorado, Clippy 204436.cnB5wYy4 e 204445.WM4BtTHg. Sem emissor operacional ainda. O apresentador exige números crescentes entre camadas e o compositor recusa mudança com oferta anterior. Tratar os dois e o relayout invisível antes da integração.
+
+## G12.4ar · Recibos do compositor entre Activities
+
+20/12 · Serial crescente de apresentação, limitado à palavra de 32 bits e conferido também no painel. Estatísticas e liberação Android preservam a numeração da fila de origem. A troca explícita exige base confirmada, ausência de gesto, tecla, resize, painel, espera ou recibo incompleto. Anúncio inicial único. O poll aceita canal pendente da base retida, topo e painel. Filtro duplo corrigido após 204616.SahdZNuI, 44 testes aprovados em 204630.fOWVZgF9 e ambos Clippy em 204700.hDgpMuAB e 204707.nuFE9PUV. A troca durante quadro em trânsito segue bloqueada.

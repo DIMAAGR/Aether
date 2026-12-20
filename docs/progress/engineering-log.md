@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Keep Metal receipts monotonic across independent Android producers (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 44 compositor and Binder domain tests passed. Both Clippy profiles passed. No Metal session run.
+
 ### AET-169 · Retain the original window and channel during local Activity navigation (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests passed with one opt-in case skipped. Both Clippy profiles passed. The authenticated window operations still need the compositor and Activity lifecycle.

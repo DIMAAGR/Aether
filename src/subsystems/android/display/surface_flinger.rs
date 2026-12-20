@@ -110,6 +110,8 @@ pub(crate) fn serve(
         interactive_schedule: matches!(preview, Some((_, _, Some(_)))),
         preview,
         offered: None,
+        last_serial: 0,
+        announced: false,
         disconnect: display.disconnection.upgrade(),
         retry_update: false,
         display,
@@ -184,6 +186,9 @@ struct SurfaceFlinger<'a> {
     // This scheduling hint never grants presentation or input rights.
     interactive_schedule: bool,
     offered: Option<scene::LayerId>,
+    // One presentation stream, potentially several independent producer queues.
+    last_serial: u32,
+    announced: bool,
     panel: presentation::Panel,
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
@@ -271,18 +276,30 @@ impl Service for SurfaceFlinger<'_> {
                 reply.i32(EX_ILLEGAL_STATE).string("display gone").i32(0);
                 return Parcel::new(reply.bytes, Vec::new());
             };
+            let transition = matches!(
+                call.code,
+                super::window_manager::PUSH_ACTIVITY | super::window_manager::POP_ACTIVITY
+            );
             let answer = manager.answer(
                 call,
                 &mut Compositor {
                     presented_base: self.offered.filter(|id| {
                         matches!(self.preview, Some((_, _, Some(_))))
                             && self.pending.get(id).is_some_and(Queue::presented_base)
+                            && (!transition
+                                || (self.panel.idle_for_switch()
+                                    && self.pending.get(id).is_some_and(Queue::can_switch)))
                     }),
                     windows: &mut self.windows,
                     display,
                     next_node: &mut self.next_connection,
                 },
             );
+            // Only an authenticated, committed change can withdraw the
+            // previous offer. Retain each queue with its own Android numbers.
+            if transition && answer.parcel.bytes == 0i32.to_le_bytes() {
+                self.offered = None;
+            }
             return answer.parcel;
         }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
@@ -389,7 +406,7 @@ impl Service for SurfaceFlinger<'_> {
             }
             _ => None,
         };
-        let mut input = [None; 2];
+        let mut input = [None; 3];
         if let Some(WindowSlot::Ready(manager)) = &mut self.managed {
             let now = std::time::Instant::now();
             for (index, connection) in manager.shown_connections().enumerate() {
@@ -556,7 +573,20 @@ impl SurfaceFlinger<'_> {
             let base = scene.windows.iter().find(|w| w.layer == id)?;
             Some(scene.dialog(base)?.0.layer)
         });
-        [self.offered, dialog]
+        // A returning, visible base may reuse its own cached buffer
+        // before its first new offer. It has no input grant from that cache.
+        let base = self.offered.or_else(|| {
+            let (app, _, Some(_)) = self.preview.as_ref()? else {
+                return None;
+            };
+            if !self.announced || !matches!(self.managed, Some(WindowSlot::Ready(_))) {
+                return None;
+            }
+            self.windows
+                .presentation_target(app.package(), |id| self.pending.contains_key(&id))
+                .map(|w| w.layer)
+        });
+        [base, dialog]
     }
 
     fn submit(

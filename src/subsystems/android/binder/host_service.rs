@@ -20,7 +20,7 @@ pub(crate) enum HostEvent<'a> {
     Display {
         display: std::os::fd::BorrowedFd<'a>,
         preview: Option<std::os::fd::BorrowedFd<'a>>,
-        input: [Option<std::os::fd::BorrowedFd<'a>>; 2],
+        input: [Option<std::os::fd::BorrowedFd<'a>>; 3],
         deadline: Option<Instant>,
     },
     Activity {
