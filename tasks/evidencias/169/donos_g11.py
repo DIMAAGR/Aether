@@ -1,6 +1,7 @@
 """Compare visual product intent with Binder offer attempts, without starting a guest."""
 import argparse
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -29,6 +30,26 @@ def components():
     return result
 
 
+# SystemServer can catch an exception after a Binder offer. Keep the
+# failure even when the name and owner match, including unknown operations.
+SERVER = re.compile(r"^\S+ \S+ +(\d+) +(\d+) ([A-Z]) SystemServer: (.*)$")
+
+
+def failures(lines, managed):
+    seen = False
+    result = []
+    for number, line in enumerate(lines, 1):
+        match = SERVER.fullmatch(line.rstrip("\n"))
+        if not match or int(match[1]) != managed:
+            continue
+        seen = True
+        if match[4].startswith(("BOOT FAILURE", "Failure starting ")):
+            result.append((number, int(match[2]), match[4]))
+    if not seen:
+        raise ValueError("missing SystemServer log for the managed PID")
+    return result
+
+
 def observed(session):
     events = [json.loads(line) for line in (session / "activation.jsonl").read_text().splitlines()]
     def pid(role):
@@ -42,10 +63,14 @@ def observed(session):
         raise ValueError("shared process identity")
     with (session / "authority.stderr").open(errors="replace") as stream:
         offers = binder((line.rstrip("\n") for line in stream), app)
-    return managed, offers
+    log = session / "managed.stderr"
+    if log.is_symlink():
+        raise ValueError("linked managed log")
+    with log.open(errors="replace") as stream:
+        return managed, offers, failures(stream, managed)
 
 
-def check(plan, managed, offers):
+def check(plan, managed, offers, errors):
     if (plan["regime"] not in ("hybrid", "systemserver") or plan["default_owner"] != "system_server"
             or plan["transferred"] != [] or plan["partial"] != []):
         raise ValueError("unexpected G11.1 regime")
@@ -67,21 +92,33 @@ def check(plan, managed, offers):
         if owners != ([managed] if component in active else []):
             raise ValueError(f"{name}: inconsistent offer PIDs {owners}")
 
+    if errors:
+        raise ValueError(f"managed startup reported {len(errors)} failures")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sessions", nargs="+", type=Path)
     parser.add_argument("--observe-only", action="store_true", help="inspect older logs without comparison")
     args = parser.parse_args()
+    failed = False
     for session in args.sessions:
-        plan = json.loads((session / "regime.json").read_text())
-        managed, offers = observed(session)
-        if not args.observe_only:
-            check(plan, managed, offers)
-        print(session.name, plan["regime"], "managed", managed, "compared", not args.observe_only)
-        for name in NAMES:
-            print(name, [o["owner_pid"] for o in offers if o["name"] == name])
+        try:
+            plan = json.loads((session / "regime.json").read_text())
+            managed, offers, errors = observed(session)
+            print(session.name, plan["regime"], "managed", managed, "observe_only", args.observe_only)
+            for name in (*NAMES, "consumer_ir", "hardware_properties", "tethering",
+                         "android.frameworks.location.altitude.IAltitudeService/default"):
+                print(name, [o["owner_pid"] for o in offers if o["name"] == name])
+            for number, tid, message in errors:
+                print("managed.stderr", number, "tid", tid, message)
+            if not args.observe_only:
+                check(plan, managed, offers, errors)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            failed = True
+            print(session.name, error, file=sys.stderr)
+    return int(failed)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

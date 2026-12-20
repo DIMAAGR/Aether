@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Managed startup diagnostics (20/12/2026)
+
+[Two archived Fossify sessions](../../tasks/evidencias/169/hibrido-g11.md) showed five managed startup failures each, including two after a Binder offer. Strict mode rejected both old manifests as expected. Five Python tests, the offline SystemConfig control, scoped formatting, 735 library tests (17 ignored) and both Clippy runs passed. No guest launch.
+
 ### AET-169 · Local Binder transport (20/12/2026)
 
 [Four local broker tests](../../tasks/evidencias/169/transporte-g3.md) cover ordered anonymous callbacks, single-thread dispatch, nested transaction affinity and peer loss during an outstanding call in both directions. Scoped formatting, 735 release library tests (17 ignored) and both Clippy configurations passed. Guest integration pending D.

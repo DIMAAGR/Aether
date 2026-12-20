@@ -15,3 +15,21 @@ Em D usar python3 tasks/evidencias/169/donos_g11.py DIRETORIO_DA_SESSAO. Compara
 20/12 · SystemServer.java r1 1608–1609, 1630 e 1667 constrói, publica e inicia InputManagerService. O canal da janela pertence à autoridade de janela. A consulta de estratégia pertence à fachada [input](operacoes-g10.md) só no QuickCore. B2 com doze componentes no recorte administrado. Nenhuma transferência nova. Prova em D requer os manifestos novos e os PIDs da mesma sessão.
 
 Evidence-run 170240.psPFuC8w formatação, 170240.TlyeUxL6 quatro testes Python. Em 170240.DUUrwKLR o observador recusou 017bf8d9 sem activity.spawn (shell). Em 170314.UI2Af5mI, --observe-only leu as duas sessões antigas já identificadas em G11.1. Uma oferta de input pelo PID 34492 no Hybrid e uma pelo PID 52848 na referência. Sem comparar manifestos antigos nem inferir uso. 170314.brAVG7X5 biblioteca release com keystore 731 aprovados, 17 ignorados, incluindo PID e UID alheios e revogação do display. Clippy all-targets com e sem keystore 170345.0OXFi1dy e 170352.uFNJ3bHC, ambos zero.
+
+## G11.4 · Falha depois da oferta
+
+20/12 · donos_g11.py cruza managed.spawn com as linhas SystemServer de managed.stderr. Recusa ausência de log desse PID e falha explícita mesmo quando o plano coincide com as ofertas. Preserva todas as linhas encontradas e segue para as outras sessões. Usar --observe-only para material antigo, sem aprovar a comparação. A ausência de diagnósticos conhecidos não prova prontidão. O controle geral do ADR 084 continua obrigatório.
+
+As duas sessões de G11.3 têm as mesmas cinco falhas. Linhas em ordem Hybrid / SystemServer.
+
+| Operação | Linhas | Diagnóstico |
+|---|---|---|
+| Altitude | 4550 / 4522 | Tentativa de oferta seguida de erro de declaração VINTF |
+| Propriedades de hardware | 4681 / 4653 | Falta HardwarePropertiesManagerService.nativeInit antes da oferta |
+| Prontidão de display | 5792 / 5694 | Oferta observada. Falta DisplayControl.nativeGetHdrOutputConversionSupport |
+| Rede | 7134 / 7035 | Resolução do módulo de rede |
+| Tethering | 7160 / 7092 | Resolução do módulo de rede na partida da operação |
+
+Em separado, PackageManager.java r1 3243 e SystemServer.java 1596–1599 condicionam consumer_ir a android.hardware.consumerir. O teste offline do SystemConfig fixado não encontrou a feature nas classes normal e low RAM. Nenhuma oferta nos dois logs. Não fazer a composição visual ler XML antecipadamente para produzir o manifesto. Não atribuir ganho às cinco falhas. Para D preservar A0 e classificar separadamente por operação.
+
+Evidence-run 20/12. Cinco testes locais 171119.M6OvKMBB, leitura histórica 171120.h5YKgvep. Controle negativo 171218.Nr0F5jlQ com saída 1 para as duas sessões antigas sem plano de donos, continuou depois da primeira. Formatação 171134.oRvV6GH8, teste offline do perfil 171135.FxU7ahqj, 735 aprovados e 17 ignorados em 171316.oQbtlKuf, Clippy com e sem keystore 171318.pqe5NYCO e 171324.O8t9wsYz.

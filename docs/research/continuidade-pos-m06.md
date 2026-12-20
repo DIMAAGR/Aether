@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.4** sobre 4f19eda4. [Cinco falhas gerenciadas](../../tasks/evidencias/169/hibrido-g11.md) isoladas de consumer_ir ausente por recurso. Verificador de D recusa falhas mesmo com ofertas. Preservar a referência do build 55. Preparar entrega da consulta input e avançar a matriz de C.
+
 20/12 · **G3.2** sobre b5a07542. [Transporte](../../tasks/evidencias/169/transporte-g3.md) verificado localmente com um fio por autoridade e dois endpoints. 735 aprovados, 17 ignorados. 66/86 na AET-169. Seguir com condições de oferta no perfil visual G10 e G11. Não atribuir ganho a falhas de inicialização.
 
 20/12 · **G10.3z e G11.3** sobre 71c58117. [Fossify](../../tasks/evidencias/169/operacoes-g10.md) exige input 1 no primeiro toque. Implementado após build 73. [Doze donos no recorte gerenciado](../../tasks/evidencias/169/hibrido-g11.md). 731 aprovados, 17 ignorados. Seguir em C com testes locais do broker G3. Em D provar toque, rolagem, encerramento e ausência de falhas fatais.

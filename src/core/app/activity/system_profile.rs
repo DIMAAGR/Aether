@@ -703,7 +703,12 @@ mod tests {
         assert_eq!(table, features(None, false)?);
         assert!(table.has("android.hardware.ram.normal", 0));
         assert!(!table.has("android.software.incremental_delivery", 0));
-        assert!(features(None, true)?.has("android.hardware.ram.low", 0));
+        let low = features(None, true)?;
+        assert!(low.has("android.hardware.ram.low", 0));
+        // SystemServer r1 gates ConsumerIrService on this feature.
+        for profile in [&table, &low] {
+            assert!(!profile.has("android.hardware.consumerir", 0));
+        }
         let mut permissions = Permissions::new(&platform_manifest()?)?;
         assert_eq!(core_defaults()?.analog_clock_seconds_hand_fps, 1);
         let uid = 10009;
