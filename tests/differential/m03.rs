@@ -1157,6 +1157,7 @@ fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn st
 // AppSearchModule is in the managed class path. Only its loader decides
 // when to load Icing. Publish no native code in the application worker.
 fn publish_appsearch() -> Result<(), Box<dyn std::error::Error>> {
+    let mount = bionic_resources::decode_filesystem(include_str!("appsearch-fs.txt").trim())?;
     let objects = root().join("target/store/sha256");
     for row in include_str!("appsearch-native.lock").lines() {
         let mut fields = row.split_whitespace();
@@ -1184,6 +1185,7 @@ fn publish_appsearch() -> Result<(), Box<dyn std::error::Error>> {
             return Err("writable AppSearch artifact".into());
         }
         aether::linux::publish_system_image_node(guest.as_bytes(), file, 1000, 1000, 0o644)?;
+        aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
     }
     Ok(())

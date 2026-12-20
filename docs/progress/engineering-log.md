@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Publish the measured AppSearch mount for authenticated managed libraries (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The three verified native libraries now expose the same 120-byte statfs result as the checked reference. The managed collector reached frame submission but macOS was locked. Icing still failed to map the document index.
+
 ### AET-169 · Serve the empty tethering inventory to the authenticated managed domain (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed reference reached phase 600 after the authenticated empty INetd 14 result. All 17 netd tests and both Clippy profiles passed. The reference still failed before input on missing fstatfs metadata.

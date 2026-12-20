@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.13a · Montagem do AppSearch**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Não repetir o toque enquanto o host estiver bloqueado. Investigar mmap e MS_SYNC em G11.13b, mantendo os limites dos índices SQLite.
+
 20/12 · **G11.12c · Estatísticas sem upstream**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Fase 600 alcançada. Localizar o descritor de fstatfs em G11 e retomar a referência G12.4ai. Preparar 79 após desbloqueio.
 
 20/12 · [Build 78](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.1. Etapa C, 66/86. Investigar o consumidor onMenuItemClick em e71a9734 e a transferência após o desenho, sem supor o alvo. G11 preserva pendências NetworkStack, tethering e áudio.
