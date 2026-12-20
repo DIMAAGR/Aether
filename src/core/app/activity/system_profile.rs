@@ -393,15 +393,67 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     Ok(deferred)
 }
 
+// Only the installer needs APK bodies. Installed applications retain
+// the inexpensive pinned profile for queries and permission checks.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "G6.7 temporary image composition")
+)]
+fn visit_reviewed_packages(
+    mut visit: impl FnMut(&str, Vec<u8>, i64) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    packages().ok_or(BAD)?;
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let system = system_image()?;
+    let product =
+        package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
+    let mut review = |file: File, pin: &str, guest: &str| -> io::Result<()> {
+        let before = file.metadata()?;
+        if !before.is_file() || before.len() > MAX {
+            return Err(BAD.into());
+        }
+        let mut bytes = Vec::with_capacity(before.len() as usize);
+        (&file).take(MAX + 1).read_to_end(&mut bytes)?;
+        private_files::same_version(&before, &file.metadata()?)?;
+        if bytes.len() as u64 != before.len() || sha256_hex(&bytes) != pin {
+            return Err(BAD.into());
+        }
+        let modified = regime::clock_millis(before.mtime(), before.mtime_nsec())?;
+        visit(guest, bytes, modified)
+    };
+    for row in package_cache::PINS.lines() {
+        let mut fields = row.split_ascii_whitespace();
+        let guest = format!("/{}", fields.next().ok_or(BAD)?);
+        review(source(&system, &guest)?, fields.next().ok_or(BAD)?, &guest)?;
+    }
+    for (guest, pin) in GRANTS {
+        if guest.ends_with(".apk") {
+            review(source(&product, guest)?, pin, guest)?;
+        }
+    }
+    for (guest, pin) in STORE {
+        if guest.ends_with(".apk") {
+            review(
+                source(&store, &format!("/{}/{pin}", &pin[..2]))?,
+                pin,
+                guest,
+            )?;
+        }
+    }
+    role_apex::visit_apks(&base.join("store"), review)?;
+    Ok(())
+}
+
 // InitAppsHelper.scanSystemDirs on the reviewed immutable product. Parallel
 // parsing must not change the order of app IDs or the first permission owner.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "G6.7 temporary image composition")
 )]
-fn scan_order(
-    system: &std::collections::BTreeMap<String, (String, Vec<u8>)>,
-) -> io::Result<Vec<crate::android::package::settings::ImageApk<'_>>> {
+pub(super) fn installation_image() -> io::Result<Vec<crate::android::package::settings::ImageApk>> {
+    use crate::android::package::settings::ImageApk;
     const PACKAGES: [&str; 13] = [
         "android",
         "com.android.providers.settings",
@@ -417,15 +469,20 @@ fn scan_order(
         "com.android.connectivity.resources",
         "android.ext.services",
     ];
+    let mut system = std::collections::BTreeMap::new();
+    visit_reviewed_packages(|path, bytes, modified| {
+        let apk = ImageApk::parse(path, bytes, modified)?;
+        if system.insert(apk.name().to_owned(), apk).is_some() {
+            return Err(BAD.into());
+        }
+        Ok(())
+    })?;
     if system.len() != PACKAGES.len() {
         return Err(BAD.into());
     }
     PACKAGES
         .into_iter()
-        .map(|name| {
-            let (path, bytes) = system.get(name).ok_or(BAD)?;
-            Ok(crate::android::package::settings::ImageApk { name, path, bytes })
-        })
+        .map(|name| system.remove(name).ok_or(BAD.into()))
         .collect()
 }
 
@@ -468,25 +525,11 @@ mod tests {
     }
 
     fn review_packages() -> io::Result<()> {
-        visit_reviewed_packages(|_, _, _| Ok(()))
-    }
-
-    fn visit_reviewed_packages(
-        mut visit: impl FnMut(String, &str, Vec<u8>) -> io::Result<()>,
-    ) -> io::Result<()> {
-        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        let store = package_cache::directory(&base.join("store/sha256"))?;
-        let system = system_image()?;
-        let product =
-            package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
         let mut roles = Vec::new();
         let mut properties = Vec::new();
         let mut provider_actions = Vec::new();
-        let mut review = |file: File, pin: &str, guest: &str| -> io::Result<()> {
-            let mut bytes = Vec::new();
-            file.take(MAX + 1).read_to_end(&mut bytes)?;
-            assert!(bytes.len() as u64 <= MAX);
-            assert_eq!(sha256_hex(&bytes), pin);
+        let mut names = BTreeSet::new();
+        visit_reviewed_packages(|_, bytes, _| {
             let package = crate::android::package::review_product_apk(
                 &bytes,
                 &mut roles,
@@ -494,28 +537,9 @@ mod tests {
                 &mut provider_actions,
             )
             .map_err(io::Error::other)?;
-            visit(package, guest, bytes)
-        };
-        for row in package_cache::PINS.lines() {
-            let mut fields = row.split_ascii_whitespace();
-            let guest = format!("/{}", fields.next().unwrap());
-            review(source(&system, &guest)?, fields.next().unwrap(), &guest)?;
-        }
-        for (guest, pin) in GRANTS {
-            if guest.ends_with(".apk") {
-                review(source(&product, guest)?, pin, guest)?;
-            }
-        }
-        for (guest, pin) in STORE {
-            if guest.ends_with(".apk") {
-                review(
-                    source(&store, &format!("/{}/{pin}", &pin[..2]))?,
-                    pin,
-                    guest,
-                )?;
-            }
-        }
-        role_apex::review_apks(&base.join("store"), review)?;
+            assert!(names.insert(package));
+            Ok(())
+        })?;
         let image = packages().unwrap();
         assert_eq!(roles, [image.sdk_sandbox]);
         assert_eq!(properties, image.properties);
@@ -531,11 +555,8 @@ mod tests {
     #[test]
     #[ignore = "requires reviewed system packages and a retained install"]
     fn package_tables_match_snapshot() -> io::Result<()> {
-        let mut system = std::collections::BTreeMap::new();
-        visit_reviewed_packages(|name, path, bytes| {
-            assert!(system.insert(name, (path.to_owned(), bytes)).is_none());
-            Ok(())
-        })?;
+        review_packages()?;
+        let ordered = installation_image()?;
         let dir = std::path::PathBuf::from(std::env::var_os("AETHER_LIST_REFERENCE").ok_or(BAD)?);
         let apk = fs::read(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
         let xml = fs::read(dir.join("packages.xml"))?;
@@ -552,7 +573,7 @@ mod tests {
         crate::android::package::settings::compare_version(&xml, |name| {
             properties.checked_value(name)
         })?;
-        let ordered = scan_order(&system)?;
+
         crate::android::package::settings::compare_installation(
             &xml,
             &ordered,

@@ -76,8 +76,7 @@ fn visit_files(
     Ok(())
 }
 
-#[cfg(test)]
-pub(super) fn review_apks(
+pub(super) fn visit_apks(
     base: &Path,
     mut review: impl FnMut(File, &str, &str) -> io::Result<()>,
 ) -> io::Result<()> {

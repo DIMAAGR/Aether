@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7t** sobre `6513efd5`. [Inventário sob demanda para a instalação](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Compor o registro, a lista e as restrições a partir de uma instalação nova, conferindo os inodes recebidos do proprietário dos dados.
+
 20/12 · **G6.7s** sobre `65bd366e`. [Documento ABX completo da instalação inicial](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Unir o inventário autenticado e os arquivos de pacote da instalação temporária antes de publicar no volume.
 
 20/12 · **G6.7r** sobre `ec4f3f8e`. [Exclusão de réplicas no primeiro uso](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Gerar o documento de pacotes completo com chaves compartilhadas e registros de domínio, comparar com a captura em memória.

@@ -222,13 +222,15 @@ impl<'a> Tables<'a> {
 #[cfg(test)]
 pub(super) fn compare_signing(
     xml: &[u8],
-    system: &[super::ImageApk<'_>],
+    system: &[super::ImageApk],
     app: AdmittedApp,
     apk: &[u8],
 ) -> io::Result<()> {
     use crate::android::{binary_xml::package_sections, binder::bundle::java_hash};
     let mut rows = Vec::new();
-    for &super::ImageApk { name, bytes, .. } in system {
+    for apk in system {
+        let name = apk.name();
+        let bytes = &apk.bytes;
         let zip = ZipArchive::parse(bytes).map_err(|_| InvalidData)?;
         rows.push((name, metadata(zip.trailing_data())?));
     }

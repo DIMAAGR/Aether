@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7t (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The on-demand product reader verified each pinned APK and retained its parsed manifest in scan order. The complete document comparison and independent Counter permission check passed. 726 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7s (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The initial package document matched all 91,345 Fossify reference bytes with volatile inputs supplied by the test. A second emission verified fresh domain links and the selected ARM64 ABI. 726 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

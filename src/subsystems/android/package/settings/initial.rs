@@ -21,10 +21,34 @@ use crate::android::{
     permissions::Permissions,
 };
 
-pub(crate) struct ImageApk<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) path: &'a str,
-    pub(crate) bytes: &'a [u8],
+pub(crate) struct ImageApk {
+    manifest: Manifest,
+    path: String,
+    pub(super) bytes: Vec<u8>,
+    modified_ms: i64,
+}
+
+impl ImageApk {
+    pub(crate) fn parse(path: &str, bytes: Vec<u8>, modified_ms: i64) -> io::Result<Self> {
+        let manifest = if path == "/system/framework/framework-res.apk" {
+            inspection::platform_manifest(&bytes).map_err(io::Error::other)?
+        } else {
+            let xml = inspection::manifest_xml(&bytes).map_err(io::Error::other)?;
+            manifest::parse(&xml).map_err(io::Error::other)?
+        };
+        if manifest.declared.auto_verify {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self {
+            manifest,
+            path: path.to_owned(),
+            bytes,
+            modified_ms,
+        })
+    }
+    pub(crate) fn name(&self) -> &str {
+        &self.manifest.package
+    }
 }
 
 struct Scanned<'a> {
@@ -35,14 +59,14 @@ struct Scanned<'a> {
     signing: super::signing::Signing<'a>,
 }
 
-fn image_entry<'a>(
-    apk: &ImageApk<'a>,
-    m: &Manifest,
-    platform: Option<&[u8]>,
-) -> io::Result<Scanned<'a>> {
+fn image_entry<'a>(apk: &'a ImageApk, platform: Option<&[u8]>) -> io::Result<Scanned<'a>> {
     use crate::{android::package::app_info, shared::codecs::zip::ZipArchive};
     let bad = io::ErrorKind::InvalidData;
-    let path = apk.path;
+    if apk.modified_ms < 0 {
+        return Err(bad.into());
+    }
+    let path = apk.path.as_str();
+    let m = &apk.manifest;
     if !path.ends_with(".apk")
         || !path.is_ascii()
         || path
@@ -52,7 +76,7 @@ fn image_entry<'a>(
     {
         return Err(bad.into());
     }
-    let zip = ZipArchive::parse(apk.bytes).map_err(|_| bad)?;
+    let zip = ZipArchive::parse(&apk.bytes).map_err(|_| bad)?;
     let signing = super::signing::metadata(zip.trailing_data())?;
     let platform_signed =
         platform.map_or(m.package == "android", |cert| cert == signing.certificate);
@@ -143,9 +167,13 @@ struct Allocation {
     app: u32,
 }
 
-fn allocate(system: &[Manifest], app: &Manifest) -> io::Result<Allocation> {
+fn allocate<'a>(
+    system: impl IntoIterator<Item = &'a Manifest>,
+    app: &Manifest,
+) -> io::Result<Allocation> {
     let bad = io::ErrorKind::InvalidData;
-    if system.first().is_none_or(|m| m.package != "android")
+    let mut system = system.into_iter().peekable();
+    if system.peek().is_none_or(|m| m.package != "android")
         || app.shared_user_id.is_some()
         || !manifest::is_package_name(&app.package)
     {
@@ -153,7 +181,7 @@ fn allocate(system: &[Manifest], app: &Manifest) -> io::Result<Allocation> {
     }
     let mut names = BTreeSet::from([app.package.as_str()]);
     let mut ordinary = APPLICATION_UIDS;
-    let mut ids = Vec::with_capacity(system.len());
+    let mut ids = Vec::with_capacity(system.size_hint().0);
     for m in system {
         if !names.insert(m.package.as_str()) {
             return Err(bad.into());
@@ -185,33 +213,20 @@ fn allocate(system: &[Manifest], app: &Manifest) -> io::Result<Allocation> {
 /// The caller authenticates the complete product inventory before scanning.
 /// No use of the installed package database to allocate IDs or order owners.
 fn scan<'a>(
-    system: &[ImageApk<'a>],
+    system: &'a [ImageApk],
     app: &Manifest,
     splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
 ) -> io::Result<Scan<'a>> {
-    let mut manifests = Vec::with_capacity(system.len());
-    for &ImageApk { name, bytes, .. } in system {
-        let parsed = if name == "android" {
-            inspection::platform_manifest(bytes).map_err(io::Error::other)?
-        } else {
-            let xml = inspection::manifest_xml(bytes).map_err(io::Error::other)?;
-            manifest::parse(&xml).map_err(io::Error::other)?
-        };
-        if parsed.package != name || parsed.declared.auto_verify {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        manifests.push(parsed);
-    }
-    let ids = allocate(&manifests, app)?;
-    let mut registry = Permissions::new(&manifests[0])?;
-    for m in &manifests[1..] {
-        registry.register_image(m)?;
+    let ids = allocate(system.iter().map(|apk| &apk.manifest), app)?;
+    let mut registry = Permissions::new(&system[0].manifest)?;
+    for apk in &system[1..] {
+        registry.register_image(&apk.manifest)?;
     }
     registry.install(ids.app, app, None, splits)?;
     let mut entries = Vec::new();
     let mut platform = None;
-    for (apk, m) in system.iter().zip(&manifests) {
-        let entry = image_entry(apk, m, platform)?;
+    for apk in system {
+        let entry = image_entry(apk, platform)?;
         platform.get_or_insert(entry.signing.certificate);
         entries.push(entry);
     }
@@ -237,7 +252,7 @@ impl Scan<'_> {
     fn fresh_document(
         &self,
         read: impl FnMut(&str) -> io::Result<Option<String>>,
-        system: &[ImageApk<'_>],
+        system: &[ImageApk],
         app: Application<'_>,
         modules: impl Iterator<Item = &'static str>,
         stamp: impl FnMut(&str) -> io::Result<Stamp>,
@@ -251,7 +266,7 @@ impl Scan<'_> {
     fn document(
         &self,
         mut doc: Document,
-        system: &[ImageApk<'_>],
+        system: &[ImageApk],
         app: Application<'_>,
         modules: impl Iterator<Item = &'static str>,
         mut stamp: impl FnMut(&str) -> io::Result<Stamp>,
@@ -274,7 +289,7 @@ impl Scan<'_> {
         let mut rows = BTreeMap::new();
         for (i, apk) in system.iter().enumerate() {
             tables.install(&self.entries[i].signing)?;
-            if rows.insert(java_hash(apk.name), Some(i)).is_some() {
+            if rows.insert(java_hash(apk.name()), Some(i)).is_some() {
                 return Err(bad.into());
             }
         }
@@ -287,7 +302,7 @@ impl Scan<'_> {
             domains.add(module, domain_id(module)?, true)?;
         }
         for index in rows.into_values() {
-            let name = index.map_or(m.package.as_str(), |i| system[i].name);
+            let name = index.map_or(m.package.as_str(), |i| system[i].name());
             let domain = domains.add(name, domain_id(name)?, false)?;
             let Stamp {
                 modified_ms,
@@ -344,7 +359,7 @@ impl Scan<'_> {
 #[cfg(test)]
 pub(crate) fn compare_installation(
     xml: &[u8],
-    system: &[ImageApk<'_>],
+    system: &[ImageApk],
     apk: &[u8],
     modules: impl Iterator<Item = &'static str> + Clone,
     mut read: impl FnMut(&str) -> io::Result<Option<String>>,
@@ -368,7 +383,8 @@ pub(crate) fn compare_installation(
     let records = super::named_records(xml, b"package", Some(b"packages"))?;
     assert_eq!(records.len(), system.len() + 1);
     let mut differences = Vec::new();
-    for ((ImageApk { name, .. }, uid), entry) in system.iter().zip(&ids.system).zip(entries) {
+    for ((apk, uid), entry) in system.iter().zip(&ids.system).zip(entries) {
+        let name = apk.name();
         let row = records.get(name.as_bytes()).ok_or(bad)?;
         assert_eq!(
             row[b"codePath".as_slice()],

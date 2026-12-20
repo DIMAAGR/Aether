@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7t](../../tasks/evidencias/169/pacotes-g6.md) · A leitura dos 13 APKs para a instalação verifica a revisão do produto, o descritor antes e depois, o tamanho e o digest dos bytes que entram no analisador.
+
 [AET-169 · G6.7s](../../tasks/evidencias/169/pacotes-g6.md) · O gerador em memória reproduziu os 91.345 bytes de packages.xml da captura Fossify, com 14 APKs, dois usuários compartilhados e 19 domínios.
 
 [AET-169 · G6.7r](../../tasks/evidencias/169/pacotes-g6.md) · O controle de primeiro uso exige WouldBlock com o proprietário vivo, InvalidData para identidade errada e PermissionDenied para estado divergente ou repetido.
