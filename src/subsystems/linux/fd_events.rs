@@ -188,6 +188,19 @@ pub(super) fn poll(args: [u64; 6]) -> Result<i64, Pending> {
                         revents: 0,
                     });
                 }
+                if let Some(bound) = files.uevent(fd) {
+                    if !bound.load(Relaxed) || events != POLLIN {
+                        return Err(Pending("ppoll de uevent fora da assinatura"));
+                    }
+                    // No device producer in this isolated session. No ready
+                    // bits or host fd. Native poll still waits for the timeout,
+                    // a signal, or another descriptor in this same request.
+                    return Ok(Request {
+                        descriptor: None,
+                        events,
+                        revents: 0,
+                    });
+                }
                 if let Some(socket) = files.unconnected_unix(fd) {
                     // A Unix stream with no peer is already hung up and writes
                     // complete immediately with an error. Read shutdown also

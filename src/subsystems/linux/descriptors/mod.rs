@@ -19,7 +19,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicU8, Ordering::Relaxed},
+    atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
 };
 
 /// RLIMIT_NOFILE, which Android's init sets for the services.
@@ -61,6 +61,7 @@ enum Content {
     Timer(Arc<super::timerfd::Timer>),
     Observer(Arc<super::inotify::Observer>),
     UnconnectedUnix(Arc<UnconnectedUnix>),
+    Uevent(Arc<AtomicBool>),
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
     NetworkConfig(Arc<super::network_config::Handle>),
@@ -264,6 +265,34 @@ impl Descriptors {
     pub(super) fn binder(&self, number: i32) -> Option<Arc<Mutex<binder::OpenFile>>> {
         match &self.opened.get(&number)?.content {
             Content::Binder(file, _) => Some(Arc::clone(file)),
+            _ => None,
+        }
+    }
+
+    // r1 libhardware_legacy has one process-wide registration. No
+    // Darwin socket, sender, queue or task exists for this guest namespace.
+    pub(super) fn open_uevent(&mut self) -> Result<i32, i64> {
+        if !self
+            .binder_domain
+            .as_ref()
+            .is_some_and(|d| d.is_system_server())
+        {
+            return Err(-97); // EAFNOSUPPORT
+        }
+        if self
+            .opened
+            .values()
+            .any(|d| matches!(d.content, Content::Uevent(_)))
+        {
+            return Err(-98); // EADDRINUSE
+        }
+        self.publish_socket(Content::Uevent(Arc::new(AtomicBool::new(false))), 0)
+            .ok_or(-EMFILE)
+    }
+
+    pub(super) fn uevent(&self, number: i32) -> Option<&Arc<AtomicBool>> {
+        match &self.opened.get(&number)?.content {
+            Content::Uevent(bound) => Some(bound),
             _ => None,
         }
     }
@@ -1114,7 +1143,8 @@ impl Descriptors {
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::UnconnectedUnix(_)
+            Content::Uevent(_)
+            | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
@@ -1157,7 +1187,8 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::UnconnectedUnix(_)
+            Content::Uevent(_)
+            | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
@@ -1347,7 +1378,8 @@ impl Descriptors {
         let size = match &entry.content {
             Content::Observer(observer) => return Ok(Ok(observer.available())),
             Content::Proc(..) => 0,
-            Content::UnconnectedUnix(_)
+            Content::Uevent(_)
+            | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Timer(..)
             | Content::Epoll(..)
@@ -1423,7 +1455,8 @@ impl Descriptors {
             };
         }
         let end = match &entry.content {
-            Content::UnconnectedUnix(_)
+            Content::Uevent(_)
+            | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
@@ -1516,6 +1549,9 @@ impl Descriptors {
             None => offset.unwrap_or(entry.offset),
         };
         let consumed = match &entry.content {
+            Content::Uevent(_) => {
+                return Err(super::Pending("uevent sem produtor de dispositivos"));
+            }
             Content::UnconnectedUnix(_) => return Ok(-107), // ENOTCONN
             Content::EventCounter(counter) if offset.is_none() => match counter.read(bytes) {
                 Ok(count) => count,
@@ -1625,6 +1661,30 @@ impl Descriptors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_managed_domain_owns_one_device_observer_until_close() {
+        use binder::FixturePrincipal::{AudioServer, Shell, SurfaceFlinger, SystemServer};
+        for role in [Shell, AudioServer, SurfaceFlinger, SystemServer] {
+            let (channel, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+            let mut ds = Descriptors::new();
+            assert_eq!(ds.open_uevent(), Err(-97));
+            ds.attach_binder_domain(binder::Domain::new(channel, role).unwrap())
+                .unwrap();
+            if !matches!(role, SystemServer) {
+                assert_eq!(ds.open_uevent(), Err(-97));
+                continue;
+            }
+            let fd = ds.open_uevent().unwrap();
+            assert_eq!(ds.open_uevent(), Err(-98));
+            assert!(ds.unconnected_unix(fd).is_none() && ds.resource(fd).is_none());
+            let old = ds.uevent(fd).unwrap().clone();
+            assert_eq!(ds.close(fd), 0);
+            let next = ds.open_uevent().unwrap();
+            old.store(true, Relaxed);
+            assert!(!ds.uevent(next).unwrap().load(Relaxed));
+        }
+    }
 
     #[test]
     fn local_hardware_binder_has_no_shared_driver_or_notification() {

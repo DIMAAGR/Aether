@@ -532,11 +532,21 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     // SkDestroyListener and the NSD address monitor use different Linux
     // multicast groups. Neither has a subscription in this profile. Darwin
     // routing events would expose addresses outside the session.
-    // UEventObserver (android_os_UEventObserver, registered by startReg)
-    // listens for kernel device events; the session has no Linux devices to
-    // announce, and its RuntimeException stays on the observer thread.
+    // libhardware_legacy/uevent.c uses a plain datagram. The separate
+    // libcutils subscription (CLOEXEC, kernel-assigned port) stays absent.
+    if (family, kind, protocol) == (AF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT) {
+        return Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open_uevent()
+            .map(i64::from)
+            .unwrap_or_else(|errno| errno));
+    }
     if family == AF_NETLINK
-        && matches!(protocol, NETLINK_INET_DIAG | NETLINK_ROUTE | NETLINK_KOBJECT_UEVENT)
+        && matches!(
+            protocol,
+            NETLINK_INET_DIAG | NETLINK_ROUTE | NETLINK_KOBJECT_UEVENT
+        )
         && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_DGRAM
     {
         return Ok(-EAFNOSUPPORT);
@@ -611,8 +621,43 @@ fn with_unix_name(
     operation(endpoint)
 }
 
+fn bind_uevent(bound: &std::sync::atomic::AtomicBool, address: [u8; 12]) -> i64 {
+    let [family, port, groups] =
+        [0, 4, 8].map(|i| u32::from_le_bytes(address[i..i + 4].try_into().unwrap()));
+    if family != AF_NETLINK as u32
+        || port != crate::platforms::process::pid() as u32
+        || groups != u32::MAX
+    {
+        return -EINVAL;
+    }
+    if bound.swap(true, Relaxed) {
+        -EINVAL
+    } else {
+        0
+    }
+}
+
 pub(super) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, ..] = args;
+    let observer = FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .uevent(fd as i32)
+        .cloned();
+    if let Some(bound) = observer {
+        let mut bytes = [0; 12];
+        if len != bytes.len() as u64 {
+            return Ok(-EINVAL);
+        }
+        if !read_guest(
+            &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
+            address as usize,
+            &mut bytes,
+        )? {
+            return Ok(-EFAULT);
+        }
+        return Ok(bind_uevent(&bound, bytes));
+    }
     with_unix_name(address, len, |name| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let Some(socket) = files.unconnected_unix(fd as i32) else {
@@ -914,6 +959,18 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn set_option(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, level, option, value, length, ..] = args;
+    const SO_RCVBUFFORCE: u64 = 33;
+    if level == SOL_SOCKET
+        && option == SO_RCVBUFFORCE
+        && FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .uevent(fd as i32)
+            .is_some()
+    {
+        // No CAP_NET_ADMIN. r1 attempts this optimization before bind.
+        return Ok(-1); // EPERM
+    }
     let Some((socket, _)) = packets::find(fd as i32) else {
         return match endpoint(fd as i32) {
             Err(errno) => Ok(errno),
@@ -957,6 +1014,28 @@ mod tests {
         assert!(create([16, SOCK_STREAM, 0, 0, 0, 0]).is_err());
         assert!(create([16, 0x902, 0, 0, 0, 0]).is_err());
         assert!(!ip_available());
+    }
+
+    #[test]
+    fn the_device_observer_can_only_bind_its_own_port_once() {
+        let mut address = [0u8; 12];
+        address[..4].copy_from_slice(&(AF_NETLINK as u32).to_le_bytes());
+        address[4..8].copy_from_slice(&crate::platforms::process::pid().to_le_bytes());
+        address[8..].fill(255);
+        let bound = std::sync::atomic::AtomicBool::new(false);
+        for index in [0, 2, 4, 8] {
+            let mut wrong = address;
+            wrong[index] ^= 1;
+            assert_eq!(bind_uevent(&bound, wrong), -EINVAL);
+            assert!(!bound.load(Relaxed));
+        }
+        assert_eq!(bind_uevent(&bound, address), 0);
+        assert_eq!(bind_uevent(&bound, address), -EINVAL);
+        assert!(
+            fd_events::poll(&[], Some(std::time::Duration::from_millis(1)))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

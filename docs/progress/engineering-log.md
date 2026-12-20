@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Scope guest device-event polling to the managed system domain (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Verified the installed ARM64 consumer against Android 15 r1. The managed domain can subscribe to a session with no device producers. No host device events are exposed. 761 unit tests passed, 18 ignored. Both Clippy profiles passed. Managed boot pending.
+
 ### AET-169 · Admit one centered dialog over a confirmed QuickCore activity (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The direct window session now admits one centered modal after an interactive base receipt. Local tests covered loss of channel, focus transfer, dismissal and process death. 759 library tests passed, 18 ignored. Receipt retention passed separately. Both Clippy profiles passed.

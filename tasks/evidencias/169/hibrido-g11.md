@@ -77,3 +77,11 @@ O link canônico seleciona o Listener, connect e tabela originais de frameworks/
 Mac ARM64, run-20261220-180501.KAcXMWVr (pin e aviso de linkage corrigido), 180521.nhlaCpuV (pin anterior recusado), 180552.QAKC6SjN (relink), 180602.ajPquizY (ELF, W^X, páginas 16 KiB e delta único de importação registerSoundTriggerCaptureStateListener na libaudioclient já autenticada), 180602.ggya7edV (resolução e dono). RX 3fb00+418a0, RELRO 80000–88000. Formatação 180614.58nO6PAT, 745 unitários passaram e 18 ignorados 180614.9gokR86N, Clippy release nos dois perfis 180644.BBLHnUXF e 180650.PmMdCzhm. Em D conferir aquisição única, ausência de reconexão em laço, morte, tentativa duplicada e revogação. Coleta original reprovada.
 
 Próxima exceção independente em managed.stderr:6449. AudioService.java:1632 agenda carga incondicional na prontidão. A opção de toque em 6470 só controla reprodução. SoundEffectsHelper.java:176–199 cria SoundPool antes de procurar assets. Falta libsoundpool.so. AET-153 deve tratar a cadeia inteira, sem biblioteca avulsa nem resposta de sucesso sintética.
+
+## G11.11 · Assinatura de eventos de dispositivos
+
+20/12 · Referência 205710, managed.stderr:7162. UEventObserver.java:186 chama android_os_UEventObserver.cpp:38, que lança RuntimeException se uevent_init falhar. Android 15 r1 hardware/libhardware_legacy/uevent.c:43–92, Apache 2.0. O ELF AArch64 do perfil b8888ea82ba51669 confirma socket(16,2,15), tentativa de SO_RCVBUFFORCE, bind de 12 bytes e espera por POLLIN. Não é o caminho CLOEXEC de libcutils. run-20261220-184411.VHvsu7wY e 184411.gxZCncCH. Sem biblioteca nova.
+
+O domínio Binder SystemServer pode abrir uma assinatura na tabela existente. Aceita somente porta do próprio processo e todos os grupos na sessão vazia. Sem CAP_NET_ADMIN a opção de força retorna EPERM. Poll nativo preserva prazo, sinais e demais descritores sem registrar dispositivo do Mac. Nenhum evento sintético, thread adicional ou efeito no QuickCore. Revogação pelo fechamento do descritor. Perfis sem principal e demais domínios continuam sem a família. Reavaliar ao admitir o primeiro produtor real.
+
+Mac ARM64, rustfmt 184451.orKyCrur, 761 unitários, 18 ignorados 184451.ydCPMG6m, Clippy release com e sem keystore 184518.f7Cb3b51 e 184525.NFbVhWCi. Em D verificar nativeSetup, ausência de espera ativa, fechamento e ADR 084.
