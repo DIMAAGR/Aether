@@ -1061,7 +1061,13 @@ fn a_hosted_endpoint_is_bound_to_one_visual_app_before_registration() {
     let (socket, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
     assert_eq!(
         start
-            .register(socket, VisualFixture::Input.app())
+            .register(
+                move || {
+                    drop(socket);
+                    panic!("wrong principal")
+                },
+                VisualFixture::Input.app()
+            )
             .err()
             .unwrap()
             .kind(),
@@ -1080,7 +1086,16 @@ fn an_incomplete_visual_endpoint_never_notifies_the_supervisor() {
     start.bind.services.clear();
     let deadline = Duration::from_secs(1);
     let (channel, mut peer) = UnixStream::pair().unwrap();
-    let result = start.serve_visual(channel, app, deadline, deadline, |_| panic!("not ready"));
+    let result = start.serve_visual(
+        move || {
+            drop(channel);
+            panic!("premature connection")
+        },
+        app,
+        deadline,
+        deadline,
+        |_| panic!("not ready"),
+    );
     assert_eq!(result.err().unwrap().kind(), io::ErrorKind::NotConnected);
     assert_eq!(std::io::Read::read(&mut peer, &mut [0]).unwrap(), 0);
 
@@ -1099,7 +1114,13 @@ fn an_incomplete_visual_endpoint_never_notifies_the_supervisor() {
         // the endpoint can send its identity and enter the Binder loop.
         peer.shutdown(std::net::Shutdown::Write).unwrap();
         peer.set_read_timeout(Some(deadline)).unwrap();
-        let result = start.serve_visual(channel, app, publication, drain, |_| panic!("not ready"));
+        let result = start.serve_visual(
+            || VisualHost::prepare(app, channel, UnixStream::pair()?.0),
+            app,
+            publication,
+            drain,
+            |_| panic!("not ready"),
+        );
         let error = result.err().unwrap();
         if publication.is_zero() || drain.is_zero() {
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput);

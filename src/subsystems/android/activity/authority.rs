@@ -120,6 +120,35 @@ impl App for HostService {
     }
 }
 
+/// The listener and the published activity live on the same private
+/// Binder endpoint. Neither the endpoint nor the CE lease is replaceable.
+pub(crate) struct VisualHost {
+    app: AdmittedApp,
+    service: HostService,
+    storage: crate::android::vold::InternalStorage,
+}
+
+impl VisualHost {
+    pub(crate) fn prepare(
+        app: AdmittedApp,
+        channel: std::os::unix::net::UnixStream,
+        storage: std::os::unix::net::UnixStream,
+    ) -> io::Result<Self> {
+        let domain = Domain::remote(channel, FixturePrincipal::HostedActivity(app))?;
+        let service = HostService::connect(domain)?;
+        let storage = crate::android::vold::InternalStorage::prepare(&service, storage)?;
+        Ok(Self {
+            app,
+            service,
+            storage,
+        })
+    }
+
+    pub(crate) fn check(&self) -> io::Result<()> {
+        self.storage.check()
+    }
+}
+
 /// The process the composition asked the zygote for, and what it will run.
 pub(crate) struct Start {
     pub(crate) uid: u32,
@@ -344,7 +373,7 @@ impl Start {
     /// worker and receives the stop capability only after all publications.
     pub(crate) fn serve_visual(
         self,
-        channel: std::os::unix::net::UnixStream,
+        connect: impl FnOnce() -> io::Result<VisualHost>,
         app: AdmittedApp,
         compositor_timeout: Duration,
         drain_timeout: Duration,
@@ -358,24 +387,32 @@ impl Start {
             return Err(io::ErrorKind::NotConnected.into());
         }
         self.check_display()?;
-        let host = self.register(channel, app)?;
-        let mut owner = ActivityAuthority::new(&host, self);
+        let host = self.register(connect, app)?;
+        let mut owner = ActivityAuthority::new(&host.service, self);
         let finish = owner.arm_finish(drain_timeout)?;
         owner.publish_window(compositor_timeout)?;
         owner.start.check_display()?;
+        host.check()?;
         ready(finish)?;
-        owner.run_until_destroyed()
+        let drained = owner.run_until_destroyed()?;
+        host.check()?;
+        Ok(drained)
     }
 
     fn register(
         &self,
-        channel: std::os::unix::net::UnixStream,
+        connect: impl FnOnce() -> io::Result<VisualHost>,
         app: AdmittedApp,
-    ) -> io::Result<HostService> {
-        let domain = Domain::remote(channel, self.host_principal(app)?)?;
-        let host =
-            HostService::register_with_security_context(domain, "activity", Stability::System)?;
-        host.add_service(
+    ) -> io::Result<VisualHost> {
+        self.host_principal(app)?;
+        let host = connect()?;
+        if host.app != app {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        host.check()?;
+        host.service
+            .add_service("activity", ACTIVITY_MANAGER_NODE, Stability::System, 0x1000)?;
+        host.service.add_service(
             "activity_task",
             ACTIVITY_TASK_MANAGER_NODE,
             Stability::System,

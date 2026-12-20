@@ -7,7 +7,7 @@ use super::{
 };
 use crate::android::{
     activity::{
-        authority::{FinishRequest, Start, WindowReservation, initial_launch},
+        authority::{FinishRequest, Start, VisualHost, WindowReservation, initial_launch},
         bind::BindApplication,
         configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
         transaction::LaunchActivity,
@@ -507,7 +507,7 @@ impl ReservedLaunch<'_> {
         store: &Path,
         logs: &Path,
         projection: &app_snapshot::Projection,
-        prepare_storage: impl FnOnce() -> io::Result<()>,
+        storage_channels: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
         trace: bool,
         endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
     ) -> io::Result<RunningActivity> {
@@ -520,7 +520,13 @@ impl ReservedLaunch<'_> {
         let app = launch.code.app();
         launch.lease.binding.checked(store)?;
         let witness = receipt.register(&launch.lease.root)?;
-        prepare_storage()?;
+        windows.configuration()?;
+        launch.lease.binding.checked(store)?;
+        launch
+            .code
+            .verify_dispatch_target(store, &launch.lease.root, &launch.owner)?;
+        let (activity, storage) = storage_channels()?;
+        let host = VisualHost::prepare(app, activity, storage)?;
         windows.configuration()?;
         launch.lease.binding.checked(store)?;
         let command = launch.code.admit_direct(
@@ -529,6 +535,7 @@ impl ReservedLaunch<'_> {
             &launch.owner,
             witness,
             |installed| {
+                host.check()?;
                 reuse::measure(trace, logs, "app", || {
                     app_snapshot::create(logs, installed, projection)
                 })?;
@@ -544,17 +551,24 @@ impl ReservedLaunch<'_> {
                 }
                 .command(|| {
                     windows.configuration()?;
+                    host.check()?;
                     endpoints()
                 })
             },
         )?;
         launch.lease.binding.checked(store)?;
         windows.configuration()?;
+        host.check()?;
         let (worker, mut start) = launch.initial.spawn(command)?;
         // The hosted product currently has no animation disable policy.
         // Running reaps the child if the compositor disappeared meanwhile.
         start.bind_windows(windows, false)?;
-        Ok(RunningActivity { worker, start, app })
+        Ok(RunningActivity {
+            worker,
+            start,
+            app,
+            host,
+        })
     }
 }
 
@@ -564,32 +578,48 @@ pub(super) struct RunningActivity {
     worker: Worker,
     start: Start,
     app: AdmittedApp,
+    host: VisualHost,
 }
 
 impl RunningActivity {
-    #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
+    #[expect(dead_code, reason = "G12 visual supervisor")]
     pub(super) fn serve(
-        mut self,
-        channel: UnixStream,
+        self,
         compositor_timeout: Duration,
         drain_timeout: Duration,
         ready: impl FnOnce(u32, FinishRequest) -> io::Result<()>,
     ) -> io::Result<()> {
-        let pid = self.worker.child.0.id();
-        if pid != self.start.pid
-            || i64::try_from(self.worker.sequence).ok() != Some(self.start.start_seq)
-        {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        self.worker.require_live()?;
-        let drained = self.start.serve_visual(
-            channel,
+        self.worker.serve(
+            self.start,
             self.app,
+            || Ok(self.host),
             compositor_timeout,
             drain_timeout,
-            |finish| self.worker.release_activity(|| ready(pid, finish)),
-        )?;
-        self.worker.stop_after_drain(drained)
+            ready,
+        )
+    }
+}
+
+impl Worker {
+    fn serve(
+        mut self,
+        start: Start,
+        app: AdmittedApp,
+        connect: impl FnOnce() -> io::Result<VisualHost>,
+        compositor_timeout: Duration,
+        drain_timeout: Duration,
+        ready: impl FnOnce(u32, FinishRequest) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let pid = self.child.0.id();
+        if pid != start.pid || i64::try_from(self.sequence).ok() != Some(start.start_seq) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.require_live()?;
+        let drained =
+            start.serve_visual(connect, app, compositor_timeout, drain_timeout, |finish| {
+                self.release_activity(|| ready(pid, finish))
+            })?;
+        self.stop_after_drain(drained)
     }
 }
 
@@ -850,21 +880,29 @@ mod tests {
                 let expected = if revoke {
                     io::ErrorKind::NotConnected
                 } else {
-                    io::ErrorKind::NotFound
+                    io::ErrorKind::UnexpectedEof
                 };
+                let (activity, mut broker) = UnixStream::pair()?;
+                broker.shutdown(std::net::Shutdown::Write)?;
+                broker.set_read_timeout(Some(Duration::from_secs(2)))?;
                 let outcome = launch.start(
                     store,
                     &logs,
                     &projection,
                     || {
                         prepared = true;
-                        Ok(())
+                        Ok((activity, UnixStream::pair()?.0))
                     },
                     false,
                     || panic!("premature endpoints"),
                 );
                 assert!(matches!(outcome,Err(e) if e.kind()==expected));
                 assert_eq!(prepared, !revoke);
+                if !revoke {
+                    let mut identity = [0; 4];
+                    broker.read_exact(&mut identity)?;
+                    assert_eq!(u32::from_le_bytes(identity), std::process::id());
+                }
                 assert!(matches!(
                     publication.plan.try_recv(),
                     Err(std::sync::mpsc::TryRecvError::Disconnected)
@@ -1004,9 +1042,15 @@ mod tests {
             let (channel, mut peer) = UnixStream::pair()?;
             peer.shutdown(std::net::Shutdown::Write)?;
             peer.set_read_timeout(Some(timeout))?;
-            let running = RunningActivity { worker, start, app };
-            let error = running
-                .serve(channel, timeout, timeout, |_, _| panic!("not ready"))
+            let error = worker
+                .serve(
+                    start,
+                    app,
+                    || VisualHost::prepare(app, channel, UnixStream::pair()?.0),
+                    timeout,
+                    timeout,
+                    |_, _| panic!("not ready"),
+                )
                 .unwrap_err();
             assert_eq!(error.kind(), expected, "{error:?}");
             if expected == UnexpectedEof {

@@ -797,8 +797,18 @@ mod tests {
     #[test]
     fn direct_storage_requires_live_installd_and_matching_app_data() -> io::Result<()> {
         for fault in [
-            "ok", "label", "owner", "inodes", "cancel", "apk", "late_apk", "late_ce", "endpoint",
+            "ok",
+            "label",
+            "owner",
+            "inodes",
+            "cancel",
+            "apk",
+            "late_apk",
+            "late_ce",
+            "endpoint",
             "creation",
+            "missing_ce",
+            "missing_de",
         ] {
             fixture(|root, volume, request| {
                 let owner = [5; 16];
@@ -841,6 +851,17 @@ mod tests {
                     writer.write_all(code.app.package().as_bytes())?;
                 }
                 writer.shutdown(std::net::Shutdown::Write)?;
+                if matches!(fault, "missing_ce" | "missing_de") {
+                    let path = if fault == "missing_ce" {
+                        "data/data"
+                    } else {
+                        "data/user_de/0"
+                    };
+                    fs::rename(
+                        root.join(path).join(code.app.package()),
+                        root.join("detached"),
+                    )?;
+                }
                 if fault == "owner" {
                     private_files::publish(volume, b"identity", &[4; 16], true)?;
                 }
@@ -871,7 +892,13 @@ mod tests {
                 assert_eq!(result.is_ok(), fault == "ok", "{fault}");
                 let mut request = Vec::new();
                 writer.read_to_end(&mut request)?;
-                if matches!(fault, "owner" | "label" | "apk") {
+                if matches!(fault, "missing_ce" | "missing_de") {
+                    assert!(matches!(&result,Err(e) if e.kind()==io::ErrorKind::NotFound));
+                }
+                if matches!(
+                    fault,
+                    "owner" | "label" | "apk" | "missing_ce" | "missing_de"
+                ) {
                     assert!(request.is_empty());
                 } else {
                     assert_eq!(request, b"O");

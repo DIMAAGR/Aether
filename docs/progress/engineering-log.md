@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Internal storage admission G12.2m (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The private Binder endpoint and its volume lease now survive through activity drain. Negative cases distinguish missing CE or DE roots from a closed broker channel. 654 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Internal storage admission G12.2l (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The internal volume handshake now distinguishes registration from CE preparation. Status-only replies must be exact. A socket pair exercises cancellation and replay. 654 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

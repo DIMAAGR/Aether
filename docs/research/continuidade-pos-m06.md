@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2m** sobre `075ffb07`. [Concessão de CE e endpoint únicos](../../tasks/evidencias/169/vinculo-g12.md), 654 aprovados e oito ignorados. G12.2n · incorporar revogação à espera existente e preparar vold pelo inventário de diretório.
+
 20/12 · **G12.2l** sobre `117de358`. [Confirmação de armazenamento por sessão](../../tasks/evidencias/169/vinculo-g12.md), 654 aprovados e oito ignorados. G12.2m · transferir o endpoint e a concessão de CE da preparação à atividade. Reusar o inventário de diretório do supervisor.
 
 20/12 · **G12.2k** sobre `27ee424d`. [Escopo da preparação de armazenamento interno](../../tasks/evidencias/169/vinculo-g12.md), 652 aprovados e oito ignorados. G12.2l · enviar a sequência e verificar a concessão privada da mesma sessão.

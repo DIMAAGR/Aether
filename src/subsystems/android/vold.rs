@@ -130,13 +130,13 @@ enum LaunchStorage {
 
 impl LaunchStorage {
     fn registered(&mut self) -> io::Result<()> {
-        if matches!(self, Self::Registering(_)) {
-            let Self::Registering(mut channel) = std::mem::replace(self, Self::Revoked) else {
-                unreachable!()
-            };
-            channel.write_all(b"V")?;
-            *self = Self::Pending(channel);
-        }
+        *self = match std::mem::replace(self, Self::Revoked) {
+            Self::Registering(mut channel) => {
+                channel.write_all(b"V")?;
+                Self::Pending(channel)
+            }
+            other => other,
+        };
         Ok(())
     }
 
@@ -238,7 +238,6 @@ pub(crate) fn storage_request(code: u32) -> Option<Parcel> {
 pub(crate) struct InternalStorage(UnixStream);
 
 impl InternalStorage {
-    #[expect(dead_code, reason = "G12 direct activity composition")]
     pub(crate) fn prepare(host: &HostService, channel: UnixStream) -> io::Result<Self> {
         Self::acquire(channel, || {
             let service = host.lookup("vold")?;
@@ -280,7 +279,10 @@ impl InternalStorage {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e),
                 Ok(0) => return Err(io::ErrorKind::NotConnected.into()),
-                Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+                Ok(_) => {
+                    let _ = self.0.shutdown(std::net::Shutdown::Both);
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
             }
         }
     }
