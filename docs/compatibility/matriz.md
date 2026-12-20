@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2ab](../../tasks/evidencias/169/vinculo-g12.md) · O domínio visual grava oferta, consulta e primeiro uso em authority.stderr somente com -l completo.
+
 [AET-169 · G12.2aa](../../tasks/evidencias/169/vinculo-g12.md) · Os codecs de configuração, Intent, transações, PackageInfo e seus tipos aninhados agora compilam seus leitores exclusivos de comparação apenas nos testes.
 
 [AET-169 · G12.2z](../../tasks/evidencias/169/vinculo-g12.md) · A sessão oferece as cinco fachadas do G10.1 conforme Settings, associadas ao mesmo PID e UID do display.

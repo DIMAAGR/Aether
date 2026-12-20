@@ -1,5 +1,5 @@
 //! On-demand Binder count for the AET-169 comparison (A8 and the regime
-//! manifest). Enabled only by `AETHER_TEST_BINDER_COUNT=1`; it observes and
+//! manifest). Explicitly enabled by the session owner. It observes and
 //! never grants, refuses or reorders a transaction.
 //!
 //! Calls are counted by sender role, target role, interface descriptor, code
@@ -9,16 +9,23 @@
 //! as an absent contract. The totals are written when the authority ends,
 //! followed by `binder-count-end`; a log without that line is incomplete.
 use super::{FixturePrincipal, wire::Reader};
-use std::{collections::BTreeMap, sync::Mutex};
+use std::{
+    collections::BTreeMap,
+    io::{self, Write},
+    sync::Mutex,
+};
 
 type Call = (&'static str, &'static str, String, u32, bool);
 
 #[derive(Default)]
 struct Totals {
+    stderr: bool,
+    incomplete: bool,
     calls: BTreeMap<Call, u64>,
     absent: BTreeMap<(&'static str, String), u64>,
 }
 
+#[derive(Default)]
 pub(super) struct TransactionCount(Mutex<Totals>);
 
 // Bounded key space: a misbehaving guest cannot grow the table without limit.
@@ -26,8 +33,12 @@ const MAX_KEYS: usize = 4096;
 
 impl TransactionCount {
     pub(super) fn enabled() -> Option<Box<Self>> {
-        (std::env::var_os("AETHER_TEST_BINDER_COUNT").as_deref() == Some("1".as_ref()))
-            .then(|| Box::new(Self(Mutex::default())))
+        (std::env::var_os("AETHER_TEST_BINDER_COUNT").as_deref() == Some("1".as_ref())).then(|| {
+            Box::new(Self(Mutex::new(Totals {
+                stderr: true,
+                ..Default::default()
+            })))
+        })
     }
 
     pub(super) fn call(
@@ -42,9 +53,11 @@ impl TransactionCount {
             .descriptor()
             .map_or_else(|_| "-".to_owned(), |name| shown(&name, platform_interface));
         let key = (sender.name(), target.name(), interface, code, one_way);
-        if let Ok(mut totals) = self.0.lock()
-            && (totals.calls.len() < MAX_KEYS || totals.calls.contains_key(&key))
-        {
+        if let Ok(mut totals) = self.0.lock() {
+            if totals.calls.len() >= MAX_KEYS && !totals.calls.contains_key(&key) {
+                totals.incomplete = true;
+                return;
+            }
             *totals.calls.entry(key).or_default() += 1;
         }
     }
@@ -62,9 +75,11 @@ impl TransactionCount {
 
     pub(super) fn absent(&self, sender: FixturePrincipal, name: String) {
         let key = (sender.name(), name);
-        if let Ok(mut totals) = self.0.lock()
-            && (totals.absent.len() < MAX_KEYS || totals.absent.contains_key(&key))
-        {
+        if let Ok(mut totals) = self.0.lock() {
+            if totals.absent.len() >= MAX_KEYS && !totals.absent.contains_key(&key) {
+                totals.incomplete = true;
+                return;
+            }
             *totals.absent.entry(key).or_default() += 1;
         }
     }
@@ -72,23 +87,39 @@ impl TransactionCount {
 
 impl Drop for TransactionCount {
     fn drop(&mut self) {
-        let Ok(totals) = self.0.get_mut() else {
-            return;
-        };
+        if self.0.get_mut().is_ok_and(|totals| totals.stderr)
+            && let Err(e) = self.report(io::stderr().lock())
+        {
+            eprintln!("binder-count incomplete: {e}");
+        }
+    }
+}
+
+impl TransactionCount {
+    pub(super) fn report(&mut self, mut output: impl Write) -> io::Result<()> {
+        let totals = self
+            .0
+            .get_mut()
+            .map_err(|_| io::Error::other("binder-count interrupted"))?;
+        if totals.incomplete {
+            return Err(io::Error::other("binder-count capacity exceeded"));
+        }
         for ((sender, target, interface, code, one_way), n) in &totals.calls {
-            eprintln!(
+            writeln!(
+                output,
                 "binder-count sender={sender} target={target} interface={interface} code={code} oneway={} n={n}",
                 u8::from(*one_way)
-            );
+            )?;
         }
         for ((sender, name), n) in &totals.absent {
-            eprintln!("binder-absent sender={sender} name={name} n={n}");
+            writeln!(output, "binder-absent sender={sender} name={name} n={n}")?;
         }
-        eprintln!(
+        writeln!(
+            output,
             "binder-count-end keys={} absent={}",
             totals.calls.len(),
             totals.absent.len()
-        );
+        )
     }
 }
 
@@ -196,5 +227,9 @@ mod tests {
             count.call(app, app, &[], code, false);
         }
         assert_eq!(count.0.lock().unwrap().calls.len(), MAX_KEYS);
+        let mut count = count;
+        let mut bytes = Vec::new();
+        assert!(count.report(&mut bytes).is_err());
+        assert!(bytes.is_empty());
     }
 }

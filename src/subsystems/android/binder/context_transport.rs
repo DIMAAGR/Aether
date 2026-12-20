@@ -790,6 +790,15 @@ fn manager_wakes_launch_and_compositor_only_on_authorized_publication() -> io::R
     Ok(())
 }
 
+pub(crate) enum SessionControl {
+    Adapter(UnixStream, Option<UnixStream>),
+    #[cfg(feature = "keystore")]
+    Observe {
+        output: File,
+        count: bool,
+    },
+}
+
 pub(crate) fn supervise(
     policy: UnixStream,
     participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
@@ -797,13 +806,13 @@ pub(crate) fn supervise(
     property_participants: Vec<(UnixStream, FixturePrincipal)>,
     mut display: Option<(usize, crate::android::display::PrivateDisplay)>,
     mut artd: Option<UnixStream>,
-    activity_launch: Option<(UnixStream, Option<UnixStream>)>,
+    control: Option<SessionControl>,
 ) -> io::Result<()> {
     let hosted = hosted_visual_app(
         participants.iter().map(|p| p.1),
         property_participants.iter().map(|p| p.1),
         display.as_ref(),
-        activity_launch.is_some(),
+        matches!(control, Some(SessionControl::Adapter(..))),
     )?;
     if hosted.is_some() && readiness.is_none() {
         return Err(io::ErrorKind::PermissionDenied.into());
@@ -828,9 +837,19 @@ pub(crate) fn supervise(
     } else {
         Authority::new(policy, readiness)?
     };
-    if let Some((channel, offers)) = activity_launch {
-        authority.activity_launch = Some(channel);
-        authority.package_offers = offers.map(super::offers::PackageOffers::new);
+    match control {
+        Some(SessionControl::Adapter(channel, offers)) => {
+            authority.activity_launch = Some(channel);
+            authority.package_offers = offers.map(super::offers::PackageOffers::new);
+        }
+        #[cfg(feature = "keystore")]
+        Some(SessionControl::Observe { output, count }) => {
+            if hosted.is_none() {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            authority.observe(output, count);
+        }
+        None => {}
     }
     if let Some((index, grant)) = &display {
         let owner = participants
@@ -882,7 +901,7 @@ pub(crate) fn supervise(
     } else {
         None
     };
-    std::thread::scope(|scope| {
+    let result: io::Result<()> = std::thread::scope(|scope| {
         let compositor = compositor.map(|(display, server, client, preview, windows)| {
             let authority = &authority;
             let endpoint = scope.spawn(move || {
@@ -1015,7 +1034,9 @@ pub(crate) fn supervise(
                 .map_err(|_| io::Error::other("property service worker interrupted"))??;
         }
         Ok(())
-    })
+    });
+    result?;
+    authority.finish_observation()
 }
 
 fn serve(

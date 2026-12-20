@@ -3,11 +3,16 @@
 use super::{FixturePrincipal, Parcel, offers::Offer, wire::Reader};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::{self, Write},
     sync::Mutex,
+    sync::OnceLock,
     time::Instant,
 };
 
 pub(super) struct FirstUse {
+    output: Option<File>,
+    failure: OnceLock<io::Error>,
     origin: Instant,
     observed: Mutex<Observed>,
 }
@@ -24,12 +29,38 @@ struct Observed {
 
 impl FirstUse {
     pub(super) fn enabled() -> Option<Box<Self>> {
-        (std::env::var_os("AETHER_TEST_FIRST_USE").as_deref() == Some("1".as_ref())).then(|| {
-            Box::new(Self {
-                origin: Instant::now(),
-                observed: Mutex::default(),
-            })
+        (std::env::var_os("AETHER_TEST_FIRST_USE").as_deref() == Some("1".as_ref()))
+            .then(|| Self::new(None))
+    }
+
+    pub(super) fn new(output: Option<File>) -> Box<Self> {
+        Box::new(Self {
+            origin: Instant::now(),
+            observed: Mutex::default(),
+            output,
+            failure: OnceLock::new(),
         })
+    }
+
+    // The observation mutex orders these lines. An I/O error invalidates the
+    // report after join, never the call that happened to produce this line.
+    fn emit(&self, args: std::fmt::Arguments<'_>) {
+        if let Some(mut file) = self.output.as_ref() {
+            if self.failure.get().is_none()
+                && let Err(e) = writeln!(file, "{args}")
+            {
+                let _ = self.failure.set(e);
+            }
+        } else {
+            eprintln!("{args}");
+        }
+    }
+
+    pub(super) fn finish(&mut self) -> io::Result<Option<File>> {
+        if let Some(error) = self.failure.take() {
+            return Err(error);
+        }
+        Ok(self.output.take())
     }
 
     // Android 15 IServiceManager getService/checkService. Keep arbitrary
@@ -58,6 +89,13 @@ impl FirstUse {
             "package" => Some("package"),
             "activity" => Some("activity"),
             "window" => Some("window"),
+            "activity_task" => Some("activity_task"),
+            "display" => Some("display"),
+            "accessibility" => Some("accessibility"),
+            "input_method" => Some("input_method"),
+            "connectivity" => Some("connectivity"),
+            "network_management" => Some("network_management"),
+            "voiceinteraction" => Some("voiceinteraction"),
             "inputflinger" => Some("inputflinger"),
             "SurfaceFlingerAIDL" => Some("SurfaceFlingerAIDL"),
             "SurfaceFlinger" => Some("SurfaceFlinger"),
@@ -85,10 +123,10 @@ impl FirstUse {
         let target = (target.0, target.1.name());
         if let Some(name) = lookup {
             if state.lookups.len() < 1024 && state.lookups.insert((consumer, code, name)) {
-                eprintln!(
+                self.emit(format_args!(
                     "binder-interest us={now} pid={pid} role={} name={name} code={code}",
                     role.name()
-                );
+                ));
             }
         } else if let Some(Offer {
             owner: (pid, principal),
@@ -98,7 +136,7 @@ impl FirstUse {
         {
             let publisher = (pid, principal.name());
             if state.offered.len() < 1024 {
-                eprintln!("binder-offer us={now} pid={pid} name={name}");
+                self.emit(format_args!("binder-offer us={now} pid={pid} name={name}"));
                 state.offered.insert((publisher, id), (name, now));
                 state
                     .used
@@ -109,11 +147,11 @@ impl FirstUse {
             && state.used.insert((consumer, target, binder, code))
         {
             let (name, start) = &state.offered[&(target, binder)];
-            eprintln!(
+            self.emit(format_args!(
                 "binder-first us={now} pid={pid} role={} name={name} code={code} since_offer_us={}",
                 role.name(),
                 now - start
-            );
+            ));
         }
     }
 }
@@ -132,10 +170,7 @@ mod tests {
         );
         let display = (32, SurfaceFlinger);
         let manager = (33, ServiceManager);
-        let trace = FirstUse {
-            origin: Instant::now(),
-            observed: Mutex::default(),
-        };
+        let trace = FirstUse::new(None);
         let offer = |owner, name: &str| {
             trace.dispatched(
                 activity,

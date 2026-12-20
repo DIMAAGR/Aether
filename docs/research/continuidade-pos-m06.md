@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2ab** sobre `c40f1135`. [Observação privada do Binder direto](../../tasks/evidencias/169/vinculo-g12.md), 680 aprovados e nove ignorados. Reunir a composição posterior ao build 64 no próximo executável experimental. Sem lançamento Android na etapa C.
+
 20/12 · **G12.2aa** sobre `f7cb4cc6`. [Leitores diferenciais fora do executável](../../tasks/evidencias/169/vinculo-g12.md), 679 aprovados e nove ignorados. A8 · manter contagem explícita e primeiro uso no domínio direto. Conferir término e privacidade do relatório.
 
 20/12 · **G12.2z** sobre `ebc5c8e8`. [Fachadas no endpoint visual](../../tasks/evidencias/169/vinculo-g12.md), 679 aprovados e nove ignorados. G12.2 · separar leitores diferenciais e conferir os caminhos ainda sem consumidor no produto. Depois A8 no domínio direto.

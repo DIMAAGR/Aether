@@ -213,6 +213,22 @@ impl Authority {
         Ok(broker)
     }
 
+    #[cfg(feature = "keystore")]
+    pub(super) fn observe(&mut self, output: File, count: bool) {
+        self.first_use = Some(FirstUse::new(Some(output)));
+        self.transactions = count.then(Box::default);
+    }
+
+    pub(super) fn finish_observation(&mut self) -> std::io::Result<()> {
+        if let Some(trace) = &mut self.first_use
+            && let Some(file) = trace.finish()?
+            && let Some(count) = &mut self.transactions
+        {
+            count.report(file)?;
+        }
+        Ok(())
+    }
+
     // The hosted broker runs inside the caller. Never inherit laboratory
     // parcel capture from its environment.
     pub(super) fn direct(
@@ -1928,4 +1944,64 @@ fn context_replacement_is_exclusive_and_requires_fresh_policy_after_revoke() {
     assert!(!authority.owns_context(&first));
     assert!(!authority.owns_context(&next));
     policy.join().unwrap();
+}
+
+#[cfg(all(test, feature = "keystore"))]
+#[test]
+fn hosted_observation_is_private_optional_and_ends_once() -> std::io::Result<()> {
+    use FixturePrincipal::*;
+    use std::io::Read;
+    use std::os::fd::OwnedFd;
+    for count in [false, true] {
+        let (channel, _policy) = UnixStream::pair()?;
+        let mut owner = Authority::direct(channel, None)?;
+        assert!(
+            owner.first_use.is_none() && owner.transactions.is_none() && owner.capture.is_none()
+        );
+        let (out, mut input) = UnixStream::pair()?;
+        input.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
+        owner.observe(File::from(OwnedFd::from(out)), count);
+        assert!(owner.capture.is_none());
+        let trace = owner.first_use.as_ref().unwrap();
+        let app = crate::android::visual_fixture::VisualFixture::Counter.app();
+        let client = (50, VisualProbe(app));
+        let host = (33, HostedActivity(app));
+        trace.dispatched(
+            host,
+            (34, ServiceManager),
+            0,
+            3,
+            Some(Offer {
+                owner: host,
+                binder: 11,
+                name: "display".into(),
+            }),
+            None,
+        );
+        for _ in 0..2 {
+            trace.dispatched(client, host, 11, 1, None, None);
+            if let Some(totals) = &owner.transactions {
+                let mut parcel = super::wire::Writer::default();
+                parcel
+                    .interface("org.example.Private")
+                    .string("private argument");
+                totals.call(client.1, host.1, &parcel.bytes, 1, false);
+            }
+        }
+        owner.finish_observation()?;
+        owner.finish_observation()?;
+        let mut text = String::new();
+        input.read_to_string(&mut text)?;
+        assert_eq!(text.matches("binder-first ").count(), 1);
+        assert_eq!(
+            text.matches("binder-count-end ").count(),
+            usize::from(count)
+        );
+        assert!(!text.contains("org.example") && !text.contains("private argument"));
+        if count {
+            assert!(text.contains("interface=<other> code=1 oneway=0 n=2"));
+            assert!(text.ends_with("binder-count-end keys=1 absent=0\n"));
+        }
+    }
+    Ok(())
 }

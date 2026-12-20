@@ -454,7 +454,9 @@ pub unsafe fn supervise_session_with_display(
         property_participants,
         display,
         artd,
-        control,
+        control.map(|(launch, offers)| {
+            crate::android::binder::SessionControl::Adapter(launch, offers)
+        }),
     )
 }
 

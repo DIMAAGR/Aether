@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.2ab (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The direct broker now writes first-use and optional totals to the session file. Truncation cannot publish a complete count marker. The original formatting of two unrelated Linux assertions was preserved. 680 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.2aa (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Differential-only parcel readers are now test-only. Production modules no longer suppress dead code with keystore. The code path generator and touch mode producer are still pending. 679 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
