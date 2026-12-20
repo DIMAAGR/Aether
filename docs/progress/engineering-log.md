@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Load Vision only for OCR and compare the captured virtual keyboard reply (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). A local key exposed one byte of generation difference across 6744 bytes. Both capture attempts failed overall, the second on seven uncaught managed exceptions. No acceptance. 744 tests passed, 18 ignored. The selected offline comparison, formatting and Clippy passed.
+
 ### AET-169 · Check caller identity before secondary window and Activity policy (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Scoped diagnostics for rejected secondary windows and additional launches preserve identity checks and allocate no new channels. 744 library tests passed, 17 ignored. Formatting and both Clippy profiles passed. Dialog support still pending.

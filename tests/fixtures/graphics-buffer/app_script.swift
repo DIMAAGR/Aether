@@ -133,7 +133,7 @@ final class AppScript {
     private var unread = false
     private var reading = false
     private var ocrReady = false
-    private let ocr = DispatchQueue(label: "aether.app-script.ocr", qos: .userInitiated)
+    private lazy var ocr = DispatchQueue(label: "aether.app-script.ocr", qos: .userInitiated)
     private let directory = URL(fileURLWithPath: CommandLine.arguments[6], isDirectory: true)
 
     // The presenter allows one pending drawable. Read the shared copy only
@@ -152,16 +152,11 @@ final class AppScript {
             steps = parsed
             started = CACurrentMediaTime()
             print("script steps=\(steps.count) drawable=\(target.width)x\(target.height)")
-            // Vision loads its models on first use; do it before the first check.
-            ocr.async {
-                let begin = CACurrentMediaTime()
-                if let context = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
-                                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
-                   let blank = context.makeImage() {
-                    _ = try? read(blank)
-                }
-                print("script ocr_ready_ms=\(Int((CACurrentMediaTime() - begin) * 1000))")
-                DispatchQueue.main.async { MainActor.assumeIsolated { self.ready() } }
+            if parsed.contains(where: { if case .expect = $0 { return true }; return false }) {
+                prepareOCR()
+            } else {
+                // No text recognition. Start the first deadline on presentation.
+                ocrReady = true
             }
         }
         let pitch = (target.width * 4 + 255) / 256 * 256
@@ -191,6 +186,7 @@ final class AppScript {
                                   decode: nil, shouldInterpolate: false, intent: .defaultIntent)
         else { fail(window, "drawable"); return }
         // A check reads only a frame that differs from the one it last read.
+        if ocrReady && latest == nil { arm() }
         latest = (image, frame)
         unread = true
         if !reading { run(window) }
@@ -198,11 +194,27 @@ final class AppScript {
 
     private weak var window: NSWindow?
 
+    private func prepareOCR() {
+        // Vision loads its models on first use; do it before the first check.
+        ocr.async {
+            let begin = CACurrentMediaTime()
+            if let context = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
+               let blank = context.makeImage() {
+                _ = try? read(blank)
+            }
+            print("script ocr_ready_ms=\(Int((CACurrentMediaTime() - begin) * 1000))")
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.ready() } }
+        }
+    }
+
     // Steps start once Vision is ready, so its first load is not counted.
     private func ready() {
         ocrReady = true
-        arm()
-        if let window { run(window) }
+        if let window {
+            arm()
+            run(window)
+        }
     }
 
     private func arm() {

@@ -765,3 +765,30 @@ fn querying_input_devices_cannot_acquire_a_host_device_or_change_the_set() {
     assert!(app.watched.borrow().is_empty());
     assert!(app.sent.borrow().is_empty());
 }
+
+#[test]
+#[ignore = "requires the unmodified r1 Binder reply from 87e5ffe0"]
+fn captured_virtual_keyboard_differs_only_in_its_session_generation() {
+    let reference = std::fs::read(std::env::var_os("AETHER_INPUT_REFERENCE").unwrap()).unwrap();
+    assert_eq!(
+        crate::shared::algorithms::digest::sha256_hex(&reference),
+        "bcd1f981b6f2b9ac2bf18007090381dfc361ebdf81e10313b48a268dd6026b01"
+    );
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut args = Writer::default();
+    args.interface(INPUT).i32(-1);
+    let actual = owner.answer(None, &call(INPUT_NODE, 2, UID, &args.bytes, &[]));
+    assert!(actual.offsets.is_empty());
+    assert_eq!(actual.bytes.len(), reference.len());
+    // InputDevice.writeToParcel puts generation after KCM and id.
+    // Compare every original byte and explicitly retain the observed delta.
+    let differences: Vec<_> = actual
+        .bytes
+        .iter()
+        .zip(&reference)
+        .enumerate()
+        .filter_map(|(offset, (&a, &b))| (a != b).then_some((offset, a, b)))
+        .collect();
+    assert_eq!(differences, [(6552, 1, 3)]);
+}
