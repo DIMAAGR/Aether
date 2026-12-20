@@ -1,6 +1,6 @@
 import unittest
 
-from donos_g11 import check, components, failures
+from donos_g11 import ALTITUDE, check, components, failures
 
 
 class OwnerTests(unittest.TestCase):
@@ -46,6 +46,13 @@ class OwnerTests(unittest.TestCase):
         for pids in [[], [8], [7, 7]]:
             with self.assertRaisesRegex(ValueError, name):
                 check(self.plan, 7, other + [dict(name=name, owner_pid=pid) for pid in pids], [])
+
+    def test_altitude_uses_the_scoped_dex_publication(self):
+        self.assertEqual(components()[ALTITUDE], "com.android.server.location.altitude.AltitudeService")
+        for pids in [[], [7, 7], [8]]:
+            rest = [o for o in self.offers if o["name"] != ALTITUDE]
+            with self.assertRaisesRegex(ValueError, "IAltitudeService"):
+                check(self.plan, 7, rest + [dict(name=ALTITUDE, owner_pid=pid) for pid in pids], [])
 
     def test_managed_failures_survive_valid_offers(self):
         lines = ["12-20 01:00:00.000 8 9 E SystemServer: BOOT FAILURE other session",

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Declare the managed altitude service in the framework VINTF inventory (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Added only Android r1’s altitude v2 declaration to managed framework inventories. Confirmed upstream XML, seven owner checks, 742 passing library tests with 17 ignored, formatting and both Clippy runs. Publication awaits D.
+
 ### AET-169 · Respect missing thermal HAL in managed hardware properties (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed no-HAL profile keeps Java authorization and returns typed empty readings. Four JNI signatures match Android r1. Checked ELF, symbols, 6 ownership controls, 741 library tests with 17 ignored, formatting and both Clippy profiles. Managed startup remains unverified.

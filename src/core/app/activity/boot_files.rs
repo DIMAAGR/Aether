@@ -97,22 +97,26 @@ fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> 
     create(root, "/mutable-properties.txt", list.as_bytes())
 }
 
-// Both inputs are compiled, fixed VINTF fragments. Preserve the exact
+// Inputs are compiled, fixed VINTF fragments. Preserve the exact
 // whitespace of the original HALs, excluding the outer fragment envelope.
-fn compose(base: &str, fragment: &str) -> io::Result<String> {
+fn compose(base: &str, fragments: &[&str]) -> io::Result<String> {
     let offset = base.find("<manifest ").ok_or(BAD)?;
     let manifest = base[offset..]
         .trim_end()
         .strip_suffix("</manifest>")
         .ok_or(BAD)?;
-    let offset = fragment.find("<hal ").ok_or(BAD)?;
-    let hals = fragment[offset..]
-        .trim_end()
-        .strip_suffix("</manifest>")
-        .ok_or(BAD)?;
-    Ok(format!(
-        "<?xml version='1.0' encoding='utf-8'?>\n{manifest}{hals}</manifest>"
-    ))
+    let mut xml = format!("<?xml version='1.0' encoding='utf-8'?>\n{manifest}");
+    for fragment in fragments {
+        let offset = fragment.find("<hal ").ok_or(BAD)?;
+        xml.push_str(
+            fragment[offset..]
+                .trim_end()
+                .strip_suffix("</manifest>")
+                .ok_or(BAD)?,
+        );
+    }
+    xml.push_str("</manifest>");
+    Ok(xml)
 }
 
 fn mounts(text: &str) -> io::Result<String> {
@@ -247,6 +251,26 @@ pub(super) fn boot_id(logs: &Path) -> io::Result<()> {
     )
 }
 
+fn managed_framework() -> io::Result<String> {
+    let keystore = include_str!(
+        "../../../../tests/fixtures/system-server/android.system.keystore2-service.xml"
+    );
+    if sha256_hex(keystore.as_bytes())
+        != "d6b3ec8fd3bff9f57fb0c845843b0bab6221368b9e9819f1cabdb45c56064be9"
+    {
+        return Err(BAD.into());
+    }
+    compose(
+        include_str!("../../../../tests/fixtures/system-server/istats-framework-manifest.xml"),
+        &[
+            keystore,
+            include_str!(
+                "../../../../tests/fixtures/system-server/altitude-framework-manifest.xml"
+            ),
+        ],
+    )
+}
+
 pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
@@ -260,21 +284,10 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
     source(&root, "/apex/com.android.i18n/etc/icu/icudt75l.dat")?;
     writeln!(manifest, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
     data_geometry(&mut manifest)?;
-    let keystore = include_str!(
-        "../../../../tests/fixtures/system-server/android.system.keystore2-service.xml"
-    );
-    if sha256_hex(keystore.as_bytes())
-        != "d6b3ec8fd3bff9f57fb0c845843b0bab6221368b9e9819f1cabdb45c56064be9"
-    {
-        return Err(BAD.into());
-    }
-    let system = compose(
-        include_str!("../../../../tests/fixtures/system-server/istats-framework-manifest.xml"),
-        keystore,
-    )?;
+    let system = managed_framework()?;
     let health = include_str!("../../../../tests/fixtures/health/device-manifest.xml");
     let vendor = if matches!(phase, Phase::Preview(..)) {
-        compose(health, GRAPHICS)?
+        compose(health, &[GRAPHICS])?
     } else {
         health.to_owned()
     };
@@ -284,6 +297,23 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn managed_framework_only_declares_the_selected_services() {
+        let xml = managed_framework().unwrap();
+        for instance in [
+            "IStats/default",
+            "IKeystoreService",
+            "IAltitudeService/default",
+        ] {
+            assert_eq!(xml.matches(instance).count(), 1);
+        }
+        assert_eq!(xml.matches("<hal ").count(), 3);
+        assert_eq!(xml.matches("</manifest>").count(), 1);
+        assert!(!xml.contains("IVibratorControlService") && !xml.contains("IAllocator"));
+        assert!(compose(&xml, &["<manifest></manifest>"]).is_err());
+        assert!(compose(&xml, &["<hal format='aidl'>"]).is_err());
+    }
+
     #[test]
     fn boot_identity_is_created_only_once() -> io::Result<()> {
         visual_request::with_installed_code(|root, _, _| {

@@ -8,16 +8,19 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests/differential"))
 from service_inventory import binder
 from matriz_b2 import read
+from ofertas_g10 import resolve
+
+ALTITUDE = "android.frameworks.location.altitude.IAltitudeService/default"
 
 # Principal Binder names in the G11.1 subset. The component IDs come from B2.
 NAMES = ("activity", "activity_task", "display", "package", "user", "window", "input",
          "time_detector", "time_zone_detector", "network_time_update_service",
-         "textclassification", "media.camera.proxy", "hardware_properties")
+         "textclassification", "media.camera.proxy", "hardware_properties", ALTITUDE)
 
 
 def components():
     result = {}
-    for row in read("matriz-b2.tsv"):
+    for row in resolve(read("matriz-b2.tsv"), read("publicacoes-g10.tsv")):
         for name in row["nomes_binder"].split(";"):
             if name == "CAMERA_SERVICE_PROXY_BINDER_NAME":
                 name = "media.camera.proxy"  # r1 CameraServiceProxy.java:126,1052
@@ -107,8 +110,7 @@ def main():
             plan = json.loads((session / "regime.json").read_text())
             managed, offers, errors = observed(session)
             print(session.name, plan["regime"], "managed", managed, "observe_only", args.observe_only)
-            for name in (*NAMES, "consumer_ir", "tethering",
-                         "android.frameworks.location.altitude.IAltitudeService/default"):
+            for name in (*NAMES, "consumer_ir", "tethering"):
                 print(name, [o["owner_pid"] for o in offers if o["name"] == name])
             for number, tid, message in errors:
                 print("managed.stderr", number, "tid", tid, message)
