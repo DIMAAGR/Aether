@@ -3,7 +3,7 @@
 import unittest
 
 from visual_cohort import initial_layout
-from visual_regions import window_extent
+from visual_regions import window_extent, presentation_profile
 from visual_frames import layout_sequence, whole_extent
 
 
@@ -19,6 +19,23 @@ class VisualLayout(unittest.TestCase):
             for invalid in ("", marker * 2, marker.replace("55", "0"), marker.replace("APK", "other")):
                 with self.assertRaises(ValueError):
                     window_extent(invalid)
+
+    def test_geometry_does_not_certify_lifecycle_or_pixels(self):
+        trace = ("window backing scale=2.0\nwindow=9 source=APK RGBX=1271x2824\n"
+                 "drawable dropped frame=1\npresented=2 time=5.5\n")
+        allocator = ("allocator: allocated Layout { width: 1271, height: 2824, stride: 1272, "
+                     f"format: 2, usage: 2355, size: {1272*2824*4} }}\n")
+        profile = presentation_profile(trace, allocator)
+        self.assertEqual(profile["first_receipt"], 2)
+        self.assertFalse(profile["revoked"])
+        self.assertTrue(presentation_profile(trace + "revoked\n", allocator)["revoked"])
+        for bad in (trace.replace("time=5.5", "time=0"), trace.replace("1271", "1200"),
+                    trace.replace("presented=", "panel receipt="), trace.replace("scale=2.0", "scale=0")):
+            with self.assertRaises(ValueError):
+                presentation_profile(bad, allocator)
+        for bad in (allocator.replace("1272", "1271"), allocator.replace("format: 2", "format: 1")):
+            with self.assertRaises(ValueError):
+                presentation_profile(trace, bad)
 
     def test_whole_extent_is_the_display_at_an_r1_scale(self):
         for size in ("1080x2400", "1200x2667", "2160x4800"):

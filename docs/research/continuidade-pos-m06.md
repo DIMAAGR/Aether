@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4ac sobre fc861363**. [Quatro logs do Counter](../../tasks/evidencias/170/geometria.md). Geometria igual após AET-170, sem atribuição de causa para qualidade ou resize. Cinco controles locais. Prosseguir G6.7 e manter os controles visuais para D.
+
 20/12 · **G6.7h** sobre `300073d0`. [Lista completa do produto fixado](../../tasks/evidencias/169/pacotes-g6.md), 694 aprovados e dez ignorados. Mapear o consumidor e o ponto de publicação antes de escrever a lista. Aprofundar evidência visual do Counter.
 
 20/12 · **G6.6a e G10.3p sobre 7fd0c7f0**. [user 77](../../tasks/evidencias/169/pacotes-g6.md) no domínio visual após o build 67. 694 unitários passaram e nove ignorados. Exceção de prioridade da Fossify em Hybrid separada da aquisição de preferências. Retomar G6.7h, sem antecipar validação funcional.

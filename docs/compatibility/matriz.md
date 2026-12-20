@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-170 e AET-169 G12.4ac](../../tasks/evidencias/170/geometria.md) · A mesma geometria após a correção de compatibilidade ainda exige comparação dos pixels e do redimensionamento.
+
 [AET-169 · G6.7h](../../tasks/evidencias/169/pacotes-g6.md) · O modelo Rust reproduziu byte a byte os 14 registros de packages.list preservados da Fossify.
 
 [AET-169 G6.6a](../../tasks/evidencias/169/pacotes-g6.md) · user 77 do próprio processo condicionado a CE viva. Sem aceite da Fossify. A sessão Hybrid com exceção na thread de QueuedWork também não é positiva.

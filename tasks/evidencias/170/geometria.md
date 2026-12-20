@@ -32,3 +32,18 @@ A revisão de `b9f4fc45` restaurou os parâmetros `width` e `height` de `snapsho
 ## Perfil lógico comum
 
 20/12/2026 · [G12.4s](../169/vinculo-g12.md). O padrão de largura, altura e densidade lógica está em [display.profile](../../../src/core/app/display.profile). O broker usa o valor compilado e o adaptador do checkout lê o mesmo arquivo ao usar entrada interativa ou a geometria padrão de preview. Recompilar ao mudar o produto. O oráculo de visual_frames e as referências Swift continuam independentes. Sem ampliação do limite de resize. visual_identity_test.py 17/17 em 051553.o2w6t2eI. A verificação com os dois caminhos reais continua em D.
+
+## Counter · G12.4ac
+
+20/12/2026 · macOS ARM64, Android 15 r1. Inspeção offline sobre fc861363. O controle de geometria de visual_regions.py cruza uma alocação RGBX compatível, tamanho do buffer, stride, escala de backing e primeiro recibo válido de app. Não correlaciona o identificador individual do buffer nem decide conteúdo ou ciclo de vida. Em evidence-run 115238.5H3zZ65p passaram cinco unitários de visual_layout_test.py, inclusive descarte, tamanho inconsistente e revogação ausente. Em 115238.rEOEVSqG, python3 -B tests/differential/visual_regions.py --geometry-only nos diretórios de sessão abaixo saiu zero.
+
+| Sessão | Dimensões e stride | Bytes RGBX | Revogação |
+| --- | --- | ---: | --- |
+| 20261219-160644-capture-g9 / capture-00 / activity-cb8f031a33e8025a86e27e4b711b3e92 | 1200×2667, 1200 | 12801600 | sim |
+| 20261219-215927-discover-g10 / counter-00 / activity-a1f2241884fc1237025dc6375a1ab099 | 1080×2400, 1080 | 10368000 | sim |
+| QuickCore activity-09ef4f6806e0b5f2cb639e080c1d937c | 1080×2400, 1080 | 10368000 | não |
+| QuickCore activity-40a4a27fbd99da22c98784b4b0d3c571 | 1080×2400, 1080 | 10368000 | não |
+
+Nos quatro registros, backing 1, primeiro recibo do quadro 1, zero pedidos e recibos de resize. A diferença de resolução coincide com a mudança de compatibilidade entre G9 e G10. A referência posterior e os casos QuickCore têm a mesma geometria. Nos registros do SystemServer, managed.stderr mostra font_fallback.xml e fonts.xml, o worker mostra fonts.xml. Em QuickCore o worker lê ambos, coerente com o mapa nulo de [G12.4ab](../169/vinculo-g12.md). Isso não demonstra diferença na rasterização. Não alterar escala, antialiasing ou fallback por essa hipótese. Os dois QuickCore têm a exceção do ponteiro de [G10.3o](../169/operacoes-g10.md).
+
+Em D comparar drawable inicial, regiões de texto e botão, escala de backing e área efetiva da janela sobre o mesmo monitor. Executar controles independentes de resize sem toque e toque sem resize, seguidos do controle combinado. Conferir o contador, foco, cancelamento, pedido ao produtor, novo recibo e retirada. Preservar as referências de 0,9 e 1,0 no laboratório.
