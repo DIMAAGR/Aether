@@ -745,6 +745,7 @@ fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
             banner: app.resource(BANNER)?,
             show_user_icon: USER_NULL,
             archived: false,
+            metadata: None,
         },
         task_affinity,
         permission: app.string(PERMISSION)?,
@@ -886,8 +887,12 @@ fn install(info: &mut ApplicationInfo, code: &str, apk: &str, uid: i32, create_t
     info.create_timestamp = create_timestamp;
 }
 
+#[path = "app_provider.rs"]
+mod app_provider;
 #[path = "launcher.rs"]
 mod launcher;
+pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_info};
+
 #[path = "settings_provider.rs"]
 mod settings_provider;
 pub(crate) use launcher::{activity_info, launcher_info};

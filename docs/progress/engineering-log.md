@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.5b (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Fixed an initial fixture lifetime error. One additional offline test matched all three manifest entries on the installed APK and rejected a foreign UID. Binding and publication remain open. 696 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.5a (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The app can query its own launcher pair without requesting either product inventory. The discovery trace only establishes the count. 695 passed, ten ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -4,7 +4,7 @@
 //! the one the reference SystemServer gave for the same data.
 //!
 //! Only the shapes the reference produced for an admitted app are accepted:
-//! component arrays, signatures, metadata bundles, shared libraries and
+//! component arrays, signatures, non-string metadata, shared libraries and
 //! squashed back references are refused as unsupported rather than skipped.
 #![cfg_attr(
     not(any(test, feature = "keystore")),
@@ -15,7 +15,7 @@
 )]
 #[cfg(test)]
 use crate::subsystems::android::binder::wire::Reader;
-use crate::subsystems::android::binder::wire::Writer;
+use crate::subsystems::android::binder::{bundle, wire::Writer};
 #[cfg(test)]
 use std::io::{self, ErrorKind};
 
@@ -167,6 +167,7 @@ pub(crate) struct ItemInfo {
     pub(crate) banner: i32,
     pub(crate) show_user_icon: i32,
     pub(crate) archived: bool,
+    pub(crate) metadata: Option<Box<[(String, String)]>>,
 }
 
 impl ItemInfo {
@@ -181,7 +182,17 @@ impl ItemInfo {
         }
         let non_localized_label = r.s8()?;
         let (icon, logo) = (r.int()?, r.int()?);
-        r.absent()?; // metaData Bundle
+        let metadata = bundle::read(r.0)?
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|(key, value)| match value {
+                        bundle::Value::String(s) => Ok((key, s)),
+                        _ => Err(unsupported()),
+                    })
+                    .collect::<io::Result<Box<[_]>>>()
+            })
+            .transpose()?;
         Ok(Self {
             name,
             package_name,
@@ -192,6 +203,7 @@ impl ItemInfo {
             banner: r.int()?,
             show_user_icon: r.int()?,
             archived: r.flag()?,
+            metadata,
         })
     }
 
@@ -203,7 +215,20 @@ impl ItemInfo {
         w.s8(self.non_localized_label.as_deref());
         w.int(self.icon);
         w.int(self.logo);
-        w.absent();
+        if let Some(items) = &self.metadata {
+            let values: Vec<Vec<u16>> = items
+                .iter()
+                .map(|(_, s)| s.encode_utf16().collect())
+                .collect();
+            let entries = items
+                .iter()
+                .zip(&values)
+                .map(|((key, _), value)| (key.as_str(), bundle::Reply::String(Some(value))))
+                .collect();
+            bundle::write(w.0, entries);
+        } else {
+            w.absent();
+        }
         w.int(self.banner);
         w.int(self.show_user_icon);
         w.flag(self.archived);

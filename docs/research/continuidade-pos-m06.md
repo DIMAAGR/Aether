@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.5b** sobre `d603186a`. [Consulta de provedor privado](../../tasks/evidencias/169/pacotes-g6.md), 696 aprovados e onze ignorados. G12.2af com AMS 31 antes da lista. Manter a restrição de nice até decisão do mantenedor sobre ADR 021 e AET-030.
+
 20/12 · **G6.5a** sobre `e95a1e5a`. [Consulta de Activity pelo proprietário](../../tasks/evidencias/169/pacotes-g6.md), 695 aprovados e dez ignorados. Investigar os consumidores de 14, 15 e 35 e distinguir as consultas da publicação por AMS 31.
 
 20/12 · **G12.4ac sobre fc861363**. [Quatro logs do Counter](../../tasks/evidencias/170/geometria.md). Geometria igual após AET-170, sem atribuição de causa para qualidade ou resize. Cinco controles locais. Prosseguir G6.7 e manter os controles visuais para D.

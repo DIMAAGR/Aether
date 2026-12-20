@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.5b](../../tasks/evidencias/169/pacotes-g6.md) · IPackageManager 15 responde pelo provedor privado único do próprio processo com metadados de texto sob demanda.
+
 [AET-169 · G6.5a](../../tasks/evidencias/169/pacotes-g6.md) · A autoridade de pacotes atende IPackageManager 11 para o launcher próprio e o destino declarado do alias no usuário 0.
 
 [AET-170 e AET-169 G12.4ac](../../tasks/evidencias/170/geometria.md) · A mesma geometria após a correção de compatibilidade ainda exige comparação dos pixels e do redimensionamento.

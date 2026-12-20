@@ -25,7 +25,7 @@ const VAL_PARCELABLE: i32 = 4;
 const VAL_LONG: i32 = 6;
 const VAL_FLOAT: i32 = 7;
 const VAL_BOOLEAN: i32 = 9;
-const MAX_ENTRIES: i32 = 64;
+pub(crate) const MAX_ENTRIES: i32 = 64;
 
 fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()

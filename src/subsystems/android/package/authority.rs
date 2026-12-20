@@ -32,6 +32,7 @@ pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
 const GET_PACKAGE_INFO: u32 = 3;
 const GET_APPLICATION_INFO: u32 = 9;
 const GET_ACTIVITY_INFO: u32 = 11;
+const GET_PROVIDER_INFO: u32 = 15;
 const GET_PACKAGES_FOR_UID: u32 = 20;
 const HAS_SYSTEM_FEATURE: u32 = 104;
 const NOTIFY_DEX_LOAD: u32 = 110;
@@ -39,7 +40,8 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 8] = [
+const ANSWERED: [u32; 9] = [
+    GET_PROVIDER_INFO,
     GET_ACTIVITY_INFO,
     GET_PACKAGE_INFO,
     GET_APPLICATION_INFO,
@@ -105,7 +107,7 @@ impl PackageAuthority {
     }
 
     fn info(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
-        let component = call.code == GET_ACTIVITY_INFO;
+        let component = matches!(call.code, GET_ACTIVITY_INFO | GET_PROVIDER_INFO);
         if component && request.i32().map_err(malformed)? != 1 {
             return Err(Refusal::Exception(
                 EX_BAD_PARCELABLE,
@@ -127,27 +129,40 @@ impl PackageAuthority {
         let package = self.own(call.uid, &name)?;
         let refused = |error: io::Error| unanswered(error.to_string());
         let now = (self.uptime_millis)().map_err(refused)?;
-        Ok(if call.code == GET_PACKAGE_INFO {
+        if call.code == GET_PACKAGE_INFO {
             let info = app_info::package_info(&package.manifest, &package.state, flags, now)
                 .map_err(refused)?;
-            parcel_info::package_reply(Some(&info))
+            return Ok(parcel_info::package_reply(Some(&info)));
+        }
+        let app_flags = if call.code == GET_PROVIDER_INFO {
+            flags & !app_info::GET_URI_PERMISSION_PATTERNS
         } else {
-            let info = app_info::application_info(&package.manifest, &package.state, flags, now)
-                .map_err(refused)?;
-            if let Some(class) = class {
-                let activity =
-                    app_info::activity_info(&package.manifest, &info, self.low_ram, &class, flags)
-                        .map_err(refused)?;
-                let mut reply = Writer::default();
-                reply.i32(0).i32(i32::from(activity.is_some()));
-                if let Some(activity) = activity {
-                    activity.write_to(&mut reply);
-                }
-                reply.bytes
-            } else {
-                parcel_info::application_reply(Some(&info))
+            flags
+        };
+        let info = app_info::application_info(&package.manifest, &package.state, app_flags, now)
+            .map_err(refused)?;
+        let Some(class) = class else {
+            return Ok(parcel_info::application_reply(Some(&info)));
+        };
+        let mut reply = Writer::default();
+        reply.i32(0);
+        if call.code == GET_PROVIDER_INFO {
+            let provider =
+                app_info::provider_info(&package.manifest, info, &class, flags).map_err(refused)?;
+            reply.i32(i32::from(provider.is_some()));
+            if let Some(provider) = provider {
+                provider.write_to(&mut reply);
             }
-        })
+        } else {
+            let activity =
+                app_info::activity_info(&package.manifest, &info, self.low_ram, &class, flags)
+                    .map_err(refused)?;
+            reply.i32(i32::from(activity.is_some()));
+            if let Some(activity) = activity {
+                activity.write_to(&mut reply);
+            }
+        }
+        Ok(reply.bytes)
     }
 
     fn dispatch(&self, call: &Call<'_>) -> Result<Vec<u8>, Refusal> {
@@ -161,7 +176,7 @@ impl PackageAuthority {
         let mut reply = Writer::default();
         reply.i32(0);
         match call.code {
-            GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO => {
+            GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_PROVIDER_INFO => {
                 return self.info(call, &mut request);
             }
             GET_PACKAGES_FOR_UID => {
@@ -456,9 +471,14 @@ mod tests {
         }
         let expected: BTreeSet<u32> = ANSWERED
             .into_iter()
-            .filter(|code| !matches!(*code, NOTIFY_DEX_LOAD | GET_ACTIVITY_INFO))
+            .filter(|code| {
+                !matches!(
+                    *code,
+                    NOTIFY_DEX_LOAD | GET_ACTIVITY_INFO | GET_PROVIDER_INFO
+                )
+            })
             .collect();
-        // G5 excludes notifyDexLoad (oneway). G10 counts getActivityInfo without payloads.
+        // G5 excludes notifyDexLoad (oneway). G10 counts component lookups without payloads.
         assert_eq!(answered, expected);
     }
 
@@ -532,6 +552,56 @@ mod tests {
                 exception(&owner.answer(&call(GET_ACTIVITY_INFO, UID, &bytes)).bytes),
                 EX_BAD_PARCELABLE
             );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires installed Fossify Calculator APK"]
+    fn provider_query_from_installed_apk() {
+        let mut owner = authority(Arc::new(AtomicI64::new(42)));
+        let path = std::env::var_os("AETHER_LIST_APK").unwrap();
+        let manifest = inspection::inspect_file(std::path::Path::new(&path))
+            .unwrap()
+            .manifest;
+        assert_eq!(manifest.package, "org.fossify.math");
+        owner.packages[0].state.code_path =
+            app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
+        owner.packages[0].manifest = manifest;
+        let mut query = Writer::default();
+        query
+            .interface(DESCRIPTOR)
+            .i32(1)
+            .string("org.fossify.math")
+            .string("androidx.startup.InitializationProvider")
+            .i64(app_info::GET_META_DATA)
+            .i32(0);
+        assert_eq!(
+            exception(
+                &owner
+                    .answer(&call(GET_PROVIDER_INFO, UID + 1, &query.bytes))
+                    .bytes
+            ),
+            EX_UNSUPPORTED_OPERATION
+        );
+        let reply = owner.answer(&call(GET_PROVIDER_INFO, UID, &query.bytes));
+        let mut reader = Reader::new(&reply.bytes);
+        assert_eq!(reader.i32().unwrap(), 0);
+        assert_eq!(reader.i32().unwrap(), 1);
+        let info = parcel_info::ProviderInfo::read_from(&mut reader).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!(
+            info.authority.as_deref(),
+            Some("org.fossify.math.androidx-startup")
+        );
+        assert!(!info.component.exported);
+        let metadata = info.component.item.metadata.unwrap();
+        assert_eq!(metadata.len(), 3);
+        for class in [
+            "androidx.emoji2.text.EmojiCompatInitializer",
+            "androidx.lifecycle.ProcessLifecycleInitializer",
+            "androidx.profileinstaller.ProfileInstallerInitializer",
+        ] {
+            assert!(metadata.contains(&(class.into(), "androidx.startup".into())));
         }
     }
 

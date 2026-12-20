@@ -109,12 +109,20 @@ pub(super) struct Declared {
     /// answers depend on it.
     pub(super) application_metadata: bool,
     pub(super) component_properties: bool,
+    /// Only a single provider with leaf metadata can be projected.
+    pub(super) private_provider: Option<ProviderDeclaration>,
     /// `<uses-permission>`, `<uses-permission-sdk-23>` and
     /// `<uses-permission-sdk-m>`, in manifest order, with the tag.
     pub(super) uses_permissions: Vec<(String, Vec<Attribute>)>,
     /// `<permission>` declarations.
     pub(super) permissions: Vec<Vec<Attribute>>,
     pub(super) unmodelled: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ProviderDeclaration {
+    pub(super) attributes: Vec<Attribute>,
+    pub(super) metadata: Vec<Vec<Attribute>>,
 }
 
 /// `<manifest>` and `<application>` children that would change a package
@@ -215,6 +223,15 @@ fn parse_as(
                     return Err(format!("XML com mais de {MAX_DEPTH} níveis"));
                 }
                 let parent = stack.last().map(String::as_str);
+                if stack.get(2).is_some_and(|s| s == "provider") && !capture_provider {
+                    if stack.len() == 3 && name == "meta-data" {
+                        if let Some(declaration) = &mut manifest.declared.private_provider {
+                            declaration.metadata.push(attributes.clone());
+                        }
+                    } else {
+                        manifest.declared.private_provider = None;
+                    }
+                }
                 if activity.is_some() {
                     let plain = match (stack.len(), parent, name.as_str()) {
                         (3, Some("activity" | "activity-alias"), "intent-filter")
@@ -313,6 +330,13 @@ fn parse_as(
                             "service" => manifest.services += 1,
                             "provider" => {
                                 manifest.providers += 1;
+                                if !capture_provider {
+                                    manifest.declared.private_provider = (manifest.providers == 1)
+                                        .then(|| ProviderDeclaration {
+                                            attributes: attributes.clone(),
+                                            metadata: Vec::new(),
+                                        });
+                                }
                                 if let Some(out) = provider.take() {
                                     out.clone_from(attributes);
                                 }
@@ -555,7 +579,7 @@ mod tests {
     // A tree element: name, android: attributes, children.
     struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
 
-    const IDS: [(&str, u32); 10] = [
+    const IDS: [(&str, u32); 12] = [
         ("theme", 0x0101_0000),
         ("icon", 0x0101_0002),
         ("exported", 0x0101_0010),
@@ -565,6 +589,8 @@ mod tests {
         ("process", 0x0101_0011),
         ("targetActivity", 0x0101_0202),
         ("versionCode", 0x0101_021b),
+        ("authorities", 0x0101_0018),
+        ("value", 0x0101_0024),
         ("package", 0),
     ];
 
@@ -701,6 +727,83 @@ mod tests {
             let manifest = read(entries);
             assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
             assert!(manifest.declared.launcher.is_none());
+        }
+    }
+
+    #[test]
+    fn private_provider_only_projects_requested_metadata() {
+        use crate::android::binder::wire::{Reader, Writer};
+        use crate::android::package::{
+            app_info::{GET_META_DATA, GET_URI_PERMISSION_PATTERNS, provider_info},
+            parcel_info::{ApplicationInfo, ItemInfo, ProviderInfo},
+        };
+        let item = || {
+            E(
+                "meta-data",
+                vec![("name", V::S("dev.calc.Init")), ("value", V::S("init"))],
+                vec![],
+            )
+        };
+        let provider = |exported, children| {
+            E(
+                "provider",
+                vec![
+                    ("name", V::S(".Startup")),
+                    ("authorities", V::S("dev.calc.init")),
+                    ("exported", V::B(exported)),
+                ],
+                children,
+            )
+        };
+        let manifest = |children| {
+            parse(&compile(
+                &E("manifest", vec![], vec![E("application", vec![], children)]),
+                "dev.calc",
+            ))
+            .unwrap()
+        };
+        let app = ApplicationInfo {
+            enabled: true,
+            item: ItemInfo {
+                package_name: Some("dev.calc".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lookup = |manifest: &Manifest, flags| {
+            provider_info(manifest, app.clone(), "dev.calc.Startup", flags)
+        };
+        let single = manifest(vec![provider(false, vec![item()])]);
+        let bind = lookup(&single, GET_URI_PERMISSION_PATTERNS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bind.component.item.metadata, None);
+        assert_eq!(bind.uri_permission_patterns, Some(()));
+        assert!(!bind.component.exported);
+        assert_eq!(bind.authority.as_deref(), Some("dev.calc.init"));
+        let info = lookup(&single, GET_META_DATA).unwrap().unwrap();
+        assert_eq!(info.uri_permission_patterns, None);
+        assert_eq!(
+            info.component.item.metadata.as_deref().unwrap(),
+            [("dev.calc.Init".into(), "init".into())]
+        );
+        let mut writer = Writer::default();
+        info.write_to(&mut writer);
+        let mut reader = Reader::new(&writer.bytes);
+        assert_eq!(ProviderInfo::read_from(&mut reader).unwrap(), info);
+        assert!(reader.is_empty());
+        assert_eq!(lookup(&single, 0x80000).unwrap(), None);
+        assert!(provider_info(&single, app.clone(), "other", 0).is_err());
+        for entries in [
+            vec![provider(true, vec![])],
+            vec![provider(false, vec![]), provider(false, vec![])],
+            vec![provider(false, vec![item(), item()])],
+            vec![provider(
+                false,
+                vec![E("grant-uri-permission", vec![], vec![])],
+            )],
+        ] {
+            assert!(lookup(&manifest(entries), GET_META_DATA).is_err());
         }
     }
 
