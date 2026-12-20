@@ -410,18 +410,42 @@ mod tests {
         let (resume, restored) = std::sync::mpsc::channel();
         let child = std::thread::Builder::new()
             .spawn(move || {
+                let inherited = observe();
+                ready.send(inherited).unwrap();
+                restored.recv().unwrap();
+                let independent = observe();
+                // Contrast inheritance with a new request from the child.
+                // The parent has already withdrawn its own request.
+                assert_ne!(independent.0.qos, 0);
+                request_self_qos(USER_INITIATED, 0);
                 ready.send(observe()).unwrap();
                 restored.recv().unwrap();
-                observe()
+                request_self_qos(independent.0.qos, independent.0.relative);
+                (independent, observe())
             })
             .unwrap();
         let initial = wait.recv().unwrap();
         request_self_qos(before.0.qos, before.0.relative);
         let after = observe();
         resume.send(()).unwrap();
-        let final_child = child.join().unwrap();
-        eprintln!("parent={before:?}/{raised:?}/{after:?}");
-        eprintln!("control={control:?} child={initial:?}/{final_child:?}");
+        let child_request = wait.recv().unwrap();
+        let parent_during_child = observe();
+        resume.send(()).unwrap();
+        let (independent, final_child) = child.join().unwrap();
+        eprintln!("parent={before:?}/{raised:?}/{after:?}/{parent_during_child:?}");
+        eprintln!(
+            "control={control:?} child={initial:?}/{independent:?}/{child_request:?}/{final_child:?}"
+        );
+        assert_eq!(independent.0, initial.0);
+        assert_eq!(parent_during_child.0, before.0);
+        assert_eq!(
+            child_request.0,
+            Native {
+                qos: USER_INITIATED,
+                relative: 0,
+                ..independent.0
+            }
+        );
         assert_eq!(initial.0, control.0);
         assert_eq!(raised.0.qos, USER_INITIATED);
         assert_eq!(after.0, before.0);

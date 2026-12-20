@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Distinguish Java thread inheritance from a caller-only priority request (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The Android app-UID control distinguished Java inheritance from native caller priority. Six Darwin policy tests and the negative app authorization control passed. The new child requested its own QoS and restored it without changing its parent.
+
 ### AET-169 · Record foreground HandlerThread behavior under a dedicated Android app UID (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). A standalone Android 15 app observed foreground nice 0 to −2 to 0, a Java child at 0 and the instrumentation creator unchanged at −8. Three parser tests and three retention tests passed. No Aether scheduling permission changed.

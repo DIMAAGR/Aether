@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3ah · Herança Java e prioridade da thread**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Sem concessão nova para prioridade. A referência G10.3ah separa o campo Java do nice. Próximo recorte independente de instrumentação G12.2ah.
+
 20/12 · **G10.3ag · Prioridade da própria HandlerThread**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Confrontar G10.3ag com G10.3x sem equiparar QoS solicitada e nice. Manter recusa no Aether e comparar o caminho ART da filha.
 
 20/12 · **G11.14 · Oferta, limpeza e falha de thread**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.14 não transfere serviços. Ofertas não demonstram prontidão. Reter 220708 para D, preservar restrição de prioridade e preparar a referência por thread.

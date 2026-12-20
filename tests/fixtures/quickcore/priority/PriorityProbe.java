@@ -21,7 +21,8 @@ public final class PriorityProbe extends Instrumentation {
         } catch (IOException e) {
             groups = "unavailable-" + e.getClass().getSimpleName();
         }
-        return Process.myUid() + "," + tid + "," + Process.getThreadPriority(tid) + "," + groups;
+        return Process.myUid() + "," + tid + "," + Process.getThreadPriority(tid)
+                + "," + Thread.currentThread().getPriority() + "," + groups;
     }
 
     private static final class Worker extends HandlerThread {
@@ -38,17 +39,30 @@ public final class PriorityProbe extends Instrumentation {
             super.run();
         }
 
-        @Override protected void onLooperPrepared() {
-            states.putString("foreground", sample());
-            Thread child = new Thread(() -> states.putString("child", sample()));
+        private void observeChild(String label) {
+            Thread child = new Thread(() -> states.putString(label, sample()));
             child.start();
             try {
                 child.join();
             } catch (InterruptedException e) {
                 throw new AssertionError(e);
             }
+        }
+
+        @Override protected void onLooperPrepared() {
+            states.putString("foreground", sample());
+            observeChild("child");
             Process.setThreadPriority(original);
             states.putString("restored", sample());
+            int initial = getPriority();
+            try {
+                setPriority(Thread.NORM_PRIORITY + 1);
+                states.putString("managed", sample());
+                observeChild("managedChild");
+            } finally {
+                setPriority(initial);
+            }
+            states.putString("managedRestored", sample());
             quit();
         }
     }
