@@ -3,7 +3,7 @@
 //! and `bindApplication` carry. A value of another type is refused, never
 //! skipped: most types carry no length.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"

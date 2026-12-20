@@ -5,7 +5,7 @@
 //! This first part holds the r1 parcel codecs the authority writes to the
 //! app: `bindApplication`, `scheduleTransaction` and what they carry.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"

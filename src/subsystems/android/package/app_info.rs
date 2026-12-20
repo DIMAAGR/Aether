@@ -9,7 +9,7 @@
 //! request flag that asks for components, signatures or permissions is never
 //! answered as if it were absent.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
@@ -255,6 +255,10 @@ pub(crate) struct PackageState {
 
 /// `PackageManagerServiceUtils.getNextCodePath`: two levels named from 16
 /// random bytes each, URL-safe Base64 with padding.
+#[cfg_attr(
+    all(not(test), feature = "keystore"),
+    expect(dead_code, reason = "G6.7 package writer")
+)]
 pub(crate) fn code_path(package: &str, first: &[u8; 16], second: &[u8; 16]) -> String {
     format!(
         "/data/app/~~{}/{package}-{}",
@@ -263,6 +267,10 @@ pub(crate) fn code_path(package: &str, first: &[u8; 16], second: &[u8; 16]) -> S
     )
 }
 
+#[cfg_attr(
+    all(not(test), feature = "keystore"),
+    expect(dead_code, reason = "G6.7 package writer")
+)]
 fn base64_url(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);

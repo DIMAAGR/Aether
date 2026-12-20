@@ -7,24 +7,31 @@
 //! component arrays, signatures, metadata bundles, shared libraries and
 //! squashed back references are refused as unsupported rather than skipped.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
-use crate::subsystems::android::binder::wire::{Reader, Writer};
+#[cfg(test)]
+use crate::subsystems::android::binder::wire::Reader;
+use crate::subsystems::android::binder::wire::Writer;
+#[cfg(test)]
 use std::io::{self, ErrorKind};
 
+#[cfg(test)]
 fn bad() -> io::Error {
     ErrorKind::InvalidData.into()
 }
+#[cfg(test)]
 fn unsupported() -> io::Error {
     ErrorKind::Unsupported.into()
 }
 
+#[cfg(test)]
 struct In<'r, 'a>(&'r mut Reader<'a>);
 
+#[cfg(test)]
 impl In<'_, '_> {
     fn int(&mut self) -> io::Result<i32> {
         self.0.i32()
@@ -163,6 +170,7 @@ pub(crate) struct ItemInfo {
 }
 
 impl ItemInfo {
+    #[cfg(test)]
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         let name = r.s8()?;
         let package_name = r.s8()?;
@@ -282,6 +290,7 @@ pub(crate) struct ApplicationInfo {
 
 impl ApplicationInfo {
     /// `ApplicationInfo.writeToParcel` inside a larger parcel.
+    #[cfg(test)]
     pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
         Self::read(&mut In(reader))
     }
@@ -290,6 +299,7 @@ impl ApplicationInfo {
         self.write(&mut Out(writer));
     }
 
+    #[cfg(test)]
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         // maybeWriteSquashed: 0 is a first, unsquashed write.
         if r.int()? != 0 {
@@ -605,6 +615,7 @@ pub(crate) struct PackageInfo {
 }
 
 impl PackageInfo {
+    #[cfg(test)]
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         let package_name = r.s8()?;
         let split_names = r.s8_array()?;
@@ -752,6 +763,7 @@ pub(crate) struct ComponentInfo {
 }
 
 impl ComponentInfo {
+    #[cfg(test)]
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         Ok(Self {
             item: ItemInfo::read(r)?,
@@ -814,6 +826,7 @@ pub(crate) struct ActivityInfo {
 }
 
 impl ActivityInfo {
+    #[cfg(test)]
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         let float = |r: &mut In<'_, '_>| r.int().map(|bits| f32::from_bits(bits as u32));
         let mut info = Self {
@@ -901,6 +914,7 @@ impl ActivityInfo {
     }
 
     /// `ActivityInfo.writeToParcel` inside a larger parcel.
+    #[cfg(test)]
     pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
         Self::read(&mut In(reader))
     }
@@ -932,6 +946,7 @@ pub(crate) struct ProviderInfo {
 }
 
 impl ProviderInfo {
+    #[cfg(test)]
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         let component = ComponentInfo::read(r)?;
         let authority = r.s8()?;
@@ -979,6 +994,7 @@ impl ProviderInfo {
     }
 
     /// `ProviderInfo.writeToParcel` inside a larger parcel.
+    #[cfg(test)]
     pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
         Self::read(&mut In(reader))
     }
@@ -989,6 +1005,7 @@ impl ProviderInfo {
 }
 
 /// An AIDL reply carrying `@nullable` typed results: status, then presence.
+#[cfg(test)]
 fn reply_of<T>(
     bytes: &[u8],
     read: impl FnOnce(&mut In<'_, '_>) -> io::Result<T>,
@@ -1013,6 +1030,7 @@ fn reply_with(write: impl FnOnce(&mut Out<'_>)) -> Vec<u8> {
     writer.bytes
 }
 
+#[cfg(test)]
 pub(crate) fn read_application_reply(bytes: &[u8]) -> io::Result<Option<ApplicationInfo>> {
     reply_of(bytes, ApplicationInfo::read)
 }
@@ -1027,6 +1045,7 @@ pub(crate) fn application_reply(info: Option<&ApplicationInfo>) -> Vec<u8> {
     })
 }
 
+#[cfg(test)]
 pub(crate) fn read_package_reply(bytes: &[u8]) -> io::Result<Option<PackageInfo>> {
     reply_of(bytes, PackageInfo::read)
 }

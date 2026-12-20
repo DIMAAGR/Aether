@@ -10,7 +10,7 @@
 //! A compat-scaled app sees the display through its inverse scale, as r1
 //! `InsetsState.scale` does; [`InsetsState::for_display`] takes it.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"

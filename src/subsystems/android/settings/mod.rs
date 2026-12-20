@@ -9,7 +9,7 @@
 //! the secure and system tables, the config table and the other provider
 //! codes. Instant apps are not admitted, so their allowlist is not modelled.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"

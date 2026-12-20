@@ -1,17 +1,19 @@
 //! `IApplicationThread.scheduleTransaction` (code 54, one-way): the r1
 //! `ClientTransaction` with the items an activity start, focus change and
 //! finish use. Other items are not written.
+#[cfg(test)]
+use super::configuration::present;
 use super::{
-    configuration::{Configuration, Rect, present},
+    configuration::{Configuration, Rect},
     intent::Intent,
 };
+#[cfg(test)]
+use crate::subsystems::android::binder::wire::Reader;
 use crate::subsystems::android::{
-    binder::{
-        host_service::push_binder,
-        wire::{Reader, Writer},
-    },
+    binder::{host_service::push_binder, wire::Writer},
     package::parcel_info::ActivityInfo,
 };
+#[cfg(test)]
 use std::io::{self, ErrorKind};
 
 pub(crate) const SCHEDULE_TRANSACTION: u32 = 54;
@@ -221,6 +223,7 @@ pub(crate) fn schedule(items: &[Item]) -> (Vec<u8>, Vec<u64>) {
 
 /// Reads back what [`schedule`] writes, for the comparison with the
 /// reference. Binder objects are skipped and come back as `Node(0)`.
+#[cfg(test)]
 pub(crate) fn read_schedule(bytes: &[u8]) -> io::Result<Vec<Item>> {
     let bad = || io::Error::from(ErrorKind::InvalidData);
     let mut r = Reader::new(bytes);
@@ -269,6 +272,7 @@ pub(crate) fn read_schedule(bytes: &[u8]) -> io::Result<Vec<Item>> {
     Ok(items)
 }
 
+#[cfg(test)]
 fn token(r: &mut Reader<'_>) -> io::Result<Token> {
     let object = r.take(28)?;
     if object[..4] != TYPE_BINDER.to_le_bytes() && object[..4] != 0x7368_2a85u32.to_le_bytes() {
@@ -281,6 +285,7 @@ fn token(r: &mut Reader<'_>) -> io::Result<Token> {
     })
 }
 
+#[cfg(test)]
 fn rect(r: &mut Reader<'_>) -> io::Result<Rect> {
     Ok(Rect {
         left: r.i32()?,
@@ -290,6 +295,7 @@ fn rect(r: &mut Reader<'_>) -> io::Result<Rect> {
     })
 }
 
+#[cfg(test)]
 fn read_launch(r: &mut Reader<'_>) -> io::Result<LaunchActivity> {
     let unsupported = || io::Error::from(ErrorKind::Unsupported);
     let activity_token = token(r)?;

@@ -327,3 +327,9 @@ A consulta ao inventário depende dos pins compilados e não inicia processo nem
 A sessão oferece as cinco fachadas do G10.1 conforme Settings, associadas ao mesmo PID e UID do display. O manifesto distingue as ofertas da transferência de responsabilidades. A projeção de serviços comuns filtra voiceinteraction e a inscrição de IME retém um cliente somente até a morte ou o encerramento. Testes locais para configurações não padrão e retirada única. Ver G10.3k. Auditoria 094534.KRZAZBtc com --force-warn dead-code encontrou leitores diferenciais e o envio de TouchMode ainda sem consumidor no produto.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (679 passaram e nove ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 094500.oFZxKRkv, 094501.7VZuKaYb, 094539.4SLGDLPi e 094608.pGZzqwAT. Saídas zero. Sem boot ou aceite.
+
+## Leitores diferenciais fora do executável (G12.2aa)
+
+Os codecs de configuração, Intent, transações, PackageInfo e seus tipos aninhados agora compilam seus leitores exclusivos de comparação apenas nos testes. Mantidos os leitores de produção, inclusive Rect. Retiradas as expectativas de módulo no produto com keystore. Sem keystore a entrada visual não existe. No produto restam duas pendências localizadas de integração, geração do caminho em G6.7 e evento TouchMode em G12.5. cargo check --release --features keystore --lib 094807.TI2ttwem saiu zero sem avisos. Inventário 094534.KRZAZBtc antes da separação.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (679 passaram e nove ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 094708.PDNRhxrl, 094708.JNPZL09a, 094747.JYvJPutt e 094755.5Jp7FfC3. Saídas zero. Sem boot ou aceite.

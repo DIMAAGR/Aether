@@ -2,11 +2,12 @@
 //! action, type, identifier, flags, package, component and categories.
 //! Data URIs, source bounds, selectors, clip data, extras and original
 //! intents are refused as unsupported rather than skipped.
-use super::configuration::{put_string8, string8};
-use crate::subsystems::android::binder::{
-    bundle,
-    wire::{Reader, Writer},
-};
+use super::configuration::put_string8;
+#[cfg(test)]
+use super::configuration::string8;
+#[cfg(test)]
+use crate::subsystems::android::binder::wire::Reader;
+use crate::subsystems::android::binder::{bundle, wire::Writer};
 use std::io::{self, ErrorKind};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -28,6 +29,7 @@ fn unsupported() -> io::Error {
     ErrorKind::Unsupported.into()
 }
 
+#[cfg(test)]
 fn none(reader: &mut Reader<'_>, absent: i32) -> io::Result<()> {
     if reader.i32()? != absent {
         return Err(unsupported());
@@ -84,6 +86,7 @@ impl Intent {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
         let action = string8(reader)?;
         none(reader, 0)?; // Uri.writeToParcel(null)

@@ -15,7 +15,7 @@
 //! The HMAC stays zero: r1 apps only check it through
 //! `InputManager.verifyInputEvent`, which this recorte does not offer.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
@@ -106,6 +106,7 @@ impl Coords {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn get(&self, axis: u32) -> Option<f32> {
         if axis >= AXIS_LIMIT || self.bits & Self::bit(axis) == 0 {
             return None;
@@ -147,8 +148,18 @@ pub(crate) struct Motion {
 pub(crate) enum Outgoing {
     Key(Key),
     Motion(Motion),
-    Focus { event_id: i32, has_focus: bool },
-    TouchMode { event_id: i32, in_touch_mode: bool },
+    Focus {
+        event_id: i32,
+        has_focus: bool,
+    },
+    #[cfg_attr(
+        all(not(test), feature = "keystore"),
+        expect(dead_code, reason = "G12.5 touch mode producer")
+    )]
+    TouchMode {
+        event_id: i32,
+        in_touch_mode: bool,
+    },
 }
 
 struct Body(Vec<u8>);

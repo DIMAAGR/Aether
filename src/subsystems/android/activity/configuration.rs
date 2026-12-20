@@ -7,6 +7,7 @@ fn bad() -> io::Error {
     ErrorKind::InvalidData.into()
 }
 
+#[cfg(test)]
 pub(super) fn float(reader: &mut Reader<'_>) -> io::Result<f32> {
     Ok(f32::from_bits(reader.i32()? as u32))
 }
@@ -16,6 +17,7 @@ pub(super) fn put_float(writer: &mut Writer, value: f32) {
 }
 
 /// `Parcel.writeTypedObject` presence.
+#[cfg(test)]
 pub(super) fn present(reader: &mut Reader<'_>) -> io::Result<bool> {
     match reader.i32()? {
         0 => Ok(false),
@@ -25,6 +27,7 @@ pub(super) fn present(reader: &mut Reader<'_>) -> io::Result<bool> {
 }
 
 /// `Parcel.writeString8`.
+#[cfg(test)]
 pub(super) fn string8(reader: &mut Reader<'_>) -> io::Result<Option<String>> {
     let n = reader.i32()?;
     if n == -1 {
@@ -86,6 +89,7 @@ pub(crate) struct WindowConfiguration {
 }
 
 impl WindowConfiguration {
+    #[cfg(test)]
     fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
         Ok(Self {
             bounds: Rect::read(reader)?,
@@ -298,6 +302,7 @@ impl Configuration {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
         let font_scale = float(reader)?;
         let mcc = reader.i32()?;
@@ -381,6 +386,7 @@ pub(crate) struct CompatibilityInfo {
 }
 
 impl CompatibilityInfo {
+    #[cfg(test)]
     pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
         Ok(Self {
             flags: reader.i32()?,
