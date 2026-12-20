@@ -140,8 +140,10 @@ mod regime;
 mod reuse;
 mod role_apex;
 mod snapshot;
+pub mod startup;
 mod system_profile;
 mod trace_match;
+use startup::{Record, Window};
 mod visual;
 mod visual_request;
 mod volume;
@@ -206,7 +208,9 @@ fn execute(
             &store,
             &client,
             &digest,
-            fixture.map_or(Phase::Open, |_| Phase::Preview(hold, None)),
+            fixture.map_or(Phase::Open, |_| {
+                Phase::Preview(hold.map(Window::Interactive), None)
+            }),
             LaunchLogs::Full,
             None,
         );
@@ -287,7 +291,7 @@ fn provision(
     ))
 }
 
-// Full diagnostics only. Darwin uptime matches Python mach_absolute_time
+// Darwin uptime matches Python mach_absolute_time
 // and Metal presentedTime, including their exclusion of system sleep.
 fn uptime_ns() -> io::Result<i64> {
     let (seconds, nanos) = process::clock_time(process::Clock::UptimeRaw)?;
@@ -302,11 +306,11 @@ struct Launch {
 }
 
 #[derive(PartialEq)]
-enum Phase {
+enum Phase<'a> {
     Install,
     Prepare,
     Open,
-    Preview(Option<u16>, Option<Launch>),
+    Preview(Option<Window<'a>>, Option<Launch>),
 }
 
 fn window_asset() -> (&'static Path, &'static [u8]) {
@@ -325,6 +329,10 @@ fn session(
     logging: LaunchLogs,
     lease: Option<&volume::Lease>,
 ) -> io::Result<bool> {
+    let record = match phase {
+        Phase::Preview(Some(Window::Measure(r)), _) => Some(r),
+        _ => None,
+    };
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     let (logs, generation) = session_path(workspace)?;
     // Only the public visual launch uses the prebuilt host. The diagnostic
@@ -350,7 +358,10 @@ fn session(
         && digest == VisualFixture::Counter.app().digest()
         && matches!(
             phase,
-            Phase::Preview(Some(25), Some(Launch { marks: Some(_), .. }))
+            Phase::Preview(
+                Some(Window::Interactive(25)),
+                Some(Launch { marks: Some(_), .. })
+            )
         )
         && std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref());
     #[cfg(not(feature = "counter-audit"))]
@@ -363,6 +374,7 @@ fn session(
         !audit
             && hosted
             && logging == LaunchLogs::Full
+            && record.is_none()
             && matches!(phase, Phase::Preview(Some(_), Some(_)))
             && Path::new(path).is_absolute()
     });
@@ -499,7 +511,7 @@ fn session(
         command.stdout(Stdio::null());
     }
     if let Phase::Preview(Some(hold), _) = phase {
-        command.arg("--visual-window").arg(hold.to_string());
+        command.arg("--visual-window").arg(hold.argument());
     }
     let mut decisions = visual_request::Decisions {
         trace: logging == LaunchLogs::Full,
@@ -632,6 +644,9 @@ fn session(
     if let Some(lease) = lease {
         lease.binding.checked(store)?;
     }
+    if let Some(r) = record {
+        r.services()?;
+    }
     let mut worker = command.spawn()?;
     drop(command);
     let mut observations = observations.into_iter();
@@ -663,6 +678,7 @@ fn session(
                         projection
                             .as_ref()
                             .map(|projection| visual_request::Hosted {
+                                record,
                                 projection,
                                 logs: session_logs,
                                 decisions: &decisions,
@@ -706,6 +722,14 @@ fn session(
         }
         _ => Ok(()),
     };
+    if let Some(r) = record
+        && result.success()
+        && recorded.is_ok()
+        && observed.is_ok()
+    {
+        diagnostics::check_direct(session_logs)?;
+        r.collect(session_logs, "authority.stdout")?;
+    }
     if let Some(scratch) = scratch {
         scratch.finish(
             &logs,

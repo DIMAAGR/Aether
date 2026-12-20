@@ -9,6 +9,8 @@ mod members;
 mod node_refs;
 mod offers;
 mod parcel;
+#[cfg(feature = "keystore")]
+mod startup;
 pub(crate) use node_refs::{STRONG, WEAK};
 mod policy;
 mod reference_capture;

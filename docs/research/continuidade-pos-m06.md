@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2ae sobre f239a758**. [CLI e dashboard 0.7.0+67](../../tasks/evidencias/043/cli.md) com --bench, --repeat e correção de LIST_config. Sem bateria Android. Investigar agora SharedPreferences e UserManager na Fossify, depois prioridade da thread e G6.7h. Manter a distinção entre apresentação, toque, resize e qualidade.
+
 20/12 · **G12.2ad** sobre `e6c2f38f`. [Leitura pública de DeviceConfig](../../tasks/evidencias/169/vinculo-g12.md), 691 aprovados e nove ignorados. Seguir com a instrumentação de AET-043 nos três regimes e retomar G6.7h.
 
 20/12 · **G6.7g** sobre `4f86b50b`. [Grupos suplementares da lista por operação](../../tasks/evidencias/169/pacotes-g6.md), 690 aprovados e nove ignorados. Derivar registros de sistema do inventário verificado e comparar a lista completa de G10, sem instalação ou boot.

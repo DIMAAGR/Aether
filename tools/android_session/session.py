@@ -2759,7 +2759,7 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
         args.append(os.environ["AETHER_LAB_PAIR"])
     with process(args, [fd], logs, "preview") as view:
         endpoint.close()
-        supervise_preview(view, (app, broker, server), storage, b"", timeout=hold + 25 if hold else None, host_input=host_input, before_close=observe_close)
+        supervise_preview(view, (app, broker, server), storage, b"", timeout=max(hold, 0) + 25 if hold else None, host_input=host_input, before_close=observe_close)
     output = (logs / "preview.stdout").read_text()
     frames = [int(n) for n in re.findall(r"^presented=(\d+) ", output, re.M)]
     if not frames or frames != sorted(set(frames)) or not output.endswith("revoked\n"):
@@ -4906,7 +4906,7 @@ def parse_profile():
         parser.error("setup requires a dedicated direct session")
     if args.visual_window is not None and not (
             args.core_admission and args.launch_activity
-            and args.launch_activity[1] in VISUAL_FILES and 0 <= args.visual_window <= 300):
+            and args.launch_activity[1] in VISUAL_FILES and (0 <= args.visual_window <= 300 or (not LAB and args.visual_window == -1))):
         parser.error("a native window requires an admitted visual fixture")
     if args.core_admission:
         if not args.launch_activity or args.launch_mode != "direct":

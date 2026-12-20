@@ -71,8 +71,8 @@ const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
 pub(crate) const FIRST_FACADE_NODE: u64 = PACKAGE_NODE + 1;
 
 // IActivityManager.
-const ATTACH_APPLICATION: u32 = 25;
-const FINISH_ATTACH_APPLICATION: u32 = 26;
+pub(crate) const ATTACH_APPLICATION: u32 = 25;
+pub(crate) const FINISH_ATTACH_APPLICATION: u32 = 26;
 const GET_CONTENT_PROVIDER: u32 = 30;
 const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
 // IActivityTaskManager.

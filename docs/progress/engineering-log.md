@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-043 and AET-169 · CLI to Metal (20/12/2026)
+
+[Build 67](../../tasks/evidencias/043/cli.md) · New public measurement option, 0.7.0+67. CLI and dashboard versions agree. Scoped formatting, adapter syntax, 693 library tests (nine ignored), seven CLI tests, 29 dashboard tests, PTY and Clippy passed. No Android run or performance claim. Includes the G12.2ad provider change.
+
 ### AET-169 · Direct Binder domain G12.2ad (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Two manual Counter sessions presented frames then failed during pointer processing. Public DeviceConfig reads now use the admitted session table and lazy tracking. 691 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

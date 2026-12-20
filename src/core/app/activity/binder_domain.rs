@@ -108,6 +108,11 @@ impl Domain {
                 command.env_remove(key);
             }
         }
+        if matches!(phase, Phase::Preview(Some(Window::Measure(_)), _)) {
+            command.env("AETHER_STARTUP_MARKS", "1");
+        } else {
+            command.env_remove("AETHER_STARTUP_MARKS");
+        }
         let trace = adapter.get_envs().any(|(key, value)| {
             key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
         });

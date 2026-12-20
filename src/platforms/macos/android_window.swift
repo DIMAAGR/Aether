@@ -695,6 +695,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         #endif
         displayed += 1
         let presentation = when - receivedAt
+        if displayed == 1 && hold == -1 {
+            print("startup pid=\(producer) frame=\(number) received=\(UInt64(receivedAt * 1e9)) presented=\(UInt64(when * 1e9))")
+            closeDeferred = true
+        }
         if displayed == 1 { print("first_frame_ms=\(presentation * 1000)") }
         presentTotal += presentation
         print("presented=\(number) time=\(when)")

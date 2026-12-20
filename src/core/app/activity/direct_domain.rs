@@ -18,6 +18,7 @@ pub(in super::super) struct Session<'a> {
     pub(in super::super) store: &'a Path,
     pub(in super::super) logs: &'a Path,
     pub(in super::super) trace: bool,
+    pub(in super::super) measure: bool,
     pub(in super::super) compositor_timeout: Duration,
     pub(in super::super) drain_timeout: Duration,
 }
@@ -109,7 +110,7 @@ fn run(
     };
     // SAFETY: the owning session retains its clones until the broker joins.
     unsafe {
-        domain.supervise(logs, session.trace, move || {
+        domain.supervise(logs, session.trace, session.measure, move || {
             let child = app_worker::start_service(manager, logs, "servicemanager")?;
             with_manager(child, ready, Duration::from_secs(12), open)
         })
@@ -242,6 +243,7 @@ impl Direct {
         self,
         logs: &Path,
         trace: bool,
+        measure: bool,
         consume: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
         binder::hosted_visual_app(
@@ -253,9 +255,10 @@ impl Direct {
         .ok_or(io::ErrorKind::PermissionDenied)?;
         // SAFETY: the session owner retains the fixed-size clones through join.
         let readiness = unsafe { snapshot::visual_readiness(logs)? };
-        let control = if trace {
+        let control = if trace || measure {
             Some(binder::SessionControl::Observe {
-                output: log(logs, "authority.stderr")?,
+                output: trace.then(|| log(logs, "authority.stderr")).transpose()?,
+                startup: measure.then(|| log(logs, "startup.txt")).transpose()?,
                 count: std::env::var_os("AETHER_BINDER_COUNT").as_deref() == Some("1".as_ref()),
             })
         } else {
@@ -373,7 +376,7 @@ mod tests {
         visual_request::with_installed_code(|store, _, _| {
             // SAFETY: this private fixture has no property areas to map.
             let result =
-                unsafe { domain.supervise(store, false, || panic!("unexpected consumer")) };
+                unsafe { domain.supervise(store, false, false, || panic!("unexpected consumer")) };
             assert!(matches!(result,Err(e) if e.kind()==io::ErrorKind::NotFound));
             assert!(!store.join("policy.stderr").exists());
             Ok(())

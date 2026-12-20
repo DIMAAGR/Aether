@@ -59,6 +59,7 @@ pub(super) enum VisualOutcome {
 }
 
 pub(super) struct Hosted<'a> {
+    pub record: Option<&'a Record>,
     pub projection: &'a app_snapshot::Projection,
     pub logs: &'a Path,
     pub decisions: &'a Decisions,

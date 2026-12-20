@@ -107,7 +107,7 @@ pub(super) struct Installed<'a> {
     pub(super) lease: &'a volume::Lease,
     pub(super) owner: [u8; 16],
     pub(super) store: &'a Path,
-    pub(super) hold: u16,
+    pub(super) hold: super::Window<'a>,
 }
 
 /// A launch plan is not a first use. Only the authorized release of the
@@ -294,7 +294,8 @@ pub(super) fn quickcore(
         session,
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
-    let launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner)?;
+    let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner)?;
+    launch.record = hold.record();
     if logs == LaunchLogs::Full {
         launch.log_plan();
     }
@@ -310,9 +311,13 @@ pub(super) fn quickcore(
         .as_ref()
         .map_or(dest.as_path(), |(s, _)| s.work.as_path());
     use super::binder_domain::direct::{Session, presenter};
+    if let Some(r) = hold.record() {
+        r.services()?;
+    }
     let result = presenter::show(
         launch,
         Session {
+            measure: hold.record().is_some(),
             component_use,
             store,
             logs: work,
@@ -323,6 +328,9 @@ pub(super) fn quickcore(
         hold,
     )
     .and_then(|()| {
+        if let Some(r) = hold.record() {
+            r.collect(work, "startup.txt")?;
+        }
         lease.binding.checked(store)?;
         super::verify_owner(store, &lease.root, &owner)
     });

@@ -329,14 +329,22 @@ impl InitialActivity {
         )
     }
 
-    fn spawn(self, mut prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
+    #[cfg(test)]
+    fn spawn(self, prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
+        self.spawn_observed(prepared, None)
+    }
+    fn spawn_observed(
+        self,
+        mut prepared: PreparedWorker,
+        record: Option<&Record>,
+    ) -> io::Result<(Worker, Start)> {
         let app = prepared.app;
         self.check_worker(app)?;
         if !(1..1 << 63).contains(&prepared.sequence) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         prepared.command.env(WAIT_FOR_ACTIVITY, "1");
-        let mut worker = prepared.spawn()?;
+        let mut worker = prepared.spawn_observed(record)?;
         worker.require_live()?;
         let mut start = Start::visual(
             app,
@@ -362,7 +370,12 @@ struct PreparedWorker {
 }
 
 impl PreparedWorker {
-    fn spawn(mut self) -> io::Result<Worker> {
+    #[cfg(test)]
+    fn spawn(self) -> io::Result<Worker> {
+        self.spawn_observed(None)
+    }
+    fn spawn_observed(mut self, record: Option<&Record>) -> io::Result<Worker> {
+        let before = record.map(|_| uptime_ns()).transpose()?;
         let child = self.command.spawn().map_err(|error| {
             io::Error::new(
                 error.kind(),
@@ -370,9 +383,13 @@ impl PreparedWorker {
             )
         })?;
 
+        let child = Running(child);
+        if let (Some(record), Some(before)) = (record, before) {
+            record.spawned(before, child.0.id())?;
+        }
         Ok(Worker {
             sequence: self.sequence,
-            child: Running(child),
+            child,
         })
     }
 }
@@ -416,6 +433,7 @@ impl Worker {
 /// One installed opening. The lease outlives worker admission. The
 /// supervisor supplies the endpoints only after installd has attested data.
 pub(super) struct DirectLaunch<'a> {
+    pub(super) record: Option<&'a Record>,
     initial: InitialActivity,
     code: visual_request::InstalledCode,
     lease: &'a volume::Lease,
@@ -434,6 +452,7 @@ impl<'a> DirectLaunch<'a> {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(Self {
+            record: None,
             initial,
             code,
             lease,
@@ -610,7 +629,7 @@ impl ReservedLaunch<'_> {
         launch.lease.binding.checked(store)?;
         windows.configuration()?;
         host.check()?;
-        let (worker, mut start) = launch.initial.spawn(command)?;
+        let (worker, mut start) = launch.initial.spawn_observed(command, launch.record)?;
         // The hosted product currently has no animation disable policy.
         // Running reaps the child if the compositor disappeared meanwhile.
         start.bind_windows(windows, false)?;
@@ -709,7 +728,7 @@ impl ManagedWorker {
         .command(|| Ok((stream(channel)?, stream(channel)?, ())))?;
         let (mut control, client) = UnixStream::pair()?;
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let worker = command.spawn()?;
+        let worker = command.spawn_observed(host.record)?;
         unix_rights::send_marked_file(channel.as_fd(), &File::from(OwnedFd::from(client)))?;
         control.write_all(&worker.child.0.id().to_le_bytes())?;
         Ok(Self {

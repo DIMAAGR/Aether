@@ -135,6 +135,30 @@ pub(crate) fn watch_power() -> io::Result<super::fd_events::Notification> {
     super::fd_events::Notification::subscribe(CHANGED)
 }
 
+#[cfg(feature = "keystore")]
+pub(crate) fn live_mode() -> Option<String> {
+    let output = std::process::Command::new("/usr/bin/pmset")
+        .args(["-g", "live"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = std::str::from_utf8(&output.stdout).ok()?;
+    let modes: Vec<_> = text
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_ascii_whitespace();
+            let key = parts.next()?;
+            if !matches!(key, "powermode" | "lowpowermode" | "highpowermode") {
+                return None;
+            }
+            Some(format!("{key}={}", parts.next()?.parse::<u32>().ok()?))
+        })
+        .collect();
+    (!modes.is_empty()).then(|| modes.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

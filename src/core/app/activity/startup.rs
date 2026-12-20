@@ -1,0 +1,209 @@
+//! One observation per real opening. All marks use Darwin uptime, including
+//! Metal presentedTime. The phase names describe observable boundaries.
+use super::*;
+use crate::platforms::memory_pressure::PressureLevel;
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Window<'a> {
+    Interactive(u16),
+    Measure(&'a Record),
+}
+impl<'a> Window<'a> {
+    pub(super) fn record(self) -> Option<&'a Record> {
+        match self {
+            Self::Measure(r) => Some(r),
+            _ => None,
+        }
+    }
+    pub(super) fn seconds(self) -> u16 {
+        match self {
+            Self::Interactive(t) => t,
+            _ => 0,
+        }
+    }
+    pub(super) fn argument(self) -> String {
+        match self {
+            Self::Measure(_) => "-1".into(),
+            Self::Interactive(t) => t.to_string(),
+        }
+    }
+}
+
+#[derive(Default, PartialEq)]
+pub(super) struct Record {
+    services: OnceLock<i64>,
+    process: OnceLock<(i64, i64, u32)>,
+    frames: OnceLock<[i64; 6]>,
+}
+fn invalid() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "marcos de inicialização ausentes ou inconsistentes",
+    )
+}
+
+impl Record {
+    pub(super) fn services(&self) -> io::Result<()> {
+        self.services.set(uptime_ns()?).map_err(|_| invalid())
+    }
+    pub(super) fn spawned(&self, start: i64, pid: u32) -> io::Result<()> {
+        self.process
+            .set((start, uptime_ns()?, pid))
+            .map_err(|_| invalid())
+    }
+    pub(super) fn collect(&self, logs: &Path, broker: &str) -> io::Result<()> {
+        let pid = self.process.get().ok_or_else(invalid)?.2;
+        let marks = parse(
+            pid,
+            &fs::read_to_string(logs.join(broker))?,
+            &fs::read_to_string(logs.join("preview.stdout"))?,
+        )?;
+        self.frames.set(marks).map_err(|_| invalid())
+    }
+    fn finish(&self, start: i64, end: i64, pressure: String) -> io::Result<Sample> {
+        let (before, after, pid) = *self.process.get().ok_or_else(invalid)?;
+        let services = *self.services.get().ok_or_else(invalid)?;
+        let [attach, bind, bound, schedule, received, presented] =
+            *self.frames.get().ok_or_else(invalid)?;
+        let times = [
+            start, services, before, after, attach, bind, bound, schedule, received, presented, end,
+        ];
+        if start <= 0 || !times.is_sorted() || presented == start {
+            return Err(invalid());
+        }
+        Ok(Sample {
+            pressure,
+            pid,
+            startup_ns: presented - start,
+            intervals_ns: std::array::from_fn(|i| times[i + 1] - times[i]),
+        })
+    }
+}
+
+fn parse(pid: u32, broker: &str, preview: &str) -> io::Result<[i64; 6]> {
+    let mut times = [0; 6];
+    let pid = pid.to_string();
+    for line in broker.lines().filter_map(|l| l.strip_prefix("startup ")) {
+        let mut fields = line.split_ascii_whitespace();
+        if fields.next() != Some(&pid) {
+            return Err(invalid());
+        }
+        let name = fields.next().ok_or_else(invalid)?;
+        let index = ["attach", "bind", "bound", "schedule"]
+            .iter()
+            .position(|&s| s == name)
+            .ok_or_else(invalid)?;
+        if times[index] != 0 {
+            return Err(invalid());
+        }
+        times[index] = fields
+            .next()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n| n > 0)
+            .ok_or_else(invalid)?;
+        if fields.next().is_some() {
+            return Err(invalid());
+        }
+    }
+    let mut lines = preview
+        .lines()
+        .filter_map(|s| s.strip_prefix("startup pid="));
+    let mut fields = lines.next().ok_or_else(invalid)?.split_ascii_whitespace();
+    if fields.next() != Some(&pid) || lines.next().is_some() {
+        return Err(invalid());
+    }
+    let mut value = |key: &str| {
+        fields
+            .next()
+            .and_then(|s| s.strip_prefix(key)?.parse::<i64>().ok())
+            .filter(|&n| n > 0)
+            .ok_or_else(invalid)
+    };
+    let frame = value("frame=")?;
+    times[4] = value("received=")?;
+    times[5] = value("presented=")?;
+    let receipt = preview
+        .lines()
+        .find_map(|l| l.strip_prefix("presented="))
+        .and_then(|s| s.split_once(" time="))
+        .ok_or_else(invalid)?;
+    let time = receipt.1.parse::<f64>().map_err(|_| invalid())?;
+    if fields.next().is_some()
+        || frame >= 1 << 62
+        || receipt.0 != frame.to_string()
+        || !time.is_finite()
+        || times[5] != (time * 1e9) as i64
+        || !preview.ends_with("revoked\n")
+        || times.contains(&0)
+        || !times.is_sorted()
+    {
+        return Err(invalid());
+    }
+    Ok(times)
+}
+
+/// Durations in order, including withdrawal as the last interval.
+pub struct Sample {
+    pub pid: u32,
+    pub startup_ns: i64,
+    pub intervals_ns: [i64; 10],
+    pub pressure: String,
+}
+
+/// Called before argument decoding. Keep unrelated commands independent of
+/// clock failures.
+pub fn entry() -> io::Result<i64> {
+    uptime_ns()
+}
+
+pub fn measure(start: i64, target: &str, logs: LaunchLogs, regime: Regime) -> io::Result<Sample> {
+    let record = Record::default();
+    let pressure = PressureLevel::current()
+        .map(|p| format!("{p:?}"))
+        .unwrap_or_else(|_| "n/d".into());
+    if !visual::launch(target, Window::Measure(&record), logs, regime)? {
+        return Err(io::Error::other("sessão incompleta"));
+    }
+    record.finish(start, uptime_ns()?, pressure)
+}
+
+/// Sample after retirement so launching pmset cannot enter the timed path.
+pub fn power_mode() -> String {
+    crate::platforms::power_source::live_mode().unwrap_or_else(|| "n/d".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn first_presentation_requires_the_same_worker_and_clean_withdrawal() {
+        let broker =
+            "startup 7 attach 50\nstartup 7 bind 60\nstartup 7 bound 70\nstartup 7 schedule 80\n";
+        let preview = "drawable dropped frame=3\nstartup pid=7 frame=3 received=90 presented=100\npresented=3 time=0.0000001\nclose sent\nrevoked\n";
+        assert!(parse(8, broker, preview).is_err());
+        for bad in [
+            "",
+            "revoked\n",
+            &preview.replace("time=0.0000001", "time=0"),
+            &preview.replace("frame=3", "frame=4"),
+            &preview.replace("received=90", "received=101"),
+            &preview.replace("revoked", "failed"),
+        ] {
+            assert!(parse(7, broker, bad).is_err());
+        }
+        assert!(parse(7, &broker.replace("bind 60", "bind 71"), preview).is_err());
+        let record = Record::default();
+        record.services.set(20).unwrap();
+        record.process.set((30, 40, 7)).unwrap();
+        record
+            .frames
+            .set(parse(7, broker, preview).unwrap())
+            .unwrap();
+        assert!(record.finish(10, 99, String::new()).is_err());
+        let s = record.finish(10, 200, String::new()).unwrap();
+        assert_eq!(s.startup_ns, 90);
+        assert_eq!(s.intervals_ns[9], 100);
+        assert_eq!(s.intervals_ns[..9].iter().sum::<i64>(), 90);
+    }
+}

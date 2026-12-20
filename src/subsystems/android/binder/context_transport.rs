@@ -794,7 +794,8 @@ pub(crate) enum SessionControl {
     Adapter(UnixStream, Option<UnixStream>),
     #[cfg(feature = "keystore")]
     Observe {
-        output: File,
+        output: Option<File>,
+        startup: Option<File>,
         count: bool,
     },
 }
@@ -839,15 +840,28 @@ pub(crate) fn supervise(
     };
     match control {
         Some(SessionControl::Adapter(channel, offers)) => {
+            #[cfg(feature = "keystore")]
+            if std::env::var_os("AETHER_STARTUP_MARKS").as_deref() == Some("1".as_ref()) {
+                authority.startup = Some(super::startup::Startup::new(None));
+            }
             authority.activity_launch = Some(channel);
             authority.package_offers = offers.map(super::offers::PackageOffers::new);
         }
         #[cfg(feature = "keystore")]
-        Some(SessionControl::Observe { output, count }) => {
+        Some(SessionControl::Observe {
+            output,
+            count,
+            startup,
+        }) => {
             if hosted.is_none() {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            authority.observe(output, count);
+            if let Some(file) = output {
+                authority.observe(file, count);
+            }
+            if let Some(file) = startup {
+                authority.startup = Some(super::startup::Startup::new(Some(file)));
+            }
         }
         None => {}
     }

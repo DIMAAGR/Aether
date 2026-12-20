@@ -150,8 +150,8 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
 }
 
 /// What the caller asked of one opening of an installed app.
-struct Opening {
-    hold: u16,
+struct Opening<'a> {
+    hold: Window<'a>,
     logs: LaunchLogs,
     start: Option<i64>,
     regime: super::Regime,
@@ -227,6 +227,15 @@ pub fn launch_visual_with_logs(
     logs: LaunchLogs,
     regime: super::Regime,
 ) -> io::Result<bool> {
+    launch(target, Window::Interactive(hold), logs, regime)
+}
+
+pub(super) fn launch(
+    target: &str,
+    hold: Window<'_>,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
     match regime {
         Regime::SystemServer => {}
         Regime::Hybrid => eprintln!(
@@ -237,7 +246,7 @@ pub fn launch_visual_with_logs(
         }
     }
     let start = (logs == LaunchLogs::Full).then(uptime_ns).transpose()?;
-    if hold > 300 {
+    if matches!(hold, Window::Interactive(301..)) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     if let Some(app) = named(target) {
@@ -277,7 +286,7 @@ pub fn install_visual(path: &Path) -> io::Result<bool> {
 
 fn create(
     path: &Path,
-    temporary: Option<u16>,
+    temporary: Option<Window<'_>>,
     logs: LaunchLogs,
     regime: super::Regime,
 ) -> io::Result<bool> {

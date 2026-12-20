@@ -188,6 +188,8 @@ impl Drop for RemoteLease {
 
 /// Autoridade compartilhada do domínio experimental, fora dos workers.
 pub(super) struct Authority {
+    #[cfg(feature = "keystore")]
+    pub(super) startup: Option<Box<super::startup::Startup>>,
     first_use: Option<Box<FirstUse>>,
     transactions: Option<Box<TransactionCount>>,
     capture: Option<Box<ReferenceCapture>>,
@@ -236,6 +238,8 @@ impl Authority {
         readiness: Option<Readiness>,
     ) -> std::io::Result<Self> {
         Ok(Self {
+            #[cfg(feature = "keystore")]
+            startup: None,
             first_use: None,
             transactions: None,
             capture: None,
@@ -1148,6 +1152,11 @@ impl Authority {
                 policy.binder_transfer(endpoint.principal, target.principal)
             }
         })?;
+        #[cfg(feature = "keystore")]
+        let observation = self
+            .startup
+            .as_ref()
+            .and_then(|s| s.request(endpoint, &target, code, &parcel.bytes));
         let result = target.post(Message::Call(Incoming {
             code,
             flags,
@@ -1162,6 +1171,10 @@ impl Authority {
             queued: std::time::Instant::now(),
         }));
         if result.is_ok() {
+            #[cfg(feature = "keystore")]
+            if let Some(mark) = observation {
+                mark.commit();
+            }
             if let (Some(gate), Some(Offer { name, .. })) = (packages, &offer)
                 && matches!(name.as_str(), "package" | "activity")
                 && let Ok(mut gate) = gate.lock()

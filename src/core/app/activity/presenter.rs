@@ -13,7 +13,12 @@ fn title(app: AdmittedApp) -> String {
     }
 }
 
-fn command(frames: UnixStream, pid: u32, app: AdmittedApp, hold: u16) -> io::Result<Command> {
+fn command(
+    frames: UnixStream,
+    pid: u32,
+    app: AdmittedApp,
+    hold: Window<'_>,
+) -> io::Result<Command> {
     let (binary, expected) = window_asset();
     if fs::read(binary)? != expected {
         return Err(io::ErrorKind::InvalidData.into());
@@ -23,7 +28,7 @@ fn command(frames: UnixStream, pid: u32, app: AdmittedApp, hold: u16) -> io::Res
     process::inherit_adapter_endpoint(&mut cmd, frames);
     cmd.arg(pid.to_string())
         .arg(title(app))
-        .arg(hold.to_string());
+        .arg(hold.argument());
     Ok(cmd)
 }
 
@@ -124,7 +129,7 @@ fn observe(
 pub(in super::super::super) fn show(
     launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
-    hold: u16,
+    hold: Window<'_>,
 ) -> io::Result<()> {
     let app = launch.app();
     let logs = session.logs;
@@ -144,7 +149,7 @@ pub(in super::super::super) fn show(
                         logs,
                         "preview",
                     )?;
-                    observe(&mut view, events, pid, worker, hold)?;
+                    observe(&mut view, events, pid, worker, hold.seconds())?;
                     finish.request(pid)?;
                     view.wait_success("aether-window", timeout)?;
                     // Keep the finish writer live until the activity loop has drained.
