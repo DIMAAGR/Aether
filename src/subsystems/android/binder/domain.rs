@@ -852,6 +852,9 @@ impl Authority {
         if parcel.tube.is_some() || parcel.input_channel {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        if !activity_peers(endpoint.principal, target.principal) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         source.window_add = window_add(
             self.hosted_windows,
             endpoint.principal,
@@ -871,20 +874,14 @@ impl Authority {
             && parcel.offsets.len() == 1
             && parcel.file.is_none()
             && profile_request(&parcel.bytes, endpoint.principal).unwrap_or(false);
-        source.settings_read = matches!(
+        source.settings_read = settings_request(
             endpoint.principal,
-            FixturePrincipal::SystemUi
-                | FixturePrincipal::ActivityProbe
-                | FixturePrincipal::HomeProbe
-                | FixturePrincipal::VisualProbe(_)
-        ) && matches!(target.principal, FixturePrincipal::SystemServer)
-            && flags & super::parcel::ONE_WAY == 0
-            && code == 21
-            && settings_read(
-                &parcel.bytes,
-                matches!(endpoint.principal, FixturePrincipal::VisualProbe(_)),
-            )
-            .unwrap_or(false);
+            target.principal,
+            node.binder,
+            code,
+            flags,
+            &parcel.bytes,
+        );
         // ActivityProbe and visual fixtures use the same appId in different volumes.
         // Reject the headless principal before the allocator sees any request.
         if matches!(target.principal, FixturePrincipal::GraphicsAllocator)
@@ -1121,14 +1118,7 @@ impl Authority {
                 && (status_reply
                     || !allows_files
                     || !caller.settings_read
-                    || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
-                    || !matches!(
-                        caller.endpoint.principal,
-                        FixturePrincipal::SystemUi
-                            | FixturePrincipal::ActivityProbe
-                            | FixturePrincipal::HomeProbe
-                            | FixturePrincipal::VisualProbe(_)
-                    )))
+                    || !settings_peers(caller.endpoint.principal, endpoint.principal)))
             || (parcel.tube.is_some()
                 && (status_reply
                     || !allows_files
@@ -1391,28 +1381,73 @@ fn profile_lookup_is_specific_to_service_and_package() {
     }
 }
 
+// The framework SID is needed for the original Service Manager policy.
+// It never makes a host activity endpoint a general system_server peer.
+// Keep the ordinary Binder and descriptor policy checks after this filter.
+fn activity_peers(sender: FixturePrincipal, receiver: FixturePrincipal) -> bool {
+    use FixturePrincipal::*;
+    match (sender, receiver) {
+        (HostedActivity(app), VisualProbe(client)) | (VisualProbe(client), HostedActivity(app)) => {
+            app == client
+        }
+        (HostedActivity(_), ServiceManager | SurfaceFlinger)
+        | (SurfaceFlinger, HostedActivity(_)) => true,
+        (HostedActivity(_), _) | (_, HostedActivity(_)) => false,
+        _ => true,
+    }
+}
+
+fn settings_peers(client: FixturePrincipal, owner: FixturePrincipal) -> bool {
+    use FixturePrincipal::*;
+    match owner {
+        SystemServer => matches!(
+            client,
+            SystemUi | ActivityProbe | HomeProbe | VisualProbe(_)
+        ),
+        HostedActivity(app) => matches!(client, VisualProbe(actual) if actual == app),
+        _ => false,
+    }
+}
+
+fn settings_request(
+    client: FixturePrincipal,
+    owner: FixturePrincipal,
+    node: u64,
+    code: u32,
+    flags: u32,
+    bytes: &[u8],
+) -> bool {
+    if code != 21 || flags & super::parcel::ONE_WAY != 0 || !settings_peers(client, owner) {
+        return false;
+    }
+    let hosted = matches!(owner, FixturePrincipal::HostedActivity(_));
+    if hosted && node != crate::android::activity::authority::SETTINGS_NODE {
+        return false;
+    }
+    let Ok(method) = settings_method(bytes) else {
+        return false;
+    };
+    method == "GET_global"
+        || (!hosted
+            && (matches!(method.as_str(), "GET_secure" | "GET_system")
+                || (matches!(client, FixturePrincipal::VisualProbe(_)) && method == "LIST_config")))
+}
+
 // IContentProvider.call writes AttributionSourceState as a sized Parcelable
 // before the authority and method. Android still validates the attribution
 // and enforces access to the requested setting inside the original provider.
-fn settings_read(bytes: &[u8], visual: bool) -> std::io::Result<bool> {
+fn settings_method(bytes: &[u8]) -> std::io::Result<String> {
     let mut input = super::wire::Reader::new(bytes);
     input.interface("android.content.IContentProvider")?;
     let size = input.i32()?;
     if size < 8 || size % 4 != 0 {
-        return Ok(false);
+        return Err(std::io::ErrorKind::InvalidData.into());
     }
     input.take((size - 4) as usize)?;
     if input.string()? != "settings" {
-        return Ok(false);
+        return Err(std::io::ErrorKind::InvalidData.into());
     }
-    let method = input.string()?;
-    // NameValueCache requests the read-only generation tracker when
-    // listing DeviceConfig for EditText. The upstream provider still
-    // authorizes the namespace. No PUT, DELETE or wildcard LIST.
-    Ok(
-        matches!(method.as_str(), "GET_global" | "GET_secure" | "GET_system")
-            || (visual && method == "LIST_config"),
-    )
+    input.string()
 }
 
 #[test]
@@ -1427,13 +1462,29 @@ fn generation_access_requires_the_provider_read_contract() {
             .string(method);
         w.bytes
     };
+    use crate::android::activity::authority::SETTINGS_NODE;
+    use FixturePrincipal::*;
+    let mut apps = AdmittedApp::all();
+    let app = apps.next().unwrap();
+    let client = VisualProbe(app);
+    let owner = HostedActivity(app);
+    let reference = |bytes: &[u8], visual| {
+        settings_request(
+            if visual { client } else { ActivityProbe },
+            SystemServer,
+            1,
+            21,
+            0,
+            bytes,
+        )
+    };
     let valid = request("settings", "GET_global", 8);
     let listing = request("settings", "LIST_config", 8);
-    assert!(settings_read(&listing, true).unwrap());
-    assert!(!settings_read(&listing, false).unwrap());
-    assert!(settings_read(&valid, false).unwrap());
+    assert!(reference(&listing, true));
+    assert!(!reference(&listing, false));
+    assert!(reference(&valid, false));
     for n in 0..valid.len() {
-        assert!(!settings_read(&valid[..n], true).unwrap_or(false));
+        assert!(!reference(&valid[..n], true));
     }
     for bad in [
         request("other", "GET_global", 8),
@@ -1444,7 +1495,83 @@ fn generation_access_requires_the_provider_read_contract() {
         request("settings", "GET_global", i32::MAX),
         request("settings", "GET_global", -4),
     ] {
-        assert!(!settings_read(&bad, true).unwrap_or(false));
+        assert!(!reference(&bad, true));
+    }
+    assert!(settings_request(
+        client,
+        owner,
+        SETTINGS_NODE,
+        21,
+        0,
+        &valid
+    ));
+    assert!(!settings_request(
+        client,
+        owner,
+        SETTINGS_NODE + 1,
+        21,
+        0,
+        &valid
+    ));
+    assert!(!settings_request(
+        client,
+        owner,
+        SETTINGS_NODE,
+        21,
+        super::parcel::ONE_WAY,
+        &valid
+    ));
+    assert!(!settings_request(
+        client,
+        owner,
+        SETTINGS_NODE,
+        20,
+        0,
+        &valid
+    ));
+    for caller in [
+        SystemUi,
+        ActivityProbe,
+        HomeProbe,
+        VisualProbe(apps.next().unwrap()),
+    ] {
+        assert!(!settings_peers(caller, owner));
+        assert!(!settings_request(
+            caller,
+            owner,
+            SETTINGS_NODE,
+            21,
+            0,
+            &valid
+        ));
+    }
+    for method in ["GET_secure", "GET_system", "LIST_config"] {
+        let bytes = request("settings", method, 8);
+        assert!(reference(&bytes, true));
+        assert!(!settings_request(
+            client,
+            owner,
+            SETTINGS_NODE,
+            21,
+            0,
+            &bytes
+        ));
+    }
+    assert!(!settings_peers(client, SurfaceFlinger));
+    assert!(owner.is_host_service());
+    assert!(activity_peers(owner, client) && activity_peers(client, owner));
+    assert!(activity_peers(owner, ServiceManager));
+    assert!(activity_peers(SurfaceFlinger, owner));
+    for peer in [
+        SystemServer,
+        Keystore,
+        Netd,
+        Shell,
+        ActivityProbe,
+        HomeProbe,
+        HostedActivity(app),
+    ] {
+        assert!(!activity_peers(owner, peer) && !activity_peers(peer, owner));
     }
 }
 

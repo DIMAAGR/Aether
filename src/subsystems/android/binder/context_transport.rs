@@ -562,6 +562,53 @@ fn request_artd(mut control: &UnixStream) -> io::Result<Option<UnixStream>> {
     }
 }
 
+fn validate_activity_roles(
+    roles: impl Iterator<Item = FixturePrincipal> + Clone,
+) -> io::Result<()> {
+    // The reference session cannot coexist with a hosted activity owner.
+    let mut owners = roles.clone().filter_map(|role| match role {
+        FixturePrincipal::HostedActivity(app) => Some(app),
+        _ => None,
+    });
+    if let Some(app) = owners.next() {
+        let mut clients = roles.clone().filter_map(|role| match role {
+            FixturePrincipal::VisualProbe(client) => Some(client),
+            _ => None,
+        });
+        if owners.next().is_some()
+            || clients.next() != Some(app)
+            || clients.next().is_some()
+            || roles
+                .clone()
+                .any(|role| matches!(role, FixturePrincipal::SystemServer))
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_activity_endpoint_has_one_client_and_excludes_the_reference() {
+    use FixturePrincipal::*;
+    let mut apps = crate::android::admission::AdmittedApp::all();
+    let app = apps.next().unwrap();
+    let other = VisualProbe(apps.next().unwrap());
+    let host = HostedActivity(app);
+    let client = VisualProbe(app);
+    for denied in [
+        vec![host],
+        vec![host, other],
+        vec![host, client, other],
+        vec![host, host, client],
+        vec![SystemServer, host, client],
+    ] {
+        assert!(validate_activity_roles(denied.into_iter()).is_err());
+    }
+    assert!(validate_activity_roles([host, client].into_iter()).is_ok());
+    assert!(validate_activity_roles([SystemServer, client].into_iter()).is_ok());
+}
+
 pub(crate) fn supervise(
     policy: UnixStream,
     participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
@@ -571,6 +618,7 @@ pub(crate) fn supervise(
     mut artd: Option<UnixStream>,
     activity_launch: Option<(UnixStream, Option<UnixStream>)>,
 ) -> io::Result<()> {
+    validate_activity_roles(participants.iter().map(|(_, role, _)| *role))?;
     if let Some((index, _)) = &display {
         if !participants
             .get(*index)

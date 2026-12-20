@@ -91,6 +91,8 @@ Continua upstream o que não exige SystemServer: Service Manager, linker, namesp
 
 ## 3. Apresentação dos serviços (B3, a questão aberta do ADR 085)
 
+Na composição local da G12.1, o supervisor associa HostedActivity ao app admitido. O endpoint nativo usa UID 1000 e o contexto r1 `u:r:system_server:s0` para publicar os nomes no gerenciador original. O broker distingue esse papel da referência e restringe os pares ao gerenciador, compositor e app correspondente. A sessão recusa dois donos ou a referência junto do dono hospedado. O provedor de settings permanece anônimo. A ligação ao supervisor Android segue pendente.
+
 **Janela, etapa C.** A [política da imagem](../../tasks/evidencias/169/janelas-g12.md#política-da-publicação-e-da-descoberta) separa publicação e atendimento. O compositor é dono do nó de janela, da sessão e da cena. Só o publicador autorizado pode registrar a referência remota no Service Manager e entregá-la no mapa comum de bindApplication. O app usa o nó diretamente. O modelo recebe o token de atividade numa chamada privada síncrona, uma vez por composição, com identidade do publicador e objeto traduzido pelo broker. Ativação e equivalência pendentes.
 
 **Proposta.** O serviço que muda de dono mantém o nome, o descritor AIDL e os códigos de transação r1. Ele é registrado no Service Manager original como `host_service` do domínio Binder da sessão ([host_service.rs](../../src/subsystems/android/binder/host_service.rs)), o mecanismo que já serve o AudioPolicy desde o build 52.

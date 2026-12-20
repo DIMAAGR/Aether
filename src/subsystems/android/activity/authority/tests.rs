@@ -741,3 +741,24 @@ fn settings_generation_is_scoped_to_the_attached_activity_process() {
     owner.start.settings = None;
     assert_eq!(owner.reply_flags(SETTINGS_NODE, 21), STATUS_CODE);
 }
+
+#[test]
+fn a_hosted_endpoint_is_bound_to_one_visual_app_before_registration() {
+    use crate::android::visual_fixture::VisualFixture;
+    let start = captured_start();
+    let app = VisualFixture::Counter.app();
+    assert!(
+        matches!(start.host_principal(app), Ok(FixturePrincipal::HostedActivity(owner)) if owner == app)
+    );
+    let (socket, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    assert_eq!(
+        start
+            .register(socket, VisualFixture::Input.app())
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let mut input = [0u8; 4];
+    assert_eq!(std::io::Read::read(&mut peer, &mut input).unwrap(), 0);
+}

@@ -34,3 +34,9 @@ Primeira passagem G12.1b em 20/12, rustfmt 000341.tE4oBLwb, biblioteca 000341.iD
 O modelo exporta o provedor de configurações por um nó anônimo entregue ao processo ligado na resposta de activity 30. O atendimento pertence à própria SettingsAuthority, sem consulta ao Service Manager ou novo laço. A resposta usa os dois nós locais corretos. As três leituras r1 reproduzem os bytes com a máscara já existente do descritor. Outro UID, outro PID e ausência do vínculo não recebem a região. A política do broker segue em G12.1c.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (610 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 000543.ltc4a9Ar, 000539.XaSVjLmp, 000531.4ASwekQd e 000519.yXuhgtfB. Saídas zero. Sem boot ou aceite.
+
+## Identidade e região no broker (G12.1c)
+
+O broker confere app admitido, GET_global síncrono e nó 9 para a região de geração hospedada. O supervisor vincula pacote e UID ao papel interno. Controles cobrem outro app, dois donos e referência no mesmo domínio. Mantidas as verificações de arquivos, status e política. Clippy parcial anterior também passou (000746.U9xEmPR3). Falta exercitar a resposta com arquivo no broker e ligar o supervisor.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (612 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 000837.QrGdwCax, 000838.2Mjytmsq, 000917.erdvEBvV e 000926.Dzp3Rwse. Saídas zero. Sem boot ou aceite.

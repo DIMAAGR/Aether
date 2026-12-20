@@ -21,9 +21,12 @@ use super::{
 };
 use crate::platforms::fd_events::{pipe, read_marker, write_marker};
 use crate::subsystems::android::{
+    admission::AdmittedApp,
     binder::{
-        Parcel, STATUS_CODE,
-        host_service::{Call, HeldHandle, HostEvent, HostService, NODE, Service, push_binder},
+        Domain, FixturePrincipal, Parcel, STATUS_CODE,
+        host_service::{
+            Call, HeldHandle, HostEvent, HostService, NODE, Service, Stability, push_binder,
+        },
         wire::{Reader, Writer},
     },
     package::{
@@ -130,6 +133,35 @@ pub(crate) struct Start {
 }
 
 impl Start {
+    /// Both sides of the private channel are assigned by the supervisor.
+    /// No worker-supplied role or service name is accepted here.
+    pub(crate) fn host_principal(&self, app: AdmittedApp) -> io::Result<FixturePrincipal> {
+        if !self.valid_target()
+            || self.bind.package_name != app.package()
+            || self.uid != FixturePrincipal::VisualProbe(app).uid()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(FixturePrincipal::HostedActivity(app))
+    }
+
+    pub(crate) fn register(
+        &self,
+        channel: std::os::unix::net::UnixStream,
+        app: AdmittedApp,
+    ) -> io::Result<HostService> {
+        let domain = Domain::remote(channel, self.host_principal(app)?)?;
+        let host =
+            HostService::register_with_security_context(domain, "activity", Stability::System)?;
+        host.add_service(
+            "activity_task",
+            ACTIVITY_TASK_MANAGER_NODE,
+            Stability::System,
+            0x1000,
+        )?;
+        Ok(host)
+    }
+
     pub(crate) fn valid_target(&self) -> bool {
         // This launch profile has no isolated or SDK sandbox process. Do
         // not deliver an ordinary app's cached services to another identity.

@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.1c](../../tasks/evidencias/169/settings-g12.md) · O broker confere app admitido, GET_global síncrono e nó 9 para a região de geração hospedada.
+
 [AET-169 · G12.1b](../../tasks/evidencias/169/settings-g12.md) · O modelo exporta o provedor de configurações por um nó anônimo entregue ao processo ligado na resposta de activity 30.
 
 [AET-169 · G12.1a](../../tasks/evidencias/169/settings-g12.md) · A autoridade de settings só cria a região de geração no primeiro GET_global autorizado com rastreamento.

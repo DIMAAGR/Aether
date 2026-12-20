@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Settings composition G12.1c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · The hosted activity principal is scoped to the admitted app and excluded from reference sessions. The broker restricts tracked reads by operation and node. 612 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Settings composition G12.1b (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/settings-g12.md) · The anonymous settings provider shares the activity endpoint with a distinct owner for settings data. All three captured reads match. The default library also passed 518 with one ignored. 610 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -536,7 +536,13 @@ mod publication_tests {
     fn publication_refuses_existing_window_or_invalid_start_before_lookup() {
         use crate::android::activity::authority::{ActivityAuthority, captured_start};
         let (socket, peer) = std::os::unix::net::UnixStream::pair().unwrap();
-        let domain = Domain::remote(socket, FixturePrincipal::SystemServer).unwrap();
+        let domain = Domain::remote(
+            socket,
+            captured_start()
+                .host_principal(crate::android::visual_fixture::VisualFixture::Counter.app())
+                .unwrap(),
+        )
+        .unwrap();
         drop(peer);
         let publisher = HostService(HostClient::new(domain));
         let mut start = captured_start();
@@ -568,7 +574,13 @@ mod publication_tests {
     #[test]
     fn the_manager_receives_the_compositor_node_through_the_publisher() {
         let owner = Endpoint::new(32, FixturePrincipal::SurfaceFlinger, None);
-        let publisher = Endpoint::new(33, FixturePrincipal::SystemServer, None);
+        let publisher = Endpoint::new(
+            33,
+            FixturePrincipal::HostedActivity(
+                crate::android::visual_fixture::VisualFixture::Counter.app(),
+            ),
+            None,
+        );
         let manager = Endpoint::new(34, FixturePrincipal::ServiceManager, None);
         let mut w = Writer::default();
         let mut objects = Vec::new();
