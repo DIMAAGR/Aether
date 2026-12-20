@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · Build 56](../../tasks/evidencias/169/regimes.md) · CLI experimental no macOS ARM64. Seletores expostos. QuickCore ainda sem criar processo, Hybrid sem nova transferência. Abertura funcional pendente.
+
 [AET-169 · G12.4c](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display) · Android 15 r1, macOS ARM64. Configurações de tela cheia derivadas em testes locais, sem decoração ou recorte. Sem prova de apresentação.
 
 [AET-169 · G12.4b](../../tasks/evidencias/169/vinculo-g12.md#configurações-iniciais) · Android 15 r1, macOS ARM64. Cópia inicial com 20 entradas no vínculo G9 e controles de sobrescrita. Sem prova de sessão, atualização dinâmica ou suporte numérico geral de Java.

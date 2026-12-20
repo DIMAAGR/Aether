@@ -313,7 +313,12 @@ fn session(
         Phase::Preview(_, Some(launch)) => launch.regime,
         _ => Regime::default(),
     };
-    regime.composable()?;
+    if !regime.uses_system_server() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "QuickCore não usa o adaptador do SystemServer",
+        ));
+    }
     let mut command = Command::new("python3");
     #[cfg(feature = "counter-audit")]
     let audit = logging == LaunchLogs::Full

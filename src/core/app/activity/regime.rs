@@ -1,7 +1,8 @@
 //! AET-169 B4: the execution regime of a hosted session. The composition
-//! chooses it once; subsystems and authorities never see it. A regime that
-//! this build cannot compose is refused, never replaced by another one.
-use std::io;
+//! chooses it once. Subsystems and authorities never see it.
+use super::{AdmittedApp, LaunchLogs, catalog, process, system_profile, workspace};
+use crate::android::{package, permissions::Permissions};
+use std::{fs, io, os::unix::fs::DirBuilderExt};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Regime {
@@ -32,18 +33,10 @@ impl Regime {
         }
     }
 
-    /// Hybrid and QuickCore are composed by AET-169 groups G11 and G12.
-    pub(super) fn composable(self) -> io::Result<()> {
-        match self {
-            Self::SystemServer => Ok(()),
-            other => Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                format!(
-                    "regime {} ainda não é composto por este build (AET-169 G11/G12)",
-                    other.name()
-                ),
-            )),
-        }
+    /// The managed adapter is itself a SystemServer launcher. Never enter it
+    /// for a QuickCore opening, including a disposable APK's provisioning.
+    pub(super) fn uses_system_server(self) -> bool {
+        matches!(self, Self::SystemServer | Self::Hybrid)
     }
 
     /// The session manifest: who answers by default, what was transferred,
@@ -53,7 +46,20 @@ impl Regime {
         let (owner, transferred, eliminated, unavailable): (_, &[&str], &[&str], &[&str]) =
             match self {
                 Self::SystemServer => ("system_server", &[], &[], &[]),
-                Self::Hybrid | Self::QuickCore => ("-", &[], &[], &[]),
+                // These are existing visual product decisions. No new
+                // transfer is claimed before the G11 handoff.
+                Self::Hybrid => (
+                    "system_server",
+                    &[],
+                    &["SystemServer.java:network_time_update_service"],
+                    &["com.android.server.camera.CameraServiceProxy"],
+                ),
+                Self::QuickCore => (
+                    "quickcore",
+                    &[],
+                    &[],
+                    &["com.android.server.am.ActivityManagerService"],
+                ),
             };
         let list = |items: &[&str]| {
             items
@@ -72,22 +78,68 @@ impl Regime {
     }
 }
 
+/// Start with the admitted package and the platform registry. A reviewed
+/// launcher is not a grant to invent an app id or reuse SystemServer state.
+pub(super) fn quickcore(app: AdmittedApp, bytes: &[u8], logs: LaunchLogs) -> io::Result<bool> {
+    let apk = package::inspect(bytes)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?;
+    catalog::admit(app, &apk).map_err(|item| {
+        io::Error::new(io::ErrorKind::PermissionDenied, format!("admissão: {item}"))
+    })?;
+    let sdk = package::app_info::target_sdk(&apk.manifest)?;
+    if logs == LaunchLogs::Full {
+        let mut generation = [0; 16];
+        process::entropy(&mut generation)?;
+        let dir = workspace()?.join(format!("activity-{:032x}", u128::from_ne_bytes(generation)));
+        fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        fs::write(dir.join("regime.json"), Regime::QuickCore.manifest())?;
+        println!("evidência {}", dir.display());
+        println!(
+            "quickcore · pacote {} · launcher {} · target SDK {sdk}",
+            app.package(),
+            app.launcher()
+        );
+    }
+    let platform = system_profile::platform_manifest()
+        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
+    let _permissions = Permissions::new(&platform).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("quickcore · permissões da plataforma: {e}"),
+        )
+    })?;
+    if logs == LaunchLogs::Full {
+        println!("quickcore · registro de permissões da plataforma pronto");
+    }
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "quickcore · {} · falta compor o registro de instalação e o UID do app (G6.7/G12). Nenhum processo Android foi iniciado.",
+            app.package()
+        ),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn names_round_trip_and_only_the_reference_is_composable() {
+    fn names_round_trip_and_quickcore_never_uses_the_managed_adapter() {
         for regime in [Regime::SystemServer, Regime::Hybrid, Regime::QuickCore] {
             assert_eq!(Regime::parse(regime.name()), Some(regime));
         }
         assert_eq!(Regime::parse("SystemServer"), None);
         assert_eq!(Regime::default(), Regime::SystemServer);
-        assert!(Regime::SystemServer.composable().is_ok());
-        for regime in [Regime::Hybrid, Regime::QuickCore] {
-            let error = regime.composable().unwrap_err();
-            assert_eq!(error.kind(), io::ErrorKind::Unsupported);
-        }
+        assert!(Regime::SystemServer.uses_system_server());
+        assert!(Regime::Hybrid.uses_system_server());
+        assert!(!Regime::QuickCore.uses_system_server());
+        assert!(
+            Regime::Hybrid
+                .manifest()
+                .contains("network_time_update_service")
+        );
+        assert!(!Regime::QuickCore.manifest().contains("system_server"));
     }
 
     #[test]

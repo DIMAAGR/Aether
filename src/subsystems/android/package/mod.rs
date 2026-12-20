@@ -15,6 +15,8 @@ mod dex;
 mod inspection;
 mod inventory;
 pub(crate) use inspection::inspect_with_native;
+#[cfg(feature = "keystore")]
+pub(crate) use inspection::platform_manifest;
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };

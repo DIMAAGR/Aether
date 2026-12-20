@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **Build 56 experimental** sobre `3dacd5e0`. [Uso e limites](../../tasks/evidencias/169/regimes.md). SystemServer padrão. Hybrid compartilha a periferia já hospedada. QuickCore chega ao registro da plataforma sem iniciar Android. Próximo passo G6.7/G12, recuperar o UID da instalação sob lease e conferir o vínculo com o APK. Manter a recusa em vez de conceder identidade presumida.
+
 19/12 · **G12.4c** sobre `bf12d73d`. [Geometria do display](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display). 580 aprovados, seis ignorados. Pendente derivar ActivityInfo do lançamento a partir do G6 e integrar o modelo. Prioridade do mantenedor para a CLI experimental dos três regimes.
 
 19/12 · **G12.4b** sobre `f441aaf1`. [Cópia inicial de coreSettings](../../tasks/evidencias/169/vinculo-g12.md#configurações-iniciais) conferida no modelo, 577 aprovados e seis ignorados. Faltam insumos da sessão e composição. Próximo passo G12.4c, derivar a configuração do display compartilhada entre vínculo, atividade e janela, sem fixar geometria.

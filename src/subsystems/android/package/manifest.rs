@@ -145,13 +145,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
 /// The `framework-res.apk` manifest: the one package whose name, `android`,
 /// has no separator. r1 `ParsingPackageUtils.parseBaseApk` exempts exactly
 /// that name; an admitted app never gets this exemption.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
-    )
-)]
+#[cfg(any(test, feature = "keystore"))]
 pub(super) fn parse_platform(bytes: &[u8]) -> Result<Manifest, String> {
     let manifest = parse_as(bytes, true, None)?;
     if manifest.package != "android" {

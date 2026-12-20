@@ -128,10 +128,11 @@ fn resolve_locked(
     reservation: &Reservation,
     lease: &volume::Lease,
     app: AdmittedApp,
-) -> io::Result<catalog::Entry> {
+) -> io::Result<(catalog::Entry, Vec<u8>)> {
     let name = format!("{}.apk", app.stem());
     let (bytes, _) = private_files::read_object(&reservation.0, name.as_bytes(), 16 * 1024 * 1024)?;
-    catalog::Entry::resolve(&reservation.0, &lease.root, app, &bytes)
+    let entry = catalog::Entry::resolve(&reservation.0, &lease.root, app, &bytes)?;
+    Ok((entry, bytes))
 }
 
 /// Resolve an installed, approved launcher without starting Android or opening CE.
@@ -144,7 +145,7 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
     let lease = volume::Lease::acquire(&reservation.0, false)?;
     lease.binding.checked(&store)?;
     visual_request::verified_code(&lease.root, app)?;
-    let entry = resolve_locked(&reservation, &lease, app)?;
+    let (entry, _) = resolve_locked(&reservation, &lease, app)?;
     Ok(format!("{}/{}", app.package(), entry.component))
 }
 
@@ -172,7 +173,12 @@ fn open(
     let store = dir.join("volume");
     lease.binding.checked(&store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
-    let entry = resolve_locked(reservation, lease, app)?;
+    let (entry, bytes) = resolve_locked(reservation, lease, app)?;
+    if !regime.uses_system_server() {
+        visual_request::verified_code(&lease.root, app)?;
+        return regime::quickcore(app, &bytes, logs);
+    }
+    drop(bytes);
     let marks = match start {
         Some(start) => Some((start, uptime_ns()?)),
         None => None,
@@ -212,7 +218,15 @@ pub fn launch_visual_with_logs(
     logs: LaunchLogs,
     regime: super::Regime,
 ) -> io::Result<bool> {
-    regime.composable()?;
+    match regime {
+        Regime::SystemServer => {}
+        Regime::Hybrid => eprintln!(
+            "hybrid experimental · núcleo SystemServer, relógio do macOS, sem novas transferências G11"
+        ),
+        Regime::QuickCore => {
+            eprintln!("quickcore experimental · sem SystemServer, inicialização parcial")
+        }
+    }
     let start = (logs == LaunchLogs::Full).then(uptime_ns).transpose()?;
     if hold > 300 {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -258,9 +272,10 @@ fn create(
     logs: LaunchLogs,
     regime: super::Regime,
 ) -> io::Result<bool> {
-    // Refuse before installing anything when the regime cannot be composed.
-    regime.composable()?;
     let (app, bytes) = source(path)?;
+    if !regime.uses_system_server() {
+        return regime::quickcore(app, &bytes, logs);
+    }
     let root = workspace()?;
     let dir = if temporary.is_some() {
         let mut nonce = [0; 16];

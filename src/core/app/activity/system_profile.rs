@@ -87,6 +87,24 @@ pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// QuickCore has no staged SystemServer tree. Authenticate the exact
+/// framework manifest bytes consumed by the permission registry.
+pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/m05-aosp-profile")
+        .join(package_cache::PRODUCT);
+    let (guest, digest) = GRANTS[0];
+    let mut apk = Vec::new();
+    source(&package_cache::directory(&root)?, guest)?
+        .take(MAX + 1)
+        .read_to_end(&mut apk)?;
+    if apk.len() as u64 > MAX || sha256_hex(&apk) != digest {
+        return Err(BAD.into());
+    }
+    crate::android::package::platform_manifest(&apk)
+        .map_err(|error| io::Error::new(BAD, error.message))
+}
+
 /// Read only when composing the settings authority, from the owned image.
 #[cfg_attr(
     not(test),

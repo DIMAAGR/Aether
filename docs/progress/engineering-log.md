@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Build 56 experimental regimes (19/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/169/regimes.md) built at 0.6.4+56. Local release tests passed 580 with six ignored, the CLI selector passed and 29 dashboard checks passed. Both Clippy profiles passed after fixing a conditional import. QuickCore reached platform permissions and stopped before app identity. Hybrid and SystemServer were checked with an absent path only. No functional launch or acceptance.
+
 ### AET-169 · G12.4 display geometry (19/12/2026)
 
 [Fullscreen configuration](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display) matched the binding, launch and window captures in local tests. Release library tests passed 580 with six ignored. Both Clippy profiles and targeted rustfmt passed.

@@ -119,6 +119,8 @@ Hoje o `host_service` já atende dez serviços nativos: installd, vold, storaged
 
 ## 4. Os três regimes (B4)
 
+**Disponibilidade experimental em C.** Por solicitação do mantenedor, a [CLI do build 56](../../tasks/evidencias/169/regimes.md) permite as três seleções durante a implementação. A tabela abaixo descreve o destino. Ainda não há nova transferência no Híbrido e a preparação QuickCore pode terminar antes de criar o processo. O manifesto declara o plano da sessão, sem atestar prontidão ou equivalência.
+
 | Regime | O que sobe | Quem atende cada nome | Uso |
 |---|---|---|---|
 | **SystemServer** | Infraestrutura do Aether + SystemServer original | O original | Referência funcional e de desempenho |
