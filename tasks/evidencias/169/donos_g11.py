@@ -18,7 +18,7 @@ ALTITUDE = "android.frameworks.location.altitude.IAltitudeService/default"
 NAMES = ("activity", "activity_task", "display", "package", "user", "window", "input",
          "time_detector", "time_zone_detector", "network_time_update_service",
          "textclassification", "media.camera.proxy", "hardware_properties", ALTITUDE,
-         "audio", "netstats", "app_search")
+         "audio", "netstats", "app_search", "reboot_readiness")
 
 
 def components():
@@ -152,9 +152,17 @@ def check_bench(session, plan, cli_pid, app_pid):
             if owners != ([owner] if name in core or name in declared else []):
                 raise ValueError(f"{name}: unexpected direct owner")
     activity, = [entry for entry in offers if entry["name"] == "activity"]
-    if not any(call["app"] and call["sender_pid"] == app_pid and call["code"] == 25
-               for call in activity["first"]):
-        raise ValueError("missing application attach on the observed owner")
+    attached = [call for call in activity["first"]
+                if call["app"] and call["sender_pid"] == app_pid and call["code"] == 25]
+    if len(attached) != 1:
+        raise ValueError("missing or ambiguous application attach on the observed owner")
+    if plan["regime"] == "quickcore":
+        # Compare only events on the broker clock. Later operations require
+        # their own consumer review, never a managed boot prerequisite.
+        for offer in offers:
+            if (offer["name"] in {"netstats", "reboot_readiness", "tethering"}
+                    and offer["offered_us"] <= attached[0]["us"]):
+                raise ValueError(f"{offer['name']}: premature direct offer")
 
 
 def main():

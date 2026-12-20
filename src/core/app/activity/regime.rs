@@ -106,6 +106,7 @@ impl Regime {
                 "SystemServer.java:hardware_properties",
                 "com.android.server.audio.AudioService",
                 "com.android.server.NetworkStatsServiceInitializer",
+                "com.android.server.scheduling.RebootReadinessManagerService",
                 "com.android.server.appsearch.AppSearchModule",
                 "com.android.server.location.altitude.AltitudeService",
                 "com.android.server.timedetector.TimeDetectorService",
@@ -531,10 +532,11 @@ mod tests {
                     assert!(names.contains(name) && seen.insert(name), "{name}");
                 }
             }
-            assert_eq!(seen.len(), 17);
+            assert_eq!(seen.len(), 18);
             for component in [
                 "com.android.server.audio.AudioService",
                 "com.android.server.NetworkStatsServiceInitializer",
+                "com.android.server.scheduling.RebootReadinessManagerService",
                 "com.android.server.appsearch.AppSearchModule",
             ] {
                 assert!(entries("planned_default_owner").contains(component));

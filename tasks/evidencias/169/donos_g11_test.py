@@ -74,7 +74,7 @@ class OwnerTests(unittest.TestCase):
                 failures(missing, 7)
 
     def test_secondary_owners_and_async_failures_are_independent(self):
-        for name in ("audio", "app_search", "netstats"):
+        for name in ("audio", "app_search", "netstats", "reboot_readiness"):
             rest = [o for o in self.offers if o["name"] != name]
             for pids in ([], [8], [7, 7]):
                 offers = rest + [dict(name=name, owner_pid=pid) for pid in pids]
@@ -121,6 +121,13 @@ class OwnerTests(unittest.TestCase):
             log = session / "authority.stderr"
             log.write_text(records)
             check_bench(session, plan, 8, 9)
+            for name in ("tethering", "reboot_readiness", "netstats"):
+                offer = f"binder-offer us=1 pid=8 name={name}\n"
+                log.write_text(offer + records)
+                with self.assertRaisesRegex(ValueError, "premature"):
+                    check_bench(session, plan, 8, 9)
+                log.write_text(records + offer.replace("us=1", "us=3"))
+                check_bench(session, plan, 8, 9)
             for change in (records.replace("pid=9", "pid=10"), records.replace("code=25", "code=26"),
                            records.replace("pid=8 name=input", "pid=7 name=input"),
                            records + "binder-offer us=3 pid=8 name=input\n",

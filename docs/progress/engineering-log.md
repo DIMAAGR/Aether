@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Track managed tethering consumers without requiring them at direct startup (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Three archived sessions showed 41, 42 and 313 unanswered managed lookups. Five Rust and 16 offline tests passed along with both Clippy profiles. No network capability was added.
+
 ### AET-169 · Experimental build 83 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.6 build 83. The production presenter signals an uninterrupted timer. 773 library tests and nine CLI tests passed, plus the dashboard, PTY, AppSearch, Calculator, Counter and Clippy checks. Session comparison remains pending.
