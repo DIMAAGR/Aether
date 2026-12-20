@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7v](../../tasks/evidencias/169/pacotes-g6.md) · As 13 solicitações de dados geraram 26 diretórios principais CE e DE com inodes reais em área privada do teste.
+
 [AET-169 · G6.7u](../../tasks/evidencias/169/pacotes-g6.md) · A instalação em memória gerou packages.xml (91.345 bytes), packages.list (2.007 bytes idênticos à captura) e package-restrictions.xml (1.375 bytes antes do primeiro uso).
 
 [AET-169 · G6.7t](../../tasks/evidencias/169/pacotes-g6.md) · A leitura dos 13 APKs para a instalação verifica a revisão do produto, o descritor antes e depois, o tamanho e o digest dos bytes que entram no analisador.

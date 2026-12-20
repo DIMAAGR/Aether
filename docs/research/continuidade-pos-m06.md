@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7v** sobre `3e0daff8`. [Pedidos de criação dos dados de usuário](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Conectar a criação isolada via canal privado de installd, com identidade do volume e autorização por operação, antes de publicar.
+
 20/12 · **G6.7u** sobre `05122186`. [Três arquivos da mesma instalação](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Obter CE/DE pelo dono installd com a política de sessão e preservar a validação OPN1 da abertura.
 
 20/12 · **G6.7t** sobre `6513efd5`. [Inventário sob demanda para a instalação](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Compor o registro, a lista e as restrições a partir de uma instalação nova, conferindo os inodes recebidos do proprietário dos dados.

@@ -609,22 +609,21 @@ mod tests {
         let now = regime::clock_millis(s, ns)?;
         let m = fs::metadata(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
         let modified = regime::clock_millis(m.mtime(), m.mtime_nsec())?;
-        let mut requested = std::collections::BTreeMap::new();
+        let list = fs::read_to_string(dir.join("packages.list"))?;
+        let mut requested = 0;
         let files = product()?.files(
             app,
             modified,
             now,
             role_apex::active_names(),
             |key| properties.checked_value(key),
-            |name, uid| {
-                let inode = 2 * requested.len() as u64 + 1;
-                assert!(requested.insert(name.to_owned(), uid).is_none());
-                Ok([inode, inode + 1])
+            |requests| {
+                requested = requests.len();
+                crate::android::installd::check_initial_data(requests, &list, admitted)
             },
         )?;
-        assert_eq!(requested.len(), 13);
-        assert!(!requested.contains_key(packages().unwrap().sdk_sandbox));
-        assert_eq!(files.list, fs::read_to_string(dir.join("packages.list"))?);
+        assert_eq!(requested, 13);
+        assert_eq!(files.list, list);
         let state = |r: &[u8]| {
             settings::package_state(
                 &files.packages,
@@ -637,7 +636,10 @@ mod tests {
         let before = state(&files.restrictions)?;
         assert!(before.package.stopped);
         assert_eq!(before.package.code_path, code);
-        assert_eq!(before.package.app_id as u32, requested[admitted.package()]);
+        assert_eq!(
+            before.package.app_id as u32,
+            crate::android::binder::FixturePrincipal::VisualProbe(admitted).uid()
+        );
         assert_eq!(before.package.first_install_time, now);
         let after =
             settings::on_component_use(&files.restrictions, admitted.package())?.ok_or(BAD)?;
@@ -651,7 +653,7 @@ mod tests {
                     now,
                     role_apex::active_names(),
                     |key| properties.checked_value(key),
-                    |_, _| Ok([1, 2])
+                    |requests| Ok(vec![[1, 2]; requests.len()])
                 )
                 .is_err()
         );
@@ -661,7 +663,7 @@ mod tests {
             now,
             role_apex::active_names(),
             |key| properties.checked_value(key),
-            |_, _| Err(io::ErrorKind::NotFound.into()),
+            |_| Err(io::ErrorKind::NotFound.into()),
         );
         assert!(matches!(missing,Err(e) if e.kind()==io::ErrorKind::NotFound));
         println!(
@@ -669,7 +671,7 @@ mod tests {
             files.packages.len(),
             files.list.len(),
             files.restrictions.len(),
-            requested.len()
+            requested
         );
         Ok(())
     }

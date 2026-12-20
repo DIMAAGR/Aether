@@ -7,8 +7,8 @@ use crate::android::{
 use crate::subsystems::android::inode::{Identity, is_deleted_name};
 use std::{ffi::CStr, io};
 
-const STORAGE_DE: i32 = 1;
-const STORAGE_CE: i32 = 2;
+pub(super) const STORAGE_DE: i32 = 1;
+pub(super) const STORAGE_CE: i32 = 2;
 const STORAGE_SDK: i32 = 8;
 const FORCE: i32 = 1 << 13;
 

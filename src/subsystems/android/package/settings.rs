@@ -222,6 +222,30 @@ pub(crate) fn package_list(
     Ok(rows.into_values().collect())
 }
 
+fn system_se_info(name: &str, sdk_sandbox: &str, private: u32, target: u32) -> String {
+    use super::app_info::{
+        PRIVATE_FLAG_PRIVILEGED, PRIVATE_FLAG_PRODUCT, PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY,
+    };
+    let domain = if private & PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY as u32 != 0 {
+        "platform"
+    } else if name == sdk_sandbox {
+        "sdk_sandbox"
+    } else {
+        "default"
+    };
+    let privilege = if private & PRIVATE_FLAG_PRIVILEGED as u32 != 0 {
+        ":privapp"
+    } else {
+        ""
+    };
+    let partition = if private & PRIVATE_FLAG_PRODUCT as u32 != 0 {
+        "product"
+    } else {
+        "system"
+    };
+    format!("{domain}{privilege}:targetSdkVersion={target}:partition={partition}")
+}
+
 fn system_row(
     name: &str,
     fields: &Attributes<'_>,
@@ -231,9 +255,9 @@ fn system_row(
 ) -> io::Result<Option<String>> {
     use super::app_info::{
         FLAG_DEBUGGABLE, FLAG_SYSTEM, PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE,
-        PRIVATE_FLAG_PROFILEABLE_BY_SHELL, PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY,
+        PRIVATE_FLAG_PROFILEABLE_BY_SHELL,
     };
-    use super::app_info::{PRIVATE_FLAG_PRIVILEGED, PRIVATE_FLAG_PRODUCT};
+
     let invalid = io::ErrorKind::InvalidData;
     let int = |key: &[u8]| -> io::Result<u32> {
         let Some(&(6, b)) = fields.get(key) else {
@@ -290,30 +314,12 @@ fn system_row(
     } else {
         format!("/data/user/0/{name}")
     };
-    let domain = if private & PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY as u32 != 0 {
-        "platform"
-    } else if name == sdk_sandbox {
-        "sdk_sandbox"
-    } else {
-        "default"
-    };
-    let privilege = if private & PRIVATE_FLAG_PRIVILEGED as u32 != 0 {
-        ":privapp"
-    } else {
-        ""
-    };
-    let partition = if private & PRIVATE_FLAG_PRODUCT as u32 != 0 {
-        "product"
-    } else {
-        "system"
-    };
+    let seinfo = system_se_info(name, sdk_sandbox, private, target);
     let debug = u8::from(flags & FLAG_DEBUGGABLE as u32 != 0);
     let shell = u8::from(private & PRIVATE_FLAG_PROFILEABLE_BY_SHELL as u32 != 0);
     // review_product_apk checks the default profileable value in the
     // sealed image. System takes precedence over product for installer.
-    let row = format!(
-        "{name} {uid} {debug} {data} {domain}{privilege}:targetSdkVersion={target}:partition={partition} none {shell} {version} 1 @system\n"
-    );
+    let row = format!("{name} {uid} {debug} {data} {seinfo} none {shell} {version} 1 @system\n");
     Ok(Some(row))
 }
 

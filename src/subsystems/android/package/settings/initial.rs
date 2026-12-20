@@ -292,7 +292,7 @@ impl Product<'_> {
         installed_ms: i64,
         modules: impl Iterator<Item = &'static str> + Clone,
         read: impl FnMut(&str) -> io::Result<Option<String>>,
-        mut inodes: impl FnMut(&str, u32) -> io::Result<[u64; 2]>,
+        inodes: impl FnOnce(&[crate::android::installd::DataRequest]) -> io::Result<Vec<[u64; 2]>>,
     ) -> io::Result<PackageFiles> {
         let bad = io::ErrorKind::InvalidData;
         let manifest = &app.inventory.manifest;
@@ -314,13 +314,40 @@ impl Product<'_> {
                 updated_ms: installed_ms,
             })
         })?;
+        use crate::android::installd::DataRequest;
+        let mut requests = Vec::with_capacity(self.system.len());
+        for ((apk, &uid), entry) in self.system.iter().zip(&scan.ids.system).zip(&scan.entries) {
+            if apk.name() == self.profile.sdk_sandbox {
+                continue;
+            }
+            let target = entry.info.target_sdk_version;
+            let seinfo = super::system_se_info(
+                apk.name(),
+                self.profile.sdk_sandbox,
+                entry.info.private_flags as u32,
+                target as u32,
+            );
+            requests.push(DataRequest::new(apk.name(), uid, target, &seinfo)?);
+        }
+        let sdk = i32::from(admitted.target_sdk());
+        requests.push(DataRequest::new(
+            name,
+            scan.ids.app,
+            sdk,
+            &app_info::default_se_info(sdk),
+        )?);
+        let pairs = inodes(&requests)?;
+        if pairs.len() != requests.len() {
+            return Err(bad.into());
+        }
+        let mut pairs = pairs.into_iter();
         let mut system = Vec::with_capacity(self.system.len() + modules.size_hint().0);
-        for (apk, &uid) in self.system.iter().zip(&scan.ids.system) {
+        for apk in self.system {
             let name = apk.name();
             let data = if name == self.profile.sdk_sandbox {
                 None
             } else {
-                Some(inodes(name, uid)?)
+                Some(pairs.next().ok_or(bad)?)
             };
             system.push(Installed {
                 name,
@@ -336,7 +363,7 @@ impl Product<'_> {
         let app = Installed {
             name,
             first_install_ms: installed_ms,
-            data: Some(inodes(name, scan.ids.app)?),
+            data: Some(pairs.next().ok_or(bad)?),
         };
         let restrictions = restrictions(&system, &app)?;
         // Reopen through the same parser used at launch before publication.

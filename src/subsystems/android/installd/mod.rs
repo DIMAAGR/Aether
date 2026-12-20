@@ -38,6 +38,66 @@ pub(crate) fn verify_contexts(bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// AppDataHelper.prepareAppData and Installer.buildCreateAppDataArgs for
+/// fresh, internal user-0 packages without SDK library dependencies.
+#[cfg(feature = "keystore")]
+#[cfg_attr(not(test), expect(dead_code, reason = "G6.7 installation transport"))]
+pub(crate) struct DataRequest(CreateArgs);
+
+#[cfg(feature = "keystore")]
+impl DataRequest {
+    pub(crate) fn new(package: &str, uid: u32, target_sdk: i32, seinfo: &str) -> io::Result<Self> {
+        if target_sdk <= 0 || !matches!(uid, 1000 | 2000 | 10000..=19999) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self(CreateArgs {
+            package: package.to_owned(),
+            app: uid as i32,
+            target_sdk,
+            flags: app_data::STORAGE_CE | app_data::STORAGE_DE,
+            seinfo: format!("{seinfo}:complete"),
+            ..CreateArgs::default()
+        }))
+    }
+}
+
+#[cfg(all(test, feature = "keystore"))]
+pub(crate) fn check_initial_data(
+    requests: &[DataRequest],
+    list: &str,
+    app: AdmittedApp,
+) -> io::Result<Vec<[u64; 2]>> {
+    let sandbox = storage::tests::Sandbox::new();
+    let data = tests::app_data(&sandbox);
+    let mut pairs = Vec::new();
+    for DataRequest(args) in requests {
+        let mut row = list
+            .lines()
+            .map(|line| line.split_ascii_whitespace())
+            .find(|fields| fields.clone().next() == Some(&args.package))
+            .ok_or(io::ErrorKind::InvalidData)?;
+        assert_eq!(row.nth(1), Some(args.app.to_string().as_str()));
+        assert_eq!(format!("{}:complete", row.nth(2).unwrap()), args.seinfo);
+        assert!(
+            args.seinfo
+                .contains(&format!(":targetSdkVersion={}", args.target_sdk))
+        );
+        let result = data.create_app_data(args);
+        assert_eq!(result.status, Ok(()), "{}", args.package);
+        let ce = data.data.walk(&format!("data/{}", args.package))?;
+        let de = data.data.walk(&format!("user_de/0/{}", args.package))?;
+        let pair = [ce.inode()?, de.inode()?];
+        assert_eq!(pair, [result.ce_inode as u64, result.de_inode as u64]);
+        assert_eq!(ce.identity()?, de.identity()?);
+        assert_eq!(ce.identity()?.uid, args.app as u32);
+        if args.package == app.package() {
+            assert_eq!(data.installed_inodes(app)?, (pair[0], pair[1]));
+        }
+        pairs.push(pair);
+    }
+    Ok(pairs)
+}
+
 const DESCRIPTOR: &str = "android.os.IInstalld";
 
 /// Transaction codes follow this order from 1, as in the pinned services.jar.
@@ -546,7 +606,7 @@ mod tests {
     use super::*;
     use storage::tests::Sandbox;
 
-    fn app_data(sandbox: &Sandbox) -> AppData<'static> {
+    pub(super) fn app_data(sandbox: &Sandbox) -> AppData<'static> {
         AppData {
             data: layout::prepare(sandbox.open()).unwrap(),
             contexts: SeappContexts::parse(seapp::tests::REFERENCE).unwrap(),
