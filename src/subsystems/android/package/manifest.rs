@@ -526,11 +526,11 @@ fn parse_as(
     Ok(manifest)
 }
 
-/// Atributo sem namespace (`package`).
+/// Offline review of the pinned image, including service intent actions.
 #[cfg(all(test, feature = "keystore"))]
 pub(crate) fn review_product_apk(
     apk: &[u8],
-    roles: &mut Vec<String>,
+    service_actions: &mut Vec<(String, String)>,
     properties: &mut Vec<String>,
     provider_actions: &mut Vec<String>,
 ) -> Result<String, String> {
@@ -562,11 +562,12 @@ pub(crate) fn review_product_apk(
                         properties.push(string(&attributes, NAME).ok_or("missing property name")?)
                     }
                     "action"
-                        if stack == ["manifest", "application", "service", "intent-filter"]
-                            && string(&attributes, NAME).as_deref()
-                                == Some("com.android.sdksandbox.SdkSandboxService") =>
+                        if stack == ["manifest", "application", "service", "intent-filter"] =>
                     {
-                        roles.push(package.clone().ok_or("missing package")?)
+                        service_actions.push((
+                            package.clone().ok_or("missing package")?,
+                            string(&attributes, NAME).ok_or("unknown service action")?,
+                        ));
                     }
                     _ => {}
                 }

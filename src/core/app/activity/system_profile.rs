@@ -517,14 +517,14 @@ mod tests {
     }
 
     fn review_packages() -> io::Result<()> {
-        let mut roles = Vec::new();
+        let mut services = Vec::new();
         let mut properties = Vec::new();
         let mut provider_actions = Vec::new();
         let mut names = BTreeSet::new();
         visit_reviewed_packages(|_, bytes, _| {
             let package = crate::android::package::review_product_apk(
                 &bytes,
-                &mut roles,
+                &mut services,
                 &mut properties,
                 &mut provider_actions,
             )
@@ -533,7 +533,37 @@ mod tests {
             Ok(())
         })?;
         let image = packages().unwrap();
-        assert_eq!(roles, [image.sdk_sandbox]);
+        let providers = |action: &str| {
+            services
+                .iter()
+                .filter(|(_, a)| a == action)
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            providers("com.android.sdksandbox.SdkSandboxService"),
+            [image.sdk_sandbox]
+        );
+        // ConnectivityModuleConnector tries the in-process action first.
+        // Any candidate requires a fresh review of UID, permission and scope.
+        eprintln!(
+            "managed profile: {} packages, {} service actions",
+            names.len(),
+            services.len()
+        );
+        for connector in [
+            "android.net.INetworkStackConnector",
+            "android.net.ITetheringConnector",
+        ] {
+            for action in [format!("{connector}.InProcess"), connector.to_owned()] {
+                let candidates = providers(&action);
+                eprintln!("{action} candidates: {candidates:?}");
+                assert!(
+                    candidates.is_empty(),
+                    "review module {action}: {candidates:?}"
+                );
+            }
+        }
         assert_eq!(properties, image.properties);
         assert_eq!(provider_actions, image.provider_actions);
         assert!(

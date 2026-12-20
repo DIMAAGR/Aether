@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Check networking connector actions in authenticated managed APK manifests (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The authenticated image has 13 packages and 36 service actions, with no in-process or standalone candidates for either network connector. Preserved both boot errors. The selected offline test, 742 library tests, formatting and Clippy passed. 17 ignored.
+
 ### AET-169 · Experimental build 76 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.3 build 76. 742 library tests passed with 17 ignored. One separately selected offline check, 7 CLI and 29 dashboard tests, PTY updates, formatting and Clippy passed. Keyboard, managed JNI and VINTF changes await D.
