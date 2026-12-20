@@ -599,7 +599,16 @@ mod tests {
                 rules: platform_rules(false)?,
             })
         };
-        let app = Application::new(&inventory, &apk)?;
+        use std::os::unix::fs::DirBuilderExt;
+        let root = scratch.work.join("fresh-volume");
+        std::fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let parent = File::open(&root)?;
+        let path = root.join("volume");
+        let lease = volume::Lease::acquire(&parent, true)?;
+        let (app, modified) = package_cache::stage_code(&lease, &path, admitted, &inventory, &apk)?;
+        assert!(
+            matches!(package_cache::stage_code(&lease,&path,admitted,&inventory,&apk),Err(e) if e.kind()==io::ErrorKind::DirectoryNotEmpty)
+        );
         assert_ne!(
             app.code_path(),
             Application::new(&inventory, &apk)?.code_path()
@@ -607,8 +616,7 @@ mod tests {
         let code = app.code_path().to_owned();
         let (s, ns) = process::clock_time(process::Clock::Realtime)?;
         let now = regime::clock_millis(s, ns)?;
-        let m = fs::metadata(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
-        let modified = regime::clock_millis(m.mtime(), m.mtime_nsec())?;
+
         let list = fs::read_to_string(dir.join("packages.list"))?;
         let mut requested = 0;
         let files = product()?.files(
@@ -619,7 +627,12 @@ mod tests {
             |key| properties.checked_value(key),
             |requests| {
                 requested = requests.len();
-                crate::android::installd::check_initial_data(requests, &list, admitted)
+                crate::android::installd::check_initial_data(
+                    lease.data(&path)?,
+                    requests,
+                    &list,
+                    admitted,
+                )
             },
         )?;
         assert_eq!(requested, 13);
@@ -641,12 +654,6 @@ mod tests {
             crate::android::binder::FixturePrincipal::VisualProbe(admitted).uid()
         );
         assert_eq!(before.package.first_install_time, now);
-        use std::os::unix::fs::DirBuilderExt;
-        let root = scratch.work.join("fresh-volume");
-        std::fs::DirBuilder::new().mode(0o700).create(&root)?;
-        let parent = File::open(&root)?;
-        let path = root.join("volume");
-        let lease = volume::Lease::acquire(&parent, true)?;
         let owner = package_cache::publish_initial(&lease, &path, admitted, &files)?;
         assert_eq!(identity(&lease.root)?, owner);
         assert_eq!(

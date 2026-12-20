@@ -148,7 +148,7 @@ const FLAG_INSTALLED: i32 = 1 << 23;
 const FLAG_IS_GAME: i32 = 1 << 25;
 const FLAG_FULL_BACKUP_ONLY: i32 = 1 << 26;
 const FLAG_USES_CLEARTEXT_TRAFFIC: i32 = 1 << 27;
-const FLAG_EXTRACT_NATIVE_LIBS: i32 = 1 << 28;
+pub(super) const FLAG_EXTRACT_NATIVE_LIBS: i32 = 1 << 28;
 const FLAG_HARDWARE_ACCELERATED: i32 = 1 << 29;
 const FLAG_MULTIARCH: i32 = 1 << 31;
 // ApplicationInfo.privateFlags

@@ -422,6 +422,70 @@ fn verified_store(volume: &File, owner: [u8; 16]) -> io::Result<IntegrityEnviron
 const PACKAGES: &[u8] = b"/data/system/packages.xml";
 const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
 
+/// On a new lease only. No path supplied by the CLI contributes a component
+/// of /data/app. The two random names are shared with the settings writer.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "G6.7 temporary volume composition")
+)]
+pub(super) fn stage_code<'a>(
+    lease: &volume::Lease,
+    path: &Path,
+    app: AdmittedApp,
+    inventory: &'a crate::android::package::Inventory,
+    apk: &'a [u8],
+) -> io::Result<(settings::initial::Application<'a>, i64)> {
+    use crate::android::inode::Identity;
+    catalog::admit(app, inventory).map_err(io::Error::other)?;
+    if sha256_hex(apk) != app.digest() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let application = settings::initial::Application::new(inventory, apk)?;
+    let native = application.direct_libraries()?;
+    let (bucket, leaf) = application
+        .code_path()
+        .strip_prefix("/data/app/")
+        .and_then(|s| s.split_once('/'))
+        .ok_or(INVALID)?;
+    let data = lease.data(path)?;
+    crate::android::installd::prepare_empty(data.try_clone()?)?;
+    let apps = private_files::open_directory(&data, b"app")?;
+    let identity = |mode| Identity {
+        uid: 1000,
+        gid: 1000,
+        mode,
+        label: "u:object_r:apk_data_file:s0".into(),
+    };
+    if Identity::of(&apps)? != identity(0o771) {
+        return Err(INVALID.into());
+    }
+    let create = |parent: &File, name: &str, mode| -> io::Result<File> {
+        private_files::make_directory(parent, name.as_bytes())?;
+        let dir = private_files::open_directory(parent, name.as_bytes())?;
+        identity(mode).record(&dir)?;
+        Ok(dir)
+    };
+    let bucket = create(&apps, bucket, 0o771)?;
+    let package = create(&bucket, leaf, 0o775)?;
+    if native {
+        let lib = create(&package, "lib", 0o755)?;
+        create(&lib, "arm64", 0o755)?;
+    }
+    let inode = private_files::publish(&package, b"base.apk", apk, false)?;
+    let base = private_files::open(&package, b"base.apk", true, false, false)?;
+    let meta = base.metadata()?;
+    if meta.ino() != inode || meta.nlink() != 1 || !meta.is_file() {
+        return Err(INVALID.into());
+    }
+    identity(0o644).record(&base)?;
+    let (_, version) = visual_request::verified_code(&lease.binding.checked(path)?, app)?;
+    same_version(&version, &base.metadata()?)?;
+    Ok((
+        application,
+        regime::clock_millis(version.mtime(), version.mtime_nsec())?,
+    ))
+}
+
 /// The private volume is unpublished until its owner is visible. packages.list
 /// is a separate session projection, never a verity record or a launch grant.
 #[cfg_attr(
@@ -460,6 +524,12 @@ pub(super) fn publish_initial(
             != crate::android::binder::FixturePrincipal::VisualProbe(app).uid()
     {
         return Err(INVALID.into());
+    }
+    let code = visual_request::InstalledCode::acquire(&root, app)?;
+    code.check_path(&root, &state.package.code_path)?;
+    let (ce, de) = code.direct_roots(&root)?;
+    if state.data != Some([ce, de]) {
+        return Err(io::ErrorKind::PermissionDenied.into());
     }
     let store = IntegrityEnvironment::create_replicas(
         private_files::open_directory(&root, b"anchor")?,

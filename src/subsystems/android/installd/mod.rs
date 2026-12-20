@@ -66,14 +66,33 @@ impl DataRequest {
     }
 }
 
+/// Bootstrap only a private, empty lease. In particular, refuse a populated
+/// directory before layout::prepare can assign its initial root identity.
+#[cfg(feature = "keystore")]
+pub(crate) fn prepare_empty(storage: File) -> io::Result<()> {
+    let root = storage::Directory::private(storage.try_clone()?)?;
+    if !root.entries()?.is_empty() {
+        return Err(io::ErrorKind::DirectoryNotEmpty.into());
+    }
+    let data = layout::prepare(storage)?;
+    if !layout::prepared_ce(&data)? {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
 #[cfg(all(test, feature = "keystore"))]
 pub(crate) fn check_initial_data(
+    storage: File,
     requests: &[DataRequest],
     list: &str,
     app: AdmittedApp,
 ) -> io::Result<Vec<[u64; 2]>> {
-    let sandbox = storage::tests::Sandbox::new();
-    let data = tests::app_data(&sandbox);
+    let data = AppData {
+        data: layout::reopen(storage)?,
+        contexts: SeappContexts::parse(seapp::tests::REFERENCE)?,
+        authorize: Box::new(|_, _, _| Ok(())),
+    };
     let mut pairs = Vec::new();
     for DataRequest(args) in requests {
         let mut row = list

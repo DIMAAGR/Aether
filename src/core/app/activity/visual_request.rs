@@ -214,7 +214,6 @@ impl InstalledCode {
         Ok(())
     }
 
-    #[cfg(test)]
     pub(super) fn direct_roots(&self, volume: &File) -> io::Result<(u64, u64)> {
         self.data_inodes(volume, &self.version)
     }

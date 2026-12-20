@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7y](../../tasks/evidencias/169/pacotes-g6.md) · A prova local preparou o layout, publicou base.apk pelos nomes aleatórios, validou o código e criou os dados de Fossify na mesma árvore privada antes da publicação de identity.
+
 [AET-169 · G6.7x](../../tasks/evidencias/169/pacotes-g6.md) · Os dois pares de registros iniciais compartilham uma única geração verificada antes de publicar identity por criação exclusiva.
 
 [AET-169 · G6.7w](../../tasks/evidencias/169/pacotes-g6.md) · O processo de instalação recebe apenas descritores distintos de dados, política e pedido, sem nome de caminho ou canal de aplicativo.

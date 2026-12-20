@@ -273,6 +273,28 @@ impl<'a> Application<'a> {
             code,
         })
     }
+    /// NativeLibraryHelper creates lib/<isa> even for direct loads.
+    /// Never claim direct loading for an extraction request or unaligned data.
+    pub(crate) fn direct_libraries(&self) -> io::Result<bool> {
+        let Some(abi) = app_abi(&self.inventory.abis())? else {
+            return Ok(false);
+        };
+        let info = app_info::scan_info(&self.inventory.manifest)?;
+        if info.flags & app_info::FLAG_EXTRACT_NATIVE_LIBS != 0
+            || self
+                .inventory
+                .native
+                .iter()
+                .any(|lib| lib.abi == abi && !lib.page_aligned())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "APK requires native library extraction or realignment",
+            ));
+        }
+        Ok(true)
+    }
+
     pub(crate) fn code_path(&self) -> &str {
         &self.code
     }
