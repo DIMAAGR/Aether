@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Visual activity endpoint G12.2b (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · An initial disconnected socket control failed before registration (631 passed, one failed). A local socket probe confirmed EINVAL from peer_addr. The revised control checks the identity and EOF before readiness. 632 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Permission dispatch G12.2a (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Replaced the fixed-denial callback with direct permission checks. The initial 631-test draft forwarded internal errors. The final test also checks a generic public exception for unsupported queries. 631 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

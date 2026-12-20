@@ -132,6 +132,7 @@ pub(crate) struct Start {
     /// The settings provider (G8): its `ProviderInfo` from the image and
     /// the sole owner of its table and generation region.
     pub(crate) settings: Option<(ProviderInfo, SettingsAuthority)>,
+    permissions: Permissions,
 }
 
 impl Start {
@@ -145,6 +146,7 @@ impl Start {
         bind: BindApplication,
         launch: LaunchActivity,
         settings: (ProviderInfo, SettingsAuthority),
+        permissions: Permissions,
     ) -> io::Result<Self> {
         let start_seq = i64::try_from(sequence).map_err(|_| io::ErrorKind::InvalidInput)?;
         if start_seq == 0 || pid == 0 || !bind.services.is_empty() {
@@ -165,6 +167,7 @@ impl Start {
             font_map: None,
             compositor_registered: None,
             settings: Some(settings),
+            permissions,
         };
         start.host_principal(app)?;
         Ok(start)
@@ -174,6 +177,7 @@ impl Start {
     /// No worker-supplied role or service name is accepted here.
     pub(crate) fn host_principal(&self, app: AdmittedApp) -> io::Result<FixturePrincipal> {
         if !self.valid_target()
+            || !self.permissions.installed_for(self.uid, app.package())
             || self.bind.package_name != app.package()
             || self.uid != FixturePrincipal::VisualProbe(app).uid()
         {
@@ -244,7 +248,32 @@ impl Start {
             })
     }
 
-    pub(crate) fn register(
+    /// Run on the activity endpoint's thread. The supervisor owns the
+    /// worker and receives the stop capability only after all publications.
+    pub(crate) fn serve_visual(
+        self,
+        channel: std::os::unix::net::UnixStream,
+        app: AdmittedApp,
+        compositor_timeout: Duration,
+        drain_timeout: Duration,
+        ready: impl FnOnce(FinishRequest) -> io::Result<()>,
+    ) -> io::Result<DrainedActivity> {
+        if compositor_timeout.is_zero() || drain_timeout.is_zero() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.check_window_start()?;
+        if self.compositor_registered.is_none() || self.settings.is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        let host = self.register(channel, app)?;
+        let mut owner = ActivityAuthority::new(&host, self);
+        let finish = owner.arm_finish(drain_timeout)?;
+        owner.publish_window(compositor_timeout)?;
+        ready(finish)?;
+        owner.run_until_destroyed()
+    }
+
+    fn register(
         &self,
         channel: std::os::unix::net::UnixStream,
         app: AdmittedApp,
@@ -347,7 +376,6 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
     window: Option<HeldHandle<'a>>,
-    permissions: Permissions,
 }
 
 enum Refusal {
@@ -404,7 +432,7 @@ impl ActivityAuthority<'_, HostService> {
 }
 
 impl<'a, A: App> ActivityAuthority<'a, A> {
-    pub(crate) fn new(app: &'a A, start: Start, permissions: Permissions) -> Self {
+    pub(crate) fn new(app: &'a A, start: Start) -> Self {
         Self {
             app,
             start,
@@ -414,7 +442,6 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             settings_issued: false,
             drain: None,
             window: None,
-            permissions,
         }
     }
 
@@ -667,6 +694,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 finish(&request)?;
                 let uid = u32::try_from(uid).map_err(|_| unanswered("negative uid"))?;
                 let result = self
+                    .start
                     .permissions
                     .check(permission.as_deref(), uid, device, call.uid)
                     // Internal diagnostics can name an app hidden from the caller.

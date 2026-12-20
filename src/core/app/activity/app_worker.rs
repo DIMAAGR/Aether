@@ -18,6 +18,7 @@ use crate::android::{
         parcel_info::{ApplicationInfo, ProviderInfo},
         system_config::CompatChanges,
     },
+    permissions::Permissions,
     settings::SettingsAuthority,
 };
 use crate::platforms::{confinement, unix_rights};
@@ -188,6 +189,7 @@ pub(super) struct InitialActivity {
     bind: BindApplication,
     launch: LaunchActivity,
     settings: (ProviderInfo, SettingsAuthority),
+    permissions: Permissions,
 }
 
 #[cfg_attr(
@@ -197,12 +199,16 @@ pub(super) struct InitialActivity {
 impl InitialActivity {
     pub(super) fn prepare(
         mut profile: VisualProfile,
-        permissions: &crate::android::permissions::Permissions,
+        permissions: Permissions,
         manifest: &Manifest,
         info: ApplicationInfo,
         changes: CompatChanges,
         session: regime::SessionSettings,
     ) -> io::Result<Self> {
+        let uid = u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
+        if !permissions.installed_for(uid, &manifest.package) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let regime::SessionSettings {
             binding,
             provider: settings,
@@ -212,7 +218,7 @@ impl InitialActivity {
         profile.configuration.grammatical_gender =
             profile
                 .gender
-                .for_app(info.uid, binding.system_terms_enabled, permissions)?;
+                .for_app(info.uid, binding.system_terms_enabled, &permissions)?;
         // Same pair and order as ProcessList.startProcessLocked and the
         // guest clock_gettime paths. Presentation and wall time do not enter.
         let millis = |clock| {
@@ -250,6 +256,7 @@ impl InitialActivity {
             bind,
             launch,
             settings,
+            permissions,
         })
     }
 
@@ -267,6 +274,7 @@ impl InitialActivity {
             self.bind,
             self.launch,
             self.settings,
+            self.permissions,
         )?;
         Ok((worker, start))
     }
@@ -442,9 +450,9 @@ mod tests {
         use crate::android::{activity::authority::captured_start, package::inspection_for_tests};
         let manifest = inspection_for_tests::counter();
         let app = VisualFixture::Counter.app();
-        let mut permissions = crate::android::permissions::Permissions::default();
-        permissions.install(10009, &manifest, None, || Ok(vec![]))?;
         let prepare = |display| {
+            let mut permissions = Permissions::default();
+            permissions.install(10009, &manifest, None, || Ok(vec![]))?;
             let plan = captured_start();
             let profile = VisualProfile {
                 display,
@@ -466,7 +474,7 @@ mod tests {
             };
             InitialActivity::prepare(
                 profile,
-                &permissions,
+                permissions,
                 &manifest,
                 plan.bind.info,
                 plan.bind.changes,

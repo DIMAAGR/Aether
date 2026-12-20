@@ -159,7 +159,13 @@ fn start(conversation: &[Captured]) -> Start {
     let mut reader = Reader::new(&provider.0);
     assert_eq!([reader.i32().unwrap(), reader.i32().unwrap()], [0, 1]);
     let info = ProviderInfo::read_from(&mut reader).unwrap();
+    let mut permissions = Permissions::default();
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    permissions
+        .install(UID, &manifest, None, || panic!("no splits for Counter"))
+        .unwrap();
     Start {
+        permissions,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -238,6 +244,7 @@ fn visual_start_uses_the_workers_preinstalled_fonts_without_a_reference_fd() {
             plan.bind,
             plan.launch,
             plan.settings.unwrap(),
+            plan.permissions,
         )
     };
     assert!(prepare(0, 11, |_| {}).is_err());
@@ -254,9 +261,10 @@ fn visual_start_uses_the_workers_preinstalled_fonts_without_a_reference_fd() {
     );
     assert!(prepare(PID, 11, |s| s.settings.as_mut().unwrap().0.authority = None).is_err());
 
+    assert!(prepare(PID, 11, |s| s.permissions = Permissions::default()).is_err());
     let plan = prepare(PID, 11, |_| {}).unwrap();
     let recorder = Recorder::default();
-    let mut owner = ActivityAuthority::new(&recorder, plan, Default::default());
+    let mut owner = ActivityAuthority::new(&recorder, plan);
     let attach = trace
         .iter()
         .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
@@ -304,11 +312,7 @@ fn the_captured_conversation_is_reproduced() {
         window,
     )
     .unwrap();
-    let mut permissions = Permissions::default();
-    permissions
-        .install(UID, &manifest, None, || panic!("no splits for Counter"))
-        .unwrap();
-    let mut authority = ActivityAuthority::new(&app, plan, permissions);
+    let mut authority = ActivityAuthority::new(&app, plan);
     let mut finish = authority.arm_finish(Duration::from_secs(15)).unwrap();
     assert!(matches!(
         authority.event_source().unwrap(),
@@ -449,14 +453,15 @@ fn permission_lookup_distinguishes_the_binder_caller_from_the_target() {
         permissions::{PERMISSION_DENIED, PERMISSION_GRANTED},
     };
     let app = Recorder::default();
-    let plan = captured_start();
+    let mut plan = captured_start();
     let name = "dev.app.NORMAL";
     let manifest = test_manifest(&plan.bind.package_name, 35, &[name], &[(name, 0)]);
     let mut permissions = Permissions::default();
     permissions
         .install(UID, &manifest, None, || Ok(vec![]))
         .unwrap();
-    let mut owner = ActivityAuthority::new(&app, plan, permissions);
+    plan.permissions = permissions;
+    let mut owner = ActivityAuthority::new(&app, plan);
     let mut check = |caller, permission: Option<&str>, target, device| {
         let mut request = Writer::default();
         request.interface(ACTIVITY_MANAGER);
@@ -515,7 +520,7 @@ fn permission_lookup_distinguishes_the_binder_caller_from_the_target() {
 fn calls_from_elsewhere_or_out_of_order_are_refused() {
     let conversation = conversation();
     let app = Recorder::default();
-    let mut authority = ActivityAuthority::new(&app, start(&conversation), Default::default());
+    let mut authority = ActivityAuthority::new(&app, start(&conversation));
     let attach = conversation
         .iter()
         .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
@@ -596,7 +601,7 @@ fn the_ordinary_service_cache_is_bound_to_one_user_app() {
 fn refused_before_watch(conversation: &[Captured], plan: Start, expected: i32) {
     let uid = plan.uid;
     let app = Recorder::default();
-    let mut authority = ActivityAuthority::new(&app, plan, Default::default());
+    let mut authority = ActivityAuthority::new(&app, plan);
     let attach = conversation
         .iter()
         .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
@@ -789,7 +794,7 @@ fn premature_death_failed_bind_and_eof_never_confirm_destruction() {
             fail_code: failed.then_some(bind::BIND_APPLICATION),
             ..Default::default()
         };
-        let mut owner = ActivityAuthority::new(&app, start(&captures), Default::default());
+        let mut owner = ActivityAuthority::new(&app, start(&captures));
         assert!(owner.finish().is_err());
         let reply = owner.answer(&call);
         assert_eq!(
@@ -815,7 +820,7 @@ fn premature_death_failed_bind_and_eof_never_confirm_destruction() {
 fn cancellation_out_of_order_finish_and_expiry_do_not_drain_an_activity() {
     let app = Recorder::default();
     for step in ["cancel", "premature", "expired", "cancel-during-pause"] {
-        let mut owner = ActivityAuthority::new(&app, captured_start(), Default::default());
+        let mut owner = ActivityAuthority::new(&app, captured_start());
         assert!(owner.arm_finish(Duration::ZERO).is_err());
         let mut finish = owner.arm_finish(Duration::from_secs(15)).unwrap();
         assert!(owner.arm_finish(Duration::from_secs(15)).is_err());
@@ -858,7 +863,7 @@ pub(crate) fn captured_drain(pid: u32) -> DrainedActivity {
     let app = Recorder::default();
     let mut plan = start(&captures);
     plan.pid = pid;
-    let mut authority = ActivityAuthority::new(&app, plan, Default::default());
+    let mut authority = ActivityAuthority::new(&app, plan);
     authority.state = State::Destroying;
     authority.thread = Some(THREAD);
     authority.oneway(&Call {
@@ -876,7 +881,7 @@ pub(crate) fn captured_drain(pid: u32) -> DrainedActivity {
 #[test]
 fn settings_generation_is_scoped_to_the_attached_activity_process() {
     let app = Recorder::default();
-    let mut owner = ActivityAuthority::new(&app, captured_start(), Default::default());
+    let mut owner = ActivityAuthority::new(&app, captured_start());
     let exchanges = crate::android::settings::exchanges();
     assert_eq!(exchanges.len(), 3);
     for (bytes, objects, mut expected) in exchanges {
@@ -985,4 +990,47 @@ fn a_hosted_endpoint_is_bound_to_one_visual_app_before_registration() {
     );
     let mut input = [0u8; 4];
     assert_eq!(std::io::Read::read(&mut peer, &mut input).unwrap(), 0);
+}
+
+#[test]
+fn an_incomplete_visual_endpoint_never_notifies_the_supervisor() {
+    use crate::android::visual_fixture::VisualFixture;
+    use std::os::unix::net::UnixStream;
+    let app = VisualFixture::Counter.app();
+    let mut start = captured_start();
+    start.bind.services.clear();
+    let deadline = Duration::from_secs(1);
+    let (channel, mut peer) = UnixStream::pair().unwrap();
+    let result = start.serve_visual(channel, app, deadline, deadline, |_| panic!("not ready"));
+    assert_eq!(result.err().unwrap().kind(), io::ErrorKind::NotConnected);
+    assert_eq!(std::io::Read::read(&mut peer, &mut [0]).unwrap(), 0);
+
+    for (publication, drain) in [
+        (Duration::ZERO, deadline),
+        (deadline, Duration::ZERO),
+        (deadline, deadline),
+    ] {
+        let mut start = captured_start();
+        start.bind.services.clear();
+        let screen = crate::android::display::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut display = crate::display::private_display(screen).unwrap();
+        start.prepare_windows(app, &mut display, false).unwrap();
+        let (channel, mut peer) = UnixStream::pair().unwrap();
+        // Keep the peer address valid. Interrupt only the reply, after
+        // the endpoint can send its identity and enter the Binder loop.
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        peer.set_read_timeout(Some(deadline)).unwrap();
+        let result = start.serve_visual(channel, app, publication, drain, |_| panic!("not ready"));
+        let error = result.err().unwrap();
+        if publication.is_zero() || drain.is_zero() {
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(std::io::Read::read(&mut peer, &mut [0]).unwrap(), 0);
+        } else {
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof, "{error:?}");
+            let mut pid = [0; 4];
+            std::io::Read::read_exact(&mut peer, &mut pid).unwrap();
+            assert_eq!(u32::from_le_bytes(pid), std::process::id());
+        }
+        assert!(display.windows.take().unwrap().registered.send(()).is_err());
+    }
 }

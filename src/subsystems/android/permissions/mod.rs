@@ -172,6 +172,12 @@ impl Permissions {
         Ok(())
     }
 
+    pub(crate) fn installed_for(&self, uid: u32, package: &str) -> bool {
+        self.apps
+            .get(&uid)
+            .is_some_and(|app| app.package == package)
+    }
+
     /// `IActivityManager.checkPermission` and `checkPermissionForDevice`,
     /// called by `caller_uid`.
     pub(crate) fn check(

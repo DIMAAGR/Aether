@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2b](../../tasks/evidencias/169/vinculo-g12.md) · O plano visual leva o mesmo dono de permissões do vínculo até o atendimento, com conferência de UID e pacote.
+
 [AET-169 · G12.2a](../../tasks/evidencias/169/vinculo-g12.md) · A operação 257 de activity consulta diretamente a autoridade de permissões G7 da sessão, usando o UID autenticado pelo transporte como chamador e o UID do pedido como alvo.
 
 [AET-169 · G12.3c](../../tasks/evidencias/169/settings-g12.md) · A preparação da sessão visual instalada reúne a projeção do vínculo, a autoridade da tabela Global e os metadados do provedor fixado na imagem antes de compor a atividade.
