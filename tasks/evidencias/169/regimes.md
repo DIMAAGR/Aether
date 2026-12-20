@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 78
+
+[CLI e dashboard](../043/cli.md) em 0.10.1. Correções compatíveis após 9d4bf036. G12.5ad.3 admite um diálogo central com foco e recibo de apresentação no QuickCore. G11.11–13 no servidor gerenciado, incluindo o provisionamento local do AppSearch. Limites de transição depois do desenho e prioridade de thread preservados. Pendente observar em D.
+
 ## Build 77
 
 [CLI e dashboard](../043/cli.md) em 0.10.0. Memória em run --bench nos três regimes, pico amostrado e repouso dez segundos após o Metal. Compartilhamento estimado à parte, sem somar RSS. Inclui G11.9–10 e G12.5ab–ad.2, admissão de diálogo ainda fechada. Na primeira bateria unitária 183113.rgN1IafG, 755 passaram e um controle de memória recebeu ESRCH durante a leitura de filhos transitórios. A prova mantém a descoberta dos descendentes e agora percorre as regiões apenas do pai e do filho que controla.

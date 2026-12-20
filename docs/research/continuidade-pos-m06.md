@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 78](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.1. Etapa C, 66/86. Investigar o consumidor onMenuItemClick em e71a9734 e a transferência após o desenho, sem supor o alvo. G11 preserva pendências NetworkStack, tethering e áudio.
+
 20/12 · **G11.13 · Namespace nativo do AppSearch**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Preparar build 78. Retomar G12.4 na solicitação de nova Activity depois do desenho de e71a9734. A coleta manual 683ed266 do Counter termina com 53 apresentações e revogação. ZipException no DEX cru segue na AET-141.
 
 20/12 · **G11.12b · Leitores nativos de estatísticas**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Próxima investigação independente G11, duas exceções de AppSearch com origem comum em libicing.so. SoundPool depende da cadeia da AET-153. Sem novo boot.

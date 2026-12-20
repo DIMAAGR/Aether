@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 78 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.1 build 78. This patch includes modal admission after an interactive receipt and managed changes for device events, accounting and AppSearch. CLI and dashboard checks passed. Android sessions await stage D.
+
 ### AET-169 · Provision the verified AppSearch native payload for managed sessions (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The two AppSearch worker failures share a missing native library. Provisioned three verified libraries from the same reference APEX as the service JAR. The managed policy gate and artifact checks passed offline. 764 unit tests passed, 18 ignored. Both Clippy profiles passed.

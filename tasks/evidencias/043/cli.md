@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 78
+
+20/12/2026 · 0.10.1+78, ADR 078. Correções compatíveis após 9d4bf036. G12.5ad.3 admite um diálogo central com foco e recibo de apresentação no QuickCore. G11.11–13 no servidor gerenciado, incluindo o provisionamento local do AppSearch. Limites de transição depois do desenho e prioridade de thread preservados. Pendente observar em D.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 185638.i6XSOvf2 (rustfmt), 185639.sIoCI6TT (8 CLI), 185700.si09wgpZ (AppSearch offline), 185700.2ZjXEwHb e 185702.D35IsmIv (builds), 185705.QqNneDD6 e 185705.SUdoYSM1 (versões), 185706.MEZ76F7P (dashboard PTY), 185713.sk3g1k8t (764 unitários e 18 ignorados), 185740.UKuOyO30 (permissões instaladas), 185741.9z3NQSj2 e 185750.Dm7KPC6v (Clippy), 185755.pmzgu7Xd (dashboard 13 + 16), 185757.VBxMDrMM (Clippy dashboard). Sem boot ou medição de desempenho.
+
 ## Build 77
 
 20/12/2026 · 0.10.0+77, ADR 078. Memória em run --bench nos três regimes, pico amostrado e repouso dez segundos após o Metal. Compartilhamento estimado à parte, sem somar RSS. Inclui G11.9–10 e G12.5ab–ad.2, admissão de diálogo ainda fechada. Na primeira bateria unitária 183113.rgN1IafG, 755 passaram e um controle de memória recebeu ESRCH durante a leitura de filhos transitórios. A prova mantém a descoberta dos descendentes e agora percorre as regiões apenas do pai e do filho que controla.
