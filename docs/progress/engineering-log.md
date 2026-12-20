@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Reuse the built-in display reply only after validating each request (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). G5 and G9 each contain 13 identical display replies. Four unit checks and both Clippy profiles passed. Requests still cross Binder and are authenticated individually. No measured speedup claimed.
+
 ### AET-169 · Defer access to the Icing header until its inode grows (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). All 11 index checks and both Clippy profiles passed. The URI metadata page stayed inaccessible until two partial writes reached the pinned length. No Android boot was inferred.

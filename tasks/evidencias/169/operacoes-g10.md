@@ -218,3 +218,11 @@ Repetição seletiva 175710.0xZ0SqBB, 20261220-205710-keyboard-reference/keyboar
 **Lote reprovado, saída 1, ADR 084.** PID 10281, managed.stderr:806,4615,6449,7162,7393,8938,8960. Sete exceções não capturadas de wakeup, captura externa, SoundPool, UEventObserver, dados móveis e duas de Icing. Observação 175757.Dq4FWoHA preserva BOOT FAILURE nas linhas 7047 e 7073, Network Stack e Tethering. Há uma oferta do próprio PID para altitude e outra para hardware_properties. As três falhas anteriores de G11.5–7 não reapareceram. Não há aceite de inicialização.
 
 175818.WW9ccgPf rustfmt, 175818.c9sMwA15 744 aprovados e 18 ignorados, 175845.HZVBSNL9 comparação offline isolada aprovada, 175845.NyHGfC2f e 175851.56p6MEcN Clippy nos dois perfis limpos.
+
+## G10.3af · Consultas repetidas ao display
+
+20/12 · 683ed266, PID 20800, 13 avisos cache_key.display_info, sete has_system_feature e seis package_info. Fossify gerenciado 220708 também apresenta os avisos. A avaliação libsepol 191755.zqp0Luor permite open/read/map/getattr no contexto binder_cache_system_server_prop e recusa escrita e property_service set do aplicativo. Isso não prova que a chave existe. A leitura r1 de PropertyInvalidatedCache.java 676–694 e 913 explica a recomputação sem geração. Não criar uma geração sintética nem projetar o escritor para o app.
+
+192006.5fHF16Wv · Em cada captura G5 e G9, seis argumentos distintos em package 104. Em display 1, 13 chamadas para o display padrão com variação do primeiro campo de política e uma resposta de 476 bytes idêntica, sem objetos. DisplayManager mantém a configuração lógica imutável na sessão. O resize em surface_flinger/presentation.rs 548 altera a extensão apresentada. Materializar somente a primeira resposta válida e liberar junto dos callbacks. Toda solicitação continua validando interface, objetos, argumentos e fim. Cada Parcel de saída mantém sua própria cópia. Sem alteração de permissões ou promessa de ganho.
+
+Mac ARM64 192029.qonqerCH rustfmt, pmY2iUED 4/4 incluindo as 17 transações da captura e geometria alternativa, Clippy 192054.9R7rj9Am e 192059.f39XYqRw. Em D conferir contagem, apresentação, resize, tempo e memória. Se o display lógico passar a mudar, invalidar na mudança ou remover a retenção.

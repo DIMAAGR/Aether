@@ -139,6 +139,34 @@ fn the_captured_answers_are_reproduced() {
 }
 
 #[test]
+fn display_info_is_lazy_private_and_released_with_its_owner() {
+    let app = Recorder::default();
+    let config = DisplayConfiguration::new(1440, 900, 240).unwrap();
+    let mut display = DisplayManager::new(&app, config);
+    let mut request = Writer::default();
+    request.interface(DESCRIPTOR).i32(DEFAULT_DISPLAY);
+    let query = |offsets| call(GET_DISPLAY_INFO, PID, &request.bytes, offsets);
+    assert_eq!(exception(&display.answer(&query(&[0]))), EX_BAD_PARCELABLE);
+    let mut bad = request.bytes.clone();
+    bad.extend(0i32.to_le_bytes());
+    assert_eq!(
+        exception(&display.answer(&call(GET_DISPLAY_INFO, PID, &bad, &[]))),
+        EX_BAD_PARCELABLE
+    );
+    assert!(display.info.is_none());
+    let mut reply = display.answer(&query(&[]));
+    let ptr = display.info.as_ref().unwrap().as_ptr();
+    reply.bytes.fill(0xff);
+    assert_eq!(exception(&display.answer(&query(&[0]))), EX_BAD_PARCELABLE);
+    let second = display.answer(&query(&[]));
+    assert_eq!(exception(&second), 0);
+    assert_eq!(display.info.as_deref(), Some(second.bytes.as_slice()));
+    assert_eq!(display.info.as_ref().unwrap().as_ptr(), ptr);
+    display.release().unwrap();
+    assert!(display.info.is_none());
+}
+
+#[test]
 fn the_display_info_follows_the_configuration() {
     let app = Recorder::default();
     let config = DisplayConfiguration::new(1440, 900, 240).unwrap();
@@ -177,6 +205,7 @@ fn what_the_display_manager_cannot_answer_is_refused() {
     let reply = display.answer(&call(GET_DISPLAY_INFO, PID, &request.bytes, &[]));
     assert_eq!(reply.bytes, [0, 0, 0, 0, 0, 0, 0, 0]);
 
+    assert!(display.info.is_none());
     // Connection events need MANAGE_DISPLAYS.
     let mut parcel = received(&register.bytes, &register.objects);
     let len = parcel.len();

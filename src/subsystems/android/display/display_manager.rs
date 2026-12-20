@@ -164,6 +164,9 @@ struct Callback {
 pub(crate) struct DisplayManager<'a, A: App> {
     app: &'a A,
     config: DisplayConfiguration,
+    // This logical display is fixed for the session. A host window resize
+    // only changes presentation. Retire this reply if the config changes.
+    info: Option<Box<[u8]>>,
     callbacks: Vec<Callback>,
 }
 
@@ -192,11 +195,13 @@ impl<'a, A: App> DisplayManager<'a, A> {
         Self {
             app,
             config,
+            info: None,
             callbacks: Vec::new(),
         }
     }
 
     pub(crate) fn release(&mut self) -> io::Result<()> {
+        self.info = None;
         let mut result = Ok(());
         for callback in self.callbacks.drain(..) {
             result = result.and(self.app.forget(callback.handle, false));
@@ -242,19 +247,27 @@ impl<'a, A: App> DisplayManager<'a, A> {
         request
             .interface(DESCRIPTOR)
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+        if call.code == GET_DISPLAY_INFO {
+            if !call.objects.is_empty() {
+                return Err(malformed(io::ErrorKind::InvalidData.into()));
+            }
+            let display = request.i32().map_err(malformed)?;
+            finish(&request)?;
+            if display != DEFAULT_DISPLAY {
+                return Ok(Parcel::new(vec![0; 8], Vec::new()));
+            }
+            let bytes = self.info.get_or_insert_with(|| {
+                let mut reply = Writer::default();
+                reply.i32(0).i32(1);
+                write_display_info(&mut reply, self.config);
+                reply.bytes.into_boxed_slice()
+            });
+            // The transport owns each reply. No references or handles are shared.
+            return Ok(Parcel::new(bytes.to_vec(), Vec::new()));
+        }
         let mut reply = Writer::default();
         reply.i32(0);
         match call.code {
-            GET_DISPLAY_INFO => {
-                let display = request.i32().map_err(malformed)?;
-                finish(&request)?;
-                if display == DEFAULT_DISPLAY {
-                    reply.i32(1);
-                    write_display_info(&mut reply, self.config);
-                } else {
-                    reply.i32(0);
-                }
-            }
             REGISTER_CALLBACK_WITH_EVENT_MASK => self.register(call, &mut request)?,
             GET_PREFERRED_WIDE_GAMUT_COLOR_SPACE_ID => {
                 finish(&request)?;

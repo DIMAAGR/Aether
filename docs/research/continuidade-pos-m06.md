@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3af · Consultas repetidas ao display**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). G10.3af não concede propriedades. Preservar a coleta G12.4ai para host disponível e o seguimento de G11.13.
+
 20/12 · **G11.13c · Cabeçalho sob demanda**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Manter em aberto o boot e a recuperação completa do Icing. G12.4ai aguarda tela disponível. Retomar as operações observadas de G10.2 e G10.3.
 
 20/12 · **G11.13b · Índices materializados do Icing**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.13c tratar persistent_hash_map.m vazio antes do primeiro append. Não liberar leitura antecipada. Testar guarda, crescimento, identidade e descarte antes de escrever.
