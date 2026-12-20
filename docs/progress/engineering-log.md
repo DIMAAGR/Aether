@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · G12.4ad (20/12/2026)
+
+[SystemServer reference](../../tasks/evidencias/169/vinculo-g12.md) · Build 68 Fossify handoff failed (CLI 3, collector 1). ART diagnostics entered the strict lifecycle stream. Binder reply incomplete and worker priority denied. Recovered the second start request before the initial resume acknowledgement. No acceptance.
+
 ### AET-169 · Direct Binder domain G12.2ag (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The existing CE lease backs a process-local storage query. The removed volume and denied directory creation grant no filesystem access. 705 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -363,3 +363,16 @@ O QuickCore envia o provedor privado único ao processo selecionado e exige AMS 
 A autoridade visual oferece mount no cache do processo, condicionado ao vínculo e à concessão CE viva. [G10.3v](operacoes-g10.md). Estado removed, perfil primário emulado sem montagem, idioma en-US, usuário 0, sem flags ou FOR_WRITE. Conferir no modelo os campos do Parcel, estado após revogação, identidade, SID, objetos e a recusa de mkdirs para o próprio caminho observado. Outros caminhos não recebem concessão. Nenhum registro global, thread, montagem ou diretório adicional. Em D comparar retorno e exceção do serviço.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (705 passaram e onze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 125902.y1M23OeJ, 125903.kRNmph59, 125929.h0TRGchq e 125934.KKoxgFDH. Saídas zero. Sem boot ou aceite.
+
+## Segunda Activity da calculadora (G12.4ad)
+
+20/12/2026 · Mac ARM64, build 68, Android 15, org.fossify.math SDK 36. Coleta de implementação com `python3 tasks/evidencias/169/capture_activity.py`, SystemServer, sem entrada. evidence-run 130122.730hlK8R (py_compile, 0) e 130122.Wy7CQIxK (coletor, 1). Lote fixado aet-169/20261220-160123-activity-reference, handoff, CLI 3, sessão 78765674 coletada. Preservar os dados locais. **Falhou** apesar de apresentar quadros. Em activity-probe.stderr, SecurityException de setThreadPriority no queued-work-looper. Em stderr.log, unexpected visual Activity lifecycle, incomplete Binder reply e leitura incompleta. A ordem dos erros não comprova causalidade. Sem aceite.
+
+Leitura dos pedidos e respostas em authority.stderr, numerados a partir de 1 no recorte.
+
+- 3–10 · attach, bind, IPM15 InitializationProvider (0x80), publish, finishAttach, lançamento e resume da Splash, topo e display.
+- 11–14 · IPM14 j.E (0x280, ausente), IPM11 SplashActivity e SplashActivity.Green (0x100c0000 e 0x100c0280). IActivityTaskManager 1 antes do aviso de resume da Splash. Corpo de 312 bytes, objetos em 0 e 264, thread, pacote próprio, feature nula, Intent explícito para MainActivity sem extras, userHint -2, tipo nulo, token antigo, resultWho nulo, requestCode -1, flags 0, profiler e opções nulos. Retorno 0.
+- 15–24 · perde topo e pausa (finished=false, userLeaving=true, dontReport=false, autoPiP=false). finishActivity do token antigo (0, sem dados, 0) retorna true. Resumed antigo, perda de topo, paused, lançamento e resume da nova, topo e display. IPM11 MainActivity com os mesmos dois conjuntos de flags.
+- 25–32 · IStorageManager 30 duas vezes, /sdcard, 256, stub_primary removido. 35 mkdirs em files do pacote negado. Resumed nova, destroy antiga finished=true, destroyed antiga, idle nova. IPM35 LOAD_EMOJI_FONT vazio. 33–37 · pausa final com finished=true e userLeaving=false, destruição.
+
+activity-probe.stdout contém a especialização ART antes dos quatro eventos esperados. session.py inclui a linha extra entre os eventos por prefixo. Separar o diagnóstico na origem e manter as comparações estritas.

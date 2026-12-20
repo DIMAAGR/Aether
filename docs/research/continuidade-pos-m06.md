@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4ad** sobre c75278e5. [Referência Fossify](../../tasks/evidencias/169/vinculo-g12.md) falhou. Corrigir prefixo no worker AET-170, preservar restrição de prioridade, seguir G12.4ae.
+
 20/12 · **G12.2ag** sobre `67e51d44`. [Armazenamento externo ausente no cache de vínculo](../../tasks/evidencias/169/vinculo-g12.md), 705 aprovados e onze ignorados. G9.8 e G12.4, investigar a transição da Activity de entrada para uma classe privada no mesmo processo.
 
 20/12 · **G6.5d** sobre `e7820b65`. [Pesquisa implícita de provedor](../../tasks/evidencias/169/pacotes-g6.md), 704 aprovados e onze ignorados. Mapear IStorageManager 30 e 35 e o estado sem volume externo.
