@@ -33,10 +33,6 @@ fn verified_inventory(dir: &File, hash: &str) -> io::Result<Vec<u8>> {
 /// Read the active role payloads' compatibility declarations without staging
 /// trees or opening unrelated files. The pinned inventory authenticates the
 /// list of names as well as the digest for each document.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "QuickCore composition AET-169 G12")
-)]
 pub(super) fn compat_documents(base: &Path) -> io::Result<Vec<String>> {
     let store = package_cache::directory(&base.join("apex"))?;
     let mut rows = LOCK.lines().skip(2);

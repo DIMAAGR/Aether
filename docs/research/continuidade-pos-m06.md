@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **Build 59** sobre `2e262ffb`. [G12.4h](../../tasks/evidencias/169/regimes.md#build-59) preparou ApplicationInfo e compatibilidade para o Counter e a Calculadora. 592 aprovados, sete ignorados. Seguir com a aplicação do G7 ao pacote instalado, sem inferir features desconhecidas. Alias da Calculadora segue fora do launcher G12.4d.
+
 19/12 · **G12.4g** sobre `c48804c0`. [Compatibilidade](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) calculada no modelo, 590 aprovados, sete ignorados, controle da imagem aprovado separadamente. Seguir com o ApplicationInfo do vínculo e o relógio de createTimestamp. Conferir a preparação no caminho local antes de abrir o processo.
 
 19/12 · **G12.4f** sobre `6b0ae00c`. [Transação inicial](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) derivada no modelo. 588 aprovados, seis ignorados. Seguir com os conjuntos disabled e loggable de bindApplication a partir dos XML efetivos de AET-170.

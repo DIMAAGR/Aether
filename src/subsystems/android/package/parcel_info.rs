@@ -271,7 +271,7 @@ pub(crate) struct ApplicationInfo {
     pub(crate) native_heap_zero_initialized: i32,
     /// `Parcelling.BuiltIn.ForBoolean`: 1 null, 0 false, -1 true.
     pub(crate) request_raw_external_storage_access: i32,
-    /// `SystemClock.elapsedRealtimeNanos` when the object was built; it
+    /// `SystemClock.uptimeMillis` when the object was built; it
     /// differs between two answers for the same package.
     pub(crate) create_timestamp: i64,
     pub(crate) class_names_by_process: Vec<(Option<String>, Option<String>)>,

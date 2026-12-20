@@ -70,8 +70,8 @@ pub(crate) struct PackageAuthority {
     /// `<property>` names declared by system packages. Admitted packages
     /// that declare properties are refused at derivation.
     pub(crate) system_properties: BTreeSet<String>,
-    /// `SystemClock.elapsedRealtimeNanos` of the guest.
-    pub(crate) elapsed_nanos: Box<dyn Fn() -> i64 + Send>,
+    /// `SystemClock.uptimeMillis` of the guest.
+    pub(crate) uptime_millis: Box<dyn Fn() -> io::Result<i64> + Send>,
 }
 
 enum Refusal {
@@ -105,8 +105,8 @@ impl PackageAuthority {
         }
         let name = name.ok_or_else(|| unanswered("a null package name"))?;
         let package = self.own(call.uid, &name)?;
-        let now = (self.elapsed_nanos)();
         let refused = |error: io::Error| unanswered(error.to_string());
+        let now = (self.uptime_millis)().map_err(refused)?;
         Ok(if call.code == GET_PACKAGE_INFO {
             let info = app_info::package_info(&package.manifest, &package.state, flags, now)
                 .map_err(refused)?;
@@ -335,7 +335,7 @@ mod tests {
                 .features,
             sdk_sandbox: Some("com.android.sdksandbox".into()),
             system_properties: BTreeSet::new(),
-            elapsed_nanos: Box::new(move || clock.load(Ordering::Relaxed)),
+            uptime_millis: Box::new(move || Ok(clock.load(Ordering::Relaxed))),
         }
     }
 
@@ -401,6 +401,18 @@ mod tests {
             .collect();
         // notifyDexLoad (oneway) was outside the G5 capture selection.
         assert_eq!(answered, expected);
+    }
+
+    #[test]
+    fn an_unavailable_clock_does_not_invent_an_application_timestamp() {
+        let mut authority = authority(Arc::new(AtomicI64::new(0)));
+        authority.uptime_millis = Box::new(|| Err(io::ErrorKind::Unsupported.into()));
+        let (code, request, _) = exchanges()
+            .into_iter()
+            .find(|(code, _, _)| *code == GET_APPLICATION_INFO)
+            .unwrap();
+        let reply = authority.answer(&call(code, UID, &request));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
     }
 
     fn exception(reply: &[u8]) -> i32 {

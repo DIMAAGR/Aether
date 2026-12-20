@@ -108,17 +108,6 @@ pub(super) fn quickcore(
             app.launcher()
         );
     }
-    let platform = system_profile::platform_manifest()
-        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
-    let _permissions = Permissions::new(&platform).map_err(|e| {
-        io::Error::new(
-            e.kind(),
-            format!("quickcore · permissões da plataforma: {e}"),
-        )
-    })?;
-    if logs == LaunchLogs::Full {
-        println!("quickcore · registro de permissões da plataforma pronto");
-    }
     let Some((lease, owner)) = installed else {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -134,6 +123,38 @@ pub(super) fn quickcore(
             state.app_id, state.stopped
         );
     }
+    // Same source as guest CLOCK_MONOTONIC in linux::clock. A host
+    // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
+    let (seconds, nanos) = process::clock_time(process::Clock::Monotonic)?;
+    let info = package::app_info::application_info(
+        &apk.manifest,
+        &state,
+        0,
+        uptime_millis(seconds, nanos)?,
+    )
+    .map_err(|e| io::Error::new(e.kind(), format!("quickcore · ApplicationInfo: {e}")))?;
+    let changes = system_profile::compat_changes(info.target_sdk_version)
+        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · compatibilidade: {e}")))?;
+    if logs == LaunchLogs::Full {
+        println!(
+            "quickcore · ApplicationInfo · {} · SDK {} · {} mudanças desativadas · {} para registro",
+            info.se_info.as_deref().unwrap_or_default(),
+            info.target_sdk_version,
+            changes.disabled.len(),
+            changes.loggable.len()
+        );
+    }
+    let platform = system_profile::platform_manifest()
+        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
+    let _permissions = Permissions::new(&platform).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("quickcore · permissões da plataforma: {e}"),
+        )
+    })?;
+    if logs == LaunchLogs::Full {
+        println!("quickcore · registro de permissões da plataforma pronto");
+    }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         format!(
@@ -141,6 +162,16 @@ pub(super) fn quickcore(
             app.package()
         ),
     ))
+}
+
+fn uptime_millis(seconds: i64, nanos: i64) -> io::Result<i64> {
+    if seconds < 0 || !(0..1_000_000_000).contains(&nanos) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    seconds
+        .checked_mul(1000)
+        .and_then(|s| s.checked_add(nanos / 1_000_000))
+        .ok_or(io::ErrorKind::InvalidData.into())
 }
 
 fn installed_state(
@@ -161,6 +192,14 @@ fn installed_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn application_timestamp_truncates_to_guest_uptime_millis() {
+        assert_eq!(uptime_millis(12, 345_999_999).unwrap(), 12345);
+        for (s, n) in [(0, -1), (-1, 0), (0, 1_000_000_000), (i64::MAX, 0)] {
+            assert!(uptime_millis(s, n).is_err());
+        }
+    }
 
     #[test]
     fn names_round_trip_and_quickcore_never_uses_the_managed_adapter() {

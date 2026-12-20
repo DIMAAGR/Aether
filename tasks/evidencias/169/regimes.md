@@ -35,3 +35,13 @@ G6.7b sobre b109dc14. Mesma máquina, usuário e comando do build 57. Um único 
 - CLI 230111.CEVtqAlf, painel 230144.oMrMOuJE e versão 230156.gqnBcWDl. Counter 230156.wblr3f1P retornou UID 10009 e stopped=false e parou sem vínculo ou processo (saída esperada 3).
 - Rustfmt dirigido 230132.aFLDVgcx e 582 unitários da biblioteca aprovados, seis ignorados (230132.lAYJ8Uy2). Controles de instalação ausente, ocultação, suspensão, tipo, marcador de lançamento, atributo desconhecido e substituição por componente.
 - Clippy com e sem keystore 230221.vuAOEmrO e 230237.NA4smMFz. Painel 29/29 em 230244.spUAopj4.
+
+## Build 59
+
+G12.4h sobre 2e262ffb. ApplicationInfo.java r1 (0900ad8741fe47fd) 1943 e 2019 atribui SystemClock.uptimeMillis. O contrato do leitor de pacotes indicava incorretamente elapsedRealtimeNanos. As comparações anteriores injetavam o valor da captura, sem testar a unidade. Na preparação instalada usar o mesmo Clock::Monotonic de linux/clock.rs para CLOCK_MONOTONIC e converter para milissegundos. A autoridade recusa falha do relógio. A equivalência na suspensão do host continua pendente. APK temporário sem escritor agora para antes de carregar configuração e permissões.
+
+CLI 231630.gw3SNAvP, painel 231710.27uCI8XM, versão 231719.ynTx0wzL. Preparação local por run com --regime quickcore -l. Counter 231719.MOvTUyUV, SDK 35, 68 desativadas e 44 para registro. org.fossify.math 231720.ux2ZdOQ6, SDK 36, 68 e zero. Ambos com seInfo do SDK do app, stopped=false, UID 10009 em volumes independentes e saída esperada 3 sem criar processo. A calculadora usa um alias de atividade (aapt2 35, 231732.tGw1G6dn) fora do modelo do launcher direto. Não inferir suporte à abertura.
+
+Rustfmt dirigido 231630.1RMo4F9v. Biblioteca 231715.oTHgbILI com 592 aprovados e sete ignorados. Na etapa D comparar a unidade e a progressão do relógio nas respostas e o perfil de compatibilidade efetivamente entregue aos processos.
+
+Clippy com e sem keystore 231757.Bm9UyY3R e 231817.3s7VRjNX. Painel 29/29 em 231827.wdNSZZuQ.

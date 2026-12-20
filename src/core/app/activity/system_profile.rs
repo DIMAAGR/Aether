@@ -66,10 +66,6 @@ fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
         .collect()
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "QuickCore composition AET-169 G12")
-)]
 pub(super) fn compat_document(root: &File, path: &str, digest: &str) -> io::Result<String> {
     const LIMIT: u64 = 1 << 20;
     let mut xml = String::new();
@@ -82,10 +78,6 @@ pub(super) fn compat_document(root: &File, path: &str, digest: &str) -> io::Resu
     Ok(xml)
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "QuickCore composition AET-169 G12")
-)]
 pub(super) fn compat_changes(
     target_sdk: i32,
 ) -> io::Result<crate::android::package::system_config::CompatChanges> {

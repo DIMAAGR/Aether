@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Build 59 installed application metadata (19/12/2026)
+
+[QuickCore preparation](../../tasks/evidencias/169/regimes.md#build-59) derived ApplicationInfo and compatibility lists for the installed Counter and Calculator. Both stopped before process creation. Corrected the creation clock contract to uptime milliseconds. 592 library tests passed, seven ignored.
+
 ### AET-169 and AET-170 · Compatibility lists (19/12/2026)
 
 [The pinned XML projection](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) matched the historical pre-ART sequence. The updated profile produced 68 disabled IDs for both admitted targets. Both Clippy profiles and 590 library tests passed, seven ignored. The pinned input test also passed separately. Process delivery remains unverified.

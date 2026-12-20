@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · Build 59](../../tasks/evidencias/169/regimes.md#build-59) · Preparação instalada do Counter e Calculadora, SDK 35 e 36, com relógio de criação em milissegundos. Sem entrega ao processo. Alias da Calculadora pendente.
+
 [AET-169/170 · G12.4g](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) · Perfil de release sem overrides. Dez XML autenticados, projeções locais para os alvos 35 e 36. Referência histórica anterior ao XML do ART.
 
 [AET-169 · G12.4f](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) · Reprodução unitária da conversa G9 com LaunchActivityItem derivado. O vínculo inicial ainda é entrada da captura.
