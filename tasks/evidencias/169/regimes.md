@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 77
+
+[CLI e dashboard](../043/cli.md) em 0.10.0. Memória em run --bench nos três regimes, pico amostrado e repouso dez segundos após o Metal. Compartilhamento estimado à parte, sem somar RSS. Inclui G11.9–10 e G12.5ab–ad.2, admissão de diálogo ainda fechada. Na primeira bateria unitária 183113.rgN1IafG, 755 passaram e um controle de memória recebeu ESRCH durante a leitura de filhos transitórios. A prova mantém a descoberta dos descendentes e agora percorre as regiões apenas do pai e do filho que controla.
+
 ## Build 76
 
 [CLI e dashboard](../043/cli.md) em 0.9.3. [Identidade e mapa do teclado](../169/operacoes-g10.md) no QuickCore. [Perfil gerenciado](../169/hibrido-g11.md) com JNI canônico 06b555c7 para SDR e propriedades sem HAL térmica, altitude v2 em VINTF. Boot real pendente em D.

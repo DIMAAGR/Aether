@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 77
+
+20/12/2026 · 0.10.0+77, ADR 078. Memória em run --bench nos três regimes, pico amostrado e repouso dez segundos após o Metal. Compartilhamento estimado à parte, sem somar RSS. Inclui G11.9–10 e G12.5ab–ad.2, admissão de diálogo ainda fechada. Na primeira bateria unitária 183113.rgN1IafG, 755 passaram e um controle de memória recebeu ESRCH durante a leitura de filhos transitórios. A prova mantém a descoberta dos descendentes e agora percorre as regiões apenas do pai e do filho que controla.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 183547.rKJvozfP (rustfmt), 183547.jwQY8B3R (8 CLI), 183608.lfOopFjI e 183608.3QPDW25m (builds), 183611.NqEUW4f9 e 183611.daBHwwQr (versões), 183611.8JUhVMhy (PTY), 183618.Odpi6I2i (756 unitários, 18 ignorados), 183648.8GnNUOVH (perfil instalado), 183649.7GHfxxpz e 183658.sMT0EOJ9 (Clippy), 183704.qQ6QjnIX e 183707.NMcO5gh9 (dashboard test e Clippy). Sem boot ou medição de desempenho.
+
 ## Build 76
 
 20/12/2026 · 0.9.3+76, ADR 078. [Identidade e mapa do teclado](../169/operacoes-g10.md) no QuickCore. [Perfil gerenciado](../169/hibrido-g11.md) com JNI canônico 06b555c7 para SDR e propriedades sem HAL térmica, altitude v2 em VINTF. Boot real pendente em D.

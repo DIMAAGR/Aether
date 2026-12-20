@@ -228,8 +228,10 @@ mod tests {
             assert!(member.threads > 0 && member.start > 0);
             assert_eq!(tree[0].pid, std::process::id());
             assert!(tree[0].footprint > 0);
-            let shared = shared_bytes(&tree)?;
-            println!("tree={} shared={shared}", tree.len());
+            // Other parallel tests own transient children. Only the current
+            // process and our piped child are held for the entire VM walk.
+            let shared = shared_bytes(&[tree[0].clone(), member.clone()])?;
+            println!("shared={shared}");
             member.start += 1;
             assert!(shared_bytes(&[member]).is_err());
             Ok(())

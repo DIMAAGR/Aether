@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 77 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.0 build 77. Bench samples session physical footprint and per-process usage with a ten-second idle interval. Scoped the VM walk in the live test to children under test control after ESRCH in the parallel run. Rerun passed 756 library and eight CLI tests. Functional comparison pending.
+
 ### AET-169 · Measure session memory and ten-second idle usage across launch regimes (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/043/cli.md). Bench now separates startup, ten-second idle, memory inspection and shutdown. The session peak uses simultaneous samples, with per-process peaks and a separate shared-object estimate. Local controls passed 756 library tests with 18 ignored and eight CLI tests, both Clippy profiles and adapter syntax. Integrated measurements pending.
