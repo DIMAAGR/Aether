@@ -151,13 +151,6 @@ pub(super) fn quickcore(
     use crate::android::activity::configuration::{self, CompatibilityInfo};
     let reader = system_profile::visual_properties()?;
     let density = CompatibilityInfo::device_density(|key| reader.get_int(key))?;
-    let compatibility = CompatibilityInfo::for_device(density, &info, &changes)?;
-    if logs == LaunchLogs::Full {
-        println!(
-            "quickcore · compatibilidade · densidade do aplicativo {} dpi · escala {}",
-            compatibility.application_density, compatibility.application_scale
-        );
-    }
     let platform = system_profile::platform_manifest()
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
     let mut permissions = Permissions::new(&platform).map_err(|e| {
@@ -200,23 +193,44 @@ pub(super) fn quickcore(
         |key| reader.checked_value(key),
         || Ok(reader.get_int("ro.debuggable")? == Some(1)),
     )?;
+    // The first global and activity configurations have independent
+    // sequences. The only record in this session owns its local identity.
+    // A direct ART worker has no -Duser.locale override (libcore System).
+    let profile = super::app_worker::VisualProfile {
+        display: crate::display::visual_configuration()?,
+        inherited_locales: "en-US".into(),
+        global_sequence: 1,
+        activity_sequence: 1,
+        ident: 1,
+        device_density: density,
+        low_ram,
+        shell_visible,
+        // Fresh ordinary install, no persisted application override or
+        // night-mode power policy in the hosted product.
+        night_mode_power_save: false,
+        gender: configuration::GrammaticalGender {
+            application: 0,
+            developer: reader
+                .get_int("persist.sys.grammatical_gender")?
+                .unwrap_or(0),
+        },
+    };
+    let initial = super::app_worker::InitialActivity::prepare(
+        profile,
+        permissions,
+        &apk.manifest,
+        info,
+        changes,
+        session,
+    )
+    .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
     if logs == LaunchLogs::Full {
-        println!("quickcore · launcher · lowRam={low_ram} · shell visível={shell_visible}");
-        println!(
-            "quickcore · coreSettings · {} entradas para o vínculo · provedor {}",
-            session.binding.core.len(),
-            session
-                .provider
-                .0
-                .authority
-                .as_deref()
-                .ok_or(io::ErrorKind::InvalidData)?
-        );
+        initial.log_plan();
     }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         format!(
-            "quickcore · {} · falta compor o vínculo e o início do processo (G12). Nenhum processo Android foi iniciado.",
+            "quickcore · {} · falta conectar o processo às autoridades da sessão (G12). Nenhum processo Android foi iniciado.",
             app.package()
         ),
     ))

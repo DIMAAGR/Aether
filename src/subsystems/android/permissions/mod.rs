@@ -11,7 +11,7 @@
 //! question the authority cannot answer faithfully is an error, never a
 //! guessed grant or denial.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"

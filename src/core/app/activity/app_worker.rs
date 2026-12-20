@@ -164,10 +164,6 @@ impl WorkerSpec<'_> {
 }
 
 /// Inputs owned by the visual session, separate from package metadata.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "AET-169 G12 visual composition")
-)]
 pub(super) struct VisualProfile {
     pub display: DisplayConfiguration,
     pub inherited_locales: String,
@@ -278,6 +274,28 @@ impl InitialActivity {
             settings,
             permissions,
         })
+    }
+
+    /// Report only the public projection. Never log user settings values.
+    pub(super) fn log_plan(&self) {
+        let compat = &self.bind.compat;
+        println!(
+            "quickcore · compatibilidade · densidade do aplicativo {} dpi · escala {}",
+            compat.application_density, compat.application_scale
+        );
+        println!(
+            "quickcore · coreSettings · {} entradas para o vínculo · provedor {}",
+            self.bind.core_settings.len(),
+            self.settings.0.authority.as_deref().unwrap_or_default()
+        );
+        let config = &self.launch.override_config;
+        println!(
+            "quickcore · vínculo e lançamento preparados · {}×{} dp · {} dpi · origem visível={}",
+            config.screen_width_dp,
+            config.screen_height_dp,
+            config.density_dpi,
+            self.launch.referrer.is_some()
+        );
     }
 
     fn spawn(self, prepared: PreparedWorker) -> io::Result<(Worker, Start)> {

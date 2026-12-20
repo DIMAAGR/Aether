@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[G12.4z](../../tasks/evidencias/169/regimes.md#build-62) · Plano de Counter preparado, alias de Calculadora recusado. Ambos sem processo ou entrega.
+
 [AET-169 · G12.4y](../../tasks/evidencias/169/vinculo-g12.md) · A projeção da origem Shell reutiliza o registro do pacote e a tabela de restrições já lidos do volume, sem nova consulta Binder ou leitura do disco.
 
 [AET-169 · G12.4x](../../tasks/evidencias/169/vinculo-g12.md) · O launcher consulta ro.config.low_ram e só usa debug.force_low_ram se a primeira não resolver positivamente e ro.debuggable valer 1.

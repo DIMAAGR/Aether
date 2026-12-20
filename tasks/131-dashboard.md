@@ -95,3 +95,9 @@ No build 8 o cabeçalho de Tests conta os casos do lote sem os agrupadores. Regr
 macOS 27 ARM64, Rust 1.100.1, comandos com `--release --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target`. `cargo test` 13 + 16 aprovados (221207.dpjWeJIH), Clippy com `--all-targets -- -D warnings` limpo (221213.JGN8lmp4), build (221214.SlPP9nJU). Direto e via CLI com `--version` mostram 0.6.4 build 55 (221217.mSbSbIRy e 221217.P7n3E5Ni). `python3 tests/support/dashboard/terminal_test.py d7801eed0a` passou em janela normal, compacta e inline, incluindo atualização ao vivo sintética e saída (221217.sato6WRd). Evidências em `~/.local/share/aether-context-tools/logs/run-20261219-<id>`, umask 022 restaurada.
 
 O dashboard e o Studio descobrem lotes por `events.jsonl`. O último disponível era d7801eed0a. As verificações locais da etapa C da AET-169 não publicam esse arquivo. O horário antigo na aba de testes é esperado. O Studio foi conferido em código no worktree próprio, sem alteração ou validação da GUI.
+
+### Perda do terminal no macOS · build 62
+
+20/12 · Amostra local 074035.1GAdQXeu do painel anterior, já órfão e com os descritores 0–3 revogados. Nas 87 amostras a interface repetia read no crossterm e o observador permanecia em poll sem prazo. Preservar o leitor único e conferir o terminal do próprio painel ao fim de um prazo mesmo sem HUP. Testar saída normal, hangup de PTY, painel direto e via CLI. O observador não controla a suíte.
+
+20/12 · Observador com prazo de um segundo e verificação do próprio descritor. PTY 074156.KwgCtJUb com d7801eed0a nos modos normal, compacto e inline, hangup e atualização ao vivo. Painel 29 aprovados 074220.12urDfSN e Clippy 074223.JMBuK0bo. Não reproduz a revogação sem evento do processo antigo.

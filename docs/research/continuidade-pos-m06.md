@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4z** sobre 0bef0390, [build 62](../../tasks/evidencias/169/regimes.md#build-62). Counter chega à preparação do lançamento, Calculadora recusa alias. 642 testes de biblioteca, oito ignorados, mais um perfil e 29 do painel. Segue G12.4aa para ActivityInfo do alias e depois a composição do processo sem SystemServer.
+
 20/12 · **G12.4y** sobre `940059ab`. [Visibilidade da origem no registro do lançamento](../../tasks/evidencias/169/vinculo-g12.md), 642 aprovados e oito ignorados. G12.4z · compor a preparação da CLI com InitialActivity e conferir o ponto de parada anterior ao processo.
 
 20/12 · **G12.4x** sobre `e451d15e`. [Memória reduzida por consumidor](../../tasks/evidencias/169/vinculo-g12.md), 641 aprovados e oito ignorados. G12.4y · determinar visibilidade do shell no registro ABX já verificado.
