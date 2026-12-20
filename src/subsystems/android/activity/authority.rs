@@ -19,7 +19,7 @@ use super::{
 };
 use crate::subsystems::android::{
     binder::{
-        Parcel, STATUS_CODE, SharedRegion,
+        Parcel, STATUS_CODE,
         host_service::{Call, HostService, NODE, Service, push_binder},
         wire::{Reader, Writer},
     },
@@ -202,21 +202,28 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if seq != self.start.start_seq {
             return Err(Refusal::Exception(EX_SECURITY, "unknown start".into()));
         }
-        let (bytes, offsets) = self
-            .start
-            .bind
-            .write()
-            .map_err(|_| unanswered("legacy Build.SERIAL"))?;
+        // This launch profile has no isolated or SDK sandbox process. Do
+        // not deliver an ordinary app's cached services to another identity.
+        let bind = &self.start.bind;
+        if !(10_000..=19_999).contains(&self.start.uid)
+            || u32::try_from(bind.info.uid).ok() != Some(self.start.uid)
+            || bind.info.item.package_name.as_deref() != Some(&bind.package_name)
+        {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "invalid binding identity".into(),
+            ));
+        }
+        let parcel = bind
+            .parcel(self.start.font_map.as_ref())
+            .map_err(|error| unanswered(format!("bindApplication: {error}")))?;
         self.app
             .watch(thread)
             .map_err(|_| Refusal::Exception(EX_ILLEGAL_STATE, "thread unavailable".into()))?;
         self.thread = Some(thread);
         self.state = State::Attached;
-        let mut parcel = Parcel::new(bytes, offsets);
-        if let Some((file, size)) = &self.start.font_map {
-            parcel.file = Some(file.clone());
-            parcel.region = Some(SharedRegion::Fonts(*size));
-        }
+        // The outbound parcel now owns the reference through delivery.
+        self.start.font_map = None;
         self.send(bind::BIND_APPLICATION, parcel);
         self.set_process_state(PROCESS_STATE_CACHED_EMPTY);
         Ok(())

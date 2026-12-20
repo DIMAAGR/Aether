@@ -70,7 +70,6 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
         core_settings,
         disabled_compat_changes,
         loggable_compat_changes,
-        font_map: true,
         start_elapsed_millis,
         start_uptime_millis,
     }
@@ -86,7 +85,7 @@ fn the_captured_bind_application_is_rewritten_byte_for_byte() {
     assert_eq!(bind.package_name, "dev.aether.probes.counter");
     assert_eq!(bind.services.len(), 20);
     assert_eq!(bind.config.locales, "en-US");
-    let (bytes, offsets) = bind.write().unwrap();
+    let (bytes, offsets) = bind.write(true).unwrap();
     assert_eq!(&offsets, objects);
     assert_eq!(masked(&bytes, &offsets), masked(request, objects));
 }
@@ -98,10 +97,10 @@ fn services_and_settings_follow_the_array_map_order() {
         panic!("one bindApplication");
     };
     let mut bind = read(request);
-    let original = bind.write().unwrap();
+    let original = bind.write(true).unwrap();
     bind.services.reverse();
     bind.core_settings.reverse();
-    assert_eq!(bind.write().unwrap(), original);
+    assert_eq!(bind.write(true).unwrap(), original);
 }
 
 #[test]
@@ -109,14 +108,58 @@ fn only_legacy_non_instant_apps_need_a_serial() {
     let requests = captured(DESCRIPTOR, BIND_APPLICATION);
     let mut bind = read(&requests[0].0);
     bind.info.target_sdk_version = 28;
-    let (bytes, _) = bind.write().unwrap();
+    let (bytes, _) = bind.write(true).unwrap();
     assert_eq!(read(&bytes).info.target_sdk_version, 28);
     bind.info.target_sdk_version = 27;
     assert_eq!(
-        bind.write().unwrap_err().kind(),
+        bind.write(true).unwrap_err().kind(),
         std::io::ErrorKind::Unsupported
     );
     bind.info.private_flags |= 1 << 7; // r1 ApplicationInfo.PRIVATE_FLAG_INSTANT
-    let (bytes, _) = bind.write().unwrap();
+    let (bytes, _) = bind.write(true).unwrap();
     assert_eq!(read(&bytes).info.target_sdk_version, 27);
+}
+
+#[test]
+fn only_visible_common_handles_enter_the_bind_cache() {
+    let requests = captured(DESCRIPTOR, BIND_APPLICATION);
+    let mut bind = read(&requests[0].0);
+    assert_eq!(
+        COMMON
+            .iter()
+            .copied()
+            .filter(|name| !bind.services.iter().any(|(key, _)| key == name))
+            .collect::<Vec<_>>(),
+        ["vibrator"]
+    );
+    bind.services = vec![("vibrator_manager".into(), 51), ("jobscheduler".into(), 23)];
+    assert_eq!(bind.common_services().unwrap(), [("jobscheduler", 23)]);
+    bind.services.push(("jobscheduler".into(), 24));
+    assert!(bind.parcel(None).is_err());
+    bind.services = vec![("package".into(), 0)];
+    assert!(bind.parcel(None).is_err());
+    bind.services.clear();
+    assert!(bind.common_services().unwrap().is_empty());
+    let parcel = bind.parcel(None).unwrap();
+    assert!(parcel.region.is_none() && parcel.file.is_none());
+    assert_eq!(parcel.file_offset().unwrap(), None);
+    // Presence marker immediately precedes the two boot clocks.
+    let tail = parcel.bytes.len() - 20;
+    assert_eq!(&parcel.bytes[tail..tail + 4], &[0; 4]);
+}
+
+#[test]
+fn fonts_require_a_bounded_readonly_view() {
+    let requests = captured(DESCRIPTOR, BIND_APPLICATION);
+    let bind = read(&requests[0].0);
+    let (writer, reader) = crate::platforms::memory::file::shared_memory(16384, true).unwrap();
+    assert!(bind.parcel(Some(&(Arc::new(writer), 4096))).is_err());
+    let reader = Arc::new(reader.unwrap());
+    for size in [0, 16385, u64::MAX] {
+        assert!(bind.parcel(Some(&(reader.clone(), size))).is_err());
+    }
+    let parcel = bind.parcel(Some(&(reader.clone(), 4096))).unwrap();
+    assert!(parcel.file_offset().unwrap().is_some());
+    assert!(matches!(parcel.region, Some(SharedRegion::Fonts(4096))));
+    assert!(Arc::ptr_eq(parcel.file.as_ref().unwrap(), &reader));
 }

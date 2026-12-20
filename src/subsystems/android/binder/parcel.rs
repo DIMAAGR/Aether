@@ -58,6 +58,22 @@ pub(crate) enum SharedRegion {
     Profile(u32),
 }
 
+impl SharedRegion {
+    /// Both the host sender and the wire receiver require a bounded,
+    /// read-only view covering precisely the rounded font map.
+    pub(crate) fn fonts(memory: &File, length: u64) -> io::Result<Self> {
+        if !(1..=1 << 30).contains(&length)
+            || !crate::platforms::memory::file::readonly_shm(
+                memory,
+                length.next_multiple_of(16384),
+            )?
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self::Fonts(length))
+    }
+}
+
 pub(crate) struct Parcel {
     pub(crate) clear: bool,
     pub bytes: Vec<u8>,
@@ -1033,15 +1049,7 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             stream.read_exact(&mut length)?;
             let length = u64::from_le_bytes(length);
             let memory = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-            if !(1..=1 << 30).contains(&length)
-                || !crate::platforms::memory::file::readonly_shm(
-                    &memory,
-                    length.next_multiple_of(16384),
-                )?
-            {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            parcel.region = Some(SharedRegion::Fonts(length));
+            parcel.region = Some(SharedRegion::fonts(&memory, length)?);
             Some(Arc::new(memory))
         }
         1 => Some(Arc::new(

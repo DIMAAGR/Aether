@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.4a** sobre `4367da77`. [Vínculo do processo](../../tasks/evidencias/169/vinculo-g12.md). Projeção de serviços e transporte de fontes no modelo, 574 aprovados e seis ignorados. Próximo recorte independente de janela é o snapshot de coreSettings com o dono G8. Distinguir Secure, System e Global persistidos, DeviceConfig e padrões do produto.
+
 19/12 · **G12.3 implementada** sobre `d893002d`. [Modelo da imagem e reprodução](../../tasks/evidencias/169/settings-g12.md). 55/86 na AET-169, 211/407 no Pós-M06. A comparação explícita do APK com a captura passou. G12.4 deve compor serviços já disponíveis, configuração, coreSettings e fontes sem duplicar estado ou adquirir por especulação. Sem boot de validação.
 
 19/12 · **AET-169 C, G10.3b–c** sobre `b78ed680`. [43 relações, 59 consultas, cinco ausências e vínculo](../../tasks/evidencias/169/operacoes-g10.md). Testes locais 570 aprovados, cinco ignorados. G10.3 segue aberta para composição sob demanda. Próximo recorte independente de tela é G12.3, comparar a imagem e a captura do SettingsProvider antes de admitir metadados privilegiados. Não ampliar a admissão de APK de usuário. G9.8 depende de G12 e G10.2 exige referências. O painel acompanha eventos de suítes, sem eventos artificiais para a etapa C.

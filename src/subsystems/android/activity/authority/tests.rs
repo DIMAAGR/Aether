@@ -1,5 +1,6 @@
 use super::*;
 use crate::subsystems::android::activity::{bind, tests::masked};
+use crate::subsystems::android::binder::SharedRegion;
 use std::cell::RefCell;
 
 const CAPTURES: &str = include_str!(concat!(
@@ -151,7 +152,15 @@ fn start(conversation: &[Captured]) -> Start {
         pid: PID,
         start_seq: 11,
         bind,
-        font_map: Some((Arc::new(File::open("/dev/null").unwrap()), 4096)),
+        font_map: Some((
+            Arc::new(
+                crate::platforms::memory::file::shared_memory(16384, true)
+                    .unwrap()
+                    .1
+                    .unwrap(),
+            ),
+            4096,
+        )),
         launch: (**launch).clone(),
     }
 }
@@ -215,6 +224,7 @@ fn the_captured_conversation_is_reproduced() {
     }
     assert_eq!(answered, 13);
     assert_eq!(authority.state, State::Destroyed);
+    assert!(authority.start.font_map.is_none());
     assert_eq!(*app.watched.borrow(), [THREAD]);
     let expected: Vec<_> = conversation
         .iter()
@@ -302,6 +312,28 @@ fn an_unavailable_legacy_serial_is_refused_before_watching_the_app() {
     let conversation = conversation();
     let mut plan = start(&conversation);
     plan.bind.info.target_sdk_version = 27;
+    refused_before_watch(&conversation, plan, EX_UNSUPPORTED_OPERATION);
+}
+
+#[test]
+fn the_ordinary_service_cache_is_bound_to_one_user_app() {
+    let conversation = conversation();
+    let mut plan = start(&conversation);
+    plan.bind.info.uid += 1;
+    refused_before_watch(&conversation, plan, EX_SECURITY);
+    let mut plan = start(&conversation);
+    plan.bind.package_name.push_str(".other");
+    refused_before_watch(&conversation, plan, EX_SECURITY);
+    for uid in [1000, 20000, 99000, 110009] {
+        let mut plan = start(&conversation);
+        plan.uid = uid;
+        plan.bind.info.uid = uid as i32;
+        refused_before_watch(&conversation, plan, EX_SECURITY);
+    }
+}
+
+fn refused_before_watch(conversation: &[Captured], plan: Start, expected: i32) {
+    let uid = plan.uid;
     let app = Recorder::default();
     let mut authority = ActivityAuthority::new(&app, plan, Box::new(|_, _, _| -1));
     let attach = conversation
@@ -313,13 +345,13 @@ fn an_unavailable_legacy_serial_is_refused_before_watching_the_app() {
         pid: PID,
         security_context: b"",
         code: ATTACH_APPLICATION,
-        uid: UID,
+        uid,
         parcel: &received(&attach.bytes, &attach.objects),
         objects: &attach.objects,
     });
     assert_eq!(
         i32::from_le_bytes(reply.bytes[..4].try_into().unwrap()),
-        EX_UNSUPPORTED_OPERATION
+        expected
     );
     assert!(app.watched.borrow().is_empty());
     assert!(app.sent.borrow().is_empty());

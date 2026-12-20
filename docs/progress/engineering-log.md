@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · G12.4 application binding inputs (19/12/2026)
+
+[Common services and font transfer](../../tasks/evidencias/169/vinculo-g12.md) passed the local capture and rejection checks. Release library tests passed 574 with six ignored. Clippy passed with and without keystore, as did targeted rustfmt. No broker or session validation.
+
 ### AET-169 · G12.3 image provider model (19/12/2026)
 
 [The pinned SettingsProvider](../../tasks/evidencias/169/settings-g12.md) matched the complete G9 provider model using the captured creation time. The image test passed separately. Release library tests passed 571 with six ignored. Both Clippy profiles and targeted rustfmt passed. Session composition remains open.
