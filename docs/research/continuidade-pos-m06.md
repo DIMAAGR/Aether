@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.12b · Leitores nativos de estatísticas**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Próxima investigação independente G11, duas exceções de AppSearch com origem comum em libicing.so. SoundPool depende da cadeia da AET-153. Sem novo boot.
+
 20/12 · **G11.12a · Seletor de contabilidade e sincronização**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Continuar G11.12b no consumidor nativo de libnetworkstats. Conferir BpfMapRO da configuração e de interfaces sem permitir escrita ou duplicar estado.
 
 20/12 · **G11.11 · Assinatura de eventos de dispositivos**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.11 no fonte. Em C investigar a recusa 95 do seletor de estatísticas em MobileDataStatsHandler, preservando o isolamento da rede.

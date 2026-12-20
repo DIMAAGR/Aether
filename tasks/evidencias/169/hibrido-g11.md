@@ -93,3 +93,9 @@ Mac ARM64, rustfmt 184451.orKyCrur, 761 unitários, 18 ignorados 184451.ydCPMG6m
 O Lease já mantém o seletor e serializa o acesso. No perfil sem tráfego IP nem programas de pacotes admite A e B e preserva a recusa de seletor inválido. Apenas SystemServer com configuração gravável recebe um descritor virtual para a forma de sincronização observada. Ao fechar fora do lock de descritores, a leitura da geração no netd aguarda todas as mutações anteriores. Ausência do proprietário propaga erro. Sem PF_KEY do Mac ou novos contadores. Rever com o primeiro produtor de pacotes.
 
 Mac ARM64 release, rustfmt 184712.lrM5TZL5, 763 unitários e 18 ignorados 184713.oYBklgvk, Clippy com e sem keystore 184739.s57T1EbS e 184745.STZsgAqC. Resta a abertura da vista de leitura do JNI.
+
+## G11.12b · Leitores nativos de estatísticas
+
+20/12 · Android 15 r1 packages/modules/Connectivity, service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp:43–49,194–235 e BpfMap.h:62–86,260–273. JNI abre a configuração e estatísticas de interface por BpfMapRO. A e B usam BpfMap. clear termina com ENOENT na primeira chave ausente. O ELF 8ce7fb83ffb775ef já admitido confirma flags 8 na configuração (23188–231bc) e 0 nos dois mapas (23264). run-20261220-184935.WncKkGBw e 184935.K4RQYU50. Sem essa abertura, abortOnMismatch reprovaria o processo após o seletor.
+
+Modo de abertura imutável no Handle compartilhado por dup. Somente os três consumidores identificados recebem leitura direta. Recusa de escrita, de promoção por lock e de uso como escritor da barreira. Preservada exclusividade do escritor Java. As vistas vazias de medição continuam sem registros. Perfil sem IP. Mac ARM64 release, rustfmt 184936.6VPfZMQm, 764 unitários e 18 ignorados 184936.Rp2Xc1HU, Clippy 185004.WzdGsnfp e 185010.mOraXG8l. Em D acompanhar seleção, leitura, limpeza e retorno ao handler.

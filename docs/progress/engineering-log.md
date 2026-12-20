@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Keep native network statistics readers separate from the configuration writer (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The installed native reader opens the configuration with read-only flags. The duplicated view cannot upgrade to the writer or acquire a statistics barrier. 764 library tests passed, 18 ignored. Both Clippy profiles passed.
+
 ### AET-169 · Serialize the two network accounting views in the netd lease (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The netd lease serializes A/B selection in the no-IP profile. Closing the guest synchronization descriptor checks the same generation outside the descriptor lock. 763 unit tests passed, 18 ignored. Both Clippy profiles passed.

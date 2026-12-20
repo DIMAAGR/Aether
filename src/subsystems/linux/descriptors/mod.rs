@@ -621,10 +621,7 @@ impl Descriptors {
             return -22;
         };
         let Some(fd) = self.next_fd() else { return -24 };
-        let handle = super::network_config::Handle::new(generation, object);
-        if read_only {
-            handle.claim();
-        }
+        let handle = super::network_config::Handle::new(generation, object, read_only);
         self.opened.insert(
             fd,
             Descriptor {
@@ -646,6 +643,9 @@ impl Descriptors {
     }
 
     pub(super) fn claim_network_writer(&self, handle: &Arc<super::network_config::Handle>) -> i64 {
+        if handle.read_only() {
+            return -EBADF;
+        }
         for entry in self.opened.values() {
             if let Content::NetworkConfig(other) = &entry.content
                 && !Arc::ptr_eq(other, handle)
