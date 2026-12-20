@@ -1,5 +1,6 @@
 //! Read package identities from verified PackageManager ABX, without converting
 //! modified UTF-8 or treating an unrelated nested package as the platform.
+mod entry;
 mod initial;
 
 use super::super::binary_xml::{Attributes, Records, named_records, records_with_flat_entry};
@@ -70,6 +71,31 @@ fn installation<'a>(
     from_records(bytes, &records, package, version, target_sdk)
 }
 
+fn validate_code_path(code_path: &str, package: &str) -> io::Result<()> {
+    let invalid = io::ErrorKind::InvalidData;
+    let (bucket, leaf) = code_path
+        .strip_prefix("/data/app/~~")
+        .and_then(|s| s.split_once('/'))
+        .ok_or(invalid)?;
+    let suffix = leaf
+        .strip_prefix(package)
+        .and_then(|s| s.strip_prefix('-'))
+        .ok_or(invalid)?;
+    // PackageManagerServiceUtils.getNextCodePath uses 16 random bytes for
+    // each padded URL-safe segment. No nested paths or dot components.
+    for segment in [bucket, suffix] {
+        let value = segment.strip_suffix("==").ok_or(invalid)?;
+        if value.len() != 22
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return Err(invalid.into());
+        }
+    }
+    Ok(())
+}
+
 fn from_records<'a>(
     bytes: &'a [u8],
     records: &Records<'a>,
@@ -115,26 +141,7 @@ fn from_records<'a>(
         return Err(invalid.into());
     };
     let code_path = std::str::from_utf8(path).map_err(|_| invalid)?;
-    let (bucket, leaf) = code_path
-        .strip_prefix("/data/app/~~")
-        .and_then(|s| s.split_once('/'))
-        .ok_or(invalid)?;
-    let suffix = leaf
-        .strip_prefix(package)
-        .and_then(|s| s.strip_prefix('-'))
-        .ok_or(invalid)?;
-    // PackageManagerServiceUtils.getNextCodePath uses 16 random bytes for
-    // each padded URL-safe segment. No nested paths or dot components.
-    for segment in [bucket, suffix] {
-        let value = segment.strip_suffix("==").ok_or(invalid)?;
-        if value.len() != 22
-            || !value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        {
-            return Err(invalid.into());
-        }
-    }
+    validate_code_path(code_path, package)?;
     if fields.contains_key(b"secondaryCpuAbi".as_slice())
         || fields.contains_key(b"cpuAbiOverride".as_slice())
     {

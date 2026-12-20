@@ -31,6 +31,7 @@ pub(crate) mod user_settings;
 pub use binder::host_service::artd::observe_artd;
 
 pub mod storaged;
+mod uuid;
 #[doc(hidden)]
 pub mod visual_fixture;
 pub mod vold;

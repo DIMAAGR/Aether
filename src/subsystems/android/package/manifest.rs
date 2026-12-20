@@ -19,6 +19,10 @@ pub(super) struct AndroidAttr {
     pub(super) id: u32,
 }
 
+pub(super) const DIRECT_BOOT_AWARE: AndroidAttr = AndroidAttr {
+    name: "directBootAware",
+    id: 0x0101_0505,
+};
 const NAME: AndroidAttr = AndroidAttr {
     name: "name",
     id: 0x0101_0003,
@@ -115,6 +119,7 @@ pub(super) struct Declared {
     /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
     /// answers depend on it.
     pub(super) application_metadata: bool,
+    pub(super) partially_direct_boot_aware: bool,
     pub(super) component_properties: bool,
     pub(super) provider_filter: bool,
     /// Only unambiguous literal names. Missing entries prevent a negative lookup.
@@ -233,6 +238,29 @@ fn parse_as(
                     return Err(format!("XML com mais de {MAX_DEPTH} níveis"));
                 }
                 let parent = stack.last().map(String::as_str);
+                // ParsedMainComponentUtils reads this on each concrete component.
+                // An alias uses NOT_SET and cannot independently set the bit.
+                if stack.len() == 2
+                    && parent == Some("application")
+                    && matches!(
+                        name.as_str(),
+                        "activity" | "receiver" | "service" | "provider"
+                    )
+                {
+                    match find(attributes, DIRECT_BOOT_AWARE) {
+                        Some(Value::Bool(value)) => {
+                            manifest.declared.partially_direct_boot_aware |= value
+                        }
+                        Some(Value::Int(value)) => {
+                            manifest.declared.partially_direct_boot_aware |= *value != 0
+                        }
+                        Some(_) => manifest
+                            .declared
+                            .unmodelled
+                            .push(format!("<{name}> android:directBootAware")),
+                        None => {}
+                    }
+                }
                 if stack.get(2).is_some_and(|s| s == "provider") && !capture_provider {
                     if stack.len() == 3 && name == "intent-filter" {
                         manifest.declared.provider_filter = true;
@@ -770,6 +798,45 @@ mod tests {
             assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
             assert!(manifest.declared.launcher.is_none());
         }
+    }
+
+    #[test]
+    #[cfg(feature = "keystore")]
+    fn direct_boot_is_aggregated_from_concrete_components_only() {
+        let flags = |tag, value, app| {
+            let root = E(
+                "manifest",
+                vec![],
+                vec![
+                    E("uses-sdk", vec![("targetSdkVersion", V::S("35"))], vec![]),
+                    E(
+                        "application",
+                        vec![("directBootAware", V::B(app))],
+                        vec![
+                            E(
+                                tag,
+                                vec![("name", V::S(".First")), ("directBootAware", value)],
+                                vec![],
+                            ),
+                            E(
+                                "receiver",
+                                vec![("name", V::S(".Last")), ("directBootAware", V::B(false))],
+                                vec![],
+                            ),
+                        ],
+                    ),
+                ],
+            );
+            let m = parse(&compile(&root, "dev.calc")).unwrap();
+            super::super::app_info::scan_info(&m)
+                .map(|info| info.private_flags & ((1 << 8) | (1 << 6)))
+        };
+        for tag in ["activity", "receiver", "service", "provider"] {
+            assert_eq!(flags(tag, V::B(true), false).unwrap(), 1 << 8);
+            assert_eq!(flags(tag, V::B(false), true).unwrap(), 1 << 6);
+            assert!(flags(tag, V::R(42), false).is_err());
+        }
+        assert_eq!(flags("activity-alias", V::B(true), false).unwrap(), 0);
     }
 
     #[test]

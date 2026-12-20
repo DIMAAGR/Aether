@@ -18,7 +18,7 @@
 use super::{
     Manifest,
     axml::{Attribute, Value},
-    manifest::{AndroidAttr, find},
+    manifest::{AndroidAttr, DIRECT_BOOT_AWARE, find},
     parcel_info::{ApplicationInfo, ItemInfo, PackageInfo},
 };
 use std::io::{self, ErrorKind};
@@ -49,7 +49,6 @@ const CANT_SAVE_STATE: AndroidAttr = attr("cantSaveState", 0x0101_056e);
 const CROSS_PROFILE: AndroidAttr = attr("crossProfile", 0x0101_060e);
 const DEBUGGABLE: AndroidAttr = attr("debuggable", 0x0101_000f);
 const DEFAULT_TO_DE_STORAGE: AndroidAttr = attr("defaultToDeviceProtectedStorage", 0x0101_0504);
-const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
 const IS_GAME: AndroidAttr = attr("isGame", 0x0101_03f4);
 const HAS_FRAGILE_USER_DATA: AndroidAttr = attr("hasFragileUserData", 0x0101_059a);
 const LARGE_HEAP: AndroidAttr = attr("largeHeap", 0x0101_035a);
@@ -156,6 +155,7 @@ const PRIVATE_FLAG_CANT_SAVE_STATE: i32 = 1 << 1;
 pub(super) const PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE: i32 = 1 << 5;
 const PRIVATE_FLAG_DIRECT_BOOT_AWARE: i32 = 1 << 6;
 pub(super) const PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY: i32 = 1 << 20;
+const PRIVATE_FLAG_PARTIALLY_DIRECT_BOOT_AWARE: i32 = 1 << 8;
 const PRIVATE_FLAG_INSTANT: i32 = 1 << 7;
 const PRIVATE_FLAG_RESIZEABLE: i32 = 1 << 10;
 const PRIVATE_FLAG_UNRESIZEABLE: i32 = 1 << 11;
@@ -521,6 +521,11 @@ fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
     let backup = app.bool(true, ALLOW_BACKUP)?;
     let mut flags = 0;
     let mut private = 0;
+    set(
+        &mut private,
+        declared.partially_direct_boot_aware,
+        PRIVATE_FLAG_PARTIALLY_DIRECT_BOOT_AWARE,
+    );
     let mut ext = 0;
     let mut backup_agent_name = None;
     let mut full_backup_content = 0;
@@ -812,6 +817,12 @@ fn set(target: &mut i32, on: bool, bit: i32) {
     if on {
         *target |= bit;
     }
+}
+
+/// PackageSetting flags precede user-specific installed and stopped flags.
+#[cfg(feature = "keystore")]
+pub(super) fn scan_info(manifest: &Manifest) -> io::Result<ApplicationInfo> {
+    Ok(parse(manifest)?.info)
 }
 
 /// The effective `targetSdkVersion` of a manifest, as the parser reads it.

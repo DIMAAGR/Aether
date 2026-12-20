@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7k (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · A retained Fossify package entry exposed a missing component-level direct boot bit. Rechecked the corrected manifest projection and the package attributes independently, including refusals for unresolved references. The initial synthetic fixture lacked a target SDK and now explicitly exercises API 35. 717 passed, fifteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Stage C coverage (20/12/2026)
 
 [Coverage review](../../tasks/evidencias/169/cobertura-c.md) at ff6bc743 reconciles six implementation items with retained unit results. 62 of 86 items checked. Integrated validation remains open.

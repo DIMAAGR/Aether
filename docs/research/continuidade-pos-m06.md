@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7k** sobre `6194f125`. [Atributos de instalação e Direct Boot](../../tasks/evidencias/169/pacotes-g6.md), 717 aprovados e quinze ignorados. Prosseguir com os dados de assinatura do pacote admitido e a tabela compartilhada do documento.
+
 20/12 · [Revisão da etapa C](../../tasks/evidencias/169/cobertura-c.md) sobre ff6bc743. 62/86. Continuar G6.7k com os atributos de package. G9.8 aguarda prova de saída.
 
 20/12 · **G6.7j** sobre `9c10d11b`. [Conferência de dados selados antes de OPN1](../../tasks/evidencias/169/pacotes-g6.md), 715 aprovados e quatorze ignorados. Revisar cobertura efetiva dos contratos G5 e da composição G12 com as capturas locais.

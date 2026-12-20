@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7k](../../tasks/evidencias/169/pacotes-g6.md) · O registro ABX da instalação comum preserva as flags de varredura antes de aplicar o estado do usuário, inclusive Direct Boot parcial em componentes concretos.
+
 [AET-169 · G6.7j](../../tasks/evidencias/169/pacotes-g6.md) · O QuickCore confere os inodes CE e DE lidos nas restrições seladas contra os dois diretórios que já valida antes de solicitar OPN1.
 
 [Counter · build 72](../../tasks/evidencias/169/janelas-g12.md) · áudio 182 e 51 observados após busca. Retorno ao retrato com recibo. O perfil de software omitiu a animação de ripple. Sem leitura do valor ou aceite.

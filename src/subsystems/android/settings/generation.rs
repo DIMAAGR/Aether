@@ -3,7 +3,7 @@
 //! descriptor. Here the host creates the shared memory, keeps the only
 //! writable mapping, and exports a read-only descriptor the broker carries
 //! as `SharedRegion::Settings`.
-use crate::platforms::{memory, process::entropy};
+use crate::{android::uuid::random_v4, platforms::memory};
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -56,27 +56,6 @@ impl Drop for Array {
     }
 }
 
-/// `UUID.randomUUID().toString()`.
-fn random_label() -> io::Result<[u8; 36]> {
-    let mut bytes = [0u8; 16];
-    entropy(&mut bytes)?;
-    bytes[6] = bytes[6] & 0x0f | 0x40;
-    bytes[8] = bytes[8] & 0x3f | 0x80;
-    let mut label = [0u8; 36];
-    let mut at = 0;
-    for (i, byte) in bytes.iter().enumerate() {
-        if matches!(i, 4 | 6 | 8 | 10) {
-            label[at] = b'-';
-            at += 1;
-        }
-        for nibble in [byte >> 4, byte & 15] {
-            label[at] = b"0123456789abcdef"[nibble as usize];
-            at += 1;
-        }
-    }
-    Ok(label)
-}
-
 /// A region's label and its read-only descriptor.
 pub(super) type Region = ([u8; 36], Arc<File>);
 
@@ -100,7 +79,7 @@ impl Backing {
         let reader = reader.ok_or(io::ErrorKind::InvalidData)?;
         Ok(Self {
             array: Array::map(&writer)?,
-            region: (random_label()?, Arc::new(reader)),
+            region: (random_v4()?, Arc::new(reader)),
         })
     }
 }
@@ -152,8 +131,8 @@ mod tests {
 
     #[test]
     fn labels_are_version_4_uuids() {
-        let label = random_label().unwrap();
-        assert_ne!(label, random_label().unwrap());
+        let label = random_v4().unwrap();
+        assert_ne!(label, random_v4().unwrap());
         assert!(label.iter().enumerate().all(|(i, &b)| match i {
             8 | 13 | 18 | 23 => b == b'-',
             _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
