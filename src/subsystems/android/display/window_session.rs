@@ -623,10 +623,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
     ) -> Result<Parcel, Refusal> {
         let client = client(request)?;
         let params = layout_params(request)?;
-        let [_width, _height, visibility, _flags, _seq, _last_sync] =
-            [(); 6].map(|()| request.i32());
+        let _width = request.i32().map_err(malformed)?;
+        let _height = request.i32().map_err(malformed)?;
+        let visibility = request.i32().map_err(malformed)?;
+        let _flags = request.i32().map_err(malformed)?;
+        let _seq = request.i32().map_err(malformed)?;
+        let _last_sync = request.i32().map_err(malformed)?;
         finish(request)?;
-        let visibility = visibility.map_err(malformed)?;
         let screen = compositor.display;
         let window = self
             .window(session, client)

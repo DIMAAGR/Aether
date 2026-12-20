@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5u** sobre `9d8f8ac5`. [Recorte do painel e integridade do relayout](../../tasks/evidencias/169/janelas-g12.md), 710 aprovados e doze ignorados. G12.5v, conferir IWindowSession 7 e coordenadas do recibo de redimensionamento.
+
 20/12 · **G11.1** sobre `af92f3cc`. [Perfil visual administrado e controle G11.2](../../tasks/evidencias/169/hibrido-g11.md), 710 aprovados e doze ignorados. G11, revisar oportunidades de transferência com desligamento limpo. Preservar os três regimes.
 
 20/12 · **G3.1** sobre `d7d581b6`. [Reentrada durante chamada síncrona](../../tasks/evidencias/169/transporte-g3.md), 709 aprovados e doze ignorados. Investigar G11 por propriedade de estado e operação, sem substituir o núcleo SystemServer no Hybrid.

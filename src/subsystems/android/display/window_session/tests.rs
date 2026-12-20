@@ -385,6 +385,15 @@ fn drawing_waits_for_the_surface_and_hiding_is_refused() {
     bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
     let drawn = bench.call(FINISH_DRAWING, &received("64"));
     assert_eq!((exception(&drawn), drawn.drawn), (EX_ILLEGAL_STATE, None));
+    for missing in 1..=6 {
+        let (mut bytes, objects) = received("61");
+        bytes.truncate(bytes.len() - 4 * missing);
+        assert_eq!(
+            exception(&bench.call(RELAYOUT, &(bytes, objects))),
+            EX_BAD_PARCELABLE
+        );
+        assert!(!bench.sessions.windows[0].laid_out);
+    }
     // A relayout that hides the window comes with the stop path.
     let (mut bytes, objects) = received("61");
     let visibility = bytes.len() - 4 * 4;

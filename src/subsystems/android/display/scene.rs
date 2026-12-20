@@ -202,6 +202,8 @@ impl Scene {
     pub(super) fn input_panel(&self, main: &InputWindow) -> Option<(LayerId, [f32; 4])> {
         let package = crate::android::visual_fixture::VisualFixture::Input.package();
         let channel = main.sink.endpoint.channel()?;
+        let display = self.latched_display?;
+        let full = [0, 0, display.width as i32, display.height as i32];
         if channel.package != package || channel.panel || self.latched != Some(main.layer) {
             return None;
         }
@@ -231,7 +233,7 @@ impl Scene {
                 if p.hidden
                     || p.relative_to.is_some()
                     || p.corner_radius != 0.
-                    || !matches!(p.crop, [0, 0, -1, -1] | [0, 0, 0, 0] | [0, 0, 1080, 2400])
+                    || !(matches!(p.crop, [0, 0, -1, -1] | [0, 0, 0, 0]) || p.crop == full)
                 {
                     return None;
                 }
@@ -858,6 +860,27 @@ mod tests {
         let square = super::super::DisplayConfiguration::new(600, 600, 420).unwrap();
         scene.latch(main, square).unwrap();
         assert_eq!(scene.windows[1].region, [0, 0, 600, 600]);
+        for (crop, accepted) in [
+            ([0, 0, 1080, 2400], false),
+            ([0, 0, 600, 599], false),
+            ([0, 0, 600, 600], true),
+            ([0, 0, -1, -1], true),
+        ] {
+            scene
+                .apply(
+                    1,
+                    vec![(
+                        root,
+                        Update {
+                            crop: Some(crop),
+                            ..Default::default()
+                        },
+                    )],
+                    square,
+                )
+                .unwrap();
+            assert_eq!(scene.input_panel(&scene.windows[1]).is_some(), accepted);
+        }
         scene.latch(main, display).unwrap();
         assert_eq!(scene.windows, original);
         let base = scene.windows[1].clone();
