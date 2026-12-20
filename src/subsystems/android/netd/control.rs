@@ -18,8 +18,8 @@ struct Registry {
 }
 
 // Android 15 netd.h, CONFIGURATION_MAP_SIZE == 2. The initial profile
-// supports the default rule configuration and initial accounting set only.
-// Enabling a chain or switching collectors requires real backing operations.
+// supports default rules. The two isolated accounting sets have no writers
+// in the no-IP profile. A live data path would also require draining writers.
 #[derive(Default)]
 struct Lease {
     writer: Weak<()>,
@@ -303,7 +303,7 @@ impl Control {
                 Ok(0)
             }
             Request::SelectStats(g, set) if g == generation => {
-                if set != 0 {
+                if set > 1 || crate::subsystems::linux::ip_available() {
                     return Err(Unsupported.into());
                 }
                 config.active_stats = Some(set);
@@ -373,6 +373,32 @@ mod tests {
     use io::ErrorKind::*;
 
     #[test]
+    fn accounting_selection_is_atomic_and_scoped_to_the_netd_generation() {
+        let registry = Control::default();
+        let owner = Peer::default();
+        let client = Peer::default();
+        let g = registry.apply(Netd, &owner, Activate).unwrap();
+        let run = |r| registry.apply(SystemServer, &client, r);
+        assert_eq!(run(Open).unwrap(), g);
+        assert_eq!(run(Stats(g)).unwrap(), 0);
+        for set in [1, 0, 1] {
+            assert_eq!(run(SelectStats(g, set)).unwrap(), 0);
+            assert!(registry.apply(Shell, &client, SelectStats(g, 0)).is_err());
+            assert!(run(SelectStats(g, 2)).is_err());
+            assert!(run(SelectStats(g, u32::MAX)).is_err());
+            assert_eq!(run(Stats(g)).unwrap(), u64::from(set));
+            assert_eq!(run(Rules(g)).unwrap(), 0);
+        }
+        drop(owner);
+        assert!(run(Stats(g)).is_err());
+        let owner = Peer::default();
+        let next = registry.apply(Netd, &owner, Activate).unwrap();
+        assert_eq!(run(Open).unwrap(), next);
+        assert!(run(SelectStats(g, 1)).is_err());
+        assert_eq!(run(Stats(next)).unwrap(), 0);
+    }
+
+    #[test]
     fn authenticated_lease_is_local_exclusive_and_revoked_on_disconnect() {
         let a = Control::default();
         let b = Control::default();
@@ -412,7 +438,7 @@ mod tests {
                         for req in [SetRules(g, 0), SelectStats(g, 0), Rules(g), Stats(g)] {
                             assert_eq!(a.apply(SystemServer, &client, req).unwrap(), 0);
                         }
-                        for req in [SetRules(g, 1), SelectStats(g, 1)] {
+                        for req in [SetRules(g, 1), SelectStats(g, 2)] {
                             assert_eq!(
                                 a.apply(SystemServer, &client, req).unwrap_err().kind(),
                                 Unsupported

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.12a · Seletor de contabilidade e sincronização**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Continuar G11.12b no consumidor nativo de libnetworkstats. Conferir BpfMapRO da configuração e de interfaces sem permitir escrita ou duplicar estado.
+
 20/12 · **G11.11 · Assinatura de eventos de dispositivos**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.11 no fonte. Em C investigar a recusa 95 do seletor de estatísticas em MobileDataStatsHandler, preservando o isolamento da rede.
 
 20/12 · **G12.5ad.3b · Diálogo da Activity e devolução do foco**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Etapa C, 66/86. Perfil modal implementado no fonte após o build 77. Comparar Fossify em D. Prosseguir G11 com a falha de UEventObserver da referência 205710.

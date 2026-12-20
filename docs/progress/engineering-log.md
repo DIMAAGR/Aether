@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Serialize the two network accounting views in the netd lease (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The netd lease serializes A/B selection in the no-IP profile. Closing the guest synchronization descriptor checks the same generation outside the descriptor lock. 763 unit tests passed, 18 ignored. Both Clippy profiles passed.
+
 ### AET-169 · Scope guest device-event polling to the managed system domain (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Verified the installed ARM64 consumer against Android 15 r1. The managed domain can subscribe to a session with no device producers. No host device events are exposed. 761 unit tests passed, 18 ignored. Both Clippy profiles passed. Managed boot pending.

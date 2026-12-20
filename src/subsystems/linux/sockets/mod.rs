@@ -529,6 +529,14 @@ fn app_without_inet() -> bool {
 
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, ..] = args;
+    const AF_KEY: u64 = 15;
+    const PF_KEY_V2: u64 = 2;
+    if (family, kind, protocol) == (AF_KEY, SOCK_RAW | SOCK_CLOEXEC, PF_KEY_V2) {
+        return Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open_stats_barrier());
+    }
     // SkDestroyListener and the NSD address monitor use different Linux
     // multicast groups. Neither has a subscription in this profile. Darwin
     // routing events would expose addresses outside the session.

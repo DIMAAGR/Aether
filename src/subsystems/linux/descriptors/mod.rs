@@ -62,6 +62,7 @@ enum Content {
     Observer(Arc<super::inotify::Observer>),
     UnconnectedUnix(Arc<UnconnectedUnix>),
     Uevent(Arc<AtomicBool>),
+    StatsBarrier(Arc<binder::Domain>, u64),
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
     NetworkConfig(Arc<super::network_config::Handle>),
@@ -135,6 +136,18 @@ pub(super) struct Descriptors {
     shared_memory: Option<Vec<u8>>,
     move_cookie: u32,
     relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
+}
+
+impl Descriptor {
+    // Called after unlinking and outside FILES, just like Binder release.
+    pub(super) fn finish_close(self) -> i64 {
+        match self.content {
+            Content::StatsBarrier(domain, g) => {
+                super::network_config::synchronize_stats(&domain, g)
+            }
+            _ => 0,
+        }
+    }
 }
 
 impl Descriptors {
@@ -571,6 +584,31 @@ impl Descriptors {
             Content::Epoll(epoll) => Some(Arc::clone(epoll)),
             _ => None,
         }
+    }
+
+    pub(super) fn open_stats_barrier(&mut self) -> i64 {
+        let Some(domain) = self
+            .binder_domain()
+            .filter(|d| d.is_system_server() && !super::ip_available())
+        else {
+            return -97;
+        };
+        let mut writers = self
+            .opened
+            .values()
+            .filter_map(|entry| match &entry.content {
+                Content::NetworkConfig(h) if h.stats_writer() => Some(h.generation),
+                _ => None,
+            });
+        let Some(g) = writers.next() else {
+            return -13;
+        };
+        if writers.any(|generation| generation != g) {
+            return -19;
+        }
+        self.publish_socket(Content::StatsBarrier(domain, g), O_CLOEXEC)
+            .map(i64::from)
+            .unwrap_or(-EMFILE)
     }
 
     pub(super) fn publish_network_config(
@@ -1143,7 +1181,8 @@ impl Descriptors {
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::Uevent(_)
+            Content::StatsBarrier(..)
+            | Content::Uevent(_)
             | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
@@ -1187,7 +1226,8 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::Uevent(_)
+            Content::StatsBarrier(..)
+            | Content::Uevent(_)
             | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
@@ -1378,7 +1418,8 @@ impl Descriptors {
         let size = match &entry.content {
             Content::Observer(observer) => return Ok(Ok(observer.available())),
             Content::Proc(..) => 0,
-            Content::Uevent(_)
+            Content::StatsBarrier(..)
+            | Content::Uevent(_)
             | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Timer(..)
@@ -1455,7 +1496,8 @@ impl Descriptors {
             };
         }
         let end = match &entry.content {
-            Content::Uevent(_)
+            Content::StatsBarrier(..)
+            | Content::Uevent(_)
             | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
@@ -1549,6 +1591,7 @@ impl Descriptors {
             None => offset.unwrap_or(entry.offset),
         };
         let consumed = match &entry.content {
+            Content::StatsBarrier(..) => return Ok(-95),
             Content::Uevent(_) => {
                 return Err(super::Pending("uevent sem produtor de dispositivos"));
             }
@@ -1661,6 +1704,30 @@ impl Descriptors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stats_barrier_needs_a_claimed_config_and_a_live_owner_at_close() {
+        use super::super::network_config::Object;
+        let (channel, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut ds = Descriptors::new();
+        assert_eq!(ds.open_stats_barrier(), -97);
+        ds.attach_binder_domain(
+            binder::Domain::new(channel, binder::FixturePrincipal::SystemServer).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ds.open_stats_barrier(), -13);
+        let fd = ds.publish_network_config(1, Object::Configuration, 0) as i32;
+        assert_eq!(ds.open_stats_barrier(), -13);
+        ds.network_config(fd).unwrap().claim();
+        let barrier = ds.open_stats_barrier() as i32;
+        assert!(barrier > 0);
+        assert!(ds.unconnected_unix(barrier).is_none() && ds.resource(barrier).is_none());
+        assert_eq!(ds.fcntl(barrier, 1), Ok(1));
+        assert_eq!(ds.unlink(barrier).unwrap().finish_close(), -19);
+        assert!(ds.unlink(barrier).is_none());
+        assert_eq!(ds.close(fd), 0);
+        assert_eq!(ds.open_stats_barrier(), -13);
+    }
 
     #[test]
     fn only_the_managed_domain_owns_one_device_observer_until_close() {

@@ -47,7 +47,9 @@ fn parameters(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(class);
     }
     if class != 0 {
-        return Err(Pending("sched_getparam em classe de tempo real sem contrato"));
+        return Err(Pending(
+            "sched_getparam em classe de tempo real sem contrato",
+        ));
     }
     let address = args[1] as usize;
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
@@ -55,7 +57,11 @@ fn parameters(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-EFAULT);
     }
     // SAFETY: four RW guest bytes, kept mapped by the lock during the copy.
-    Ok(if unsafe { copy::write(address, &0i32.to_ne_bytes()) } { 0 } else { -EFAULT })
+    Ok(if unsafe { copy::write(address, &0i32.to_ne_bytes()) } {
+        0
+    } else {
+        -EFAULT
+    })
 }
 
 // process_vm_readv on this process only: libunwindstack reads its own stacks
@@ -95,7 +101,8 @@ fn process_vm_readv(args: [u64; 6]) -> Result<i64, Pending> {
                 .collect(),
         ))
     };
-    let (Some(local), Some(remote)) = (vectors(local, local_count)?, vectors(remote, remote_count)?)
+    let (Some(local), Some(remote)) =
+        (vectors(local, local_count)?, vectors(remote, remote_count)?)
     else {
         return Ok(-EFAULT);
     };
@@ -119,10 +126,22 @@ fn process_vm_readv(args: [u64; 6]) -> Result<i64, Pending> {
             return Ok(if copied == 0 { -EFAULT } else { copied as i64 });
         }
         copied += n;
-        to = if n == dst_len { l.next() } else { Some((dst + n, dst_len - n)) };
-        from = if n == src_len { r.next() } else { Some((src + n, src_len - n)) };
+        to = if n == dst_len {
+            l.next()
+        } else {
+            Some((dst + n, dst_len - n))
+        };
+        from = if n == src_len {
+            r.next()
+        } else {
+            Some((src + n, src_len - n))
+        };
     }
-    Ok(if copied == 0 && from.is_some() && to.is_some() { -EFAULT } else { copied as i64 })
+    Ok(if copied == 0 && from.is_some() && to.is_some() {
+        -EFAULT
+    } else {
+        copied as i64
+    })
 }
 
 fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
@@ -295,11 +314,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
                 .unwrap_or_else(|e| e.into_inner())
                 .unlink(args[0] as i32);
             // Drop outside FILES: a Binder lease forwards release to its supervisor.
-            Ok(if descriptor.is_some() {
-                0
-            } else {
-                -super::errno::EBADF
-            })
+            Ok(descriptor.map_or(-super::errno::EBADF, |d| d.finish_close()))
         }
         64 if !matches!(args[0] as i32, 1 | 2) => {
             let [fd, address, count, ..] = args;

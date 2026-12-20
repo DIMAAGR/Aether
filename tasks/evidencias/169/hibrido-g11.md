@@ -85,3 +85,11 @@ Próxima exceção independente em managed.stderr:6449. AudioService.java:1632 a
 O domínio Binder SystemServer pode abrir uma assinatura na tabela existente. Aceita somente porta do próprio processo e todos os grupos na sessão vazia. Sem CAP_NET_ADMIN a opção de força retorna EPERM. Poll nativo preserva prazo, sinais e demais descritores sem registrar dispositivo do Mac. Nenhum evento sintético, thread adicional ou efeito no QuickCore. Revogação pelo fechamento do descritor. Perfis sem principal e demais domínios continuam sem a família. Reavaliar ao admitir o primeiro produtor real.
 
 Mac ARM64, rustfmt 184451.orKyCrur, 761 unitários, 18 ignorados 184451.ydCPMG6m, Clippy release com e sem keystore 184518.f7Cb3b51 e 184525.NFbVhWCi. Em D verificar nativeSetup, ausência de espera ativa, fechamento e ADR 084.
+
+## G11.12a · Seletor de contabilidade e sincronização
+
+20/12 · 205710, managed.stderr:7393–7415. MobileDataStatsHandler perde a troca antes da sincronização. Android 15 r1 packages/modules/Connectivity, NetworkStatsFactory.java:181–217 pede a troca e só então lê a vista inativa. BpfNetMaps.java:122–123,746–770 alterna 0 e 1. BpfMap.java:266 e BpfUtils.h:61–78 fazem a barreira por fechamento. ELF do consumidor 95dfd7ccf0bcf393, instruções 53ec–5414. Auditorias run-20261220-184634.UxpCQPKB e 184634.tmPdRuMR.
+
+O Lease já mantém o seletor e serializa o acesso. No perfil sem tráfego IP nem programas de pacotes admite A e B e preserva a recusa de seletor inválido. Apenas SystemServer com configuração gravável recebe um descritor virtual para a forma de sincronização observada. Ao fechar fora do lock de descritores, a leitura da geração no netd aguarda todas as mutações anteriores. Ausência do proprietário propaga erro. Sem PF_KEY do Mac ou novos contadores. Rever com o primeiro produtor de pacotes.
+
+Mac ARM64 release, rustfmt 184712.lrM5TZL5, 763 unitários e 18 ignorados 184713.oYBklgvk, Clippy com e sem keystore 184739.s57T1EbS e 184745.STZsgAqC. Resta a abertura da vista de leitura do JNI.

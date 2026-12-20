@@ -107,6 +107,10 @@ impl Handle {
         (!self.object.shared() || self.object == Object::CounterSet)
             && self.locked.load(Ordering::Acquire)
     }
+    pub(super) fn stats_writer(&self) -> bool {
+        self.object == Object::Configuration && self.writable()
+    }
+
     pub(super) fn claim(&self) {
         self.locked.store(true, Ordering::Release);
     }
@@ -199,6 +203,20 @@ fn errno(e: std::io::Error) -> i64 {
         ErrorKind::InvalidInput => -22,
         _ => -5,
     }
+}
+
+// r1 BpfUtils.h uses pfkey_release for its synchronization side effect.
+// In this session there are no IP programs or packet producers. A read on
+// the same netd lease serializes with all earlier selector updates. Never
+// create or access a host key socket.
+pub(super) fn synchronize_stats(domain: &crate::android::binder::Domain, generation: u64) -> i64 {
+    if super::ip_available() || !domain.is_system_server() {
+        return -95;
+    }
+    domain
+        .network_control(Request::Stats(generation))
+        .map(|_| 0)
+        .unwrap_or_else(errno)
 }
 
 fn project_absent_ip(object: Object, cmd: u64, ip_available: bool) -> i64 {
