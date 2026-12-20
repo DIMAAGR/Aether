@@ -52,6 +52,7 @@ fn core_shell(packages: &Records<'_>, shared: &Records<'_>) -> bool {
 struct Installation<'a> {
     uid: u32,
     core_shell: bool,
+    has_installer: bool,
     code_path: &'a str,
     updated: i64,
     abi: Option<&'a str>,
@@ -135,6 +136,7 @@ fn installation<'a>(
     Ok(Installation {
         uid,
         core_shell: core_shell(&records, &shared),
+        has_installer: fields.contains_key(b"installer".as_slice()),
         code_path,
         updated: time(fields, b"ut")?,
         abi,
@@ -161,6 +163,11 @@ pub(crate) fn package_state(
         package.as_bytes(),
     )?;
     let (first_install_time, stopped) = user_state(&users, package)?;
+    // PMS notifies the installer when clearing notLaunched. The direct
+    // profile cannot perform that delivery yet.
+    if record.has_installer && users[package.as_bytes()].contains_key(b"nl".as_slice()) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
     Ok(LaunchState {
         shell_visible: record.core_shell && shell_installed(&users),
         package: PackageState {
@@ -177,10 +184,6 @@ pub(crate) fn package_state(
 
 /// PMS.notifyComponentUsed clears the first-launch markers together.
 /// A subsequent use needs no write. The volume owner commits both replicas.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 atomic replica publication")
-)]
 pub(crate) fn on_component_use(bytes: &[u8], package: &str) -> io::Result<Option<Vec<u8>>> {
     super::super::binary_xml::without_true_fields(
         bytes,
@@ -249,6 +252,9 @@ fn user_state(users: &Records<'_>, package: &str) -> io::Result<(i64, bool)> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::stopped_installation;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -292,6 +298,37 @@ mod tests {
         bytes.extend(extra);
         bytes.extend(b"\x33\0\x01\x33\0\0\x11");
         bytes
+    }
+
+    pub(crate) fn stopped_installation(
+        app: crate::android::admission::AdmittedApp,
+        installer: bool,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let mut data = b"ABX\0\x10\x32\xff\xff\0\x08packages\x32\xff\xff\0\x07package".to_vec();
+        let path = super::super::app_info::code_path(app.package(), &[1; 16], &[2; 16]);
+        field(&mut data, 2, b"name", app.package().as_bytes());
+        field(&mut data, 6, b"userId", &10009u32.to_be_bytes());
+        field(&mut data, 9, b"ut", &42i64.to_be_bytes());
+        field(&mut data, 8, b"version", &app.version().to_be_bytes());
+        field(
+            &mut data,
+            6,
+            b"targetSdkVersion",
+            &i32::from(app.target_sdk()).to_be_bytes(),
+        );
+        field(&mut data, 2, b"codePath", path.as_bytes());
+        if installer {
+            field(&mut data, 2, b"installer", b"dev.installer");
+        }
+        data.extend(b"\x33\0\x01\x33\0\0\x11");
+        let mut users =
+            b"ABX\0\x10\x32\xff\xff\0\x14package-restrictions\x32\xff\xff\0\x03pkg".to_vec();
+        field(&mut users, 2, b"name", app.package().as_bytes());
+        field(&mut users, 12, b"stopped", &[]);
+        field(&mut users, 12, b"nl", &[]);
+        field(&mut users, 9, b"first-install-time", &31i64.to_be_bytes());
+        users.extend(b"\x33\0\x01\x33\0\0\x11");
+        (data, users)
     }
 
     #[test]
@@ -459,6 +496,7 @@ mod tests {
             Installation {
                 uid: 10023,
                 core_shell: false,
+                has_installer: false,
                 code_path: &path,
                 updated: 42,
                 abi: None,

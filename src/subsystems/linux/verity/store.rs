@@ -357,7 +357,6 @@ impl IntegrityEnvironment {
     /// must hold the volume lease and authorize the namespace. Never create
     /// a missing replica or disturb an in-flight recovery.
     #[cfg(feature = "keystore")]
-    #[cfg_attr(not(test), expect(dead_code, reason = "G6.7 first component use"))]
     pub(crate) fn replace_replicas(
         &mut self,
         name: &[u8],

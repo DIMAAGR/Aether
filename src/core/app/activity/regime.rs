@@ -110,6 +110,25 @@ pub(super) struct Installed<'a> {
     pub(super) hold: u16,
 }
 
+/// A launch plan is not a first use. Only the authorized release of the
+/// visual worker may commit its pending transition.
+pub(super) struct ComponentUse<'a> {
+    lease: &'a volume::Lease,
+    owner: [u8; 16],
+    app: AdmittedApp,
+    expected: package::app_info::PackageState,
+}
+
+impl ComponentUse<'_> {
+    pub(super) fn commit(self, store: &Path) -> io::Result<()> {
+        self.lease.binding.checked(store)?;
+        let code = visual_request::InstalledCode::acquire(&self.lease.root, self.app)?;
+        code.check_path(&self.lease.root, &self.expected.code_path)?;
+        code.verify_dispatch_target(store, &self.lease.root, &self.owner)?;
+        package_cache::component_used(self.lease, self.owner, self.app, &self.expected)
+    }
+}
+
 /// Start with the admitted package and the platform registry. A reviewed
 /// launcher is not a grant to invent an app id or reuse SystemServer state.
 pub(super) fn quickcore(
@@ -146,7 +165,7 @@ pub(super) fn quickcore(
     let (
         code,
         package::settings::LaunchState {
-            package: state,
+            package: mut state,
             shell_visible,
         },
     ) = installed_state(lease, owner, app).map_err(|e| {
@@ -158,6 +177,15 @@ pub(super) fn quickcore(
             state.app_id, state.stopped
         );
     }
+    // Project one post-use state into both bind and package queries. No
+    // guest can receive either until the pending commit has succeeded.
+    let component_use = state.stopped.then(|| ComponentUse {
+        lease,
+        owner,
+        app,
+        expected: state.clone(),
+    });
+    state.stopped = false;
     // Same source as guest CLOCK_MONOTONIC in linux::clock. A host
     // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
     let info = package::app_info::application_info(&apk.manifest, &state, 0, uptime_millis()?)
@@ -285,6 +313,7 @@ pub(super) fn quickcore(
     let result = presenter::show(
         launch,
         Session {
+            component_use,
             store,
             logs: work,
             trace,

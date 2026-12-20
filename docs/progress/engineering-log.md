@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7f (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The stopped package transition now runs at authorized direct worker release. A temporary volume test covered stale and repeated writes, reopening and preservation of packages.xml. 689 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7e (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Both replica names changed together on a temporary volume. Recovery, mismatch and oversized input controls left the generation unchanged. 688 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

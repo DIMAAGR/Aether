@@ -14,6 +14,7 @@ mod angle;
 pub(in super::super) mod presenter;
 
 pub(in super::super) struct Session<'a> {
+    pub(in super::super) component_use: Option<super::super::regime::ComponentUse<'a>>,
     pub(in super::super) store: &'a Path,
     pub(in super::super) logs: &'a Path,
     pub(in super::super) trace: bool,
@@ -83,7 +84,12 @@ fn run(
                 activity.serve(
                     session.compositor_timeout,
                     session.drain_timeout,
-                    ready_worker,
+                    |pid, finish, input| {
+                        if let Some(pending) = session.component_use {
+                            pending.commit(session.store)?;
+                        }
+                        ready_worker(pid, finish, input)
+                    },
                 )
             });
             // The command or worker has released its socket on every path.

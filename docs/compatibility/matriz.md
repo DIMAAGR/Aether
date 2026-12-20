@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7f](../../tasks/evidencias/169/pacotes-g6.md) · A sessão direta só prepara uma transição quando a instalação está parada e a confirma antes do sinal RUN_ACTIVITY.
+
 [AET-169 · G6.7e](../../tasks/evidencias/169/pacotes-g6.md) · O armazém troca os dois nomes de um par existente na mesma geração e preserva a leitura do objeto já aberto.
 
 [AET-169 · G6.7d](../../tasks/evidencias/169/pacotes-g6.md) · A transformação em memória retira stopped e nl do pacote selecionado e mantém intactos os demais valores tipados.

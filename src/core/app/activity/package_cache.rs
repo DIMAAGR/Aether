@@ -419,6 +419,9 @@ fn verified_store(volume: &File, owner: [u8; 16]) -> io::Result<IntegrityEnviron
     Ok(store)
 }
 
+const PACKAGES: &[u8] = b"/data/system/packages.xml";
+const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
+
 pub(super) fn installed_state(
     volume: &File,
     owner: [u8; 16],
@@ -426,11 +429,51 @@ pub(super) fn installed_state(
 ) -> io::Result<settings::LaunchState> {
     let store = verified_store(volume, owner)?;
     settings::package_state(
-        &store.read(b"/data/system/packages.xml")?,
-        &store.read(b"/data/system/users/0/package-restrictions.xml")?,
+        &store.read(PACKAGES)?,
+        &store.read(RESTRICTIONS)?,
         app.package(),
         app.version(),
         app.target_sdk(),
+    )
+}
+
+/// Only the stopped installation needs a second sealed view. The lease
+/// is held across dispatch. Do not carry a writable store into the worker.
+pub(super) fn component_used(
+    lease: &volume::Lease,
+    owner: [u8; 16],
+    app: AdmittedApp,
+    expected: &crate::android::package::app_info::PackageState,
+) -> io::Result<()> {
+    let mut store = verified_store(&lease.root, owner)?;
+    let users = store.read(RESTRICTIONS)?;
+    let system = store.read(PACKAGES)?;
+    let read = |bytes: &[u8]| {
+        settings::package_state(
+            &system,
+            bytes,
+            app.package(),
+            app.version(),
+            app.target_sdk(),
+        )
+    };
+    let before = read(&users)?;
+    if !expected.stopped || &before.package != expected {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let updated = settings::on_component_use(&users, app.package())?.ok_or(INVALID)?;
+    let after = read(&updated)?;
+    let mut active = before.package;
+    active.stopped = false;
+    if after.package != active || before.shell_visible != after.shell_visible {
+        return Err(INVALID.into());
+    }
+    store.replace_replicas(
+        RESTRICTIONS,
+        b"/data/system/users/0/package-restrictions.xml.reservecopy",
+        b"/data/system/users/0/package-restrictions-backup.xml",
+        0o660,
+        &updated,
     )
 }
 
@@ -468,6 +511,57 @@ fn framework_status(volume: &File, owner: [u8; 16], cache: &File) -> io::Result<
 mod tests {
     use super::*;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+
+    #[test]
+    fn only_the_admitted_stopped_package_advances_its_user_replicas() -> io::Result<()> {
+        visual_request::with_installed_code(|_, lease, code| {
+            let app = code.app();
+            let volume = &lease.root;
+            for dir in [b"anchor".as_slice(), b"objects"] {
+                private_files::make_directory(volume, dir)?;
+            }
+            let mut store = IntegrityEnvironment::create(
+                private_files::open_directory(volume, b"anchor")?,
+                private_files::open_directory(volume, b"objects")?,
+            )?;
+            let owner = store.identity();
+            let (packages, users) = settings::stopped_installation(app, false);
+            let (with_installer, _) = settings::stopped_installation(app, true);
+            for (path, bytes) in [(PACKAGES, &packages), (RESTRICTIONS, &users)] {
+                store.replace(path, bytes, 0o660)?;
+                store.replace(&[path, b".reservecopy"].concat(), bytes, 0o660)?;
+            }
+            drop(store);
+            let state = installed_state(volume, owner, app)?.package;
+            assert!(state.stopped);
+            let mut changed = state.clone();
+            changed.last_update_time += 1;
+            assert!(component_used(lease, owner, app, &changed).is_err());
+            assert!(component_used(lease, [0; 16], app, &state).is_err());
+            assert_eq!(verified_store(volume, owner)?.read(RESTRICTIONS)?, users);
+            assert_eq!(
+                settings::package_state(
+                    &with_installer,
+                    &users,
+                    app.package(),
+                    app.version(),
+                    app.target_sdk()
+                )
+                .err()
+                .unwrap()
+                .kind(),
+                io::ErrorKind::Unsupported
+            );
+            component_used(lease, owner, app, &state)?;
+            let mut expected = state.clone();
+            expected.stopped = false;
+            assert_eq!(installed_state(volume, owner, app)?.package, expected);
+            assert_eq!(verified_store(volume, owner)?.read(PACKAGES)?, packages);
+            assert!(component_used(lease, owner, app, &state).is_err());
+            assert!(component_used(lease, owner, app, &expected).is_err());
+            Ok(())
+        })
+    }
 
     #[test]
     fn locked_publication_requires_original_generation_even_without_cache() -> io::Result<()> {

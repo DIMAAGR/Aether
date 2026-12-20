@@ -188,10 +188,6 @@ fn read_records<'a>(
 /// those in unrelated nested records. Re-intern in stream order as in
 /// FastDataOutput.writeInternedUTF, preserving opaque modified UTF-8.
 #[cfg(feature = "keystore")]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 atomic replica publication")
-)]
 pub(super) fn without_true_fields<'a>(
     bytes: &'a [u8],
     element: &[u8],
