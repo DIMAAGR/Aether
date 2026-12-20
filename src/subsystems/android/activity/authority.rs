@@ -1,6 +1,6 @@
 //! The activity authority as a host Binder service (AET-169 G9.4–G9.6,
 //! G9.8): `activity`, `activity_task` and the `IActivityClientController`
-//! node, for one admitted app with one activity, in the order the r1
+//! node, for one admitted app with one foreground activity, in the order the r1
 //! reference drives them.
 //!
 //! - `attachApplication` from the process the composition started binds it:
@@ -70,7 +70,8 @@ const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
 const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
 const USER_NODE: u64 = PACKAGE_NODE + 1;
 const MOUNT_NODE: u64 = USER_NODE + 1;
-pub(crate) const FIRST_FACADE_NODE: u64 = MOUNT_NODE + 1;
+pub(crate) const FIRST_FACADE_NODE: u64 = handoff::NEXT + 4;
+mod handoff;
 mod storage;
 
 const USER_MANAGER: &str = "android.os.IUserManager";
@@ -84,6 +85,7 @@ pub(crate) const FINISH_ATTACH_APPLICATION: u32 = 26;
 const GET_CONTENT_PROVIDER: u32 = 30;
 const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
 // IActivityTaskManager.
+const START_ACTIVITY: u32 = 1;
 const GET_ACTIVITY_CLIENT_CONTROLLER: u32 = 17;
 // IActivityClientController.
 const ACTIVITY_IDLE: u32 = 1;
@@ -92,6 +94,7 @@ const ACTIVITY_TOP_RESUMED_STATE_LOST: u32 = 4;
 const ACTIVITY_PAUSED: u32 = 5;
 const ACTIVITY_DESTROYED: u32 = 7;
 const REPORT_SIZE_CONFIGURATIONS: u32 = 10;
+const FINISH_ACTIVITY: u32 = 15;
 const GET_DISPLAY_ID: u32 = 21;
 const SET_TASK_DESCRIPTION: u32 = 46;
 // IApplicationThread.
@@ -115,11 +118,40 @@ pub(crate) trait App {
     fn watch(&self, handle: u32) -> io::Result<()>;
     /// Release a watched binder. Acknowledge death only on its notification.
     fn forget(&self, handle: u32, died: bool) -> io::Result<()>;
+    /// Only the endpoint that published the window service can replace this token.
+    fn replace_activity(
+        &self,
+        _window: Option<HeldHandle<'_>>,
+        _old: u64,
+        _new: u64,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// Call it without waiting.
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()>;
 }
 
 impl App for HostService {
+    fn replace_activity(
+        &self,
+        window: Option<HeldHandle<'_>>,
+        old: u64,
+        new: u64,
+    ) -> io::Result<()> {
+        use crate::android::display::window_manager::{OFFER_DESCRIPTOR, REPLACE_ACTIVITY};
+        let window = window.ok_or(io::ErrorKind::NotConnected)?;
+        let mut request = Writer::default();
+        let mut objects = Vec::new();
+        request.interface(OFFER_DESCRIPTOR);
+        push_binder(&mut request, &mut objects, old);
+        push_binder(&mut request, &mut objects, new);
+        self.call_void(
+            &window,
+            REPLACE_ACTIVITY,
+            &Parcel::new(request.bytes, objects),
+        )
+    }
+
     fn watch(&self, handle: u32) -> io::Result<()> {
         HostService::watch(self, handle, handle.into())
     }
@@ -552,6 +584,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     start: Start,
     state: State,
     thread: Option<u32>,
+    handoff: handoff::Handoff,
     window_drawn: bool,
     // Only the attached process can acquire this noReleaseNeeded holder.
     settings_issued: bool,
@@ -625,6 +658,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             start,
             state: State::Starting,
             thread: None,
+            handoff: Default::default(),
             window_drawn: false,
             settings_issued: false,
             provider_published: false,
@@ -749,8 +783,8 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         )
     }
 
-    fn token() -> Token {
-        Token::Node(ACTIVITY_TOKEN)
+    fn token(&self) -> Token {
+        Token::Node(self.handoff.node())
     }
 
     /// The process has its thread: bind it.
@@ -782,7 +816,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         // The outbound parcel now owns the reference through delivery.
         self.start.font_map = None;
         let sent = self.send(bind::BIND_APPLICATION, parcel);
-        if self.window.take().is_some() {
+        // Keep the exact published endpoint until first draw or transfer.
+        // A later name lookup could resolve a different publisher.
+        if self.window.is_some() {
             self.start
                 .bind
                 .services
@@ -794,17 +830,18 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 
     /// `ActivityTaskSupervisor.realStartActivityLocked` for the one activity.
     fn launch(&mut self) -> Result<(), Refusal> {
+        let offset = self.handoff.node() - ACTIVITY_TOKEN;
         let mut launch = self.start.launch.clone();
-        launch.token = Self::token();
-        launch.assist_token = Token::Node(ASSIST_TOKEN);
-        launch.shareable_activity_token = Token::Node(SHAREABLE_TOKEN);
-        launch.initial_caller_info_access_token = Token::Node(CALLER_INFO_TOKEN);
+        launch.token = self.token();
+        launch.assist_token = Token::Node(ASSIST_TOKEN + offset);
+        launch.shareable_activity_token = Token::Node(SHAREABLE_TOKEN + offset);
+        launch.initial_caller_info_access_token = Token::Node(CALLER_INFO_TOKEN + offset);
         launch.activity_client_controller = Token::Null;
         launch.task_fragment_token = Token::Null;
         self.schedule(&[
             Item::Launch(Box::new(launch)),
             Item::Resume {
-                token: Self::token(),
+                token: self.token(),
                 proc_state: -1,
                 update_proc_state: false,
                 forward: true,
@@ -812,10 +849,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             },
         ])?;
         self.schedule(&[Item::TopResumedChange {
-            token: Self::token(),
+            token: self.token(),
             on_top: true,
         }])?;
-        self.set_process_state(PROCESS_STATE_TOP)?;
+        if offset == 0 {
+            self.set_process_state(PROCESS_STATE_TOP)?;
+        }
         self.state = State::Resumed;
         Ok(())
     }
@@ -829,12 +868,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if pid != self.start.pid || self.state != State::Resumed || self.window_drawn {
             return;
         }
+        self.window = None;
         self.window_drawn = true;
         for _ in 0..2 {
             let mut writer = Writer::default();
             let mut offsets = Vec::new();
             writer.interface(bind::DESCRIPTOR);
-            push_binder(&mut writer, &mut offsets, ACTIVITY_TOKEN);
+            push_binder(&mut writer, &mut offsets, self.handoff.node());
             if self
                 .send(
                     SCHEDULE_ENTER_ANIMATION_COMPLETE,
@@ -852,21 +892,26 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if self.state != State::Resumed {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        self.window = None;
+        self.pause(true)
+            .map_err(|_| io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn pause(&mut self, finishing: bool) -> Result<(), Refusal> {
         self.state = State::Pausing;
         self.schedule(&[
             Item::TopResumedChange {
-                token: Self::token(),
+                token: self.token(),
                 on_top: false,
             },
             Item::Pause {
-                token: Self::token(),
-                finished: true,
-                user_leaving: false,
+                token: self.token(),
+                finished: finishing,
+                user_leaving: !finishing,
                 dont_report: false,
                 auto_entering_pip: false,
             },
         ])
-        .map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
     /// `getContentProvider` for the one provider this regime serves.
@@ -901,9 +946,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         Ok(())
     }
 
-    fn activity(request: &mut Reader<'_>) -> Result<(), Refusal> {
+    fn activity(&self, request: &mut Reader<'_>) -> Result<(), Refusal> {
         match request.nullable_local_binder().map_err(malformed)? {
-            Some(ACTIVITY_TOKEN) => Ok(()),
+            Some(node) if node == self.handoff.node() => Ok(()),
             _ => Err(Refusal::Exception(EX_SECURITY, "unknown activity".into())),
         }
     }
@@ -1050,6 +1095,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
                 self.content_provider(&mut request, &mut reply, &mut offsets)?;
             }
+            (ACTIVITY_TASK_MANAGER_NODE, START_ACTIVITY) => {
+                request
+                    .interface(ACTIVITY_TASK_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                self.start_activity(call, &mut request)?;
+                reply.i32(0);
+            }
             (ACTIVITY_TASK_MANAGER_NODE, GET_ACTIVITY_CLIENT_CONTROLLER) => {
                 request
                     .interface(ACTIVITY_TASK_MANAGER)
@@ -1062,26 +1114,23 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     .interface(CLIENT_CONTROLLER)
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
                 match code {
+                    FINISH_ACTIVITY => {
+                        self.finish_activity(call, &mut request)?;
+                        reply.i32(1);
+                    }
                     GET_DISPLAY_ID => {
-                        Self::activity(&mut request)?;
+                        self.activity(&mut request)?;
                         finish(&request)?;
                         reply.i32(0);
                     }
                     // The task description only colours recents, which this
                     // runtime does not show.
-                    SET_TASK_DESCRIPTION => Self::activity(&mut request)?,
+                    SET_TASK_DESCRIPTION => self.activity(&mut request)?,
                     ACTIVITY_TOP_RESUMED_STATE_LOST => finish(&request)?,
                     ACTIVITY_PAUSED => {
-                        Self::activity(&mut request)?;
+                        self.activity(&mut request)?;
                         finish(&request)?;
-                        if self.state != State::Pausing {
-                            return Err(out_of_order(self.state));
-                        }
-                        self.state = State::Destroying;
-                        self.schedule(&[Item::Destroy {
-                            token: Self::token(),
-                            finished: true,
-                        }])?;
+                        self.paused(call)?;
                     }
                     code => return Err(unanswered(format!("controller code {code}"))),
                 }
@@ -1277,7 +1326,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             }
             return;
         }
-        if call.node == ACTIVITY_TOKEN && call.code == WINDOW_DRAWN {
+        if call.node == self.handoff.node() && call.code == WINDOW_DRAWN {
             if call.uid == 1000
                 && call.pid == 0
                 && call.security_context == b"u:r:surfaceflinger:s0\0"
@@ -1295,21 +1344,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             && call.uid == self.start.uid
             && request.interface(CLIENT_CONTROLLER).is_ok()
             && match call.code {
-                ACTIVITY_IDLE | ACTIVITY_RESUMED | REPORT_SIZE_CONFIGURATIONS => {
-                    Self::activity(&mut request).is_ok()
-                }
-                ACTIVITY_DESTROYED => {
-                    let destroyed = Self::activity(&mut request).is_ok()
-                        && request.is_empty()
-                        && self.state == State::Destroying
-                        && self.drain.as_ref().is_none_or(|drain| {
-                            drain.deadline.is_some_and(|limit| Instant::now() < limit)
-                        });
-                    if destroyed {
-                        self.state = State::Destroyed;
-                    }
-                    destroyed
-                }
+                ACTIVITY_IDLE | REPORT_SIZE_CONFIGURATIONS => self.activity(&mut request).is_ok(),
+                ACTIVITY_RESUMED => self.resumed(call, &mut request),
+                ACTIVITY_DESTROYED => self.destroyed(call, &mut request),
                 _ => false,
             };
         if !accepted {
@@ -1361,10 +1398,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | GET_CONTENT_PROVIDER
                     | CHECK_PERMISSION_FOR_DEVICE
             ),
-            ACTIVITY_TASK_MANAGER_NODE => code == GET_ACTIVITY_CLIENT_CONTROLLER,
+            ACTIVITY_TASK_MANAGER_NODE => {
+                matches!(code, START_ACTIVITY | GET_ACTIVITY_CLIENT_CONTROLLER)
+            }
             CONTROLLER_NODE => matches!(
                 code,
                 GET_DISPLAY_ID
+                    | FINISH_ACTIVITY
                     | SET_TASK_DESCRIPTION
                     | ACTIVITY_TOP_RESUMED_STATE_LOST
                     | ACTIVITY_PAUSED
@@ -1391,13 +1431,17 @@ fn launch_info(
     low_ram: bool,
 ) -> io::Result<ActivityInfo> {
     let mut info = app_info::launcher_info(manifest, app, low_ram)?;
+    scope_affinity(&mut info, app.uid);
+    Ok(info)
+}
+
+fn scope_affinity(info: &mut ActivityInfo, uid: i32) {
     if let Some(value) = &mut info.task_affinity {
-        let uid = app.uid.to_string();
+        let uid = uid.to_string();
         if !value.starts_with(&uid) {
             *value = format!("{uid}:{value}");
         }
     }
-    Ok(info)
 }
 
 /// First fullscreen launch on the default device. The record identity is

@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4ag](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade admite uma transição explícita antes do primeiro desenho e exige finishActivity da origem antes de activityPaused.
+
 [AET-169 · G12.4af](../../tasks/evidencias/169/vinculo-g12.md) · O dono da janela aceita dois handles traduzidos do publicador original e exige o token vigente, PID, UID e contexto de sistema.
 
 [AET-169 · G12.4ae](../../tasks/evidencias/169/vinculo-g12.md) · IPM11 projeta uma Activity direta com nome e exported=false sem filhos no pacote do UID chamador.

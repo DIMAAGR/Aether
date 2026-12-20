@@ -22,6 +22,16 @@ struct Recorder {
 }
 
 impl App for Recorder {
+    fn replace_activity(
+        &self,
+        _window: Option<HeldHandle<'_>>,
+        old: u64,
+        new: u64,
+    ) -> io::Result<()> {
+        assert_eq!((old, new), (ACTIVITY_TOKEN, handoff::NEXT));
+        Ok(())
+    }
+
     fn watch(&self, handle: u32) -> io::Result<()> {
         self.watched.borrow_mut().push(handle);
         Ok(())
@@ -97,6 +107,10 @@ fn conversation() -> Vec<Captured> {
 /// The request as the broker hands it over: the app's own binders become
 /// handles, and handles to this authority's nodes become its binders.
 fn received(bytes: &[u8], objects: &[u64]) -> Vec<u8> {
+    received_for(bytes, objects, ACTIVITY_TOKEN)
+}
+
+fn received_for(bytes: &[u8], objects: &[u64], activity: u64) -> Vec<u8> {
     let mut bytes = bytes.to_vec();
     for &offset in objects {
         let at = offset as usize;
@@ -115,8 +129,8 @@ fn received(bytes: &[u8], objects: &[u64]) -> Vec<u8> {
                 object
                     .i32(TYPE_BINDER as i32)
                     .i32(0)
-                    .i64(ACTIVITY_TOKEN as i64)
-                    .i64(ACTIVITY_TOKEN as i64);
+                    .i64(activity as i64)
+                    .i64(activity as i64);
             }
             other => panic!("object type {other:#x}"),
         }
@@ -1535,4 +1549,227 @@ fn removed_primary_storage_is_not_a_path_grant() -> io::Result<()> {
     assert_eq!(status(&mut owner, &call), EX_ILLEGAL_STATE);
     assert_eq!(status(&mut owner, &mkdir), EX_ILLEGAL_STATE);
     Ok(())
+}
+
+#[test]
+fn activity_transfer_cannot_outlive_the_old_token_or_skip_finish() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Pausing;
+    owner.thread = Some(THREAD);
+    owner.handoff = handoff::Handoff::Requested {
+        launch: Box::new(owner.start.launch.clone()),
+        finishing: false,
+    };
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface(CLIENT_CONTROLLER);
+    push_binder(&mut w, &mut offsets, ACTIVITY_TOKEN);
+    let call = Call {
+        node: CONTROLLER_NODE,
+        code: ACTIVITY_PAUSED,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &offsets,
+    };
+    let rejected = |answer: Parcel| assert_ne!(Reader::new(&answer.bytes).i32().unwrap(), 0);
+    rejected(owner.answer(&Call {
+        pid: PID + 1,
+        ..call
+    }));
+    assert_eq!(owner.state, State::Pausing);
+    rejected(owner.answer(&call));
+    assert_eq!(owner.state, State::Lost);
+    assert!(recorder.sent.borrow().is_empty());
+    assert!(owner.drained().is_err());
+}
+
+#[test]
+#[ignore = "requires the G12.4ad Binder reference and installed Calculator"]
+fn calculator_handoff_uses_original_requests_and_separate_tokens() {
+    let trace =
+        std::fs::read_to_string(std::env::var_os("AETHER_HANDOFF_REFERENCE").unwrap()).unwrap();
+    let row = |id: u32| {
+        let line = trace
+            .lines()
+            .find(|s| {
+                s.starts_with("binder-capture ")
+                    && field(s, "id") == Some(id.to_string().as_str())
+                    && field(s, "dir") == Some("request")
+            })
+            .unwrap();
+        (hex(field(line, "hex").unwrap()), objects(line))
+    };
+    let path = std::env::var_os("AETHER_LIST_APK").unwrap();
+    let manifest = crate::android::package::inspect_file(std::path::Path::new(&path))
+        .unwrap()
+        .manifest;
+    let mut plan = captured_start();
+    let installed = &mut plan.packages.as_mut().unwrap().packages[0];
+    installed.state.code_path = app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
+    plan.bind.info = app_info::application_info(&manifest, &installed.state, 0, 42).unwrap();
+    plan.bind.package_name = manifest.package.clone();
+    plan.launch = initial_launch(
+        &manifest,
+        &plan.bind,
+        1,
+        false,
+        true,
+        plan.launch.override_config,
+        plan.launch.window,
+    )
+    .unwrap();
+    installed.manifest = manifest;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let request = |id, token| {
+        let (bytes, objects) = row(id);
+        Parcel::new(received_for(&bytes, &objects, token), objects)
+    };
+    let start = request(14, ACTIVITY_TOKEN);
+    let call = Call {
+        node: ACTIVITY_TASK_MANAGER_NODE,
+        code: START_ACTIVITY,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &start.bytes,
+        objects: &start.offsets,
+    };
+    let rejected = |answer: Parcel| assert_ne!(Reader::new(&answer.bytes).i32().unwrap(), 0);
+    let wrong = request(14, handoff::NEXT);
+    let mut trailing = start.bytes.clone();
+    trailing.extend_from_slice(&0i32.to_le_bytes());
+    rejected(owner.answer(&Call {
+        parcel: &trailing,
+        ..call
+    }));
+    for invalid in [
+        Call {
+            objects: &[],
+            ..call
+        },
+        Call {
+            security_context: b"",
+            ..call
+        },
+        Call {
+            uid: UID + 1,
+            ..call
+        },
+        Call {
+            parcel: &wrong.bytes,
+            ..call
+        },
+    ] {
+        rejected(owner.answer(&invalid));
+    }
+    owner.thread = Some(THREAD + 1);
+    rejected(owner.answer(&call));
+    owner.thread = Some(THREAD);
+    assert!(recorder.sent.borrow().is_empty());
+    assert_eq!(owner.answer(&call).bytes, [0; 8]);
+    rejected(owner.answer(&call));
+    assert_eq!(owner.state, State::Pausing);
+    for (id, code, token, oneway) in [
+        (16, FINISH_ACTIVITY, ACTIVITY_TOKEN, false),
+        (17, ACTIVITY_RESUMED, ACTIVITY_TOKEN, true),
+        (18, ACTIVITY_TOP_RESUMED_STATE_LOST, ACTIVITY_TOKEN, false),
+        (19, ACTIVITY_PAUSED, ACTIVITY_TOKEN, false),
+        (28, ACTIVITY_RESUMED, handoff::NEXT, true),
+        (30, ACTIVITY_DESTROYED, ACTIVITY_TOKEN, true),
+    ] {
+        let parcel = request(id, token);
+        let action = Call {
+            node: CONTROLLER_NODE,
+            code,
+            pid: if oneway { 0 } else { PID },
+            parcel: &parcel.bytes,
+            objects: &parcel.offsets,
+            ..call
+        };
+        if oneway {
+            owner.oneway(&action);
+        } else {
+            let answer = owner.answer(&action);
+            assert_eq!(
+                answer.bytes,
+                if id == 16 {
+                    [0i32, 1]
+                        .into_iter()
+                        .flat_map(i32::to_le_bytes)
+                        .collect::<Vec<_>>()
+                } else {
+                    vec![0; 4]
+                }
+            );
+            if id == 16 {
+                rejected(owner.answer(&action));
+            }
+        }
+    }
+    assert_eq!(owner.state, State::Resumed);
+    assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+    let sent = recorder.sent.borrow();
+    assert_eq!(sent.len(), 4);
+    for (i, id) in [15, 20, 21, 29].into_iter().enumerate() {
+        let actual = transaction::read_schedule(&sent[i].2.bytes).unwrap();
+        let reference = transaction::read_schedule(&row(id).0).unwrap();
+        if id == 20 {
+            let (Item::Launch(a), Item::Launch(b)) = (&actual[0], &reference[0]) else {
+                panic!()
+            };
+            assert_eq!(a.intent, b.intent);
+            // The reference install uses another randomized code path and clock.
+            // Compare the Activity projection with the same embedded app.
+            let mut expected = b.info.clone();
+            expected.component.application = a.info.component.application.clone();
+            assert_eq!(a.info, expected);
+            assert_eq!(a.referrer, b.referrer);
+            assert_eq!(a.proc_state, b.proc_state);
+            assert_eq!(actual[1..], reference[1..]);
+        } else {
+            assert_eq!(actual, reference);
+        }
+    }
+    drop(sent);
+    owner.finish().unwrap();
+    let old = request(19, ACTIVITY_TOKEN);
+    rejected(owner.answer(&Call {
+        node: CONTROLLER_NODE,
+        code: ACTIVITY_PAUSED,
+        parcel: &old.bytes,
+        objects: &old.offsets,
+        ..call
+    }));
+    let paused = request(19, handoff::NEXT);
+    assert_eq!(
+        owner
+            .answer(&Call {
+                node: CONTROLLER_NODE,
+                code: ACTIVITY_PAUSED,
+                parcel: &paused.bytes,
+                objects: &paused.offsets,
+                ..call
+            })
+            .bytes,
+        [0; 4]
+    );
+    for token in [ACTIVITY_TOKEN, handoff::NEXT] {
+        let gone = request(30, token);
+        owner.oneway(&Call {
+            node: CONTROLLER_NODE,
+            pid: 0,
+            code: ACTIVITY_DESTROYED,
+            parcel: &gone.bytes,
+            objects: &gone.offsets,
+            ..call
+        });
+        assert_eq!(owner.state == State::Destroyed, token == handoff::NEXT);
+    }
+    assert!(owner.drained().is_ok());
 }

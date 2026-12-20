@@ -104,6 +104,30 @@ fn unanswered(reason: impl Into<String>) -> Refusal {
 }
 
 impl PackageAuthority {
+    pub(crate) fn private_activity(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        class: &str,
+    ) -> io::Result<parcel_info::ActivityInfo> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let package = self
+            .own(
+                u32::try_from(app.uid).map_err(|_| denied())?,
+                app.item.package_name.as_deref().ok_or_else(denied)?,
+            )
+            .map_err(|_| denied())?;
+        app_info::activity_info(&package.manifest, app, self.low_ram, class, 0)?
+            .filter(|info| {
+                !info.component.exported
+                    && info.component.enabled
+                    && info.component.process_name == app.process_name
+                    && info.target_activity.is_none()
+                    && info.launch_mode == 0
+                    && info.document_launch_mode == 0
+            })
+            .ok_or_else(denied)
+    }
+
     fn own(&self, uid: u32, name: &str) -> Result<&Installed, Refusal> {
         self.packages
             .iter()

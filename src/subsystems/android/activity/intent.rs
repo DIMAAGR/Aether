@@ -3,6 +3,14 @@ pub(super) use crate::android::intent::Intent;
 use std::io::{self, ErrorKind};
 
 impl Intent {
+    // NEW_DOCUMENT reuses this bit. ActivityRecord.finishIfPossible
+    // propagates just this flag to the Activity immediately above.
+    const CLEAR_WHEN_TASK_RESET: i32 = 0x0008_0000;
+
+    pub(super) fn inherit_reset(&mut self, finishing: &Self) {
+        self.flags |= finishing.flags & Self::CLEAR_WHEN_TASK_RESET;
+    }
+
     /// Delivered intent for the visual shell's explicit NEW_TASK | NEW_DOCUMENT
     /// request. ActivityStarter applies document policy before scheduling.
     pub(crate) fn launcher(
@@ -11,7 +19,7 @@ impl Intent {
         use crate::android::package::{ACTION_MAIN, CATEGORY_LAUNCHER};
         const NEW_TASK: i32 = 0x1000_0000;
         const MULTIPLE_TASK: i32 = 0x0800_0000;
-        const NEW_DOCUMENT: i32 = 0x0008_0000;
+        const NEW_DOCUMENT: i32 = Intent::CLEAR_WHEN_TASK_RESET;
         let component = &info.component;
         if info.launch_mode != 0 || !component.enabled || !component.exported {
             return Err(io::Error::from(ErrorKind::Unsupported));

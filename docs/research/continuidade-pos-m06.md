@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4ag** sobre `50daa76d`. [Troca de Activity no mesmo processo, incluindo G12.4ah](../../tasks/evidencias/169/vinculo-g12.md), 707 aprovados e doze ignorados. Investigar herança de QoS nos descendentes criados pelo worker. Sem mudar concessões.
+
 20/12 · **G12.4af** sobre `ee576349`. [Substituição do token sem janela ativa](../../tasks/evidencias/169/vinculo-g12.md), 706 aprovados e onze ignorados. G12.4ag e ah, autorizar pedidos e ligar a substituição ao ciclo de vida.
 
 20/12 · **G12.4ae** sobre `bb663084`. [Activity privada do próprio pacote](../../tasks/evidencias/169/vinculo-g12.md), 706 aprovados e onze ignorados. Seguir com autorização de startActivity e identidade do segundo lançamento.
