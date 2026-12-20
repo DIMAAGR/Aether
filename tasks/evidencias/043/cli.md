@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 74
+
+20/12/2026 · 0.9.1+74 (ADR 078, correção compatível). [Consulta de estratégia do primeiro toque](../169/operacoes-g10.md) incluída no QuickCore. O controle da CLI não testa o gesto. Em D conferir Fossify e Counter nos três regimes.
+
+Evidências locais em ~/.local/share/aether-context-tools/logs/run-20261220- com sufixos 171408.utUG9K3P (rustfmt), 171409.DEoMKT6E (7 CLI), 171429.qekQADqB e 171432.RnCY5xvE (release), 171435.tokRJK7G e 171435.mrzOmO0P (versões), 171435.AvvknEo8 (PTY compacto e atualizações), 171442.gVImK64G (735 aprovados, 17 ignorados), 171509.5WaKii5p (perfil de permissões e recursos offline selecionado entre os ignorados), 171510.Kh3cMPeq e 171520.mEsBweSj (Clippy com e sem keystore), 171527.UR9GEUSu (13 + 16 dashboard), 171530.6t7v3DSP (Clippy dashboard). Saídas zero.
+
 ## Build 73
 
 20/12/2026 · 0.9.0+73 (ADR 078, nova capacidade pública). APK temporário no QuickCore experimental pelo caminho normal de instalação e lançamento. [G6.7z](../169/pacotes-g6.md). A execução com APK pertence a D.

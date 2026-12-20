@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Build 74 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.1 build 74. QuickCore now handles the velocity strategy query. Release builds, scoped formatting, Clippy, 735 library tests (17 ignored), an offline profile control, seven CLI and 29 dashboard tests and PTY checks passed. Interactive behavior remains unverified.
+
 ### AET-169 · Managed startup diagnostics (20/12/2026)
 
 [Two archived Fossify sessions](../../tasks/evidencias/169/hibrido-g11.md) showed five managed startup failures each, including two after a Binder offer. Strict mode rejected both old manifests as expected. Five Python tests, the offline SystemConfig control, scoped formatting, 735 library tests (17 ignored) and both Clippy runs passed. No guest launch.

@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 74
+
+[CLI e dashboard](../043/cli.md) em 0.9.1. Consulta de input 1 na sessão QuickCore e plano de doze componentes nos regimes gerenciados. A estratégia é independente da enumeração de dispositivos. Em D distinguir toque, tecla e rolagem. Sem aceite.
+
 ## Build 73
 
 [CLI e dashboard](../043/cli.md) em 0.9.0. Caso para D com APK temporário, `./target/release/aether run target/differential/installed-dev.aether.probes.counter/counter.apk --regime quickcore -l`. Verificar instalação isolada, ausência do SystemServer, primeiro conteúdo, interação, encerramento e liberação da árvore. Preservar o catálogo instalado.
