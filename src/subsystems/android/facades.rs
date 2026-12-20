@@ -15,7 +15,7 @@
 //!   policy, which changes nothing.
 //! - `content`: observers of public, immutable DeviceConfig namespaces.
 //! - `input`: VelocityTracker consults the session's native boot strategy.
-//!   No device enumeration or input injection is granted.
+//!   The session exposes only its virtual keyboard. Injection stays unavailable.
 //! - `audio`: r1 starts with navigation repeat disabled. UI feedback is
 //!   one-way. The visual profile has no authorized playback device (ADR 071).
 //! - `voice_interaction`: no voice interaction service receives activity
@@ -32,6 +32,8 @@
     )
 )]
 mod content;
+mod keyboard;
+mod virtual_keys;
 use super::{
     activity::authority::App,
     binder::{
@@ -438,6 +440,9 @@ impl<'a, A: App> Facades<'a, A> {
             (INPUT_NODE, REGISTER_INPUT_DEVICES_CHANGED_LISTENER) => {
                 self.register_device_listener(call, &mut request)?;
             }
+            (INPUT_NODE, keyboard::DEVICE | keyboard::IDS) => {
+                keyboard::query(call, &mut request, &mut reply)?;
+            }
             (INPUT_NODE, GET_VELOCITY_TRACKER_STRATEGY) => {
                 finish(&request)?;
                 if !call.objects.is_empty() {
@@ -643,7 +648,10 @@ impl<'a, A: App> Facades<'a, A> {
             VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
             INPUT_NODE => matches!(
                 code,
-                GET_VELOCITY_TRACKER_STRATEGY | REGISTER_INPUT_DEVICES_CHANGED_LISTENER
+                GET_VELOCITY_TRACKER_STRATEGY
+                    | keyboard::DEVICE
+                    | keyboard::IDS
+                    | REGISTER_INPUT_DEVICES_CHANGED_LISTENER
             ),
             CONTENT_NODE => matches!(code, content::REGISTER | content::UNREGISTER),
             AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,

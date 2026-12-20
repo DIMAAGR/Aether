@@ -5,6 +5,9 @@ pub(crate) mod display_manager;
 mod fullscreen;
 mod input_dispatcher;
 mod input_message;
+
+/// Android ReservedInputDeviceId for injected events in the hosted session.
+pub(super) const VIRTUAL_KEYBOARD_ID: i32 = -1;
 mod scene;
 mod scene_wire;
 mod surface_flinger;

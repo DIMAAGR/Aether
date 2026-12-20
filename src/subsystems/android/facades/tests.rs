@@ -384,7 +384,7 @@ fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
         )),
         EX_BAD_PARCELABLE
     );
-    for code in [2, 3, 11, 12] {
+    for code in [4, 5, 11, 12] {
         assert_eq!(owner.reply_flags(INPUT_NODE, code), STATUS_CODE);
         assert_eq!(
             exception(&owner.answer(Some(&config), &Call { code, ..query })),
@@ -638,5 +638,130 @@ fn tracker_absence_is_scoped_to_the_no_ime_profile() {
         exception(&owner.answer(None, &call(INPUT_METHOD_NODE, 36, UID, &args.bytes, &[]))),
         EX_BAD_PARCELABLE
     );
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn virtual_keyboard_is_the_only_input_device_and_preserves_key_behaviors() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut request = Writer::default();
+    request.interface(INPUT);
+    let ids = owner.answer(None, &call(INPUT_NODE, 3, UID, &request.bytes, &[]));
+    assert!(ids.offsets.is_empty());
+    let mut r = Reader::new(&ids.bytes);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i32().unwrap(), 1);
+    let id = r.i32().unwrap();
+    assert_eq!(id, -1);
+    assert!(r.is_empty());
+
+    request.i32(id);
+    let result = owner.answer(None, &call(INPUT_NODE, 2, UID, &request.bytes, &[]));
+    assert!(result.offsets.is_empty());
+    let mut r = Reader::new(&result.bytes);
+    fn words<const N: usize>(r: &mut Reader<'_>) -> [i32; N] {
+        std::array::from_fn(|_| r.i32().unwrap())
+    }
+    assert_eq!(words(&mut r), [0, 1, id, 1]);
+    let path = b"/system/usr/keychars/Virtual.kcm\0";
+    assert_eq!(r.take(path.len()).unwrap(), path);
+    assert_eq!(words(&mut r), [4, 0, 107]);
+    let mut last = 0;
+    let mut checked = 0;
+    for _ in 0..107 {
+        let [code, label, number] = words(&mut r);
+        assert!(code > last);
+        last = code;
+        let mut behaviors = Vec::new();
+        loop {
+            match r.i32().unwrap() {
+                0 => break,
+                1 => behaviors.push(words::<4>(&mut r)),
+                _ => panic!("invalid behavior tag"),
+            }
+        }
+        match code {
+            29 => {
+                assert_eq!((label, number), (65, 0));
+                assert_eq!(
+                    behaviors,
+                    [
+                        [0x100001, 97, 0, 0],
+                        [0x100000, 65, 0, 0],
+                        [1, 65, 0, 0],
+                        [0, 97, 0, 0]
+                    ]
+                );
+            }
+            144 => {
+                assert_eq!((label, number), (48, 48));
+                assert_eq!(behaviors, [[0x200000, 48, 0, 0], [0, 0, 124, 0]]);
+            }
+            _ => continue,
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 2);
+    assert_eq!(words(&mut r), [0, 0, 0, id, 1, 0]);
+    assert_eq!(r.string().unwrap(), "Virtual");
+    assert_eq!(words(&mut r), [0, 0, 0]);
+    assert_eq!(
+        r.string().unwrap(),
+        "a718a782d34bc767f4689c232d64d527998ea7fd"
+    );
+    assert_eq!(words(&mut r), [0, 0x301, 2]);
+    assert_eq!(r.string8().unwrap(), None);
+    assert_eq!(r.string8().unwrap(), None);
+    assert_eq!(words(&mut r), [0, 0, 0, 0, 0, -1, -1, -1, 1, 0, 0]);
+    assert!(r.is_empty());
+    assert!(app.watched.borrow().is_empty());
+}
+
+#[test]
+fn querying_input_devices_cannot_acquire_a_host_device_or_change_the_set() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut args = Writer::default();
+    args.interface(INPUT);
+    let short = call(INPUT_NODE, 2, UID, &args.bytes, &[]);
+    assert_eq!(exception(&owner.answer(None, &short)), EX_BAD_PARCELABLE);
+    for code in [2, 3] {
+        assert_eq!(
+            exception(&owner.answer(
+                None,
+                &Call {
+                    code,
+                    security_context: b"",
+                    ..short
+                }
+            )),
+            EX_SECURITY
+        );
+        assert_eq!(
+            exception(&owner.answer(
+                None,
+                &Call {
+                    code,
+                    objects: &[0],
+                    ..short
+                }
+            )),
+            EX_BAD_PARCELABLE
+        );
+    }
+    args.i32(0);
+    let query = call(INPUT_NODE, 2, UID, &args.bytes, &[]);
+    assert_eq!(owner.answer(None, &query).bytes, [0; 8]);
+    assert_eq!(
+        exception(&owner.answer(None, &Call { code: 3, ..query })),
+        EX_BAD_PARCELABLE
+    );
+    args.i32(-1);
+    assert_eq!(
+        exception(&owner.answer(None, &call(INPUT_NODE, 2, UID, &args.bytes, &[]))),
+        EX_BAD_PARCELABLE
+    );
+    assert!(app.watched.borrow().is_empty());
     assert!(app.sent.borrow().is_empty());
 }

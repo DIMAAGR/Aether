@@ -56,7 +56,7 @@ impl Event {
         let origin = Origin {
             event_id: i32::from_ne_bytes(bytes) | i32::MIN | (1 << 30),
             event_time: self.time,
-            device_id: -1,
+            device_id: crate::android::display::VIRTUAL_KEYBOARD_ID,
             source: if self.action >= 4 { 0x101 } else { 0x1002 },
             display_id: 0,
         };
