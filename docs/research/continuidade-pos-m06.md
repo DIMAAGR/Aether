@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5k** sobre `323ee1df`. [Canais locais e PID do supervisor](../../tasks/evidencias/169/janelas-g12.md), 616 aprovados e oito ignorados. Vincular o plano de janelas ao display concedido, conferir política e passar a projeção ao compositor no supervisor.
+
 20/12 · **G12.4j** sobre `0192cade`. [Mapa de fontes no broker](../../tasks/evidencias/169/vinculo-g12.md), 615 aprovados e oito ignorados. Seguir com a identidade local no supervisor da G12.5 e a entrega do plano ao compositor.
 
 20/12 · **G12.1d** sobre `67794584`. [Entrega de geração ao leitor](../../tasks/evidencias/169/settings-g12.md), 614 aprovados e oito ignorados. G12.1 implementada no broker. AET-169 com 56/86 e Pós-M06 com 212/407 (52%). Seguir com o mapa de fontes no vínculo. A integração da sessão segue pendente.

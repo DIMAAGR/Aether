@@ -73,3 +73,9 @@ O gerente usa o handle retido do token da atividade para um único aviso Binder 
 A preparação entrega ao compositor apenas a identidade do publicador e do processo, a escala do animador, o fator de compatibilidade e a geometria. A janela pendente ainda não tem token. A referência vem da oferta Binder autenticada antes da admissão. O controle exige dados transferíveis entre threads sem empréstimo de Start e recusa escala não finita. A composição do supervisor segue pendente.
 
 19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (604 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235226.grIDbR8t, 235226.0mmAspgP, 235305.6zWnAqtB e 235315.Vd3XX5gu. Saídas zero. Sem boot ou aceite.
+
+## Canais locais e PID do supervisor (G12.5k)
+
+A saudação dos dois endpoints locais exige o PID atual e a confirmação do processo pelo kernel do macOS. Os canais do compositor e da atividade não criam pipes de saída nem ocupam entradas de processos Android. O teste com UnixStream, PID adulterado e membro prévio do mesmo PID preserva o registro após os dois encerramentos. Outros workers mantêm a regra existente de admissão.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (616 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 001719.cp8QhupH, 001719.RnA9TDyK, 001758.tmQ8X7vI e 001807.1Ahht6mp. Saídas zero. Sem boot ou aceite.

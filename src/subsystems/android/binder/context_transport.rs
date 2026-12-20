@@ -808,13 +808,24 @@ fn serve(
     if pid == 0 {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let endpoint = Endpoint::new(pid, identity, notification);
-    // The kernel credits the channel to the process that wrote the handshake.
-    // A PID it does not confirm stays out of reach of lmkd.
-    let membership = match ProcessIdentity::of_peer(channel.as_fd()) {
-        Ok(process) if process.pid() == pid => Some(authority.members.join(process, identity)?),
-        _ => None,
+    // Read the handshake before asking Darwin which process wrote it.
+    let peer = ProcessIdentity::of_peer(channel.as_fd())
+        .ok()
+        .filter(|peer| peer.pid() == pid);
+    let membership = match identity {
+        // Both endpoints run inside this supervisor. Neither owns its PID
+        // in the guest process table or needs a process-exit pipe.
+        FixturePrincipal::HostedActivity(_) | FixturePrincipal::SurfaceFlinger => {
+            if peer.is_none() || pid != std::process::id() {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            None
+        }
+        _ => peer
+            .map(|process| authority.members.join(process, identity))
+            .transpose()?,
     };
+    let endpoint = Endpoint::new(pid, identity, notification);
     let Some(property) = property else {
         return serve_endpoint(authority, &endpoint, channel, display, membership.is_some());
     };
@@ -829,6 +840,38 @@ fn serve(
             .map_err(|_| io::Error::other("publicador de prontidão interrompido"))?;
         result.and(publication)
     })
+}
+
+#[test]
+fn local_channels_never_replace_or_revoke_a_process_membership() -> io::Result<()> {
+    use crate::android::visual_fixture::VisualFixture;
+    use FixturePrincipal::*;
+    let (channel, _policy) = UnixStream::pair()?;
+    let authority = Authority::new(channel, None)?;
+    let pid = std::process::id();
+    let (mut reader, mut writer) = UnixStream::pair()?;
+    writer.write_all(&[1])?;
+    reader.read_exact(&mut [0])?;
+    let process = ProcessIdentity::of_peer(reader.as_fd())?;
+    let _member = authority.members.join(process, Shell)?;
+    let run = |role, claimed: u32| -> io::Result<()> {
+        let (server, mut client) = UnixStream::pair()?;
+        client.write_all(&claimed.to_le_bytes())?;
+        client.shutdown(Shutdown::Write)?;
+        serve(&authority, server, role, None, None, None)
+    };
+    for role in [HostedActivity(VisualFixture::Counter.app()), SurfaceFlinger] {
+        assert_eq!(
+            run(role, pid + 1).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        run(role, pid)?;
+        assert!(matches!(
+            authority.members.find(pid as i32).unwrap().principal,
+            Shell
+        ));
+    }
+    Ok(())
 }
 
 fn serve_endpoint(
