@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -96,6 +97,31 @@ def launches(lines, *, picker=False):
     return found
 
 
+def menu_presented(output):
+    # Modal serials carry both the panel and modal bits. Require the same
+    # serial in the presenter's receipt and the snapshot after our tap.
+    lines = output.splitlines()
+    taps = [i for i, line in enumerate(lines) if " tap x=" in line]
+    if len(taps) != 1 or not lines[taps[0]].startswith("script step=3 tap x=1022 y=80 "):
+        return False
+    if not any("step=2 match=d6f4bd1971a83645 " in line for line in lines[:taps[0]]):
+        return False
+    active = None
+    for i in range(taps[0] + 1, len(lines)):
+        line = lines[i]
+        if line.startswith("panel receipt="):
+            active = None
+            receipt = re.fullmatch(r"panel receipt=(\d+) alpha=(\S+) time=(\S+)", line)
+            if receipt and 0 < float(receipt[2]) <= 1 and float(receipt[3]) > 0:
+                serial = int(receipt[1])
+                if 1 << 61 < serial < 1 << 62:
+                    active = serial + (1 << 62)
+        if active and line == f"script panel frame={active}" and i + 2 < len(lines):
+            return (lines[i + 1].startswith(f"script step=5 snapshot=menu frame={active} ")
+                    and lines[i + 2].startswith("script complete steps=6 "))
+    return False
+
+
 def collect(path, picker=False, menu=False):
     path.mkdir(mode=0o700)
     interactive = picker or menu
@@ -112,7 +138,7 @@ def collect(path, picker=False, menu=False):
             script = path / "menu.txt"
             script.write_text("wait 800\nmatch 982 40 80 80 "
                               "d6f4bd1971a83645fdfcdb6d855e40ce667e2a6f07daa21b728dc3c37c0a5e5c\n"
-                              "tap 1022 80\nwait 2000\nsnapshot menu\nclose\n")
+                              "tap 1022 80\nwait 2000\npanel menu\nclose\n")
         else:
             script = path / "picker.txt"
             script.write_text("wait 800\nmatch 867 40 80 80 "
@@ -131,8 +157,7 @@ def collect(path, picker=False, menu=False):
         calls = launches(stream, picker=picker)
     if menu:
         output = (sessions[1] / "preview.stdout").read_text()
-        if (output.count(" tap x=") != 1 or "script complete steps=6" not in output
-                or "match=d6f4bd1971a83645" not in output or "snapshot=menu" not in output):
+        if not menu_presented(output):
             raise RuntimeError("incomplete menu input")
     expected = ["MainActivity"]
     if picker:

@@ -720,7 +720,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             print("panel receipt=\(number - (1 << 62)) alpha=\(geometry.w) time=\(when)")
             pending = nil
             if !modal && CommandLine.arguments[3] != "Input" { retained = nil }
-            if revoked { finish(true) }
+            if revoked { finish(true); return }
+            #if AETHER_APP_SCRIPT
+            if !closing, let window {
+                clicks.presented(window, frame: number, time: when, panel: modal && geometry.w > 0)
+            }
+            #endif
             return
         }
         #if AETHER_COUNTER_CLICKS

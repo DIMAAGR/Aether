@@ -13,7 +13,7 @@ private enum Step {
     case key(String, UInt16)
     case expect(CGRect, String)
     case match(CGRect, String)
-    case snapshot(String)
+    case snapshot(String, panel: Bool)
     case wait(Int)
     case close
 }
@@ -31,6 +31,7 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// reading, whitespace removed, contains one of the comma-separated texts),
 /// `match X Y W H SHA256` (the region's sRGB RGBA8 pixels, without OCR),
 /// `key a` or `key tab` (local down/up pair), `snapshot NAME`,
+/// `panel NAME` (a new, visibly changed modal presentation),
 /// `wait MS` (up to 10000), `close`.
 /// Lines starting with `#` are comments. The last step closes.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
@@ -62,11 +63,11 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
                   f[5].unicodeScalars.allSatisfy({ ("0"..."9").contains(Character($0)) || ("a"..."f").contains(Character($0)) })
             else { return nil }
             steps.append(.match(CGRect(x: x, y: y, width: w, height: h), f[5]))
-        case ("snapshot", 2):
+        case ("snapshot", 2), ("panel", 2):
             guard (1...32).contains(f[1].count),
                   f[1].unicodeScalars.allSatisfy({ CharacterSet.lowercaseLetters.contains($0) && $0.isASCII
                       || ("0"..."9").contains(Character($0)) || $0 == "-" }) else { return nil }
-            steps.append(.snapshot(f[1]))
+            steps.append(.snapshot(f[1], panel: f[0] == "panel"))
         case ("wait", 2):
             guard let ms = number(f[1], below: 10001), ms > 0 else { return nil }
             steps.append(.wait(ms))
@@ -131,6 +132,7 @@ final class AppScript {
     private var last: Data?
     private var latest: (CGImage, Int64)?
     private var unread = false
+    private var presentedPanel = false
     private var reading = false
     private var ocrReady = false
     private lazy var ocr = DispatchQueue(label: "aether.app-script.ocr", qos: .userInitiated)
@@ -173,10 +175,15 @@ final class AppScript {
         return true
     }
 
-    func presented(_ window: NSWindow, frame: Int64, time: TimeInterval) {
+    func presented(_ window: NSWindow, frame: Int64, time: TimeInterval, panel: Bool = false) {
         guard !finished, time > 0, let buffer else { return }
         let pixels = Data(bytes: buffer.contents(), count: buffer.length)
-        guard pixels != last else { return }
+        // Even an identical removal invalidates the previous panel receipt.
+        guard pixels != last else {
+            if !panel { presentedPanel = false }
+            return
+        }
+        presentedPanel = panel
         last = pixels
         let flags = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
         guard let provider = CGDataProvider(data: pixels as CFData),
@@ -255,9 +262,12 @@ final class AppScript {
                 advance(window)
                 if index < steps.count, case .wait = steps[index] { continue }
                 return
-            case .snapshot(let name):
+            case .snapshot(let name, let panel):
+                guard !panel || (unread && presentedPanel) else { return }
                 guard let hash = save(image, "\(step)-\(name)") else { fail(window, "snapshot step=\(step)"); return }
+                if panel { print("script panel frame=\(frame)") }
                 print("script step=\(step) snapshot=\(name) frame=\(frame) sha256=\(hash) at_ms=\(ms())")
+                if panel { unread = false }
                 advance(window)
             case .match(let region, let reference):
                 guard unread else { return }

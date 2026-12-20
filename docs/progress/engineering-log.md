@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Require a presented modal drawable in the Calculator menu probe (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The earlier snapshot still showed frame 1. Six collector tests and both Swift type checks passed. The new audit step requires a changed modal drawable and matching receipt. Live coverage pending.
+
 ### AET-169 · Experimental build 84 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.7 build 84. 775 library and nine CLI tests passed. Four opt-in library checks also passed, alongside AppSearch, dashboard, terminal and Clippy checks. Popup visibility and navigation pending.

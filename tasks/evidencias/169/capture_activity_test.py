@@ -1,7 +1,7 @@
 """Offline checks for the post-draw Activity reference collector."""
 import unittest
 
-from capture_activity import launches
+from capture_activity import launches, menu_presented
 
 
 def pair(index):
@@ -32,6 +32,21 @@ class ActivityReference(unittest.TestCase):
                         [pause, ack, stop[:-8]], [pause, ack.replace("hex=0", "hex=f"), stop]):
             with self.assertRaises(ValueError):
                 launches(start + invalid, picker=True)
+
+    def test_menu_requires_the_same_live_modal_receipt_after_the_tap(self):
+        serial = (1 << 61) + 1
+        frame = serial + (1 << 62)
+        receipt = f"panel receipt={serial} alpha=1.0 time=123"
+        lines = ["script step=2 match=d6f4bd1971a83645 frame=1",
+                 "script step=3 tap x=1022 y=80 frame=1", receipt,
+                 f"script panel frame={frame}", f"script step=5 snapshot=menu frame={frame} sha256=abc",
+                 "script complete steps=6 at_ms=3066"]
+        self.assertTrue(menu_presented("\n".join(lines)))
+        for bad in (lines[:2] + lines[3:], [receipt] + lines[:2] + lines[3:],
+                    lines[:3] + ["panel receipt=2 alpha=0 time=124"] + lines[3:],
+                    lines[:4] + [lines[4].replace(str(frame), "1")] + lines[5:],
+                    lines[:2] + [receipt.replace("time=123", "time=0")] + lines[3:]):
+            self.assertFalse(menu_presented("\n".join(bad)))
 
     def test_replies_may_interleave_but_requests_keep_order(self):
         first, first_reply = pair(1)

@@ -434,3 +434,7 @@ Release keystore, logs run-20261220-203100.c4trrcNb (47 testes), 203125.sKqUy3Yf
 ## G12.4ao · Destino privado após o desenho
 
 20/12 · A projeção isolada de 37 em 5f85033f rejeita o token antigo e reproduz Intent, ActivityInfo (exceto o ApplicationInfo dinâmico), referrer e estado de processo de 42 sem pausar a origem. A admissão operacional continua restrita à primeira troca. Mac ARM64 release keystore. Em run-20261220-203613.LBXbSxCJ passaram os dois casos de Activity, faltava AETHER_MENU_REFERENCE no terceiro. Com as três entradas 203820.2qhLz9hY passou 3/3. Autoridade 203639.Oi0OCpxf 28/28, Clippy com e sem keystore 203640.NNtyNEe9 e 203646.E7mXkTRR.
+
+## G12.4ap · Recibo do menu no laboratório
+
+20/12 · A captura 7a8b03b9 salvou novamente o quadro 1 sem recibo do painel. No app-script, o mesmo blit do drawable passa ao roteiro também após o recibo de painel. O passo panel exige imagem alterada, modal ainda aberto e quadro novo. O coletor compara o serial à apresentação após o toque e rejeita a retirada. Só no laboratório. Testes offline do coletor 6/6 em 204057.y04LPhxp, swiftc com avisos fatais no script e produção em 204057.FcOuyzz7 e 204058.eQBU2zrO. Em D, exigir ainda conteúdo legível do menu e seu fechamento. Em outra sessão, registrar 7+8, abrir conversor, comprovar tela distinta, voltar à mesma instância, conferir 7+8 e depois 15 pelo controle AET-118. Sessão gráfica desbloqueada necessária para ambos.
