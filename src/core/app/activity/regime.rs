@@ -280,6 +280,7 @@ pub(super) fn quickcore(
         profile,
         permissions,
         package::authority::PackageAuthority {
+            low_ram,
             packages: vec![package::authority::Installed {
                 manifest: apk.manifest,
                 state,

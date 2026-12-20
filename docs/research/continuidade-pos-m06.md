@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.5a** sobre `e95a1e5a`. [Consulta de Activity pelo proprietário](../../tasks/evidencias/169/pacotes-g6.md), 695 aprovados e dez ignorados. Investigar os consumidores de 14, 15 e 35 e distinguir as consultas da publicação por AMS 31.
+
 20/12 · **G12.4ac sobre fc861363**. [Quatro logs do Counter](../../tasks/evidencias/170/geometria.md). Geometria igual após AET-170, sem atribuição de causa para qualidade ou resize. Cinco controles locais. Prosseguir G6.7 e manter os controles visuais para D.
 
 20/12 · **G6.7h** sobre `300073d0`. [Lista completa do produto fixado](../../tasks/evidencias/169/pacotes-g6.md), 694 aprovados e dez ignorados. Mapear o consumidor e o ponto de publicação antes de escrever a lista. Aprofundar evidência visual do Counter.

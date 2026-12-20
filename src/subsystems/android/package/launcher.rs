@@ -22,6 +22,32 @@ pub(crate) fn launcher_info(
     app: &ApplicationInfo,
     low_ram: bool,
 ) -> io::Result<ActivityInfo> {
+    project(manifest, app, low_ram, None)
+}
+
+/// Only the launcher pair retains complete attributes. User 0 has CE access.
+/// The supported activity attributes exclude directBootAware overrides.
+pub(crate) fn activity_info(
+    manifest: &Manifest,
+    app: &ApplicationInfo,
+    low_ram: bool,
+    class: &str,
+    flags: i64,
+) -> io::Result<Option<ActivityInfo>> {
+    if app.private_flags & PRIVATE_FLAG_DIRECT_BOOT_AWARE != 0 {
+        return Err(unsupported("direct boot aware application"));
+    }
+    let info = project(manifest, app, low_ram, Some(class))?;
+    let boot = flags & (MATCH_DIRECT_BOOT_UNAWARE | MATCH_DIRECT_BOOT_AWARE);
+    Ok((boot != MATCH_DIRECT_BOOT_AWARE).then_some(info))
+}
+
+fn project(
+    manifest: &Manifest,
+    app: &ApplicationInfo,
+    low_ram: bool,
+    requested: Option<&str>,
+) -> io::Result<ActivityInfo> {
     let name = manifest
         .launcher_activity
         .as_deref()
@@ -97,6 +123,15 @@ pub(crate) fn launcher_info(
     {
         return Err(invalid("unavailable launcher or mismatched application"));
     }
+    let (name, target_activity, icon, exported) = match requested {
+        Some(class) if class != name => {
+            if target_activity.as_deref() != Some(class) {
+                return Err(unsupported("activity outside launcher pair"));
+            }
+            (class, None, 0, element.bool(false, EXPORTED)?)
+        }
+        _ => (name, target_activity, icon, true),
+    };
     let document_launch_mode = element.int(0, DOCUMENT_MODE)?;
     if !(0..=3).contains(&document_launch_mode) {
         return Err(invalid("documentLaunchMode"));
@@ -133,7 +168,7 @@ pub(crate) fn launcher_info(
             process_name: app.process_name.clone(),
             attribution_tags: Some(Vec::new()),
             enabled: true,
-            exported: true,
+            exported,
             ..ComponentInfo::default()
         },
         theme: element.resource(THEME)?,

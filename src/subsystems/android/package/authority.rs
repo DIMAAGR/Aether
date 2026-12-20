@@ -31,6 +31,7 @@ use std::io;
 pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
 const GET_PACKAGE_INFO: u32 = 3;
 const GET_APPLICATION_INFO: u32 = 9;
+const GET_ACTIVITY_INFO: u32 = 11;
 const GET_PACKAGES_FOR_UID: u32 = 20;
 const HAS_SYSTEM_FEATURE: u32 = 104;
 const NOTIFY_DEX_LOAD: u32 = 110;
@@ -38,7 +39,8 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 7] = [
+const ANSWERED: [u32; 8] = [
+    GET_ACTIVITY_INFO,
     GET_PACKAGE_INFO,
     GET_APPLICATION_INFO,
     GET_PACKAGES_FOR_UID,
@@ -72,6 +74,7 @@ pub(crate) struct SystemPackages {
     pub(crate) properties: &'static [&'static str],
 }
 pub(crate) struct PackageAuthority {
+    pub(crate) low_ram: bool,
     pub(crate) packages: Vec<Installed>,
     pub(crate) features: FeatureTable,
     /// The fixed product resolves the SDK service and property names together.
@@ -102,7 +105,18 @@ impl PackageAuthority {
     }
 
     fn info(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
+        let component = call.code == GET_ACTIVITY_INFO;
+        if component && request.i32().map_err(malformed)? != 1 {
+            return Err(Refusal::Exception(
+                EX_BAD_PARCELABLE,
+                "expected ComponentName".into(),
+            ));
+        }
         let name = request.nullable_string().map_err(malformed)?;
+        let class = component
+            .then(|| request.string())
+            .transpose()
+            .map_err(malformed)?;
         let flags = request.i64().map_err(malformed)?;
         let user = request.i32().map_err(malformed)?;
         finish(request)?;
@@ -120,7 +134,19 @@ impl PackageAuthority {
         } else {
             let info = app_info::application_info(&package.manifest, &package.state, flags, now)
                 .map_err(refused)?;
-            parcel_info::application_reply(Some(&info))
+            if let Some(class) = class {
+                let activity =
+                    app_info::activity_info(&package.manifest, &info, self.low_ram, &class, flags)
+                        .map_err(refused)?;
+                let mut reply = Writer::default();
+                reply.i32(0).i32(i32::from(activity.is_some()));
+                if let Some(activity) = activity {
+                    activity.write_to(&mut reply);
+                }
+                reply.bytes
+            } else {
+                parcel_info::application_reply(Some(&info))
+            }
         })
     }
 
@@ -135,7 +161,9 @@ impl PackageAuthority {
         let mut reply = Writer::default();
         reply.i32(0);
         match call.code {
-            GET_PACKAGE_INFO | GET_APPLICATION_INFO => return self.info(call, &mut request),
+            GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO => {
+                return self.info(call, &mut request);
+            }
             GET_PACKAGES_FOR_UID => {
                 let uid = request.i32().map_err(malformed)? as u32;
                 finish(&mut request)?;
@@ -342,6 +370,7 @@ mod tests {
             )
             .unwrap();
         PackageAuthority {
+            low_ram: false,
             packages: vec![Installed {
                 manifest,
                 state: PackageState {
@@ -427,9 +456,9 @@ mod tests {
         }
         let expected: BTreeSet<u32> = ANSWERED
             .into_iter()
-            .filter(|code| *code != NOTIFY_DEX_LOAD)
+            .filter(|code| !matches!(*code, NOTIFY_DEX_LOAD | GET_ACTIVITY_INFO))
             .collect();
-        // notifyDexLoad (oneway) was outside the G5 capture selection.
+        // G5 excludes notifyDexLoad (oneway). G10 counts getActivityInfo without payloads.
         assert_eq!(answered, expected);
     }
 
@@ -447,6 +476,63 @@ mod tests {
 
     fn exception(reply: &[u8]) -> i32 {
         Reader::new(reply).i32().unwrap()
+    }
+
+    #[test]
+    fn activity_queries_use_only_the_callers_manifest() {
+        let mut owner = authority(Arc::new(AtomicI64::new(42)));
+        owner.low_ram = true;
+        owner.features = FeatureTable::new(Box::new(|| panic!("unexpected feature lookup")));
+        owner.system = || panic!("unexpected system inventory");
+        let manifest = &owner.packages[0].manifest;
+        let class = manifest.launcher_activity.clone().unwrap();
+        let package = manifest.package.clone();
+        let query = |name: &str, flags, user| {
+            let mut request = Writer::default();
+            request
+                .interface(DESCRIPTOR)
+                .i32(1)
+                .string(&package)
+                .string(name)
+                .i64(flags)
+                .i32(user);
+            request.bytes
+        };
+        for flags in [0, 0x40000, 0xc0000, 0x10000000] {
+            let reply = owner.answer(&call(GET_ACTIVITY_INFO, UID, &query(&class, flags, 0)));
+            let mut reader = Reader::new(&reply.bytes);
+            assert_eq!(reader.i32().unwrap(), 0);
+            assert_eq!(reader.i32().unwrap(), 1);
+            let info = parcel_info::ActivityInfo::read_from(&mut reader).unwrap();
+            assert!(reader.is_empty());
+            assert_eq!(info.component.item.name.as_ref(), Some(&class));
+            assert_eq!(info.component.application.create_timestamp, 42);
+            assert_eq!(info.task_affinity, info.component.application.task_affinity);
+            assert_eq!(info.max_recents, 6);
+        }
+        let filtered = owner.answer(&call(GET_ACTIVITY_INFO, UID, &query(&class, 0x80000, 0)));
+        assert_eq!(filtered.bytes, [0; 8]);
+        for (uid, bytes) in [
+            (UID + 1, query(&class, 0, 0)),
+            (UID, query(&class, 0, 1)),
+            (UID, query("unknown", 0, 0)),
+            (UID, query(&class, 1 << 42, 0)),
+        ] {
+            assert_eq!(
+                exception(&owner.answer(&call(GET_ACTIVITY_INFO, uid, &bytes)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        let mut trailing = query(&class, 0, 0);
+        trailing.push(0);
+        let mut missing = Writer::default();
+        missing.interface(DESCRIPTOR).i32(0);
+        for bytes in [trailing, missing.bytes] {
+            assert_eq!(
+                exception(&owner.answer(&call(GET_ACTIVITY_INFO, UID, &bytes)).bytes),
+                EX_BAD_PARCELABLE
+            );
+        }
     }
 
     #[test]

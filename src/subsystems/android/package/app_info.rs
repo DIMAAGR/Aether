@@ -266,13 +266,15 @@ const PRIVATE_FLAG_EXT_ON_BACK_INVOKED: i32 = 1 << 3;
 /// filters never hide an installed, enabled package of user 0; the others
 /// change nothing while the package declares no metadata or libraries.
 pub(crate) const GET_META_DATA: i64 = 0x80;
+const MATCH_DIRECT_BOOT_UNAWARE: i64 = 0x4_0000;
+const MATCH_DIRECT_BOOT_AWARE: i64 = 0x8_0000;
 const ANSWERED_FLAGS: i64 = GET_META_DATA
     | 0x200 // MATCH_DISABLED_COMPONENTS
     | 0x400 // GET_SHARED_LIBRARY_FILES
     | 0x2000 // MATCH_UNINSTALLED_PACKAGES
     | 0x8000 // MATCH_DISABLED_UNTIL_USED_COMPONENTS
-    | 0x4_0000 // MATCH_DIRECT_BOOT_UNAWARE
-    | 0x8_0000 // MATCH_DIRECT_BOOT_AWARE
+    | MATCH_DIRECT_BOOT_UNAWARE
+    | MATCH_DIRECT_BOOT_AWARE
     | 0x1000_0000; // MATCH_DIRECT_BOOT_AUTO
 
 /// `StorageManager.UUID_DEFAULT`, the internal volume:
@@ -888,7 +890,7 @@ fn install(info: &mut ApplicationInfo, code: &str, apk: &str, uid: i32, create_t
 mod launcher;
 #[path = "settings_provider.rs"]
 mod settings_provider;
-pub(crate) use launcher::launcher_info;
+pub(crate) use launcher::{activity_info, launcher_info};
 #[cfg(feature = "keystore")]
 pub(crate) use settings_provider::{SETTINGS_APK, settings_provider};
 

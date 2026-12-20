@@ -755,6 +755,27 @@ mod tests {
             Intent::launcher(&info).unwrap().component,
             Some(("dev.calc".into(), "dev.calc.Green".into()))
         );
+        let root = E(
+            "manifest",
+            vec![],
+            vec![E("application", vec![], vec![target(), alias(true)])],
+        );
+        let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+        let lookup = |class| {
+            crate::android::package::app_info::activity_info(&manifest, &app, false, class, 0)
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(lookup("dev.calc.Green"), info);
+        let private = lookup("dev.calc.Splash");
+        assert!(!private.component.exported);
+        assert_eq!(
+            private.component.item.name.as_deref(),
+            Some("dev.calc.Splash")
+        );
+        assert_eq!(private.target_activity, None);
+        assert_eq!((private.theme, private.component.item.icon), (42, 0));
+        assert_eq!(private.permission, app.permission);
         let mut complex = target();
         complex.2.push(E("meta-data", vec![], vec![]));
         for entries in [

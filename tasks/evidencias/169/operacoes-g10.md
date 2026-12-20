@@ -110,3 +110,7 @@ Counter b66, activity-09ef4f6806e0b5f2cb639e080c1d937c e activity-40a4a27fbd99da
 ## G10.3p · Estado do usuário na aquisição de SharedPreferences
 
 Aberturas manuais activity-4d70271401eea2140da329b20461bf12 e activity-edaa10cbab2f3b7b450d420ef9aed117 de org.fossify.math em QuickCore. Falha antes de apresentar, em FossifyApp, sem UserManager para SharedPreferences. A contagem de referência [G10](binder-count-discover-g10.tsv) linha 119 já registrava uma transação 77. O Android r1 inclui user no cache em ActivityManagerService.java 2906. SystemServiceRegistry.java 852 adquire a interface. ContextImpl.java 625–629 pede isUserUnlockingOrUnlocked. UserManager.java 3781 e 3839, IUserManager.aidl 126 e UserManagerService.java 2422 e 7664–7681. A operação distingue acesso do próprio usuário, estado em execução e CE. Não demanda um controlador de múltiplos usuários. A oferta local toma emprestada a concessão de vold. Demais consultas, inclusive 88, continuam fora do recorte.
+
+## G10.3q · Identidade da Activity do próprio aplicativo
+
+Em binder-count-discover-g10.tsv, linha 109, org.fossify.math chama IPackageManager 11 quatro vezes. Desconsiderar as duas chamadas do shell. Frequências sem argumentos não identificam classes, flags ou conteúdo dos retornos. Resolver na chamada com manifesto, estado admitido, perfil low_ram já disponível e relógio. O teste torna fatais consultas aos inventários de recursos e de pacotes do sistema. Em D, capturar os quatro pares e comparar com [G6.5a](pacotes-g6.md). Os códigos 14, 15 e 35 exigem investigar outros contratos.

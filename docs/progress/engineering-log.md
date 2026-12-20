@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.5a (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The app can query its own launcher pair without requesting either product inventory. The discovery trace only establishes the count. 695 passed, ten ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-170 and AET-169 · Counter geometry G12.4ac (20/12/2026)
 
 [Offline observations](../../tasks/evidencias/170/geometria.md) · Five layout tests passed. The post-compatibility reference and both failed QuickCore sessions used the same extent and backing scale. No resize request in the traces. No pixel verdict or guest run.
