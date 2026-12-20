@@ -91,6 +91,8 @@ Continua upstream o que não exige SystemServer: Service Manager, linker, namesp
 
 ## 3. Apresentação dos serviços (B3, a questão aberta do ADR 085)
 
+**Janela, etapa C.** A [política da imagem](../../tasks/evidencias/169/janelas-g12.md#política-da-publicação-e-da-descoberta) separa publicação e atendimento. O compositor é dono do nó de janela, da sessão e da cena. Só o publicador autorizado pode registrar a referência remota no Service Manager e entregá-la no mapa comum de bindApplication. O app usa o nó diretamente. O modelo recebe o token de atividade numa chamada privada síncrona, uma vez por composição, com identidade do publicador e objeto traduzido pelo broker. Ativação e equivalência pendentes.
+
 **Proposta.** O serviço que muda de dono mantém o nome, o descritor AIDL e os códigos de transação r1. Ele é registrado no Service Manager original como `host_service` do domínio Binder da sessão ([host_service.rs](../../src/subsystems/android/binder/host_service.rs)), o mecanismo que já serve o AudioPolicy desde o build 52.
 
 | Aspecto | Contrato | Como, e o que falta provar |

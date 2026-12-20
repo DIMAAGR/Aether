@@ -12,33 +12,13 @@ use std::collections::BTreeMap;
 /// refuses pid 0.
 pub(super) const AUTHORITY: u32 = 0;
 // r1 `WindowSurfaceController` metadata: OWNER_UID, WINDOW_TYPE, OWNER_PID.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "composed by the QuickCore regime (AET-169 G12)")
-)]
 const OWNER_UID: u32 = 1;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "composed by the QuickCore regime (AET-169 G12)")
-)]
 const WINDOW_TYPE: u32 = 2;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "composed by the QuickCore regime (AET-169 G12)")
-)]
 const OWNER_PID: u32 = 6;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "composed by the QuickCore regime (AET-169 G12)")
-)]
 const TYPE_BASE_APPLICATION: i32 = 1;
 
 /// An app window in the scene: the window's container, which carries the
 /// compatibility matrix, and the buffer layer the app draws into.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "composed by the QuickCore regime (AET-169 G12)")
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct AppWindow {
     pub(super) container: scene::LayerId,
@@ -268,10 +248,6 @@ impl<'a> WindowAuthority<'a> {
 }
 
 // The QuickCore window session (G9.9.3b.4) drives these.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "composed by the QuickCore regime (AET-169 G12)")
-)]
 impl WindowAuthority<'_> {
     /// Opens an app window as r1 `WindowSurfaceController` does: a hidden
     /// buffer layer whose metadata binds the app's uid and pid, under a

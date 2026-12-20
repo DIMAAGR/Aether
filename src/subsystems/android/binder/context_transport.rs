@@ -639,7 +639,7 @@ pub(crate) fn supervise(
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 if display.alive() {
-                    crate::subsystems::android::display::serve(client, display, preview)
+                    crate::subsystems::android::display::serve(client, display, preview, None)
                 } else {
                     Ok(())
                 }

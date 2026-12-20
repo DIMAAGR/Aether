@@ -1,7 +1,10 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
 mod presentation;
-use super::window_authority::WindowAuthority;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
+use super::{
+    window_authority::WindowAuthority, window_manager::WindowManager, window_session::Compositor,
+};
+use crate::android::activity::authority::Start;
 use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 use crate::{
     platforms::process::{Clock, clock_time},
@@ -24,6 +27,8 @@ const TUNNEL_LISTENER: &str = "android.gui.ITunnelModeEnabledListener";
 
 const BOOT_FINISHED: u32 = 1;
 const WINDOW_DEATH: u64 = 3 << 32;
+// Untagged handles are reserved for the window manager's death watches.
+const LISTENER_DEATH: u64 = 4 << 32;
 const SET_FOCUSED_WINDOW: u32 = 3;
 const CREATE_EVENTS: u32 = 2;
 const EVENTS: &str = "android.gui.IDisplayEventConnection";
@@ -65,14 +70,44 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 const EX_SERVICE_SPECIFIC: i32 = -8;
 const NAME_NOT_FOUND: i32 = -2;
 
+/// Supplied only for a hosted window session. The broker translates the
+/// activity token into this service's handle space before it can be watched.
+pub(crate) struct HostedWindows<'a> {
+    pub(crate) start: &'a Start,
+    pub(crate) animator_scale: f32,
+    pub(crate) publisher_pid: u32,
+    pub(crate) drawn: &'a mut dyn FnMut(u32),
+}
+
+struct ManagedWindows<'a> {
+    pending: Option<&'a Start>,
+    publisher_pid: u32,
+    manager: WindowManager<'a, HostService>,
+    drawn: &'a mut dyn FnMut(u32),
+}
+
 pub(crate) fn serve(
     channel: UnixStream,
     display: DisplayView,
     preview: Option<(AdmittedApp, UnixStream, Option<UnixStream>)>,
+    hosted: Option<HostedWindows<'_>>,
 ) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
     binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1100)?;
+    let mut next_connection = DISPLAY_TOKEN + 1;
+    let managed = if let Some(hosted) = hosted {
+        let root = next_connection;
+        next_connection += 1;
+        Some(Box::new(ManagedWindows {
+            manager: WindowManager::new(&binder, root, hosted.animator_scale),
+            pending: Some(hosted.start),
+            publisher_pid: hosted.publisher_pid,
+            drawn: hosted.drawn,
+        }))
+    } else {
+        None
+    };
     eprintln!("surfaceflinger: registered private session compositor");
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
@@ -91,7 +126,8 @@ pub(crate) fn serve(
         pending: BTreeMap::new(),
         input_owner: None,
         input_revoked: false,
-        next_connection: DISPLAY_TOKEN + 1,
+        next_connection,
+        managed,
         next_listener: 1,
         update_id: 1,
     })
@@ -162,6 +198,7 @@ struct SurfaceFlinger<'a> {
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
     windows: WindowAuthority<'a>,
+    managed: Option<Box<ManagedWindows<'a>>>,
     input_owner: Option<WindowOwner>,
     input_revoked: bool,
     // One bounded queue per layer. Only uncached submissions with an FD.
@@ -228,6 +265,30 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if let Some(hosted) = self.managed.as_mut()
+            && hosted.manager.owns(call.node)
+        {
+            let Some(display) = self.display.configuration() else {
+                if hosted.manager.reply_flags(call.node, call.code) == STATUS_CODE {
+                    return Parcel::new((-19i32).to_le_bytes().to_vec(), Vec::new());
+                }
+                let mut reply = Writer::default();
+                reply.i32(EX_ILLEGAL_STATE).string("display gone").i32(0);
+                return Parcel::new(reply.bytes, Vec::new());
+            };
+            let answer = hosted.manager.answer(
+                call,
+                &mut Compositor {
+                    windows: &mut self.windows,
+                    display,
+                    next_node: &mut self.next_connection,
+                },
+            );
+            if let Some(pid) = answer.drawn {
+                (hosted.drawn)(pid);
+            }
+            return answer.parcel;
+        }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             let status = self.apply_transaction(call).err().unwrap_or(0);
             if status != 0 {
@@ -250,6 +311,11 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if let Some(hosted) = &self.managed
+            && hosted.manager.owns(node)
+        {
+            return hosted.manager.reply_flags(node, code);
+        }
         if node == LEGACY_ROOT && code == SET_TRANSACTION_STATE {
             STATUS_CODE
         } else {
@@ -258,6 +324,12 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn released(&mut self, node: u64) {
+        if let Some(hosted) = &mut self.managed
+            && hosted.manager.owns(node)
+        {
+            hosted.manager.released(node, &mut self.windows);
+            return;
+        }
         self.events.remove(&node);
         self.windows.disconnect(node);
         if let Some(id) = scene::LayerId::from_binder(node) {
@@ -287,8 +359,10 @@ impl Service for SurfaceFlinger<'_> {
             }
             return;
         }
-        if let Ok(handle) = u32::try_from(cookie) {
+        if let Ok(handle) = u32::try_from(cookie ^ LISTENER_DEATH) {
             self.remove(handle, true);
+        } else if let Some(hosted) = &mut self.managed {
+            hosted.manager.died(cookie, &mut self.windows);
         }
     }
 
@@ -323,6 +397,10 @@ impl Service for SurfaceFlinger<'_> {
         self.retry_update = false;
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
+            if let Some(hosted) = &mut self.managed {
+                hosted.pending = None;
+                hosted.manager.revoke(&mut self.windows);
+            }
             self.preview = None;
             self.disconnect = None;
             while let Some(&id) = self.pending.keys().next() {
@@ -725,6 +803,19 @@ impl SurfaceFlinger<'_> {
     }
 
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
+        if call.node == ROOT
+            && call.code == super::window_manager::OFFER_WINDOW
+            && let Some(hosted) = &mut self.managed
+        {
+            let screen = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
+            let start = hosted.pending.ok_or(EX_ILLEGAL_STATE)?;
+            let reply = hosted
+                .manager
+                .offer(call, hosted.publisher_pid, start, screen)
+                .map_err(|_| EX_SECURITY)?;
+            hosted.pending = None;
+            return Ok(reply);
+        }
         let home = call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0";
         let server = call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0";
         let probe = call.uid == 10010
@@ -962,7 +1053,7 @@ impl SurfaceFlinger<'_> {
                     let id = self.next_listener;
                     let next = id.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
                     self.binder
-                        .watch(handle, u64::from(handle))
+                        .watch(handle, LISTENER_DEATH | u64::from(handle))
                         .map_err(|_| EX_ILLEGAL_STATE)?;
                     if self.input_owner.is_none() {
                         self.input_owner = Some(WindowOwner {
@@ -1048,15 +1139,18 @@ impl SurfaceFlinger<'_> {
 
     fn remove(&mut self, handle: u32, died: bool) {
         if self.listeners.remove(&handle).is_some() {
-            let _ = self.binder.forget(handle, u64::from(handle), died);
+            let _ = self
+                .binder
+                .forget(handle, LISTENER_DEATH | u64::from(handle), died);
             if self.listeners.is_empty() {
                 self.windows.cancel_focus();
             }
         } else if died {
-            let _ = self
-                .binder
-                .domain()
-                .death_notification(false, None, u64::from(handle));
+            let _ = self.binder.domain().death_notification(
+                false,
+                None,
+                LISTENER_DEATH | u64::from(handle),
+            );
         }
     }
 

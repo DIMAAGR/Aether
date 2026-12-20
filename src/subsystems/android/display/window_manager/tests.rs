@@ -313,3 +313,74 @@ fn a_live_session_borrows_the_compositor_and_reports_the_first_draw() {
     );
     assert_eq!(*app.forgotten.borrow(), [(9, false), (CALLBACK, true)]);
 }
+
+#[test]
+fn withdrawing_the_display_releases_shared_callbacks_and_the_remote_token_once() {
+    let app = Recorder::default();
+    let mut manager = WindowManager::new(&app, NODE, 1.);
+    let start = crate::android::activity::authority::captured_start();
+    manager
+        .admit(Process::from_start(&start, display(), 17).unwrap())
+        .unwrap();
+    let mut windows = WindowAuthority::default();
+    let mut next = FIRST_SESSION;
+    let conversation = conversation();
+    let open = conversation
+        .iter()
+        .find(|c| c.code == OPEN_SESSION)
+        .unwrap();
+    let parcel = received(&open.bytes, &open.objects);
+    let request = call(NODE, OPEN_SESSION, PID, &parcel, &open.objects);
+    let mut compositor = Compositor {
+        windows: &mut windows,
+        display: display(),
+        next_node: &mut next,
+    };
+    for _ in 0..2 {
+        assert_eq!(
+            exception(&manager.answer(&request, &mut compositor).parcel),
+            0
+        );
+    }
+    manager.revoke(compositor.windows);
+    manager.revoke(compositor.windows);
+    assert!(!manager.owns(FIRST_SESSION));
+    assert!(!manager.owns(FIRST_SESSION + 1));
+    assert_eq!(*app.forgotten.borrow(), [(17, false), (CALLBACK, false)]);
+    assert_eq!(
+        exception(&manager.answer(&request, &mut compositor).parcel),
+        EX_ILLEGAL_STATE
+    );
+}
+
+#[test]
+fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
+    let app = Recorder::default();
+    let mut manager = WindowManager::new(&app, NODE, 1.);
+    let start = crate::android::activity::authority::captured_start();
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface(OFFER_DESCRIPTOR).handle(&mut offsets, 17);
+    let mut request = call(1, OFFER_WINDOW, 33, &w.bytes, &offsets);
+    let mut offer = |request: &Call<'_>| manager.offer(request, 33, &start, display());
+    assert!(offer(&request).is_err());
+    request.uid = 1000;
+    assert!(offer(&request).is_err());
+    request.security_context = b"u:r:system_server:s0\0";
+    for pid in [0, 32] {
+        request.pid = pid;
+        assert!(offer(&request).is_err());
+    }
+    request.pid = 33;
+    request.objects = &[];
+    assert!(offer(&request).is_err());
+    request.objects = &offsets;
+    assert!(app.watched.borrow().is_empty());
+    let reply = offer(&request).unwrap();
+    let mut read = Reader::with_objects(&reply.bytes, &reply.offsets);
+    assert_eq!(read.i32().unwrap(), 0);
+    assert_eq!(read.nullable_local_binder().unwrap(), Some(NODE));
+    assert!(read.is_empty());
+    assert!(offer(&request).is_err());
+    assert_eq!(*app.watched.borrow(), [17]);
+}

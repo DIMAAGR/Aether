@@ -1,10 +1,6 @@
 //! Android 15 r1 logical configuration for the session's native rotation,
 //! one fullscreen activity, rectangular display and no system bars.
 //! The app's compat factor applies later to client frames, never here.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "QuickCore composition AET-169 G12")
-)]
 
 use super::DisplayConfiguration;
 use crate::android::activity::{

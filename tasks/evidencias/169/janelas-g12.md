@@ -37,3 +37,17 @@ O modelo de domínio admite a resposta de SurfaceFlinger apenas para o app escol
 O processo da janela usa a identidade validada também por attach, a escala de CompatibilityInfo e a configuração do lançamento. O teste usa o Start da captura r1 e recusa handle zero, UID alterado, outra tela, janela embutida e escala inversa divergente. A autoridade de atividades ignora desenho de outro PID e repetição. Falta entregar o token traduzido entre endpoints e ligar os dois donos na composição.
 
 19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (599 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 233949.YJHWzKwC, 233949.P3rh2vmB, 234043.ig6fjoyO e 234101.5LLSXTOs. Saídas zero. Sem boot ou aceite.
+
+## Política da publicação e da descoberta
+
+19/12, inspeção local de referência. Com os dois SHA-256 de tests/fixtures/binder-uapi/check-policy.sh conferidos, consultar authority e decide de tests/differential/binder-policy.py sobre precompiled_sepolicy e plat_service_contexts da AET-029. Os comandos Python completos estão nas evidências locais. A saída zero indica consulta concluída, inclusive as recusas.
+
+- 234310.GI0kilxp. service_manager add, colunas window, SurfaceFlinger, activity, display. surfaceflinger recebe 0,1,0,0. system_server recebe 1,0,1,1. Rejeitada publicação direta pelo compositor. A primeira implementação local passou 600 unitários (234234.zJ1cWgLN), mas dependia dessa operação negada e foi substituída. Rustfmt 234234.Pnryhal6, Clippy 234221.X3xY9whh, 234315.THJWIbXc e 234315.ktzUitWH.
+- 234533.H7zJPGNW. O SID de sistema pode consultar SurfaceFlingerAIDL, chamar o compositor e transferir referências nos dois sentidos. No SID do app visual 10009, find de window é negado. Chamada ao compositor, transferências Binder nos dois sentidos e fd use do app para o compositor permitidos. AMS r1 2890 já envia window no mapa comum. Conservar a referência autorizada até a entrega e deixar a política avaliar a transferência. Sem ampliar find.
+- frameworks/native f7274fca, cmds/servicemanager/ServiceManager.cpp 415–488 confere o autor de add, aceita Binder remoto, observa morte e guarda a referência. Access.cpp canAdd consulta o contexto do nome. O SID de sistema exigido para publicação não autoriza atribuí-lo a participantes arbitrários. A identidade do publicador QuickCore deve vir da composição de confiança em sessão exclusiva. Falha de admissão ou publicação deve cancelar a composição. Sem alterar política, sem iniciar SystemServer, sem aceitar nova transação de um app.
+
+## Roteamento no compositor (G12.5g)
+
+O compositor pode atender a raiz e as sessões de janela com a mesma cena e contador mediante composição explícita. O modelo confere o publicador e a referência traduzida. A retirada do display libera sessões, callbacks e token uma vez. Cookies de listener separados. O supervisor ainda passa None. Nenhum registro novo ativo.
+
+19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (601 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 234505.KpKY8T9j, 234505.zm7JoR3a, 234544.DgeFiiZW e 234553.N2mDJOz6. Saídas zero. Sem boot ou aceite.

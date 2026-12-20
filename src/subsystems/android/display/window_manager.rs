@@ -12,13 +12,6 @@
 //!
 //! The rest of the interface is refused with
 //! `UnsupportedOperationException` and logged as `unanswered`.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
-    )
-)]
 use super::{
     window_authority::WindowAuthority,
     window_parcels::SESSION,
@@ -33,6 +26,11 @@ use crate::subsystems::android::{
     },
 };
 use std::io;
+
+// Private, synchronous composition call on the compositor root. The
+// original Service Manager authorizes the publisher of the returned node.
+pub(super) const OFFER_WINDOW: u32 = u32::from_be_bytes(*b"_AWW");
+pub(super) const OFFER_DESCRIPTOR: &str = "aether.private.WindowOffer";
 
 pub(crate) const DESCRIPTOR: &str = "android.view.IWindowManager";
 
@@ -97,6 +95,37 @@ impl<'a, A: App> WindowManager<'a, A> {
             animator_scale,
             sessions: Vec::new(),
         }
+    }
+
+    /// Receive the activity binder from the admitted publisher. The watch
+    /// pins it before the incoming buffer is released by HostService.
+    pub(super) fn offer(
+        &mut self,
+        call: &Call<'_>,
+        publisher_pid: u32,
+        start: &crate::android::activity::authority::Start,
+        display: super::DisplayConfiguration,
+    ) -> io::Result<Parcel> {
+        if call.pid == 0
+            || call.pid != publisher_pid
+            || call.uid != 1000
+            || call.security_context != b"u:r:system_server:s0\0"
+            || call.objects.len() != 1
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request.interface(OFFER_DESCRIPTOR)?;
+        let token = request.handle()?;
+        if !request.is_empty() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.admit(Process::from_start(start, display, token)?)?;
+        let mut reply = Writer::default();
+        let mut offsets = Vec::new();
+        reply.i32(0);
+        push_binder(&mut reply, &mut offsets, self.root);
+        Ok(Parcel::new(reply.bytes, offsets))
     }
 
     pub(super) fn admit(&mut self, process: Process) -> io::Result<()> {
@@ -260,6 +289,13 @@ impl<'a, A: App> WindowManager<'a, A> {
             && let Err(error) = self.app.forget(callback, died)
         {
             eprintln!("window-manager: release callback failed: {error}");
+        }
+    }
+
+    pub(super) fn revoke(&mut self, windows: &mut WindowAuthority<'_>) {
+        self.windows.revoke_all(windows);
+        while let Some(session) = self.sessions.pop() {
+            self.forget_last(session.callback, false);
         }
     }
 

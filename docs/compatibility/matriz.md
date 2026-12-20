@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5g](../../tasks/evidencias/169/janelas-g12.md) · O compositor pode atender a raiz e as sessões de janela com a mesma cena e contador mediante composição explícita.
+
 [AET-169 · G12.5f](../../tasks/evidencias/169/janelas-g12.md) · O processo da janela usa a identidade validada também por attach, a escala de CompatibilityInfo e a configuração do lançamento.
 
 [AET-169 · G12.5e](../../tasks/evidencias/169/janelas-g12.md) · O modelo de domínio admite a resposta de SurfaceFlinger apenas para o app escolhido pela composição e exclui SystemServer nesse caso.

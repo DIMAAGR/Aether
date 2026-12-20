@@ -29,13 +29,6 @@
 //! `ADD_DUPLICATE_ADD`…) are refused with an exception here: no observed
 //! case needs the result code, and its out parameters have no reference
 //! capture.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
-    )
-)]
 use super::{
     DisplayConfiguration,
     fullscreen::Fullscreen,
@@ -674,6 +667,15 @@ impl<'a, A: App> WindowSessions<'a, A> {
         self.windows = kept;
         for window in gone {
             self.close(window, windows, false);
+        }
+    }
+
+    pub(super) fn revoke_all(&mut self, windows: &mut WindowAuthority<'_>) {
+        while let Some(window) = self.windows.pop() {
+            self.close(window, windows, false);
+        }
+        while let Some(p) = self.processes.last() {
+            self.revoke_process(p.uid, p.pid, 0);
         }
     }
 
