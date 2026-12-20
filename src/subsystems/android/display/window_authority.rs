@@ -15,7 +15,6 @@ pub(super) const AUTHORITY: u32 = 0;
 const OWNER_UID: u32 = 1;
 const WINDOW_TYPE: u32 = 2;
 const OWNER_PID: u32 = 6;
-const TYPE_BASE_APPLICATION: i32 = 1;
 
 /// An app window in the scene: the window's container, which carries the
 /// compatibility matrix, and the buffer layer the app draws into.
@@ -256,6 +255,7 @@ impl WindowAuthority<'_> {
     pub(super) fn open_app_window(
         &mut self,
         title: &str,
+        kind: i32,
         uid: u32,
         pid: u32,
         factor: f32,
@@ -297,7 +297,7 @@ impl WindowAuthority<'_> {
                     parent: Some(container),
                     metadata: BTreeMap::from([
                         (OWNER_UID, uid.to_le_bytes().to_vec()),
-                        (WINDOW_TYPE, TYPE_BASE_APPLICATION.to_le_bytes().to_vec()),
+                        (WINDOW_TYPE, kind.to_le_bytes().to_vec()),
                         (OWNER_PID, pid.to_le_bytes().to_vec()),
                     ]),
                 },
@@ -421,10 +421,10 @@ mod tests {
     fn only_a_local_dialog_above_its_live_latched_base_may_compose() {
         let mut windows = WindowAuthority::default();
         let base = windows
-            .open_app_window("base", 10009, 84, 1., display())
+            .open_app_window("base", 1, 10009, 84, 1., display())
             .unwrap();
         let top = windows
-            .open_app_window("top", 10009, 84, 1., display())
+            .open_app_window("top", 2, 10009, 84, 1., display())
             .unwrap();
         let local = |window, parent| {
             let mut sink = channel(window, 10009, 84);
@@ -478,7 +478,7 @@ mod tests {
     fn the_authority_opens_shows_and_closes_an_app_window() {
         let mut windows = WindowAuthority::default();
         let window = windows
-            .open_app_window("counter", 10009, 84, 1., display())
+            .open_app_window("counter", 1, 10009, 84, 1., display())
             .unwrap();
         assert!(windows.scene.windows.is_empty(), "hidden and without input");
         assert!(windows.scene.producer(window.surface, 10009, 84));
@@ -530,7 +530,7 @@ mod tests {
     fn a_downscaled_window_carries_the_r1_factor() {
         let mut windows = WindowAuthority::default();
         let window = windows
-            .open_app_window("counter", 10009, 84, 0.9, display())
+            .open_app_window("counter", 1, 10009, 84, 0.9, display())
             .unwrap();
         let mut sink = channel(window, 10009, 84);
         sink.scale = 1. / 0.9;
@@ -543,14 +543,14 @@ mod tests {
         assert_eq!(windows.scene.windows[0].region, [0, 0, 1080, 2400]);
         assert!(
             windows
-                .open_app_window("odd", 10009, 84, 0.88, display())
+                .open_app_window("odd", 1, 10009, 84, 0.88, display())
                 .is_err(),
             "only r1 factors"
         );
         windows.revoke();
         assert!(
             windows
-                .open_app_window("late", 10009, 84, 1., display())
+                .open_app_window("late", 1, 10009, 84, 1., display())
                 .is_err()
         );
     }

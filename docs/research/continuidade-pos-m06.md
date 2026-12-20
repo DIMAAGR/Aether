@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5ad.3b · Diálogo da Activity e devolução do foco**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Etapa C, 66/86. Perfil modal implementado no fonte após o build 77. Comparar Fossify em D. Prosseguir G11 com a falha de UEventObserver da referência 205710.
+
 20/12 · **G12.5ad.3a · Reutilização local do buffer de diálogo**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Etapa C. Prosseguir com admissão, relayout e retirada de um diálogo da Activity.
 
 20/12 · [Build 77](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.0. Etapa C, 66/86. Comparação de memória pendente em lote. Prosseguir G12.5ad.3 com reutilização de buffers RGBA e admissão modal.

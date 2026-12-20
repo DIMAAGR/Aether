@@ -135,6 +135,7 @@ fn the_captured_answers_are_reproduced() {
     let mut windows = WindowAuthority::default();
     let mut next = FIRST_SESSION;
     let mut compositor = Compositor {
+        presented_base: None,
         windows: &mut windows,
         display: display(),
         next_node: &mut next,
@@ -184,6 +185,7 @@ fn sessions_belong_to_started_processes_until_they_go() {
     let mut windows = WindowAuthority::default();
     let mut next = FIRST_SESSION;
     let mut compositor = Compositor {
+        presented_base: None,
         windows: &mut windows,
         display: display(),
         next_node: &mut next,
@@ -280,6 +282,7 @@ fn a_live_session_borrows_the_compositor_and_reports_the_first_draw() {
     let mut windows = WindowAuthority::default();
     let mut next = FIRST_SESSION;
     let mut compositor = Compositor {
+        presented_base: None,
         windows: &mut windows,
         display: display(),
         next_node: &mut next,
@@ -347,6 +350,7 @@ fn withdrawing_the_display_releases_shared_callbacks_and_the_remote_token_once()
     let parcel = received(&open.bytes, &open.objects);
     let request = call(NODE, OPEN_SESSION, PID, &parcel, &open.objects);
     let mut compositor = Compositor {
+        presented_base: None,
         windows: &mut windows,
         display: display(),
         next_node: &mut next,
@@ -446,6 +450,7 @@ fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     let mut windows = WindowAuthority::default();
     let mut next = FIRST_SESSION;
     let mut compositor = Compositor {
+        presented_base: None,
         windows: &mut windows,
         display: display(),
         next_node: &mut next,
@@ -507,6 +512,7 @@ fn the_first_draw_goes_to_the_retained_activity_handle_once() {
     let mut windows = WindowAuthority::default();
     let mut next = FIRST_SESSION;
     let mut compositor = Compositor {
+        presented_base: None,
         windows: &mut windows,
         display: display(),
         next_node: &mut next,
@@ -550,6 +556,7 @@ fn touch_mode_requests_are_scoped_and_read_to_completion() {
     let mut windows = WindowAuthority::default();
     let mut next = FIRST_SESSION;
     let mut compositor = Compositor {
+        presented_base: None,
         windows: &mut windows,
         display: display(),
         next_node: &mut next,

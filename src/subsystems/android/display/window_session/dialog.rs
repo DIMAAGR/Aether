@@ -3,7 +3,7 @@
 use super::super::window_parcels::scaled;
 use super::{DisplayConfiguration, LayoutParams, Rect, scene};
 
-const TYPE_APPLICATION: i32 = 2;
+pub(super) const TYPE_APPLICATION: i32 = 2;
 const CENTER: i32 = 0x11;
 const FLAG_DIM_BEHIND: i32 = 2;
 const FLAG_LAYOUT_NO_LIMITS: i32 = 0x200;
@@ -120,4 +120,28 @@ pub(super) fn geometry(
         buffer_size,
         dim,
     })
+}
+
+/// Only modal, focusable application windows with a premultiplied surface.
+/// The host does not implement secure display, outside-event watching,
+/// blur or input policy overrides for this channel.
+pub(super) fn supported(attrs: &LayoutParams) -> bool {
+    const UNSUPPORTED: i32 = 0x4 | 0x8 | 0x10 | 0x20 | 0x2000 | 0x40000;
+    attrs.kind == TYPE_APPLICATION
+        && attrs.alpha == 1.
+        && attrs.flags & UNSUPPORTED == 0
+        && attrs.input_features == 0
+        && attrs.blur_behind_radius == 0
+        && matches!(attrs.format, super::TRANSLUCENT | 1)
+}
+
+impl Geometry {
+    pub(super) fn projection(&self, base: scene::LayerId) -> scene::Dialog {
+        scene::Dialog {
+            base,
+            origin: self.surface_origin,
+            frame_origin: [self.frame.left, self.frame.top],
+            dim: self.dim,
+        }
+    }
 }

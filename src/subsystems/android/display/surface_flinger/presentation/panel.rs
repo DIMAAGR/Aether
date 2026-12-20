@@ -46,6 +46,16 @@ pub(in crate::subsystems::android::display::surface_flinger) struct Panel {
 }
 
 impl Panel {
+    pub(in crate::subsystems::android::display::surface_flinger) fn holds_dialog(
+        &self,
+        id: scene::LayerId,
+    ) -> bool {
+        self.displayed_dialog == Some(id)
+            || self
+                .flight
+                .is_some_and(|(wire, change)| wire & MODAL_BIT != 0 && change == Some(id))
+    }
+
     pub(super) fn modal(&self) -> bool {
         self.modal
     }
@@ -148,7 +158,8 @@ impl Panel {
             let (w, h) = (f.width, f.height);
             if f.buffer >> 32 != u64::from(producer)
                 || (modal.is_some()
-                    && ([w, h] != full || i64::from(f.stride) * i64::from(h) * 4 > 12_801_600))
+                    && ([w, h] != full
+                        || i64::from(f.stride) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES))
                 || f.format != 1
                 || f.dataspace != 0
                 || !(1..=full[0]).contains(&w)
@@ -274,6 +285,7 @@ fn modal_input_waits_for_opening_and_removal_but_not_repaints() {
     };
     assert!(!p.accepts_input(Some(id)));
     assert!(!p.accepts_input(None));
+    assert!(p.holds_dialog(id));
     p.take_receipt(wire).unwrap();
     assert!(p.accepts_input(Some(id)));
     p.flight = Some((wire + 1, Some(id)));
@@ -283,7 +295,9 @@ fn modal_input_waits_for_opening_and_removal_but_not_repaints() {
     p.modal = false;
     p.active = None;
     assert!(!p.accepts_input(None));
+    assert!(p.holds_dialog(id));
     p.take_receipt(wire + 2).unwrap();
+    assert!(!p.holds_dialog(id));
     assert!(p.accepts_input(None));
     assert!(!p.accepts_input(Some(id)));
 }

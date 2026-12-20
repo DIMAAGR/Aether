@@ -274,6 +274,10 @@ impl Service for SurfaceFlinger<'_> {
             let answer = manager.answer(
                 call,
                 &mut Compositor {
+                    presented_base: self.offered.filter(|id| {
+                        matches!(self.preview, Some((_, _, Some(_))))
+                            && self.pending.get(id).is_some_and(Queue::presented_base)
+                    }),
                     windows: &mut self.windows,
                     display,
                     next_node: &mut self.next_connection,
@@ -325,7 +329,9 @@ impl Service for SurfaceFlinger<'_> {
         self.events.remove(&node);
         self.windows.disconnect(node);
         if let Some(id) = scene::LayerId::from_binder(node) {
-            self.retire(id, false);
+            if !self.panel.holds_dialog(id) {
+                self.retire(id, false);
+            }
             self.windows.released_reference(id);
         }
     }
@@ -476,6 +482,18 @@ impl Service for SurfaceFlinger<'_> {
         // the previous scene over to its replacement.
         if snapshot.is_some() {
             self.present_visible();
+            // A local window may be removed before the last Binder reference
+            // to its SurfaceControl. Wait for the overlay receipt, including
+            // removal, before returning the last queue credits.
+            if matches!(self.managed, Some(WindowSlot::Ready(_))) {
+                while let Some(&id) = self.pending.keys().find(|&&id| {
+                    Some(id) != self.offered
+                        && !self.panel.holds_dialog(id)
+                        && self.windows.scene().owner(id).is_none()
+                }) {
+                    self.retire(id, false);
+                }
+            }
         }
         if let Some(owner) = &mut self.input_owner {
             let peer = owner.pid;

@@ -127,6 +127,10 @@ impl Queue {
         );
     }
 
+    pub(super) fn presented_base(&self) -> bool {
+        !self.closing && self.previous.is_some()
+    }
+
     fn ready_to_finish(&self) -> bool {
         self.closing && !self.finish_sent && self.frames.is_empty() && self.in_flight.is_none()
     }

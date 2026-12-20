@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Admit one centered dialog over a confirmed QuickCore activity (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The direct window session now admits one centered modal after an interactive base receipt. Local tests covered loss of channel, focus transfer, dismissal and process death. 759 library tests passed, 18 ignored. Receipt retention passed separately. Both Clippy profiles passed.
+
 ### AET-169 · Preserve the local RGBA allocation through cached dialog submissions (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The cached allocation carries its pixel format. Local RGBA reuse preserves in-flight rights. 757 unit tests passed, 18 ignored. Both Clippy profiles passed.

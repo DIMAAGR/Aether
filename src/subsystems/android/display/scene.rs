@@ -62,6 +62,9 @@ pub(super) enum Error {
     Capacity,
 }
 
+/// Mirrors the existing modal mapping limit in frame_reader.h.
+pub(super) const MAX_MODAL_BYTES: i64 = 12_801_600;
+
 /// Projected only by the in-process window owner. A remote WindowInfo
 /// cannot designate another layer as the backing image of a dialog.
 #[derive(Clone, Copy, Debug, PartialEq)]

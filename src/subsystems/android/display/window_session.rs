@@ -10,7 +10,8 @@
 //! authority when a window drew its first frame.
 //!
 //! - `addToDisplayAsUser` (2): the base application window of the process's
-//!   activity, on display 0 and the process's user. The authority opens the
+//!   activity or one centered modal over its confirmed interactive frame,
+//!   on display 0 and the process's user. The authority opens the
 //!   window (hidden, with the app's compat factor), makes the input channel
 //!   pair, keeps the server end and answers the client end with r1
 //!   `ADD_FLAG_APP_VISIBLE` and the current display touch mode.
@@ -134,6 +135,8 @@ impl Process {
 
 /// What the session shares with the compositor in its host service.
 pub(super) struct Compositor<'s, 'a> {
+    /// Borrowed from the interactive presenter's last confirmed base.
+    pub(super) presented_base: Option<scene::LayerId>,
     pub(super) windows: &'s mut WindowAuthority<'a>,
     pub(super) display: DisplayConfiguration,
     /// The host service's next free node, the compositor's own counter.
@@ -171,6 +174,7 @@ struct Window {
     factor: f32,
     app: AppWindow,
     dialog: Option<scene::Dialog>,
+    dialog_params: Option<Box<LayoutParams>>,
     /// The server end of the input channel.
     connection: Connection,
     /// The input channel's token.
@@ -184,6 +188,7 @@ struct Window {
 
 #[derive(Clone, Copy)]
 struct Layout {
+    frame: Rect,
     seq: i32,
     extent: [i32; 2],
 }
@@ -564,8 +569,33 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .iter()
                     .position(|window| (window.session, window.client) == (session, client))
                 {
-                    let window = self.windows.swap_remove(at);
+                    let window = self.windows.remove(at);
+                    let restore = window.dialog.filter(|_| window.shown);
+                    if let Some(i) = self
+                        .windows
+                        .iter()
+                        .position(|w| w.dialog.is_some_and(|d| d.base == window.app.surface))
+                    {
+                        let child = self.windows.remove(i);
+                        self.close(child, compositor.windows, false);
+                    }
                     self.close(window, compositor.windows, false);
+                    if let Some(dialog) = restore
+                        && let Some(parent) = self.windows.iter_mut().find(|w| {
+                            w.app.surface == dialog.base
+                                && compositor.presented_base == Some(dialog.base)
+                                && compositor.windows.scene().latched == Some(dialog.base)
+                                && compositor
+                                    .windows
+                                    .scene()
+                                    .may_submit(dialog.base, w.uid, w.pid)
+                        })
+                    {
+                        compositor
+                            .windows
+                            .focus_app_window(parent.app, || parent.connection.focus(true))
+                            .map_err(|e| refused(EX_ILLEGAL_STATE, format!("parent focus: {e}")))?;
+                    }
                 }
                 Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new())
             }
@@ -606,7 +636,31 @@ impl<'a, A: App> WindowSessions<'a, A> {
         {
             return Err(refused(EX_ILLEGAL_ARGUMENT, "bad app token"));
         }
-        if params.kind != TYPE_BASE_APPLICATION {
+        let dialog = self
+            .windows
+            .iter()
+            .find(|w| {
+                (w.session, w.uid, w.pid) == (session, uid, pid)
+                    && w.shown
+                    && w.dialog.is_none()
+                    && params.package_name.as_deref() == Some(&w.package)
+                    && !w.package.is_empty()
+                    && compositor.presented_base == Some(w.app.surface)
+                    && compositor.windows.scene().latched == Some(w.app.surface)
+                    && compositor.windows.scene().windows.iter().any(|item| {
+                        item.layer == w.app.surface && compositor.windows.permits_input(item)
+                    })
+            })
+            .and_then(|base| {
+                if !dialog::supported(&params) {
+                    return None;
+                }
+                Some(
+                    dialog::geometry(&params, compositor.display, process.factor, None)?
+                        .projection(base.app.surface),
+                )
+            });
+        if params.kind != TYPE_BASE_APPLICATION && dialog.is_none() {
             // Only numeric policy inputs. Never echo a window title, app
             // package, Binder handle or another session's window state.
             return Err(refused(
@@ -625,11 +679,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 ),
             ));
         }
-        if self
-            .windows
-            .iter()
-            .any(|window| window.client == client || window.pid == pid)
-        {
+        if self.windows.iter().any(|window| {
+            window.client == client
+                || (window.pid == pid && (dialog.is_none() || window.dialog.is_some()))
+        }) {
             return Err(refused(EX_ILLEGAL_STATE, "duplicate add"));
         }
         if self.windows.len() == MAX_WINDOWS {
@@ -644,7 +697,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         let app = compositor
             .windows
-            .open_app_window(&title, uid, pid, factor, screen)
+            .open_app_window(&title, params.kind, uid, pid, factor, screen)
             .map_err(|error| refused(EX_ILLEGAL_STATE, format!("window: {error:?}")))?;
         let opened = (|| {
             let [server, client_end] =
@@ -686,7 +739,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
             factor,
             title,
             app,
-            dialog: None,
+            dialog,
+            dialog_params: dialog.map(|_| Box::new(params)),
             connection,
             token,
             composer,
@@ -750,7 +804,15 @@ impl<'a, A: App> WindowSessions<'a, A> {
             if attrs.token != process.activity_token {
                 return Err(refused(EX_ILLEGAL_ARGUMENT, "changed activity token"));
             }
-            if attrs.kind != TYPE_BASE_APPLICATION {
+            if let Some(initial) = &window.dialog_params {
+                if !dialog::supported(attrs)
+                    || attrs.package_name != initial.package_name
+                    || attrs.flags != initial.flags
+                    || attrs.format != initial.format
+                {
+                    return Err(refused(EX_UNSUPPORTED_OPERATION, "dialog policy change"));
+                }
+            } else if attrs.kind != TYPE_BASE_APPLICATION {
                 return Err(refused(EX_UNSUPPORTED_OPERATION, "window type change"));
             }
         }
@@ -773,15 +835,44 @@ impl<'a, A: App> WindowSessions<'a, A> {
         } else {
             RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED
         };
-        let extent = match window.layout {
-            Some(previous) if stale => previous.extent,
+        let frame = match window.layout {
+            Some(previous) if stale => previous.frame,
             previous => {
-                let extent = window.frame_extent(params.as_ref(), requested, full)?;
-                if window.shown && previous.is_some_and(|old| old.extent != extent) {
-                    window.show(extent, compositor)?;
-                }
-                window.layout = Some(Layout { seq, extent });
-                extent
+                let (extent, frame) = if let Some(dialog) = window.dialog {
+                    let attrs = params
+                        .as_ref()
+                        .or(window.dialog_params.as_deref())
+                        .ok_or_else(|| refused(EX_ILLEGAL_STATE, "missing dialog parameters"))?;
+                    let geometry = dialog::geometry(attrs, screen, window.factor, Some(requested))
+                        .ok_or_else(|| refused(EX_UNSUPPORTED_OPERATION, "dialog bounds"))?;
+                    let projected = geometry.projection(dialog.base);
+                    let [w, h] = geometry.buffer_size;
+                    if !(1..=16384).contains(&w)
+                        || !(1..=16384).contains(&h)
+                        || i64::from((w + 3) & !3) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES
+                        || (window.shown
+                            && (projected != dialog
+                                || previous.is_none_or(|old| {
+                                    old.extent != geometry.buffer_size
+                                        || old.frame != geometry.client_frame
+                                })))
+                    {
+                        return Err(refused(EX_UNSUPPORTED_OPERATION, "dialog surface change"));
+                    }
+                    window.dialog = Some(projected);
+                    if let Some(attrs) = params {
+                        window.dialog_params = Some(Box::new(attrs));
+                    }
+                    (geometry.buffer_size, geometry.client_frame)
+                } else {
+                    let extent = window.frame_extent(params.as_ref(), requested, full)?;
+                    if window.shown && previous.is_some_and(|old| old.extent != extent) {
+                        window.show(extent, compositor)?;
+                    }
+                    (extent, whole(extent))
+                };
+                window.layout = Some(Layout { seq, extent, frame });
+                frame
             }
         };
         if asynchronous {
@@ -800,7 +891,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let (bytes, offsets) = Relayout {
             result,
             frames: ClientWindowFrames {
-                frame: whole(extent),
+                frame,
                 display_frame: whole(full),
                 parent_frame: Rect::default(),
                 compat_scale: 1.0,
@@ -831,24 +922,50 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .position(|w| (w.session, w.client) == (session, client))
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
-        let window = &mut self.windows[index];
+        let (earlier, current) = self.windows.split_at_mut(index);
+        let window = &mut current[0];
         let layout = window
             .layout
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "drawn before its surface"))?;
         if window.shown {
             return Ok(None);
         }
+        let parent = if let Some(dialog) = window.dialog {
+            Some(
+                earlier
+                    .iter_mut()
+                    .find(|w| {
+                        w.app.surface == dialog.base
+                            && compositor.presented_base == Some(dialog.base)
+                            && compositor.windows.scene().latched == Some(dialog.base)
+                            && compositor.windows.scene().windows.iter().any(|item| {
+                                item.layer == dialog.base && compositor.windows.permits_input(item)
+                            })
+                    })
+                    .ok_or_else(|| refused(EX_ILLEGAL_STATE, "inactive parent"))?,
+            )
+        } else {
+            None
+        };
         window.show(layout.extent, compositor)?;
-        if let Err(error) = compositor
-            .windows
-            .focus_app_window(window.app, || window.connection.initial_focus())
-        {
+        if let Err(error) = compositor.windows.focus_app_window(window.app, || {
+            if let Some(parent) = parent {
+                parent.connection.focus(false)?;
+                if let Err(error) = window.connection.initial_focus() {
+                    parent.connection.focus(true)?;
+                    return Err(error);
+                }
+                Ok(())
+            } else {
+                window.connection.initial_focus()
+            }
+        }) {
             let failed = self.windows.remove(index);
             self.close(failed, compositor.windows, false);
             return Err(refused(EX_ILLEGAL_STATE, format!("focus: {error}")));
         }
         window.shown = true;
-        Ok(Some(window.pid))
+        Ok(window.dialog.is_none().then_some(window.pid))
     }
 
     fn close(&self, window: Window, windows: &mut WindowAuthority<'_>, died: bool) {
@@ -902,12 +1019,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return;
         };
         self.revoke_process(uid, pid, cookie);
-        if let Some(index) = self
+        while let Some(index) = self
             .windows
             .iter()
-            .position(|w| (w.uid, w.pid) == (uid, pid))
+            .rposition(|w| (w.uid, w.pid) == (uid, pid))
         {
-            let window = self.windows.swap_remove(index);
+            let window = self.windows.remove(index);
             let died = window.client == handle;
             self.close(window, windows, died);
         }

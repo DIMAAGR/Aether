@@ -121,6 +121,7 @@ pub(in crate::subsystems::android::display) fn counter() -> Process {
 }
 
 struct Bench<'r> {
+    presented: bool,
     sessions: WindowSessions<'r, Recorder>,
     windows: WindowAuthority<'static>,
     next_node: u64,
@@ -131,6 +132,7 @@ impl<'r> Bench<'r> {
         let mut sessions = WindowSessions::new(app);
         sessions.admit(counter()).unwrap();
         Self {
+            presented: false,
             sessions,
             windows: WindowAuthority::default(),
             next_node: FIRST_NODE,
@@ -154,6 +156,10 @@ impl<'r> Bench<'r> {
             objects,
         };
         let mut compositor = Compositor {
+            presented_base: self
+                .presented
+                .then_some(self.windows.scene().latched)
+                .flatten(),
             windows: &mut self.windows,
             display: display(),
             next_node: &mut self.next_node,
@@ -813,4 +819,118 @@ fn dialog_rejects_invalid_geometry_without_acquiring_a_surface() {
     attrs.horizontal_margin = 0.;
     attrs.flags |= 0x4000;
     assert!(!valid(&attrs));
+}
+
+fn modal_request(id: &str) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, offsets) = received(id);
+    let handle = offsets[0] as usize + 8;
+    bytes[handle..handle + 4].copy_from_slice(&(WINDOW + 100).to_le_bytes());
+    if matches!(id, "54" | "61") {
+        let mut r = Reader::with_objects(&bytes, &offsets);
+        r.interface(SESSION).unwrap();
+        assert_eq!(r.handle().unwrap(), WINDOW + 100);
+        assert_eq!(r.i32().unwrap(), 1);
+        let at = r.position() as usize;
+        for (delta, value) in [
+            (0, -2i32),
+            (4, -2),
+            (16, 2),
+            (20, 2),
+            (36, 0x11),
+            (48, TRANSLUCENT),
+            (56, 1f32.to_bits() as i32),
+            (60, 0.5f32.to_bits() as i32),
+        ] {
+            bytes[at + delta..at + delta + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        if id == "61" {
+            let at = bytes.len() - 24;
+            bytes[at..at + 4].copy_from_slice(&480i32.to_le_bytes());
+            bytes[at + 4..at + 8].copy_from_slice(&320i32.to_le_bytes());
+        }
+    }
+    (bytes, offsets)
+}
+
+#[test]
+fn a_dialog_only_borrows_focus_from_its_latched_activity() {
+    for end in ["dismiss", "remove_base", "death", "broken"] {
+        let app = Recorder::default();
+        let mut bench = Bench::new(&app);
+        let _base = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+        bench.call(RELAYOUT, &received("61"));
+        assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+        let add = modal_request("54");
+        assert_eq!(
+            exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)),
+            EX_UNSUPPORTED_OPERATION
+        );
+        let base = bench.sessions.windows[0].app.surface;
+        bench.windows.latch(base, display()).unwrap();
+        assert_eq!(
+            exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)),
+            EX_UNSUPPORTED_OPERATION
+        );
+        bench.presented = true;
+        let mut modal = bench.call(ADD_TO_DISPLAY_AS_USER, &add);
+        assert_eq!(exception(&modal), 0, "{:?}", modal.parcel.bytes);
+        assert_ne!(exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)), 0);
+        let layout = bench.call(RELAYOUT, &modal_request("61"));
+        assert_eq!(exception(&layout), 0, "{:?}", layout.parcel.bytes);
+        let frame = bench.sessions.windows[1].layout.unwrap().frame;
+        assert!(frame.left > 0 && frame.top > 0);
+        assert_eq!(
+            [frame.right - frame.left, frame.bottom - frame.top],
+            [480, 320]
+        );
+        if end == "broken" {
+            drop(modal.parcel.file.take());
+        }
+        assert_eq!(bench.call(FINISH_DRAWING, &modal_request("64")).drawn, None);
+        if end != "broken" {
+            let scene = bench.windows.scene();
+            assert_eq!(scene.windows.len(), 2);
+            assert!(scene.dialog(&scene.windows[1]).is_some());
+            assert!(bench.windows.permits_input(&scene.windows[0]));
+            assert!(!bench.windows.permits_input(&scene.windows[1]));
+        }
+        match end {
+            "dismiss" => assert_eq!(exception(&bench.call(REMOVE, &modal_request("80"))), 0),
+            "remove_base" => {
+                bench.call(REMOVE, &received("80"));
+            }
+            "death" => bench
+                .sessions
+                .died(u64::from(WINDOW + 100), &mut bench.windows),
+            _ => {}
+        }
+        if matches!(end, "dismiss" | "broken") {
+            assert_eq!(bench.sessions.windows.len(), 1);
+            assert!(
+                bench
+                    .windows
+                    .permits_input(&bench.windows.scene().windows[0])
+            );
+        } else {
+            assert!(bench.sessions.windows.is_empty());
+            assert!(bench.windows.scene().windows.is_empty());
+        }
+    }
+}
+
+#[test]
+fn dialog_cannot_override_display_or_input_policy() {
+    let mut params = centered_dialog();
+    params.format = TRANSLUCENT;
+    assert!(dialog::supported(&params));
+    for flag in [4, 8, 16, 32, 0x2000, 0x40000] {
+        params.flags = flag | 2;
+        assert!(!dialog::supported(&params));
+    }
+    params.flags = 2;
+    params.input_features = 1;
+    assert!(!dialog::supported(&params));
+    params.input_features = 0;
+    params.alpha = 0.5;
+    assert!(!dialog::supported(&params));
 }
