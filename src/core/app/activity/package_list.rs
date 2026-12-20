@@ -15,7 +15,7 @@ fn denied(reason: &str) -> io::Error {
 }
 
 // Settings.writePackageListLPr: name, uid, debuggable, data path, seinfo,
-// gids, profileable, longVersionCode, profileableFromShell, installer. The
+// gids, profileableByShell, longVersionCode, profileable, installer. The
 // seinfo carries the app's target SDK: `SELINUX_LATEST_CHANGES` is disabled
 // in the platform compat config the image ships (AET-170).
 fn check(bytes: &[u8], package: &str, version: i64, target_sdk: u16) -> io::Result<()> {
@@ -112,6 +112,31 @@ mod tests {
             fields[i] = value;
         }
         line(&fields)
+    }
+
+    #[test]
+    fn direct_counter_row_passes_the_independent_managed_check() -> io::Result<()> {
+        use crate::android::package::{app_info, inspection_for_tests};
+        let manifest = inspection_for_tests::counter();
+        let target = app_info::target_sdk(&manifest)?;
+        let state = app_info::PackageState {
+            code_path: app_info::code_path(APP, &[1; 16], &[2; 16]),
+            app_id: 10009,
+            se_info: app_info::default_se_info(target),
+            primary_cpu_abi: None,
+            first_install_time: 1,
+            last_update_time: 1,
+            stopped: true,
+        };
+        let info = app_info::application_info(&manifest, &state, 0, 0)?;
+        let row = info.package_list_row(&[], None)?;
+        let counter = VisualFixture::Counter.app();
+        check(
+            row.as_bytes(),
+            counter.package(),
+            counter.version(),
+            counter.target_sdk(),
+        )
     }
 
     #[test]

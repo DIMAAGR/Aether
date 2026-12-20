@@ -515,7 +515,7 @@ fn qualify(package: &str, name: &str) -> String {
 }
 
 /// Pelo menos dois segmentos Java, cada um começando por letra.
-fn is_package_name(name: &str) -> bool {
+pub(super) fn is_package_name(name: &str) -> bool {
     let segments: Vec<&str> = name.split('.').collect();
     segments.len() >= 2
         && segments.iter().all(|s| {

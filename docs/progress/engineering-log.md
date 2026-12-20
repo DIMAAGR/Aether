@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The ordinary app row passes the independent Counter check. Exercised group order, large versions, storage paths and invalid identities. No partial file was published. 684 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Preinstalled font inputs (20/12/2026)
 
 [Inspection](../../tasks/evidencias/169/vinculo-g12.md) · All 208 assets verified and all 204 active files in each configuration were available. The negative control rejected a missing file shared with an ignored family. Rendering remains untested.

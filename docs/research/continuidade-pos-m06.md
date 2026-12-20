@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7c** sobre `163ac1b3`. [Registro da instalação comum](../../tasks/evidencias/169/pacotes-g6.md), 684 aprovados e nove ignorados. Seguir a transição de stopped e nl no ABX do usuário, com preservação de outros registros, antes de publicar réplicas.
+
 20/12 · **G12.4ab / G10.3m** sobre `5fb9dc4d`. [Fontes do worker](../../tasks/evidencias/169/vinculo-g12.md) inspecionadas sem nova dependência de início. Prosseguir G6.7 pelo escritor e pela propriedade da vista privada. Sem boot em C.
 
 20/12 · **G12.5t** sobre `950bc550`. [Modo de toque do display por solicitação](../../tasks/evidencias/169/janelas-g12.md), 682 aprovados e nove ignorados. Conferir no G12.4 os ativos de fonte efetivamente acessíveis ao worker e a inicialização sem região de outro domínio.

@@ -171,6 +171,62 @@ const PRIVATE_FLAG_LEGACY_EXTERNAL_STORAGE: i32 = 1 << 29;
 const PRIVATE_FLAG_NATIVE_HEAP_POINTER_TAGGING: i32 = 1 << 31;
 
 impl ApplicationInfo {
+    /// Settings.writePackageListLPrInternal, for a regular installation
+    /// of user 0. The permission owner supplies the GIDs in Android order.
+    /// A complete list also needs the system packages before publication.
+    #[cfg_attr(
+        all(not(test), feature = "keystore"),
+        expect(dead_code, reason = "G6.7 complete list publication")
+    )]
+    pub(crate) fn package_list_row(
+        &self,
+        gids: &[u32],
+        installer: Option<&str>,
+    ) -> io::Result<String> {
+        use super::manifest::is_package_name;
+        let package = self
+            .item
+            .package_name
+            .as_deref()
+            .ok_or_else(|| invalid("missing package name"))?;
+        if !is_package_name(package)
+            || !APPLICATION_UIDS.contains(&(self.uid as u32))
+            || self.flags & FLAG_INSTALLED == 0
+            || self.is_system_or_platform_signed()
+            || installer.is_some_and(|name| !is_package_name(name))
+            || gids.iter().any(|&gid| gid > i32::MAX as u32)
+        {
+            return Err(invalid("unsupported package list identity"));
+        }
+        let root = if self.private_flags & PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE != 0 {
+            "/data/user_de/0"
+        } else {
+            "/data/user/0"
+        };
+        let path = format!("{root}/{package}");
+        let se_info = default_se_info(self.target_sdk_version);
+        if self.data_dir.as_ref() != Some(&path) || self.se_info.as_ref() != Some(&se_info) {
+            return Err(invalid("package list installation mismatch"));
+        }
+        let groups = if gids.is_empty() {
+            "none".to_owned()
+        } else {
+            gids.iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        Ok(format!(
+            "{package} {} {} {path} {se_info} {groups} {} {} {} {}\n",
+            self.uid,
+            u8::from(self.flags & FLAG_DEBUGGABLE != 0),
+            u8::from(self.private_flags & PRIVATE_FLAG_PROFILEABLE_BY_SHELL != 0),
+            self.long_version_code,
+            u8::from(self.private_flags_ext & PRIVATE_FLAG_EXT_PROFILEABLE != 0),
+            installer.unwrap_or("@null")
+        ))
+    }
+
     /// The modern fullscreen subset of r1 CompatibilityInfo. Refuse size
     /// limits and legacy layouts instead of assuming the device density.
     pub(crate) fn supports_native_display(&self) -> bool {
@@ -947,6 +1003,37 @@ mod tests {
             last_update_time: 1_797_572_248_884,
             stopped: false,
         }
+    }
+
+    #[test]
+    fn package_list_uses_installed_fields_and_keeps_permission_order() {
+        let mut info = application_info(&counter(), &reference_state(), 0, 0).unwrap();
+        assert!(
+            info.package_list_row(&[], None).is_err(),
+            "pre-AET-170 label"
+        );
+        info.se_info = Some(default_se_info(info.target_sdk_version));
+        info.long_version_code = (1 << 32) + 1;
+        info.private_flags |=
+            PRIVATE_FLAG_PROFILEABLE_BY_SHELL | PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE;
+        info.data_dir = info.device_protected_data_dir.clone();
+        let row = info
+            .package_list_row(&[3003, 3001], Some("dev.aether.installer"))
+            .unwrap();
+        assert!(row.contains(" /data/user_de/0/dev.aether.probes.counter "));
+        assert!(row.ends_with(" 3003,3001 1 4294967297 1 dev.aether.installer\n"));
+        for installer in ["@system", "", "a.b\nother", "a.b c"] {
+            assert!(info.package_list_row(&[], Some(installer)).is_err());
+        }
+        assert!(info.package_list_row(&[u32::MAX], None).is_err());
+        info.data_dir = info.credential_protected_data_dir.clone();
+        assert!(info.package_list_row(&[], None).is_err());
+        info.data_dir = info.device_protected_data_dir.clone();
+        info.uid = 1000;
+        assert!(info.package_list_row(&[], None).is_err());
+        info.uid = 10009;
+        info.item.package_name = Some("a.b\nother".into());
+        assert!(info.package_list_row(&[], None).is_err());
     }
 
     #[test]

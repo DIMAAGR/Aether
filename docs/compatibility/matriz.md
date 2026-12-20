@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7c](../../tasks/evidencias/169/pacotes-g6.md) · A linha do aplicativo comum em packages.list deriva de ApplicationInfo do usuário 0 e recebe a origem e os grupos suplementares em ordem.
+
 [AET-169 · G12.4ab](../../tasks/evidencias/169/vinculo-g12.md) · Os dois XML de fontes têm cobertura dos 204 arquivos ativos. Renderização ainda sem comparação.
 
 [AET-169 · G12.5t](../../tasks/evidencias/169/janelas-g12.md) · A janela com foco pode mudar o modo de toque no display admitido e a próxima janela herda o estado.
