@@ -2598,6 +2598,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
         events = resources.enter_context(closing(select.kqueue()))
         stalled = None
         if host_input is not None:
+            display_width, display_height, _ = visual_display()
             if LAB:
                 server_sink = owners[2].stdin.fileno()
             else:
@@ -2676,7 +2677,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                         sink = worker_sink
                     else:
                         sink = server_sink
-                        if (action > 5 and action != 9) or x >= 1080 or y >= 2400:
+                        if (action > 5 and action != 9) or x >= display_width or y >= display_height:
                             raise RuntimeError("invalid visual input")
                     if close_requested or pid != owners[0].pid:
                         raise RuntimeError("invalid visual input")
@@ -2784,13 +2785,34 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     print(f"{title} presented {len(frames)} Android frames", flush=True)
 
 
-def snapshot_geometry(segment_bytes, width=1080, height=2400):
+def visual_display():
+    """Read the same product profile compiled into the Rust compositor."""
+    return parse_visual_display((ROOT / "src/core/app/display.profile").read_bytes())
+
+
+def parse_visual_display(profile):
+    fields = profile.split()
+    if len(fields) != 3 or not all(field.isdigit() for field in fields):
+        raise ValueError("invalid visual display profile")
+    width, height, density = map(int, fields)
+    if not (1 <= width <= 16384 and 1 <= height <= 16384 and 1 <= density <= 1280):
+        raise ValueError("invalid visual display dimensions")
+    return width, height, density
+
+
+def snapshot_geometry(segment_bytes, width=None, height=None):
     """Resolve a unique (width, height, stride) for a whole RGBX snapshot.
 
     r1 CompatModePackages.getScalingFactor offers 0.9 down to 0.3; the app's
     extent is the display divided by the factor, rounded half up, with the
     stride aligned to four pixels.
     """
+    if width is None or height is None:
+        default_width, default_height, _ = visual_display()
+        if width is None:
+            width = default_width
+        if height is None:
+            height = default_height
     if width <= 0 or height <= 0:
         return None
     geometry = None

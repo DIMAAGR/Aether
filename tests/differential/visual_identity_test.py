@@ -275,6 +275,18 @@ class VisualIdentity(unittest.TestCase):
             segment = ((stride * height * 4 + 16383) // 16384) * 16384
             self.assertEqual(geometry(segment), (width, height, stride))
 
+    def test_visual_profile_is_complete_and_matches_the_reviewed_product(self):
+        self.assertEqual(DOMAIN["visual_display"](), (1080, 2400, 420))
+        parse = DOMAIN["parse_visual_display"]
+        self.assertEqual(parse(b"1600 900 240"), (1600, 900, 240))
+        for invalid in (b"", b"720 1280", b"0 1280 320", b"720 +1280 320",
+                        b"720 1280 1281", b"720 1280 320 1", b"16385 900 160"):
+            with self.assertRaises(ValueError):
+                parse(invalid)
+        geometry = DOMAIN["snapshot_geometry"]
+        segment = (720 * 2400 * 4 + 16383) & ~16383
+        self.assertEqual(geometry(segment, width=720), (720, 2400, 720))
+
     def test_preview_uses_the_supplied_display(self):
         geometry = DOMAIN["snapshot_geometry"]
         segment = 720 * 1280 * 4

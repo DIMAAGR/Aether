@@ -28,3 +28,7 @@ Na etapa D, conferir a leitura completa e a revogação do preview, a sequência
 ## Parametrização do display
 
 A revisão de `b9f4fc45` restaurou os parâmetros `width` e `height` de `snapshot_geometry`, com o perfil padrão de 1080×2400. O teste usa também 720×1280 nas escalas 1 e 0,5 e recusa a ambiguidade de 20×30 em um único segmento. `visual_identity_test.py` passou 16/16 (220155.t4ShDQHI). As duas faixas calibradas do Counter pertencem exclusivamente à fixture de auditoria e ao leitor offline. Esse teste não amplia o perfil interativo.
+
+## Perfil lógico comum
+
+20/12/2026 · [G12.4s](../169/vinculo-g12.md). O padrão de largura, altura e densidade lógica está em [display.profile](../../../src/core/app/display.profile). O broker usa o valor compilado e o adaptador do checkout lê o mesmo arquivo ao usar entrada interativa ou a geometria padrão de preview. Recompilar ao mudar o produto. O oráculo de visual_frames e as referências Swift continuam independentes. Sem ampliação do limite de resize. visual_identity_test.py 17/17 em 051553.o2w6t2eI. A verificação com os dois caminhos reais continua em D.

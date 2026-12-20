@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Logical display profile G12.4s (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The broker and preview share a product display profile. The separate Python visual identity controls passed 17/17 (051553.o2w6t2eI). 634 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Visual product admission G12.2c (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Typed the display reference per test call after borrow errors E0502 and E0506 prevented the first test and Clippy builds. The hosted product now checks display ownership before opening property areas. 633 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

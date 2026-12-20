@@ -671,7 +671,7 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
         descriptors.insert(policy.parse::<i32>()?);
         let (display, rest) = match rest {
             [flag, owner, rest @ ..] if flag == "--private-display" => {
-                let config = aether::android::display::DisplayConfiguration::new(1080, 2400, 420)?;
+                let config = aether::display::visual_configuration()?;
                 (
                     Some((
                         owner.parse::<usize>()?,

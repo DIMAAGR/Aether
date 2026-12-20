@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4s** sobre `497b4736`. [Perfil lógico do produto](../../tasks/evidencias/169/vinculo-g12.md), 634 aprovados e oito ignorados. G12.4t · obter a densidade do dispositivo das propriedades efetivas do produto com precedência r1.
+
 20/12 · **G12.2c** sobre `2dba2e0e`. [Produto visual sem adaptador](../../tasks/evidencias/169/vinculo-g12.md), 633 aprovados e oito ignorados. G12.4 · unificar a origem do display da sessão e compor o perfil de configuração sem copiar a captura de referência.
 
 20/12 · **G12.2b** sobre `661c64ad`. [Atendimento visual e controle de encerramento](../../tasks/evidencias/169/vinculo-g12.md), 632 aprovados e oito ignorados. G12.2c · selecionar as propriedades do produto visual na composição sem canal de lançamento gerenciado e conferir o dono do display antes da alteração das propriedades.
