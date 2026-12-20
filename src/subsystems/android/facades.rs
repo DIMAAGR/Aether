@@ -13,6 +13,7 @@
 //!   null proxy.
 //! - `network_management`: an app may restate its own default cleartext
 //!   policy, which changes nothing.
+//! - `content`: observers of public, immutable DeviceConfig namespaces.
 //! - `input`: VelocityTracker consults the session's native boot strategy.
 //!   No device enumeration or input injection is granted.
 //! - `audio`: r1 starts with navigation repeat disabled. UI feedback is
@@ -30,6 +31,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+mod content;
 use super::{
     activity::authority::App,
     binder::{
@@ -37,7 +39,7 @@ use super::{
         host_service::Call,
         wire::{Reader, Writer},
     },
-    settings::Store,
+    settings::SettingsAuthority,
 };
 use std::io;
 
@@ -60,6 +62,7 @@ pub(crate) const CONNECTIVITY_NODE: u64 = ACCESSIBILITY_NODE + 2;
 pub(crate) const NETWORK_MANAGEMENT_NODE: u64 = ACCESSIBILITY_NODE + 3;
 pub(crate) const VOICE_INTERACTION_NODE: u64 = ACCESSIBILITY_NODE + 4;
 
+const CONTENT_NODE: u64 = ACCESSIBILITY_NODE + 7;
 const INPUT_NODE: u64 = ACCESSIBILITY_NODE + 6;
 const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
 
@@ -123,6 +126,7 @@ impl Profile {
             ("voiceinteraction", VOICE_INTERACTION_NODE),
             ("audio", AUDIO_NODE),
             ("input", INPUT_NODE),
+            ("content", CONTENT_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -133,7 +137,7 @@ impl Profile {
             ACCESSIBILITY_NODE => !self.custom_accessibility,
             INPUT_METHOD_NODE => !self.ime_selected,
             CONNECTIVITY_NODE => !self.global_proxy,
-            NETWORK_MANAGEMENT_NODE | AUDIO_NODE | INPUT_NODE => true,
+            NETWORK_MANAGEMENT_NODE | AUDIO_NODE | INPUT_NODE | CONTENT_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -212,6 +216,7 @@ pub(crate) struct Facades<'a, A: App> {
     // r1 keeps one listener per calling PID. This authority admits a single
     // process, with no hotplug in the visual profile.
     device_listener: Option<u32>,
+    observers: std::collections::BTreeSet<u32>,
 }
 
 enum Refusal {
@@ -243,6 +248,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         VOICE_INTERACTION_NODE => Some(VOICE_INTERACTION),
         AUDIO_NODE => Some(AUDIO),
         INPUT_NODE => Some(INPUT),
+        CONTENT_NODE => Some(content::DESCRIPTOR),
         _ => None,
     }
 }
@@ -271,6 +277,7 @@ impl<'a, A: App> Facades<'a, A> {
             density_dpi,
             clients: Vec::new(),
             device_listener: None,
+            observers: Default::default(),
         }
     }
 
@@ -279,6 +286,9 @@ impl<'a, A: App> Facades<'a, A> {
             Some(handle) => self.app.forget(handle, false),
             None => Ok(()),
         };
+        for handle in std::mem::take(&mut self.observers) {
+            result = result.and(self.app.forget(handle, false));
+        }
         for client in self.clients.drain(..) {
             result = result.and(self.app.forget(client.handle, false));
         }
@@ -407,7 +417,11 @@ impl<'a, A: App> Facades<'a, A> {
         Ok(())
     }
 
-    fn dispatch(&mut self, config: Option<&Store>, call: &Call<'_>) -> Result<Parcel, Refusal> {
+    fn dispatch(
+        &mut self,
+        settings: Option<&SettingsAuthority>,
+        call: &Call<'_>,
+    ) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
         let descriptor =
@@ -417,6 +431,9 @@ impl<'a, A: App> Facades<'a, A> {
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
         reply.i32(0);
         match (call.node, call.code) {
+            (CONTENT_NODE, content::REGISTER | content::UNREGISTER) => {
+                self.observer(settings, call, &mut request)?
+            }
             (INPUT_NODE, REGISTER_INPUT_DEVICES_CHANGED_LISTENER) => {
                 self.register_device_listener(call, &mut request)?;
             }
@@ -426,7 +443,9 @@ impl<'a, A: App> Facades<'a, A> {
                     return Err(malformed(io::ErrorKind::InvalidData.into()));
                 }
                 // The boot snapshot is immutable. Resolve only this key, on demand.
-                let config = config.ok_or_else(|| unanswered("missing boot configuration"))?;
+                let config = settings
+                    .map(|s| &s.config)
+                    .ok_or_else(|| unanswered("missing boot configuration"))?;
                 match config.velocity_tracker_strategy() {
                     Some(units) => {
                         // Exception, length, UTF-16 terminator and Parcel alignment.
@@ -503,7 +522,11 @@ impl<'a, A: App> Facades<'a, A> {
         }
         Ok(Parcel::new(reply.bytes, Vec::new()))
     }
-    pub(crate) fn answer(&mut self, config: Option<&Store>, call: &Call<'_>) -> Parcel {
+    pub(crate) fn answer(
+        &mut self,
+        settings: Option<&SettingsAuthority>,
+        call: &Call<'_>,
+    ) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(
                 "facades: unknown node={} code={} uid={}",
@@ -517,7 +540,7 @@ impl<'a, A: App> Facades<'a, A> {
             INTERFACE => {
                 reply.string(descriptor(call.node).unwrap_or_default());
             }
-            _ => match self.dispatch(config, call) {
+            _ => match self.dispatch(settings, call) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
                     eprintln!(
@@ -555,6 +578,14 @@ impl<'a, A: App> Facades<'a, A> {
     }
 
     pub(crate) fn died(&mut self, cookie: u64) {
+        if let Ok(handle) = u32::try_from(cookie)
+            && self.observers.remove(&handle)
+        {
+            if let Err(error) = self.app.forget(handle, true) {
+                eprintln!("facades: release dead observer failed: {error}");
+            }
+            return;
+        }
         if let Some(handle) = self.device_listener.take_if(|h| u64::from(*h) == cookie) {
             if let Err(error) = self.app.forget(handle, true) {
                 eprintln!("facades: release dead device listener failed: {error}");
@@ -595,6 +626,7 @@ impl<'a, A: App> Facades<'a, A> {
                 code,
                 GET_VELOCITY_TRACKER_STRATEGY | REGISTER_INPUT_DEVICES_CHANGED_LISTENER
             ),
+            CONTENT_NODE => matches!(code, content::REGISTER | content::UNREGISTER),
             AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
             _ => false,
         };

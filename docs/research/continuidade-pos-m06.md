@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3ab · Observadores de DeviceConfig**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Após o build 74, content 1 e 2 implementados para o snapshot. Seguir com input_method 36, janela de diálogo e transição após desenho. Restrições de prioridade mantidas. Sem aceite funcional.
+
 20/12 · **G10.3aa · Teclado virtual e observador de dispositivos**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Registro 24 implementado após build 74. Pendentes 3 e 2. Três novos casos Fossify em 24ffdcba, 9876ac69 e e71a9734, priorizar observadores de configuração, janelas secundárias e lançamento depois de desenhar.
 
 20/12 · **Build 74** sobre d187c4b7. [Entrega experimental](../../tasks/evidencias/043/cli.md) inclui input 1. Prosseguir em C pela sequência de input 24, 3 e 2 do Counter 76bd65b4, separada da estratégia do Fossify. Não inferir resposta do código de transação.

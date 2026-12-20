@@ -1,0 +1,79 @@
+//! IContentService r1, only DeviceConfig observers in a read-only session.
+//! DeviceConfig multiplexes listeners in-process. The sole provider cannot
+//! change beneath this session, so only Binder lifetime needs to be retained.
+use super::*;
+
+pub(super) const DESCRIPTOR: &str = "android.content.IContentService";
+pub(super) const UNREGISTER: u32 = 1;
+pub(super) const REGISTER: u32 = 2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
+
+impl<A: App> Facades<'_, A> {
+    pub(super) fn observer(
+        &mut self,
+        settings: Option<&SettingsAuthority>,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        let denied = || Refusal::Exception(EX_SECURITY, "observer outside session".into());
+        let missing = || Refusal::Exception(EX_ILLEGAL_ARGUMENT, "missing observer or uri".into());
+        if !crate::android::binder::FixturePrincipal::matches_visual_context(call.security_context)
+        {
+            return Err(denied());
+        }
+        let caller = settings
+            .and_then(|s| (s.callers)(call.uid))
+            .ok_or_else(denied)?;
+        let register = call.code == REGISTER;
+        if register {
+            // AIDL typed object, then android.net.Uri.HierarchicalUri (3)
+            // or StringUri (1). Compare canonical segments, never a prefix alone.
+            match request.i32().map_err(malformed)? {
+                0 => return Err(missing()),
+                1 => (),
+                _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+            }
+            if !matches!(request.i32().map_err(malformed)?, 1 | 3) {
+                return Err(denied());
+            }
+            let uri = request.string8().map_err(malformed)?.ok_or_else(missing)?;
+            if !uri
+                .strip_prefix("content://settings/config/")
+                .is_some_and(crate::android::settings::public_namespace)
+            {
+                return Err(denied());
+            }
+            if !matches!(request.i32().map_err(malformed)?, 0 | 1) {
+                return Err(malformed(io::ErrorKind::InvalidData.into()));
+            }
+        }
+        let offset = request.position();
+        let handle = request
+            .nullable_handle()
+            .map_err(malformed)?
+            .ok_or_else(missing)?;
+        if handle == 0 || call.objects != [offset] {
+            return Err(malformed(io::ErrorKind::InvalidData.into()));
+        }
+        if register
+            && (request.i32().map_err(malformed)? != 0
+                || request.i32().map_err(malformed)? != caller.target_sdk)
+        {
+            return Err(denied());
+        }
+        finish(request)?;
+        if register {
+            if !self.observers.contains(&handle) {
+                self.app
+                    .watch(handle)
+                    .map_err(|_| unanswered("content observer not watched"))?;
+                self.observers.insert(handle);
+            }
+        } else if self.observers.remove(&handle) {
+            self.app
+                .forget(handle, false)
+                .map_err(|_| unanswered("content observer release failed"))?;
+        }
+        Ok(())
+    }
+}

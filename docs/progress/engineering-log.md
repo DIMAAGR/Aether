@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Authorize read-only DeviceConfig observer lifetimes in QuickCore (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Fossify reached three distinct main-thread failures in manual build 74 runs. Added scoped immutable Settings observers. 738 release library tests passed, 17 ignored. Formatting and both Clippy configurations passed. Menu replay pending.
+
 ### AET-169 · Track input listener lifetime and correct explicit AIDL transaction IDs (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). 736 library tests passed (17 ignored), both Clippy runs and six local Python tests passed. The instrumented presenter built. AIDL IDs match the SDK compiler. No live keyboard capture yet.

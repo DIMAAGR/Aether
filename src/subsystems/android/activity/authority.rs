@@ -1234,8 +1234,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
                 {
-                    let config = self.start.settings.as_ref().map(|(_, s)| &s.config);
-                    return facades.answer(config, call);
+                    let settings = self.start.settings.as_ref().map(|(_, s)| s);
+                    return facades.answer(settings, call);
                 }
                 let local = Call {
                     node: NODE,

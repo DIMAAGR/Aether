@@ -360,7 +360,7 @@ fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
     let profile = Profile::default();
     assert!(profile.offers().any(|pair| pair == ("input", INPUT_NODE)));
     let mut owner = Facades::new(&app, DENSITY_DPI, profile);
-    let config = Store::default();
+    let config = crate::android::settings::captured_provider();
     let mut args = Writer::default();
     args.interface(INPUT);
     let query = call(INPUT_NODE, 1, UID, &args.bytes, &[]);
@@ -459,4 +459,139 @@ fn input_devices_listener_is_held_once_until_death_or_drain() {
         [(FIRST_HANDLE, true), (FIRST_HANDLE, false)]
     );
     assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn device_config_observers_are_released_on_unregister_death_or_drain() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let profile = Profile::default();
+    assert!(
+        profile
+            .offers()
+            .any(|offer| offer == ("content", CONTENT_NODE))
+    );
+    let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+    let send = |owner: &mut Facades<'_, Recorder>, handle, register| {
+        let mut writer = Writer::default();
+        let mut offsets = vec![];
+        writer.interface(content::DESCRIPTOR);
+        if register {
+            writer
+                .i32(1)
+                .i32(3)
+                .string8(Some("content://settings/config/content_capture"))
+                .i32(1);
+        }
+        writer.handle(&mut offsets, handle);
+        if register {
+            writer.i32(0).i32(35);
+        }
+        let query = call(
+            CONTENT_NODE,
+            if register { 2 } else { 1 },
+            UID,
+            &writer.bytes,
+            &offsets,
+        );
+        let response = owner.answer(Some(&settings), &query);
+        assert!(response.offsets.is_empty());
+        response.bytes.clone()
+    };
+    app.refuse_watch.set(true);
+    assert_ne!(send(&mut owner, 20, true), [0; 4]);
+    app.refuse_watch.set(false);
+    for id in [20, 20, 21, 22] {
+        assert_eq!(send(&mut owner, id, true), [0; 4]);
+    }
+    for _ in 0..2 {
+        assert_eq!(send(&mut owner, 20, false), [0; 4]);
+    }
+    owner.died(20);
+    owner.died(21);
+    owner.died(21);
+    owner.release().unwrap();
+    owner.release().unwrap();
+    assert_eq!(*app.watched.borrow(), [20, 21, 22]);
+    assert_eq!(
+        *app.forgotten.borrow(),
+        [(20, false), (21, true), (22, false)]
+    );
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn config_observation_cannot_authorize_other_content_or_notify_writes() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let request = |uri: &str, user, sdk| {
+        let mut writer = Writer::default();
+        let mut offsets = vec![];
+        writer
+            .interface(content::DESCRIPTOR)
+            .i32(1)
+            .i32(3)
+            .string8(Some(uri))
+            .i32(1);
+        writer.handle(&mut offsets, FIRST_HANDLE);
+        writer.i32(user).i32(sdk);
+        (writer.bytes, offsets)
+    };
+    let valid = "content://settings/config/content_capture";
+    for (uri, user, sdk) in [
+        (valid, 1, 35),
+        (valid, 0, 24),
+        ("content://settings/config/input_native_boot", 0, 35),
+        ("content://other/config/content_capture", 0, 35),
+        ("content://settings/config/content_capture/extra", 0, 35),
+        ("content://settings/config/content_capture?key=other", 0, 35),
+        ("content://settings/config/device_config_overrides", 0, 35),
+    ] {
+        let (bytes, offsets) = request(uri, user, sdk);
+        let query = call(CONTENT_NODE, 2, UID, &bytes, &offsets);
+        assert_eq!(
+            exception(&owner.answer(Some(&settings), &query)),
+            EX_SECURITY
+        );
+    }
+    let (bytes, offsets) = request(valid, 0, 35);
+    let query = call(CONTENT_NODE, 2, UID, &bytes, &offsets);
+    for bad in [
+        Call {
+            uid: UID + 1,
+            ..query
+        },
+        Call {
+            security_context: b"",
+            ..query
+        },
+    ] {
+        assert_eq!(exception(&owner.answer(Some(&settings), &bad)), EX_SECURITY);
+    }
+    assert_eq!(exception(&owner.answer(None, &query)), EX_SECURITY);
+    assert_eq!(
+        exception(&owner.answer(
+            Some(&settings),
+            &Call {
+                objects: &[],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    let mut extra = bytes.clone();
+    extra.extend([0; 4]);
+    assert_eq!(
+        exception(&owner.answer(
+            Some(&settings),
+            &Call {
+                parcel: &extra,
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    assert_eq!(owner.reply_flags(CONTENT_NODE, 3), STATUS_CODE);
+    assert!(app.watched.borrow().is_empty());
 }

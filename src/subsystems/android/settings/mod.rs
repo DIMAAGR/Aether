@@ -99,7 +99,7 @@ fn unanswered(reason: impl Into<String>) -> Refusal {
 const OVERRIDES: &str = "device_config_overrides/";
 
 // DeviceConfig.PUBLIC_NAMESPACES in r1.
-fn public(namespace: &str) -> bool {
+pub(super) fn public_namespace(namespace: &str) -> bool {
     matches!(
         namespace,
         "autofill"
@@ -119,7 +119,8 @@ fn config_request(extras: &[(String, bundle::Value)]) -> Option<(&str, bool)> {
     for (key, value) in extras {
         match (key.as_str(), value) {
             ("_prefix", bundle::Value::String(p))
-                if prefix.is_none() && (p == OVERRIDES || public(p.strip_suffix('/')?)) =>
+                if prefix.is_none()
+                    && (p == OVERRIDES || public_namespace(p.strip_suffix('/')?)) =>
             {
                 prefix = Some(p.as_str())
             }
@@ -264,7 +265,7 @@ impl SettingsAuthority {
                     prefix != OVERRIDES
                         || key[OVERRIDES.len()..]
                             .split_once(':')
-                            .is_some_and(|(ns, _)| public(ns))
+                            .is_some_and(|(ns, _)| public_namespace(ns))
                 })
                 .collect();
             #[cfg(feature = "counter-audit")]
