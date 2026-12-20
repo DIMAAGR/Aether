@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.4i** sobre `12287a84`. [Densidades](../../tasks/evidencias/169/vinculo-g12.md#densidade-do-dispositivo) do dispositivo e display separadas. 594 aprovados, oito ignorados. G12.4 aberto para composição de sessão. Avançar na fronteira entre janela e compositor G12.5, UID/PID nas chamadas síncronas e contador de nós compartilhado.
+
 19/12 · **Build 60** sobre `464f281a`. [G7.3b](../../tasks/evidencias/169/regimes.md#build-60) projetou permissões nos dois volumes instalados. 593 aprovados, oito ignorados. Controle dos arquivos fixados aprovado separadamente. Seguir com CompatibilityInfo do vínculo e a escala do G9.9, mantendo o display parametrizado.
 
 19/12 · **G7.3a** sobre `bf7da36d`. [Permissões](../../tasks/evidencias/169/regimes.md#permissões-por-operação) com publicação só no sucesso. 593 aprovados e sete ignorados. Compor com o framework-res e as duas fontes de regras de divisão do perfil.

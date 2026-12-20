@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169/170 · G12.4i](../../tasks/evidencias/169/vinculo-g12.md#densidade-do-dispositivo) · CompatibilityInfo da captura reproduzido com densidade de dispositivo parametrizada. Propriedades reais e entrega pendentes.
+
 [AET-169 · Build 60](../../tasks/evidencias/169/regimes.md#build-60) · Estado de permissões em memória para o Counter e a Calculadora. Sem persistência, concessão em tempo de execução ou despacho pelo processo.
 
 [AET-169 · G7.3a](../../tasks/evidencias/169/regimes.md#permissões-por-operação) · Projeção em memória sem registro parcial após recusa. Leitura de splits condicionada a pedidos aplicáveis. Sem concessão persistente.

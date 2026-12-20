@@ -494,3 +494,31 @@ fn a_hidden_shell_is_not_disclosed_in_the_initial_launch() {
         io::ErrorKind::PermissionDenied
     );
 }
+
+#[test]
+fn compatibility_uses_device_density_independently_of_the_logical_display() {
+    use crate::android::activity::configuration::CompatibilityInfo;
+    let plan = start(&conversation());
+    let bind = plan.bind;
+    assert_eq!(
+        CompatibilityInfo::for_device(160, &bind.info, &bind.changes).unwrap(),
+        bind.compat
+    );
+    let mut changes = bind.changes.clone();
+    changes.disabled = vec![168_419_799, 273_564_678];
+    assert_eq!(bind.config.density_dpi, 420);
+    assert!(CompatibilityInfo::for_device(0, &bind.info, &changes).is_err());
+    let native = CompatibilityInfo::for_device(240, &bind.info, &changes).unwrap();
+    assert_eq!((native.flags, native.application_density), (4, 240));
+    assert_eq!(native.application_scale, 1.);
+    assert_eq!(native.application_density_inverted_scale, 1.);
+    let mut legacy = bind.info.clone();
+    legacy.requires_smallest_width_dp = 320;
+    assert!(CompatibilityInfo::for_device(240, &legacy, &changes).is_err());
+    changes.disabled = vec![273_564_678];
+    assert!(CompatibilityInfo::for_device(240, &bind.info, &changes).is_err());
+    changes.disabled = vec![182_811_243];
+    let scaled = CompatibilityInfo::for_device(240, &bind.info, &changes).unwrap();
+    assert_eq!(scaled.application_scale, 0.85);
+    assert_eq!(scaled.application_density, 282);
+}

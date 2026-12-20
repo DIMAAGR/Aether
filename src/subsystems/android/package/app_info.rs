@@ -168,6 +168,20 @@ const PRIVATE_FLAG_LEGACY_EXTERNAL_STORAGE: i32 = 1 << 29;
 const PRIVATE_FLAG_NATIVE_HEAP_POINTER_TAGGING: i32 = 1 << 31;
 
 impl ApplicationInfo {
+    /// The modern fullscreen subset of r1 CompatibilityInfo. Refuse size
+    /// limits and legacy layouts instead of assuming the device density.
+    pub(crate) fn supports_native_display(&self) -> bool {
+        const NATIVE: i32 = FLAG_SUPPORTS_LARGE_SCREENS
+            | FLAG_SUPPORTS_XLARGE_SCREENS
+            | FLAG_RESIZEABLE_FOR_SCREENS
+            | FLAG_SUPPORTS_SCREEN_DENSITIES;
+        self.target_sdk_version >= 26
+            && self.requires_smallest_width_dp == 0
+            && self.compatible_width_limit_dp == 0
+            && self.largest_width_limit_dp == 0
+            && self.flags & NATIVE == NATIVE
+    }
+
     /// r1 ActivityManagerService.attachApplicationLocked uses the legacy
     /// Build.SERIAL only for non-instant apps targeting an API before P.
     pub(crate) fn needs_legacy_build_serial(&self) -> bool {

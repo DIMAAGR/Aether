@@ -65,3 +65,11 @@ Inspeção independente com ElementTree 231246.Lk7m4zdP. Em 20261219-215726-disc
 Rustfmt dirigido 231411.BLDRvpO4. Biblioteca 231411.ufhBBud0, 590 aprovados e sete ignorados. O teste local dependente dos arquivos fixados passou à parte em 231455.ClFcxvsC com cargo test --release --features keystore --lib compatibility_matches_the_pinned_profile -- --ignored.
 
 Clippy com e sem keystore aprovado em 231456.SuTRCwOl e 231507.zbXNDEwz.
+
+## Densidade do dispositivo
+
+G12.4i sobre 12287a84. CompatModePackages.java r1 473–482 e 518–543 (d1005f88462ed29e) resolve a escala pelas mudanças do pacote. CompatibilityInfo.java 150–163 e 235–306 (56772a3e6bf08174) usa a densidade estável do dispositivo na inversão. DisplayMetrics.java 94, 265, 286, 295 e 506–512 (37bbe9758a14e9fc) obtém o valor de qemu.sf.lcd_density, depois ro.sf.lcd_density e por último DENSITY_DEFAULT. A densidade do display lógico é outra entrada.
+
+O primeiro teste (232402.J4jw6dnb) calculou 467 ao usar os 420 dpi lógicos, contra 178 na captura. Rustfmt 232402.irwodWYP e Clippy 232444.QtaomW72 e 232454.CpU5fyua passaram naquela revisão. Corrigida a origem da entrada sem alterar a referência. Com a densidade padrão de 160 como hipótese da fixture e fator 0,9, os seis campos coincidem. A origem efetiva das propriedades deve ser conferida na sessão. O caso sem escala mantém a densidade recebida, inclusive no controle com 240. As 13 razões de escala são compartilhadas com a cena. O perfil não aceita TV, provedor de escala, modo legado ou transformação direta sem suporte no compositor. Faltam a ligação às propriedades e a verificação de entrega na etapa D.
+
+Revisão corrigida. Rustfmt 232522.CyNBiZQB, biblioteca 594 aprovados e oito ignorados em 232522.BSIzmpUl, Clippy com e sem keystore 232606.D7vWc9rr e 232615.RKSnJ5dk.

@@ -11,22 +11,15 @@ const EFFECT: u32 = 0x20000;
 const TYPE_MASK: u32 = 0xf0000;
 const MAX_LAYERS: usize = 4096;
 
-// r1 `CompatModePackages.getScalingFactor`, DOWNSCALE_90 to DOWNSCALE_30.
-// With DOWNSCALED_INVERSE the app scale is the factor: WMS places the app's
-// layers with that uniform matrix and its WindowInfo carries the inverse.
-const DOWNSCALE: [f32; 13] = [
-    0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3,
-];
-
 /// The r1 factor whose inverse a WindowInfo carries: 1 without scaling.
 /// Dividing by it is exact where multiplying by the inverse is not.
 pub(super) fn compat_factor(inverse: f32) -> Option<f32> {
     if inverse == 1. {
         return Some(1.);
     }
-    DOWNSCALE
+    super::compatibility::SCALES
         .iter()
-        .copied()
+        .map(|&(_, factor)| factor)
         .find(|factor| 1. / factor == inverse)
 }
 
@@ -557,7 +550,9 @@ impl Scene {
                         || inverse_scale != 1.
                         || [skew_x, skew_y] != [0., 0.]
                         || factor_y != factor
-                        || !DOWNSCALE.contains(&factor)
+                        || !super::compatibility::SCALES
+                            .iter()
+                            .any(|&(_, value)| value == factor)
                     {
                         return Err(Error::Unsupported);
                     }

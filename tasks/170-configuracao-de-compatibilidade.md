@@ -90,6 +90,8 @@ Na referência atual, toda mudança `@Disabled` do framework e dos serviços est
 
 **19/12 · [Vínculo G12.4g](evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade).** A lista antiga de 67 IDs foi reproduzida com os XML daquela sessão. A projeção do perfil que inclui ART tem 68 para os alvos 35 e 36. Falta observar a entrega no processo. Permanecem os critérios de 1b e 6.
 
+[G12.4i](evidencias/169/vinculo-g12.md#densidade-do-dispositivo) · Na captura G9, a densidade lógica 420 não explica applicationDensity 178. A densidade padrão de dispositivo 160 reproduz o campo para fator 0,9. Verificar as propriedades efetivas do processo na etapa D, sem fixar essa entrada na geometria.
+
 **Reversão:** remover os pinos restaura o comportamento atual. O passo 3 continua válido nos dois casos.
 
 **Risco:** mudanças antes habilitadas por acidente podem ter mascarado outras falhas, que reapareceriam com os XML. Elas serão classificadas na bateria, sem desabilitar mudanças para esconder divergências.
