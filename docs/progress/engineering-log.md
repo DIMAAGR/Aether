@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Guard the post-draw Activity reference by the local drawable and Binder replies (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Four offline collector checks passed. The locked display prevented the tap. Only MainActivity was confirmed in the captured Binder exchange.
+
 ### AET-169 · Experimental build 79 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.2 build 79. Managed startup fixes for tethering statistics and the AppSearch mount. 765 library tests passed with 18 skipped. CLI, dashboard, terminal and Clippy checks passed. No integrated validation.
