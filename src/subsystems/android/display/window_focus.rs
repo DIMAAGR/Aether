@@ -52,7 +52,12 @@ impl Target {
                         })
                 });
         }
-        let mut matching = windows.iter().filter(|w| matches(&w.sink, self.handles[0]));
+        // Local base windows all use zero handles. A retained, hidden
+        // Activity is not a competing local focus target. Remote handles
+        // must remain unique even while hidden.
+        let mut matching = windows
+            .iter()
+            .filter(|w| (self.handles[0] != 0 || !w.hidden) && matches(&w.sink, self.handles[0]));
         matching.next().is_some_and(|w| self.matches(w)) && matching.next().is_none()
     }
 }

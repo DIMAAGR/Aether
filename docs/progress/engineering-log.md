@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Retain the original window and channel during local Activity navigation (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests passed with one opt-in case skipped. Both Clippy profiles passed. The authenticated window operations still need the compositor and Activity lifecycle.
+
 ### AET-169 · Require a presented modal drawable in the Calculator menu probe (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The earlier snapshot still showed frame 1. Six collector tests and both Swift type checks passed. The new audit step requires a changed modal drawable and matching receipt. Live coverage pending.

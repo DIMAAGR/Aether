@@ -183,6 +183,8 @@ struct Window {
     composer: u64,
     layout: Option<Layout>,
     shown: bool,
+    /// The inactive base owns its original Activity watch until restored or removed.
+    background: Option<u32>,
     back: Option<BackCallback>,
 }
 
@@ -354,7 +356,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         if let Binder::Handle(handle) = process.activity_token {
-            if self.windows.iter().any(|w| w.client == handle) {
+            if self.owns_handle(handle) {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
             self.app.watch(handle)?;
@@ -387,6 +389,90 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(error);
         }
         process.activity_token = Binder::Handle(next);
+        Ok(())
+    }
+
+    /// One retained caller. No channel or layer is rebound to a new token.
+    pub(super) fn switch_activity(
+        &mut self,
+        previous: u32,
+        next: u32,
+        returning: bool,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> io::Result<()> {
+        use io::ErrorKind::{PermissionDenied, ResourceBusy};
+        if next == 0 || next == previous || (!returning && self.owns_handle(next)) {
+            return Err(PermissionDenied.into());
+        }
+        let process = self
+            .processes
+            .iter_mut()
+            .find(|p| p.activity_token == Binder::Handle(previous))
+            .ok_or(PermissionDenied)?;
+        let mut owned = self
+            .windows
+            .iter_mut()
+            .filter(|w| (w.pid, w.uid) == (process.pid, process.uid));
+        let first = owned.next().ok_or(ResourceBusy)?;
+        let (source, target) = if returning {
+            let top = owned.next().ok_or(ResourceBusy)?;
+            if first.background != Some(next)
+                || first.session != top.session
+                || first.connection.broken()
+                || !compositor
+                    .windows
+                    .scene()
+                    .may_submit(first.app.surface, first.uid, first.pid)
+            {
+                return Err(PermissionDenied.into());
+            }
+            (top, Some(first))
+        } else {
+            (first, None)
+        };
+        let layer = source.app.surface;
+        if owned.next().is_some()
+            || source.background.is_some()
+            || !source.shown
+            || source.dialog.is_some()
+            || compositor.presented_base != Some(layer)
+            || compositor.windows.scene().latched != Some(layer)
+            || !compositor
+                .windows
+                .scene()
+                .windows
+                .iter()
+                .any(|w| w.layer == layer && compositor.windows.permits_input(w))
+        {
+            return Err(ResourceBusy.into());
+        }
+        if !returning {
+            self.app.watch(next)?;
+        }
+        let switch = compositor.windows.switch_base(
+            source.app,
+            target.as_ref().map(|w| w.app),
+            compositor.display,
+        );
+        if let Err(e) = switch {
+            if !returning {
+                self.app.forget(next, false)?;
+            }
+            return Err(e);
+        }
+        // After scene commit the watches must follow the committed owners,
+        // including on a channel failure. No grant survives a failed focus send.
+        source.background = Some(previous);
+        process.activity_token = Binder::Handle(next);
+        if let Some(parent) = target {
+            parent.background = None;
+            source.connection.focus(false)?;
+            compositor
+                .windows
+                .focus_app_window(parent.app, || parent.connection.focus(true))?;
+        } else {
+            source.connection.focus(false)?;
+        }
         Ok(())
     }
 
@@ -440,7 +526,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let window = self
             .windows
             .iter_mut()
-            .find(|w| w.shown && w.app.surface == target.layer)
+            .find(|w| w.shown && w.background.is_none() && w.app.surface == target.layer)
             .ok_or(io::ErrorKind::PermissionDenied)?;
         if window.dialog != channel.dialog
             || window.app.container != channel.crop
@@ -463,7 +549,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
         self.processes
             .iter()
             .any(|p| p.activity_token == Binder::Handle(handle))
-            || self.windows.iter().any(|w| w.client == handle)
+            || self
+                .windows
+                .iter()
+                .any(|w| w.client == handle || w.background == Some(handle))
     }
 
     pub(super) fn revoke_process(&mut self, uid: u32, pid: u32, cookie: u64) {
@@ -630,6 +719,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         let attached = params.kind == dialog::TYPE_APPLICATION_SUB_PANEL;
         if (!attached && params.token != process.activity_token)
+            || self.windows.iter().any(|w| w.background == Some(client))
             || self
                 .processes
                 .iter()
@@ -643,6 +733,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .find(|w| {
                 (w.session, w.uid, w.pid) == (session, uid, pid)
                     && w.shown
+                    && w.background.is_none()
                     && w.dialog.is_none()
                     && params.package_name.as_deref() == Some(&w.package)
                     && !w.package.is_empty()
@@ -689,7 +780,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         if self.windows.iter().any(|window| {
             window.client == client
-                || (window.pid == pid && (dialog.is_none() || window.dialog.is_some()))
+                || (window.pid == pid
+                    && window.background.is_none()
+                    && (dialog.is_none() || window.dialog.is_some()))
         }) {
             return Err(refused(EX_ILLEGAL_STATE, "duplicate add"));
         }
@@ -754,6 +847,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             composer,
             layout: None,
             shown: false,
+            background: None,
             back: None,
         };
         let channel = InputChannel {
@@ -809,6 +903,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
+        if window.background.is_some() {
+            return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
+        }
         let attached = window
             .dialog_params
             .as_ref()
@@ -999,6 +1096,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
     }
 
     fn close(&self, window: Window, windows: &mut WindowAuthority<'_>, died: bool) {
+        if let Some(handle) = window.background
+            && let Err(error) = self.app.forget(handle, false)
+        {
+            eprintln!("window-session: release inactive token failed: {error}");
+        }
         windows.close_app_window(window.app);
         windows.disconnect(window.composer);
         // Dropping the connection closes the server end of the channel.
@@ -1042,7 +1144,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .or_else(|| {
                 self.windows
                     .iter()
-                    .find(|w| w.client == handle)
+                    .find(|w| w.client == handle || w.background == Some(handle))
                     .map(|w| (w.uid, w.pid))
             });
         let Some((uid, pid)) = owner else {
@@ -1054,7 +1156,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .rposition(|w| (w.uid, w.pid) == (uid, pid))
         {
-            let window = self.windows.remove(index);
+            let mut window = self.windows.remove(index);
+            if window.background == Some(handle) {
+                window.background = None;
+                if let Err(error) = self.app.forget(handle, true) {
+                    eprintln!("window-session: inactive token death: {error}");
+                }
+            }
             let died = window.client == handle;
             self.close(window, windows, died);
         }

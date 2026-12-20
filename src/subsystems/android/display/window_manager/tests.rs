@@ -489,6 +489,17 @@ fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     ] {
         assert_ne!(status(&bad), 0);
     }
+    for code in [PUSH_ACTIVITY, POP_ACTIVITY] {
+        assert_eq!(
+            status(&Call {
+                code,
+                pid: publisher + 1,
+                ..transfer
+            }),
+            EX_SECURITY
+        );
+        assert_eq!(status(&Call { code, ..transfer }), EX_ILLEGAL_STATE);
+    }
     app.fail_watch.set(Some(18));
     assert_eq!(status(&transfer), EX_ILLEGAL_STATE);
     assert!(app.forgotten.borrow().is_empty());

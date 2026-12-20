@@ -31,6 +31,8 @@ use std::io;
 // original Service Manager authorizes the publisher of the returned node.
 pub(super) const OFFER_WINDOW: u32 = u32::from_be_bytes(*b"_AWW");
 pub(crate) const REPLACE_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWR");
+pub(crate) const PUSH_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWP");
+pub(crate) const POP_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWB");
 pub(crate) const OFFER_DESCRIPTOR: &str = "aether.private.WindowOffer";
 
 /// Called once by the authorized activity endpoint before attachment.
@@ -268,7 +270,7 @@ impl<'a, A: App> WindowManager<'a, A> {
         compositor: &mut Compositor<'_, '_>,
     ) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
-        if call.code == REPLACE_ACTIVITY {
+        if matches!(call.code, REPLACE_ACTIVITY | PUSH_ACTIVITY | POP_ACTIVITY) {
             let denied = || Refusal::Exception(EX_SECURITY, "invalid activity transfer".into());
             if call.node != self.root
                 || Some(call.pid) != self.publisher_pid
@@ -286,14 +288,19 @@ impl<'a, A: App> WindowManager<'a, A> {
             if call.objects != [first, second] || self.sessions.iter().any(|s| s.callback == next) {
                 return Err(denied());
             }
-            self.windows
-                .replace_activity(previous, next)
-                .map_err(|error| match error.kind() {
-                    io::ErrorKind::PermissionDenied => denied(),
-                    _ => {
-                        Refusal::Exception(EX_ILLEGAL_STATE, format!("activity transfer: {error}"))
-                    }
-                })?;
+            match call.code {
+                REPLACE_ACTIVITY => self.windows.replace_activity(previous, next),
+                _ => self.windows.switch_activity(
+                    previous,
+                    next,
+                    call.code == POP_ACTIVITY,
+                    compositor,
+                ),
+            }
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::PermissionDenied => denied(),
+                _ => Refusal::Exception(EX_ILLEGAL_STATE, format!("activity transfer: {error}")),
+            })?;
             return Ok(Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new()));
         }
         request
@@ -461,6 +468,8 @@ impl<'a, A: App> WindowManager<'a, A> {
                 code,
                 OPEN_SESSION
                     | REPLACE_ACTIVITY
+                    | PUSH_ACTIVITY
+                    | POP_ACTIVITY
                     | GET_CURRENT_ANIMATOR_SCALE
                     | SET_IN_TOUCH_MODE
                     | IS_IN_TOUCH_MODE

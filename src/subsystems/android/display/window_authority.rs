@@ -348,6 +348,36 @@ impl WindowAuthority<'_> {
         Ok(())
     }
 
+    /// Change visibility together, leaving each surface with its original producer.
+    pub(super) fn switch_base(
+        &mut self,
+        from: AppWindow,
+        to: Option<AppWindow>,
+        display: DisplayConfiguration,
+    ) -> std::io::Result<()> {
+        if self.revoked {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        let hide = |window: AppWindow, hidden| {
+            (
+                window.container,
+                scene::Update {
+                    hidden: Some(hidden),
+                    ..Default::default()
+                },
+            )
+        };
+        let mut changes = vec![hide(from, true)];
+        if let Some(to) = to {
+            changes.push(hide(to, false));
+        }
+        self.scene
+            .apply(AUTHORITY, changes, display)
+            .map_err(|_| std::io::ErrorKind::InvalidData)?;
+        self.focus.reconcile(&self.scene.windows);
+        Ok(())
+    }
+
     pub(super) fn focus_app_window(
         &mut self,
         window: AppWindow,

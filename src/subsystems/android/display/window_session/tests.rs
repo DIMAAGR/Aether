@@ -1097,6 +1097,92 @@ fn a_dialog_only_borrows_focus_from_its_latched_activity() {
 }
 
 #[test]
+fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
+    for dead in [None, Some(17), Some(18)] {
+        let app = Recorder::default();
+        let mut bench = Bench::new(&app);
+        bench.sessions.processes.clear();
+        let mut process = counter();
+        process.activity_token = Binder::Handle(17);
+        bench.sessions.admit(process).unwrap();
+        let mut channels = Vec::new();
+        let switch = |b: &mut Bench<'_>, from, to, back| {
+            b.sessions.switch_activity(
+                from,
+                to,
+                back,
+                &mut Compositor {
+                    presented_base: b.presented.then_some(b.windows.scene().latched).flatten(),
+                    windows: &mut b.windows,
+                    display: display(),
+                    next_node: &mut b.next_node,
+                },
+            )
+        };
+        for (activity, client) in [(17, WINDOW), (18, WINDOW + 1)] {
+            let msg = |id| translate(line(id, "request"), Some(activity), |_| client);
+            let add = bench.call(ADD_TO_DISPLAY_AS_USER, &msg("54"));
+            assert_eq!(exception(&add), 0);
+            channels.push(add);
+            assert_eq!(exception(&bench.call(RELAYOUT, &msg("61"))), 0);
+            assert_eq!(bench.call(FINISH_DRAWING, &msg("64")).drawn, Some(PID));
+            let layer = bench.sessions.windows.last().unwrap().app.surface;
+            bench.windows.latch(layer, display()).unwrap();
+            if activity == 17 {
+                assert!(switch(&mut bench, 17, 18, false).is_err());
+                bench.presented = true;
+                assert!(switch(&mut bench, 17, WINDOW, false).is_err());
+                switch(&mut bench, 17, 18, false).unwrap();
+                assert!(
+                    bench
+                        .windows
+                        .presentation_target("dev.aether.probes.counter", |_| true)
+                        .is_none()
+                );
+                assert!(
+                    bench
+                        .windows
+                        .scene()
+                        .windows
+                        .iter()
+                        .all(|w| !bench.windows.permits_input(w))
+                );
+                assert!(bench.sessions.owns_handle(17));
+                assert_ne!(
+                    exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &msg("54"))),
+                    0
+                );
+            }
+        }
+        let original = bench.sessions.windows[0].app.surface;
+        assert!(switch(&mut bench, 18, 19, true).is_err());
+        assert!(switch(&mut bench, 18, 19, false).is_err());
+        if let Some(handle) = dead {
+            bench.sessions.died(handle, &mut bench.windows);
+            assert!(bench.sessions.windows.is_empty());
+            assert!(bench.sessions.processes.is_empty());
+            assert!(app.forgotten.borrow().contains(&(handle as u32, true)));
+        } else {
+            switch(&mut bench, 18, 17, true).unwrap();
+            assert!(switch(&mut bench, 17, 18, true).is_err());
+            let active: Vec<_> = bench
+                .windows
+                .scene()
+                .windows
+                .iter()
+                .filter(|w| bench.windows.permits_input(w))
+                .map(|w| w.layer)
+                .collect();
+            assert_eq!(active, [original]);
+            assert_eq!(bench.sessions.windows[0].client, WINDOW);
+            bench.sessions.revoke_all(&mut bench.windows);
+        }
+        assert_eq!(app.forgotten.borrow().len(), 4);
+        assert_eq!(app.watched.borrow().len(), 4);
+    }
+}
+
+#[test]
 fn dialog_cannot_override_display_or_input_policy() {
     let mut params = centered_dialog();
     params.format = TRANSLUCENT;
