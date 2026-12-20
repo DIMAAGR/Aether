@@ -201,6 +201,39 @@ impl GrammaticalGender {
 }
 
 impl Configuration {
+    /// Rectangular SDR product with no Android hardware input devices.
+    /// Host window events do not advertise a physical touchscreen or keys.
+    pub(crate) fn apply_visual_policy(
+        &mut self,
+        has_soft_input: bool,
+        ui_mode_type: i32,
+        night_mode: i32,
+        power_save: bool,
+    ) -> io::Result<()> {
+        const NORMAL: i32 = 1;
+        const NIGHT_NO: i32 = 0x10;
+        const NIGHT_YES: i32 = 0x20;
+        if ui_mode_type != NORMAL {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        // UiModeManagerService.updateConfigurationLocked. Twilight and
+        // custom schedules need their own decision outside power save.
+        let night = match (power_save, night_mode) {
+            (true, _) | (false, 2) => NIGHT_YES,
+            (false, 1) => NIGHT_NO,
+            _ => return Err(ErrorKind::Unsupported.into()),
+        };
+        self.ui_mode = NORMAL | night;
+        self.color_mode = 0x01 | 0x04; // WIDE_COLOR_GAMUT_NO | HDR_NO
+        self.touchscreen = 1; // NOTOUCH
+        self.keyboard = 1; // NOKEYS
+        self.hard_keyboard_hidden = 2;
+        self.keyboard_hidden = if has_soft_input { 1 } else { 2 };
+        self.navigation = 1; // NONAV
+        self.navigation_hidden = 2;
+        Ok(())
+    }
+
     pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
         let font_scale = float(reader)?;
         let mcc = reader.i32()?;
@@ -312,6 +345,25 @@ impl CompatibilityInfo {
 mod tests {
     use super::*;
     use crate::android::{package::permission_decl::test_manifest, permissions::Permissions};
+
+    #[test]
+    fn visual_policy_uses_only_effective_input_and_night_state() {
+        let mut c = Configuration::default();
+        c.apply_visual_policy(false, 1, 1, false).unwrap();
+        assert_eq!((c.ui_mode, c.color_mode, c.keyboard_hidden), (0x11, 5, 2));
+        c.apply_visual_policy(true, 1, 2, false).unwrap();
+        assert_eq!(
+            (c.ui_mode, c.keyboard_hidden, c.hard_keyboard_hidden),
+            (0x21, 1, 2)
+        );
+        c.apply_visual_policy(false, 1, 0, true).unwrap();
+        assert_eq!(c.ui_mode, 0x21);
+        let before = c.clone();
+        for (mode, night) in [(1, 0), (1, 3), (4, 1)] {
+            assert!(c.apply_visual_policy(true, mode, night, false).is_err());
+            assert_eq!(c, before);
+        }
+    }
 
     #[test]
     fn gender_only_requires_permission_for_possible_system_inheritance() {

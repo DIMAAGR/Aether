@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4u](../../tasks/evidencias/169/vinculo-g12.md) · O modelo recompõe os campos de entrada, cor e modo da interface da captura G9 com o perfil visual sem periféricos físicos, HDR ou gama ampla.
+
 [AET-169 · G12.4t](../../tasks/evidencias/169/vinculo-g12.md) · A projeção de compatibilidade do aplicativo instalado lê a densidade estável da origem do snapshot do app e mantém a densidade lógica independente.
 
 [AET-169 · G12.4s](../../tasks/evidencias/169/vinculo-g12.md) · O display lógico e os limites de entrada do adaptador partem de um perfil comum de largura, altura e densidade do Core.

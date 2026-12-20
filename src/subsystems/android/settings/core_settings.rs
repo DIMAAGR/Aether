@@ -7,6 +7,8 @@ use std::io;
 
 /// Values supplied by framework-res and the product's generated text flags.
 pub(crate) struct Defaults {
+    pub(crate) ui_mode_type: i32,
+    pub(crate) default_night_mode: i32,
     pub(crate) configurable_font_scale_default: bool,
     pub(crate) system_terms_enabled: bool,
     pub(crate) analog_clock_seconds_hand_fps: i32,
@@ -97,6 +99,11 @@ impl Flag {
 }
 
 impl Store {
+    fn int_setting(&self, name: &str, default: i32) -> io::Result<i32> {
+        let value = self.get(name).map(text).transpose()?;
+        integer(value.as_deref(), default)
+    }
+
     fn float_setting(&self, name: &str) -> io::Result<Option<f32>> {
         self.get(name).map(|raw| decimal(&text(raw)?)).transpose()
     }
@@ -111,6 +118,9 @@ impl Store {
 
 /// One user snapshot. Only core is sent in the CoreSettingsObserver bundle.
 pub(crate) struct BindingSettings {
+    pub(crate) has_soft_input: bool,
+    pub(crate) ui_mode_type: i32,
+    pub(crate) night_mode: i32,
     pub(crate) core: Vec<(String, CoreSetting)>,
     pub(crate) font_scale: f32,
     pub(crate) font_weight_adjustment: i32,
@@ -134,11 +144,22 @@ impl SettingsAuthority {
             }
             _ => 1.,
         };
-        let weight = secure.get("font_weight_adjustment").map(text).transpose()?;
+        // UiModeManagerService only reads the user's night mode after
+        // setup. PhoneWindowManager needs no IME identity, just presence.
+        let night_mode = if secure.int_setting("user_setup_complete", 0)? == 1 {
+            secure.int_setting("ui_night_mode", defaults.default_night_mode)?
+        } else {
+            defaults.default_night_mode
+        };
         Ok(BindingSettings {
+            has_soft_input: secure
+                .get("default_input_method")
+                .is_some_and(|v| !v.is_empty()),
+            ui_mode_type: defaults.ui_mode_type,
+            night_mode,
             core: self.core_settings(secure, system, device, defaults)?,
             font_scale,
-            font_weight_adjustment: integer(weight.as_deref(), 0)?,
+            font_weight_adjustment: secure.int_setting("font_weight_adjustment", 0)?,
             system_terms_enabled: defaults.system_terms_enabled,
         })
     }
@@ -253,6 +274,8 @@ pub(crate) fn captured_binding() -> BindingSettings {
 pub(crate) fn image_defaults() -> Defaults {
     // framework-res 0x010e004b and FeatureFlagsImpl in the pinned framework.jar.
     Defaults {
+        ui_mode_type: 1,       // framework-res config_defaultUiModeType
+        default_night_mode: 1, // config_defaultNightMode
         configurable_font_scale_default: true,
         system_terms_enabled: true,
         analog_clock_seconds_hand_fps: 1,
@@ -279,6 +302,30 @@ mod tests {
     use super::*;
     use CoreSetting::{Float, Integer};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn only_completed_setup_selects_the_user_night_mode() {
+        let authority = SettingsAuthority::new(store(&[]), Box::new(|_| None));
+        let empty = store(&[]);
+        let defaults = image_defaults();
+        let resolve = |setup, night, ime| {
+            let secure = store(&[
+                ("user_setup_complete", setup),
+                ("ui_night_mode", night),
+                ("default_input_method", ime),
+            ]);
+            authority.binding_settings(&secure, &empty, &empty, &defaults)
+        };
+        let initial = resolve(None, Some("٢"), Some("")).unwrap();
+        assert!(!initial.has_soft_input);
+        assert_eq!((initial.ui_mode_type, initial.night_mode), (1, 1));
+        let ready = resolve(Some("1"), Some("2"), Some("dev.app/.Ime")).unwrap();
+        assert!(ready.has_soft_input);
+        assert_eq!(ready.night_mode, 2);
+        assert_eq!(ready.core, initial.core);
+        assert!(resolve(Some("1"), Some("٢"), None).is_err());
+        assert_eq!(resolve(Some("1"), None, None).unwrap().night_mode, 1);
+    }
 
     #[test]
     fn font_preferences_are_per_user_and_do_not_extend_the_bundle() {

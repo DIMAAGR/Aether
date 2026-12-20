@@ -165,3 +165,9 @@ DisplayMetrics.java r1 506–512, android_os_SystemProperties.cpp (cd9f6960541f6
 Primeiro controle 051938.VUCF8dnU, 051938.3c8RIjej (636/8), 052013.cI9mMDXp, 052020.zPLL83J9 (Clippy sem keystore 101 por get_int sem consumidor nessa variante) e 052026.oQZQfD5u (imagem aprovada). A leitura numérica é compilada junto ao consumidor. Verificação de formatação de service.rs na primeira passagem, preservada a formatação anterior do teste de desligamento.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (636 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 052043.m0gxjEwp, 052043.CY2dSlIl, 052124.AX1buS7h e 052133.rzGqKu0n. Saídas zero. Sem boot ou aceite.
+
+## Entrada e modo de interface do produto (G12.4u)
+
+O modelo recompõe os campos de entrada, cor e modo da interface da captura G9 com o perfil visual sem periféricos físicos, HDR ou gama ampla. PhoneWindowManager.java r1 (e78d47476295fcae, 2926–2930 e 3197–3217) considera IME não vazio para keyboardHidden. DisplayContent.java 2491–2503 e 2565–2568 orienta a projeção. UiModeManagerService.java (d0b78b957cb8a2e0, 494–500, 601, 627–631, 1712–1775 e 2076–2095) consulta ui_night_mode após user_setup_complete. A inspeção 070708.KGoD9gIE com aapt2 36.1.0 no framework-res.apk (3e20b77d0299136c) confirma config_defaultUiModeType e config_defaultNightMode iguais a 1. Perfil sem dock. Modo automático ou personalizado sem resultado efetivo permanece pendente.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (638 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 070809.s2DuyvnR, 070809.VLwyqIak, 070845.PkAunGuH e 070852.4gchIWln. Saídas zero. Sem boot ou aceite.

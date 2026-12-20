@@ -176,6 +176,7 @@ pub(super) struct VisualProfile {
     pub activity_sequence: i32,
     pub ident: i32,
     pub low_ram: bool,
+    pub night_mode_power_save: bool,
     pub shell_visible: bool,
 }
 
@@ -213,6 +214,12 @@ impl InitialActivity {
             binding,
             provider: settings,
         } = session;
+        profile.configuration.apply_visual_policy(
+            binding.has_soft_input,
+            binding.ui_mode_type,
+            binding.night_mode,
+            profile.night_mode_power_save,
+        )?;
         profile.configuration.font_scale = binding.font_scale;
         profile.configuration.font_weight_adjustment = binding.font_weight_adjustment;
         profile.configuration.grammatical_gender =
@@ -457,6 +464,14 @@ mod tests {
             let profile = VisualProfile {
                 display,
                 configuration: Configuration {
+                    keyboard: 0,
+                    keyboard_hidden: 0,
+                    hard_keyboard_hidden: 0,
+                    navigation: 0,
+                    navigation_hidden: 0,
+                    touchscreen: 0,
+                    ui_mode: 0,
+                    color_mode: 0,
                     font_scale: 2.,
                     font_weight_adjustment: 123,
                     grammatical_gender: 3,
@@ -470,6 +485,7 @@ mod tests {
                 activity_sequence: plan.launch.override_config.seq,
                 ident: plan.launch.ident,
                 low_ram: false,
+                night_mode_power_save: false,
                 shell_visible: true,
             };
             InitialActivity::prepare(

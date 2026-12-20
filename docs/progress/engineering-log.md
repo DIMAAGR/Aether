@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Visual input and UI mode G12.4u (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Rebuilt input, color and UI mode fields against the G9 fixture. Checked product resource defaults with aapt2. 638 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Device density G12.4t (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Seven saved property trees lacked both density areas. The pinned image checks passed twice (052026.oQZQfD5u and 052139.kfCFZ4ti). First Clippy without keystore failed on an unused reader after 636 tests passed. Scoped the reader to its consumer. 636 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
