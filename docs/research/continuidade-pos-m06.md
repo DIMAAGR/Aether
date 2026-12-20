@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7u** sobre `Três arquivos da mesma instalação`. [A instalação em memória gerou packages.xml (91.345 bytes), packages.list (2.007 bytes idênticos à captura) e package-restrictions.xml (1.375 bytes antes do primeiro uso). Caminho aleatório, UUIDs novos, instante único da transação e datas de arquivo dos 13 APKs conferidas contra a captura. ScanPackageUtils.java 439–463 e PackageManagerServiceUtils.java 263–275 do r1 distinguem instalação e modificação. A lista usa a releitura da nova instalação. Foram solicitados 13 pares CE/DE, nenhum para os cinco APEX e o SDK sandbox. O teste 163817.YIwbfzyf usa pares sintéticos, recusa ausência e duplicata, reabre antes e depois da primeira ativação e confirma ausência de escrita na segunda. Perfil Counter em 163846.YxuKQOWn. A autoridade de dados e a publicação no volume seguem pendentes.](../../tasks/evidencias/169/pacotes-g6.md), 163817.7AKrdx7q, 163847.K7elzGxC, 163849.AR70bUpT e 163856.yjrCcLNn aprovados e dezessete ignorados. 726
+
 20/12 · **G6.7t** sobre `6513efd5`. [Inventário sob demanda para a instalação](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Compor o registro, a lista e as restrições a partir de uma instalação nova, conferindo os inodes recebidos do proprietário dos dados.
 
 20/12 · **G6.7s** sobre `65bd366e`. [Documento ABX completo da instalação inicial](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Unir o inventário autenticado e os arquivos de pacote da instalação temporária antes de publicar no volume.
