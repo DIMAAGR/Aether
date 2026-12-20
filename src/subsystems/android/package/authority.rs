@@ -26,7 +26,7 @@ use crate::subsystems::android::binder::{
     host_service::{Call, NODE, Service},
     wire::{Reader, Writer},
 };
-use std::{collections::BTreeSet, io};
+use std::io;
 
 pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
 const GET_PACKAGE_INFO: u32 = 3;
@@ -50,6 +50,7 @@ const ANSWERED: [u32; 7] = [
 const UNKNOWN_TRANSACTION: i32 = -74;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
+const EX_NULL_POINTER: i32 = -4;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 /// `Process.FIRST_APPLICATION_UID`.
 const FIRST_APPLICATION_UID: u32 = 10000;
@@ -65,15 +66,16 @@ pub(crate) type FeatureTable = std::sync::LazyLock<
     io::Result<SystemFeatures>,
     Box<dyn FnOnce() -> io::Result<SystemFeatures> + Send>,
 >;
+#[derive(Clone, Copy)]
+pub(crate) struct SystemPackages {
+    pub(crate) sdk_sandbox: &'static str,
+    pub(crate) properties: &'static [&'static str],
+}
 pub(crate) struct PackageAuthority {
     pub(crate) packages: Vec<Installed>,
     pub(crate) features: FeatureTable,
-    /// `PackageManagerService.mRequiredSdkSandboxPackage`, resolved from
-    /// the image at boot.
-    pub(crate) sdk_sandbox: Option<String>,
-    /// `<property>` names declared by system packages. Admitted packages
-    /// that declare properties are refused at derivation.
-    pub(crate) system_properties: Option<BTreeSet<String>>,
+    /// The fixed product resolves the SDK service and property names together.
+    pub(crate) system: fn() -> Option<SystemPackages>,
     /// `SystemClock.uptimeMillis` of the guest.
     pub(crate) uptime_millis: Box<dyn Fn() -> io::Result<i64> + Send>,
 }
@@ -168,21 +170,27 @@ impl PackageAuthority {
             }
             GET_SDK_SANDBOX_PACKAGE_NAME => {
                 finish(&mut request)?;
-                match &self.sdk_sandbox {
-                    Some(name) => reply.string(name),
-                    None => reply.i32(-1),
-                };
+                reply.string(
+                    (self.system)()
+                        .ok_or_else(|| unanswered("SDK sandbox role"))?
+                        .sdk_sandbox,
+                );
             }
             QUERY_PROPERTY => {
                 let name = request.nullable_string().map_err(malformed)?;
                 let _component_type = request.i32().map_err(malformed)?;
                 finish(&mut request)?;
-                let properties = self
-                    .system_properties
-                    .as_ref()
-                    .ok_or_else(|| unanswered("system property inventory"))?;
-                if name.as_ref().is_some_and(|n| properties.contains(n)) {
-                    return Err(unanswered("a property declared by a system package"));
+                let name =
+                    name.ok_or_else(|| Refusal::Exception(EX_NULL_POINTER, "propertyName".into()))?;
+                let image =
+                    (self.system)().ok_or_else(|| unanswered("system property inventory"))?;
+                if image.properties.contains(&name.as_str())
+                    || self
+                        .packages
+                        .iter()
+                        .any(|p| p.manifest.declared.component_properties)
+                {
+                    return Err(unanswered("package property needs visibility and value"));
                 }
                 // A non-null, empty ParceledListSlice.
                 reply.i32(1).i32(0);
@@ -263,6 +271,7 @@ pub(crate) fn captured_packages() -> PackageAuthority {
 mod tests {
     use super::super::{inspection, system_config};
     use super::*;
+    use std::collections::BTreeSet;
     use std::sync::{
         Arc,
         atomic::{AtomicI64, Ordering},
@@ -350,8 +359,12 @@ mod tests {
                     .finish(&system_config::DeviceState::default())
                     .features)
             })),
-            sdk_sandbox: Some("com.android.sdksandbox".into()),
-            system_properties: Some(BTreeSet::new()),
+            system: || {
+                Some(SystemPackages {
+                    sdk_sandbox: "com.android.sdksandbox",
+                    properties: &[],
+                })
+            },
             uptime_millis: Box::new(move || Ok(clock.load(Ordering::Relaxed))),
         }
     }
@@ -437,16 +450,19 @@ mod tests {
     }
 
     #[test]
-    fn only_feature_queries_need_the_inventory() {
+    fn identity_queries_are_independent_of_both_inventories() {
         let mut owner = captured_packages();
         owner.features = FeatureTable::new(Box::new(|| Err(io::ErrorKind::NotFound.into())));
-        owner.system_properties = None;
+        owner.system = || None;
         for (code, bytes, expected) in exchanges() {
             if expected.is_none() {
                 continue;
             }
             let reply = owner.answer(&call(code, UID, &bytes));
-            if code == HAS_SYSTEM_FEATURE || code == QUERY_PROPERTY {
+            if matches!(
+                code,
+                HAS_SYSTEM_FEATURE | QUERY_PROPERTY | GET_SDK_SANDBOX_PACKAGE_NAME
+            ) {
                 assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
             } else {
                 assert_eq!(exception(&reply.bytes), 0);
@@ -504,12 +520,17 @@ mod tests {
         let reply = authority.answer(&call(1, UID, &trailing));
         assert_eq!(reply.bytes, UNKNOWN_TRANSACTION.to_le_bytes());
         // A property a system package declares.
-        authority
-            .system_properties
-            .as_mut()
-            .unwrap()
-            .insert("android.window.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS".into());
+        authority.system = || {
+            Some(SystemPackages {
+                sdk_sandbox: "com.android.sdksandbox",
+                properties: &["android.window.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS"],
+            })
+        };
         let property = request(QUERY_PROPERTY);
+        let reply = authority.answer(&call(QUERY_PROPERTY, UID, &property));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        let mut authority = captured_packages();
+        authority.packages[0].manifest.declared.component_properties = true;
         let reply = authority.answer(&call(QUERY_PROPERTY, UID, &property));
         assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
     }

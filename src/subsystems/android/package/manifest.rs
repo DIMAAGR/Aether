@@ -108,6 +108,7 @@ pub(super) struct Declared {
     /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
     /// answers depend on it.
     pub(super) application_metadata: bool,
+    pub(super) component_properties: bool,
     /// `<uses-permission>`, `<uses-permission-sdk-23>` and
     /// `<uses-permission-sdk-m>`, in manifest order, with the tag.
     pub(super) uses_permissions: Vec<(String, Vec<Attribute>)>,
@@ -273,6 +274,12 @@ fn parse_as(
                             .unmodelled
                             .push(format!("<uses-permission>/<{child}>"));
                     }
+                    (
+                        Some("service" | "provider" | "activity" | "activity-alias" | "receiver"),
+                        "property",
+                    ) if stack.len() == 3 => {
+                        manifest.declared.component_properties = true;
+                    }
                     (Some("manifest"), "application") => {
                         if manifest.declared.application.is_some() {
                             return Err("mais de um <application>".into());
@@ -413,6 +420,47 @@ fn parse_as(
 }
 
 /// Atributo sem namespace (`package`).
+#[cfg(all(test, feature = "keystore"))]
+pub(crate) fn review_product_apk(
+    apk: &[u8],
+    roles: &mut Vec<String>,
+    properties: &mut Vec<String>,
+) -> Result<(), String> {
+    let xml = super::inspection::manifest_xml(apk).map_err(|e| e.message)?;
+    let mut package = None;
+    let mut stack = Vec::new();
+    for event in axml::parse(&xml)? {
+        match event {
+            Event::Start { name, attributes } => {
+                match name.as_str() {
+                    "manifest" => package = plain(&attributes, "package"),
+                    "property" => {
+                        properties.push(string(&attributes, NAME).ok_or("missing property name")?)
+                    }
+                    "action"
+                        if stack == ["manifest", "application", "service", "intent-filter"]
+                            && string(&attributes, NAME).as_deref()
+                                == Some("com.android.sdksandbox.SdkSandboxService") =>
+                    {
+                        roles.push(package.clone().ok_or("missing package")?)
+                    }
+                    _ => {}
+                }
+                stack.push(name);
+            }
+            Event::End { name } => {
+                if stack.pop() != Some(name) {
+                    return Err("unbalanced element".into());
+                }
+            }
+        }
+    }
+    if package.is_none() || !stack.is_empty() {
+        return Err("incomplete package".into());
+    }
+    Ok(())
+}
+
 fn plain(attributes: &[Attribute], name: &str) -> Option<String> {
     attributes
         .iter()

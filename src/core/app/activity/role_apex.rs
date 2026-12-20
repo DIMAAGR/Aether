@@ -7,7 +7,7 @@ use private_files as files;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-const LOCK: &str = include_str!("role_apex.lock");
+pub(super) const LOCK: &str = include_str!("role_apex.lock");
 const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
 const MODULES: [&str; 4] = [
     "com.android.permission",
@@ -34,9 +34,23 @@ fn verified_inventory(dir: &File, hash: &str) -> io::Result<Vec<u8>> {
 /// trees or opening unrelated files. The pinned inventory authenticates the
 /// list of names as well as the digest for each document.
 pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>> {
+    let mut docs = Vec::new();
+    visit_files(base, |dir, path, digest| {
+        if path.starts_with(directory) && path.ends_with(".xml") {
+            let tree = files::open_directory(dir, b"tree")?;
+            docs.push(system_profile::verified_xml(&tree, path, digest)?);
+        }
+        Ok(())
+    })?;
+    Ok(docs)
+}
+
+fn visit_files(
+    base: &Path,
+    mut visit: impl FnMut(&File, &str, &str) -> io::Result<()>,
+) -> io::Result<()> {
     let store = package_cache::directory(&base.join("apex"))?;
     let mut rows = LOCK.lines().skip(2);
-    let mut docs = Vec::new();
     for module in MODULES {
         let fields: Vec<_> = rows.next().ok_or(BAD)?.split_ascii_whitespace().collect();
         let [name, id, _, hash, _, _] = fields[..] else {
@@ -53,17 +67,27 @@ pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>>
                 continue;
             }
             let path = fields.next().ok_or(BAD)?;
-            if path.starts_with(directory) && path.ends_with(".xml") {
-                let digest = fields.nth(4).ok_or(BAD)?;
-                let tree = files::open_directory(&dir, b"tree")?;
-                docs.push(system_profile::verified_xml(&tree, path, digest)?);
-            }
+            visit(&dir, path, fields.nth(4).ok_or(BAD)?)?;
         }
     }
     if rows.next().is_some() {
         return Err(BAD.into());
     }
-    Ok(docs)
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn review_apks(
+    base: &Path,
+    mut review: impl FnMut(File, &str) -> io::Result<()>,
+) -> io::Result<()> {
+    visit_files(base, |dir, path, digest| {
+        if path.ends_with(".apk") {
+            let tree = files::open_directory(dir, b"tree")?;
+            review(source(&tree, path)?, digest)?;
+        }
+        Ok(())
+    })
 }
 
 fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<String> {

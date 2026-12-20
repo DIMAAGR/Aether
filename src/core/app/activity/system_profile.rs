@@ -38,6 +38,32 @@ const STORE: [(&str, &str); 4] = [
     ),
 ];
 
+// Only the immutable product inventory is shared. The current session
+// must still verify its role payloads before publishing the package node.
+pub(super) fn packages() -> Option<crate::android::package::authority::SystemPackages> {
+    use crate::android::package::authority::SystemPackages;
+    static PROFILE: std::sync::LazyLock<Option<SystemPackages>> = std::sync::LazyLock::new(|| {
+        let mut pins = String::from(package_cache::PINS);
+        pins.push_str(role_apex::LOCK);
+        for (guest, digest) in GRANTS.into_iter().chain(STORE) {
+            if guest.ends_with(".apk") {
+                pins.push_str(&format!("{guest} {digest}\n"));
+            }
+        }
+        reviewed_packages(pins.as_bytes())
+    });
+    *PROFILE
+}
+
+fn reviewed_packages(pins: &[u8]) -> Option<crate::android::package::authority::SystemPackages> {
+    // Regenerate only after reviewing every APK with the pinned image test.
+    (sha256_hex(pins) == "55796660a5af7846b891f0d91d47c6f2a7ce175fc478cfcf09572cf51bbae046")
+        .then_some(crate::android::package::authority::SystemPackages {
+            sdk_sandbox: "com.android.sdksandbox",
+            properties: &["android.internal.PROPERTY_NO_APP_DATA_STORAGE"],
+        })
+}
+
 // AET-170: r1 `CompatConfig` enables every change it does not know. Without
 // the build's own `platform_compat_config` output, each `@Disabled` change,
 // downscaling included, applies to every app. The rows come from the
@@ -393,9 +419,54 @@ mod tests {
     }
 
     #[test]
+    fn changed_package_set_cannot_claim_reviewed_properties() {
+        assert!(packages().is_some());
+        assert!(reviewed_packages(b"other image").is_none());
+    }
+
+    fn review_packages() -> io::Result<()> {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+        let store = package_cache::directory(&base.join("store/sha256"))?;
+        let system = system_image()?;
+        let product =
+            package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
+        let mut roles = Vec::new();
+        let mut properties = Vec::new();
+        let mut review = |file: File, pin: &str| -> io::Result<()> {
+            let mut bytes = Vec::new();
+            file.take(MAX + 1).read_to_end(&mut bytes)?;
+            assert!(bytes.len() as u64 <= MAX);
+            assert_eq!(sha256_hex(&bytes), pin);
+            crate::android::package::review_product_apk(&bytes, &mut roles, &mut properties)
+                .map_err(io::Error::other)
+        };
+        for row in package_cache::PINS.lines() {
+            let mut fields = row.split_ascii_whitespace();
+            let guest = format!("/{}", fields.next().unwrap());
+            review(source(&system, &guest)?, fields.next().unwrap())?;
+        }
+        for (guest, pin) in GRANTS {
+            if guest.ends_with(".apk") {
+                review(source(&product, guest)?, pin)?;
+            }
+        }
+        for (guest, pin) in STORE {
+            if guest.ends_with(".apk") {
+                review(source(&store, &format!("/{}/{pin}", &pin[..2]))?, pin)?;
+            }
+        }
+        role_apex::review_apks(&base.join("store"), review)?;
+        let image = packages().unwrap();
+        assert_eq!(roles, [image.sdk_sandbox]);
+        assert_eq!(properties, image.properties);
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "requires the pinned APK and platform XML"]
     fn installed_permission_profile_matches_counter_checks() -> io::Result<()> {
         use crate::android::{package::inspection_for_tests, permissions::Permissions};
+        review_packages()?;
         let mut rules = platform_rules(false)?;
         assert!(rules.take_splits().is_empty());
         let table = features(Some(rules), false)?;

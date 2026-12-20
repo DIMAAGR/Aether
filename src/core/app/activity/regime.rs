@@ -253,9 +253,7 @@ pub(super) fn quickcore(
             features: package::authority::FeatureTable::new(Box::new(move || {
                 system_profile::features(rules, low_ram)
             })),
-            // role_apex::stage verifies the pinned roles before publication.
-            sdk_sandbox: Some("com.android.sdksandbox".into()),
-            system_properties: None,
+            system: system_profile::packages,
             uptime_millis: Box::new(uptime_millis),
         },
         info,

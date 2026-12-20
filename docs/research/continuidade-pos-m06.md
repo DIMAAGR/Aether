@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2y** sobre `12e3fcb6`. [Papel SDK e propriedades dos pacotes](../../tasks/evidencias/169/vinculo-g12.md), 678 aprovados e nove ignorados. G12.2z · oferecer as fachadas G10.1 conforme o estado do perfil e manter cada cliente limitado à sessão.
+
 20/12 · **G12.2x** sobre `3cc8a79b`. [PackageManager da instalação admitida](../../tasks/evidencias/169/vinculo-g12.md), 677 aprovados e nove ignorados. G12.2y · inventariar propriedades e papel SDK pelos manifestos fixados. Expandir o controle da fronteira por consumidor.
 
 20/12 · **G12.2w** sobre `44b1f030`. [Oferta local de display](../../tasks/evidencias/169/vinculo-g12.md), 676 aprovados e nove ignorados. G12.2x · derivar dependências por operação do PackageManager e manter as consultas fora do perfil explícitas.
