@@ -97,6 +97,7 @@ impl FirstUse {
             "network_management" => Some("network_management"),
             "user" => Some("user"),
             "voiceinteraction" => Some("voiceinteraction"),
+            "audio" => Some("audio"),
             "inputflinger" => Some("inputflinger"),
             "SurfaceFlingerAIDL" => Some("SurfaceFlingerAIDL"),
             "SurfaceFlinger" => Some("SurfaceFlinger"),

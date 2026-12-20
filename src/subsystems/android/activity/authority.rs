@@ -729,6 +729,16 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             && call.uid == self.start.uid
     }
 
+    // Binder strips the sender PID on one-way transactions. These nodes
+    // request the sender SID and belong to one private visual domain.
+    fn session_notification(&self, call: &Call<'_>) -> bool {
+        self.active()
+            && self.start.check_display().is_ok()
+            && call.pid == 0
+            && call.uid == self.start.uid
+            && FixturePrincipal::matches_visual_context(call.security_context)
+    }
+
     fn release_thread(&mut self, died: bool) -> io::Result<()> {
         if let Some(thread) = self.thread.take() {
             self.app.forget(thread, died)?;
@@ -1304,7 +1314,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
 
     fn oneway(&mut self, call: &Call<'_>) {
         if call.node >= FIRST_FACADE_NODE {
-            if self.session_client(call)
+            if self.session_notification(call)
                 && let Some(facades) = &mut self.facades
             {
                 facades.oneway(call);
@@ -1314,7 +1324,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             return;
         }
         if call.node == PACKAGE_NODE {
-            if self.session_client(call)
+            if self.session_notification(call)
                 && let Some(packages) = &mut self.start.packages
             {
                 packages.oneway(&Call {

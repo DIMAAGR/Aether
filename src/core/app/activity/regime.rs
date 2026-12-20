@@ -408,6 +408,7 @@ impl SessionSettings {
             facades: crate::android::facades::Profile::read(
                 &tables.secure,
                 &settings.global,
+                &tables.system,
                 binding.has_soft_input,
             ),
             binding,

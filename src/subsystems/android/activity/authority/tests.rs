@@ -1773,3 +1773,35 @@ fn calculator_handoff_uses_original_requests_and_separate_tokens() {
     }
     assert!(owner.drained().is_ok());
 }
+
+#[test]
+fn one_way_notifications_require_the_private_sender_not_a_synchronous_pid() {
+    let app = Recorder::default();
+    let mut owner = ActivityAuthority::new(&app, captured_start());
+    owner.state = State::Resumed;
+    let request = Call {
+        node: facades::VOICE_INTERACTION_NODE,
+        pid: 0,
+        uid: UID,
+        code: 51,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &[],
+        objects: &[],
+    };
+    assert!(owner.session_notification(&request));
+    assert!(!owner.session_client(&request));
+    assert!(!owner.session_notification(&Call {
+        pid: PID,
+        ..request
+    }));
+    assert!(!owner.session_notification(&Call {
+        uid: UID + 1,
+        ..request
+    }));
+    assert!(!owner.session_notification(&Call {
+        security_context: b"",
+        ..request
+    }));
+    owner.state = State::Destroyed;
+    assert!(!owner.session_notification(&request));
+}

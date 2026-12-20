@@ -13,6 +13,8 @@
 //!   null proxy.
 //! - `network_management`: an app may restate its own default cleartext
 //!   policy, which changes nothing.
+//! - `audio`: r1 starts with navigation repeat disabled. UI feedback is
+//!   one-way. The visual profile has no authorized playback device (ADR 071).
 //! - `voice_interaction`: no voice interaction service receives activity
 //!   events.
 //!
@@ -42,6 +44,7 @@ pub(crate) const CONNECTIVITY: &str = "android.net.IConnectivityManager";
 pub(crate) const NETWORK_MANAGEMENT: &str = "android.os.INetworkManagementService";
 pub(crate) const VOICE_INTERACTION: &str =
     "com.android.internal.app.IVoiceInteractionManagerService";
+const AUDIO: &str = "android.media.IAudioService";
 const INPUT_METHOD_CLIENT: &str = "com.android.internal.inputmethod.IInputMethodClient";
 
 /// The nodes this service exports, one per facade.
@@ -51,7 +54,9 @@ pub(crate) const CONNECTIVITY_NODE: u64 = ACCESSIBILITY_NODE + 2;
 pub(crate) const NETWORK_MANAGEMENT_NODE: u64 = ACCESSIBILITY_NODE + 3;
 pub(crate) const VOICE_INTERACTION_NODE: u64 = ACCESSIBILITY_NODE + 4;
 
-// All five are local objects. Publication creates neither a network nor
+const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
+
+// All are local objects. Publication creates neither a network nor
 // an input method. Non-default settings remove only the affected offer.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Profile {
@@ -59,6 +64,7 @@ pub(crate) struct Profile {
     custom_accessibility: bool,
     global_proxy: bool,
     voice_selected: bool,
+    sound_effects: bool,
 }
 
 impl Profile {
@@ -66,6 +72,7 @@ impl Profile {
     pub(crate) fn read(
         secure: &super::settings::Store,
         global: &super::settings::Store,
+        system: &super::settings::Store,
         ime_selected: bool,
     ) -> Self {
         let configured = |store: &super::settings::Store, key: &str| {
@@ -73,6 +80,9 @@ impl Profile {
         };
         Self {
             ime_selected,
+            sound_effects: system
+                .int_setting("sound_effects_enabled", 0)
+                .is_ok_and(|n| n != 0),
             custom_accessibility: configured(secure, "enabled_accessibility_services")
                 || [
                     "accessibility_enabled",
@@ -104,6 +114,7 @@ impl Profile {
             ("connectivity", CONNECTIVITY_NODE),
             ("network_management", NETWORK_MANAGEMENT_NODE),
             ("voiceinteraction", VOICE_INTERACTION_NODE),
+            ("audio", AUDIO_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -114,12 +125,17 @@ impl Profile {
             ACCESSIBILITY_NODE => !self.custom_accessibility,
             INPUT_METHOD_NODE => !self.ime_selected,
             CONNECTIVITY_NODE => !self.global_proxy,
-            NETWORK_MANAGEMENT_NODE => true,
+            NETWORK_MANAGEMENT_NODE | AUDIO_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
     }
 }
+
+// IAudioService.aidl, Android 15 r1. The setter is not granted.
+const PLAY_SOUND_EFFECT: u32 = 51;
+const NAVIGATION_REPEAT_ENABLED: u32 = 182;
+const NUM_SOUND_EFFECTS: i32 = 16;
 
 // IAccessibilityManager.
 const ADD_CLIENT: u32 = 3;
@@ -213,6 +229,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         CONNECTIVITY_NODE => Some(CONNECTIVITY),
         NETWORK_MANAGEMENT_NODE => Some(NETWORK_MANAGEMENT),
         VOICE_INTERACTION_NODE => Some(VOICE_INTERACTION),
+        AUDIO_NODE => Some(AUDIO),
         _ => None,
     }
 }
@@ -325,6 +342,26 @@ impl<'a, A: App> Facades<'a, A> {
         Ok(())
     }
 
+    fn sound_effect(&self, call: &Call<'_>) -> Result<(), Refusal> {
+        let mut request = Reader::new(call.parcel);
+        request.interface(AUDIO).map_err(malformed)?;
+        let effect = request.i32().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        finish(&request)?;
+        if !call.objects.is_empty()
+            || !matches!(user, USER_CURRENT | 0)
+            || !(0..NUM_SOUND_EFFECTS).contains(&effect)
+        {
+            return Err(unanswered("sound effect outside the visual profile"));
+        }
+        if self.profile.sound_effects {
+            // A one-way request has no success reply. Keep the missing
+            // output capability visible without starting an audio stack.
+            eprintln!("audio: no output for UI effect={effect} uid={}", call.uid);
+        }
+        Ok(())
+    }
+
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
@@ -335,6 +372,13 @@ impl<'a, A: App> Facades<'a, A> {
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
         reply.i32(0);
         match (call.node, call.code) {
+            (AUDIO_NODE, NAVIGATION_REPEAT_ENABLED) => {
+                finish(&request)?;
+                if !call.objects.is_empty() {
+                    return Err(malformed(io::ErrorKind::InvalidData.into()));
+                }
+                reply.i32(0);
+            }
             (ACCESSIBILITY_NODE, ADD_CLIENT) => {
                 request.binder_token().map_err(malformed)?;
                 let user = request.i32().map_err(malformed)?;
@@ -424,6 +468,12 @@ impl<A: App> Service for Facades<'_, A> {
 
     fn oneway(&mut self, call: &Call<'_>) {
         let mut request = Reader::with_objects(call.parcel, call.objects);
+        if call.node == AUDIO_NODE
+            && call.code == PLAY_SOUND_EFFECT
+            && self.sound_effect(call).is_ok()
+        {
+            return;
+        }
         let accepted = self.profile.supports(call.node)
             && call.node == VOICE_INTERACTION_NODE
             && call.code == NOTIFY_ACTIVITY_EVENT_CHANGED
@@ -470,6 +520,7 @@ impl<A: App> Service for Facades<'_, A> {
             CONNECTIVITY_NODE => code == GET_PROXY_FOR_NETWORK,
             NETWORK_MANAGEMENT_NODE => code == SET_UID_CLEARTEXT_NETWORK_POLICY,
             VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
+            AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

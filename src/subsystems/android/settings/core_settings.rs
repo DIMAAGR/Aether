@@ -99,7 +99,11 @@ impl Flag {
 }
 
 impl Store {
-    fn int_setting(&self, name: &str, default: i32) -> io::Result<i32> {
+    pub(in crate::subsystems::android) fn int_setting(
+        &self,
+        name: &str,
+        default: i32,
+    ) -> io::Result<i32> {
         let value = self.get(name).map(text).transpose()?;
         integer(value.as_deref(), default)
     }

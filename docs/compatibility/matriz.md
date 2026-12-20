@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5y](../../tasks/evidencias/169/janelas-g12.md) · A sessão distingue o PID zero das notificações Binder do PID real das chamadas síncronas e verifica o UID, contexto visual do remetente e validade do display.
+
 [AET-169 · G12.5x](../../tasks/evidencias/169/janelas-g12.md) · No Counter, o clique chega a View.performClick e encontra IAudioService nulo antes de chamar o listener.
 
 [AET-169 · G12.5w](../../tasks/evidencias/169/janelas-g12.md) · O emissor interativo envia a extensão no bit 61 para todos os tamanhos e mantém o número Android nos 32 bits baixos.

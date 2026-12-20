@@ -284,3 +284,59 @@ fn what_the_facades_cannot_answer_is_refused() {
     assert_eq!(facades.reply_flags(9, GET_FOCUS_COLOR), STATUS_CODE);
     assert_eq!(facades.reply_flags(VOICE_INTERACTION_NODE, PING), 0);
 }
+
+#[test]
+fn ui_feedback_exposes_only_the_read_and_the_one_way_effect() {
+    let app = Recorder::default();
+    for sound_effects in [true, false] {
+        let profile = Profile {
+            sound_effects,
+            ..Profile::default()
+        };
+        let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+        assert!(profile.offers().any(|pair| pair == ("audio", AUDIO_NODE)));
+        let mut w = Writer::default();
+        w.interface(AUDIO);
+        fn query(bytes: &[u8]) -> Call<'_> {
+            call(AUDIO_NODE, 182, UID, bytes, &[])
+        }
+        assert_eq!(owner.answer(&query(&w.bytes)).bytes, [0; 8]);
+        for code in [51, 52, 53, 183] {
+            assert_eq!(owner.reply_flags(AUDIO_NODE, code), STATUS_CODE);
+        }
+        w.i32(0);
+        assert_eq!(
+            exception(&owner.answer(&query(&w.bytes))),
+            EX_BAD_PARCELABLE
+        );
+        for (effect, user, ok) in [
+            (0, -2, true),
+            (15, 0, true),
+            (-1, 0, false),
+            (16, 0, false),
+            (0, 1, false),
+            (0, -1, false),
+        ] {
+            let mut args = Writer::default();
+            args.interface(AUDIO).i32(effect).i32(user);
+            fn play(bytes: &[u8]) -> Call<'_> {
+                Call {
+                    pid: 0,
+                    ..call(AUDIO_NODE, 51, UID, bytes, &[])
+                }
+            }
+            assert_eq!(owner.sound_effect(&play(&args.bytes)).is_ok(), ok);
+            assert!(
+                owner
+                    .sound_effect(&Call {
+                        objects: &[0],
+                        ..play(&args.bytes)
+                    })
+                    .is_err()
+            );
+            args.i32(1);
+            assert!(owner.sound_effect(&play(&args.bytes)).is_err());
+        }
+    }
+    assert!(app.sent.borrow().is_empty());
+}

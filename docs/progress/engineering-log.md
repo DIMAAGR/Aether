@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.5y (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The session exposes the navigation repeat query and validates one-way UI effects without granting playback. The broker supplies the visual SID for PID-zero notifications. Fixed a test borrow error. Audit Clippy passed. 713 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.5x (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The maintainer trace and one isolated QuickCore diagnostic both failed before the click listener. LIST_config ran twice during input. Audio lookup was absent. The diagnostic exited 1 and is retained. 711 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No acceptance.
