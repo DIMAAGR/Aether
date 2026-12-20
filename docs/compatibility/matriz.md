@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5t](../../tasks/evidencias/169/janelas-g12.md) · A janela com foco pode mudar o modo de toque no display admitido e a próxima janela herda o estado.
+
 [AET-169 · build 65](../../tasks/evidencias/169/regimes.md#build-65) · Composição direta com display, pacotes, fachadas e contagem Binder opcional. Evidência local, sem equivalência funcional demonstrada.
 
 [AET-169 · G12.2ab](../../tasks/evidencias/169/vinculo-g12.md) · O domínio visual grava oferta, consulta e primeiro uso em authority.stderr somente com -l completo.

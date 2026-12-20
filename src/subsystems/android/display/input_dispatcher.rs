@@ -77,18 +77,33 @@ impl Connection {
             Ok(Some(_)) => return Err(io::ErrorKind::InvalidData.into()),
             Err(e) => return Err(e),
         }
-        // r1 IdGenerator::Source::INPUT_DISPATCHER in the top two bits.
-        let mut bytes = [0; 4];
-        crate::platforms::process::entropy(&mut bytes)?;
-        let event_id = (i32::from_ne_bytes(bytes) & 0x3fff_ffff) | 0x4000_0000;
         self.publish(
             &Outgoing::Focus {
-                event_id,
+                event_id: Self::dispatcher_id()?,
                 has_focus: true,
             },
             Instant::now(),
         )?;
         Ok(())
+    }
+
+    pub(super) fn touch_mode(&mut self, in_touch_mode: bool) -> io::Result<()> {
+        self.publish(
+            &Outgoing::TouchMode {
+                event_id: Self::dispatcher_id()?,
+                in_touch_mode,
+            },
+            Instant::now(),
+        )?;
+        Ok(())
+    }
+
+    fn dispatcher_id() -> io::Result<i32> {
+        // r1 IdGenerator::Source::INPUT_DISPATCHER in the top two bits.
+        let mut bytes = [0; 4];
+        crate::platforms::process::entropy(&mut bytes)?;
+        let event_id = (i32::from_ne_bytes(bytes) & 0x3fff_ffff) | 0x4000_0000;
+        Ok(event_id)
     }
 
     // r1 sequence numbers start at 1 and never use 0.

@@ -549,3 +549,64 @@ fn a_non_focusable_window_draws_without_input_authority() {
     );
     assert_eq!(bench.sessions.windows[0].connection.waiting(), 0);
 }
+
+#[test]
+fn only_focus_can_change_the_display_mode_and_the_next_add_inherits_it() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let socket = added.parcel.file.as_ref().unwrap().try_clone().unwrap();
+    let client = PacketStream::new(UnixStream::from(std::os::fd::OwnedFd::from(socket))).unwrap();
+    let mut buffer = [0; 64];
+    bench
+        .sessions
+        .set_touch_mode(&bench.windows, UID, PID, false)
+        .unwrap();
+    assert!(bench.sessions.in_touch_mode());
+    bench.call(RELAYOUT, &received("61"));
+    bench.call(FINISH_DRAWING, &received("64"));
+    client.receive(&mut buffer, false).unwrap().unwrap();
+    for (uid, pid) in [(UID + 1, PID), (UID, PID + 1)] {
+        bench
+            .sessions
+            .set_touch_mode(&bench.windows, uid, pid, false)
+            .unwrap();
+        assert!(bench.sessions.in_touch_mode());
+    }
+    for _ in 0..2 {
+        bench
+            .sessions
+            .set_touch_mode(&bench.windows, UID, PID, false)
+            .unwrap();
+        assert!(!bench.sessions.in_touch_mode());
+    }
+    let packet = client.receive(&mut buffer, false).unwrap().unwrap();
+    let event_id = i32::from_le_bytes(buffer[8..12].try_into().unwrap());
+    assert_eq!(event_id >> 30, 1);
+    let mode = crate::android::display::input_message::Outgoing::TouchMode {
+        event_id,
+        in_touch_mode: false,
+    };
+    assert_eq!(&buffer[..packet.count], mode.encode(2).unwrap());
+    assert_eq!(bench.sessions.windows[0].connection.waiting(), 2);
+    drop(added);
+    drop(client);
+    assert!(
+        bench.sessions.windows[0]
+            .connection
+            .receive(std::time::Instant::now())
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        bench
+            .sessions
+            .set_touch_mode(&bench.windows, UID, PID, true)
+            .is_err()
+    );
+    assert!(!bench.sessions.in_touch_mode());
+    bench.call(REMOVE, &received("80"));
+    let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    assert_eq!(exception(&added), 0);
+    assert_eq!(added.parcel.bytes[4..8], ADD_FLAG_APP_VISIBLE.to_le_bytes());
+}

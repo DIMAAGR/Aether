@@ -242,6 +242,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G10.3i por consumidor](evidencias/169/operacoes-g10.md). Oferta de display e aquisição do callback.
     - [G10.3j por consumidor](evidencias/169/operacoes-g10.md). Consultas ao pacote sem iniciar o SDK sandbox.
     - [G10.3k por consumidor](evidencias/169/operacoes-g10.md). Ofertas da sessão sem inicializar IME ou rede.
+    - [G10.3l por consumidor](evidencias/169/operacoes-g10.md). Modo de toque sob demanda no display do app.
     - [Resultados G10.3b–c](evidencias/169/operacoes-g10.md). Revisão das 43 relações e controles locais do vínculo implementados. Composição das ofertas e validação pendentes.
 - [ ] G11. Regime Híbrido.
 - [ ] G12. Regime QuickCore completo.
@@ -330,6 +331,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G12.5q no modelo](evidencias/169/janelas-g12.md). Consumir respostas da conexão pela espera nativa do compositor, com o prazo do evento mais antigo. Tratar fechamento sem espera ativa, preservar revogação CE e retirar o display se o compositor direto morrer.
     - [G12.5r no modelo](evidencias/169/janelas-g12.md). Derivar a coordenada do gesto do display ativo. Conferir centro, bordas, orientação horizontal e recorte sem mudar as referências do laboratório (AET-170).
     - [G12.5s no modelo](evidencias/169/janelas-g12.md). Entregar teclado e toque localmente após foco, primeiro recibo e validação de camada, processo e canal. Preservar o listener e o formato remoto. Conferir origem, downTime e transformação de escala r1.
+    - [G12.5t no modelo](evidencias/169/janelas-g12.md). Atender leitura e mudança do modo de toque do display da instalação. Exigir foco e identidade do remetente na mudança, publicar InputMessage 7 uma vez, refletir no próximo add e preservar o estado em falha.
     - ativar o registro com a autorização da composição no supervisor;
     - rotear os códigos de sessão para `WindowSessions`, com o contador de nós do compositor;
     - [G12.5f no modelo](evidencias/169/janelas-g12.md). Derivar a admissão remota do Start, conferir a mesma identidade do attach, escala e geometria de bind e launch. Recusar troca de PID no aviso de primeiro desenho e duplicata. Usar captura G9 e controles de plano divergente.

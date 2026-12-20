@@ -90,3 +90,7 @@ G5 e G9 de Counter em cada sessão, IPackageManager do app para system_server. M
 ## G10.3k · Ofertas da sessão sem inicializar IME ou rede
 
 G9 Counter e G10 Calculadora mostram a mesma distribuição por app. Uma chamada por método para accessibility 3/19/25/26, input_method 1/13/25, connectivity 32, network_management 31 e quatro oneway de voiceinteraction 51. A oferta do nó não implica registro do cliente. O método 1 de input_method retém o cliente até morte ou retirada. Calcular a largura de foco só no método 25 de accessibility. Seleção de IME, proxy global, interação por voz e ajustes de acessibilidade fora do recorte excluem a oferta afetada. Nenhum serviço recebe poderes adicionais de rede. Medir em D o cache de bind, consultas de voz fora dele, registro, callback e saída.
+
+## G10.3l · Modo de toque sob demanda no display do app
+
+G9 Counter e G10 org.fossify.math em binder-count-capture-g9.tsv e binder-count-discover-g10.tsv registram 4, 41 e 73 de IWindowManager na abertura, sem 42 ou 44. Em r1, ViewRootImpl.java 6965–6986 e 8914–8921 solicita a transição conforme a entrada. Não antecipar pelo tipo de tecla ou movimento. O pedido usa a conexão já concedida e o retorno finished. Sem novo serviço, canal ou consulta no início. Em D observar mudanças de foco e navegação por teclado e toque.

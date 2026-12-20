@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5t** sobre `950bc550`. [Modo de toque do display por solicitação](../../tasks/evidencias/169/janelas-g12.md), 682 aprovados e nove ignorados. Conferir no G12.4 os ativos de fonte efetivamente acessíveis ao worker e a inicialização sem região de outro domínio.
+
 20/12 · **Etapa C** sobre `5f4f878d`. [Build 65](../../tasks/evidencias/169/regimes.md#build-65) com 680 testes de biblioteca aprovados, nove ignorados, dois controles privados avulsos e 29 testes do painel. Seguir G12.5 com o produtor de modo de toque e G10.3 por consumidor. Sem execução Android.
 
 20/12 · **G12.2ab** sobre `c40f1135`. [Observação privada do Binder direto](../../tasks/evidencias/169/vinculo-g12.md), 680 aprovados e nove ignorados. Reunir a composição posterior ao build 64 no próximo executável experimental. Sem lançamento Android na etapa C.

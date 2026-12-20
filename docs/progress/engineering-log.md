@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Hosted compositor G12.5t (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The focused client can request a touch mode change on the existing input channel. Checked duplicate suppression, identity, channel loss and the next add. 682 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder diagnostics in build 65 (20/12/2026)
 
 [Evidence](../../tasks/evidencias/169/regimes.md#build-65) · Both release builds, version checks, PTY, 680 library tests (nine ignored), two separate private controls, CLI regime selection, 29 dashboard tests and all three Clippy checks passed. Android integration remains pending.

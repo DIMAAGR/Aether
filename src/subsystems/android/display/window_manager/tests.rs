@@ -482,3 +482,37 @@ fn the_first_draw_goes_to_the_retained_activity_handle_once() {
         [(17, crate::android::activity::authority::WINDOW_DRAWN, PID)]
     );
 }
+
+#[test]
+fn touch_mode_requests_are_scoped_and_read_to_completion() {
+    let app = Recorder::default();
+    let mut manager = manager(&app);
+    let mut windows = WindowAuthority::default();
+    let mut next = FIRST_SESSION;
+    let mut compositor = Compositor {
+        windows: &mut windows,
+        display: display(),
+        next_node: &mut next,
+    };
+    for (code, pid, args, expected) in [
+        (SET_IN_TOUCH_MODE, PID, &[0, 0][..], 0),
+        (SET_IN_TOUCH_MODE, PID, &[0], EX_BAD_PARCELABLE),
+        (SET_IN_TOUCH_MODE, PID, &[0, 0, 1], EX_BAD_PARCELABLE),
+        (SET_IN_TOUCH_MODE, PID + 1, &[0, 0], EX_SECURITY),
+        (IS_IN_TOUCH_MODE, PID, &[1], EX_UNSUPPORTED_OPERATION),
+        (IS_IN_TOUCH_MODE, PID, &[0], 0),
+    ] {
+        let mut request = Writer::default();
+        request.interface(DESCRIPTOR);
+        for arg in args {
+            request.i32(*arg);
+        }
+        let reply = manager
+            .answer(&call(NODE, code, pid, &request.bytes, &[]), &mut compositor)
+            .parcel;
+        assert_eq!(exception(&reply), expected);
+        if expected == 0 && code == IS_IN_TOUCH_MODE {
+            assert_eq!(reply.bytes[4..], 1i32.to_le_bytes());
+        }
+    }
+}

@@ -148,18 +148,8 @@ pub(crate) struct Motion {
 pub(crate) enum Outgoing {
     Key(Key),
     Motion(Motion),
-    Focus {
-        event_id: i32,
-        has_focus: bool,
-    },
-    #[cfg_attr(
-        all(not(test), feature = "keystore"),
-        expect(dead_code, reason = "G12.5 touch mode producer")
-    )]
-    TouchMode {
-        event_id: i32,
-        in_touch_mode: bool,
-    },
+    Focus { event_id: i32, has_focus: bool },
+    TouchMode { event_id: i32, in_touch_mode: bool },
 }
 
 struct Body(Vec<u8>);

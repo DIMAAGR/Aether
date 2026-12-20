@@ -80,6 +80,8 @@ pub(crate) const DESCRIPTOR: &str = "android.view.IWindowManager";
 
 const OPEN_SESSION: u32 = 4;
 const GET_CURRENT_ANIMATOR_SCALE: u32 = 41;
+const SET_IN_TOUCH_MODE: u32 = 42;
+const IS_IN_TOUCH_MODE: u32 = 44;
 const HAS_NAVIGATION_BAR: u32 = 73;
 
 const MAX_SESSIONS: usize = 16;
@@ -276,6 +278,32 @@ impl<'a, A: App> WindowManager<'a, A> {
                 finish(&request)?;
                 reply.f32(self.animator_scale);
             }
+            SET_IN_TOUCH_MODE | IS_IN_TOUCH_MODE => {
+                let change = (call.code == SET_IN_TOUCH_MODE)
+                    .then(|| request.i32())
+                    .transpose()
+                    .map_err(malformed)?;
+                let display = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if self.windows.process(call.uid, call.pid).is_none() {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "unknown touch mode caller".into(),
+                    ));
+                }
+                if display != 0 {
+                    return Err(unanswered(format!("touch mode display {display}")));
+                }
+                if let Some(value) = change {
+                    self.windows
+                        .set_touch_mode(compositor.windows, call.uid, call.pid, value != 0)
+                        .map_err(|e| {
+                            Refusal::Exception(EX_ILLEGAL_STATE, format!("touch mode: {e}"))
+                        })?;
+                } else {
+                    reply.i32(i32::from(self.windows.in_touch_mode()));
+                }
+            }
             HAS_NAVIGATION_BAR => {
                 let _display = request.i32().map_err(malformed)?;
                 finish(&request)?;
@@ -399,7 +427,13 @@ impl<'a, A: App> WindowManager<'a, A> {
         let known = if node == self.root {
             matches!(
                 code,
-                OPEN_SESSION | GET_CURRENT_ANIMATOR_SCALE | HAS_NAVIGATION_BAR | PING | INTERFACE
+                OPEN_SESSION
+                    | GET_CURRENT_ANIMATOR_SCALE
+                    | SET_IN_TOUCH_MODE
+                    | IS_IN_TOUCH_MODE
+                    | HAS_NAVIGATION_BAR
+                    | PING
+                    | INTERFACE
             )
         } else {
             self.session(node).is_some()

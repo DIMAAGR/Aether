@@ -13,7 +13,7 @@
 //!   activity, on display 0 and the process's user. The authority opens the
 //!   window (hidden, with the app's compat factor), makes the input channel
 //!   pair, keeps the server end and answers the client end with r1
-//!   `ADD_FLAG_IN_TOUCH_MODE | ADD_FLAG_APP_VISIBLE`.
+//!   `ADD_FLAG_APP_VISIBLE` and the current display touch mode.
 //! - `relayout` (6): visible only. The first one reports
 //!   `RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED`; every one
 //!   answers the frames seen through the app's inverse scale, the
@@ -240,6 +240,7 @@ pub(super) struct WindowSessions<'a, A: App> {
     app: &'a A,
     processes: Vec<Process>,
     windows: Vec<Window>,
+    in_touch_mode: bool,
 }
 
 impl<'a, A: App> WindowSessions<'a, A> {
@@ -248,6 +249,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
             app,
             processes: Vec::new(),
             windows: Vec::new(),
+            // Initial state of the admitted display (r1 add reply 54).
+            in_touch_mode: true,
         }
     }
 
@@ -276,6 +279,35 @@ impl<'a, A: App> WindowSessions<'a, A> {
             self.app.watch(handle)?;
         }
         self.processes.push(process);
+        Ok(())
+    }
+
+    pub(super) fn in_touch_mode(&self) -> bool {
+        self.in_touch_mode
+    }
+
+    pub(super) fn set_touch_mode(
+        &mut self,
+        authority: &WindowAuthority<'_>,
+        uid: u32,
+        pid: u32,
+        enabled: bool,
+    ) -> io::Result<()> {
+        if enabled == self.in_touch_mode {
+            return Ok(());
+        }
+        // The direct profile has no privileged caller or secondary display.
+        // r1 WMS leaves the mode unchanged if the dispatcher denies focus.
+        let Some(target) = authority
+            .scene()
+            .windows
+            .iter()
+            .find(|w| (w.sink.uid, w.sink.pid) == (uid, pid) && authority.permits_input(w))
+        else {
+            return Ok(());
+        };
+        self.target_connection(target)?.touch_mode(enabled)?;
+        self.in_touch_mode = enabled;
         Ok(())
     }
 
@@ -539,7 +571,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
         };
         let insets = InsetsState::for_display(screen.width as i32, screen.height as i32, inverse);
         let (bytes, offsets) = add_to_display_reply(
-            ADD_FLAG_IN_TOUCH_MODE | ADD_FLAG_APP_VISIBLE,
+            ADD_FLAG_APP_VISIBLE
+                | if self.in_touch_mode {
+                    ADD_FLAG_IN_TOUCH_MODE
+                } else {
+                    0
+                },
             &channel,
             &insets,
             1.0,
