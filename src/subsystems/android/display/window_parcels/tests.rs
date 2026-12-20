@@ -206,7 +206,7 @@ fn the_captured_relayout_replies_are_written() {
                 compat_scale: 1.0,
             },
             configurations: [&configurations[0], &configurations[1], &configurations[2]],
-            surface: &surface,
+            surface: Some(&surface),
             insets: InsetsState::for_display(1080, 2400, INVERSE_SCALE),
             sync_seq_id: -1,
             window: &window,

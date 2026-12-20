@@ -446,3 +446,7 @@ Release keystore, logs run-20261220-203100.c4trrcNb (47 testes), 203125.sKqUy3Yf
 ## G12.4ar · Recibos do compositor entre Activities
 
 20/12 · Serial crescente de apresentação, limitado à palavra de 32 bits e conferido também no painel. Estatísticas e liberação Android preservam a numeração da fila de origem. A troca explícita exige base confirmada, ausência de gesto, tecla, resize, painel, espera ou recibo incompleto. Anúncio inicial único. O poll aceita canal pendente da base retida, topo e painel. Filtro duplo corrigido após 204616.SahdZNuI, 44 testes aprovados em 204630.fOWVZgF9 e ambos Clippy em 204700.hDgpMuAB e 204707.nuFE9PUV. A troca durante quadro em trânsito segue bloqueada.
+
+## G12.4as · Retomada após perda da superfície
+
+20/12 · android-15.0.0_r1 ActivityThread.java 5732–5770, ViewRootImpl.java 2572–2605, WindowManagerService.java 2579–2601 e SurfaceControl.java 1350–1396. INVISIBLE/GONE da base retida não devolve objetos. A retomada preserva IWindow e canal, renova compositor e superfície no relayout e só recupera foco em finishDrawing. Teste libera a referência original antes da volta e confirma que a camada antiga não é reutilizada. Release 204851.eWgE1iDf 48 aprovados, um ignorado repetido em 204923.ke9VNKmt, Clippy 204923.LjXTrW8D e 204930.AYphIXUq. Sem prova óptica.

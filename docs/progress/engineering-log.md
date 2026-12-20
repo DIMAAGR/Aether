@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Renew the stopped window surface only on the returning layout (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests, the separate Calculator menu replay and both Clippy profiles passed. Returning layout acquired a new surface on the original channel in the model.
+
 ### AET-169 · Keep Metal receipts monotonic across independent Android producers (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 44 compositor and Binder domain tests passed. Both Clippy profiles passed. No Metal session run.

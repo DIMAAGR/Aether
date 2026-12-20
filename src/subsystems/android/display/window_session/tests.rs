@@ -1148,6 +1148,13 @@ fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
                         .all(|w| !bench.windows.permits_input(w))
                 );
                 assert!(bench.sessions.owns_handle(17));
+                let (mut body, objects) = msg("61");
+                assert_ne!(exception(&bench.call(RELAYOUT, &msg("61"))), 0);
+                let visibility = body.len() - 16;
+                body[visibility..visibility + 4].copy_from_slice(&4i32.to_le_bytes());
+                let hidden = bench.call(RELAYOUT, &(body, objects));
+                assert_eq!(exception(&hidden), 0);
+                assert!(hidden.parcel.offsets.is_empty());
                 assert_ne!(
                     exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &msg("54"))),
                     0
@@ -1163,7 +1170,28 @@ fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
             assert!(bench.sessions.processes.is_empty());
             assert!(app.forgotten.borrow().contains(&(handle as u32, true)));
         } else {
+            bench.windows.released_reference(original);
+            let channel = bench.sessions.windows[0].token;
             switch(&mut bench, 18, 17, true).unwrap();
+            assert!(
+                bench
+                    .windows
+                    .scene()
+                    .windows
+                    .iter()
+                    .all(|w| !bench.windows.permits_input(w))
+            );
+            assert_eq!(
+                exception(&bench.call(RELAYOUT, &translated("61", Some(17)))),
+                0
+            );
+            assert_eq!(
+                bench
+                    .call(FINISH_DRAWING, &translated("64", Some(17)))
+                    .drawn,
+                Some(PID)
+            );
+            assert_eq!(bench.sessions.windows[0].token, channel);
             assert!(switch(&mut bench, 17, 18, true).is_err());
             let active: Vec<_> = bench
                 .windows
@@ -1173,7 +1201,9 @@ fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
                 .filter(|w| bench.windows.permits_input(w))
                 .map(|w| w.layer)
                 .collect();
-            assert_eq!(active, [original]);
+            assert_eq!(active, [bench.sessions.windows[0].app.surface]);
+            assert_ne!(active[0], original);
+            assert!(bench.windows.scene().owner(original).is_none());
             assert_eq!(bench.sessions.windows[0].client, WINDOW);
             bench.sessions.revoke_all(&mut bench.windows);
         }

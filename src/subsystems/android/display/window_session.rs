@@ -16,7 +16,7 @@
 //!   pair, keeps the server end and answers the client end with r1
 //!   `ADD_FLAG_APP_VISIBLE` and the current display touch mode.
 //! - `relayoutAsync` (7) updates an existing layout without returning a surface.
-//! - `relayout` (6): visible only. The first one reports
+//! - `relayout` (6): a stopped base gets no surface. The first one reports
 //!   `RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED`; every one
 //!   answers the frames seen through the app's inverse scale, the
 //!   configurations, the surface and the insets.
@@ -77,7 +77,7 @@ const VISIBLE: i32 = 0;
 // hardware accelerated window.
 const TRANSLUCENT: i32 = -3;
 const PER_USER_RANGE: u32 = 100_000;
-/// One base window per activity; a process runs one activity here.
+/// One base per Activity, with at most one retained caller per process.
 const MAX_WINDOWS: usize = 8;
 
 const EX_SECURITY: i32 = -1;
@@ -185,6 +185,7 @@ struct Window {
     shown: bool,
     /// The inactive base owns its original Activity watch until restored or removed.
     background: Option<u32>,
+    returning: bool,
     back: Option<BackCallback>,
 }
 
@@ -196,6 +197,30 @@ struct Layout {
 }
 
 impl Window {
+    fn renew_surface(&mut self, compositor: &mut Compositor<'_, '_>) -> Result<(), Refusal> {
+        let composer = compositor.node()?;
+        let windows = &mut compositor.windows;
+        let app = windows
+            .open_app_window(
+                &self.title,
+                TYPE_BASE_APPLICATION,
+                self.uid,
+                self.pid,
+                self.factor,
+                compositor.display,
+            )
+            .map_err(|err| refused(EX_ILLEGAL_STATE, format!("returning window: {err:?}")))?;
+        if !windows.connect(composer, self.pid, self.uid) {
+            windows.close_app_window(app);
+            return Err(refused(EX_ILLEGAL_STATE, "returning composer"));
+        }
+        windows.close_app_window(self.app);
+        windows.disconnect(self.composer);
+        self.app = app;
+        self.composer = composer;
+        Ok(())
+    }
+
     fn show(&self, extent: [i32; 2], compositor: &mut Compositor<'_, '_>) -> Result<(), Refusal> {
         let sink = scene::InputSink {
             uid: self.uid,
@@ -419,10 +444,6 @@ impl<'a, A: App> WindowSessions<'a, A> {
             if first.background != Some(next)
                 || first.session != top.session
                 || first.connection.broken()
-                || !compositor
-                    .windows
-                    .scene()
-                    .may_submit(first.app.surface, first.uid, first.pid)
             {
                 return Err(PermissionDenied.into());
             }
@@ -449,11 +470,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if !returning {
             self.app.watch(next)?;
         }
-        let switch = compositor.windows.switch_base(
-            source.app,
-            target.as_ref().map(|w| w.app),
-            compositor.display,
-        );
+        let switch = compositor.windows.hide_base(source.app, compositor.display);
         if let Err(e) = switch {
             if !returning {
                 self.app.forget(next, false)?;
@@ -466,14 +483,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
         process.activity_token = Binder::Handle(next);
         if let Some(parent) = target {
             parent.background = None;
-            source.connection.focus(false)?;
-            compositor
-                .windows
-                .focus_app_window(parent.app, || parent.connection.focus(true))?;
-        } else {
-            source.connection.focus(false)?;
+            // ViewRootImpl.setWindowStopped destroys its surface. Keep
+            // polling the same channel, and renew the producer on relayout.
+            parent.layout = None;
+            parent.returning = true;
+            parent.shown = false;
         }
-        Ok(())
+        source.connection.focus(false)
     }
 
     pub(super) fn in_touch_mode(&self) -> bool {
@@ -510,7 +526,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
     pub(super) fn shown_connections(&mut self) -> impl Iterator<Item = &mut Connection> {
         self.windows
             .iter_mut()
-            .filter(|w| w.shown)
+            .filter(|w| w.shown || w.returning)
             .map(|w| &mut w.connection)
     }
 
@@ -848,6 +864,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             layout: None,
             shown: false,
             background: None,
+            returning: false,
             back: None,
         };
         let channel = InputChannel {
@@ -903,7 +920,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
-        if window.background.is_some() {
+        let stopped = window.background.is_some();
+        if stopped && !matches!(visibility, 4 | 8) {
             return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
         }
         let attached = window
@@ -911,7 +929,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .as_ref()
             .is_some_and(|a| a.kind == dialog::TYPE_APPLICATION_SUB_PANEL);
         if let Some(attrs) = &params {
-            if !attached && attrs.token != process.activity_token {
+            if !attached
+                && attrs.token
+                    != window
+                        .background
+                        .map_or(process.activity_token, Binder::Handle)
+            {
                 return Err(refused(EX_ILLEGAL_ARGUMENT, "changed activity token"));
             }
             if let Some(initial) = &window.dialog_params {
@@ -936,7 +959,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(refused(EX_ILLEGAL_STATE, "async before first layout"));
         }
         let stale = window.layout.is_some_and(|previous| previous.seq > seq);
-        if !stale && visibility != VISIBLE {
+        if !stale && !stopped && visibility != VISIBLE {
             return Err(refused(EX_UNSUPPORTED_OPERATION, "hidden window"));
         }
         let inverse = 1. / window.factor;
@@ -948,7 +971,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED
         };
         let frame = match window.layout {
-            Some(previous) if stale => previous.frame,
+            Some(previous) if stale || stopped => previous.frame,
             previous => {
                 let (extent, frame) = if let Some(dialog) = window.dialog {
                     let attrs = params
@@ -978,6 +1001,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     (geometry.buffer_size, geometry.client_frame)
                 } else {
                     let extent = window.frame_extent(params.as_ref(), requested, full)?;
+                    if window.returning && previous.is_none() {
+                        window.renew_surface(compositor)?;
+                    }
                     if window.shown && previous.is_some_and(|old| old.extent != extent) {
                         window.show(extent, compositor)?;
                     }
@@ -1024,7 +1050,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 compat_scale: 1.0,
             },
             configurations: [&layout.global, &layout.activity, &layout.activity],
-            surface: &surface,
+            surface: (!stopped).then_some(&surface),
             insets: InsetsState::for_display(screen.width as i32, screen.height as i32, inverse),
             sync_seq_id: -1,
             window: &layout.window_info(),
@@ -1083,6 +1109,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     return Err(error);
                 }
                 Ok(())
+            } else if window.returning {
+                window.connection.focus(true)
             } else {
                 window.connection.initial_focus()
             }
@@ -1092,6 +1120,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(refused(EX_ILLEGAL_STATE, format!("focus: {error}")));
         }
         window.shown = true;
+        window.returning = false;
         Ok(window.dialog.is_none().then_some(window.pid))
     }
 

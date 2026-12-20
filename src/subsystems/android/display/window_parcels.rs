@@ -541,7 +541,7 @@ pub(crate) struct Relayout<'a> {
     pub(crate) frames: ClientWindowFrames,
     /// Global, override and merged.
     pub(crate) configurations: [&'a Configuration; 3],
-    pub(crate) surface: &'a SurfaceControl,
+    pub(crate) surface: Option<&'a SurfaceControl>,
     pub(crate) insets: InsetsState,
     pub(crate) sync_seq_id: i32,
     pub(crate) window: &'a ActivityWindowInfo,
@@ -556,7 +556,12 @@ impl Relayout<'_> {
         for configuration in self.configurations {
             configuration.write(&mut writer);
         }
-        self.surface.write(&mut writer, &mut offsets);
+        if let Some(surface) = self.surface {
+            surface.write(&mut writer, &mut offsets);
+        } else {
+            // r1 SurfaceControl with no native object. No Binder grants.
+            writer.string8(None).i32(0).i32(0).i32(0);
+        }
         self.insets.write(&mut writer);
         writer.i32(-1); // no controls
         writer.i32(self.sync_seq_id);
