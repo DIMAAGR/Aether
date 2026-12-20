@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5o** sobre `7871133b`. [Reserva consumida pela abertura direta](../../tasks/evidencias/169/janelas-g12.md), 645 aprovados e oito ignorados. G9.8 · integrar o ciclo do processo com o atendimento da atividade, preservando a recusa de saída prematura. Ligar o broker com reserva em G12.
+
 20/12 · **G12.5n** sobre `93d660d0`. [Reserva de janela antes do PID](../../tasks/evidencias/169/janelas-g12.md), 645 aprovados e oito ignorados. G12.5o · consumir a reserva e o plano juntos na abertura direta.
 
 20/12 · **G12.2f** sobre `e3f3d7d8`. [Plano direto e aquisição dos canais](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.5n · desfazer a dependência circular entre o registro de installd, a prontidão do broker e o PID da janela. Adiar a entrega da projeção até o token da autoridade.

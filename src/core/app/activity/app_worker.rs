@@ -7,12 +7,12 @@ use super::{
 };
 use crate::android::{
     activity::{
-        authority::{Start, initial_launch},
+        authority::{Start, WindowReservation, initial_launch},
         bind::BindApplication,
         configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
         transaction::LaunchActivity,
     },
-    display::DisplayConfiguration,
+    display::{DisplayConfiguration, PrivateDisplay},
     package::{
         Manifest,
         parcel_info::{ApplicationInfo, ProviderInfo},
@@ -180,6 +180,7 @@ pub(super) struct VisualProfile {
 /// The worker PID is unknown until spawn. No handles are valid before the
 /// activity endpoint is registered in this session.
 pub(super) struct InitialActivity {
+    display: DisplayConfiguration,
     bind: BindApplication,
     launch: LaunchActivity,
     settings: (ProviderInfo, SettingsAuthority),
@@ -265,6 +266,7 @@ impl InitialActivity {
             window,
         )?;
         Ok(Self {
+            display: profile.display,
             bind,
             launch,
             settings,
@@ -425,6 +427,28 @@ impl<'a> DirectLaunch<'a> {
         self.initial.log_plan();
     }
 
+    /// The supervisor takes the unique grant before starting the broker.
+    /// This consumes the opening so no second display can be substituted.
+    #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
+    pub(super) fn reserve(self) -> io::Result<(ReservedLaunch<'a>, PrivateDisplay)> {
+        let mut display = crate::display::private_display(self.initial.display)?;
+        let windows = WindowReservation::reserve(self.code.app(), &mut display)?;
+        Ok((
+            ReservedLaunch {
+                launch: self,
+                windows,
+            },
+            display,
+        ))
+    }
+}
+
+pub(super) struct ReservedLaunch<'a> {
+    launch: DirectLaunch<'a>,
+    windows: WindowReservation,
+}
+
+impl ReservedLaunch<'_> {
     #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
     pub(super) fn start(
         self,
@@ -435,28 +459,42 @@ impl<'a> DirectLaunch<'a> {
         trace: bool,
         endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
     ) -> io::Result<(Worker, Start)> {
-        let app = self.code.app();
-        self.lease.binding.checked(store)?;
-        let command =
-            self.code
-                .admit_direct(store, &self.lease.root, &self.owner, witness, |installed| {
-                    reuse::measure(trace, logs, "app", || {
-                        app_snapshot::create(logs, installed, projection)
-                    })?;
-                    WorkerSpec {
-                        logs,
-                        store,
-                        installed,
-                        app,
-                        // A single worker per fresh private domain.
-                        sequence: 1,
-                        counter_text: false,
-                        trace,
-                    }
-                    .command(endpoints)
+        let Self { launch, windows } = self;
+        windows.configuration()?;
+        let app = launch.code.app();
+        launch.lease.binding.checked(store)?;
+        let command = launch.code.admit_direct(
+            store,
+            &launch.lease.root,
+            &launch.owner,
+            witness,
+            |installed| {
+                reuse::measure(trace, logs, "app", || {
+                    app_snapshot::create(logs, installed, projection)
                 })?;
-        self.lease.binding.checked(store)?;
-        self.initial.spawn(command)
+                WorkerSpec {
+                    logs,
+                    store,
+                    installed,
+                    app,
+                    // A single worker per fresh private domain.
+                    sequence: 1,
+                    counter_text: false,
+                    trace,
+                }
+                .command(|| {
+                    windows.configuration()?;
+                    endpoints()
+                })
+            },
+        )?;
+        launch.lease.binding.checked(store)?;
+        windows.configuration()?;
+        let (worker, mut start) = launch.initial.spawn(command)?;
+        // The hosted product currently has no animation disable policy.
+        // Running reaps the child if the compositor disappeared meanwhile.
+        start.bind_windows(windows, false)?;
+        Ok((worker, start))
     }
 }
 
@@ -653,41 +691,61 @@ mod tests {
                 matches!(invalid.spawn(command), Err(e) if e.kind() == io::ErrorKind::PermissionDenied)
             );
         }
-        visual_request::with_installed_code(|store, lease, code| {
-            let owner = [7; 16];
-            private_files::publish(&lease.root, b"identity", &owner, false)?;
-            let launch = DirectLaunch::new(prepare(original)?, code, lease, owner)?;
-            let data = store.join("data").metadata()?;
-            let grant = install_receipt::Grant::default();
-            let mut sender = grant.issue()?;
-            sender.write_all(b"ICE1")?;
-            sender.write_all(&data.dev().to_le_bytes())?;
-            sender.write_all(&data.ino().to_le_bytes())?;
-            drop(sender);
-            let witness = grant.register(&lease.root)?;
-            // Only the installed code exists. No CE/DE directories,
-            // projection files or channels may be created by this attempt.
-            let paths = include_str!(
-                "../../../../tests/differential/activity-system-server-classpath.lock"
-            );
-            let manifest = paths
-                .lines()
-                .filter_map(|row| row.split_whitespace().nth(1))
-                .map(|path| {
-                    format!(
-                        "file {path} {} 1000 1000 0644\nfs {path} 1\n",
-                        "0".repeat(64)
-                    )
-                })
-                .collect::<String>();
-            let projection = app_snapshot::Projection::freeze(&manifest)?;
-            let logs = store.join("absent");
-            assert!(
-                matches!(launch.start(store,&logs,&projection,witness,false,|| panic!("premature endpoints")),Err(e) if e.kind()==io::ErrorKind::NotFound)
-            );
-            assert!(!logs.exists());
-            Ok(())
-        })?;
+        for revoke in [false, true] {
+            visual_request::with_installed_code(|store, lease, code| {
+                let owner = [7; 16];
+                private_files::publish(&lease.root, b"identity", &owner, false)?;
+                let launch = DirectLaunch::new(prepare(original)?, code, lease, owner)?;
+                let (launch, display) = launch.reserve()?;
+                assert_eq!(display.view().configuration(), Some(original));
+                let publication = display.windows.as_ref().unwrap();
+                assert_eq!(publication.app, app);
+                if revoke {
+                    display.revocation().revoke();
+                }
+                let data = store.join("data").metadata()?;
+                let grant = install_receipt::Grant::default();
+                let mut sender = grant.issue()?;
+                sender.write_all(b"ICE1")?;
+                sender.write_all(&data.dev().to_le_bytes())?;
+                sender.write_all(&data.ino().to_le_bytes())?;
+                drop(sender);
+                let witness = grant.register(&lease.root)?;
+                // Only the installed code exists. No CE/DE directories,
+                // projection files or channels may be created by this attempt.
+                let paths = include_str!(
+                    "../../../../tests/differential/activity-system-server-classpath.lock"
+                );
+                let manifest = paths
+                    .lines()
+                    .filter_map(|row| row.split_whitespace().nth(1))
+                    .map(|path| {
+                        format!(
+                            "file {path} {} 1000 1000 0644\nfs {path} 1\n",
+                            "0".repeat(64)
+                        )
+                    })
+                    .collect::<String>();
+                let projection = app_snapshot::Projection::freeze(&manifest)?;
+                let logs = store.join("absent");
+                let expected = if revoke {
+                    io::ErrorKind::NotConnected
+                } else {
+                    io::ErrorKind::NotFound
+                };
+                let outcome = launch.start(store, &logs, &projection, witness, false, || {
+                    panic!("premature endpoints")
+                });
+                assert!(matches!(outcome,Err(e) if e.kind()==expected));
+                assert!(matches!(
+                    publication.plan.try_recv(),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected)
+                ));
+                assert!(publication.registered.send(()).is_err());
+                assert!(!logs.exists());
+                Ok(())
+            })?;
+        }
         let mut wrong = sleeper(17);
         wrong.app = VisualFixture::Input.app();
         assert!(prepare(original)?.spawn(wrong).is_err());

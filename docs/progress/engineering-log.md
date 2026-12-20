@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Hosted compositor G12.5o (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The direct opening owns one window reservation, checked before endpoint acquisition and spawn. Revoked and missing storage paths closed the handoff without acquiring endpoints. 645 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Hosted compositor G12.5n (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Separated private display reservation from worker identity delivery. Window manager construction now requires an admitted offer. Tested early registration, revocation and cancellation. 645 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

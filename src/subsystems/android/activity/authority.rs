@@ -145,6 +145,14 @@ pub(crate) struct WindowReservation {
 }
 
 impl WindowReservation {
+    pub(crate) fn configuration(
+        &self,
+    ) -> io::Result<crate::android::display::DisplayConfiguration> {
+        self.view
+            .configuration()
+            .ok_or(io::ErrorKind::NotConnected.into())
+    }
+
     pub(crate) fn reserve(
         app: AdmittedApp,
         display: &mut crate::android::display::PrivateDisplay,
@@ -279,10 +287,7 @@ impl Start {
         if self.compositor_registered.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        let configuration = reservation
-            .view
-            .configuration()
-            .ok_or(io::ErrorKind::NotConnected)?;
+        let configuration = reservation.configuration()?;
         // WindowManagerService.getCurrentAnimatorScale and WindowManager.fixScale.
         // The session supplies the effective power policy, never an app value.
         let animator_scale = if animations_disabled {

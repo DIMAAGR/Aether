@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5o](../../tasks/evidencias/169/janelas-g12.md) · O plano direto cria o display com a mesma configuração lógica que gerou o vínculo e consome a abertura ao reservar a janela.
+
 [AET-169 · G12.5n](../../tasks/evidencias/169/janelas-g12.md) · A composição reserva o display por aplicativo e só entrega a projeção do processo após a admissão, sem bloquear o compositor.
 
 [AET-169 · G12.2f](../../tasks/evidencias/169/vinculo-g12.md) · O plano instalado mantém código, autoridade de atividade e reserva de volume juntos até o início do worker.
