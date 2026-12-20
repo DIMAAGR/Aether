@@ -556,9 +556,32 @@ mod publication_tests {
         let screen = crate::android::display::DisplayConfiguration::new(1080, 2400, 420).unwrap();
         let mut clean = captured_start();
         clean.bind.services.retain(|(name, _)| name != "window");
+        let app = crate::android::visual_fixture::VisualFixture::Counter.app();
+        let other = crate::android::admission::AdmittedApp::all()
+            .find(|v| *v != app)
+            .unwrap();
+        let mut plan = crate::display::private_display(screen).unwrap();
+        assert!(clean.prepare_windows(app, &mut plan, f32::NAN).is_err());
+        assert!(clean.prepare_windows(other, &mut plan, 1.).is_err());
+        assert!(plan.windows.is_none());
+        clean.prepare_windows(app, &mut plan, 1.).unwrap();
+        assert_eq!(
+            clean
+                .prepare_windows(app, &mut plan, 1.)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::AlreadyExists
+        );
+        let mut revoked = crate::display::private_display(screen).unwrap();
+        revoked.revocation().revoke();
+        assert_eq!(
+            clean
+                .prepare_windows(app, &mut revoked, 1.)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::NotConnected
+        );
         let mut ready = ActivityAuthority::new(&publisher, clean, Box::new(|_, _, _| -1));
-        assert!(ready.prepare_windows(screen, f32::NAN).is_err());
-        let plan = ready.prepare_windows(screen, 1.).unwrap();
         let _owner = ready.arm_finish(Duration::from_secs(15)).unwrap();
         assert!(ready.run_until_destroyed().is_err());
         fn sendable<T: Send + 'static>(_: T) {}

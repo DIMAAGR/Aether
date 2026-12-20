@@ -55,6 +55,11 @@ impl DisplayConfiguration {
 /// Unique, non-cloneable grant. Moving it into the authenticated endpoint
 /// binds its lifetime to that channel, including an incomplete handshake.
 pub struct PrivateDisplay {
+    // Moved once into the compositor after broker authorization.
+    pub(crate) windows: Option<(
+        super::admission::AdmittedApp,
+        Box<window_manager::HostedWindows>,
+    )>,
     pub(crate) preview: Option<(UnixStream, Option<UnixStream>)>,
     identity: [u8; 16],
     configuration: DisplayConfiguration,
@@ -74,6 +79,7 @@ impl PrivateDisplay {
             identity,
             configuration,
             preview: None,
+            windows: None,
             disconnection: Arc::new(reader.into()),
             lifetime: Arc::new(Mutex::new(Some(writer))),
             vsync_connections: Arc::new(AtomicUsize::new(0)),
@@ -187,7 +193,7 @@ impl DisplayView {
         self.lifetime.strong_count() != 0
     }
 
-    fn configuration(&self) -> Option<DisplayConfiguration> {
+    pub(crate) fn configuration(&self) -> Option<DisplayConfiguration> {
         let lifetime = self.lifetime.upgrade()?;
         lifetime
             .lock()

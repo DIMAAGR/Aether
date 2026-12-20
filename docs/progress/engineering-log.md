@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Hosted compositor G12.5l (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The supervisor hands the admitted plan to the existing compositor after display authorization. Preparation moved before registration to remove a startup cycle found by inspection. 617 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Hosted compositor G12.5k (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Both native endpoints verify the supervisor PID through the kernel after the handshake. Neither replaces a process-table entry when opening or disconnecting. 616 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -640,13 +640,28 @@ impl Authority {
         drop(lease);
     }
 
-    pub(super) fn authorize_display(&self, principal: FixturePrincipal) -> std::io::Result<()> {
-        let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
-        if policy.manage_display(principal)? {
-            Ok(())
-        } else {
-            Err(std::io::ErrorKind::PermissionDenied.into())
+    pub(super) fn authorize_display(
+        &mut self,
+        principal: FixturePrincipal,
+        plan: Option<AdmittedApp>,
+    ) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        let expected = match principal {
+            FixturePrincipal::SystemServer => None,
+            FixturePrincipal::HostedActivity(app) => Some(app),
+            _ => return Err(ErrorKind::PermissionDenied.into()),
+        };
+        if expected != plan
+            || !self
+                .policy
+                .get_mut()
+                .map_err(|_| ErrorKind::Other)?
+                .manage_display(principal)?
+        {
+            return Err(ErrorKind::PermissionDenied.into());
         }
+        self.hosted_windows = plan;
+        Ok(())
     }
 
     pub(super) fn require_verity_policy(&self, principal: FixturePrincipal) -> std::io::Result<()> {
@@ -1704,6 +1719,34 @@ fn hosted_generation_reaches_only_the_live_reader_after_fd_policy() {
     let mut queries = Vec::new();
     policy.read_to_end(&mut queries).unwrap();
     assert_eq!(queries, frame.repeat(2));
+}
+
+#[test]
+fn only_the_authorized_display_owner_can_enable_window_channels() {
+    use FixturePrincipal::*;
+    let mut apps = AdmittedApp::all();
+    let app = apps.next().unwrap();
+    let other = apps.next().unwrap();
+    let (channel, mut policy) = UnixStream::pair().unwrap();
+    channel
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut broker = Authority::new(channel, None).unwrap();
+    policy.write_all(&[1, 1, 0, 1, 1, 1]).unwrap();
+    for (owner, plan) in [
+        (SystemServer, Some(app)),
+        (HostedActivity(other), Some(app)),
+        (HostedActivity(app), None),
+        (SurfaceFlinger, None),
+        (HostedActivity(app), Some(app)),
+    ] {
+        assert!(broker.authorize_display(owner, plan).is_err());
+        assert!(broker.hosted_windows.is_none());
+    }
+    broker
+        .authorize_display(HostedActivity(app), Some(app))
+        .unwrap();
+    assert_eq!(broker.hosted_windows, Some(app));
 }
 
 #[test]

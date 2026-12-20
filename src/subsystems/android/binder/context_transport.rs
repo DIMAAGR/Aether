@@ -564,7 +564,7 @@ fn request_artd(mut control: &UnixStream) -> io::Result<Option<UnixStream>> {
 
 fn validate_activity_roles(
     roles: impl Iterator<Item = FixturePrincipal> + Clone,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     // The reference session cannot coexist with a hosted activity owner.
     let mut owners = roles.clone().filter_map(|role| match role {
         FixturePrincipal::HostedActivity(app) => Some(app),
@@ -584,8 +584,9 @@ fn validate_activity_roles(
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 #[test]
@@ -605,8 +606,8 @@ fn the_activity_endpoint_has_one_client_and_excludes_the_reference() {
     ] {
         assert!(validate_activity_roles(denied.into_iter()).is_err());
     }
-    assert!(validate_activity_roles([host, client].into_iter()).is_ok());
-    assert!(validate_activity_roles([SystemServer, client].into_iter()).is_ok());
+    assert!(validate_activity_roles([host, client].into_iter()).unwrap());
+    assert!(!validate_activity_roles([SystemServer, client].into_iter()).unwrap());
 }
 
 pub(crate) fn supervise(
@@ -618,14 +619,16 @@ pub(crate) fn supervise(
     mut artd: Option<UnixStream>,
     activity_launch: Option<(UnixStream, Option<UnixStream>)>,
 ) -> io::Result<()> {
-    validate_activity_roles(participants.iter().map(|(_, role, _)| *role))?;
-    if let Some((index, _)) = &display {
-        if !participants
-            .get(*index)
-            .is_some_and(|(_, role, _)| matches!(role, FixturePrincipal::SystemServer))
-        {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+    let hosted = validate_activity_roles(participants.iter().map(|(_, role, _)| *role))?;
+    if hosted
+        && (readiness.is_none()
+            || activity_launch.is_some()
+            || display.is_none()
+            || participants
+                .iter()
+                .any(|(_, role, _)| matches!(role, FixturePrincipal::SurfaceFlinger)))
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
     }
     let (mut property_channel, readiness) = match readiness {
         Some((stream, property)) => {
@@ -643,8 +646,15 @@ pub(crate) fn supervise(
         authority.activity_launch = Some(channel);
         authority.package_offers = offers.map(super::offers::PackageOffers::new);
     }
-    if let Some((index, _)) = &display {
-        authority.authorize_display(participants[*index].1)?;
+    if let Some((index, grant)) = &display {
+        let owner = participants
+            .get(*index)
+            .ok_or(io::ErrorKind::PermissionDenied)?
+            .1;
+        if grant.windows.is_some() && !grant.active() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        authority.authorize_display(owner, grant.windows.as_ref().map(|(app, _)| *app))?;
     }
     let compositor = if property_channel.is_some() {
         display
@@ -663,14 +673,16 @@ pub(crate) fn supervise(
                 } else {
                     None
                 };
-                UnixStream::pair().map(|(server, client)| (display.view(), server, client, preview))
+                let windows = display.windows.take().map(|(_, plan)| plan);
+                UnixStream::pair()
+                    .map(|(server, client)| (display.view(), server, client, preview, windows))
             })
             .transpose()?
     } else {
         None
     };
     std::thread::scope(|scope| {
-        let compositor = compositor.map(|(display, server, client, preview)| {
+        let compositor = compositor.map(|(display, server, client, preview, windows)| {
             let authority = &authority;
             let endpoint = scope.spawn(move || {
                 serve(
@@ -687,7 +699,12 @@ pub(crate) fn supervise(
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
                 if display.alive() {
-                    crate::subsystems::android::display::serve(client, display, preview, None)
+                    crate::subsystems::android::display::serve(
+                        client,
+                        display,
+                        preview,
+                        windows.map(|plan| *plan),
+                    )
                 } else {
                     Ok(())
                 }

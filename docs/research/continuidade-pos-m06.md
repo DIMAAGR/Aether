@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5l** sobre `6ac6b3ec`. [Plano do display no supervisor](../../tasks/evidencias/169/janelas-g12.md), 617 aprovados e oito ignorados. Ordenar a aquisição de SurfaceFlingerAIDL pelo publicador. A composição do processo permanece pendente.
+
 20/12 · **G12.5k** sobre `323ee1df`. [Canais locais e PID do supervisor](../../tasks/evidencias/169/janelas-g12.md), 616 aprovados e oito ignorados. Vincular o plano de janelas ao display concedido, conferir política e passar a projeção ao compositor no supervisor.
 
 20/12 · **G12.4j** sobre `0192cade`. [Mapa de fontes no broker](../../tasks/evidencias/169/vinculo-g12.md), 615 aprovados e oito ignorados. Seguir com a identidade local no supervisor da G12.5 e a entrega do plano ao compositor.

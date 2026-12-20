@@ -145,6 +145,42 @@ impl Start {
         Ok(FixturePrincipal::HostedActivity(app))
     }
 
+    fn check_window_start(&self) -> io::Result<()> {
+        if !self.valid_target() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if self.bind.services.iter().any(|(name, _)| name == "window") {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        Ok(())
+    }
+
+    /// Prepare before the supervisor starts. Registration needs the running
+    /// manager, whereas the supervisor already needs the display grant.
+    pub(crate) fn prepare_windows(
+        &self,
+        app: AdmittedApp,
+        display: &mut crate::android::display::PrivateDisplay,
+        animator_scale: f32,
+    ) -> io::Result<()> {
+        self.check_window_start()?;
+        self.host_principal(app)?;
+        if display.windows.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let configuration = display
+            .view()
+            .configuration()
+            .ok_or(io::ErrorKind::NotConnected)?;
+        let windows = crate::android::display::window_manager::HostedWindows::prepare(
+            self,
+            configuration,
+            animator_scale,
+        )?;
+        display.windows = Some((app, Box::new(windows)));
+        Ok(())
+    }
+
     pub(crate) fn register(
         &self,
         channel: std::os::unix::net::UnixStream,
@@ -289,37 +325,11 @@ impl ActivityAuthority<'_, HostService> {
         result.and(drained)
     }
 
-    fn check_window_start(&self) -> io::Result<()> {
-        if self.state != State::Starting || !self.start.valid_target() {
+    pub(crate) fn publish_window(&mut self) -> io::Result<()> {
+        if self.state != State::Starting {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        if self
-            .start
-            .bind
-            .services
-            .iter()
-            .any(|(name, _)| name == "window")
-        {
-            return Err(io::ErrorKind::AlreadyExists.into());
-        }
-        Ok(())
-    }
-
-    pub(crate) fn prepare_windows(
-        &self,
-        display: crate::android::display::DisplayConfiguration,
-        animator_scale: f32,
-    ) -> io::Result<crate::android::display::window_manager::HostedWindows> {
-        self.check_window_start()?;
-        crate::android::display::window_manager::HostedWindows::prepare(
-            &self.start,
-            display,
-            animator_scale,
-        )
-    }
-
-    pub(crate) fn publish_window(&mut self) -> io::Result<()> {
-        self.check_window_start()?;
+        self.start.check_window_start()?;
         let window = crate::android::display::window_manager::publish(self.app)?;
         self.start
             .bind

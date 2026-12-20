@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5l](../../tasks/evidencias/169/janelas-g12.md) · Start prepara a projeção no display ativo antes de registrar a atividade e o supervisor só a move ao compositor após conferir o par e a política.
+
 [AET-169 · G12.5k](../../tasks/evidencias/169/janelas-g12.md) · A saudação dos dois endpoints locais exige o PID atual e a confirmação do processo pelo kernel do macOS.
 
 [AET-169 · G12.4j](../../tasks/evidencias/169/vinculo-g12.md) · O broker restringe a região de fontes do vínculo hospedado ao mesmo par de autoridade e app admitido usado pela geração.

@@ -79,3 +79,9 @@ A preparação entrega ao compositor apenas a identidade do publicador e do proc
 A saudação dos dois endpoints locais exige o PID atual e a confirmação do processo pelo kernel do macOS. Os canais do compositor e da atividade não criam pipes de saída nem ocupam entradas de processos Android. O teste com UnixStream, PID adulterado e membro prévio do mesmo PID preserva o registro após os dois encerramentos. Outros workers mantêm a regra existente de admissão.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (616 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 001719.cp8QhupH, 001719.RnA9TDyK, 001758.tmQ8X7vI e 001807.1Ahht6mp. Saídas zero. Sem boot ou aceite.
+
+## Plano do display no supervisor (G12.5l)
+
+Start prepara a projeção no display ativo antes de registrar a atividade e o supervisor só a move ao compositor após conferir o par e a política. A primeira versão exigia o publicador antes do supervisor, criando um ciclo. Mesmo com 617 testes e Clippy verdes (001909.2O2ds9wM, 001909.rp8TY7dw, 001947.3hIZTLT9, 001956.zFQfBRD0), a preparação passou para Start. O grant permanece único, com a configuração recebida. A concessão hospedada exige manager com prontidão, sem controlador de launch da referência ou segundo compositor. As consultas add, find e binder call de manage_display continuam obrigatórias. Controles de duplicidade, papel indevido, revogação, app e política simulada. Falta a composição em core/app e o ordenamento da publicação.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (617 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 002006.qoejefIG, 002006.H7UcuGze, 002044.UhlrPt0Z e 002053.HpHmjxvA. Saídas zero. Sem boot ou aceite.

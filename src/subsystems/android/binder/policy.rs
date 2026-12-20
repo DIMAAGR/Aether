@@ -151,7 +151,11 @@ impl Policy {
     }
 
     pub(super) fn manage_display(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
-        if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != 1000 {
+        if !matches!(
+            principal,
+            FixturePrincipal::SystemServer | FixturePrincipal::HostedActivity(_)
+        ) || principal.uid() != 1000
+        {
             return Ok(false);
         }
         let caller = principal.context();
