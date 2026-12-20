@@ -1,6 +1,6 @@
 //! Read package identities from verified PackageManager ABX, without converting
 //! modified UTF-8 or treating an unrelated nested package as the platform.
-use super::super::binary_xml::{Attributes, flat_record, named_records};
+use super::super::binary_xml::{Attributes, Records, named_records, records_with_flat_entry};
 use super::app_info::{PackageState, default_se_info};
 use std::io;
 
@@ -24,11 +24,34 @@ pub(crate) fn framework_time(bytes: &[u8]) -> io::Result<Option<u64>> {
     }
 }
 
+const SHELL: &[u8] = b"com.android.shell";
+
+/// ActivityRecord.getFilteredReferrer and AppsFilterBase. For this product,
+/// only the pinned core shell identity can be exposed to an ordinary app.
+/// This check never grants privileges or authorizes an incoming caller.
+fn core_shell(packages: &Records<'_>, shared: &Records<'_>) -> bool {
+    let Some(shell) = packages.get(SHELL) else {
+        return false;
+    };
+    let uid = 2000u32.to_be_bytes();
+    let expected = Some(&(6, uid.as_slice()));
+    shell.get(b"codePath".as_slice()) == Some(&(2, b"/system/priv-app/Shell".as_slice()))
+        && shell.get(b"sharedUserId".as_slice()) == expected
+        && ![b"userId".as_slice(), b"appId", b"sharedUserAppId"]
+            .iter()
+            .any(|key| shell.contains_key(*key))
+        && shared
+            .get(b"android.uid.shell".as_slice())
+            .and_then(|row| row.get(b"userId".as_slice()))
+            == expected
+}
+
 /// The identity fields written by Settings.writePackageLPr for a regular
 /// user-0 app. They do not grant execution, permissions, or data access.
 #[derive(Debug, PartialEq)]
 struct Installation<'a> {
     uid: u32,
+    core_shell: bool,
     code_path: &'a str,
     updated: i64,
     abi: Option<&'a str>,
@@ -111,10 +134,16 @@ fn installation<'a>(
     };
     Ok(Installation {
         uid,
+        core_shell: core_shell(&records, &shared),
         code_path,
         updated: time(fields, b"ut")?,
         abi,
     })
+}
+
+pub(crate) struct LaunchState {
+    pub(crate) package: PackageState,
+    pub(crate) shell_visible: bool,
 }
 
 pub(crate) fn package_state(
@@ -123,17 +152,26 @@ pub(crate) fn package_state(
     package: &str,
     version: i64,
     target_sdk: u16,
-) -> io::Result<PackageState> {
+) -> io::Result<LaunchState> {
     let record = installation(packages, package, version, target_sdk)?;
-    let (first_install_time, stopped) = user_state(restrictions, package)?;
-    Ok(PackageState {
-        app_id: record.uid as i32,
-        code_path: record.code_path.into(),
-        first_install_time,
-        stopped,
-        last_update_time: record.updated,
-        primary_cpu_abi: record.abi.map(str::to_owned),
-        se_info: default_se_info(target_sdk.into()),
+    let users = records_with_flat_entry(
+        restrictions,
+        b"pkg",
+        b"package-restrictions",
+        package.as_bytes(),
+    )?;
+    let (first_install_time, stopped) = user_state(&users, package)?;
+    Ok(LaunchState {
+        shell_visible: record.core_shell && shell_installed(&users),
+        package: PackageState {
+            app_id: record.uid as i32,
+            code_path: record.code_path.into(),
+            first_install_time,
+            stopped,
+            last_update_time: record.updated,
+            primary_cpu_abi: record.abi.map(str::to_owned),
+            se_info: default_se_info(target_sdk.into()),
+        },
     })
 }
 
@@ -148,11 +186,30 @@ fn time(fields: &Attributes<'_>, key: &[u8]) -> io::Result<i64> {
     Ok(millis)
 }
 
+/// The captured installed shell has only ordinary metadata. Unknown
+/// restrictions, hidden, instant and uninstalled states suppress disclosure.
+/// Component overrides do not change the visibility of the package itself.
+fn shell_installed(users: &Records<'_>) -> bool {
+    users.get(SHELL).is_some_and(|row| {
+        row.iter().all(|(&key, &(kind, _))| {
+            matches!(
+                (key, kind),
+                (b"name", 2)
+                    | (b"first-install-time", 9)
+                    | (b"ceDataInode" | b"deDataInode", 8)
+                    | (b"install-reason", 6)
+            )
+        })
+    })
+}
+
 /// Only the default user state emitted by Settings.writePackageRestrictionsLPr
 /// and the two first-launch markers are supported. Do not clear either here.
-fn user_state(bytes: &[u8], package: &str) -> io::Result<(i64, bool)> {
-    let fields = flat_record(bytes, b"pkg", b"package-restrictions", package.as_bytes())?;
-    for (&key, &(kind, _)) in &fields {
+fn user_state(users: &Records<'_>, package: &str) -> io::Result<(i64, bool)> {
+    let fields = users
+        .get(package.as_bytes())
+        .ok_or(io::ErrorKind::NotFound)?;
+    for (&key, &(kind, _)) in fields {
         match (key, kind) {
             (b"name", 2)
             | (b"first-install-time", 9)
@@ -171,7 +228,7 @@ fn user_state(bytes: &[u8], package: &str) -> io::Result<(i64, bool)> {
     if !stopped && fields.contains_key(b"nl".as_slice()) {
         return Err(io::ErrorKind::Unsupported.into());
     }
-    Ok((time(&fields, b"first-install-time")?, stopped))
+    Ok((time(fields, b"first-install-time")?, stopped))
 }
 
 #[cfg(test)]
@@ -221,7 +278,55 @@ mod tests {
     }
 
     #[test]
+    fn shell_referrer_requires_both_core_identity_and_user_installation() {
+        let id = 2000u32.to_be_bytes();
+        let mut packages = Records::new();
+        let mut shared = Records::new();
+        let mut users = Records::new();
+        assert!(!core_shell(&packages, &shared));
+        assert!(!shell_installed(&users));
+        let shell = packages.entry(SHELL).or_default();
+        shell.insert(b"codePath", (2, b"/system/priv-app/Shell"));
+        shell.insert(b"sharedUserId", (6, &id));
+        assert!(!core_shell(&packages, &shared));
+        shared
+            .entry(b"android.uid.shell")
+            .or_default()
+            .insert(b"userId", (6, &id));
+        assert!(core_shell(&packages, &shared));
+        for (key, value) in [
+            (b"userId".as_slice(), (6, id.as_slice())),
+            (b"sharedUserId", (6, &[0, 0, 0, 1])),
+            (b"codePath", (2, b"/data/app/Shell")),
+        ] {
+            let mut other = packages.clone();
+            other.get_mut(SHELL).unwrap().insert(key, value);
+            assert!(!core_shell(&other, &shared));
+        }
+        users.entry(SHELL).or_default().insert(b"name", (2, SHELL));
+        assert!(shell_installed(&users));
+        for (key, kind) in [
+            (b"hidden".as_slice(), 12),
+            (b"inst", 13),
+            (b"instant-app", 12),
+        ] {
+            let mut restricted = users.clone();
+            restricted.get_mut(SHELL).unwrap().insert(key, (kind, &[]));
+            assert!(!shell_installed(&restricted));
+        }
+    }
+
+    #[test]
     fn user_restrictions_are_not_lost_at_admission() {
+        let user_state = |bytes: &[u8], package: &str| {
+            let users = records_with_flat_entry(
+                bytes,
+                b"pkg",
+                b"package-restrictions",
+                package.as_bytes(),
+            )?;
+            super::user_state(&users, package)
+        };
         let parse = |extra: &[u8]| user_state(&restrictions(extra), "dev.test");
         assert_eq!(parse(&[]).unwrap(), (31, false));
         let mut markers = Vec::new();
@@ -274,12 +379,15 @@ mod tests {
             installation(&valid, "dev.test", 7, 35).unwrap(),
             Installation {
                 uid: 10023,
+                core_shell: false,
                 code_path: &path,
                 updated: 42,
                 abi: None,
             }
         );
         let state = package_state(&valid, &restrictions(&[]), "dev.test", 7, 35).unwrap();
+        assert!(!state.shell_visible);
+        let state = state.package;
         assert_eq!(state.app_id, 10023);
         assert_eq!(state.first_install_time, 31);
         assert_eq!(state.last_update_time, 42);

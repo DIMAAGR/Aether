@@ -59,15 +59,13 @@ pub(super) fn named_records<'a>(
 /// A consumer without component-level overrides must not silently discard
 /// child elements of its record. Unrelated records may have children.
 #[cfg(feature = "keystore")]
-pub(super) fn flat_record<'a>(
+pub(super) fn records_with_flat_entry<'a>(
     bytes: &'a [u8],
     element: &[u8],
     parent: &[u8],
     name: &[u8],
-) -> io::Result<Attributes<'a>> {
-    read_records(bytes, element, Some(parent), Some(name), None)?
-        .remove(name)
-        .ok_or(io::ErrorKind::NotFound.into())
+) -> io::Result<Records<'a>> {
+    read_records(bytes, element, Some(parent), Some(name), None)
 }
 
 /// SettingsState writes a second top-level section for banned namespace

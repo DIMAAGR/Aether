@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4y** sobre `940059ab`. [Visibilidade da origem no registro do lançamento](../../tasks/evidencias/169/vinculo-g12.md), 642 aprovados e oito ignorados. G12.4z · compor a preparação da CLI com InitialActivity e conferir o ponto de parada anterior ao processo.
+
 20/12 · **G12.4x** sobre `e451d15e`. [Memória reduzida por consumidor](../../tasks/evidencias/169/vinculo-g12.md), 641 aprovados e oito ignorados. G12.4y · determinar visibilidade do shell no registro ABX já verificado.
 
 20/12 · **G12.4w** sobre `57a7720e`. [Configuração inicial da sessão visual](../../tasks/evidencias/169/vinculo-g12.md), 640 aprovados e oito ignorados. G12.4x · resolver propriedades do lançamento por consumidor e determinar a origem visível do shell no registro de pacotes.

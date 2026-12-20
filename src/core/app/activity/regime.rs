@@ -121,7 +121,10 @@ pub(super) fn quickcore(
             "quickcore · instalação temporária aguarda o escritor de pacotes (G6.7). Nenhum processo Android foi iniciado.",
         ));
     };
-    let state = installed_state(lease, owner, app).map_err(|e| {
+    let package::settings::LaunchState {
+        package: state,
+        shell_visible,
+    } = installed_state(lease, owner, app).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
     })?;
     if logs == LaunchLogs::Full {
@@ -198,7 +201,7 @@ pub(super) fn quickcore(
         || Ok(reader.get_int("ro.debuggable")? == Some(1)),
     )?;
     if logs == LaunchLogs::Full {
-        println!("quickcore · launcher · lowRam={low_ram}");
+        println!("quickcore · launcher · lowRam={low_ram} · shell visível={shell_visible}");
         println!(
             "quickcore · coreSettings · {} entradas para o vínculo · provedor {}",
             session.binding.core.len(),
@@ -267,11 +270,11 @@ fn installed_state(
     lease: &volume::Lease,
     owner: [u8; 16],
     app: AdmittedApp,
-) -> io::Result<package::app_info::PackageState> {
+) -> io::Result<package::settings::LaunchState> {
     let volume = &lease.root;
     let (code, version) = visual_request::verified_code(volume, app)?;
     let record = package_cache::installed_state(volume, owner, app)?;
-    let path = format!("{}/base.apk", record.code_path);
+    let path = format!("{}/base.apk", record.package.code_path);
     let named = app_snapshot::source(volume, &path)?;
     package_cache::same_version(&version, &named.metadata()?)?;
     package_cache::same_version(&version, &code.metadata()?)?;

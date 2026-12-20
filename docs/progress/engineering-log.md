@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Shell referrer visibility G12.4y (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Reused verified ABX tables to filter the shell referrer. Inspected the G9 shell identity separately. 642 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Launcher memory policy G12.4x (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Resolved low RAM lazily with the shared boolean parser. The separate pinned profile test passed. 641 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

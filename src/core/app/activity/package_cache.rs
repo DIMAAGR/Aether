@@ -423,7 +423,7 @@ pub(super) fn installed_state(
     volume: &File,
     owner: [u8; 16],
     app: AdmittedApp,
-) -> io::Result<crate::android::package::app_info::PackageState> {
+) -> io::Result<settings::LaunchState> {
     let store = verified_store(volume, owner)?;
     settings::package_state(
         &store.read(b"/data/system/packages.xml")?,
