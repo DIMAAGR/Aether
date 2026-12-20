@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2k](../../tasks/evidencias/169/vinculo-g12.md) · O broker valida os quatro pedidos de IVold para CE interno pelo nó primário antes da política Binder.
+
 [AET-169 · G12.2j](../../tasks/evidencias/169/vinculo-g12.md) · A reserva possui o canal de installd e recusa a segunda emissão.
 
 [AET-169 · G12.2i](../../tasks/evidencias/169/vinculo-g12.md) · A abertura instalada usa OPN1 após ICE1 e um pedido O no canal privado, separado do APP1 de criação.

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Internal storage admission G12.2k (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Restricted hosted IVold access to canonical internal CE requests. A socket test now waits for EOF. An unrelated CPU timing assertion passed on isolated and full reruns. 652 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Installed app data G12.2j (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The reserved launch owns the producer channel and passes the pinned data directory to installd. Tests inspect command construction and cancellation without starting a service. 650 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

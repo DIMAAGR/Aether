@@ -874,7 +874,15 @@ impl Authority {
         if parcel.tube.is_some() || parcel.input_channel {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        if !activity_peers(endpoint.principal, target.principal) {
+        let storage = hosted_storage_call(
+            endpoint.principal,
+            target.principal,
+            node.binder,
+            code,
+            flags,
+            &parcel,
+        );
+        if !storage && !activity_peers(endpoint.principal, target.principal) {
             return Err(ErrorKind::PermissionDenied.into());
         }
         source.window_add = window_add(
@@ -1001,6 +1009,7 @@ impl Authority {
             }
         }
         if flags & super::parcel::CLEAR_BUF != 0
+            && !storage
             && !(matches!(endpoint.principal, super::FixturePrincipal::SystemServer)
                 && matches!(
                     target.principal,
@@ -1436,6 +1445,46 @@ fn profile_lookup_is_specific_to_service_and_package() {
             profile_request(&w.bytes, FixturePrincipal::ActivityProbe).unwrap_or(false),
             expected
         );
+    }
+}
+
+// A synchronous IVold call is the sole storage exception. Ordinary
+// Binder call and object transfer policy still apply after this check.
+fn hosted_storage_call(
+    sender: FixturePrincipal,
+    receiver: FixturePrincipal,
+    node: u64,
+    code: u32,
+    flags: u32,
+    parcel: &Parcel,
+) -> bool {
+    matches!(
+        (sender, receiver),
+        (FixturePrincipal::HostedActivity(_), FixturePrincipal::Vold)
+    ) && node == super::host_service::NODE
+        && flags == (super::parcel::ACCEPT_FDS | super::parcel::CLEAR_BUF)
+        && crate::android::vold::matches_storage_request(code, parcel)
+}
+
+#[test]
+fn hosted_storage_does_not_grant_general_peer_access() {
+    use super::parcel::{ACCEPT_FDS, CLEAR_BUF, ONE_WAY};
+    use FixturePrincipal::*;
+    let app = AdmittedApp::all().next().unwrap();
+    let owner = HostedActivity(app);
+    assert!(!activity_peers(owner, Vold));
+    let flags = ACCEPT_FDS | CLEAR_BUF;
+    for code in [1, 4, 6, 48] {
+        let parcel = crate::android::vold::storage_request(code).unwrap();
+        let check =
+            |from, to, node, flags| hosted_storage_call(from, to, node, code, flags, &parcel);
+        assert!(check(owner, Vold, 1, flags));
+        assert!(!check(Vold, owner, 1, flags));
+        assert!(!check(VisualProbe(app), Vold, 1, flags));
+        assert!(!check(owner, Keystore, 1, flags));
+        assert!(!check(owner, Vold, 2, flags));
+        assert!(!check(owner, Vold, 1, ACCEPT_FDS));
+        assert!(!check(owner, Vold, 1, flags | ONE_WAY));
     }
 }
 

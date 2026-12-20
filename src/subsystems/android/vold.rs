@@ -183,6 +183,47 @@ pub fn observe(
     HostClient::new(Domain::remote(channel, principal)?).call_by_name("vold", DESCRIPTOR, code)
 }
 
+// User 0, already provisioned, internal CE only. There is no volume
+// publication or key material in this operation.
+const OPEN_STORAGE: [u32; 4] = [SET_LISTENER, RESET, USER_ADDED, PREPARE_USER_STORAGE];
+
+pub(crate) fn storage_request(code: u32) -> Option<Parcel> {
+    let mut out = Writer::default();
+    out.interface(DESCRIPTOR);
+    let mut offsets = Vec::new();
+    match code {
+        SET_LISTENER => super::binder::host_service::push_binder(
+            &mut out,
+            &mut offsets,
+            super::activity::authority::STORAGE_LISTENER_NODE,
+        ),
+        RESET => (),
+        USER_ADDED => {
+            out.i32(0).i32(0).i32(-1);
+        }
+        PREPARE_USER_STORAGE => {
+            out.i32(-1).i32(0).i32(2);
+        }
+        _ => return None,
+    }
+    let mut request = Parcel::new(out.bytes, offsets);
+    request.clear = true;
+    Some(request)
+}
+
+// Before object translation, only the original local listener is valid.
+pub(crate) fn matches_storage_request(code: u32, parcel: &Parcel) -> bool {
+    OPEN_STORAGE.contains(&code)
+        && parcel.clear
+        && parcel.file.is_none()
+        && parcel.region.is_none()
+        && parcel.tube.is_none()
+        && !parcel.input_channel
+        && storage_request(code).is_some_and(|expected| {
+            expected.bytes == parcel.bytes && expected.offsets == parcel.offsets
+        })
+}
+
 fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
     if call.pid == 0 || call.uid != 1000 || call.security_context != b"u:r:system_server:s0\0" {
         return Err(SECURITY);
@@ -447,6 +488,36 @@ impl Service for Vold<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_internal_ce_sequence_matches_the_private_operation() {
+        for code in OPEN_STORAGE {
+            let mut parcel = storage_request(code).unwrap();
+            assert!(matches_storage_request(code, &parcel));
+            for i in 0..parcel.bytes.len() {
+                parcel.bytes[i] ^= 1;
+                assert!(!matches_storage_request(code, &parcel));
+                parcel.bytes[i] ^= 1;
+            }
+            parcel.offsets.push(0);
+            assert!(!matches_storage_request(code, &parcel));
+            parcel.offsets.pop();
+            parcel.clear = false;
+            assert!(!matches_storage_request(code, &parcel));
+            parcel.clear = true;
+            parcel.file = Some(std::sync::Arc::new(File::open("/dev/null").unwrap()));
+            assert!(!matches_storage_request(code, &parcel));
+        }
+        for code in [
+            MONITOR,
+            USER_STARTED,
+            FSTRIM,
+            SET_CE_STORAGE_PROTECTION,
+            KEYGUARD_CHANGED,
+        ] {
+            assert!(storage_request(code).is_none());
+        }
+    }
 
     #[test]
     fn private_launch_requires_reset_and_replay_and_revokes_on_second_reset() {

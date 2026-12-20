@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2k** sobre `27ee424d`. [Escopo da preparação de armazenamento interno](../../tasks/evidencias/169/vinculo-g12.md), 652 aprovados e oito ignorados. G12.2l · enviar a sequência e verificar a concessão privada da mesma sessão.
+
 20/12 · **G12.2j** sobre `1d018dbf`. [Produtor ligado à reserva instalada](../../tasks/evidencias/169/vinculo-g12.md), 650 aprovados e oito ignorados. G12.2k · preservar a autorização do domínio e a ordem entre ICE1, preparação CE por IVold e abertura.
 
 20/12 · **G12.2i** sobre `1201bcb2`. [Comprovante de abertura sob demanda](../../tasks/evidencias/169/vinculo-g12.md), 650 aprovados e oito ignorados. G12.2j · prender a ponta emissora e o descritor do volume à reserva de abertura.

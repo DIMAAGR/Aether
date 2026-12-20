@@ -62,6 +62,8 @@ const CALLER_INFO_TOKEN: u64 = 7;
 const CONNECTION_NODE: u64 = 8;
 /// Anonymous IContentProvider returned to this process by activity 30.
 pub(crate) const SETTINGS_NODE: u64 = CONNECTION_NODE + 1;
+/// Private death anchor for the internal CE lease, never published by name.
+pub(crate) const STORAGE_LISTENER_NODE: u64 = SETTINGS_NODE + 1;
 
 // IActivityManager.
 const ATTACH_APPLICATION: u32 = 25;

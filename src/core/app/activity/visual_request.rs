@@ -851,6 +851,9 @@ mod tests {
                 let app = code.app();
                 let result = code.admit_direct(root, volume, &owner, witness, |pin| {
                     let (client, server) = UnixStream::pair()?;
+                    // A concurrent fork may retain the writer until exec.
+                    // Require actual EOF within the bound, never WouldBlock.
+                    server.set_read_timeout(Some(Duration::from_secs(2)))?;
                     peer = Some(server);
                     match fault {
                         "late_apk" => private_files::set_attribute(pin, INODE, b"changed")?,
@@ -879,7 +882,6 @@ mod tests {
                 );
                 drop(result);
                 if let Some(mut peer) = peer {
-                    peer.set_nonblocking(true)?;
                     assert_eq!(peer.read(&mut [0])?, 0);
                 }
                 Ok(())
