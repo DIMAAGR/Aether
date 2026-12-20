@@ -10,7 +10,7 @@ import bench_regimes as bench
 
 def output(regime):
     return (f"bench · {regime} · 0.10.4 (build 81) · PID 7 · pressão inicial Normal · "
-            "energia ao fim lowpowermode=0\nbench maxima 4 9\nbench memory 600 500 na 4 8 2 5\n"
+            "energia ao fim lowpowermode=0\nbench phases_ns 0 10 20 30 40 50 60 70 420\nbench maxima 4 9\nbench memory 600 500 na 4 8 2 5\n"
             "bench startup_ns=700 shutdown_ns=110\n")
 
 
@@ -28,6 +28,15 @@ class Regimes(unittest.TestCase):
                       text + "failed", text + text, text.split("bench memory")[0]):
             with self.assertRaises(ValueError):
                 bench.parse(wrong, "quickcore")
+
+    def test_startup_intervals(self):
+        text = output("hybrid")
+        _, sample, _ = bench.parse(text, "hybrid")
+        self.assertEqual(sample["frame_to_metal_ns"], 420)
+        self.assertEqual(sample["preparation_ns"], 0)
+        for tail in ("", "421", "-420", "420 0", "530"):
+            with self.assertRaises(ValueError):
+                bench.parse(text.replace("420", tail), "hybrid")
 
     def test_nearest_rank_and_unknown_shared_pages(self):
         self.assertIsNone(bench.summary([1, None]))

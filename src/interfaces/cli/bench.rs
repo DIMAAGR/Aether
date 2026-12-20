@@ -5,6 +5,18 @@ use std::{
     process::{Command, Stdio},
 };
 
+const PHASES: [&str; 9] = [
+    "preparação",
+    "serviços até spawn",
+    "criação do processo",
+    "processo e ART até attach",
+    "attach até bind",
+    "vínculo até finishAttach",
+    "despacho da Activity",
+    "Activity até quadro recebido",
+    "quadro até Metal",
+];
+
 const MIB: f64 = 1_048_576.;
 fn mib(bytes: u64) -> f64 {
     bytes as f64 / MIB
@@ -29,20 +41,10 @@ pub(super) fn single(
         sample.pressure,
         startup::power_mode()
     );
-    for (name, ns) in [
-        "preparação",
-        "serviços até spawn",
-        "criação do processo",
-        "processo e ART até attach",
-        "attach até bind",
-        "vínculo até finishAttach",
-        "despacho da Activity",
-        "Activity até quadro recebido",
-        "quadro até Metal",
-        "encerramento após coleta",
-    ]
-    .iter()
-    .zip(sample.intervals_ns)
+    for (name, ns) in PHASES
+        .into_iter()
+        .chain(["encerramento após coleta"])
+        .zip(sample.intervals_ns)
     {
         println!("  {name} {:.3} ms", ms(ns));
     }
@@ -107,6 +109,11 @@ pub(super) fn single(
         .map(|n| format!("{:.2} MiB", mib(n)))
         .unwrap_or_else(|| "n/d".into());
     println!("compartilhada estimada em repouso · {shared} · separada do total físico");
+    print!("bench phases_ns");
+    for duration in &sample.intervals_ns[..PHASES.len()] {
+        print!(" {duration}");
+    }
+    println!();
     println!("bench maxima {} {}", m.max_processes, m.max_threads);
     println!(
         "bench memory {} {} {} {} {} {} {}",
@@ -134,6 +141,22 @@ fn result(stdout: &[u8]) -> Option<(i64, i64)> {
         .split_once(" shutdown_ns=")?;
     let pair = (a.parse().ok()?, b.parse().ok()?);
     (pair.0 > 0 && pair.1 >= 0).then_some(pair)
+}
+
+fn phase_result(stdout: &[u8], total: i64) -> Option<[i64; PHASES.len()]> {
+    let line = std::str::from_utf8(stdout).ok()?.lines().rev().nth(3)?;
+    let mut fields = line.strip_prefix("bench phases_ns ")?.split(' ');
+    let mut phases = [0; PHASES.len()];
+    let mut sum = 0_i64;
+    for phase in &mut phases {
+        let field = fields.next()?;
+        if !field.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *phase = field.parse().ok()?;
+        sum = sum.checked_add(*phase)?;
+    }
+    (fields.next().is_none() && sum == total).then_some(phases)
 }
 
 fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 9]> {
@@ -180,6 +203,7 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
         .stderr(Stdio::inherit())
         .stdin(Stdio::inherit());
     let (mut launches, mut shutdowns) = (Vec::new(), Vec::new());
+    let mut phases: [Vec<i64>; PHASES.len()] = Default::default();
     let mut memory: [Vec<i64>; 9] = Default::default();
     for i in 1..=n {
         println!("execução {i}/{n}");
@@ -188,12 +212,16 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
         io::stdout().write_all(&output.stdout)?;
         if output.status.success()
             && let Some((a, b)) = result(&output.stdout)
+            && let Some(intervals) = phase_result(&output.stdout, a)
             && let Some(values) = memory_result(&output.stdout)
         {
             for (column, value) in memory.iter_mut().zip(values) {
                 if let Some(n) = value {
                     column.push(n);
                 }
+            }
+            for (column, value) in phases.iter_mut().zip(intervals) {
+                column.push(value);
             }
             launches.push(a);
             shutdowns.push(b);
@@ -206,7 +234,10 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
     }
     println!("amostras válidas {}/{n}", launches.len());
     let complete = launches.len() == usize::from(n);
-    for (label, values) in [("CLI → Metal", launches), ("encerramento", shutdowns)] {
+    for (label, values) in [("CLI → Metal", launches), ("encerramento", shutdowns)]
+        .into_iter()
+        .chain(PHASES.into_iter().zip(phases))
+    {
         if let Some([min, mean, median, p95, max]) = stats(values) {
             println!(
                 "{label} (ms) · mínimo {min:.3} · média {mean:.3} · mediana {median:.3} · p95 {p95:.3} · máximo {max:.3}"
@@ -263,6 +294,28 @@ fn summary(mut ns: Vec<i64>, unit: f64) -> Option<[f64; 5]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn phases_cover_startup_exactly() {
+        let parse = |s| {
+            phase_result(
+                format!("bench phases_ns {s}\ncounts\nmemory\ntiming\n").as_bytes(),
+                36,
+            )
+        };
+        assert_eq!(
+            parse("0 1 2 3 4 5 6 7 8"),
+            Some([0, 1, 2, 3, 4, 5, 6, 7, 8])
+        );
+        for invalid in [
+            "1 2 3 4 5 6 7 8",
+            "0 1 2 3 4 5 6 7 8 0",
+            "-1 2 2 3 4 5 6 7 8",
+            "0 1 2 3 4 5 6 7 9",
+            "9223372036854775807 1 2 3 4 5 6 7 8",
+        ] {
+            assert_eq!(parse(invalid), None);
+        }
+    }
     #[test]
     fn startup_summary_uses_nearest_rank_and_both_middle_samples() {
         assert_eq!(stats(vec![]), None);

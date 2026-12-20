@@ -1,5 +1,7 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+G12.2al · Na CLI e no comparador de G, preservar nanossegundos das nove fases observáveis em cada amostra, conferir soma contra CLI → Metal e agregar cada coluna. Controlar truncamento, sinal, excesso e inclusão acidental de teardown. Sem alterar o supervisor ou repetir lançamentos na etapa C.
+
 **G12.2ak.** O ? na conferência dos logs gerenciados podia sair antes de Scratch::finish. Separar o resultado da validação da política de retenção e continuar recusando a amostra com erro. Manter os fluxos obrigatórios da Activity e do apresentador, e do servidor quando presente. O filtro de erro deve preservar exceções não capturadas, sem converter avisos em falha nem expor dados além do solicitado. Controles locais e matriz futura de D com e sem evidência.
 
 **G12.2aj.** No laboratório, uma entrada real com --bench -l por caso, SystemServer → Hybrid → QuickCore, repetir a ordem sem sobreposição. Sessões completas pelo executor comum, mesma identificação de build, pressão inicial e energia final. Exigir 60 s de ociosidade por sessão. Guardar tempos brutos, memória e contagens em unidades inteiras. Relatar mínimo, média, mediana, p95, p99, máximo e desvio padrão da população. Controles sintéticos para mudança de regime, metadados incompletos, ordenação, truncamento, páginas indisponíveis e falha fatal. A comparação do app em G depende de D–F. Não misturar amostras com e sem coleta de evidência ou inferir equivalência com b55 por duração total.

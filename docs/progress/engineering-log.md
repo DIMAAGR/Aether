@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Summarize measured startup intervals across repeated launches (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Nine CLI tests and six comparator tests passed along with both Clippy profiles. Timing columns must sum to the observed launch. No performance claims.
+
 ### AET-169 · Require benchmark diagnostics before discarding transient logs (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/043/cli.md). Transient log checks now require applicable worker streams and surface failures before cleanup. Nine diagnostics tests, four startup tests and both release Clippy profiles passed. Synthetic exceptions were intentional.

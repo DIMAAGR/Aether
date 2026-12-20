@@ -20,7 +20,9 @@ import suite_store
 REGIMES = ("systemserver", "hybrid", "quickcore")
 COLUMNS = ("startup_ns", "shutdown_ns", "peak_bytes", "idle_bytes", "shared_bytes",
            "peak_processes", "peak_threads", "idle_processes", "idle_threads",
-           "max_processes", "max_threads")
+           "max_processes", "max_threads", "preparation_ns", "services_ns", "spawn_ns",
+           "process_to_attach_ns", "attach_to_bind_ns", "bind_to_finish_attach_ns",
+           "activity_dispatch_ns", "activity_to_frame_ns", "frame_to_metal_ns")
 HEADER = re.compile(
     r"bench · (\w+) · (\d+\.\d+\.\d+ \(build [1-9]\d*\)) · PID ([1-9]\d*) · "
     r"pressão inicial (Normal|Warning|Critical) · energia ao fim "
@@ -36,7 +38,8 @@ def parse(output, regime):
     counts = re.fullmatch(r"bench maxima (\d+) (\d+)", lines[-3])
     memory = re.fullmatch(r"bench memory (\d+) (\d+) (na|\d+) (\d+) (\d+) (\d+) (\d+)", lines[-2])
     timing = re.fullmatch(r"bench startup_ns=(\d+) shutdown_ns=(\d+)", lines[-1])
-    if not counts or not memory or not timing:
+    phases = re.fullmatch(r"bench phases_ns ([0-9]+(?: [0-9]+){8})", lines[-4])
+    if not phases or not counts or not memory or not timing:
         raise ValueError("incomplete bench result")
     values = [None if value == "na" else int(value)
               for group in (timing, memory, counts) for value in group.groups()]
@@ -44,6 +47,10 @@ def parse(output, regime):
     if not (start > 0 and peak >= rest > 0 and mt >= pt >= pp > 0 and mt >= it >= ip > 0
             and mt >= mp >= max(pp, ip)):
         raise ValueError("inconsistent counters")
+    intervals = list(map(int, phases[1].split()))
+    if sum(intervals) != start or start > 2**63 - 1:
+        raise ValueError("inconsistent startup phases")
+    values.extend(intervals)
     return (header[2], header[4], header[5]), dict(zip(COLUMNS, values, strict=True)), int(header[3])
 
 

@@ -128,3 +128,7 @@ Mac ARM64, python3 -B -m unittest discover -s tasks/evidencias/169 -p bench_regi
 ## G12.2ak · Diagnóstico antes do descarte
 
 20/12 · Mac ARM64. Nos três regimes o bench exige stderr do app e da janela e apresentação e revogação no stdout da janela. S/H exigem também managed.stderr. Erros de coleta chegam ao filtro antes da remoção com --no-evidence. A instalação sem janela permanece independente. Em ~/.local/share/aether-context-tools/logs/run-20261220-, 200329.pGn4L757 passou 9 testes de diagnóstico, inclusive ausências, descarte e exceção intencional reproduzida em stderr, 200423.BRevGKaG passou 4 de startup e 200423.hiKWdHTz e 200433.YY8qxMUQ passaram Clippy release com keystore e padrão. Sem execução de APK.
+
+## G12.2al · Distribuição por fase
+
+20/12 · CLI e laboratório G conferem os nove intervalos em ns antes de agregar. A soma deve coincidir com a apresentação menos a entrada. O período até attach inclui o ART e o restante da preparação no processo. Shutdown continua separado. Mac ARM64, logs locais run-20261220-200637.09G4bJgr (6 testes Python), 200638.RvBjiE7z (9 CLI), 200717.8G30LQax e 200718.lWv1qFa2 (Clippy release keystore e padrão). Controles de cardinalidade, sinal, soma e overflow. Sem medições novas.
