@@ -43,11 +43,15 @@ impl Running {
         Ok(())
     }
 
-    pub(super) fn finish(mut self, timeout: Duration) -> io::Result<()> {
+    pub(super) fn finish(self, timeout: Duration) -> io::Result<()> {
+        self.wait_success("check-policy", timeout)
+    }
+
+    pub(super) fn wait_success(mut self, name: &str, timeout: Duration) -> io::Result<()> {
         let status = process::wait_for_exit(&mut self.0, timeout, [], |_, _| {})?
             .ok_or(io::ErrorKind::TimedOut)?;
         if !status.success() {
-            return Err(io::Error::other(format!("check-policy: {status}")));
+            return Err(io::Error::other(format!("{name}: {status}")));
         }
         Ok(())
     }

@@ -204,10 +204,6 @@ pub(super) struct InitialActivity {
     permissions: Permissions,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "AET-169 G12 visual composition")
-)]
 impl InitialActivity {
     pub(super) fn prepare(
         profile: VisualProfile,
@@ -375,10 +371,6 @@ struct Worker {
 }
 
 impl Worker {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "AET-169 G12 visual composition")
-    )]
     fn require_live(&mut self) -> io::Result<()> {
         if let Some(status) = self.child.0.try_wait()? {
             return Err(io::Error::new(
@@ -398,10 +390,6 @@ impl Worker {
 
     /// QuickCore owns the child through wait. The reference adapter has
     /// its own T command and cannot manufacture this drain confirmation.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "QuickCore worker composition AET-169 G12")
-    )]
     fn stop_after_drain(
         &mut self,
         drained: crate::android::activity::authority::DrainedActivity,
@@ -447,7 +435,6 @@ impl<'a> DirectLaunch<'a> {
 
     /// The supervisor takes the unique grant before starting the broker.
     /// This consumes the opening so no second display can be substituted.
-    #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
     pub(super) fn reserve(self) -> io::Result<(ReservedLaunch<'a>, PrivateDisplay)> {
         let mut display = crate::display::private_display(self.initial.display)?;
         let windows = WindowReservation::reserve(self.code.app(), &mut display)?;
@@ -486,7 +473,6 @@ pub(super) fn start_service(mut command: Command, logs: &Path, name: &str) -> io
 }
 
 impl ReservedLaunch<'_> {
-    #[expect(dead_code, reason = "G12 private domain supervisor")]
     pub(super) fn open(
         self,
         store: &Path,
@@ -522,7 +508,6 @@ impl ReservedLaunch<'_> {
 
     /// Only the worker of this opening receives the producer. The app
     /// never inherits the volume root or the witness channel.
-    #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
     pub(super) fn installd(&self, store: &Path, client: UnixStream) -> io::Result<Command> {
         self.windows.configuration()?;
         let launch = &self.launch;
@@ -548,7 +533,6 @@ impl ReservedLaunch<'_> {
         Ok(command)
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
     pub(super) fn start(
         self,
         store: &Path,
@@ -633,7 +617,6 @@ pub(super) struct RunningActivity {
 }
 
 impl RunningActivity {
-    #[expect(dead_code, reason = "G12 visual supervisor")]
     pub(super) fn serve(
         self,
         compositor_timeout: Duration,

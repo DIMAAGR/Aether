@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.2t (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Composed the installed activity lifetime with optional preview and demand-driven ANGLE. Unit checks cover withdrawal, malformed requests and a non-consuming first read. 662 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.2s (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Bound allocator registration to the admitted producer. Reproduced and fixed a Darwin socket timeout setup race with an early publisher close. 660 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2t** sobre `b706523c`. [Aquisição EGL por demanda da atividade](../../tasks/evidencias/169/vinculo-g12.md), 662 aprovados e oito ignorados. G12.2u · recortar a preparação de arquivos e propriedades da sessão direta por consumidor.
+
 20/12 · **G12.2s** sobre `c671fa26`. [Registro do alocador no consumo visual](../../tasks/evidencias/169/vinculo-g12.md), 660 aprovados e oito ignorados. G12.2t · aquisição EGL por primeira requisição e retirada por EOF.
 
 20/12 · **G12.2r** sobre `8c569e11`. [Supervisão do registro privado](../../tasks/evidencias/169/vinculo-g12.md), 659 aprovados e oito ignorados. G12.2s · ativar alocador somente ao adquirir os canais gráficos do app.

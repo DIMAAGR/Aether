@@ -1,11 +1,24 @@
 //! Binder channels of an installed visual opening. Preparing a socket
 //! transfers no permission to start a process or publish a service.
 use super::*;
+use crate::android::activity::authority::FinishRequest;
 use crate::android::{
     binder::{self, FixturePrincipal as Principal, ManagerChannel},
     display::PrivateDisplay,
 };
 use std::sync::mpsc::Receiver;
+
+#[path = "angle.rs"]
+mod angle;
+
+pub(in super::super) struct Session<'a> {
+    pub(in super::super) store: &'a Path,
+    pub(in super::super) logs: &'a Path,
+    pub(in super::super) projection: &'a app_snapshot::Projection,
+    pub(in super::super) trace: bool,
+    pub(in super::super) compositor_timeout: Duration,
+    pub(in super::super) drain_timeout: Duration,
+}
 
 type Participant = (UnixStream, Principal, Option<[OwnedFd; 2]>);
 
@@ -27,10 +40,17 @@ struct Clients {
 /// only read-only views through the end of the call.
 #[expect(dead_code, reason = "G12 installed visual opening")]
 pub(in super::super) unsafe fn run(
-    display: PrivateDisplay,
-    logs: &Path,
-    open: impl FnOnce(app_worker::OpeningChannels) -> io::Result<()>,
+    launch: app_worker::DirectLaunch<'_>,
+    session: Session<'_>,
+    preview: Option<(UnixStream, Option<UnixStream>)>,
+    ready_worker: impl FnOnce(u32, FinishRequest) -> io::Result<()>,
 ) -> io::Result<()> {
+    let (launch, display) = launch.reserve()?;
+    let display = match preview {
+        Some((endpoint, input)) => display.with_preview(endpoint, input)?,
+        None => display,
+    };
+    let logs = session.logs;
     let (
         domain,
         Clients {
@@ -39,11 +59,48 @@ pub(in super::super) unsafe fn run(
             opening,
         },
     ) = Direct::prepare(display, logs)?;
+    let open = move || {
+        std::thread::scope(|scope| {
+            let mut provider = None;
+            let activity = launch.open(
+                session.store,
+                logs,
+                session.projection,
+                opening,
+                session.trace,
+                || {
+                    let (client, server) = UnixStream::pair()?;
+                    provider = Some(scope.spawn(move || angle::acquire(server, logs)));
+                    Ok(client)
+                },
+            );
+            let operation = activity.and_then(|activity| {
+                activity.serve(
+                    session.compositor_timeout,
+                    session.drain_timeout,
+                    ready_worker,
+                )
+            });
+            // The command or worker has released its socket on every path.
+            // Unused channels wake on EOF without touching the SDK.
+            let release = match provider {
+                None => Ok(()),
+                Some(thread) => thread
+                    .join()
+                    .map_err(|_| io::Error::other("ANGLE supervisor"))?
+                    .and_then(|child| match child {
+                        Some(child) => child.wait_success("ANGLE", session.drain_timeout),
+                        None => Ok(()),
+                    }),
+            };
+            operation.and(release)
+        })
+    };
     // SAFETY: the owning session retains its clones until the broker joins.
     unsafe {
         domain.supervise(logs, move || {
             let child = app_worker::start_service(manager, logs, "servicemanager")?;
-            with_manager(child, ready, Duration::from_secs(12), move || open(opening))
+            with_manager(child, ready, Duration::from_secs(12), open)
         })
     }
 }

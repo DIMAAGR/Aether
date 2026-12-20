@@ -1,0 +1,83 @@
+//! ANGLE provider of one admitted producer. The host only peeks at its
+//! initial display request. All EGL operations remain with angle_display.
+use super::*;
+use crate::platforms::unix_stream;
+use std::os::unix::fs::OpenOptionsExt;
+
+const LIBRARIES: [(&str, &str); 2] = [
+    (
+        "libEGL.dylib",
+        "8cfac25908b0b6e0a708a4fbd3500243c08c8ade3af776ea74b03542d558eee2",
+    ),
+    (
+        "libGLESv2.dylib",
+        "6793f51493ba9482014a1a6138e14ee2610a3f72944abd12aeb09d1c9234856d",
+    ),
+];
+
+fn requested(socket: &UnixStream) -> io::Result<bool> {
+    match unix_stream::first_byte(socket)? {
+        None => Ok(false),
+        Some(b'D') => Ok(true),
+        Some(_) => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
+
+pub(super) fn acquire(socket: UnixStream, logs: &Path) -> io::Result<Option<Running>> {
+    if !requested(&socket)? {
+        return Ok(None);
+    }
+    let sdk = std::env::var_os("ANDROID_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join("Library/Android/sdk")))
+        .ok_or(io::ErrorKind::NotFound)?;
+    let angle = sdk.join("emulator/lib64/gles_angle").canonicalize()?;
+    for (name, hash) in LIBRARIES {
+        let path = angle.join(name);
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path)?;
+        let before = file.metadata()?;
+        if !before.is_file() || !sha256_matches(file, 1..=before.len(), hash)? {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("ANGLE: {name}"),
+            ));
+        }
+        private_files::same_version(&before, &path.symlink_metadata()?)?;
+    }
+    let mut command =
+        Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-egl/angle_display"));
+    command.env_clear().current_dir(angle).stdin(Stdio::null());
+    process::inherit_adapter_endpoint(&mut command, socket);
+    app_worker::start_service(command, logs, "angle-display").map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn withdrawal_and_invalid_requests_never_start_angle() -> io::Result<()> {
+        let (client, server) = UnixStream::pair()?;
+        drop(client);
+        assert!(acquire(server, Path::new("/absent"))?.is_none());
+        let (mut client, server) = UnixStream::pair()?;
+        client.write_all(b"X")?;
+        assert!(
+            matches!(acquire(server,Path::new("/absent")),Err(e) if e.kind()==io::ErrorKind::InvalidData)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn provider_receives_the_original_display_request() -> io::Result<()> {
+        let (mut client, mut server) = UnixStream::pair()?;
+        client.write_all(b"DX")?;
+        assert!(requested(&server)?);
+        let mut protocol = [0; 2];
+        server.read_exact(&mut protocol)?;
+        assert_eq!(&protocol, b"DX");
+        Ok(())
+    }
+}
