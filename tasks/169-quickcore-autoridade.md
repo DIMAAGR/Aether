@@ -265,6 +265,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G10.3u por consumidor](evidencias/169/operacoes-g10.md). Resolução implícita de provedores por ação.
     - [G10.3v por consumidor](evidencias/169/operacoes-g10.md). Volume primário ausente e diretório externo recusado.
     - [G10.3w por consumidor](evidencias/169/operacoes-g10.md). Transição explícita antes da primeira janela.
+    - [G10.3x por consumidor](evidencias/169/operacoes-g10.md). Medir em threads descartáveis se a classe pedida atravessa a criação usada no clone Bionic, comparar prioridade base e verificar a filha depois da restauração. Sem alterar permissões, herança ou política em produção.
     - [Resultados G10.3b–c](evidencias/169/operacoes-g10.md). Revisão das 43 relações e controles locais do vínculo implementados. Composição das ofertas e validação pendentes.
 - [ ] G11. Regime Híbrido.
 - [ ] G12. Regime QuickCore completo.

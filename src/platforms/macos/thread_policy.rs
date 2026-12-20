@@ -281,6 +281,13 @@ mod tests {
     /// # Safety
     /// The caller must keep the pthread alive.
     unsafe fn base_priority_of(key: usize) -> i32 {
+        // SAFETY: the caller keeps this pthread alive.
+        unsafe { priorities(key).0 }
+    }
+
+    /// # Safety
+    /// The caller must keep the pthread alive.
+    unsafe fn priorities(key: usize) -> (i32, i32) {
         // SAFETY: this struct is all integer fields. The output array matches
         // THREAD_EXTENDED_INFO, and the borrowed port stays live.
         unsafe {
@@ -293,7 +300,7 @@ mod tests {
                 &mut count,
             );
             assert_eq!(status, 0);
-            info.pth_priority
+            (info.pth_priority, info.pth_curpri)
         }
     }
 
@@ -354,22 +361,71 @@ mod tests {
         }
     }
 
-    #[test]
-    fn self_qos_round_trip_on_a_fresh_thread() {
-        const USER_INITIATED: u32 = 0x19; // sys/qos.h
+    const USER_INITIATED: u32 = 0x19; // sys/qos.h
+
+    fn request_self_qos(class: u32, relative: i32) {
         unsafe extern "C" {
             fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
         }
+        // SAFETY: pthread/qos.h takes an unsigned class and signed offset,
+        // both by value. Only this disposable pthread can be affected.
+        let status = unsafe { pthread_set_qos_class_self_np(class, relative) };
+        assert_eq!(status, 0);
+    }
+
+    #[test]
+    fn self_qos_round_trip_on_a_fresh_thread() {
         let (before, applied, restored) = round_trip(|original| {
             let (class, relative) = original.map_or((USER_INITIATED, 0), |s| (s.qos, s.relative));
-            // SAFETY: pthread/qos.h takes an unsigned class and signed offset,
-            // both by value. Only this disposable pthread can be affected.
-            let status = unsafe { pthread_set_qos_class_self_np(class, relative) };
-            assert_eq!(status, 0);
+            request_self_qos(class, relative);
         });
         eprintln!("self qos before={before:?} applied={applied:?} restored={restored:?}");
         assert_eq!((applied.qos, applied.relative), (USER_INITIATED, 0));
         assert_eq!(restored, before);
+    }
+
+    #[test]
+    fn observe_child_policy_across_a_parent_qos_change() {
+        // Mirror clone_bionic's Builder, without an attached guest or grants.
+        // Reading the child on its own thread also observes its disk policy.
+        let peer = own();
+        let nice = process::process_nice().unwrap();
+        std::thread::spawn(probe_child_policy).join().unwrap();
+        assert_eq!((own(), process::process_nice().unwrap()), (peer, nice));
+    }
+
+    fn probe_child_policy() {
+        // SAFETY: each participating thread only reads its own live port.
+        let observe = || (own(), unsafe { priorities(process::thread_key()) });
+        let before = observe();
+        let control = std::thread::Builder::new()
+            .spawn(observe)
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_ne!(before.0.qos, 0);
+        request_self_qos(USER_INITIATED, 0);
+        let raised = observe();
+        let (ready, wait) = std::sync::mpsc::channel();
+        let (resume, restored) = std::sync::mpsc::channel();
+        let child = std::thread::Builder::new()
+            .spawn(move || {
+                ready.send(observe()).unwrap();
+                restored.recv().unwrap();
+                observe()
+            })
+            .unwrap();
+        let initial = wait.recv().unwrap();
+        request_self_qos(before.0.qos, before.0.relative);
+        let after = observe();
+        resume.send(()).unwrap();
+        let final_child = child.join().unwrap();
+        eprintln!("parent={before:?}/{raised:?}/{after:?}");
+        eprintln!("control={control:?} child={initial:?}/{final_child:?}");
+        assert_eq!(initial.0, control.0);
+        assert_eq!(raised.0.qos, USER_INITIATED);
+        assert_eq!(after.0, before.0);
+        assert_eq!(initial.0, final_child.0);
     }
 
     #[test]

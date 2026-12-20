@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 70
+
+20/12/2026 · macOS ARM64 · 0.8.2+70 (ADR 078). Correções internas da transição de Activity no QuickCore experimental. [Pedidos originais e limites da comparação local](../169/vinculo-g12.md). Sem alteração da interface pública, de permissões ou do escalonamento. Confirmação funcional pendente em D.
+
+evidence-run, todos zero. Rustfmt do recorte 131651.K55clAUL, CLI sete testes 131651.4ZcsUuKX, builds dashboard e CLI 131711.m5kQ0Has e 131714.Q5nZ3kgE, versões 131717.IVGIAsU0 e 131717.frgQ3Ig3, PTY 131717.rPndt6u2, biblioteca 708 passaram e 12 ignorados 131725.Fj6L0cP2. Repetições isoladas da troca de Activity e consulta do APK 131752.bGco1LFE e 131752.OdAtTOMh, QoS 131752.JBeP7xXI. Clippy com e sem keystore 131752.48jhPUzX e 131801.OI4X69Yv. Dashboard 29 testes e Clippy 131806.fxuXiJ9Z e 131809.KtYZSlOb.
+
 ## Canal de eventos no build 69
 
 20/12/2026 · 0.8.1+69, macOS ARM64. A especialização da AET-170 agora imprime `art: visual target=` no worker de referência. Os consumidores continuam exigindo os quatro eventos e a confirmação de cada redimensionamento. O DEX visual 01af4a4d e a CLI devem ser atualizados juntos. [Coleta original](../169/vinculo-g12.md) reprovada. Em D repetir com e sem --bench, conferir falhas fatais mesmo com --no-evidence e investigar a resposta incompleta separadamente.

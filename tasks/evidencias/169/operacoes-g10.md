@@ -152,3 +152,11 @@ Android 15 r1 IStorageManager.aidl:84,92 (offsets 29 e 34), ActivityThread.java:
 ## G10.3w · Transição explícita antes da primeira janela
 
 No pedido IActivityTaskManager 1, o chamador vinculado identifica um destino privado próprio. Usa a mesma PackageAuthority e configuração do processo. A referência da janela publicada fica retida até primeiro desenho, transferência, fechamento ou retirada. IActivityClientController 15 marca o término da origem. Somente a pausa confirmada troca tokens diretamente no compositor, sem novo lookup ou publicação. A retomada do destino dispara a destruição da origem. Sem pilha geral, troca de processo ou janela já aberta. Ver [G12.4ag e ah](vinculo-g12.md).
+
+## G10.3x · Herança de QoS
+
+20/12/2026 · macOS ARM64. linux/threads/clone.rs:33–49 copia Scheduling e cria a filha com std::thread::Builder. threads/mod.rs:165 aplica inherit antes do registro. scheduling.rs:127–141 passa pelo Mach para nice não zero. Essa política de herança não serviria como autorização individual de QoS. Não houve alteração na produção.
+
+No laboratório, uma filha de controle antes da mudança e outra iniciada durante a solicitação USER_INITIATED ficaram ambas em DEFAULT (21). A segunda continuou em 21 após a restauração da criadora (21 → 25 → 21). Pthread descartável, sem attach ou convidado. Mesma política de disco, precedência, latência e prioridade relativa. Testemunha e nice do processo inalterados. Tanto pth_priority como pth_curpri ficaram em 31 nas amostras, inclusive na criadora. Sem conclusão quanto a prioridade efetiva sob disputa. Manter o limite do ADR 021. Uma eventual concessão teria de ser verificada na thread viva e separada do estado copiável de Scheduling, sem tornar o pedido de uma thread autorização para a filha.
+
+Evidence-run · rustfmt 131602.cg2eYGhB, 708 testes passaram e 12 ignorados 131602.5XLBdTX1, amostra inicial 131630.fURk7jhD, Clippy com e sem keystore 131630.p5gimAUz e 131636.BDTkxhq0. Controle adicional com pth_curpri e comparação explícita das filhas 131752.JBeP7xXI no build 70. Todos zero.
