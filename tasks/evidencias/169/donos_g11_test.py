@@ -1,6 +1,9 @@
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from donos_g11 import ALTITUDE, check, components, failures
+from donos_g11 import ALTITUDE, check, check_bench, components, failures
 
 
 class OwnerTests(unittest.TestCase):
@@ -10,7 +13,8 @@ class OwnerTests(unittest.TestCase):
                          eliminated=[ids["network_time_update_service"]],
                          unavailable=[ids["media.camera.proxy"]])
         absent = self.plan["eliminated"] + self.plan["unavailable"]
-        self.plan["reasons"] = dict.fromkeys(absent, "product")
+        self.plan["reasons"] = {ids["network_time_update_service"]: "macos_clock_discipline",
+                                ids["media.camera.proxy"]: "no_camera_provider"}
         self.plan["planned_default_owner"] = [value for value in ids.values() if value not in absent]
         self.offers = [dict(name=name, owner_pid=7) for name, value in ids.items() if value not in absent]
 
@@ -20,7 +24,7 @@ class OwnerTests(unittest.TestCase):
         self.plan["regime"] = "systemserver"
         self.plan["planned_default_owner"].remove(classifier)
         self.plan["unavailable"].append(classifier)
-        self.plan["reasons"][classifier] = "product"
+        self.plan["reasons"][classifier] = "disabled_by_visual_profile"
         with self.assertRaises(ValueError):
             check(self.plan, 7, self.offers, [], [])
         check(self.plan, 7, [o for o in self.offers if o["name"] != "textclassification"], [], [])
@@ -86,8 +90,49 @@ class OwnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "1 fatal"):
             check(self.plan, 7, self.offers, [], [("JNI fatal", "managed.stderr", 2)])
 
+    def test_series_needs_attach_from_the_same_managed_app(self):
+        for offer in self.offers:
+            if offer["name"] == "activity":
+                offer["first"] = [dict(app=True, sender_pid=9, code=25)]
+        with patch("donos_g11.observed", return_value=(7, self.offers, [])):
+            check_bench(None, self.plan, 8, 9)
+            for cli, app in ((8, 10), (7, 9), (8, 8)):
+                with self.assertRaises(ValueError):
+                    check_bench(None, self.plan, cli, app)
+        with patch("donos_g11.observed", return_value=(7, self.offers, ["BOOT FAILURE"])):
+            with self.assertRaises(ValueError):
+                check_bench(None, self.plan, 8, 9)
+
+    def test_direct_offers_must_belong_to_cli_and_match_the_manifest(self):
+        profile = ["input", "network_management", "audio", "content"]
+        plan = dict(regime="quickcore", default_owner="quickcore", transferred=[],
+                    planned_default_owner=[], facade_offers=profile)
+        names = ["activity", "activity_task", "display", "package", "user", "window", *profile]
+        records = "".join(f"binder-offer us=1 pid=8 name={name}\n" for name in names)
+        records += "binder-first us=2 pid=9 role=app name=activity code=25 since_offer_us=1\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            session = Path(tmp)
+            events = session / "activation.jsonl"
+            terminal = '{"event":"session.core.collected"}\n'
+            events.write_text(terminal)
+            log = session / "authority.stderr"
+            log.write_text(records)
+            check_bench(session, plan, 8, 9)
+            for change in (records.replace("pid=9", "pid=10"), records.replace("code=25", "code=26"),
+                           records.replace("pid=8 name=input", "pid=7 name=input"),
+                           records + "binder-offer us=3 pid=8 name=input\n",
+                           records + "binder-offer us=3 pid=8 name=connectivity\n"):
+                log.write_text(change)
+                with self.assertRaises(ValueError):
+                    check_bench(session, plan, 8, 9)
+            log.write_text(records)
+            events.write_text('{"event":"managed.spawn"}\n' + terminal)
+            with self.assertRaises(ValueError):
+                check_bench(session, plan, 8, 9)
+
     def test_invalid_plan(self):
         for plan in [dict(self.plan, regime="quickcore"), dict(self.plan, reasons={}),
+                     dict(self.plan, reasons=dict.fromkeys(self.plan["reasons"], "unknown")),
                      dict(self.plan, transferred=["activity"]), dict(self.plan, unavailable=[])]:
             with self.assertRaises(ValueError):
                 check(plan, 7, self.offers, [], [])

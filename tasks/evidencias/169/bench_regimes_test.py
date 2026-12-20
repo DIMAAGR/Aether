@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import bench_regimes as bench
 
@@ -17,7 +17,8 @@ def output(regime):
 class Regimes(unittest.TestCase):
     def test_complete_counters_and_separate_times(self):
         text = output("quickcore")
-        _, sample = bench.parse(text, "quickcore")
+        _, sample, pid = bench.parse(text, "quickcore")
+        self.assertEqual(pid, 7)
         self.assertEqual(sample["startup_ns"], 700)
         self.assertEqual(sample["shutdown_ns"], 110)
         self.assertIsNone(sample["shared_bytes"])
@@ -61,10 +62,15 @@ class Regimes(unittest.TestCase):
                     elif isinstance(fault, tuple):
                         data = data.replace(*fault)
                 stdout.write(f"evidência {session}\n{data}".encode())
-                return subprocess.CompletedProcess(command, 0)
+                child = MagicMock()
+                child.__enter__.return_value = child
+                child.pid = 88
+                child.wait.return_value = 0
+                return child
 
             with (patch.object(bench.suite_store, "ROOT", root),
-                  patch.object(bench, "idle", return_value=60), patch.object(subprocess, "run", run)):
+                  patch.object(bench, "idle", return_value=60), patch.object(subprocess, "Popen", run),
+                  patch.object(bench, "check_bench")):
                 folder = bench.suite_store.destination(root, "aet-169", "0123456789")
                 code = bench.batch.run(bench.plan("counter", 2), folder, workers=1)
                 self.assertEqual(order, list(bench.REGIMES) * 2)
@@ -77,7 +83,7 @@ class Regimes(unittest.TestCase):
                     self.assertIsNone(row["shared_bytes"])
 
     def test_busy_host_does_not_launch(self):
-        with patch.object(bench, "idle", return_value=59), patch.object(subprocess, "run") as run:
+        with patch.object(bench, "idle", return_value=59), patch.object(subprocess, "Popen") as run:
             with self.assertRaises(bench.batch.Blocked):
                 bench.opening("counter", "hybrid", None)
             run.assert_not_called()

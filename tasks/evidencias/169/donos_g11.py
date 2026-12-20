@@ -95,9 +95,13 @@ def check(plan, managed, offers, errors, fatals):
                 {mapping["media.camera.proxy"], mapping["textclassification"]})):
         raise ValueError("unexpected G11.1 omission")
     inactive = plan["unavailable"] + plan["eliminated"]
+    reasons = {mapping["network_time_update_service"]: "macos_clock_discipline",
+               mapping["media.camera.proxy"]: "no_camera_provider"}
+    if mapping["textclassification"] in inactive:
+        reasons[mapping["textclassification"]] = "disabled_by_visual_profile"
     scope = plan["planned_default_owner"] + inactive
     if (set(scope) != set(mapping.values()) or len(scope) != len(mapping)
-            or set(plan["reasons"]) != set(inactive)):
+            or plan["reasons"] != reasons):
         raise ValueError("incomplete or overlapping plan")
     for name, component in mapping.items():
         owners = [entry["owner_pid"] for entry in offers if entry["name"] == name]
@@ -106,6 +110,45 @@ def check(plan, managed, offers, errors, fatals):
 
     if errors or fatals:
         raise ValueError(f"managed startup reported {len(errors)} failures, {len(fatals)} fatal log entries")
+
+
+def check_bench(session, plan, cli_pid, app_pid):
+    """Require the actual app attach on the advertised owner before comparing costs."""
+    if cli_pid <= 0 or app_pid <= 0 or cli_pid == app_pid:
+        raise ValueError("invalid opening identities")
+    if plan["regime"] != "quickcore":
+        owner, offers, errors = observed(session)
+        if owner in (cli_pid, app_pid):
+            raise ValueError("unexpected managed PID")
+        # batch.run independently scans the complete case for fatal logs.
+        check(plan, owner, offers, errors, [])
+    else:
+        owner = cli_pid
+        if (plan["default_owner"] != "quickcore" or plan["planned_default_owner"]
+                or plan["transferred"] or (session / "managed.stderr").exists()):
+            raise ValueError("unexpected managed evidence in QuickCore")
+        events = [json.loads(line)["event"] for line in (session / "activation.jsonl").read_text().splitlines()]
+        if (not events or events[-1] != "session.core.collected"
+                or any(event.startswith(("managed.", "worker.managed.")) for event in events)):
+            raise ValueError("unexpected QuickCore lifecycle")
+        with (session / "authority.stderr").open(errors="replace") as stream:
+            offers = binder((line.rstrip("\n") for line in stream), app_pid)
+        # Mirror only the direct composition. A filtered facade must stay absent.
+        core = {"activity", "activity_task", "window", "display", "package", "user"}
+        optional = {"accessibility", "input_method", "connectivity", "voiceinteraction"}
+        required = {"network_management", "audio", "input", "content"}
+        declared = set(plan["facade_offers"])
+        if (not required <= declared <= required | optional
+                or len(declared) != len(plan["facade_offers"])):
+            raise ValueError("unexpected direct facade profile")
+        for name in core | required | optional:
+            owners = [entry["owner_pid"] for entry in offers if entry["name"] == name]
+            if owners != ([owner] if name in core or name in declared else []):
+                raise ValueError(f"{name}: unexpected direct owner")
+    activity, = [entry for entry in offers if entry["name"] == "activity"]
+    if not any(call["app"] and call["sender_pid"] == app_pid and call["code"] == 25
+               for call in activity["first"]):
+        raise ValueError("missing application attach on the observed owner")
 
 
 def main():

@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 from measure import ROOT, idle
+from donos_g11 import check_bench
 
 sys.path.insert(0, str(ROOT / "tests/support"))
 import batch
@@ -21,7 +22,7 @@ COLUMNS = ("startup_ns", "shutdown_ns", "peak_bytes", "idle_bytes", "shared_byte
            "peak_processes", "peak_threads", "idle_processes", "idle_threads",
            "max_processes", "max_threads")
 HEADER = re.compile(
-    r"bench · (\w+) · (\d+\.\d+\.\d+ \(build [1-9]\d*\)) · PID [1-9]\d* · "
+    r"bench · (\w+) · (\d+\.\d+\.\d+ \(build [1-9]\d*\)) · PID ([1-9]\d*) · "
     r"pressão inicial (Normal|Warning|Critical) · energia ao fim "
     r"((?:(?:low|high)?powermode=\d+)(?: (?:low|high)?powermode=\d+)*)")
 
@@ -43,7 +44,7 @@ def parse(output, regime):
     if not (start > 0 and peak >= rest > 0 and mt >= pt >= pp > 0 and mt >= it >= ip > 0
             and mt >= mp >= max(pp, ip)):
         raise ValueError("inconsistent counters")
-    return header.groups()[1:], dict(zip(COLUMNS, values, strict=True))
+    return (header[2], header[4], header[5]), dict(zip(COLUMNS, values, strict=True)), int(header[3])
 
 
 def summary(values):
@@ -64,10 +65,13 @@ def opening(target, regime, path):
     command = [str(ROOT / "target/release/aether"), "run", target, "--regime", regime, "--bench", "-l"]
     (path / "argv.json").write_text(json.dumps(command))
     with (path / "stdout.log").open("xb") as out, (path / "stderr.log").open("xb") as err:
-        run = subprocess.run(command, stdout=out, stderr=err, cwd=ROOT,
-                             env={k: v for k, v in os.environ.items() if not k.startswith("AETHER_")})
-    (path / "exit.txt").write_text(f"{run.returncode}\n")
-    run.check_returncode()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
+        with subprocess.Popen(command, stdout=out, stderr=err, cwd=ROOT, env=env) as child:
+            code = child.wait()
+    (path / "cli.pid").write_text(f"{child.pid}\n")
+    (path / "exit.txt").write_text(f"{code}\n")
+    if code:
+        raise subprocess.CalledProcessError(code, command)
     _, session = batch.sessions(path)
     if session.parent != suite_store.ROOT or not (session / "preview.stdout").is_file():
         raise ValueError("missing local presentation")
@@ -75,14 +79,15 @@ def opening(target, regime, path):
     owner = "quickcore" if regime == "quickcore" else "system_server"
     if manifest["regime"] != regime or manifest["default_owner"] != owner:
         raise ValueError("mismatched session")
-    parse((path / "stdout.log").read_text(), regime)
+    _, _, app_pid = parse((path / "stdout.log").read_text(), regime)
+    check_bench(session, manifest, child.pid, app_pid)
 
 
 def compare(cases, path):
     rows = {regime: [] for regime in REGIMES}
     conditions = set()
     for name, regime in cases:
-        meta, values = parse((path.parent / name / "stdout.log").read_text(), regime)
+        meta, values, _ = parse((path.parent / name / "stdout.log").read_text(), regime)
         conditions.add(meta)
         rows[regime].append(values)
     if len(conditions) != 1:

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Require observed Binder ownership and app attach in regime comparisons (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Five interleaving and ten owner tests passed. A historical Counter trace linked activity 25 to the observed offer and app PID. The reader rejected either PID change. No performance claim.
+
 ### AET-169 · Bind interactive audio observations to their own Calculator session (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Historical Counter and Calculator interactions dispatched audio operations 182 and 51. Six Counter openings without input did not. Both Calculator pixel matches had eight uncaught exceptions each under the current fatal-log policy. Ten synthetic tests passed and three archived script outcomes were classified correctly. No audio playback verdict.
