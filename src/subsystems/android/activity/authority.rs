@@ -117,6 +117,33 @@ pub(crate) struct Start {
     pub(crate) settings: Option<(ProviderInfo, u32)>,
 }
 
+impl Start {
+    pub(crate) fn valid_target(&self) -> bool {
+        // This launch profile has no isolated or SDK sandbox process. Do
+        // not deliver an ordinary app's cached services to another identity.
+        let bind = &self.bind;
+        let launch = &self.launch;
+        let component = &launch.info.component;
+        let same_target = launch
+            .intent
+            .component
+            .as_ref()
+            .is_some_and(|(pkg, class)| {
+                pkg == &bind.package_name
+                    && !class.is_empty()
+                    && component.item.name.as_ref() == Some(class)
+            });
+        self.pid != 0
+            && (10_000..=19_999).contains(&self.uid)
+            && u32::try_from(bind.info.uid).ok() == Some(self.uid)
+            && bind.info.item.package_name.as_deref() == Some(&bind.package_name)
+            && component.application.uid == bind.info.uid
+            && component.application.item.package_name == bind.info.item.package_name
+            && component.item.package_name == bind.info.item.package_name
+            && same_target
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Starting,
@@ -213,28 +240,8 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if seq != self.start.start_seq {
             return Err(Refusal::Exception(EX_SECURITY, "unknown start".into()));
         }
-        // This launch profile has no isolated or SDK sandbox process. Do
-        // not deliver an ordinary app's cached services to another identity.
         let bind = &self.start.bind;
-        let launch = &self.start.launch;
-        let component = &launch.info.component;
-        let same_target = launch
-            .intent
-            .component
-            .as_ref()
-            .is_some_and(|(pkg, class)| {
-                pkg == &bind.package_name
-                    && !class.is_empty()
-                    && component.item.name.as_ref() == Some(class)
-            });
-        if !(10_000..=19_999).contains(&self.start.uid)
-            || u32::try_from(bind.info.uid).ok() != Some(self.start.uid)
-            || bind.info.item.package_name.as_deref() != Some(&bind.package_name)
-            || component.application.uid != bind.info.uid
-            || component.application.item.package_name != bind.info.item.package_name
-            || component.item.package_name != bind.info.item.package_name
-            || !same_target
-        {
+        if !self.start.valid_target() {
             return Err(Refusal::Exception(
                 EX_SECURITY,
                 "invalid binding identity".into(),
@@ -282,14 +289,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         self.state = State::Resumed;
     }
 
-    /// The session ends: the activity loses the top and pauses as finishing.
     /// The activity's window drew its first frame, as the session
     /// authority reports it (G9.9.3b). Without shell transitions, r1 tells
     /// the app twice that its enter animation is complete: when the token
     /// becomes visible with no entrance animation, and when the legacy app
     /// transition finishes.
-    pub(crate) fn window_drawn(&mut self) {
-        if self.state != State::Resumed || self.window_drawn {
+    pub(crate) fn window_drawn(&mut self, pid: u32) {
+        if pid != self.start.pid || self.state != State::Resumed || self.window_drawn {
             return;
         }
         self.window_drawn = true;
@@ -305,6 +311,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
     }
 
+    /// The session ends: the activity loses the top and pauses as finishing.
     pub(crate) fn finish(&mut self) {
         if self.state != State::Resumed {
             return;
@@ -615,3 +622,5 @@ pub(crate) fn initial_launch(
 mod tests;
 #[cfg(all(test, feature = "keystore"))]
 pub(crate) use tests::captured_settings;
+#[cfg(test)]
+pub(crate) use tests::captured_start;

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Window composition G12.5f (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Window admission shares the launch target check with activity attachment. The captured plan and mismatched PID, display, scale and identity controls passed. 599 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Window composition G12.5e (19/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The Binder domain checks the same caller and owner pair at request and reply. Hosted selection remains inactive. 598 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

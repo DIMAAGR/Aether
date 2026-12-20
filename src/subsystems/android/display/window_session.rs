@@ -100,6 +100,42 @@ pub(crate) struct Process {
     pub(crate) layout: Fullscreen,
 }
 
+impl Process {
+    /// The activity endpoint supplies the translated handle. Never infer it
+    /// from the activity node number or from a window request.
+    pub(super) fn from_start(
+        start: &crate::android::activity::authority::Start,
+        display: DisplayConfiguration,
+        handle: u32,
+    ) -> io::Result<Self> {
+        if handle == 0 || !start.valid_target() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let bind = &start.bind;
+        let launch = &start.launch;
+        let compat = &bind.compat;
+        let layout = display.fullscreen(bind.config.clone(), launch.override_config.seq)?;
+        if layout.global != bind.config
+            || layout.global != launch.config
+            || layout.activity != launch.override_config
+            || layout.window_info() != launch.window
+            || scene::compat_factor(compat.application_inverted_scale)
+                != Some(compat.application_scale)
+            || compat.application_density_scale != compat.application_scale
+            || compat.application_density_inverted_scale != compat.application_inverted_scale
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self {
+            uid: start.uid,
+            pid: start.pid,
+            activity_token: Binder::Handle(handle),
+            factor: compat.application_scale,
+            layout,
+        })
+    }
+}
+
 /// What the session shares with the compositor in its host service.
 pub(super) struct Compositor<'s, 'a> {
     pub(super) windows: &'s mut WindowAuthority<'a>,

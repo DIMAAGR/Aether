@@ -129,6 +129,10 @@ fn node(interface: &str) -> Option<u64> {
     }
 }
 
+pub(crate) fn captured_start() -> Start {
+    start(&conversation())
+}
+
 fn start(conversation: &[Captured]) -> Start {
     let to_app = |code| {
         conversation
@@ -208,7 +212,10 @@ fn the_captured_conversation_is_reproduced() {
             }
             // The first draw, as the session authority will report it.
             if captured.code == SCHEDULE_ENTER_ANIMATION_COMPLETE {
-                authority.window_drawn();
+                let before = app.sent.borrow().len();
+                authority.window_drawn(PID + 1);
+                assert_eq!(app.sent.borrow().len(), before);
+                authority.window_drawn(PID);
             }
             continue;
         }

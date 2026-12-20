@@ -484,3 +484,33 @@ fn a_remote_activity_token_is_not_the_same_numbered_local_node() {
     assert!(bench.sessions.processes.is_empty() && bench.sessions.windows.is_empty());
     assert_eq!(*app.forgotten.borrow(), [(handle, true), (WINDOW, false)]);
 }
+
+#[test]
+fn remote_window_uses_the_same_target_geometry_and_scale_as_launch() {
+    let mut start = crate::android::activity::authority::captured_start();
+    let admit = |plan: &crate::android::activity::authority::Start| {
+        Process::from_start(plan, display(), 17)
+    };
+    let process = admit(&start).unwrap();
+    assert_eq!((process.uid, process.pid), (UID, PID));
+    assert_eq!(process.activity_token, Binder::Handle(17));
+    assert_eq!(process.factor, counter().factor);
+    assert_eq!(process.layout.global, start.bind.config);
+    assert!(Process::from_start(&start, display(), 0).is_err());
+    assert!(
+        Process::from_start(
+            &start,
+            DisplayConfiguration::new(800, 600, 160).unwrap(),
+            17
+        )
+        .is_err()
+    );
+    start.uid += 1;
+    assert!(admit(&start).is_err());
+    start.uid -= 1;
+    start.launch.window.embedded = true;
+    assert!(admit(&start).is_err());
+    start.launch.window.embedded = false;
+    start.bind.compat.application_inverted_scale = 1.;
+    assert!(admit(&start).is_err());
+}

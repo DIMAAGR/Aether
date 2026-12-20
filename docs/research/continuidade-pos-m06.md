@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.5f** sobre `14d634fb`. [Janela derivada do lançamento](../../tasks/evidencias/169/janelas-g12.md), 599 aprovados e oito ignorados. Compor window no serviço do compositor somente com admissão explícita e separar os cookies de morte.
+
 19/12 · **G12.5e** sobre `48c810ed`. [Canal de entrada no domínio Binder](../../tasks/evidencias/169/janelas-g12.md), 598 aprovados e oito ignorados. Derivar a janela do plano de atividade e verificar o PID no primeiro desenho.
 
 19/12 · **G12.5d** sobre `5650db94`. [Identidade do token da atividade](../../tasks/evidencias/169/janelas-g12.md), 597 aprovados e oito ignorados. Próximo passo delimitar a resposta com canal de entrada no broker por autoridade e consumidor.

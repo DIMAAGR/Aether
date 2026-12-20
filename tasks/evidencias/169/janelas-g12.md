@@ -31,3 +31,9 @@ Na admissão pelo compositor, conservar a referência Binder traduzida no endpoi
 O modelo de domínio admite a resposta de SurfaceFlinger apenas para o app escolhido pela composição e exclui SystemServer nesse caso. A mesma regra confere as duas pontas na ida e na volta. Mantidos código 2 síncrono de IWindowSession, formato do canal, autorização de arquivos e transferência pela política. Casos negativos incluem outro app, sentido invertido, interface inválida, código e oneway. Nenhum supervisor seleciona ainda o novo par. A política efetiva continua pendente de verificação na integração.
 
 19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (598 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 233732.x2vGMnel, 233732.s2MV3ijr, 233824.TwZWOJOU e 233838.gp4WhIzK. Saídas zero. Sem boot ou aceite.
+
+## Janela derivada do lançamento (G12.5f)
+
+O processo da janela usa a identidade validada também por attach, a escala de CompatibilityInfo e a configuração do lançamento. O teste usa o Start da captura r1 e recusa handle zero, UID alterado, outra tela, janela embutida e escala inversa divergente. A autoridade de atividades ignora desenho de outro PID e repetição. Falta entregar o token traduzido entre endpoints e ligar os dois donos na composição.
+
+19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (599 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 233949.YJHWzKwC, 233949.P3rh2vmB, 234043.ig6fjoyO e 234101.5LLSXTOs. Saídas zero. Sem boot ou aceite.
