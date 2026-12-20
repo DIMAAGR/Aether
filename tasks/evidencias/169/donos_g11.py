@@ -12,7 +12,7 @@ from matriz_b2 import read
 # Principal Binder names in the G11.1 subset. The component IDs come from B2.
 NAMES = ("activity", "activity_task", "display", "package", "user", "window", "input",
          "time_detector", "time_zone_detector", "network_time_update_service",
-         "textclassification", "media.camera.proxy")
+         "textclassification", "media.camera.proxy", "hardware_properties")
 
 
 def components():
@@ -107,7 +107,7 @@ def main():
             plan = json.loads((session / "regime.json").read_text())
             managed, offers, errors = observed(session)
             print(session.name, plan["regime"], "managed", managed, "observe_only", args.observe_only)
-            for name in (*NAMES, "consumer_ir", "hardware_properties", "tethering",
+            for name in (*NAMES, "consumer_ir", "tethering",
                          "android.frameworks.location.altitude.IAltitudeService/default"):
                 print(name, [o["owner_pid"] for o in offers if o["name"] == name])
             for number, tid, message in errors:

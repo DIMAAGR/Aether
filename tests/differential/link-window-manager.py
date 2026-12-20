@@ -332,6 +332,18 @@ def main():
                     "env->ExceptionCheck()) return JNI_ERR;\n" + private))
                 if args.canonical_runtime:
                     arguments.append("-DAETHER_SDR_OUTPUT")
+                    # The hosted product has no Android thermal HAL. Keep the
+                    # framework's own AppOps and permission enforcement.
+                    hardware = source.with_name("hardware_properties.cpp")
+                    (stage / hardware).write_bytes((ROOT / hardware).read_bytes())
+                    arguments.append(str(hardware))
+                    text = registrar.read_text()
+                    if text.count(private) != 1 or text.count(declaration) != 1:
+                        raise ValueError("missing private registration site")
+                    text = text.replace(declaration,
+                        "int register_hosted_hardware_properties(JNIEnv*);\n" + declaration)
+                    registrar.write_text(text.replace(private,
+                        "    if (android::register_hosted_hardware_properties(env) != 0 || env->ExceptionCheck()) return JNI_ERR;\n" + private))
                     canonical_runtime(stage, args.audio_policy, arguments, registrar, (
                         "register_android_view_SurfaceControl", "register_android_window_ScreenCapture",
                         "register_com_android_internal_content_NativeLibraryHelper",

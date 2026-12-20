@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G11.5–6](../../tasks/evidencias/169/hibrido-g11.md) · Perfis gerenciados SDR, sem HAL térmica. Declaração da capacidade de conversão e métodos nativos de propriedades com autorização Java preservada. ABI e donos conferidos localmente, prontidão, negativa por UID e retorno autorizado em D.
+
 [AET-169 · G10.3ab–ad](../../tasks/evidencias/169/operacoes-g10.md) · QuickCore. Observadores do snapshot público de Settings e consulta sem rastreador de IME no build 75. Após o build, dispositivo virtual da sessão em input 3 e 2. Controles locais de ABI, autorização e ciclo de vida. Pendentes comparação Binder, menu e teclado nos três regimes.
 
 [AET-169 · G6.7z](../../tasks/evidencias/169/pacotes-g6.md) · A CLI por caminho de APK admitido agora cria e retira um volume exclusivo no QuickCore, usa installd separado e reentra na abertura instalada sem SystemServer.

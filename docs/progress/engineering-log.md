@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Respect missing thermal HAL in managed hardware properties (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed no-HAL profile keeps Java authorization and returns typed empty readings. Four JNI signatures match Android r1. Checked ELF, symbols, 6 ownership controls, 741 library tests with 17 ignored, formatting and both Clippy profiles. Managed startup remains unverified.
+
 ### AET-169 · Declare SDR conversion capabilities in the managed display bridge (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Reproduced the old managed JNI and both legacy recipes. The scoped SDR capability query preserves dynamic symbols and dependencies. ELF and single-owner checks passed, 741 release tests passed, 17 ignored, both Clippy profiles passed. Guest readiness pending.

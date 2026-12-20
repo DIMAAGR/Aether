@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.6 · Propriedades sem HAL térmica**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). JNI canônico atualizado sem substituir o artefato de A0. Conferir a oferta em D. Próximo ponto é o fragmento VINTF de altitude r1.
+
 20/12 · **G11.5 · Conversão HDR na prontidão de display**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Depois do build 75. Adaptação JNI do perfil SDR nos dois regimes gerenciados. A0 intacta. Próximo bloqueio é a inicialização de HardwarePropertiesManagerService em perfil sem HAL térmica.
 
 20/12 · **G10.3ad · Identidade do dispositivo de entrada**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Após o build 75, teclado implementado no modelo. Coleta condicionada a 60 s ociosos, sem sessão concorrente. Avançar em G11 e nas janelas sem alterar a referência.

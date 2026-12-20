@@ -40,6 +40,13 @@ class OwnerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "input"):
                 check(self.plan, 7, rest + [dict(name="input", owner_pid=pid) for pid in pids], [])
 
+    def test_hardware_service_needs_one_managed_offer_even_without_a_hal(self):
+        name = "hardware_properties"
+        other = [o for o in self.offers if o["name"] != name]
+        for pids in [[], [8], [7, 7]]:
+            with self.assertRaisesRegex(ValueError, name):
+                check(self.plan, 7, other + [dict(name=name, owner_pid=pid) for pid in pids], [])
+
     def test_managed_failures_survive_valid_offers(self):
         lines = ["12-20 01:00:00.000 8 9 E SystemServer: BOOT FAILURE other session",
                  "12-20 01:00:00.001 7 9 E SystemServer: BOOT FAILURE making Display Manager Service ready",
