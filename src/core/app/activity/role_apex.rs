@@ -170,10 +170,14 @@ fn replace(root: &File, name: &[u8], data: &str) -> io::Result<()> {
     file.write_all(data.as_bytes())
 }
 
+pub(super) fn active_names() -> impl Iterator<Item = &'static str> + Clone {
+    std::iter::once("com.android.art").chain(MODULES)
+}
+
 fn inventory() -> (String, String) {
     let mut tsv = String::new();
     let mut xml = String::from("<?xml version='1.0' encoding='utf-8'?>\n<apex-info-list>");
-    for module in std::iter::once("com.android.art").chain(MODULES) {
+    for module in active_names() {
         let path = format!("/system/apex/{module}.apex");
         writeln!(tsv, "{module}\t352090000\t{path}").unwrap();
         write!(xml,r#"<apex-info moduleName="{module}" modulePath="{path}" preinstalledModulePath="{path}" versionCode="352090000" versionName="" isFactory="true" isActive="true" provideSharedApexLibs="false" />"#).unwrap();

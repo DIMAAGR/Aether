@@ -266,6 +266,38 @@ pub(super) fn without_true_fields(
     Ok(Some(out))
 }
 
+#[cfg(all(test, feature = "keystore"))]
+pub(super) fn domain_ids(bytes: &[u8]) -> io::Result<BTreeMap<&[u8], [u8; 16]>> {
+    let mut input = Reader {
+        bytes: bytes.strip_prefix(b"ABX\0\x10").ok_or(INVALID)?,
+        strings: Vec::new(),
+    };
+    let mut ids = BTreeMap::new();
+    while input.bytes != [0x11] {
+        let token = input.take(1)?[0];
+        let tag = input.intern()?;
+        if token == 0x32 && tag == b"package-state" {
+            if input.take(1)? != [0x2f] || input.intern()? != b"packageName" {
+                return Err(INVALID.into());
+            }
+            let name = input.text()?;
+            if input.take(1)? != [0x2f] || input.intern()? != b"id" {
+                return Err(INVALID.into());
+            }
+            let id = std::str::from_utf8(input.text()?).map_err(|_| INVALID)?;
+            let bytes = u128::from_str_radix(&id.replace('-', ""), 16)
+                .map_err(|_| INVALID)?
+                .to_be_bytes();
+            if ids.insert(name, bytes).is_some() {
+                return Err(INVALID.into());
+            }
+        } else if token & 15 == 15 {
+            input.value(token >> 4)?;
+        }
+    }
+    Ok(ids)
+}
+
 /// Compare retained sections independent of names interned in unrelated
 /// sections. Keep typed attribute bytes and order, including binary values.
 #[cfg(all(test, feature = "keystore"))]

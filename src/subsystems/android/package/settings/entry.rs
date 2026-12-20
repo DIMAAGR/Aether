@@ -9,7 +9,6 @@ use super::{PackageState, validate_code_path};
 use crate::android::{
     binary_xml::intern,
     package::{Manifest, app_info, manifest::is_package_name},
-    uuid::random_v4,
 };
 use std::{collections::BTreeMap, io};
 
@@ -41,6 +40,7 @@ pub(super) fn start_package(
     manifest: &Manifest,
     state: &PackageState,
     modified_ms: i64,
+    domain: [u8; 36],
 ) -> io::Result<()> {
     let name = &manifest.package;
     let code = &state.code_path;
@@ -64,19 +64,68 @@ pub(super) fn start_package(
     if lib.len() > u16::MAX as usize {
         return Err(invalid.into());
     }
-    let domain = random_v4()?;
+    write_header(
+        doc,
+        &Header {
+            name,
+            code,
+            lib: &lib,
+            abi: state.primary_cpu_abi.as_deref(),
+            uid: state.app_id as u32,
+            modified_ms,
+            updated_ms: state.last_update_time,
+            domain,
+        },
+        &app_info::ImageFields {
+            flags: info.flags,
+            private_flags: info.private_flags,
+            target_sdk_version: info.target_sdk_version,
+            long_version_code: info.long_version_code,
+        },
+    )
+}
+
+pub(super) struct Header<'a> {
+    pub(super) name: &'a str,
+    pub(super) code: &'a str,
+    pub(super) lib: &'a str,
+    pub(super) abi: Option<&'a str>,
+    pub(super) uid: u32,
+    pub(super) modified_ms: i64,
+    pub(super) updated_ms: i64,
+    pub(super) domain: [u8; 36],
+}
+
+pub(super) fn write_header(
+    doc: &mut Document,
+    h: &Header<'_>,
+    info: &app_info::ImageFields,
+) -> io::Result<()> {
+    let Header {
+        name,
+        code,
+        lib,
+        abi,
+        uid,
+        modified_ms,
+        updated_ms,
+        domain,
+    } = *h;
+    if modified_ms < 0 || updated_ms <= 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     // All string values here are ASCII and therefore identical in modified UTF-8.
     doc.emit(0x32, b"package", &[])?;
     doc.emit(0x2f, b"name", name.as_bytes())?;
     doc.emit(0x2f, b"codePath", code.as_bytes())?;
     doc.emit(0x2f, b"nativeLibraryPath", lib.as_bytes())?;
-    if let Some(abi) = &state.primary_cpu_abi {
+    if let Some(abi) = abi {
         doc.emit(0x2f, b"primaryCpuAbi", abi.as_bytes())?;
     }
     doc.emit(0x6f, b"publicFlags", &info.flags.to_be_bytes())?;
     doc.emit(0x6f, b"privateFlags", &info.private_flags.to_be_bytes())?;
     doc.emit(0x9f, b"ft", &modified_ms.to_be_bytes())?;
-    doc.emit(0x9f, b"ut", &state.last_update_time.to_be_bytes())?;
+    doc.emit(0x9f, b"ut", &updated_ms.to_be_bytes())?;
     doc.emit(0x8f, b"version", &info.long_version_code.to_be_bytes())?;
     doc.emit(
         0x6f,
@@ -84,10 +133,18 @@ pub(super) fn start_package(
         &info.target_sdk_version.to_be_bytes(),
     )?;
     doc.emit(0xdf, b"scannedAsStoppedSystemApp", &[])?;
-    doc.emit(0x6f, b"userId", &state.app_id.to_be_bytes())?;
-    doc.emit(0xdf, b"isSdkLibrary", &[])?;
+    if app_info::APPLICATION_UIDS.contains(&uid) {
+        doc.emit(0x6f, b"userId", &uid.to_be_bytes())?;
+        doc.emit(0xdf, b"isSdkLibrary", &[])?;
+    } else {
+        doc.emit(0x6f, b"sharedUserId", &uid.to_be_bytes())?;
+    }
     doc.emit(0x6f, b"packageSource", &0i32.to_be_bytes())?;
-    doc.emit(0x2f, b"installInitiator", b"com.android.shell")?;
+    if info.flags & app_info::FLAG_SYSTEM != 0 {
+        doc.emit(0xcf, b"isOrphaned", &[])?;
+    } else {
+        doc.emit(0x2f, b"installInitiator", b"com.android.shell")?;
+    }
     doc.emit(0xaf, b"loadingProgress", &1f32.to_be_bytes())?;
     doc.emit(0x9f, b"loadingCompletedTime", &0i64.to_be_bytes())?;
     doc.emit(0x2f, b"domainSetId", &domain)?;
@@ -95,7 +152,7 @@ pub(super) fn start_package(
 }
 
 /// LegacyPermissionSettings writes definitions, never the grants of a UID.
-fn permissions(
+pub(super) fn permissions(
     doc: &mut Document,
     registry: &crate::android::permissions::Permissions,
 ) -> io::Result<()> {
@@ -157,7 +214,7 @@ mod tests {
         let mut doc = Document::default();
         doc.bytes.extend(b"ABX\0\x10");
         doc.emit(0x32, b"packages", &[])?;
-        start_package(&mut doc, m, p, ft)?;
+        start_package(&mut doc, m, p, ft, crate::android::uuid::random_v4()?)?;
         doc.emit(0x33, b"package", &[])?;
         doc.emit(0x33, b"packages", &[])?;
         doc.bytes.push(0x11);

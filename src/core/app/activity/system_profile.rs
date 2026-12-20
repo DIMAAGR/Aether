@@ -553,9 +553,14 @@ mod tests {
             properties.checked_value(name)
         })?;
         let ordered = scan_order(&system)?;
-        crate::android::package::settings::compare_installation(&xml, &ordered, &apk, || {
-            Ok(platform_rules(false)?.take_splits())
-        })
+        crate::android::package::settings::compare_installation(
+            &xml,
+            &ordered,
+            &apk,
+            role_apex::active_names(),
+            |key| properties.checked_value(key),
+            || Ok(platform_rules(false)?.take_splits()),
+        )
     }
 
     #[test]

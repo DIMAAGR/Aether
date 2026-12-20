@@ -127,13 +127,13 @@ fn single(mut bytes: &[u8], scheme: i32) -> io::Result<Signing<'_>> {
 /// nth distinct public key creates the nth singleton set. Certificates are
 /// indexed separately, in the order in which Settings writes packages.
 #[derive(Default)]
-struct Tables<'a> {
+pub(super) struct Tables<'a> {
     keys: Vec<&'a [u8]>,
     certificates: Vec<&'a [u8]>,
 }
 
 impl<'a> Tables<'a> {
-    fn install(&mut self, identity: &Signing<'a>) -> io::Result<()> {
+    pub(super) fn install(&mut self, identity: &Signing<'a>) -> io::Result<()> {
         let key = identity.public_key;
         if key.is_empty() || key.len() > u16::MAX as usize {
             return Err(InvalidData.into());
@@ -144,12 +144,23 @@ impl<'a> Tables<'a> {
         Ok(())
     }
 
-    fn package(&mut self, doc: &mut Document, identity: &Signing<'a>) -> io::Result<()> {
+    pub(super) fn package(&mut self, doc: &mut Document, identity: &Signing<'a>) -> io::Result<()> {
         let key = self
             .keys
             .iter()
             .position(|&k| k == identity.public_key)
             .ok_or(InvalidData)?;
+        self.signatures(doc, identity)?;
+        doc.emit(0x32, b"proper-signing-keyset", &[])?;
+        doc.emit(0x8f, b"identifier", &(key as i64 + 1).to_be_bytes())?;
+        doc.emit(0x33, b"proper-signing-keyset", &[])
+    }
+
+    pub(super) fn signatures(
+        &mut self,
+        doc: &mut Document,
+        identity: &Signing<'a>,
+    ) -> io::Result<()> {
         let cert = identity.certificate;
         if cert.is_empty() || cert.len() > u16::MAX as usize {
             return Err(InvalidData.into());
@@ -174,12 +185,10 @@ impl<'a> Tables<'a> {
         }
         doc.emit(0x33, b"cert", &[])?;
         doc.emit(0x33, b"sigs", &[])?;
-        doc.emit(0x32, b"proper-signing-keyset", &[])?;
-        doc.emit(0x8f, b"identifier", &(key as i64 + 1).to_be_bytes())?;
-        doc.emit(0x33, b"proper-signing-keyset", &[])
+        Ok(())
     }
 
-    fn finish(self, doc: &mut Document) -> io::Result<()> {
+    pub(super) fn finish(self, doc: &mut Document) -> io::Result<()> {
         doc.emit(0x32, b"keyset-settings", &[])?;
         doc.emit(0x6f, b"version", &1i32.to_be_bytes())?;
         doc.emit(0x32, b"keys", &[])?;

@@ -121,6 +121,7 @@ pub(super) struct Declared {
     pub(super) application_metadata: bool,
     pub(super) has_migration: bool,
     pub(super) has_library_process_or_property: bool,
+    pub(super) auto_verify: bool,
     pub(super) permission_tree: bool,
     pub(super) partially_direct_boot_aware: bool,
     pub(super) component_properties: bool,
@@ -429,6 +430,14 @@ fn parse_as(
                         seen_filter = false;
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
+                        let auto = AndroidAttr {
+                            name: "autoVerify",
+                            id: 0x0101_04ee,
+                        };
+                        manifest.declared.auto_verify |= !matches!(
+                            find(attributes, auto),
+                            None | Some(Value::Bool(false) | Value::Int(0))
+                        );
                         filter = (false, false)
                     }
                     (Some("intent-filter"), "action") if stack.len() == 4 => {

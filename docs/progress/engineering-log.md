@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7s (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The initial package document matched all 91,345 Fossify reference bytes with volatile inputs supplied by the test. A second emission verified fresh domain links and the selected ARM64 ABI. 726 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7r (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The first-use test now distinguishes live contention, wrong identity and stale state. Reused the bounded test-only reopen from AET-149 without retrying writes. The isolated test, four volume controls and retained profile checks passed. 724 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

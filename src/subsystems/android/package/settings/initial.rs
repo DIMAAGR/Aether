@@ -4,8 +4,13 @@
     not(test),
     expect(dead_code, reason = "G6.7 temporary install composition")
 )]
-use super::entry::Document;
+use super::{
+    domains::Domains,
+    entry::{self, Document, Header},
+    signing, version,
+};
 use crate::android::binder::bundle::java_hash;
+use crate::android::{admission::AdmittedApp, package::app_info, uuid};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
@@ -35,10 +40,7 @@ fn image_entry<'a>(
     m: &Manifest,
     platform: Option<&[u8]>,
 ) -> io::Result<Scanned<'a>> {
-    use crate::{
-        android::package::{app_info, inventory::native_abi},
-        shared::codecs::zip::ZipArchive,
-    };
+    use crate::{android::package::app_info, shared::codecs::zip::ZipArchive};
     let bad = io::ErrorKind::InvalidData;
     let path = apk.path;
     if !path.ends_with(".apk")
@@ -90,6 +92,7 @@ fn image_entry<'a>(
     if platform_signed {
         info.private_flags |= app_info::PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY;
     }
+    use crate::android::package::inventory::native_abi;
     let mut abi = None;
     for name in zip.entries().iter().filter_map(|e| native_abi(&e.name)) {
         if name != "arm64-v8a" {
@@ -104,6 +107,28 @@ fn image_entry<'a>(
         info,
         signing,
     })
+}
+
+// An admitted app can bundle libraries for several ABIs. The guest
+// supports exactly one of them. An app without native code has no ABI.
+fn app_abi(abis: &[&str]) -> io::Result<Option<String>> {
+    match abis {
+        [] => Ok(None),
+        values if values.contains(&"arm64-v8a") => Ok(Some("arm64-v8a".to_owned())),
+        _ => Err(io::ErrorKind::Unsupported.into()),
+    }
+}
+
+#[test]
+fn select_only_guest_abi() {
+    assert_eq!(app_abi(&[]).unwrap(), None);
+    assert_eq!(
+        app_abi(&["x86", "arm64-v8a", "armeabi-v7a"])
+            .unwrap()
+            .as_deref(),
+        Some("arm64-v8a")
+    );
+    assert!(app_abi(&["x86_64", "armeabi-v7a"]).is_err());
 }
 
 struct Scan<'a> {
@@ -172,7 +197,7 @@ fn scan<'a>(
             let xml = inspection::manifest_xml(bytes).map_err(io::Error::other)?;
             manifest::parse(&xml).map_err(io::Error::other)?
         };
-        if parsed.package != name {
+        if parsed.package != name || parsed.declared.auto_verify {
             return Err(io::ErrorKind::InvalidData.into());
         }
         manifests.push(parsed);
@@ -197,11 +222,132 @@ fn scan<'a>(
     })
 }
 
+struct Stamp {
+    modified_ms: i64,
+    updated_ms: i64,
+}
+
+struct Application<'a> {
+    inventory: &'a crate::android::package::Inventory,
+    apk: &'a [u8],
+    code: String,
+}
+
+impl Scan<'_> {
+    fn fresh_document(
+        &self,
+        read: impl FnMut(&str) -> io::Result<Option<String>>,
+        system: &[ImageApk<'_>],
+        app: Application<'_>,
+        modules: impl Iterator<Item = &'static str>,
+        stamp: impl FnMut(&str) -> io::Result<Stamp>,
+    ) -> io::Result<Vec<u8>> {
+        self.document(version::start(read)?, system, app, modules, stamp, |_| {
+            uuid::random_bytes()
+        })
+    }
+
+    // Keys are assigned in scan order. Settings writes packages in ArrayMap order.
+    fn document(
+        &self,
+        mut doc: Document,
+        system: &[ImageApk<'_>],
+        app: Application<'_>,
+        modules: impl Iterator<Item = &'static str>,
+        mut stamp: impl FnMut(&str) -> io::Result<Stamp>,
+        mut domain_id: impl FnMut(&str) -> io::Result<[u8; 16]>,
+    ) -> io::Result<Vec<u8>> {
+        use crate::shared::algorithms::digest::sha256_hex;
+        let bad = io::ErrorKind::InvalidData;
+        let m = &app.inventory.manifest;
+        let admitted = AdmittedApp::from_digest(&sha256_hex(app.apk)).ok_or(bad)?;
+        if admitted.package() != m.package
+            || m.declared.auto_verify
+            || system.len() != self.entries.len()
+        {
+            return Err(bad.into());
+        }
+        let identity = signing::admitted(app.apk, admitted)?;
+        let abi = app_abi(&app.inventory.abis())?;
+        entry::permissions(&mut doc, &self.registry)?;
+        let mut tables = signing::Tables::default();
+        let mut rows = BTreeMap::new();
+        for (i, apk) in system.iter().enumerate() {
+            tables.install(&self.entries[i].signing)?;
+            if rows.insert(java_hash(apk.name), Some(i)).is_some() {
+                return Err(bad.into());
+            }
+        }
+        tables.install(&identity)?;
+        if rows.insert(java_hash(&m.package), None).is_some() {
+            return Err(bad.into());
+        }
+        let mut domains = Domains::default();
+        for module in modules {
+            domains.add(module, domain_id(module)?, true)?;
+        }
+        for index in rows.into_values() {
+            let name = index.map_or(m.package.as_str(), |i| system[i].name);
+            let domain = domains.add(name, domain_id(name)?, false)?;
+            let Stamp {
+                modified_ms,
+                updated_ms,
+            } = stamp(name)?;
+            if let Some(i) = index {
+                let e = &self.entries[i];
+                entry::write_header(
+                    &mut doc,
+                    &Header {
+                        name,
+                        code: e.code,
+                        lib: &e.lib,
+                        abi: e.abi,
+                        uid: self.ids.system[i],
+                        modified_ms,
+                        updated_ms,
+                        domain,
+                    },
+                    &e.info,
+                )?;
+                tables.package(&mut doc, &e.signing)?;
+            } else {
+                let state = app_info::PackageState {
+                    code_path: app.code.clone(),
+                    app_id: self.ids.app as i32,
+                    se_info: app_info::default_se_info(admitted.target_sdk().into()),
+                    primary_cpu_abi: abi.clone(),
+                    first_install_time: updated_ms,
+                    last_update_time: updated_ms,
+                    stopped: true,
+                };
+                entry::start_package(&mut doc, m, &state, modified_ms, domain)?;
+                tables.package(&mut doc, &identity)?;
+            }
+            doc.emit(0x33, b"package", &[])?;
+        }
+        for (uid, name) in [(1000u32, "android.uid.system"), (2000, "android.uid.shell")] {
+            let i = self.ids.system.iter().position(|v| *v == uid).ok_or(bad)?;
+            doc.emit(0x32, b"shared-user", &[])?;
+            doc.emit(0x2f, b"name", name.as_bytes())?;
+            doc.emit(0x6f, b"userId", &uid.to_be_bytes())?;
+            tables.signatures(&mut doc, &self.entries[i].signing)?;
+            doc.emit(0x33, b"shared-user", &[])?;
+        }
+        domains.write(&mut doc)?;
+        tables.finish(&mut doc)?;
+        doc.emit(0x33, b"packages", &[])?;
+        doc.bytes.push(0x11);
+        Ok(doc.bytes)
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn compare_installation(
     xml: &[u8],
     system: &[ImageApk<'_>],
     apk: &[u8],
+    modules: impl Iterator<Item = &'static str> + Clone,
+    mut read: impl FnMut(&str) -> io::Result<Option<String>>,
     splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
 ) -> io::Result<()> {
     use crate::{
@@ -210,17 +356,19 @@ pub(crate) fn compare_installation(
     };
     let bad = io::ErrorKind::InvalidData;
     let app = AdmittedApp::from_digest(&sha256_hex(apk)).ok_or(bad)?;
-    let m = inspect(apk).map_err(io::Error::other)?.manifest;
+    let inventory = inspect(apk).map_err(io::Error::other)?;
+    let m = &inventory.manifest;
     assert_eq!(app.package(), m.package);
+    let scanned = scan(system, m, splits)?;
     let Scan {
         ids,
         registry,
         entries,
-    } = scan(system, &m, splits)?;
+    } = &scanned;
     let records = super::named_records(xml, b"package", Some(b"packages"))?;
     assert_eq!(records.len(), system.len() + 1);
     let mut differences = Vec::new();
-    for ((ImageApk { name, .. }, uid), entry) in system.iter().zip(&ids.system).zip(&entries) {
+    for ((ImageApk { name, .. }, uid), entry) in system.iter().zip(&ids.system).zip(entries) {
         let row = records.get(name.as_bytes()).ok_or(bad)?;
         assert_eq!(
             row[b"codePath".as_slice()],
@@ -272,7 +420,56 @@ pub(crate) fn compare_installation(
     assert!(differences.is_empty(), "{differences:?}");
     println!("app uid {}", ids.app);
     super::signing::compare_signing(xml, system, app, apk)?;
-    super::entry::compare_permissions(xml, &registry)
+    super::entry::compare_permissions(xml, registry)?;
+    let reference = crate::android::binary_xml::domain_ids(xml)?;
+    let stamp = |name: &str| {
+        let row = records.get(name.as_bytes()).ok_or(bad)?;
+        Ok(Stamp {
+            modified_ms: i64::from_be_bytes(row[b"ft".as_slice()].1.try_into().map_err(|_| bad)?),
+            updated_ms: super::time(row, b"ut")?,
+        })
+    };
+    let installed = super::installation(xml, app.package(), app.version(), app.target_sdk())?;
+    let actual = scanned.document(
+        version::start(&mut read)?,
+        system,
+        Application {
+            inventory: &inventory,
+            apk,
+            code: installed.code_path.to_owned(),
+        },
+        modules.clone(),
+        stamp,
+        |n| reference.get(n.as_bytes()).copied().ok_or(bad.into()),
+    )?;
+    assert_eq!(actual.iter().zip(xml).position(|(a, b)| a != b), None);
+    assert_eq!(actual.len(), xml.len());
+    println!(
+        "complete packages.xml {} bytes, {} domains",
+        actual.len(),
+        reference.len()
+    );
+    let fresh = scanned.fresh_document(
+        read,
+        system,
+        Application {
+            inventory: &inventory,
+            apk,
+            code: app_info::code_path(&m.package, &[1; 16], &[2; 16]),
+        },
+        modules,
+        stamp,
+    )?;
+    let current = super::installation(&fresh, app.package(), app.version(), app.target_sdk())?;
+    assert_eq!(current.uid, ids.app);
+    assert_eq!(current.abi, installed.abi);
+    let domains = crate::android::binary_xml::domain_ids(&fresh)?;
+    assert_eq!(domains.len(), reference.len());
+    for (name, row) in super::named_records(&fresh, b"package", Some(b"packages"))? {
+        assert!(domains[name] != reference[name]);
+        assert_eq!(row[b"domainSetId".as_slice()].1, uuid::label(domains[name]));
+    }
+    Ok(())
 }
 
 pub(crate) struct Installed<'a> {
