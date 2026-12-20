@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4r** sobre `a079c934`. [Preferências de fonte da sessão](../../tasks/evidencias/169/vinculo-g12.md), 629 aprovados e oito ignorados. G12.3 · adiar a leitura de metadados de Settings até pedido autorizado do provedor.
+
 20/12 · **G10.3f** sobre `21ae4af6`. [Gênero gramatical por consumidor](../../tasks/evidencias/169/operacoes-g10.md), 628 aprovados e oito ignorados. G12.4 · derivar escala e peso de fonte das tabelas da sessão sob a mesma prova de imagem.
 
 20/12 · **G10.3e** sobre `21a261ca`. [Escala de animação por consumidor](../../tasks/evidencias/169/operacoes-g10.md), 627 aprovados e oito ignorados. Projetar a configuração gramatical por aplicativo antes do vínculo e do lançamento.

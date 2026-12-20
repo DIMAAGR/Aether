@@ -167,8 +167,8 @@ pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifes
 }
 
 /// The resource integer belongs to GRANTS[0], authenticated with the
-/// platform manifest. The six generated flags belong to this framework.jar.
-/// Their extraction is recorded in AET-169 G12.4b.
+/// platform manifest. The eight generated flags belong to this framework.jar.
+/// Their extraction is recorded in AET-169 G12.4b and G10.3f.
 pub(super) fn core_defaults() -> io::Result<crate::android::settings::core_settings::Defaults> {
     const FRAMEWORK: &str = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c";
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store/sha256");

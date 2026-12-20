@@ -8,7 +8,7 @@ use super::{
 use crate::android::{
     activity::{
         authority::{Start, initial_launch},
-        bind::{BindApplication, CoreSetting},
+        bind::BindApplication,
         configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
         transaction::LaunchActivity,
     },
@@ -18,7 +18,7 @@ use crate::android::{
         parcel_info::{ApplicationInfo, ProviderInfo},
         system_config::CompatChanges,
     },
-    settings::SettingsAuthority,
+    settings::{SettingsAuthority, core_settings::BindingSettings},
 };
 use crate::platforms::{confinement, unix_rights};
 use std::os::{
@@ -201,10 +201,15 @@ impl InitialActivity {
         manifest: &Manifest,
         info: ApplicationInfo,
         changes: CompatChanges,
-        core_settings: Vec<(String, CoreSetting)>,
+        binding: BindingSettings,
         settings: (ProviderInfo, SettingsAuthority),
     ) -> io::Result<Self> {
-        profile.configuration.grammatical_gender = profile.gender.for_app(info.uid, permissions)?;
+        profile.configuration.font_scale = binding.font_scale;
+        profile.configuration.font_weight_adjustment = binding.font_weight_adjustment;
+        profile.configuration.grammatical_gender =
+            profile
+                .gender
+                .for_app(info.uid, binding.system_terms_enabled, permissions)?;
         // Same pair and order as ProcessList.startProcessLocked and the
         // guest clock_gettime paths. Presentation and wall time do not enter.
         let millis = |clock| {
@@ -225,7 +230,7 @@ impl InitialActivity {
             compat,
             config: layout.global,
             services: Vec::new(),
-            core_settings,
+            core_settings: binding.core,
             start_uptime_millis,
             start_elapsed_millis,
         };
@@ -441,13 +446,14 @@ mod tests {
             let profile = VisualProfile {
                 display,
                 configuration: Configuration {
+                    font_scale: 2.,
+                    font_weight_adjustment: 123,
                     grammatical_gender: 3,
                     ..plan.bind.config
                 },
                 gender: GrammaticalGender {
                     application: 0,
                     developer: 0,
-                    system_terms_enabled: true,
                 },
                 device_density: 160,
                 activity_sequence: plan.launch.override_config.seq,
@@ -461,7 +467,7 @@ mod tests {
                 &manifest,
                 plan.bind.info,
                 plan.bind.changes,
-                plan.bind.core_settings,
+                crate::android::settings::core_settings::captured_binding(),
                 plan.settings.unwrap(),
             )
         };

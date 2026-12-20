@@ -158,7 +158,6 @@ pub(crate) struct Configuration {
 pub(crate) struct GrammaticalGender {
     pub(crate) application: i32,
     pub(crate) developer: i32,
-    pub(crate) system_terms_enabled: bool,
 }
 
 impl GrammaticalGender {
@@ -167,6 +166,7 @@ impl GrammaticalGender {
     pub(crate) fn for_app(
         &self,
         uid: i32,
+        system_terms_enabled: bool,
         permissions: &crate::android::permissions::Permissions,
     ) -> io::Result<i32> {
         use crate::android::{
@@ -181,7 +181,7 @@ impl GrammaticalGender {
             0 => (),
             _ => return Err(bad()),
         }
-        if self.system_terms_enabled
+        if system_terms_enabled
             && permissions.check(
                 Some("android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"),
                 uid,
@@ -319,18 +319,18 @@ mod tests {
         let mut profile = GrammaticalGender {
             application: 2,
             developer: 1,
-            system_terms_enabled: true,
         };
-        assert_eq!(profile.for_app(10009, &permissions).unwrap(), 2);
-        assert!(profile.for_app(1000, &permissions).is_err());
+        let mut enabled = true;
+        assert_eq!(profile.for_app(10009, enabled, &permissions).unwrap(), 2);
+        assert!(profile.for_app(1000, enabled, &permissions).is_err());
         profile.application = -1;
-        assert!(profile.for_app(10009, &permissions).is_err());
+        assert!(profile.for_app(10009, enabled, &permissions).is_err());
         profile.application = 0;
-        assert!(profile.for_app(10009, &permissions).is_err());
-        profile.system_terms_enabled = false;
-        assert_eq!(profile.for_app(10009, &permissions).unwrap(), 1);
+        assert!(profile.for_app(10009, enabled, &permissions).is_err());
+        enabled = false;
+        assert_eq!(profile.for_app(10009, enabled, &permissions).unwrap(), 1);
         profile.developer = 4;
-        assert!(profile.for_app(10009, &permissions).is_err());
+        assert!(profile.for_app(10009, enabled, &permissions).is_err());
 
         // Synthetic normal grant to exercise the boundary, not the r1 definition.
         let name = "android.permission.READ_SYSTEM_GRAMMATICAL_GENDER";
@@ -338,10 +338,13 @@ mod tests {
         permissions
             .install(10009, &app, None, || Ok(vec![]))
             .unwrap();
-        profile.system_terms_enabled = true;
+        enabled = true;
         profile.developer = 0;
         assert_eq!(
-            profile.for_app(10009, &permissions).unwrap_err().kind(),
+            profile
+                .for_app(10009, enabled, &permissions)
+                .unwrap_err()
+                .kind(),
             ErrorKind::Unsupported
         );
     }

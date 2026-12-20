@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · User font preferences G12.4r (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Both drafts passed 629 tests but Clippy without keystore found a flag unused by that test variant. Added controls for both flag states. Font fields stay outside the core bundle. 629 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Per-app configuration G10.3f (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · A synthetic grant alone cannot authorize data delivery. Bind and launch exclude the user value on denial. Local dexdump confirmed both configuration flags in the pinned image (005052.mZY3CQf3). 628 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

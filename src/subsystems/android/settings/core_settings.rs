@@ -7,6 +7,8 @@ use std::io;
 
 /// Values supplied by framework-res and the product's generated text flags.
 pub(crate) struct Defaults {
+    pub(crate) configurable_font_scale_default: bool,
+    pub(crate) system_terms_enabled: bool,
     pub(crate) analog_clock_seconds_hand_fps: i32,
     pub(crate) no_break_no_hyphenation_span: bool,
     pub(crate) phrase_strict_fallback: bool,
@@ -63,6 +65,14 @@ fn decimal(s: &str) -> io::Result<f32> {
         .ok_or_else(|| io::ErrorKind::Unsupported.into())
 }
 
+fn integer(value: Option<&str>, default: i32) -> io::Result<i32> {
+    // Java also accepts non-ASCII decimal digits.
+    if value.is_some_and(|v| !v.is_ascii()) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(value.and_then(|s| s.parse().ok()).unwrap_or(default))
+}
+
 enum Flag {
     Boolean(bool),
     Integer(i32),
@@ -77,13 +87,7 @@ impl Flag {
             Self::Boolean(default) => CoreSetting::Integer(i32::from(
                 value.map_or(default, |s| s.eq_ignore_ascii_case("true")),
             )),
-            Self::Integer(default) => {
-                // Java can accept non-ASCII decimal digits that Rust does not.
-                if value.is_some_and(|v| !v.is_ascii()) {
-                    return Err(io::ErrorKind::Unsupported.into());
-                }
-                CoreSetting::Integer(value.and_then(|s| s.parse().ok()).unwrap_or(default))
-            }
+            Self::Integer(default) => CoreSetting::Integer(integer(value, default)?),
             Self::Float(default) => {
                 let number = value.map(decimal).transpose()?.unwrap_or(default);
                 CoreSetting::Float(number)
@@ -93,6 +97,10 @@ impl Flag {
 }
 
 impl Store {
+    fn float_setting(&self, name: &str) -> io::Result<Option<f32>> {
+        self.get(name).map(|raw| decimal(&text(raw)?)).transpose()
+    }
+
     // DeviceConfig.applyOverrides (r1) precedes typed conversion. A null
     // override leaves the stored value intact, but an empty string wins.
     fn device_flag(&self, namespace: &str, name: &str) -> Option<&[u16]> {
@@ -101,18 +109,49 @@ impl Store {
     }
 }
 
+/// One user snapshot. Only core is sent in the CoreSettingsObserver bundle.
+pub(crate) struct BindingSettings {
+    pub(crate) core: Vec<(String, CoreSetting)>,
+    pub(crate) font_scale: f32,
+    pub(crate) font_weight_adjustment: i32,
+    pub(crate) system_terms_enabled: bool,
+}
+
 impl SettingsAuthority {
+    /// Settings.System.adjustConfigurationForUser. Only consult the device
+    /// default if the user's scale does not determine the result.
+    pub(crate) fn binding_settings(
+        &self,
+        secure: &Store,
+        system: &Store,
+        device: &Store,
+        defaults: &Defaults,
+    ) -> io::Result<BindingSettings> {
+        let font_scale = match system.float_setting("font_scale")? {
+            Some(scale) if scale >= 0. => scale,
+            _ if defaults.configurable_font_scale_default => {
+                system.float_setting("device_font_scale")?.unwrap_or(1.)
+            }
+            _ => 1.,
+        };
+        let weight = secure.get("font_weight_adjustment").map(text).transpose()?;
+        Ok(BindingSettings {
+            core: self.core_settings(secure, system, device, defaults)?,
+            font_scale,
+            font_weight_adjustment: integer(weight.as_deref(), 0)?,
+            system_terms_enabled: defaults.system_terms_enabled,
+        })
+    }
+
     /// Global setting for the window owner only, outside CoreSettingsObserver.
     pub(crate) fn animator_duration_scale(&self) -> io::Result<f32> {
         self.global
-            .get("animator_duration_scale")
-            .map(|raw| decimal(&text(raw)?))
-            .transpose()
+            .float_setting("animator_duration_scale")
             .map(|value| value.unwrap_or(1.0))
     }
 
     /// CoreSettingsObserver.populateSettings and populateSettingsFromDeviceConfig.
-    pub(crate) fn core_settings(
+    fn core_settings(
         &self,
         secure: &Store,
         system: &Store,
@@ -195,6 +234,11 @@ impl SettingsAuthority {
 
 #[cfg(test)]
 pub(crate) fn captured_profile() -> Vec<(String, CoreSetting)> {
+    captured_binding().core
+}
+
+#[cfg(test)]
+pub(crate) fn captured_binding() -> BindingSettings {
     use super::table::store;
     let authority = SettingsAuthority::new(store(&[]), Box::new(|_| None));
     let secure = store(&[
@@ -202,13 +246,15 @@ pub(crate) fn captured_profile() -> Vec<(String, CoreSetting)> {
         ("multi_press_timeout", Some("300")),
     ]);
     authority
-        .core_settings(&secure, &store(&[]), &store(&[]), &image_defaults())
+        .binding_settings(&secure, &store(&[]), &store(&[]), &image_defaults())
         .unwrap()
 }
 
 pub(crate) fn image_defaults() -> Defaults {
     // framework-res 0x010e004b and FeatureFlagsImpl in the pinned framework.jar.
     Defaults {
+        configurable_font_scale_default: true,
+        system_terms_enabled: true,
         analog_clock_seconds_hand_fps: 1,
         no_break_no_hyphenation_span: true,
         phrase_strict_fallback: true,
@@ -233,6 +279,51 @@ mod tests {
     use super::*;
     use CoreSetting::{Float, Integer};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn font_preferences_are_per_user_and_do_not_extend_the_bundle() {
+        let authority = SettingsAuthority::new(store(&[]), Box::new(|_| None));
+        let mut defaults = image_defaults();
+        let project = |user, device, weight, defaults: &Defaults| {
+            authority.binding_settings(
+                &store(&[
+                    ("font_weight_adjustment", weight),
+                    ("font_scale", Some("99")),
+                ]),
+                &store(&[
+                    ("font_scale", user),
+                    ("device_font_scale", device),
+                    ("font_weight_adjustment", Some("99")),
+                ]),
+                &store(&[]),
+                defaults,
+            )
+        };
+        for (user, device, expected) in [
+            (Some("1.25"), Some("bad"), 1.25),
+            (Some("0"), Some("2"), 0.),
+            (Some("-1"), Some("1.5"), 1.5),
+            (None, None, 1.),
+        ] {
+            let result = project(user, device, Some("-100"), &defaults).unwrap();
+            assert!(result.system_terms_enabled);
+            assert_eq!(
+                (result.font_scale, result.font_weight_adjustment),
+                (expected, -100)
+            );
+            assert!(result.core.iter().all(|(name, _)| !matches!(
+                name.as_str(),
+                "font_scale" | "font_weight_adjustment" | "device_font_scale"
+            )));
+        }
+        assert!(project(None, Some("NaN"), None, &defaults).is_err());
+        assert!(project(Some("0x1p1"), None, None, &defaults).is_err());
+        defaults.system_terms_enabled = false;
+        defaults.configurable_font_scale_default = false;
+        let result = project(None, Some("NaN"), Some("oops"), &defaults).unwrap();
+        assert!(!result.system_terms_enabled);
+        assert_eq!((result.font_scale, result.font_weight_adjustment), (1., 0));
+    }
 
     #[test]
     fn animator_scale_is_independent_of_the_bind_bundle() {

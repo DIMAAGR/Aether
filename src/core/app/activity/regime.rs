@@ -178,18 +178,23 @@ pub(super) fn quickcore(
     })?;
     let settings =
         crate::android::settings::SettingsAuthority::for_application(tables.global, &info)?;
-    let core = settings
-        .core_settings(
+    let binding = settings
+        .binding_settings(
             &tables.secure,
             &tables.system,
             &tables.config,
             &system_profile::core_defaults()?,
         )
-        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · coreSettings: {e}")))?;
+        .map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("quickcore · configurações de vínculo: {e}"),
+            )
+        })?;
     if logs == LaunchLogs::Full {
         println!(
             "quickcore · coreSettings · {} entradas para o vínculo",
-            core.len()
+            binding.core.len()
         );
     }
     Err(io::Error::new(
