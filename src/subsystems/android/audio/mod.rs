@@ -15,6 +15,7 @@ use strategies::STRATEGIES;
 const NAME: &str = "media.audio_policy";
 const DESCRIPTOR: &str = "android.media.IAudioPolicyService";
 const REGISTER: u32 = 51;
+const REGISTER_CAPTURE_STATE: u32 = 95;
 const PORT_CALLBACKS: u32 = 52;
 const VOLUME_CALLBACKS: u32 = 53;
 const STRATEGY_LIST: u32 = 80;
@@ -104,6 +105,7 @@ fn write_strategies(out: &mut Writer) {
 #[derive(Debug, PartialEq)]
 enum Request {
     Register(u32),
+    CaptureState(u32),
     Ports(bool),
     InspectTopology,
     StreamDb(i32, i32, Output),
@@ -245,16 +247,20 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
     let code = if flinger { REGISTER } else { call.code };
-    if call.objects.len() != usize::from(code == REGISTER) {
+    if call.objects.len() != usize::from(matches!(code, REGISTER | REGISTER_CAPTURE_STATE)) {
         return Err(EX_BAD_PARCELABLE);
     }
     let result = match code {
-        REGISTER => {
+        REGISTER | REGISTER_CAPTURE_STATE => {
             let handle = reader.handle().map_err(|_| EX_BAD_PARCELABLE)?;
             if handle == 0 {
                 return Err(EX_BAD_PARCELABLE);
             }
-            Request::Register(handle)
+            if code == REGISTER_CAPTURE_STATE {
+                Request::CaptureState(handle)
+            } else {
+                Request::Register(handle)
+            }
         }
         LIST_AUDIO_PORTS | LIST_AUDIO_PATCHES => {
             // AudioSystem JNI asks for counts first, with no role/type filter.
@@ -414,6 +420,7 @@ struct Policy<'a> {
     service: &'a HostService,
     clients: BTreeMap<(u64, u32, u32), Client>,
     flinger: bool,
+    capture_listener: Option<u32>,
     audio_manager: Option<HeldHandle<'a>>,
     absolute_drivers: BTreeMap<Output, i32>,
     failed: bool,
@@ -525,7 +532,9 @@ impl Policy<'_> {
             return Err(EX_SECURITY);
         }
         if self.dose.owner.is_none() {
-            if self.clients.values().any(|c| c.handle == handle) {
+            if self.capture_listener == Some(handle)
+                || self.clients.values().any(|c| c.handle == handle)
+            {
                 return Err(EX_BAD_PARCELABLE);
             }
             self.service
@@ -545,7 +554,33 @@ impl Policy<'_> {
         let mut out = Writer::default();
         out.i32(0);
         match request(call)? {
+            Request::CaptureState(handle) => {
+                if self.capture_listener.is_some() {
+                    return Err(EX_ILLEGAL_STATE);
+                }
+                if self.clients.values().any(|c| c.handle == handle)
+                    || self.dose.owner.is_some_and(|(_, h)| h == handle)
+                {
+                    return Err(EX_BAD_PARCELABLE);
+                }
+                self.service
+                    .watch(handle, handle.into())
+                    .map_err(|_| EX_ILLEGAL_STATE)?;
+                self.capture_listener = Some(handle);
+                // AudioPolicyService r1 initializes CaptureStateNotifier(false).
+                // No admitted capture path can transition it in this profile.
+                out.i32(0);
+                eprintln!(
+                    "audio: capture listener pid={} handle={handle} active=false",
+                    call.pid
+                );
+            }
             Request::Register(handle) => {
+                if self.capture_listener == Some(handle)
+                    || self.dose.owner.is_some_and(|(_, h)| h == handle)
+                {
+                    return Err(EX_BAD_PARCELABLE);
+                }
                 // Like AudioPolicyService::registerClient, retain the first binder per caller.
                 // A shared handle only needs one strong reference and one death recipient.
                 if !self.clients.contains_key(&key) {
@@ -917,6 +952,12 @@ impl Service for Policy<'_> {
     }
 
     fn died(&mut self, cookie: u64) {
+        if self.capture_listener.map(u64::from) == Some(cookie) {
+            self.capture_listener = None;
+            self.failed |= self.service.forget(cookie as u32, cookie, true).is_err();
+            eprintln!("audio: capture listener released handle={cookie}");
+            return;
+        }
         if self.dose.owner.is_some_and(|(_, h)| u64::from(h) == cookie) {
             self.dose.died(cookie as u32);
             self.failed |= self.service.forget(cookie as u32, cookie, true).is_err();
@@ -932,7 +973,7 @@ impl Service for Policy<'_> {
             {
                 eprintln!("audio: AudioManager released");
             }
-            self.failed = self.service.forget(cookie as u32, cookie, true).is_err();
+            self.failed |= self.service.forget(cookie as u32, cookie, true).is_err();
             eprintln!(
                 "audio: released handle={cookie} remaining={}",
                 self.clients.len()
@@ -955,6 +996,7 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
     }
     let mut policy = Policy {
         flinger: parameters,
+        capture_listener: None,
         audio_manager: None,
         absolute_drivers: BTreeMap::new(),
         service: &service,
@@ -1433,6 +1475,40 @@ mod tests {
             Err(EX_BAD_PARCELABLE)
         );
         assert_eq!(request(&call(SET_MONO, w.i32(0))), Err(EX_BAD_PARCELABLE));
+    }
+
+    #[test]
+    fn capture_state_requires_one_policy_listener_from_system_server() {
+        for handle in [0, 3] {
+            let mut writer = Writer::default();
+            let mut offsets = Vec::new();
+            writer.interface(DESCRIPTOR);
+            writer.handle(&mut offsets, handle);
+            let mut tx = call(REGISTER_CAPTURE_STATE, &writer);
+            assert_eq!(request(&tx), Err(EX_BAD_PARCELABLE));
+            tx.objects = &offsets;
+            if handle == 0 {
+                assert_eq!(request(&tx), Err(EX_BAD_PARCELABLE));
+                continue;
+            }
+            assert_eq!(request(&tx), Ok(Request::CaptureState(handle)));
+            tx.security_context = b"u:r:shell:s0\0";
+            assert_eq!(request(&tx), Err(EX_SECURITY));
+            tx.security_context = b"u:r:system_server:s0\0";
+            tx.uid = 10001;
+            assert_eq!(request(&tx), Err(EX_SECURITY));
+            tx.uid = 1000;
+            tx.pid = 0;
+            assert_eq!(request(&tx), Err(EX_SECURITY));
+            writer.i32(1);
+            let mut tx = call(REGISTER_CAPTURE_STATE, &writer);
+            tx.objects = &offsets;
+            assert_eq!(request(&tx), Err(EX_BAD_PARCELABLE));
+            writer.handle(&mut offsets, 4);
+            let mut tx = call(REGISTER_CAPTURE_STATE, &writer);
+            tx.objects = &offsets;
+            assert_eq!(request(&tx), Err(EX_BAD_PARCELABLE));
+        }
     }
 
     #[test]

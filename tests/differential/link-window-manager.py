@@ -135,6 +135,25 @@ def upstream_source(digest, repo, path):
     return data
 
 
+def capture_state(stage, system, arguments):
+    """Reuse the pinned r1 listener with the hosted VM and original audio client."""
+    header = upstream_source("3775a8718551a9f4a8342a3a01b05cee9d26b31226e16964c250a0c69e4c3d57",
+                             "frameworks/av", "media/libaudioclient/include/media/AudioSystem.h")
+    jni = upstream_source("07423be82b167175ec5caa1ed7feba9ec65d541d5db286a8708744c3d82eeef0",
+                          "frameworks/base", "services/core/jni/"
+                          "com_android_server_soundtrigger_middleware_ExternalCaptureStateTracker.cpp")
+    source = Path("tests/fixtures/system-server/capture_state.cpp")
+    (stage / source).write_bytes((ROOT / source).read_bytes())
+    abi = b"".join(header.splitlines(keepends=True)[697:719])
+    (stage / source.with_name("capture-abi.inc")).write_bytes(abi)
+    listener = jni[jni.index(b"class Listener :"):jni.index(b"}  // namespace")]
+    # Never hand the client a listener with a failed JNI global reference.
+    listener = listener.replace(b"    status_t status =", b"    if (env->ExceptionCheck()) return;\n    status_t status =")
+    (stage / source.with_name("capture-listener.inc")).write_bytes(
+        listener.replace(b"AndroidRuntime::getJNIEnv()", b"runtimeEnv()"))
+    arguments.extend([str(source), str((system / "libaudioclient.so").resolve())])
+
+
 def cpu_power_stats(stage, system, arguments, registrar):
     source, header = (upstream_source(*entry) for entry in CPU_POWER_STATS)
     folder = Path("cpu-power-stats")
@@ -339,12 +358,15 @@ def main():
                     hardware = source.with_name("hardware_properties.cpp")
                     (stage / hardware).write_bytes((ROOT / hardware).read_bytes())
                     arguments.append(str(hardware))
+                    capture_state(stage, args.audio_policy, arguments)
                     text = registrar.read_text()
                     if text.count(private) != 1 or text.count(declaration) != 1:
                         raise ValueError("missing private registration site")
                     text = text.replace(declaration,
+                        "int register_hosted_capture_state(JNIEnv*);\n"
                         "int register_hosted_hardware_properties(JNIEnv*);\n" + declaration)
                     registrar.write_text(text.replace(private,
+                        "    if (android::register_hosted_capture_state(env) != 0 || env->ExceptionCheck()) return JNI_ERR;\n"
                         "    if (android::register_hosted_hardware_properties(env) != 0 || env->ExceptionCheck()) return JNI_ERR;\n" + private))
                     canonical_runtime(stage, args.audio_policy, arguments, registrar, (
                         "register_android_view_SurfaceControl", "register_android_window_ScreenCapture",

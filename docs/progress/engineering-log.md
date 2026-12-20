@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Connect the managed capture observer to the session audio policy (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed tracker now uses the authenticated audio client and a single watched listener on policy operation 95. Release tests passed 745 with 18 ignored, both Clippy configurations and ELF ownership checks passed. Runtime verification remains open, including the separate SoundPool load failure.
+
 ### AET-169 · End managed wakeup reads when the hosted profile lacks Android suspend (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Managed BatteryStats uses r1's terminal read for an absent suspend source. Canonical JNI relink, ELF and ownership checks passed. Release tests passed 744 with 18 ignored and both Clippy profiles passed. Runtime confirmation pending.
