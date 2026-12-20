@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Per-app configuration G10.3f (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · A synthetic grant alone cannot authorize data delivery. Bind and launch exclude the user value on denial. Local dexdump confirmed both configuration flags in the pinned image (005052.mZY3CQf3). 628 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Window animation policy G10.3e (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · Initial projection checks passed 626 tests. Added compositor plan controls for bounds, positive zero, disabled animations and invalid inputs. 627 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

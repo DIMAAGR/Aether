@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G10.3f](../../tasks/evidencias/169/operacoes-g10.md) · O vínculo e o lançamento recebem a mesma projeção do gênero gramatical do aplicativo, sem herdar diretamente o valor privado do usuário.
+
 [AET-169 · G10.3e](../../tasks/evidencias/169/operacoes-g10.md) · A projeção de janela autorizada usa a escala da autoridade de configurações da sessão somente quando as animações estão habilitadas.
 
 [AET-169 · G12.4q](../../tasks/evidencias/169/vinculo-g12.md) · O plano de vínculo e lançamento usa o mesmo display e perfil e consome uma única preparação do processo vivo, conferindo aplicação e sequência antes de criar o filho.

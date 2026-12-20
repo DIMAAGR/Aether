@@ -153,6 +153,53 @@ pub(crate) struct Configuration {
     pub(crate) grammatical_gender: i32,
 }
 
+/// Inputs from the admitted package record and the session image. Never
+/// allow an unfiltered global Configuration to supply an app's gender.
+pub(crate) struct GrammaticalGender {
+    pub(crate) application: i32,
+    pub(crate) developer: i32,
+    pub(crate) system_terms_enabled: bool,
+}
+
+impl GrammaticalGender {
+    /// WindowProcessController.applyConfigGenderOverride, shared with
+    /// ActivityRecord. Only an ordinary, fresh install is admitted here.
+    pub(crate) fn for_app(
+        &self,
+        uid: i32,
+        permissions: &crate::android::permissions::Permissions,
+    ) -> io::Result<i32> {
+        use crate::android::{
+            package::app_info::APPLICATION_UIDS, permissions::PERMISSION_GRANTED,
+        };
+        let uid = u32::try_from(uid).map_err(|_| bad())?;
+        if !APPLICATION_UIDS.contains(&uid) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        match self.application {
+            1..=3 => return Ok(self.application),
+            0 => (),
+            _ => return Err(bad()),
+        }
+        if self.system_terms_enabled
+            && permissions.check(
+                Some("android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"),
+                uid,
+                0,
+                uid,
+            )? == PERMISSION_GRANTED
+        {
+            // A grant alone cannot replace checkPermissionForDataDelivery.
+            // Never inherit the user's value without that decision.
+            return Err(ErrorKind::Unsupported.into());
+        }
+        match self.developer {
+            0..=3 => Ok(self.developer),
+            _ => Err(bad()),
+        }
+    }
+}
+
 impl Configuration {
     pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
         let font_scale = float(reader)?;
@@ -258,5 +305,44 @@ impl CompatibilityInfo {
         ] {
             put_float(writer, value);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::android::{package::permission_decl::test_manifest, permissions::Permissions};
+
+    #[test]
+    fn gender_only_requires_permission_for_possible_system_inheritance() {
+        let mut permissions = Permissions::default();
+        let mut profile = GrammaticalGender {
+            application: 2,
+            developer: 1,
+            system_terms_enabled: true,
+        };
+        assert_eq!(profile.for_app(10009, &permissions).unwrap(), 2);
+        assert!(profile.for_app(1000, &permissions).is_err());
+        profile.application = -1;
+        assert!(profile.for_app(10009, &permissions).is_err());
+        profile.application = 0;
+        assert!(profile.for_app(10009, &permissions).is_err());
+        profile.system_terms_enabled = false;
+        assert_eq!(profile.for_app(10009, &permissions).unwrap(), 1);
+        profile.developer = 4;
+        assert!(profile.for_app(10009, &permissions).is_err());
+
+        // Synthetic normal grant to exercise the boundary, not the r1 definition.
+        let name = "android.permission.READ_SYSTEM_GRAMMATICAL_GENDER";
+        let app = test_manifest("dev.app", 35, &[name], &[(name, 0)]);
+        permissions
+            .install(10009, &app, None, || Ok(vec![]))
+            .unwrap();
+        profile.system_terms_enabled = true;
+        profile.developer = 0;
+        assert_eq!(
+            profile.for_app(10009, &permissions).unwrap_err().kind(),
+            ErrorKind::Unsupported
+        );
     }
 }

@@ -9,7 +9,7 @@ use crate::android::{
     activity::{
         authority::{Start, initial_launch},
         bind::{BindApplication, CoreSetting},
-        configuration::{CompatibilityInfo, Configuration},
+        configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
         transaction::LaunchActivity,
     },
     display::DisplayConfiguration,
@@ -170,6 +170,7 @@ impl WorkerSpec<'_> {
 pub(super) struct VisualProfile {
     pub display: DisplayConfiguration,
     pub configuration: Configuration,
+    pub gender: GrammaticalGender,
     pub device_density: i32,
     pub activity_sequence: i32,
     pub ident: i32,
@@ -195,13 +196,15 @@ pub(super) struct InitialActivity {
 )]
 impl InitialActivity {
     pub(super) fn prepare(
-        profile: VisualProfile,
+        mut profile: VisualProfile,
+        permissions: &crate::android::permissions::Permissions,
         manifest: &Manifest,
         info: ApplicationInfo,
         changes: CompatChanges,
         core_settings: Vec<(String, CoreSetting)>,
         settings: (ProviderInfo, SettingsAuthority),
     ) -> io::Result<Self> {
+        profile.configuration.grammatical_gender = profile.gender.for_app(info.uid, permissions)?;
         // Same pair and order as ProcessList.startProcessLocked and the
         // guest clock_gettime paths. Presentation and wall time do not enter.
         let millis = |clock| {
@@ -431,11 +434,21 @@ mod tests {
         use crate::android::{activity::authority::captured_start, package::inspection_for_tests};
         let manifest = inspection_for_tests::counter();
         let app = VisualFixture::Counter.app();
+        let mut permissions = crate::android::permissions::Permissions::default();
+        permissions.install(10009, &manifest, None, || Ok(vec![]))?;
         let prepare = |display| {
             let plan = captured_start();
             let profile = VisualProfile {
                 display,
-                configuration: plan.bind.config,
+                configuration: Configuration {
+                    grammatical_gender: 3,
+                    ..plan.bind.config
+                },
+                gender: GrammaticalGender {
+                    application: 0,
+                    developer: 0,
+                    system_terms_enabled: true,
+                },
                 device_density: 160,
                 activity_sequence: plan.launch.override_config.seq,
                 ident: plan.launch.ident,
@@ -444,6 +457,7 @@ mod tests {
             };
             InitialActivity::prepare(
                 profile,
+                &permissions,
                 &manifest,
                 plan.bind.info,
                 plan.bind.changes,
@@ -461,6 +475,9 @@ mod tests {
         let initial = prepare(original)?;
         let reference = captured_start();
         assert_eq!(initial.bind.config, reference.bind.config);
+        assert_eq!(initial.bind.config.grammatical_gender, 0);
+        assert_eq!(initial.launch.config.grammatical_gender, 0);
+        assert_eq!(initial.launch.override_config.grammatical_gender, 0);
         assert_eq!(initial.bind.compat, reference.bind.compat);
         assert_eq!(initial.launch.window, reference.launch.window);
         assert_eq!(initial.launch.info, reference.launch.info);
