@@ -111,6 +111,10 @@ impl AddressSpace {
                     if flags != MAP_SHARED || prot != PROT_READ | PROT_WRITE {
                         return Ok(-EACCES);
                     }
+                    let pending = pin.format == IndexFormat::EmptyIcingHeader;
+                    if pending && (offset != 0 || len != pin.end) {
+                        return Ok(-EINVAL);
+                    }
                     // SQLite maps its WAL index one region at a time.
                     if (pin.format == IndexFormat::Wal
                         && (offset % super::RECOVERY_INDEX_BYTES != 0
@@ -120,8 +124,8 @@ impl AddressSpace {
                     {
                         return Ok(-EINVAL);
                     }
-                    // Darwin maps whole pages. Only the final page may extend
-                    // beyond EOF, and no page starts outside the pinned file.
+                    // Darwin maps whole pages. The empty header remains PROT_NONE
+                    // until the append has backed its single page.
                     let Some(len) = page_align(len) else {
                         return Ok(-ENOMEM);
                     };
@@ -135,7 +139,11 @@ impl AddressSpace {
                             len,
                             offset as i64,
                             true,
-                            Protection::ReadWrite,
+                            if pending {
+                                Protection::None
+                            } else {
+                                Protection::ReadWrite
+                            },
                         )
                     }
                     .map_err(host)?;
@@ -144,7 +152,11 @@ impl AddressSpace {
                     }
                     self.insert(
                         start..start + len,
-                        Backing::RecoveryIndex,
+                        if pending {
+                            Backing::PendingIndex
+                        } else {
+                            Backing::RecoveryIndex
+                        },
                         None,
                         Some(FileView {
                             _credit: None,
@@ -469,7 +481,7 @@ impl AddressSpace {
             Outside::Host => return Err(Pending("mprotect fora do espaço do convidado")),
         };
         if self.owned.iter().any(|m| {
-            m.backing == Backing::ExecutableFile
+            matches!(m.backing, Backing::ExecutableFile | Backing::PendingIndex)
                 && m.range.start < applied
                 && m.range.end > range.start
         }) {
@@ -641,6 +653,35 @@ impl AddressSpace {
         Ok(0)
     }
 
+    pub(in crate::subsystems::linux) fn materialize_header(
+        &mut self,
+        inode: (u64, u64),
+    ) -> Result<(), Pending> {
+        for mapping in &mut self.owned {
+            if mapping.backing == Backing::PendingIndex
+                && let Some(FileView {
+                    source: ViewSource::Index { key, .. },
+                    ..
+                }) = &mapping.file
+                && *key == inode
+            {
+                // SAFETY: SPACE excludes unmap and replacement. FILES confirmed
+                // the pinned inode grew, and truncation remains excluded until
+                // this single-page mapping retires. No execute permission.
+                unsafe {
+                    anonymous::protect(
+                        mapping.range.start,
+                        mapping.range.len(),
+                        Protection::ReadWrite,
+                    )
+                }
+                .map_err(host)?;
+                mapping.backing = Backing::RecoveryIndex;
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::subsystems::linux) fn msync_probe(
         &mut self,
         args: [u64; 6],
@@ -667,7 +708,8 @@ impl AddressSpace {
                 offset,
                 ..
             }) = &mapping.file
-                && pin.format == IndexFormat::Icing
+                && mapping.backing == Backing::RecoveryIndex
+                && pin.format != IndexFormat::Wal
             {
                 if offset
                     .checked_add((end - mapping.range.start) as u64)

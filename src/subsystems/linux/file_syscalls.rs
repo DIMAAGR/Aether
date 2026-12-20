@@ -786,7 +786,7 @@ pub(super) fn private_write(
 ) -> Result<i64, Pending> {
     // The kernel may write less than it was asked to.
     const MAX_WRITE: u64 = 1024 * 1024;
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(file) = files.resource(fd).filter(|f| f.private_regular()) else {
         return Ok(-EBADF);
@@ -807,10 +807,16 @@ pub(super) fn private_write(
     {
         return Ok(-EFAULT);
     }
-    Ok(match offset {
+    let written = match offset {
         Some(_) => files.volume_write(fd, &bytes, offset).unwrap_or(-EBADF),
         None => files.private_write(fd, &bytes),
-    })
+    };
+    if written > 0
+        && let Some(inode) = files.written_search_header(fd)
+    {
+        space.materialize_header(inode)?;
+    }
+    Ok(written)
 }
 
 pub(super) fn truncate(fd: i32, length: i64) -> Result<i64, Pending> {

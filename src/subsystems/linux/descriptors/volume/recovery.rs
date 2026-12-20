@@ -10,6 +10,10 @@ use crate::subsystems::linux::memory::{
 use std::sync::Weak;
 
 const PATH: &[u8] = b"/data/system/recoverablekeystore.db-shm";
+// PersistentHashMap::kMetadataFileSize (r1) is sizeof(Crcs) + sizeof(Info).
+const HEADER_BYTES: u64 = 32;
+const HEADER: &[u8] =
+    b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.m";
 const LABEL: &str = "u:object_r:system_data_file:s0";
 const EBUSY: i64 = -16;
 // An app index may grow to 64 regions (about 260 thousand WAL frames).
@@ -101,7 +105,7 @@ impl Volume {
         if !metadata.is_file()
             || metadata.nlink() != 1
             || (wal && metadata.len() != RECOVERY_INDEX_BYTES)
-            || (!wal && (metadata.len() == 0 || metadata.len() > MAX_FILE_SIZE || id.mode != 0o600))
+            || (!wal && ((metadata.len() == 0 && path != HEADER) || metadata.len() > MAX_FILE_SIZE || id.mode != 0o600))
             || entry.metadata.dev() != key.0
             || entry.metadata.ino() != key.1
             || resource.observed_inode != Some(key)
@@ -131,6 +135,9 @@ impl Volume {
             state.inode = key;
         }
         let lease = state.writer(&self.root)?;
+        if metadata.len() == 0 {
+            return Ok(state.pin(key, lease, HEADER_BYTES, IndexFormat::EmptyIcingHeader));
+        }
         let format = if wal {
             IndexFormat::Wal
         } else {
@@ -263,6 +270,23 @@ impl Descriptors {
             pin,
             name: Arc::from(descriptor.name.as_slice()),
         })
+    }
+
+    // Called under SPACE then FILES after a successful guest write. Avoid a
+    // metadata lookup or a VMA walk on unrelated file traffic.
+    pub(in crate::subsystems::linux) fn written_search_header(
+        &self,
+        fd: i32,
+    ) -> Option<(u64, u64)> {
+        if self.opened.get(&fd)?.name != HEADER
+            || !self.volume.as_ref()?.recovery.borrow().search_granted
+        {
+            return None;
+        }
+        let resource = self.volume_file(fd, true)?.ok()?;
+        let meta = resource.file.metadata().ok()?;
+        let key = (meta.dev(), meta.ino());
+        (meta.len() >= HEADER_BYTES && resource.observed_inode == Some(key)).then_some(key)
     }
 
     pub(in crate::subsystems::linux::descriptors) fn release_recovery_locks(

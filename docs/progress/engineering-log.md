@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Defer access to the Icing header until its inode grows (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). All 11 index checks and both Clippy profiles passed. The URI metadata page stayed inaccessible until two partial writes reached the pinned length. No Android boot was inferred.
+
 ### AET-169 · Pin authorized document index views and sync their owned ranges (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Ten index checks and both Clippy profiles passed. Authenticated managed Icing views share the existing writer lease without granting SQLite access. The empty metadata file still requires a deferred view.

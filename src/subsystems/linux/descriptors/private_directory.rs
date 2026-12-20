@@ -1626,12 +1626,10 @@ mod module_state_tests {
         (root, table, fd)
     }
 
-    #[test]
-    fn search_index_uses_its_own_grant_and_pins_only_materialized_ranges() {
-        use crate::platforms::memory::copy;
-        use crate::subsystems::linux::memory::AddressSpace;
-        const DIR: &str = "system_ce/0/appsearch/icing/document_dir/uri_mapper";
-        let (root, mut table, wal) = recovery_volume();
+    const DIR: &str = "system_ce/0/appsearch/icing/document_dir/uri_mapper";
+
+    fn search_volume() -> (std::path::PathBuf, Descriptors, i32) {
+        let (root, table, wal) = recovery_volume();
         let mut path = root.clone();
         for component in DIR.split('/') {
             path.push(component);
@@ -1645,6 +1643,67 @@ mod module_state_tests {
             .record(&File::open(&path).unwrap())
             .unwrap();
         }
+        (root, table, wal)
+    }
+
+    #[test]
+    fn search_index_empty_header_waits_for_append_on_the_same_inode() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, mut table, wal) = search_volume();
+        table.grant_search_index().unwrap();
+        let name = format!("/data/{DIR}/persistent_hash_map.m");
+        let path = root.join(DIR).join("persistent_hash_map.m");
+        let fd = table
+            .volume_open(name.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        let mut space = AddressSpace::new();
+        let mut map = |len| space.map([0, len, 3, 1, fd as u64, 0], |n| table.mapping_source(n));
+        assert_eq!(map(31), Ok(-22));
+        let a = map(32).unwrap();
+        let b = map(32).unwrap();
+        assert!(a > 0 && b > 0);
+        let (a, b) = (a as u64, b as u64);
+        assert_eq!(table.close(fd), 0);
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+        assert_eq!(space.munmap([b, 32, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(space.mprotect([a, 32, 3, 0, 0, 0]), Ok(-13));
+        assert_eq!(space.map([a, 16384, 3, 0x32, 0, 0], |_| None), Ok(-13));
+        assert!(space.msync_probe([a, 32, 4, 0, 0, 0]).is_err());
+        space
+            .materialize_header(table.resource(wal).unwrap().observed_inode.unwrap())
+            .unwrap();
+        assert!(!space.accessible(a as usize, 32, false).unwrap());
+        let out = table
+            .volume_open(name.as_bytes(), 0x401, 0)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.volume_write(out, &[1; 16], None), Some(16));
+        assert!(table.written_search_header(out).is_none());
+        assert!(!space.accessible(a as usize, 32, true).unwrap());
+        assert_eq!(table.volume_write(out, &[2; 16], None), Some(16));
+        space
+            .materialize_header(table.written_search_header(out).unwrap())
+            .unwrap();
+        assert!(space.accessible(a as usize, 32, true).unwrap());
+        let mut bytes = [0; 32];
+        assert!(copy::read(a as usize, &mut bytes));
+        assert_eq!(&bytes[..16], &[1; 16]);
+        assert_eq!(&bytes[16..], &[2; 16]);
+        assert_eq!(space.msync_probe([a, 32, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(out, 0), Some(-16));
+        assert_eq!(space.munmap([a, 32, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(out, 0), Some(0));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_index_uses_its_own_grant_and_pins_only_materialized_ranges() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, mut table, wal) = search_volume();
+        let path = root.join(DIR);
         let name = format!("/data/{DIR}/persistent_hash_map.b");
         let fd = table
             .volume_open(name.as_bytes(), 0x42, 0o600)

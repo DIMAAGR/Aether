@@ -12,6 +12,7 @@ pub(super) enum Backing {
     Anonymous,
     PrivateFile,
     SharedReadOnlyFile,
+    PendingIndex,
     RecoveryIndex,
     BinderReceiver,
     ExecutableFile,
@@ -42,6 +43,7 @@ pub(in crate::subsystems::linux) struct FileMapping {
 pub(in crate::subsystems::linux) enum IndexFormat {
     Wal,
     Icing,
+    EmptyIcingHeader,
 }
 
 /// One admitted shared writable index view. Every fragment keeps the
@@ -90,6 +92,7 @@ impl AddressSpace {
                 && matches!(
                     m.backing,
                     Backing::BinderReceiver
+                        | Backing::PendingIndex
                         | Backing::RecoveryIndex
                         | Backing::ExecutableFile
                         | Backing::Relro { sealed: true }
