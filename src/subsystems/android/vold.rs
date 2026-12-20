@@ -238,6 +238,14 @@ pub(crate) fn storage_request(code: u32) -> Option<Parcel> {
 pub(crate) struct InternalStorage(UnixStream);
 
 impl InternalStorage {
+    #[cfg(test)]
+    pub(super) fn test_session() -> io::Result<(Self, UnixStream)> {
+        let (mut owner, client) = UnixStream::pair()?;
+        owner.write_all(b"V")?;
+        let live = Self::acquire(client, || owner.write_all(&[1]))?;
+        Ok((live, owner))
+    }
+
     pub(crate) fn prepare(host: &HostService, channel: UnixStream) -> io::Result<Self> {
         Self::acquire(channel, || {
             let service = host.lookup("vold")?;

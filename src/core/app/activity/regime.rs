@@ -88,6 +88,7 @@ impl Regime {
                 "com.android.server.wm.WindowManagerService",
                 "com.android.server.display.DisplayManagerService",
                 "com.android.server.pm.PackageManagerService",
+                "com.android.server.pm.UserManagerService",
             ])
         } else {
             String::new()

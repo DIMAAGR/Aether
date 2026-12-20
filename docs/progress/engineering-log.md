@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · User storage G6.6a (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/pacotes-g6.md) · Two manual Fossify openings failed in SharedPreferences. User transaction 77 now consults the session CE grant. The separate Hybrid run has an uncaught exception despite clean presentation withdrawal. Scoped rustfmt, 694 library tests and Clippy with and without keystore passed, nine tests ignored. No guest rerun.
+
 ### AET-043 and AET-169 · CLI to Metal (20/12/2026)
 
 [Build 67](../../tasks/evidencias/043/cli.md) · New public measurement option, 0.7.0+67. CLI and dashboard versions agree. Scoped formatting, adapter syntax, 693 library tests (nine ignored), seven CLI tests, 29 dashboard tests, PTY and Clippy passed. No Android run or performance claim. Includes the G12.2ad provider change.

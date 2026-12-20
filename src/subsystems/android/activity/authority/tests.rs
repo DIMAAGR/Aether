@@ -1204,3 +1204,89 @@ fn display_offer_is_bound_to_the_reserved_screen_and_its_process() {
     display.revocation().revoke();
     assert_eq!(answer(&mut owner, &call), EX_SECURITY);
 }
+
+#[test]
+fn user_unlock_query_requires_the_admitted_process_and_a_live_ce_grant() -> io::Result<()> {
+    let (storage, peer) = crate::android::vold::InternalStorage::test_session()?;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    let request = |user| {
+        let mut w = Writer::default();
+        w.interface(USER_MANAGER).i32(user);
+        w.bytes
+    };
+    let bytes = request(0);
+    let call = Call {
+        node: USER_NODE,
+        code: IS_USER_UNLOCKING_OR_UNLOCKED,
+        pid: PID,
+        uid: UID,
+        security_context: b"",
+        parcel: &bytes,
+        objects: &[],
+    };
+    let status = |owner: &mut ActivityAuthority<'_, Recorder>, call: &Call<'_>| {
+        Reader::new(&owner.answer(call).bytes).i32().unwrap()
+    };
+    assert_ne!(status(&mut owner, &call), 0);
+    owner.storage = Some(&storage);
+    assert_eq!(owner.answer(&call).bytes, [0, 0, 0, 0, 1, 0, 0, 0]);
+    for user in [-1, -2, 1, 10] {
+        assert_eq!(
+            status(
+                &mut owner,
+                &Call {
+                    parcel: &request(user),
+                    ..call
+                }
+            ),
+            EX_SECURITY
+        );
+    }
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                uid: UID + 1,
+                ..call
+            }
+        ),
+        EX_SECURITY
+    );
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                pid: PID + 1,
+                ..call
+            }
+        ),
+        EX_SECURITY
+    );
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                parcel: &bytes[..bytes.len() - 4],
+                ..call
+            }
+        ),
+        EX_BAD_PARCELABLE
+    );
+    let mut extra = bytes.clone();
+    extra.extend_from_slice(&[0; 4]);
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                parcel: &extra,
+                ..call
+            }
+        ),
+        EX_BAD_PARCELABLE
+    );
+    assert_eq!(owner.reply_flags(USER_NODE, 88), STATUS_CODE);
+    drop(peer);
+    assert_ne!(status(&mut owner, &call), 0);
+    Ok(())
+}

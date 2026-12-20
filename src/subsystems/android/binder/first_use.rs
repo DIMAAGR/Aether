@@ -95,6 +95,7 @@ impl FirstUse {
             "input_method" => Some("input_method"),
             "connectivity" => Some("connectivity"),
             "network_management" => Some("network_management"),
+            "user" => Some("user"),
             "voiceinteraction" => Some("voiceinteraction"),
             "inputflinger" => Some("inputflinger"),
             "SurfaceFlingerAIDL" => Some("SurfaceFlingerAIDL"),

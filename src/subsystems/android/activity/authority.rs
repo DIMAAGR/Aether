@@ -68,7 +68,12 @@ pub(crate) const SETTINGS_NODE: u64 = CONNECTION_NODE + 1;
 pub(crate) const STORAGE_LISTENER_NODE: u64 = SETTINGS_NODE + 1;
 const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
 const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
-pub(crate) const FIRST_FACADE_NODE: u64 = PACKAGE_NODE + 1;
+const USER_NODE: u64 = PACKAGE_NODE + 1;
+pub(crate) const FIRST_FACADE_NODE: u64 = USER_NODE + 1;
+
+const USER_MANAGER: &str = "android.os.IUserManager";
+// IUserManager.aidl r1, ContextImpl.getSharedPreferences.
+const IS_USER_UNLOCKING_OR_UNLOCKED: u32 = 77;
 
 // IActivityManager.
 pub(crate) const ATTACH_APPLICATION: u32 = 25;
@@ -415,7 +420,9 @@ impl Start {
             .push(("package".into(), Binder::Local(PACKAGE_NODE)));
         host.service
             .add_service("display", DISPLAY_NODE, Stability::System, 0x1000)?;
-        for (name, node) in profile.offers() {
+        // The CE grant is already held for this app. Offer the local node
+        // in the ordinary service cache without starting a user controller.
+        for (name, node) in [("user", USER_NODE)].into_iter().chain(profile.offers()) {
             host.service
                 .add_service(name, node, Stability::System, 0x1000)?;
             owner
@@ -926,6 +933,26 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     "not the started app".into(),
                 ));
             }
+            (USER_NODE, IS_USER_UNLOCKING_OR_UNLOCKED) => {
+                request
+                    .interface(USER_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                let user = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if user != 0 || !call.objects.is_empty() {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "user outside the admitted session".into(),
+                    ));
+                }
+                // The only runnable user is 0. Its CE storage has already
+                // passed prepareUserStorage. Never infer this from a path.
+                self.storage
+                    .ok_or_else(|| unanswered("no CE lease"))?
+                    .check()
+                    .map_err(|_| out_of_order(self.state))?;
+                reply.i32(1);
+            }
             (ACTIVITY_MANAGER_NODE, ATTACH_APPLICATION) => {
                 request
                     .interface(ACTIVITY_MANAGER)
@@ -1062,7 +1089,15 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             );
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
-        if call.node >= DISPLAY_NODE {
+        if call.node == USER_NODE && !self.session_client(call) {
+            let mut reply = Writer::default();
+            reply
+                .i32(EX_SECURITY)
+                .string("user outside the admitted session")
+                .i32(0);
+            return Parcel::new(reply.bytes, Vec::new());
+        }
+        if call.node >= DISPLAY_NODE && call.node != USER_NODE {
             if self.session_client(call) {
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
@@ -1111,6 +1146,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         match call.code {
             PING => {}
             INTERFACE => match call.node {
+                USER_NODE => {
+                    reply.string(USER_MANAGER);
+                }
                 ACTIVITY_TASK_MANAGER_NODE => {
                     reply.string(ACTIVITY_TASK_MANAGER);
                 }
@@ -1237,6 +1275,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         let known = match node {
             CONNECTION_NODE => false,
+            USER_NODE => code == IS_USER_UNLOCKING_OR_UNLOCKED,
             ACTIVITY_MANAGER_NODE => matches!(
                 code,
                 ATTACH_APPLICATION

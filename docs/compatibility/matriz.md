@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 G6.6a](../../tasks/evidencias/169/pacotes-g6.md) · user 77 do próprio processo condicionado a CE viva. Sem aceite da Fossify. A sessão Hybrid com exceção na thread de QueuedWork também não é positiva.
+
 [AET-043 e AET-169](../../tasks/evidencias/043/cli.md) · CLI --bench nos três regimes, build 67. Validação do caminho até o Metal pendente.
 
 [AET-169 · G12.2ad](../../tasks/evidencias/169/vinculo-g12.md) · O provedor atende o prefixo público e filtra overrides pelo namespace do app autorizado.
