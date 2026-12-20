@@ -48,6 +48,22 @@ impl<'a> Reader<'a> {
         Ok(&value[..length])
     }
 
+    /// `Parcel.writeString8`.
+    pub(crate) fn string8(&mut self) -> io::Result<Option<String>> {
+        let n = self.i32()?;
+        if n == -1 {
+            return Ok(None);
+        }
+        let n = usize::try_from(n).map_err(|_| invalid())?;
+        let bytes = self.take(n.checked_add(1).ok_or_else(invalid)?)?;
+        if bytes[n] != 0 || bytes[..n].contains(&0) {
+            return Err(invalid());
+        }
+        String::from_utf8(bytes[..n].to_vec())
+            .map(Some)
+            .map_err(|_| invalid())
+    }
+
     pub(crate) fn i32(&mut self) -> io::Result<i32> {
         Ok(i32::from_le_bytes(self.take(4)?.try_into().expect("word")))
     }

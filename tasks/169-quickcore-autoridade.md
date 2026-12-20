@@ -126,6 +126,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G6.5a no modelo](evidencias/169/pacotes-g6.md). IPackageManager 11 sob demanda para o launcher próprio e destino do alias no usuário 0. Preservar exportação, permissão, filtros de boot e afinidade original. Recusar código de classe fora do recorte, outro UID, flags desconhecidas e Parcel inválido. Conferir dados de referência em D.
     - [G6.5b no modelo](evidencias/169/pacotes-g6.md). Consultar sob demanda o único provedor privado do processo por IPackageManager 15. Preservar strings de metadados apenas quando solicitadas. Validar classe, autoridade, usuário, UID, filtros e atributos. Rejeitar ambiguidade, exportação e concessões. Separar listagem no vínculo e publicação AMS 31.
     - [G6.5c no modelo](evidencias/169/pacotes-g6.md). IPM 14 para classe de serviço comprovadamente ausente no pacote próprio. Confirmar nomes completos, usuário, UID e flags. Não construir ServiceInfo nem ativar Room. Recusar declaração presente ou nomes incompletos, sem relógio ou inventário do produto.
+    - [G6.5d no modelo](evidencias/169/pacotes-g6.md). IPM 35 por Intent implícito de ação simples. Conferir os filtros da imagem fixada e do pacote próprio antes de responder lista vazia. Não iniciar provedores. Recusar inventário inconclusivo, seletor, outro usuário, objeto, flags ou tipo sem modelo. Reusar o codec do Intent sem dependência circular.
   - [ ] G6.6 Autoridade de usuários (usuário 0). Primeiro consumidor em G10, Fossify Calculator, SharedPreferences. A contagem da referência registra user 77.
     - [G6.6a no modelo](evidencias/169/pacotes-g6.md). Oferecer user 77 pelo domínio já admitido, com o cache de bindApplication e a concessão CE viva, sem estado de desbloqueio paralelo. Recusar terceiros, outro usuário, operação desconhecida, entrada malformada e revogação. Em D comparar aquisição, PID e saída de Application.onCreate. Retirar nó e oferta juntos na reversão.
   - [ ] G6.7 Escritor único de `packages.list` e `packages.xml` no regime QuickCore. Entra com a composição do G12.
@@ -261,6 +262,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G10.3r por consumidor](evidencias/169/operacoes-g10.md). Consulta ao provedor privado e publicação pelo processo.
     - [G10.3s por consumidor](evidencias/169/operacoes-g10.md). Preservar ADR 021, recusa de elevação do app e negativo AET-030. Comparar precedência Mach, classe QoS e prioridade relativa, disco, latência, nice do processo e thread vizinha antes, durante e após restauração em pthread descartável. Nenhuma concessão nova.
     - [G10.3t por consumidor](evidencias/169/operacoes-g10.md). Consulta de serviço ausente pelo próprio aplicativo.
+    - [G10.3u por consumidor](evidencias/169/operacoes-g10.md). Resolução implícita de provedores por ação.
     - [Resultados G10.3b–c](evidencias/169/operacoes-g10.md). Revisão das 43 relações e controles locais do vínculo implementados. Composição das ofertas e validação pendentes.
 - [ ] G11. Regime Híbrido.
 - [ ] G12. Regime QuickCore completo.

@@ -26,27 +26,6 @@ pub(super) fn present(reader: &mut Reader<'_>) -> io::Result<bool> {
     }
 }
 
-/// `Parcel.writeString8`.
-#[cfg(test)]
-pub(super) fn string8(reader: &mut Reader<'_>) -> io::Result<Option<String>> {
-    let n = reader.i32()?;
-    if n == -1 {
-        return Ok(None);
-    }
-    let n = usize::try_from(n).map_err(|_| bad())?;
-    let bytes = reader.take(n.checked_add(1).ok_or_else(bad)?)?;
-    if bytes[n] != 0 || bytes[..n].contains(&0) {
-        return Err(bad());
-    }
-    String::from_utf8(bytes[..n].to_vec())
-        .map(Some)
-        .map_err(|_| bad())
-}
-
-pub(super) fn put_string8(writer: &mut Writer, value: Option<&str>) {
-    writer.string8(value);
-}
-
 /// `android.graphics.Rect`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Rect {
@@ -310,7 +289,7 @@ impl Configuration {
         if !present(reader)? {
             return Err(bad());
         }
-        let locales = string8(reader)?.ok_or_else(bad)?;
+        let locales = reader.string8()?.ok_or_else(bad)?;
         Ok(Self {
             font_scale,
             mcc,
@@ -345,7 +324,7 @@ impl Configuration {
     pub(crate) fn write(&self, writer: &mut Writer) {
         put_float(writer, self.font_scale);
         writer.i32(self.mcc).i32(self.mnc).i32(1);
-        put_string8(writer, Some(&self.locales));
+        writer.string8(Some(&self.locales));
         writer
             .i32(i32::from(self.user_set_locale))
             .i32(self.touchscreen)

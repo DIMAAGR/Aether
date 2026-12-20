@@ -12,6 +12,7 @@ pub mod graphics_allocator;
 pub mod health;
 pub(crate) mod inode;
 pub mod installd;
+pub(crate) mod intent;
 #[cfg(feature = "keystore")]
 pub mod keystore;
 pub mod lmkd;

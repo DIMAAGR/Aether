@@ -109,6 +109,7 @@ pub(super) struct Declared {
     /// answers depend on it.
     pub(super) application_metadata: bool,
     pub(super) component_properties: bool,
+    pub(super) provider_filter: bool,
     /// Only unambiguous literal names. Missing entries prevent a negative lookup.
     pub(super) service_names: Vec<String>,
     /// Only a single provider with leaf metadata can be projected.
@@ -226,6 +227,9 @@ fn parse_as(
                 }
                 let parent = stack.last().map(String::as_str);
                 if stack.get(2).is_some_and(|s| s == "provider") && !capture_provider {
+                    if stack.len() == 3 && name == "intent-filter" {
+                        manifest.declared.provider_filter = true;
+                    }
                     if stack.len() == 3 && name == "meta-data" {
                         if let Some(declaration) = &mut manifest.declared.private_provider {
                             declaration.metadata.push(attributes.clone());
@@ -464,6 +468,7 @@ pub(crate) fn review_product_apk(
     apk: &[u8],
     roles: &mut Vec<String>,
     properties: &mut Vec<String>,
+    provider_actions: &mut Vec<String>,
 ) -> Result<(), String> {
     let xml = super::inspection::manifest_xml(apk).map_err(|e| e.message)?;
     let mut package = None;
@@ -482,6 +487,12 @@ pub(crate) fn review_product_apk(
                         ) =>
                     {
                         return Err("system package overrides profileable".into());
+                    }
+                    "action"
+                        if stack == ["manifest", "application", "provider", "intent-filter"] =>
+                    {
+                        provider_actions
+                            .push(string(&attributes, NAME).ok_or("unknown provider action")?);
                     }
                     "property" => {
                         properties.push(string(&attributes, NAME).ok_or("missing property name")?)
@@ -851,7 +862,7 @@ mod tests {
     #[test]
     fn exported_alias_keeps_intent_identity_and_inherits_the_private_target_theme() {
         use crate::android::{
-            activity::intent::Intent,
+            intent::Intent,
             package::{app_info::launcher_info, parcel_info::ApplicationInfo},
         };
         let target = || {

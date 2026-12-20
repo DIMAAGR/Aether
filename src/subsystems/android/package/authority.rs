@@ -34,6 +34,7 @@ const GET_APPLICATION_INFO: u32 = 9;
 const GET_ACTIVITY_INFO: u32 = 11;
 const GET_SERVICE_INFO: u32 = 14;
 const GET_PROVIDER_INFO: u32 = 15;
+const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
 const GET_PACKAGES_FOR_UID: u32 = 20;
 const HAS_SYSTEM_FEATURE: u32 = 104;
 const NOTIFY_DEX_LOAD: u32 = 110;
@@ -41,7 +42,8 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 10] = [
+const ANSWERED: [u32; 11] = [
+    QUERY_INTENT_CONTENT_PROVIDERS,
     GET_SERVICE_INFO,
     GET_PROVIDER_INFO,
     GET_ACTIVITY_INFO,
@@ -75,6 +77,7 @@ pub(crate) type FeatureTable = std::sync::LazyLock<
 #[derive(Clone, Copy)]
 pub(crate) struct SystemPackages {
     pub(crate) sdk_sandbox: &'static str,
+    pub(crate) provider_actions: &'static [&'static str],
     pub(crate) properties: &'static [&'static str],
 }
 pub(crate) struct PackageAuthority {
@@ -203,6 +206,55 @@ impl PackageAuthority {
             GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_SERVICE_INFO
             | GET_PROVIDER_INFO => {
                 return self.info(call, &mut request);
+            }
+            QUERY_INTENT_CONTENT_PROVIDERS => {
+                use crate::android::intent::Intent;
+                if request.i32().map_err(malformed)? != 1 {
+                    return Err(unanswered("missing provider intent"));
+                }
+                let mut intent = Intent::read(&mut request).map_err(|e| {
+                    if e.kind() == io::ErrorKind::Unsupported {
+                        unanswered("provider intent shape")
+                    } else {
+                        malformed(e)
+                    }
+                })?;
+                let resolved = request.nullable_string().map_err(malformed)?;
+                let flags = request.i64().map_err(malformed)?;
+                let user = request.i32().map_err(malformed)?;
+                finish(&mut request)?;
+                let action = intent
+                    .action
+                    .take()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| unanswered("missing provider action"))?;
+                let plain = Intent {
+                    content_user_hint: -2,
+                    ..Default::default()
+                };
+                if user != 0
+                    || flags != 0
+                    || resolved.is_some()
+                    || intent != plain
+                    || call.uid < FIRST_APPLICATION_UID
+                    || !self
+                        .packages
+                        .iter()
+                        .any(|p| p.state.app_id as u32 == call.uid)
+                    || self
+                        .packages
+                        .iter()
+                        .any(|p| p.manifest.declared.provider_filter)
+                {
+                    return Err(unanswered("provider query outside simple action profile"));
+                }
+                let product =
+                    (self.system)().ok_or_else(|| unanswered("provider filter inventory"))?;
+                if product.provider_actions.contains(&action.as_str()) {
+                    return Err(unanswered("provider action needs resolution"));
+                }
+                // A complete inventory excludes a match. No provider acquisition.
+                reply.i32(1).i32(0);
             }
             GET_PACKAGES_FOR_UID => {
                 let uid = request.i32().map_err(malformed)? as u32;
@@ -431,6 +483,7 @@ mod tests {
             system: || {
                 Some(SystemPackages {
                     sdk_sandbox: "com.android.sdksandbox",
+                    provider_actions: &[],
                     properties: &[],
                 })
             },
@@ -499,7 +552,11 @@ mod tests {
             .filter(|code| {
                 !matches!(
                     *code,
-                    NOTIFY_DEX_LOAD | GET_ACTIVITY_INFO | GET_SERVICE_INFO | GET_PROVIDER_INFO
+                    NOTIFY_DEX_LOAD
+                        | GET_ACTIVITY_INFO
+                        | GET_SERVICE_INFO
+                        | GET_PROVIDER_INFO
+                        | QUERY_INTENT_CONTENT_PROVIDERS
                 )
             })
             .collect();
@@ -644,6 +701,21 @@ mod tests {
             ["androidx.room.MultiInstanceInvalidationService"]
         );
         owner.packages[0].manifest = manifest;
+        let mut find = Writer::default();
+        find.interface(DESCRIPTOR).i32(1);
+        crate::android::intent::Intent {
+            action: Some("androidx.content.action.LOAD_EMOJI_FONT".into()),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut find);
+        find.i32(-1).i64(0).i32(0);
+        assert_eq!(
+            owner
+                .answer(&call(QUERY_INTENT_CONTENT_PROVIDERS, UID, &find.bytes))
+                .bytes,
+            [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+        );
         let mut missing = Writer::default();
         missing
             .interface(DESCRIPTOR)
@@ -703,6 +775,72 @@ mod tests {
         ] {
             assert!(metadata.contains(&(class.into(), "androidx.startup".into())));
         }
+    }
+
+    #[test]
+    fn implicit_provider_query_requires_proven_absence() {
+        use crate::android::intent::Intent;
+        let mut owner = authority(Arc::new(AtomicI64::new(0)));
+        owner.uptime_millis = Box::new(|| panic!("empty provider list needs no clock"));
+        owner.features = FeatureTable::new(Box::new(|| panic!("no feature inventory")));
+        let query = |user, flags, package| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(1);
+            Intent {
+                action: Some("dev.find".into()),
+                package,
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(&mut w);
+            w.i32(-1).i64(flags).i32(user);
+            w.bytes
+        };
+        let bytes = query(0, 0, None);
+        let code = QUERY_INTENT_CONTENT_PROVIDERS;
+        let reply = owner.answer(&call(code, UID, &bytes));
+        assert_eq!(reply.bytes, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        for (uid, data) in [
+            (UID + 1, bytes.clone()),
+            (UID, query(1, 0, None)),
+            (UID, query(0, 1, None)),
+            (UID, query(0, 0, Some("explicit".into()))),
+        ] {
+            assert_eq!(
+                exception(&owner.answer(&call(code, uid, &data)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        assert_eq!(
+            exception(
+                &owner
+                    .answer(&call(code, UID, &bytes[..bytes.len() - 1]))
+                    .bytes
+            ),
+            EX_BAD_PARCELABLE
+        );
+        owner.packages[0].manifest.declared.provider_filter = true;
+        assert_eq!(
+            exception(&owner.answer(&call(code, UID, &bytes)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+        owner.packages[0].manifest.declared.provider_filter = false;
+        owner.system = || {
+            Some(SystemPackages {
+                sdk_sandbox: "",
+                properties: &[],
+                provider_actions: &["dev.find"],
+            })
+        };
+        assert_eq!(
+            exception(&owner.answer(&call(code, UID, &bytes)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+        owner.system = || None;
+        assert_eq!(
+            exception(&owner.answer(&call(code, UID, &bytes)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
     }
 
     #[test]
@@ -779,6 +917,7 @@ mod tests {
         authority.system = || {
             Some(SystemPackages {
                 sdk_sandbox: "com.android.sdksandbox",
+                provider_actions: &[],
                 properties: &["android.window.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS"],
             })
         };

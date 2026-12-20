@@ -61,6 +61,13 @@ fn reviewed_packages(pins: &[u8]) -> Option<crate::android::package::authority::
         .then_some(crate::android::package::authority::SystemPackages {
             sdk_sandbox: "com.android.sdksandbox",
             properties: &["android.internal.PROPERTY_NO_APP_DATA_STORAGE"],
+            // One entry per filter action in scan order, checked by review_packages.
+            provider_actions: &[
+                "android.content.action.DOCUMENTS_PROVIDER",
+                "android.content.action.SEARCH_INDEXABLES_PROVIDER",
+                "android.content.action.SEARCH_INDEXABLES_PROVIDER",
+                "android.content.action.SEARCH_INDEXABLES_PROVIDER",
+            ],
         })
 }
 
@@ -432,13 +439,19 @@ mod tests {
             package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
         let mut roles = Vec::new();
         let mut properties = Vec::new();
+        let mut provider_actions = Vec::new();
         let mut review = |file: File, pin: &str| -> io::Result<()> {
             let mut bytes = Vec::new();
             file.take(MAX + 1).read_to_end(&mut bytes)?;
             assert!(bytes.len() as u64 <= MAX);
             assert_eq!(sha256_hex(&bytes), pin);
-            crate::android::package::review_product_apk(&bytes, &mut roles, &mut properties)
-                .map_err(io::Error::other)
+            crate::android::package::review_product_apk(
+                &bytes,
+                &mut roles,
+                &mut properties,
+                &mut provider_actions,
+            )
+            .map_err(io::Error::other)
         };
         for row in package_cache::PINS.lines() {
             let mut fields = row.split_ascii_whitespace();
@@ -459,6 +472,12 @@ mod tests {
         let image = packages().unwrap();
         assert_eq!(roles, [image.sdk_sandbox]);
         assert_eq!(properties, image.properties);
+        assert_eq!(provider_actions, image.provider_actions);
+        assert!(
+            !provider_actions
+                .iter()
+                .any(|action| action == "androidx.content.action.LOAD_EMOJI_FONT")
+        );
         Ok(())
     }
 
