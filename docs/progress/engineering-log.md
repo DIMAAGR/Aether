@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Require benchmark diagnostics before discarding transient logs (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Transient log checks now require applicable worker streams and surface failures before cleanup. Nine diagnostics tests, four startup tests and both release Clippy profiles passed. Synthetic exceptions were intentional.
+
 ### AET-169 · Require observed Binder ownership and app attach in regime comparisons (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Five interleaving and ten owner tests passed. A historical Counter trace linked activity 25 to the observed offer and app PID. The reader rejected either PID change. No performance claim.

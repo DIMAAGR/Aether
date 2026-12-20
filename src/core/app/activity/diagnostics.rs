@@ -54,6 +54,9 @@ impl Drop for Scratch {
 }
 
 fn category(line: &str) -> Option<&'static str> {
+    if fatal(line.as_bytes()) {
+        return Some("err");
+    }
     if line.starts_with("policy ") || line.starts_with("avc:") {
         return Some("policy");
     }
@@ -295,14 +298,21 @@ fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
 }
 
 pub(super) fn check_direct(logs: &Path) -> io::Result<()> {
-    check_workers(logs, true)
+    check_workers(logs, &["activity-probe.stderr", "preview.stderr"])
+}
+
+pub(super) fn check_managed(logs: &Path) -> io::Result<()> {
+    check_workers(
+        logs,
+        &["activity-probe.stderr", "preview.stderr", "managed.stderr"],
+    )
 }
 
 pub(super) fn check_installation(logs: &Path) -> io::Result<()> {
-    check_workers(logs, false)
+    check_workers(logs, &[])
 }
 
-fn check_workers(logs: &Path, expect_preview: bool) -> io::Result<()> {
+fn check_workers(logs: &Path, required: &[&str]) -> io::Result<()> {
     let check = |name: &str, preview| {
         let file = File::options()
             .read(true)
@@ -314,14 +324,20 @@ fn check_workers(logs: &Path, expect_preview: bool) -> io::Result<()> {
         check_stream(BufReader::new(file), preview)
             .map_err(|e| io::Error::new(e.kind(), format!("{name} · {e}")))
     };
+    for name in required {
+        check(name, false)?;
+    }
     for entry in fs::read_dir(logs)? {
         let name = entry?.file_name();
         let Some(name) = name.to_str() else { continue };
-        if name != "preview.stdout" && (name.ends_with(".stderr") || name.ends_with(".stdout")) {
+        if name != "preview.stdout"
+            && !required.contains(&name)
+            && (name.ends_with(".stderr") || name.ends_with(".stdout"))
+        {
             check(name, false)?;
         }
     }
-    if expect_preview {
+    if !required.is_empty() {
         check("preview.stdout", true)?;
     }
     Ok(())
@@ -356,6 +372,7 @@ fn fatal_child_output_survives_a_clean_exit() {
         "Fatal signal 6",
     ] {
         assert!(check_stream(fatal.as_bytes(), false).is_err());
+        assert_eq!(category(fatal), Some("err"));
     }
     assert!(check_stream(&b"12-20 12:12:12.123  1  2 I tag\n"[..], false).is_ok());
 }
@@ -399,6 +416,42 @@ mod tests {
         assert_eq!(category("policy av: caller target"), Some("policy"));
         assert_eq!(category("no failures"), None);
         assert_eq!(category("host FATAL: failed"), Some("err"));
+    }
+
+    #[test]
+    fn benchmark_requires_worker_logs_even_without_retention() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+        let (scratch, _host) = Scratch::new(&dest)?;
+        let logs = &scratch.work;
+        fs::create_dir(logs)?;
+        fs::write(logs.join("preview.stdout"), "presented=1 time=1\nrevoked\n")?;
+        assert!(check_direct(logs).is_err());
+        fs::write(logs.join("activity-probe.stderr"), "")?;
+        assert!(check_direct(logs).is_err());
+        fs::write(logs.join("preview.stderr"), "")?;
+        check_direct(logs)?;
+        assert!(check_managed(logs).is_err());
+        fs::write(logs.join("managed.stderr"), "ready\n")?;
+        check_managed(logs)?;
+        fs::write(
+            logs.join("managed.stderr"),
+            "Exception in thread \"worker\" failure\n",
+        )?;
+        assert!(check_managed(logs).is_err());
+        scratch.finish(
+            &dest,
+            LaunchLogs::TerminalOnly {
+                err: true,
+                warn: false,
+                policy: false,
+            },
+            false,
+        )?;
+        drop(scratch);
+        assert!(!dest.exists() && !dest.with_extension("scratch").exists());
+        Ok(())
     }
 
     #[test]

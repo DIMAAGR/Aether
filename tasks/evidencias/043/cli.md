@@ -124,3 +124,7 @@ Mac ARM64 release keystore em ~/.local/share/aether-context-tools/logs/run-20261
 Em comparison/report.json, mínimo, média, mediana, p95 e p99 por posto superior, máximo e desvio padrão populacional. Tempos em ns, memória em bytes, contagens inteiras por amostra. Se faltar uma leitura de compartilhamento, toda essa coluna fica nula no respectivo regime. Fases e PIDs ficam por sessão. Não comparar o primeiro quadro de b55 desde session.prepare diretamente com o intervalo CLI → Metal. A pressão inicial e energia final não garantem constância durante a sessão.
 
 Mac ARM64, python3 -B -m unittest discover -s tasks/evidencias/169 -p bench_regimes_test.py. ~/.local/share/aether-context-tools/logs/run-20261220-195401.n0386jhe 4/4, após conferir o proprietário e a ociosidade 195441.ohUos1wn 5/5. Saídas e sessões sintéticas, nenhuma medida real ou aceite.
+
+## G12.2ak · Diagnóstico antes do descarte
+
+20/12 · Mac ARM64. Nos três regimes o bench exige stderr do app e da janela e apresentação e revogação no stdout da janela. S/H exigem também managed.stderr. Erros de coleta chegam ao filtro antes da remoção com --no-evidence. A instalação sem janela permanece independente. Em ~/.local/share/aether-context-tools/logs/run-20261220-, 200329.pGn4L757 passou 9 testes de diagnóstico, inclusive ausências, descarte e exceção intencional reproduzida em stderr, 200423.BRevGKaG passou 4 de startup e 200423.hiKWdHTz e 200433.YY8qxMUQ passaram Clippy release com keystore e padrão. Sem execução de APK.

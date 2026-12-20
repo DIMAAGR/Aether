@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2ak · Diagnóstico antes do descarte**. [Evidência](../../tasks/evidencias/043/cli.md). Falha ou ausência dos fluxos obrigatórios invalida a amostra mesmo sem retenção. Pendente validação D/G.
+
 20/12 · **G11.15 · Vínculo do processo nas séries**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Série G agora depende de confirmação de despacho. G11 continua parcial. Tela ainda bloqueada para G10.2 e G12.4ai.
 
 20/12 · **G10.2a · Despacho de áudio durante interação**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Capturar os Parcels 182 e 51 quando o host estiver disponível. Não usar os digests antigos como aceite de estabilidade.

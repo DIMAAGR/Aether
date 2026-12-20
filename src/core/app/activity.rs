@@ -731,14 +731,18 @@ fn session(
         }
         _ => Ok(()),
     };
-    if let Some(r) = record
-        && result.success()
-        && recorded.is_ok()
-        && observed.is_ok()
-    {
-        diagnostics::check_direct(session_logs)?;
-        r.collect(session_logs, "authority.stdout")?;
-    }
+    // A failed observation invalidates the sample but must still reach
+    // terminal/filtered diagnostics before the transient directory is dropped.
+    let recorded = recorded.and_then(|()| {
+        if let Some(r) = record
+            && result.success()
+            && observed.is_ok()
+        {
+            diagnostics::check_managed(session_logs)?;
+            r.collect(session_logs, "authority.stdout")?;
+        }
+        Ok(())
+    });
     if let Some(scratch) = scratch {
         scratch.finish(
             &logs,
