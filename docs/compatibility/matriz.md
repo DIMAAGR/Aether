@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4x](../../tasks/evidencias/169/vinculo-g12.md) · O launcher consulta ro.config.low_ram e só usa debug.force_low_ram se a primeira não resolver positivamente e ro.debuggable valer 1.
+
 [AET-169 · G12.4w](../../tasks/evidencias/169/vinculo-g12.md) · A sessão visual constrói a configuração do vínculo e do lançamento a partir do perfil e das tabelas, sem receber uma Configuration integral.
 
 [AET-169 · G12.4v](../../tasks/evidencias/169/vinculo-g12.md) · A configuração visual usa system_locales do usuário e debug.force_rtl da autoridade Global sem expor essas chaves no bundle.

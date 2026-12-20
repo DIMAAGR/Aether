@@ -18,7 +18,7 @@ mod persistent;
 mod reader;
 mod readiness;
 mod service;
-pub(crate) use reader::PropertyReader;
+pub(crate) use reader::{PropertyReader, parse_bool};
 pub(crate) use readiness::{Readiness, SessionProduct, serve_readiness};
 pub(crate) use service::{POWER_CONTROL, PropertyClient, SessionAreas, serve_participant};
 

@@ -145,11 +145,10 @@ pub(super) fn quickcore(
             changes.loggable.len()
         );
     }
-    let compatibility = crate::android::activity::configuration::CompatibilityInfo::for_device(
-        system_profile::device_density()?,
-        &info,
-        &changes,
-    )?;
+    use crate::android::activity::configuration::{self, CompatibilityInfo};
+    let reader = system_profile::visual_properties()?;
+    let density = CompatibilityInfo::device_density(|key| reader.get_int(key))?;
+    let compatibility = CompatibilityInfo::for_device(density, &info, &changes)?;
     if logs == LaunchLogs::Full {
         println!(
             "quickcore · compatibilidade · densidade do aplicativo {} dpi · escala {}",
@@ -194,7 +193,12 @@ pub(super) fn quickcore(
             format!("quickcore · configurações de vínculo: {e}"),
         )
     })?;
+    let low_ram = configuration::low_ram(
+        |key| reader.checked_value(key),
+        || Ok(reader.get_int("ro.debuggable")? == Some(1)),
+    )?;
     if logs == LaunchLogs::Full {
+        println!("quickcore · launcher · lowRam={low_ram}");
         println!(
             "quickcore · coreSettings · {} entradas para o vínculo · provedor {}",
             session.binding.core.len(),

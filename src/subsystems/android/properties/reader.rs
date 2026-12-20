@@ -35,6 +35,11 @@ impl PropertyReader {
     /// malformed integers. Preserve I/O errors for the session owner.
     #[cfg(feature = "keystore")]
     pub(crate) fn get_int(&self, name: &str) -> io::Result<Option<i32>> {
+        Ok(self.checked_value(name)?.as_deref().and_then(parse_int))
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn checked_value(&self, name: &str) -> io::Result<Option<String>> {
         let context = self.context(name).ok_or_else(super::invalid)?;
         let area = match super::service::open(&self.root, context, false) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -43,10 +48,9 @@ impl PropertyReader {
         if area.metadata()?.len() != AREA_SIZE as u64 {
             return Err(super::invalid());
         }
-        let raw = (0..ATTEMPTS)
+        (0..ATTEMPTS)
             .find_map(|_| value(&area, name))
-            .ok_or_else(super::invalid)?;
-        Ok(raw.as_deref().and_then(parse_int))
+            .ok_or_else(super::invalid)
     }
 
     /// None if the session does not have the property.
@@ -54,6 +58,15 @@ impl PropertyReader {
         let area = super::service::open(&self.root, self.context(name)?, false).ok()?;
         // The authority may be writing it at this moment.
         (0..ATTEMPTS).find_map(|_| value(&area, name)).flatten()
+    }
+}
+
+// libbase ParseBool, shared by system properties and lmkd.
+pub(crate) fn parse_bool(value: &str) -> Option<bool> {
+    match value {
+        "1" | "y" | "yes" | "on" | "true" => Some(true),
+        "0" | "n" | "no" | "off" | "false" => Some(false),
+        _ => None,
     }
 }
 

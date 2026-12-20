@@ -1,5 +1,6 @@
 //! The lmkd properties this implementation uses. A value set at run time
 //! overrides the one of the image.
+use crate::android::properties::parse_bool;
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -14,14 +15,6 @@ pub(super) struct Settings {
     pub(super) use_minfree: bool,
     pub(super) wait_for_boot: bool,
     pub(super) send_statistics: bool,
-}
-
-fn boolean(value: &str) -> Option<bool> {
-    match value {
-        "1" | "y" | "yes" | "on" | "true" => Some(true),
-        "0" | "n" | "no" | "off" | "false" => Some(false),
-        _ => None,
-    }
 }
 
 fn integer(value: &str) -> Option<i32> {
@@ -51,7 +44,7 @@ impl Settings {
                 .flatten()
         };
         let number = |name, default| find(name).find_map(|v| integer(&v)).unwrap_or(default);
-        let flag = |name, default| find(name).find_map(|v| boolean(&v)).unwrap_or(default);
+        let flag = |name, default| find(name).find_map(|v| parse_bool(&v)).unwrap_or(default);
         Self {
             medium: number("medium", 800),
             critical: number("critical", 0),
@@ -61,7 +54,7 @@ impl Settings {
             use_minfree: flag("use_minfree_levels", false),
             wait_for_boot: flag("delay_monitors_until_boot", false),
             send_statistics: property("ro.lmk.log_stats")
-                .and_then(|v| boolean(&v))
+                .and_then(|v| parse_bool(&v))
                 .unwrap_or(true),
         }
     }

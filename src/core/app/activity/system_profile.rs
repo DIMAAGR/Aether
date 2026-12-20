@@ -84,13 +84,10 @@ pub(super) fn verified_xml(root: &File, path: &str, digest: &str) -> io::Result<
 
 /// The app snapshot clones this product. Only the service-manager
 /// readiness and serial are replaced for the app (snapshot::create).
-pub(super) fn device_density() -> io::Result<i32> {
+pub(super) fn visual_properties() -> io::Result<crate::android::properties::PropertyReader> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target/differential/aet-029/property-snapshot/dev/__properties__");
-    let reader = crate::android::properties::PropertyReader::open(root)?;
-    crate::android::activity::configuration::CompatibilityInfo::device_density(|key| {
-        reader.get_int(key)
-    })
+    crate::android::properties::PropertyReader::open(root)
 }
 
 pub(super) fn compat_changes(
@@ -407,7 +404,15 @@ mod tests {
             )
         };
         let changes = compat_changes(35)?;
-        let density = device_density()?;
+        let reader = visual_properties()?;
+        let density =
+            crate::android::activity::configuration::CompatibilityInfo::device_density(|key| {
+                reader.get_int(key)
+            })?;
+        assert!(!crate::android::activity::configuration::low_ram(
+            |key| reader.checked_value(key),
+            || Ok(reader.get_int("ro.debuggable")? == Some(1))
+        )?);
         assert_eq!(density, 160);
         let bind = crate::android::activity::authority::captured_start().bind;
         let project = crate::android::activity::configuration::CompatibilityInfo::for_device;

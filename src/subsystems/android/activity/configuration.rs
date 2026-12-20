@@ -200,6 +200,22 @@ impl GrammaticalGender {
     }
 }
 
+/// ActivityManager.isLowRamDeviceStatic. Only a debuggable product can
+/// select the developer override. A positive device flag is sufficient.
+#[cfg(any(test, feature = "keystore"))]
+pub(crate) fn low_ram(
+    mut read: impl FnMut(&str) -> io::Result<Option<String>>,
+    debuggable: impl FnOnce() -> io::Result<bool>,
+) -> io::Result<bool> {
+    let mut flag = |name: &str| -> io::Result<bool> {
+        Ok(read(name)?
+            .as_deref()
+            .and_then(crate::android::properties::parse_bool)
+            .unwrap_or(false))
+    };
+    Ok(flag("ro.config.low_ram")? || (debuggable()? && flag("debug.force_low_ram")?))
+}
+
 impl Configuration {
     /// Settings.System.adjustConfigurationForUser retains the inherited list
     /// only when the setting is absent. Accept canonical language[-region]
@@ -393,6 +409,29 @@ impl CompatibilityInfo {
 mod tests {
     use super::*;
     use crate::android::{package::permission_decl::test_manifest, permissions::Permissions};
+
+    #[test]
+    fn low_ram_does_not_require_developer_properties_on_production_images() -> io::Result<()> {
+        assert!(low_ram(|_| Ok(Some("yes".into())), || panic!())?);
+        assert!(!low_ram(
+            |name| {
+                assert_eq!(name, "ro.config.low_ram");
+                Ok(None)
+            },
+            || Ok(false)
+        )?);
+        for (value, expected) in [("1", true), ("off", false), ("TRUE", false)] {
+            assert_eq!(
+                low_ram(
+                    |name| Ok((name == "debug.force_low_ram").then(|| value.into())),
+                    || Ok(true)
+                )?,
+                expected
+            );
+        }
+        assert!(low_ram(|_| Err(bad()), || panic!()).is_err());
+        Ok(())
+    }
 
     #[test]
     fn locale_projection_preserves_other_bits_and_uses_the_first_tag() {
