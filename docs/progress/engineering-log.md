@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Reject partial and duplicated Binder counter reports (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Three counter tests and ten capture tests passed. The mixed historical batch correctly failed. G5, G9 and G10 tables match byte for byte with their corresponding method maps.
+
 ### AET-169 · Summarize measured startup intervals across repeated launches (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/043/cli.md). Nine CLI tests and six comparator tests passed along with both Clippy profiles. Timing columns must sum to the observed launch. No performance claims.

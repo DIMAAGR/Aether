@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.2b · Integridade da contagem**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Não calcular médias sobre sessões incompletas. Prosseguir com a observação das consultas das doze fachadas.
+
 20/12 · **G12.2al · Distribuição por fase**. [Evidência](../../tasks/evidencias/043/cli.md). Comparador G requer a nova linha de fases. Coletar os três regimes com o mesmo build após integração.
 
 20/12 · **G12.2ak · Diagnóstico antes do descarte**. [Evidência](../../tasks/evidencias/043/cli.md). Falha ou ausência dos fluxos obrigatórios invalida a amostra mesmo sem retenção. Pendente validação D/G.

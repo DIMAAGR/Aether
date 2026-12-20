@@ -22,14 +22,26 @@ END = re.compile(r"^binder-count-end keys=(\d+) absent=(\d+)$")
 
 def read(session):
     calls, absent, end = Counter(), Counter(), None
-    text = (Path(session) / "authority.stderr").read_text(errors="replace")
-    for line in text.splitlines():
-        if m := CALL.match(line):
-            calls[m.groups()[:5]] += int(m[6])
-        elif m := ABSENT.match(line):
-            absent[m.groups()[:2]] += int(m[3])
-        elif m := END.match(line):
-            end = (int(m[1]), int(m[2]))
+    with (Path(session) / "authority.stderr").open(errors="replace") as log:
+        for number, line in enumerate(log, 1):
+            if not line.startswith(("binder-count", "binder-absent")):
+                continue
+            if end is not None or not line.endswith("\n") or "\ufffd" in line:
+                raise ValueError(f"{session}:{number}: incomplete or repeated report")
+            if m := END.match(line):
+                end = (int(m[1]), int(m[2]))
+                continue
+            if m := CALL.match(line):
+                bucket = calls
+            elif m := ABSENT.match(line):
+                bucket = absent
+            else:
+                raise ValueError(f"{session}:{number}: malformed counter")
+            key = m.groups()[:-1]
+            count = int(m.groups()[-1])
+            if key in bucket or not 0 < count < 2**64:
+                raise ValueError(f"{session}:{number}: duplicate key or invalid count")
+            bucket[key] = count
     if end != (len(calls), len(absent)):
         raise ValueError(f"{session}: incomplete count (end={end}, keys={len(calls)}, absent={len(absent)})")
     return calls, absent
@@ -57,6 +69,8 @@ def main(sessions, aidl=None):
             continue
         total.update(calls)
         missing.update(absent)
+    if not ok or not sessions:
+        return 1
     n = len(sessions)
     print(f"# AET-169 contagem Binder; {n} sessões; média por sessão")
     print("tipo\tremetente\tdestino\tinterface\tcodigo\tmetodo\toneway\ttotal\tmedia")
@@ -65,7 +79,7 @@ def main(sessions, aidl=None):
         print(f"call\t{sender}\t{target}\t{interface}\t{code}\t{method}\t{oneway}\t{count}\t{count / n:.1f}")
     for (sender, name), count in sorted(missing.items(), key=lambda x: -x[1]):
         print(f"absent\t{sender}\t{name}\t-\t-\t-\t-\t{count}\t{count / n:.1f}")
-    return 0 if ok else 1
+    return 0
 
 
 if __name__ == "__main__":
