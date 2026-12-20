@@ -197,7 +197,7 @@ impl Start {
         &mut self,
         app: AdmittedApp,
         display: &mut crate::android::display::PrivateDisplay,
-        animator_scale: f32,
+        animations_disabled: bool,
     ) -> io::Result<()> {
         self.check_window_start()?;
         self.host_principal(app)?;
@@ -208,6 +208,14 @@ impl Start {
             .view()
             .configuration()
             .ok_or(io::ErrorKind::NotConnected)?;
+        // WindowManagerService.getCurrentAnimatorScale and WindowManager.fixScale.
+        // The session supplies the effective power policy, never an app value.
+        let animator_scale = if animations_disabled {
+            0.0
+        } else {
+            let (_, settings) = self.settings.as_ref().ok_or(io::ErrorKind::NotConnected)?;
+            settings.animator_duration_scale()?.clamp(0., 20.).abs()
+        };
         let windows = crate::android::display::window_manager::HostedWindows::prepare(
             self,
             configuration,

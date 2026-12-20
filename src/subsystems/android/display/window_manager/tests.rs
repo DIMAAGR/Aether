@@ -361,6 +361,37 @@ fn withdrawing_the_display_releases_shared_callbacks_and_the_remote_token_once()
 }
 
 #[test]
+fn only_the_admitted_window_projection_resolves_the_effective_scale() {
+    use crate::android::{
+        activity::authority::captured_start, settings::core_settings::with_animator_scale,
+        visual_fixture::VisualFixture,
+    };
+    for (raw, disabled, expected) in [
+        ("-2", false, 0.0f32),
+        ("-0", false, 0.),
+        ("0.25", false, 0.25),
+        ("21", false, 20.),
+        ("1", true, 0.),
+        ("NaN", true, 0.),
+    ] {
+        let mut start = captured_start();
+        start.bind.services.retain(|(name, _)| name != "window");
+        start.settings.as_mut().unwrap().1 = with_animator_scale(raw);
+        let mut grant = crate::display::private_display(display()).unwrap();
+        let app = VisualFixture::Counter.app();
+        if raw == "NaN" {
+            assert!(start.prepare_windows(app, &mut grant, false).is_err());
+            assert!(grant.windows.is_none());
+        }
+        start.prepare_windows(app, &mut grant, disabled).unwrap();
+        assert_eq!(
+            grant.windows.unwrap().plan.animator_scale.to_bits(),
+            expected.to_bits()
+        );
+    }
+}
+
+#[test]
 fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     let app = Recorder::default();
     let mut manager = WindowManager::new(&app, NODE, 1.);
@@ -369,6 +400,7 @@ fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     let mut offsets = Vec::new();
     w.interface(OFFER_DESCRIPTOR).handle(&mut offsets, 17);
     let publisher = std::process::id();
+    assert!(HostedWindows::prepare(&start, display(), f32::NAN).is_err());
     let mut pending = Some(HostedWindows::prepare(&start, display(), 1.).unwrap());
     drop(start);
     let mut request = call(1, OFFER_WINDOW, publisher, &w.bytes, &offsets);

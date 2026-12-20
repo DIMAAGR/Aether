@@ -561,22 +561,31 @@ mod publication_tests {
             .find(|v| *v != app)
             .unwrap();
         let mut plan = crate::display::private_display(screen).unwrap();
-        assert!(clean.prepare_windows(app, &mut plan, f32::NAN).is_err());
-        assert!(clean.prepare_windows(other, &mut plan, 1.).is_err());
+        let settings = clean.settings.take();
+        assert_eq!(
+            clean
+                .prepare_windows(app, &mut plan, false)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::NotConnected
+        );
+        assert!(plan.windows.is_none());
+        clean.settings = settings;
+        assert!(clean.prepare_windows(other, &mut plan, false).is_err());
         assert!(plan.windows.is_none());
         let mut revoked = crate::display::private_display(screen).unwrap();
         revoked.revocation().revoke();
         assert_eq!(
             clean
-                .prepare_windows(app, &mut revoked, 1.)
+                .prepare_windows(app, &mut revoked, false)
                 .unwrap_err()
                 .kind(),
             ErrorKind::NotConnected
         );
-        clean.prepare_windows(app, &mut plan, 1.).unwrap();
+        clean.prepare_windows(app, &mut plan, false).unwrap();
         assert_eq!(
             clean
-                .prepare_windows(app, &mut plan, 1.)
+                .prepare_windows(app, &mut plan, false)
                 .unwrap_err()
                 .kind(),
             ErrorKind::AlreadyExists

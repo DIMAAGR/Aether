@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3e** sobre `21a261ca`. [Escala de animação por consumidor](../../tasks/evidencias/169/operacoes-g10.md), 627 aprovados e oito ignorados. Projetar a configuração gramatical por aplicativo antes do vínculo e do lançamento.
+
 20/12 · **G12.4q** sobre `81df0867`. [Vínculo do processo visual](../../tasks/evidencias/169/vinculo-g12.md), 625 aprovados e oito ignorados. G10.3 · mapear consumidores da configuração por operação e permissão antes de compor o perfil visual.
 
 20/12 · **G12.4p** sobre `8b787201`. [Processo e controlador do adaptador](../../tasks/evidencias/169/vinculo-g12.md), 624 aprovados e oito ignorados. Compor os modelos de vínculo e lançamento com os relógios de processo da G12.4 e associá-los ao filho admitido.

@@ -53,6 +53,16 @@ fn text(units: &[u16]) -> io::Result<String> {
     String::from_utf16(units).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
+// The admitted subset of Java Float.parseFloat. Keep hex, suffixes
+// and non-finite values out of both projections until modelled.
+fn decimal(s: &str) -> io::Result<f32> {
+    s.trim_matches(|c: char| c <= ' ')
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| io::ErrorKind::Unsupported.into())
+}
+
 enum Flag {
     Boolean(bool),
     Integer(i32),
@@ -75,17 +85,7 @@ impl Flag {
                 CoreSetting::Integer(value.and_then(|s| s.parse().ok()).unwrap_or(default))
             }
             Self::Float(default) => {
-                // Admit finite decimal overrides. Hex floats and Java type
-                // suffixes need a broader parser before they can be projected.
-                let number = match value {
-                    None => default,
-                    Some(s) => s
-                        .trim_matches(|c: char| c <= ' ')
-                        .parse::<f32>()
-                        .ok()
-                        .filter(|v| v.is_finite())
-                        .ok_or(io::ErrorKind::Unsupported)?,
-                };
+                let number = value.map(decimal).transpose()?.unwrap_or(default);
                 CoreSetting::Float(number)
             }
         })
@@ -102,6 +102,15 @@ impl Store {
 }
 
 impl SettingsAuthority {
+    /// Global setting for the window owner only, outside CoreSettingsObserver.
+    pub(crate) fn animator_duration_scale(&self) -> io::Result<f32> {
+        self.global
+            .get("animator_duration_scale")
+            .map(|raw| decimal(&text(raw)?))
+            .transpose()
+            .map(|value| value.unwrap_or(1.0))
+    }
+
     /// CoreSettingsObserver.populateSettings and populateSettingsFromDeviceConfig.
     pub(crate) fn core_settings(
         &self,
@@ -211,11 +220,51 @@ pub(crate) fn image_defaults() -> Defaults {
 }
 
 #[cfg(test)]
+pub(crate) fn with_animator_scale(value: &str) -> SettingsAuthority {
+    SettingsAuthority::new(
+        super::table::store(&[("animator_duration_scale", Some(value))]),
+        Box::new(|_| None),
+    )
+}
+
+#[cfg(test)]
 mod tests {
     use super::super::table::store;
     use super::*;
     use CoreSetting::{Float, Integer};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn animator_scale_is_independent_of_the_bind_bundle() {
+        for (raw, expected) in [
+            (None, 1.),
+            (Some(" 0.75 "), 0.75),
+            (Some("-2"), -2.),
+            (Some("30"), 30.),
+        ] {
+            let authority = SettingsAuthority::new(
+                store(&[("animator_duration_scale", raw)]),
+                Box::new(|_| None),
+            );
+            assert_eq!(authority.animator_duration_scale().unwrap(), expected);
+        }
+        for raw in ["NaN", "Infinity", "1f", "broken"] {
+            let authority = SettingsAuthority::new(
+                store(&[("animator_duration_scale", Some(raw))]),
+                Box::new(|_| None),
+            );
+            assert!(authority.animator_duration_scale().is_err());
+            let empty = store(&[]);
+            let bundle = authority
+                .core_settings(&empty, &empty, &empty, &image_defaults())
+                .unwrap();
+            assert!(
+                bundle
+                    .iter()
+                    .all(|(key, _)| key != "animator_duration_scale")
+            );
+        }
+    }
 
     #[test]
     fn local_overrides_apply_before_conversion_only_for_the_observed_namespace() {

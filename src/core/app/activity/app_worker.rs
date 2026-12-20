@@ -479,13 +479,13 @@ mod tests {
         assert_eq!((start.pid, start.start_seq), (pid, 17));
         let rotated = DisplayConfiguration::new(1600, 900, 240)?;
         let mut grant = crate::display::private_display(rotated)?;
-        assert!(start.prepare_windows(app, &mut grant, 1.).is_err());
+        assert!(start.prepare_windows(app, &mut grant, false).is_err());
         let (other, mut alternate) = prepare(rotated)?.spawn(sleeper(18))?;
         assert_eq!(alternate.pid, other.child.0.id());
         assert_ne!(alternate.pid, pid);
         assert_eq!(alternate.bind.config.density_dpi, 240);
         assert_eq!(alternate.bind.config, alternate.launch.config);
-        alternate.prepare_windows(app, &mut grant, 1.)?;
+        alternate.prepare_windows(app, &mut grant, false)?;
         worker.child.0.kill()?;
         worker.child.0.wait()?;
         assert_eq!(

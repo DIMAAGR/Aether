@@ -188,7 +188,7 @@ fn only_window_publication_consumes_the_compositor_registration() {
         let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
         let mut display = crate::display::private_display(screen).unwrap();
         start
-            .prepare_windows(VisualFixture::Counter.app(), &mut display, 1.)
+            .prepare_windows(VisualFixture::Counter.app(), &mut display, false)
             .unwrap();
         (start, display.windows.take().unwrap())
     };

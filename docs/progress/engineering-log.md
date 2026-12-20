@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Window animation policy G10.3e (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · Initial projection checks passed 626 tests. Added compositor plan controls for bounds, positive zero, disabled animations and invalid inputs. 627 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Worker binding G12.4q (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The prepared command binds one live child to matching application and sequence. The first draft passed 625 tests. After enforcing single use, one monitor test saw WouldBlock (624 passed, eight ignored). A fork control reproduced deferred EOF. The test now requires hangup and EOF within a bounded wait. 625 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
