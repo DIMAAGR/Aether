@@ -223,6 +223,67 @@ fn only_window_publication_consumes_the_compositor_registration() {
 }
 
 #[test]
+fn visual_start_uses_the_workers_preinstalled_fonts_without_a_reference_fd() {
+    use crate::android::visual_fixture::VisualFixture;
+    let app = VisualFixture::Counter.app();
+    let trace = conversation();
+    let prepare = |pid, sequence, change: fn(&mut Start)| {
+        let mut plan = start(&trace);
+        plan.bind.services.clear();
+        change(&mut plan);
+        Start::visual(
+            app,
+            pid,
+            sequence,
+            plan.bind,
+            plan.launch,
+            plan.settings.unwrap(),
+        )
+    };
+    assert!(prepare(0, 11, |_| {}).is_err());
+    assert!(prepare(PID, 0, |_| {}).is_err());
+    assert!(prepare(PID, u64::MAX, |_| {}).is_err());
+    assert!(prepare(PID, 11, |s| s.bind.services.push(("window".into(), 7))).is_err());
+    assert!(prepare(PID, 11, |s| s.bind.info.target_sdk_version += 1).is_err());
+    assert!(
+        prepare(PID, 11, |s| {
+            s.launch.info.component.item.name = Some("other".into());
+            s.launch.intent.component.as_mut().unwrap().1 = "other".into();
+        })
+        .is_err()
+    );
+    assert!(prepare(PID, 11, |s| s.settings.as_mut().unwrap().0.authority = None).is_err());
+
+    let plan = prepare(PID, 11, |_| {}).unwrap();
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, plan, Box::new(|_, _, _| -1));
+    let attach = trace
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
+        .unwrap();
+    let reply = owner.answer(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        pid: PID,
+        uid: UID,
+        security_context: b"",
+        code: ATTACH_APPLICATION,
+        parcel: &received(&attach.bytes, &attach.objects),
+        objects: &attach.objects,
+    });
+    assert_eq!(&reply.bytes[..4], &[0; 4]);
+    assert_eq!(owner.state, State::Attached);
+    let sent = recorder.sent.borrow();
+    let (handle, code, parcel) = &sent[0];
+    assert_eq!((*handle, *code), (THREAD, bind::BIND_APPLICATION));
+    assert!(parcel.file.is_none() && parcel.region.is_none());
+    assert!(parcel.offsets.is_empty());
+    assert_eq!(
+        &parcel.bytes[parcel.bytes.len() - 20..parcel.bytes.len() - 16],
+        &[0; 4]
+    );
+}
+
+#[test]
 fn the_captured_conversation_is_reproduced() {
     let conversation = conversation();
     let app = Recorder::default();

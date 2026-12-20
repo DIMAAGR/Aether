@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Font map delivery G12.4o (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The visual launch model selects the r1 preinstalled font path and refuses imported handles, mismatched launch identities and invalid sequences. Reference FD coverage remains separate. Rendering and cost are unverified. 623 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Installed core settings, build 61 (20/12/2026)
 
 [Evidence](../../tasks/evidencias/169/regimes.md#build-61) · Both installed profiles prepared 20 entries and exited with code 3 before guest startup. Release CLI and dashboard, scoped formatting, Clippy with and without keystore passed. Library 622 passed and eight ignored, one pinned image control passed separately, dashboard 29 passed. Delivery and differential comparison remain pending.

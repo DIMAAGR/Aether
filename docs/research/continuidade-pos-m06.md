@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4o** sobre `b27bbfc6`. [Fontes pré-instaladas do worker visual](../../tasks/evidencias/169/vinculo-g12.md), 623 aprovados e oito ignorados. Compor o vínculo antes da partida do worker, com relógios do processo, configuração e lançamento derivados dos dados da sessão.
+
 20/12 · **G12.4n** sobre `341a4daf`. [Build 61](../../tasks/evidencias/169/regimes.md#build-61). Counter e calculadora chegam a 20 entradas de coreSettings e encerram com 3 antes do processo. Biblioteca 622 aprovados e oito ignorados, painel 29 aprovados. Investigar a inicialização de fontes no vínculo visual e a composição do lançamento. Seguem 56/86 e 212/407.
 
 20/12 · **G12.4m** sobre `af73c5fc`. [Leitor admitido e índice sob demanda](../../tasks/evidencias/169/vinculo-g12.md), 621 aprovados e oito ignorados. Preparar a projeção na CLI instalada em G12.4n, ainda sem iniciar um worker.

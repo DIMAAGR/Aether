@@ -134,6 +134,41 @@ pub(crate) struct Start {
 }
 
 impl Start {
+    /// Hosted visual worker with the pinned preinstalled font assets. r1
+    /// Typeface.setSystemFontMap(null) constructs the map in the app. Do
+    /// not import a reference FD or Binder handles from another domain.
+    pub(crate) fn visual(
+        app: AdmittedApp,
+        pid: u32,
+        sequence: u64,
+        bind: BindApplication,
+        launch: LaunchActivity,
+        settings: (ProviderInfo, SettingsAuthority),
+    ) -> io::Result<Self> {
+        let start_seq = i64::try_from(sequence).map_err(|_| io::ErrorKind::InvalidInput)?;
+        if start_seq == 0 || pid == 0 || !bind.services.is_empty() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if bind.info.target_sdk_version != i32::from(app.target_sdk())
+            || launch.info.component.item.name.as_deref() != Some(app.launcher())
+            || settings.0.authority.as_deref() != Some("settings")
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let start = Self {
+            uid: FixturePrincipal::VisualProbe(app).uid(),
+            pid,
+            start_seq,
+            bind,
+            launch,
+            font_map: None,
+            compositor_registered: None,
+            settings: Some(settings),
+        };
+        start.host_principal(app)?;
+        Ok(start)
+    }
+
     /// Both sides of the private channel are assigned by the supervisor.
     /// No worker-supplied role or service name is accepted here.
     pub(crate) fn host_principal(&self, app: AdmittedApp) -> io::Result<FixturePrincipal> {
@@ -233,7 +268,7 @@ impl Start {
                     && component.item.name.as_ref() == Some(class)
             });
         self.pid != 0
-            && (10_000..=19_999).contains(&self.uid)
+            && app_info::APPLICATION_UIDS.contains(&self.uid)
             && u32::try_from(bind.info.uid).ok() == Some(self.uid)
             && bind.info.item.package_name.as_deref() == Some(&bind.package_name)
             && component.application.uid == bind.info.uid
