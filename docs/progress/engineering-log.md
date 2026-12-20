@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Distinguish manager interest from Binder dispatch by consumer (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Five inventory tests, six offer tests, two Rust tests and both release Clippy profiles passed. Archived traces show dispatch may appear without a recorded lookup.
+
 ### AET-169 · Experimental build 82 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.5 build 82. Nine CLI, 773 library and 16 dashboard tests passed. AppSearch, Calculator, Counter, PTY and all three Clippy checks passed separately. No functional validation.

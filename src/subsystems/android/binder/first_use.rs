@@ -100,6 +100,17 @@ impl FirstUse {
             "user" => Some("user"),
             "voiceinteraction" => Some("voiceinteraction"),
             "audio" => Some("audio"),
+            "clipboard" => Some("clipboard"),
+            "font" => Some("font"),
+            "location" => Some("location"),
+            "notification" => Some("notification"),
+            "power" => Some("power"),
+            "dropbox" => Some("dropbox"),
+            "serial" => Some("serial"),
+            "uimode" => Some("uimode"),
+            "search" => Some("search"),
+            "slice" => Some("slice"),
+            "usagestats" => Some("usagestats"),
             "inputflinger" => Some("inputflinger"),
             "SurfaceFlingerAIDL" => Some("SurfaceFlingerAIDL"),
             "SurfaceFlinger" => Some("SurfaceFlinger"),
@@ -223,6 +234,25 @@ mod tests {
             w.interface("android.os.IServiceManager").string(name);
             Parcel::new(w.bytes, vec![])
         };
+        for name in [
+            "audio",
+            "clipboard",
+            "font",
+            "location",
+            "notification",
+            "power",
+            "dropbox",
+            "serial",
+            "uimode",
+            "search",
+            "slice",
+            "usagestats",
+        ] {
+            for code in [1, 2] {
+                assert_eq!(FirstUse::lookup(manager, code, &request(name)), Some(name));
+            }
+        }
+        assert!(FirstUse::lookup(manager, 1, &request("audio.private")).is_none());
         let mut parcel = request("android.service.gatekeeper.IGateKeeperService");
         for code in [1, 2] {
             assert_eq!(FirstUse::lookup(manager, code, &parcel), Some("gatekeeper"));
