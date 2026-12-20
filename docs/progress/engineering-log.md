@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7p (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The first differing byte exposed missing build and vendor areas in the test input. Both version records matched all 426 bytes using the normal staged QuickCore properties. The permission profile passed separately. 724 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7o (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · A fresh product scan allocated all 14 IDs and reproduced both tables independently of the retained installation timestamps. Thirty retained system rosters had the same order. The Counter permission profile also passed. 723 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

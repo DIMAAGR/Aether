@@ -3,8 +3,11 @@
 mod entry;
 mod initial;
 mod signing;
+mod version;
 #[cfg(test)]
 pub(crate) use initial::compare_installation;
+#[cfg(test)]
+pub(crate) use version::compare_version;
 
 use super::super::binary_xml::{Attributes, Records, named_records, records_with_flat_entry};
 use super::app_info::{PackageState, default_se_info};

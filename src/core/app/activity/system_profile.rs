@@ -533,6 +533,18 @@ mod tests {
         let apk = fs::read(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
         let xml = fs::read(dir.join("packages.xml"))?;
         packages().ok_or(BAD)?;
+        // The base snapshot lacks boot_files' build and vendor areas.
+        // Read exactly the session product that owns the version record.
+        let (dest, _) = session_path(&std::env::temp_dir())?;
+        let (scratch, _stderr) = diagnostics::Scratch::new(&dest)?;
+        snapshot::create(&scratch.work, snapshot::Role::System)?;
+        boot_files::direct(&scratch.work)?;
+        let properties = crate::android::properties::PropertyReader::open(
+            scratch.work.join("session/dev/__properties__"),
+        )?;
+        crate::android::package::settings::compare_version(&xml, |name| {
+            properties.checked_value(name)
+        })?;
         let ordered = scan_order(&system)?;
         crate::android::package::settings::compare_installation(&xml, &ordered, &apk, || {
             Ok(platform_rules(false)?.take_splits())

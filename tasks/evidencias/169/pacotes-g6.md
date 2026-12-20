@@ -123,3 +123,11 @@ O inventário deriva os 14 IDs sem ler ut ou userId para decidir a ordem, manten
 151152.pL5bspYm · package_tables_match_snapshot sobre G6.7h atribuiu 10009 à Fossify, conferiu os 13 IDs de sistema e reconstituiu 11.158 e 72.823 bytes reindexados. 151215.XbUsVQka confirmou as consultas do Counter. Reavaliar a ordem na troca da imagem ou diferença em D. Sem alteração da abertura instalada.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (723 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 151152.mP938zoY, 151216.xEpa3oGp, 151218.TAlhM171 e 151223.gQlxnpal. Saídas zero. Sem boot ou aceite.
+
+## Identificação de build e partições (G6.7p)
+
+O cabeçalho ABX das versões interna e primary_physical coincide nos 426 bytes da instalação preservada. R1 Settings.VersionInfo 486–488, Settings 2778–2792, Build.deriveFingerprint 1266–1278, PackagePartitions 68–88 e 127–135, SystemProperties.digestOf 344–355. CommonDigest.h 147 e 165 do SDK macOS. SHA-1 somente como campo legado de compatibilidade, fora de concessões e verificações de segurança.
+
+151338.J4K01ATY divergiu no byte 197. A base de visual_properties precede a projeção de fingerprint_prop e build_vendor_prop. O proprietário deve ler as propriedades após boot_files::direct. 151513.qGM8sQor repetiu a comparação com snapshot::create e boot_files::direct em Scratch descartado, conferiu também os IDs e as duas tabelas G6.7o. 151536.JAbt1PV0 conferiu as permissões do Counter. Sem abertura de processo Android.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (724 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 151513.bOzevrhL, 151537.3XqbKzhg, 151539.kqaBKDiG e 151545.vwdkKJy8. Saídas zero. Sem boot ou aceite.
