@@ -1,7 +1,7 @@
 import unittest
 
 from inventario_a2 import binder_names
-from ofertas_g10 import project, resolve
+from ofertas_g10 import project, resolve, with_consumers
 from service_inventory import binder
 
 
@@ -43,6 +43,17 @@ class Offers(unittest.TestCase):
         ])
         with self.assertRaises(ValueError):
             binder(calls, 9)
+
+    def test_static_dependencies_are_scoped_to_the_class(self):
+        rows = [("a.Owner", "one"), ("a.Owner", "two"), ("SystemServer.java:direct", "direct")]
+        owner = dict(component="a.Owner", dependentes_iniciados="Client")
+        client = dict(component="b.Client", iniciado_b55="sim", local_deps="Owner", binder_deps="-")
+        linked = list(with_consumers(rows, [owner, client]))
+        self.assertEqual([r[-1] for r in linked], ["Client", "Client", "?"])
+        for invalid in ([owner, client, dict(component="c.Client")],
+                        [owner, dict(client, local_deps="-")], [owner, dict(client, iniciado_b55="?")]):
+            with self.assertRaises(ValueError):
+                list(with_consumers(rows, invalid))
 
     def test_ambiguous_owner_or_generation_fails(self):
         row = component("A", "alpha")

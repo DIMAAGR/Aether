@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Static consumers of on-demand services (19/12/2026)
+
+[The A4 join](../../tasks/evidencias/169/ofertas-g10.md) identified 43 static edges across 21 classes. Another 45 had no identified started consumer and 23 direct publications were outside class coverage. The six local projection tests passed. These counts do not establish runtime use.
+
 ### AET-169 · G10.3a Binder inventory (19/12/2026)
 
 [Static inspection and archived observations](../../tasks/evidencias/169/ofertas-g10.md) identified 92 names for 89 B2 responsibilities. The six preserved build 55 launches each showed 87 offers and no recorded first dispatch for this set. The extractor now preserves dotted service names. Nine Python unit checks passed. Ownership, on-demand activation and release remain open.

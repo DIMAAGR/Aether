@@ -84,11 +84,35 @@ def project(rows, launches):
             yield row["component"], name, "nome", offered, app, other
 
 
+def with_consumers(rows, dependencies):
+    # A4 names dependents by short class name. Do not infer a class for a
+    # direct SystemServer publication or treat missing coverage as no users.
+    classes = {r["component"]: r for r in dependencies}
+    short = {name.split(".")[-1]: row for name, row in classes.items()}
+    if len(short) != len(dependencies):
+        raise ValueError("ambiguous A4 class")
+    for row in rows:
+        owner = row[0]
+        if owner.startswith("SystemServer.java:"):
+            yield *row, "fora de A4", "?"
+            continue
+        name = owner.split(".")[-1]
+        users = classes[owner]["dependentes_iniciados"]
+        for user in users.split(";") if users != "-" else ():
+            caller = short[user]
+            if caller["iniciado_b55"] != "sim" or not any(
+                    name in caller[key].split(";") for key in ("local_deps", "binder_deps")):
+                raise ValueError(f"inconsistent A4 edge {user} -> {name}")
+        yield *row, "classe", users
+
+
 if __name__ == "__main__":
     matrix = list(resolve(read("matriz-b2.tsv"), read("publicacoes-g10.tsv")))
     rows = list(project(matrix, list(sessions(Path(sys.argv[1])))))
     if len({row[0] for row in rows}) != 89 or any(row[2] != "nome" for row in rows):
         raise ValueError("review B2 on-demand coverage")
+    rows = list(with_consumers(rows, read("dependencias-a4.tsv")))
     out = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
-    out.writerow(["component", "binder", "tipo", "sessoes_oferta", "sessoes_app", "sessoes_outros"])
+    out.writerow(["component", "binder", "tipo", "sessoes_oferta", "sessoes_app", "sessoes_outros",
+                  "cobertura_a4", "dependentes_iniciados_a4"])
     out.writerows(rows)

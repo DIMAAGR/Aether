@@ -15,7 +15,15 @@ As 89 responsabilidades sob demanda da [B2](matriz-b2.tsv) correspondem a **92 n
 
 `FirstUse::dispatched` observa uma tentativa de publicação enviada ao Service Manager. Não confirma autorização, prontidão ou aquisição. O inventário da AET-125 relaciona cada primeiro despacho à oferta usando o nome e o instante da geração. Os contadores são sessões distintas, não número de transações. O instrumento verifica a identidade do lote e os hashes de `activation.jsonl` e `authority.stderr`. Não escreve nos originais.
 
-Antes da composição, confrontar os cinco casos com as condições do perfil e os demais com os consumidores internos da A4. Tratar os nomes de uma mesma classe sem duplicar estado. Identificar contrato e dono, distinguir consulta de despacho e testar recusa, consumidores simultâneos, morte, retirada e drenagem. Nenhuma tabela desta investigação participa do runtime. G10.3 continua aberta.
+## Consumidores internos da A4
+
+No seguimento de `6d0930c7`, o cruzamento com [A4](dependencias-a4.tsv) encontrou 66 classes e 23 publicações diretas de SystemServer sem classe correspondente na A4. Das 66, 21 têm 43 arestas estáticas para consumidores identificados como iniciados, e 45 não têm aresta desse tipo registrada. O grupo de 28 entre 90 da investigação Q1 usa outra classificação. A projeção mede classes distintas, sem contar a mesma classe novamente por alias.
+
+A coluna `dependentes_iniciados_a4` repete a dependência da classe em cada nome. Ela não identifica qual alias um consumidor usa. O sinal `-` indica ausência de aresta identificada e `?` marca publicação direta fora da cobertura. As arestas são referências de código, sem comprovação de chamada. A ferramenta exige que cada referência inversa esteja também nas dependências locais ou Binder da classe consumidora, sem colisão no nome curto.
+
+O ActivityManagerService referencia os donos de `deviceidle`, `jobscheduler`, `device_identifiers` e `uri_grants`. A autoridade de atividades deve revisar as operações que os consomem antes da transferência, preservando a autorização e a revogação por geração. Uma referência estática não justifica ativação antecipada. Entre os cinco sem oferta, somente TextClassificationManagerService tem classe na A4.
+
+Antes da composição, confrontar os cinco casos com as condições do perfil e revisar os caminhos concretos dos consumidores da A4. Tratar os nomes de uma mesma classe sem duplicar estado. Identificar contrato e dono, distinguir consulta de despacho e testar recusa, consumidores simultâneos, morte, retirada e drenagem. Nenhuma tabela desta investigação participa do runtime. G10.3 continua aberta.
 
 ## Reprodução
 
@@ -31,4 +39,4 @@ python3 tasks/evidencias/169/ofertas_g10_test.py
 python3 tests/differential/service_inventory_test.py
 ```
 
-Inspeção DEX em `220213.dlkDwbCo`, projeção em `220302.Hgavz9Bf`, unitários 5/5 em `220302.nzx2Rt0H` e 4/4 em `220303.w1hOU1BS`. Todos com exit 0. Os controles incluem nome pontuado, símbolos homônimos, múltiplos nomes, publicação sem uso, dois consumidores, geração ambígua e despacho sem oferta.
+Inspeção DEX em `220213.dlkDwbCo`, projeção inicial em `220302.Hgavz9Bf`, com A4 em `220441.8ikPCNYZ`, unitários 6/6 em `220441.TrWvJYjc` e 4/4 em `220303.w1hOU1BS`. Todos com exit 0. Os controles incluem nome pontuado, símbolos homônimos, múltiplos nomes, publicação sem uso, dois consumidores, geração ambígua e despacho sem oferta.
