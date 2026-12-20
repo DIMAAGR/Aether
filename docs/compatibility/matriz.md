@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2f](../../tasks/evidencias/169/vinculo-g12.md) · O plano instalado mantém código, autoridade de atividade e reserva de volume juntos até o início do worker.
+
 [AET-169 · G12.2e](../../tasks/evidencias/169/vinculo-g12.md) · A mesma verificação de identidade protege a preparação instalada, a fronteira anterior ao spawn e a construção da autoridade com PID real.
 
 [AET-169 · G12.2d](../../tasks/evidencias/169/vinculo-g12.md) · O APK fixado permanece aberto até o plano e a admissão direta exige o testemunho privado de installd além das identidades e rótulos de CE e DE.

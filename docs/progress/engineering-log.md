@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct launch ownership G12.2f (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Tested direct worker admission and checked descriptor cleanup after late replacement. No live broker or guest launch. 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Worker identity before spawn G12.2e (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Checked binding and launch identities before spawn, then the live PID at handoff. Invalid plans were rejected before command execution. 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

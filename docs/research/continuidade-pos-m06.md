@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2f** sobre `e3f3d7d8`. [Plano direto e aquisição dos canais](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.5n · desfazer a dependência circular entre o registro de installd, a prontidão do broker e o PID da janela. Adiar a entrega da projeção até o token da autoridade.
+
 20/12 · **G12.2e** sobre `bd2c8201`. [Identidade antes da criação do processo](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.2f · consumir o plano com a admissão de dados e compor os endpoints privados sob demanda.
 
 20/12 · **G12.2d** sobre `418aba30`. [Admissão direta de armazenamento](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.2e · conferir a identidade completa antes do spawn e compor admissão, projeção e canais do worker.

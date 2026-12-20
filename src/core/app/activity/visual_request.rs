@@ -193,7 +193,11 @@ impl InstalledCode {
         package_cache::same_version(&self.version, &self.installed.metadata()?)
     }
 
-    pub(super) fn verify_dispatch_target(
+    pub(super) fn app(&self) -> AdmittedApp {
+        self.app
+    }
+
+    fn verify_dispatch_target(
         &self,
         root: &Path,
         volume: &File,
@@ -233,14 +237,14 @@ impl InstalledCode {
 
     /// The direct worker has no adapter proof. Require the separate
     /// installd witness and recheck both names after waiting for EOF.
-    #[cfg_attr(not(test), expect(dead_code, reason = "G12 direct worker composition"))]
-    pub(super) fn admit_direct(
+    pub(super) fn admit_direct<T>(
         self,
         root: &Path,
         volume: &File,
         owner: &[u8; 16],
         witness: install_receipt::Registered,
-    ) -> io::Result<(AdmittedApp, File)> {
+        prepare: impl FnOnce(&File) -> io::Result<T>,
+    ) -> io::Result<T> {
         self.verify_dispatch_target(root, volume, owner)?;
         let (ce, de) = self.data_inodes(volume, &self.version)?;
         witness.consume(volume, self.app, ce, de)?;
@@ -248,7 +252,14 @@ impl InstalledCode {
         if self.data_inodes(volume, &self.version)? != (ce, de) {
             return Err(DENIED.into());
         }
-        Ok((self.app, self.installed))
+        // Projection can take time. Reject replacement during preparation
+        // and drop the command, including its inherited descriptors.
+        let prepared = prepare(&self.installed)?;
+        self.verify_dispatch_target(root, volume, owner)?;
+        if self.data_inodes(volume, &self.version)? != (ce, de) {
+            return Err(DENIED.into());
+        }
+        Ok(prepared)
     }
 }
 
@@ -472,9 +483,22 @@ impl VisualRequest {
 }
 
 #[cfg(test)]
+pub(super) use tests::with_installed_code;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::{DirBuilderExt, symlink};
+
+    pub(in super::super) fn with_installed_code(
+        check: impl FnOnce(&Path, &volume::Lease, InstalledCode) -> io::Result<()>,
+    ) -> io::Result<()> {
+        fixture(|root, _, request| {
+            let parent = File::open(root.parent().unwrap())?;
+            let lease = volume::Lease::acquire(&parent, false)?;
+            check(root, &lease, request.code)
+        })
+    }
 
     fn fixture(
         check: impl FnOnce(&Path, &File, VisualRequest) -> io::Result<()>,
@@ -486,6 +510,12 @@ mod tests {
             u128::from_ne_bytes(generation)
         ));
         fs::DirBuilder::new().mode(0o700).create(&base)?;
+        let parent = base;
+        let base = parent.join("volume");
+        fs::DirBuilder::new().mode(0o700).create(&base)?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(base.join("data"))?;
         let volume = File::open(&base)?;
         let app = VisualFixture::Counter.app();
         let package = base
@@ -518,7 +548,7 @@ mod tests {
                 generation,
             },
         );
-        fs::remove_dir_all(base)?;
+        fs::remove_dir_all(parent)?;
         result
     }
 
@@ -763,7 +793,9 @@ mod tests {
 
     #[test]
     fn direct_storage_requires_live_installd_and_matching_app_data() -> io::Result<()> {
-        for fault in ["ok", "label", "owner", "inodes", "cancel", "apk"] {
+        for fault in [
+            "ok", "label", "owner", "inodes", "cancel", "apk", "late_apk", "late_ce", "endpoint",
+        ] {
             fixture(|root, volume, request| {
                 let owner = [5; 16];
                 private_files::publish(volume, b"identity", &owner, false)?;
@@ -807,8 +839,34 @@ mod tests {
                 if fault == "apk" {
                     private_files::set_attribute(&code.installed, INODE, b"wrong")?;
                 }
-                let result = code.admit_direct(root, volume, &owner, witness);
+                let mut peer = None;
+                let app = code.app();
+                let result = code.admit_direct(root, volume, &owner, witness, |pin| {
+                    let (client, server) = UnixStream::pair()?;
+                    peer = Some(server);
+                    match fault {
+                        "late_apk" => private_files::set_attribute(pin, INODE, b"changed")?,
+                        "late_ce" => {
+                            let path = root.join("data/data").join(app.package());
+                            fs::rename(&path, root.join("old_ce"))?;
+                            fs::create_dir(&path)?;
+                            private_files::set_attribute(&File::open(path)?, INODE, DATA_LABEL)?;
+                        }
+                        "endpoint" => return Err(io::ErrorKind::BrokenPipe.into()),
+                        _ => (),
+                    }
+                    Ok(client)
+                });
                 assert_eq!(result.is_ok(), fault == "ok", "{fault}");
+                assert_eq!(
+                    peer.is_some(),
+                    matches!(fault, "ok" | "late_apk" | "late_ce" | "endpoint")
+                );
+                drop(result);
+                if let Some(mut peer) = peer {
+                    peer.set_nonblocking(true)?;
+                    assert_eq!(peer.read(&mut [0])?, 0);
+                }
                 Ok(())
             })?;
         }

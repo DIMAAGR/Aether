@@ -227,10 +227,10 @@ pub(super) fn quickcore(
         session,
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
-    initial.check_worker(app)?;
     code.check_path(&lease.root, &state.code_path)?;
+    let launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner)?;
     if logs == LaunchLogs::Full {
-        initial.log_plan();
+        launch.log_plan();
     }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

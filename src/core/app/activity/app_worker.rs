@@ -273,7 +273,7 @@ impl InitialActivity {
     }
 
     /// Report only the public projection. Never log user settings values.
-    pub(super) fn log_plan(&self) {
+    fn log_plan(&self) {
         let compat = &self.bind.compat;
         println!(
             "quickcore · compatibilidade · densidade do aplicativo {} dpi · escala {}",
@@ -294,7 +294,7 @@ impl InitialActivity {
         );
     }
 
-    pub(super) fn check_worker(&self, app: AdmittedApp) -> io::Result<()> {
+    fn check_worker(&self, app: AdmittedApp) -> io::Result<()> {
         Start::check_visual(
             app,
             &self.bind,
@@ -390,6 +390,73 @@ impl Worker {
             return Err(io::Error::other(format!("visual worker: {status}")));
         }
         Ok(())
+    }
+}
+
+/// One installed opening. The lease outlives worker admission. The
+/// supervisor supplies the endpoints only after installd has attested data.
+pub(super) struct DirectLaunch<'a> {
+    initial: InitialActivity,
+    code: visual_request::InstalledCode,
+    lease: &'a volume::Lease,
+    owner: [u8; 16],
+}
+
+impl<'a> DirectLaunch<'a> {
+    pub(super) fn new(
+        initial: InitialActivity,
+        code: visual_request::InstalledCode,
+        lease: &'a volume::Lease,
+        owner: [u8; 16],
+    ) -> io::Result<Self> {
+        initial.check_worker(code.app())?;
+        if identity(&lease.root)? != owner {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(Self {
+            initial,
+            code,
+            lease,
+            owner,
+        })
+    }
+
+    pub(super) fn log_plan(&self) {
+        self.initial.log_plan();
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
+    pub(super) fn start(
+        self,
+        store: &Path,
+        logs: &Path,
+        projection: &app_snapshot::Projection,
+        witness: install_receipt::Registered,
+        trace: bool,
+        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
+    ) -> io::Result<(Worker, Start)> {
+        let app = self.code.app();
+        self.lease.binding.checked(store)?;
+        let command =
+            self.code
+                .admit_direct(store, &self.lease.root, &self.owner, witness, |installed| {
+                    reuse::measure(trace, logs, "app", || {
+                        app_snapshot::create(logs, installed, projection)
+                    })?;
+                    WorkerSpec {
+                        logs,
+                        store,
+                        installed,
+                        app,
+                        // A single worker per fresh private domain.
+                        sequence: 1,
+                        counter_text: false,
+                        trace,
+                    }
+                    .command(endpoints)
+                })?;
+        self.lease.binding.checked(store)?;
+        self.initial.spawn(command)
     }
 }
 
@@ -586,6 +653,41 @@ mod tests {
                 matches!(invalid.spawn(command), Err(e) if e.kind() == io::ErrorKind::PermissionDenied)
             );
         }
+        visual_request::with_installed_code(|store, lease, code| {
+            let owner = [7; 16];
+            private_files::publish(&lease.root, b"identity", &owner, false)?;
+            let launch = DirectLaunch::new(prepare(original)?, code, lease, owner)?;
+            let data = store.join("data").metadata()?;
+            let grant = install_receipt::Grant::default();
+            let mut sender = grant.issue()?;
+            sender.write_all(b"ICE1")?;
+            sender.write_all(&data.dev().to_le_bytes())?;
+            sender.write_all(&data.ino().to_le_bytes())?;
+            drop(sender);
+            let witness = grant.register(&lease.root)?;
+            // Only the installed code exists. No CE/DE directories,
+            // projection files or channels may be created by this attempt.
+            let paths = include_str!(
+                "../../../../tests/differential/activity-system-server-classpath.lock"
+            );
+            let manifest = paths
+                .lines()
+                .filter_map(|row| row.split_whitespace().nth(1))
+                .map(|path| {
+                    format!(
+                        "file {path} {} 1000 1000 0644\nfs {path} 1\n",
+                        "0".repeat(64)
+                    )
+                })
+                .collect::<String>();
+            let projection = app_snapshot::Projection::freeze(&manifest)?;
+            let logs = store.join("absent");
+            assert!(
+                matches!(launch.start(store,&logs,&projection,witness,false,|| panic!("premature endpoints")),Err(e) if e.kind()==io::ErrorKind::NotFound)
+            );
+            assert!(!logs.exists());
+            Ok(())
+        })?;
         let mut wrong = sleeper(17);
         wrong.app = VisualFixture::Input.app();
         assert!(prepare(original)?.spawn(wrong).is_err());
