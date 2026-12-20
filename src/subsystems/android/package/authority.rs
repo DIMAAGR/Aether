@@ -32,6 +32,7 @@ pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
 const GET_PACKAGE_INFO: u32 = 3;
 const GET_APPLICATION_INFO: u32 = 9;
 const GET_ACTIVITY_INFO: u32 = 11;
+const GET_SERVICE_INFO: u32 = 14;
 const GET_PROVIDER_INFO: u32 = 15;
 const GET_PACKAGES_FOR_UID: u32 = 20;
 const HAS_SYSTEM_FEATURE: u32 = 104;
@@ -40,7 +41,8 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 9] = [
+const ANSWERED: [u32; 10] = [
+    GET_SERVICE_INFO,
     GET_PROVIDER_INFO,
     GET_ACTIVITY_INFO,
     GET_PACKAGE_INFO,
@@ -107,7 +109,10 @@ impl PackageAuthority {
     }
 
     fn info(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
-        let component = matches!(call.code, GET_ACTIVITY_INFO | GET_PROVIDER_INFO);
+        let component = matches!(
+            call.code,
+            GET_ACTIVITY_INFO | GET_SERVICE_INFO | GET_PROVIDER_INFO
+        );
         if component && request.i32().map_err(malformed)? != 1 {
             return Err(Refusal::Exception(
                 EX_BAD_PARCELABLE,
@@ -127,6 +132,25 @@ impl PackageAuthority {
         }
         let name = name.ok_or_else(|| unanswered("a null package name"))?;
         let package = self.own(call.uid, &name)?;
+        if call.code == GET_SERVICE_INFO {
+            let name = class
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| unanswered("empty service name"))?;
+            let manifest = &package.manifest;
+            let names = &manifest.declared.service_names;
+            if flags & !app_info::ANSWERED_FLAGS != 0
+                || names.len() != manifest.services
+                || names.iter().any(|candidate| candidate == name)
+            {
+                return Err(unanswered("service present or inventory incomplete"));
+            }
+            // ComputerEngine.getServiceInfo returns null before generating
+            // ApplicationInfo. The client raises NameNotFoundException.
+            let mut reply = Writer::default();
+            reply.i32(0).i32(0);
+            return Ok(reply.bytes);
+        }
         let refused = |error: io::Error| unanswered(error.to_string());
         let now = (self.uptime_millis)().map_err(refused)?;
         if call.code == GET_PACKAGE_INFO {
@@ -176,7 +200,8 @@ impl PackageAuthority {
         let mut reply = Writer::default();
         reply.i32(0);
         match call.code {
-            GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_PROVIDER_INFO => {
+            GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_SERVICE_INFO
+            | GET_PROVIDER_INFO => {
                 return self.info(call, &mut request);
             }
             GET_PACKAGES_FOR_UID => {
@@ -474,7 +499,7 @@ mod tests {
             .filter(|code| {
                 !matches!(
                     *code,
-                    NOTIFY_DEX_LOAD | GET_ACTIVITY_INFO | GET_PROVIDER_INFO
+                    NOTIFY_DEX_LOAD | GET_ACTIVITY_INFO | GET_SERVICE_INFO | GET_PROVIDER_INFO
                 )
             })
             .collect();
@@ -556,6 +581,54 @@ mod tests {
     }
 
     #[test]
+    fn service_absence_requires_complete_own_names_but_no_clock() {
+        let mut owner = authority(Arc::new(AtomicI64::new(0)));
+        owner.uptime_millis = Box::new(|| panic!("service absence needs no timestamp"));
+        owner.features = FeatureTable::new(Box::new(|| panic!("no feature inventory")));
+        owner.system = || panic!("no system inventory");
+        let query = |name: &str, user, flags| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR)
+                .i32(1)
+                .string("dev.aether.probes.counter")
+                .string(name)
+                .i64(flags)
+                .i32(user);
+            w.bytes
+        };
+        let absent = query("a.b.Absent", 0, 0x280);
+        assert_eq!(
+            owner.answer(&call(GET_SERVICE_INFO, UID, &absent)).bytes,
+            [0; 8]
+        );
+        for (uid, bytes) in [
+            (UID + 1, absent.clone()),
+            (UID, query("Absent", 1, 0)),
+            (UID, query("Absent", 0, 1 << 42)),
+            (UID, query("", 0, 0)),
+        ] {
+            assert_eq!(
+                exception(&owner.answer(&call(GET_SERVICE_INFO, uid, &bytes)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        owner.packages[0].manifest.services += 1;
+        assert_eq!(
+            exception(&owner.answer(&call(GET_SERVICE_INFO, UID, &absent)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+        owner.packages[0]
+            .manifest
+            .declared
+            .service_names
+            .push("a.b.Absent".into());
+        assert_eq!(
+            exception(&owner.answer(&call(GET_SERVICE_INFO, UID, &absent)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+    }
+
+    #[test]
     #[ignore = "requires installed Fossify Calculator APK"]
     fn provider_query_from_installed_apk() {
         let mut owner = authority(Arc::new(AtomicI64::new(42)));
@@ -566,7 +639,25 @@ mod tests {
         assert_eq!(manifest.package, "org.fossify.math");
         owner.packages[0].state.code_path =
             app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
+        assert_eq!(
+            manifest.declared.service_names,
+            ["androidx.room.MultiInstanceInvalidationService"]
+        );
         owner.packages[0].manifest = manifest;
+        let mut missing = Writer::default();
+        missing
+            .interface(DESCRIPTOR)
+            .i32(1)
+            .string("org.fossify.math")
+            .string("j.E")
+            .i64(0x280)
+            .i32(0);
+        assert_eq!(
+            owner
+                .answer(&call(GET_SERVICE_INFO, UID, &missing.bytes))
+                .bytes,
+            [0; 8]
+        );
         let mut query = Writer::default();
         query
             .interface(DESCRIPTOR)

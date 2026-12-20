@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.5c](../../tasks/evidencias/169/pacotes-g6.md) · IPM 14 retorna ausência tipada para uma classe ausente do inventário completo do pacote próprio no usuário 0.
+
 [AET-169 · G12.2af](../../tasks/evidencias/169/vinculo-g12.md) · O QuickCore envia o provedor privado único ao processo selecionado e exige AMS 31 antes de finishAttachApplication nesse perfil.
 
 [AET-169 · G6.5b](../../tasks/evidencias/169/pacotes-g6.md) · IPackageManager 15 responde pelo provedor privado único do próprio processo com metadados de texto sob demanda.

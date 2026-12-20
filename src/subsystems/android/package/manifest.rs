@@ -109,6 +109,8 @@ pub(super) struct Declared {
     /// answers depend on it.
     pub(super) application_metadata: bool,
     pub(super) component_properties: bool,
+    /// Only unambiguous literal names. Missing entries prevent a negative lookup.
+    pub(super) service_names: Vec<String>,
     /// Only a single provider with leaf metadata can be projected.
     pub(super) private_provider: Option<ProviderDeclaration>,
     /// `<uses-permission>`, `<uses-permission-sdk-23>` and
@@ -327,7 +329,17 @@ fn parse_as(
                     {
                         manifest.processes.extend(string(attributes, PROCESS));
                         match name.as_str() {
-                            "service" => manifest.services += 1,
+                            "service" => {
+                                manifest.services += 1;
+                                let mut names = attributes
+                                    .iter()
+                                    .filter_map(|a| find(std::slice::from_ref(a), NAME));
+                                if let (Some(Value::Str(name)), None) = (names.next(), names.next())
+                                    && !name.is_empty()
+                                {
+                                    manifest.declared.service_names.push(name.clone());
+                                }
+                            }
                             "provider" => {
                                 manifest.providers += 1;
                                 if !capture_provider {
@@ -432,6 +444,9 @@ fn parse_as(
     manifest.launcher_activity = manifest
         .launcher_activity
         .map(|name| qualify(&manifest.package, &name));
+    for service in &mut manifest.declared.service_names {
+        *service = qualify(&manifest.package, service);
+    }
     for activity in &mut manifest.activity_declarations {
         activity.name = qualify(&manifest.package, &activity.name);
         activity.target_activity = activity
@@ -728,6 +743,32 @@ mod tests {
             assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
             assert!(manifest.declared.launcher.is_none());
         }
+    }
+
+    #[test]
+    fn only_unique_literal_service_names_can_establish_absence() {
+        let service = |attrs| E("service", attrs, vec![]);
+        let root = E(
+            "manifest",
+            vec![],
+            vec![E(
+                "application",
+                vec![],
+                vec![
+                    service(vec![("name", V::S(".First"))]),
+                    service(vec![("name", V::S("Second"))]),
+                    service(vec![("name", V::S("external.Third"))]),
+                    service(vec![("name", V::R(42))]),
+                    service(vec![("name", V::S(".One")), ("name", V::S(".Two"))]),
+                ],
+            )],
+        );
+        let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+        assert_eq!(manifest.services, 5);
+        assert_eq!(
+            manifest.declared.service_names,
+            ["dev.calc.First", "dev.calc.Second", "external.Third"]
+        );
     }
 
     #[test]

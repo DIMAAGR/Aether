@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.5c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Proven service absence is answered before reading the clock or product inventories. One additional local APK test passed. 703 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.2af (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · A private provider is delivered to its owner and publication gates completion of attach. The existing Counter capture is unchanged. A separate installed APK test passed. 701 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.5c** sobre `9dc6d5f0`. [Ausência de serviço no pacote admitido](../../tasks/evidencias/169/pacotes-g6.md), 703 aprovados e onze ignorados. Conferir filtros de provedores da imagem e do pacote para IPM 35. Confirmar os argumentos reais em D.
+
 20/12 · **G12.2af** sobre `e89ce1fa`. [Vínculo e publicação do provedor privado](../../tasks/evidencias/169/vinculo-g12.md), 701 aprovados e onze ignorados. Investigar IPM 14 e 35 antes de assumir criação de serviços. Em D comparar lista, holder e pedido real com a referência.
 
 20/12 · **G10.3s** sobre d3c95521. [QoS nativa](../../tasks/evidencias/169/operacoes-g10.md) restaurada em pthread descartável. Precedência Mach perdeu a classe. Escalonamento do app continua restrito por decisão do mantenedor. Prosseguir G12.2af.
