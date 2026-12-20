@@ -23,7 +23,10 @@ use crate::subsystems::android::{
         host_service::{Call, HostService, NODE, Service, push_binder},
         wire::{Reader, Writer},
     },
-    package::parcel_info::ProviderInfo,
+    package::{
+        Manifest, app_info,
+        parcel_info::{ActivityInfo, ApplicationInfo, ProviderInfo},
+    },
 };
 use std::{fs::File, io, sync::Arc};
 
@@ -528,6 +531,23 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             STATUS_CODE
         }
     }
+}
+
+/// ActivityRecord.computeTaskAffinity runs on the launch copy, leaving the
+/// package declaration and the bound application untouched.
+pub(crate) fn launch_info(
+    manifest: &Manifest,
+    app: &ApplicationInfo,
+    low_ram: bool,
+) -> io::Result<ActivityInfo> {
+    let mut info = app_info::launcher_info(manifest, app, low_ram)?;
+    if let Some(value) = &mut info.task_affinity {
+        let uid = app.uid.to_string();
+        if !value.starts_with(&uid) {
+            *value = format!("{uid}:{value}");
+        }
+    }
+    Ok(info)
 }
 
 #[cfg(test)]

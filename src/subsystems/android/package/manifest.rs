@@ -95,6 +95,9 @@ pub struct Manifest {
 pub(super) struct Declared {
     pub(super) manifest: Vec<Attribute>,
     pub(super) application: Option<Vec<Attribute>>,
+    /// Only an unambiguous, direct launcher with a plain MAIN/LAUNCHER
+    /// filter. Inventory still records the first candidate in other cases.
+    pub(super) launcher: Option<Vec<Attribute>>,
     /// The last `<supports-screens>`: r1 overwrites on each one.
     pub(super) supports_screens: Option<Vec<Attribute>>,
     /// Every `<profileable>` under `<application>`; r1 combines them.
@@ -179,6 +182,8 @@ fn parse_as(
     let mut stack: Vec<String> = Vec::new();
     let mut activity: Option<ActivityDeclaration> = None;
     let mut activity_is_launcher = false;
+    let mut launcher_attrs = None;
+    let mut seen_filter = false;
     let mut filter = (false, false);
 
     for event in &events {
@@ -188,6 +193,26 @@ fn parse_as(
                     return Err(format!("XML com mais de {MAX_DEPTH} níveis"));
                 }
                 let parent = stack.last().map(String::as_str);
+                if activity.is_some() {
+                    let plain = match (stack.len(), parent, name.as_str()) {
+                        (3, Some("activity"), "intent-filter") if !seen_filter => {
+                            seen_filter = true;
+                            attributes.is_empty()
+                        }
+                        (4, Some("intent-filter"), "action") => {
+                            attributes.len() == 1
+                                && string(attributes, NAME).as_deref() == Some(ACTION_MAIN)
+                        }
+                        (4, Some("intent-filter"), "category") => {
+                            attributes.len() == 1
+                                && string(attributes, NAME).as_deref() == Some(CATEGORY_LAUNCHER)
+                        }
+                        _ => false,
+                    };
+                    if !plain {
+                        launcher_attrs = None;
+                    }
+                }
                 match (parent, name.as_str()) {
                     (None, "manifest") => {
                         manifest.declared.manifest = attributes.clone();
@@ -284,6 +309,8 @@ fn parse_as(
                             target_activity: string(attributes, TARGET_ACTIVITY),
                         });
                         activity_is_launcher = false;
+                        launcher_attrs = (name == "activity").then_some(attributes);
+                        seen_filter = false;
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
                         filter = (false, false)
@@ -308,11 +335,13 @@ fn parse_as(
                     }
                     "activity" | "activity-alias" if stack.len() == 2 => {
                         if let Some(declaration) = activity.take() {
-                            if activity_is_launcher
-                                && declaration.enabled
-                                && manifest.launcher_activity.is_none()
-                            {
-                                manifest.launcher_activity = Some(declaration.name.clone());
+                            if activity_is_launcher && declaration.enabled {
+                                if manifest.launcher_activity.is_none() {
+                                    manifest.launcher_activity = Some(declaration.name.clone());
+                                    manifest.declared.launcher = launcher_attrs.cloned();
+                                } else {
+                                    manifest.declared.launcher = None;
+                                }
                             }
                             manifest.activity_declarations.push(declaration);
                         }
@@ -554,6 +583,26 @@ mod tests {
     }
 
     #[test]
+    fn inventory_preserves_candidates_outside_the_direct_launcher_profile() {
+        let main = || launcher("activity", vec![("name", V::S(".Main"))]);
+        let read = |children| {
+            let root = E("manifest", vec![], vec![E("application", vec![], children)]);
+            parse(&compile(&root, "dev.app")).unwrap()
+        };
+        assert!(read(vec![main()]).declared.launcher.is_some());
+        let mut custom = main();
+        custom.2.push(E("meta-data", vec![], vec![]));
+        for entries in [
+            vec![custom],
+            vec![main(), launcher("activity", vec![("name", V::S(".Other"))])],
+        ] {
+            let manifest = read(entries);
+            assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
+            assert!(manifest.declared.launcher.is_none());
+        }
+    }
+
+    #[test]
     fn a_disabled_alias_is_never_the_launcher() {
         let app = E(
             "application",
@@ -584,6 +633,7 @@ mod tests {
             manifest.launcher_activity.as_deref(),
             Some("dev.calc.Splash.Green")
         );
+        assert!(manifest.declared.launcher.is_none());
         assert_eq!(manifest.activities, 3);
         let grey = &manifest.activity_declarations[1];
         assert!(grey.is_alias && !grey.enabled);

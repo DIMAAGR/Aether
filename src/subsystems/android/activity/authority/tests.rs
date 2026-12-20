@@ -383,3 +383,26 @@ fn bind_and_launch_use_the_same_fullscreen_display() {
     assert_eq!(layout.activity, plan.launch.override_config);
     assert_eq!(layout.window_info(), plan.launch.window);
 }
+
+#[test]
+fn launcher_matches_the_complete_captured_activity_info() {
+    let plan = start(&conversation());
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    let app = &plan.bind.info;
+    assert_eq!(
+        launch_info(&manifest, app, false).unwrap(),
+        plan.launch.info
+    );
+    assert_eq!(launch_info(&manifest, app, true).unwrap().max_recents, 6);
+    let mut other = app.clone();
+    other.item.package_name = Some("other.app".into());
+    assert!(launch_info(&manifest, &other, false).is_err());
+    let mut scoped = app.clone();
+    scoped.task_affinity = plan.launch.info.task_affinity.clone();
+    assert_eq!(
+        launch_info(&manifest, &scoped, false)
+            .unwrap()
+            .task_affinity,
+        scoped.task_affinity
+    );
+}

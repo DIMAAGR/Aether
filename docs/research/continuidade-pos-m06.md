@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.4d** sobre `ef705ad5`. [ActivityInfo](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) coincide com a captura G9. 585 aprovados, seis ignorados. Próximo passo projetar Intent e os campos da transação de lançamento, sem inventar identidade ou handles.
+
 19/12 · **Build 58** sobre `b109dc14`. [G6.7b](../../tasks/evidencias/169/regimes.md#build-58) recuperou PackageState do Counter sob lease. 582 unitários aprovados, seis ignorados. Seguir com ActivityInfo de G12.4d. Ainda faltam o escritor, o vínculo e o processo.
 
 19/12 · **Build 57** sobre `3a999b0a`. [G6.7a](../../tasks/evidencias/169/regimes.md#build-57) confere o UID e o APK instalados do Counter. Seguir com as restrições do usuário 0 no mesmo volume e ActivityInfo em G12.4d. Sem escritor temporário nem abertura QuickCore.

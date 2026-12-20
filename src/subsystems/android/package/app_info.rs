@@ -794,8 +794,11 @@ fn install(info: &mut ApplicationInfo, code: &str, apk: &str, uid: i32, create_t
     info.create_timestamp = create_timestamp;
 }
 
+#[path = "launcher.rs"]
+mod launcher;
 #[path = "settings_provider.rs"]
 mod settings_provider;
+pub(crate) use launcher::launcher_info;
 #[cfg(feature = "keystore")]
 pub(crate) use settings_provider::{SETTINGS_APK, settings_provider};
 
@@ -920,6 +923,26 @@ mod tests {
             "/data/app/~~DRiQZeXVp8KQXgUAUt0VFA==/dev.aether.probes.counter-F_EbBU-1ir9DHbNF7qZT4Q=="
         );
         assert_eq!(base64_url(&[0xfb, 0xff]), "-_8=");
+    }
+
+    #[test]
+    fn direct_launcher_requires_export_and_supported_attributes() {
+        let mut manifest = counter();
+        let app = application_info(&manifest, &reference_state(), 0, 0).unwrap();
+        let info = launcher_info(&manifest, &app, false).unwrap();
+        assert_eq!(info.task_affinity, app.task_affinity);
+        let attrs = manifest.declared.launcher.as_mut().unwrap();
+        let duplicate = attrs[0].clone();
+        attrs.push(duplicate);
+        assert!(launcher_info(&manifest, &app, false).is_err());
+        let attrs = manifest.declared.launcher.as_mut().unwrap();
+        attrs.pop();
+        attrs
+            .iter_mut()
+            .find(|a| a.name == "exported")
+            .unwrap()
+            .value = Value::Bool(false);
+        assert!(launcher_info(&manifest, &app, false).is_err());
     }
 
     #[test]

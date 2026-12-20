@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Initial activity metadata (19/12/2026)
+
+[Launcher model](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) matched the full G9 Counter ActivityInfo using the bound ApplicationInfo. Both Clippy profiles and 585 library tests passed, six ignored. No session launch.
+
 ### AET-169 · Build 58 package state (19/12/2026)
 
 [Read-only admission](../../tasks/evidencias/169/regimes.md#build-58) recovered the installed Counter state for user 0 and stopped before process creation. Both release builds, both Clippy profiles, 582 library tests and 29 dashboard tests passed. Six library tests were ignored. No launch or persistence claim.
