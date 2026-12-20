@@ -1,4 +1,4 @@
-"""AET-169 G12.4ad/ai. Collect SystemServer handoffs, optionally after one guarded local tap."""
+"""AET-169 G12.4ad/ai. Collect SystemServer handoffs or diagnose one guarded QuickCore tap."""
 from pathlib import Path
 import argparse
 import os
@@ -122,12 +122,31 @@ def menu_presented(output):
     return False
 
 
-def collect(path, picker=False, menu=False):
+def picker_script(direct):
+    steps = ["wait 800", "match 867 40 80 80 07f808f10692fe1fd15d0314edbf507ebcfb75d6ffa5e674ee6d0ca10f54655e",
+             "tap 907 80", "wait 2000"]
+    if direct:
+        steps.append("snapshot picker")
+    return "\n".join([*steps, "close", ""])
+
+
+def picker_image(output):
+    # A laboratory image for choosing a future return control. A changed
+    # drawable alone does not establish which Activity supplied its content.
+    tap = re.search(r"^script step=3 tap x=907 y=80 frame=(\d+) ", output, re.M)
+    image = re.search(r"^script step=5 snapshot=picker frame=(\d+) ", output, re.M)
+    return bool(tap and image and output.count(" tap x=") == 1
+                and "step=2 match=07f808f10692fe1f " in output[:tap.start()]
+                and tap.end() < image.start() and int(tap[1]) < int(image[1]) < 1 << 62
+                and "script complete steps=6 " in output[image.end():])
+
+
+def collect(path, picker=False, menu=False, direct=False):
     path.mkdir(mode=0o700)
     interactive = picker or menu
     binary = "target/audit-169/release/aether" if interactive else "target/release/aether"
     command = [ROOT / binary, "run", "org.fossify.math",
-               "--regime", "systemserver", "-l", "--hold", "25" if interactive else "3"]
+               "--regime", "quickcore" if direct else "systemserver", "-l", "--hold", "25" if interactive else "3"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
     callbacks = "1,2,4,5,6,7,15,21" if picker else "1,2,4,5,7,15,21"
     env["AETHER_BINDER_CAPTURE"] = f"{SPEC};{CONTROLLER}:{callbacks}"
@@ -141,11 +160,14 @@ def collect(path, picker=False, menu=False):
                               "tap 1022 80\nwait 2000\npanel menu\nclose\n")
         else:
             script = path / "picker.txt"
-            script.write_text("wait 800\nmatch 867 40 80 80 "
-                              "07f808f10692fe1fd15d0314edbf507ebcfb75d6ffa5e674ee6d0ca10f54655e\n"
-                              "tap 907 80\nwait 2000\nclose\n")
+            script.write_text(picker_script(direct))
         env["AETHER_APP_SCRIPT"] = str(script.resolve())
-        env["AETHER_BINDER_CAPTURE"] += ";android.view.IWindowSession:2,4,6,10"
+        if direct:
+            # Do not collect the app's saved state.
+            del env["AETHER_BINDER_CAPTURE"]
+            env["AETHER_BINDER_COUNT"] = "1"
+        else:
+            env["AETHER_BINDER_CAPTURE"] += ";android.view.IWindowSession:2,4,6,10"
     with (path / "stdout.log").open("wb") as out, (path / "stderr.log").open("wb") as err:
         result = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err, env=env)
     (path / "exit.txt").write_text(str(result.returncode) + "\n")
@@ -153,6 +175,11 @@ def collect(path, picker=False, menu=False):
     sessions = batch.sessions(path)
     if len(sessions) != 2 or not (sessions[1] / "authority.stderr").is_file():
         raise RuntimeError("missing reference session")
+    if direct:
+        output = (sessions[1] / "preview.stdout").read_text()
+        if not (menu_presented(output) if menu else picker_image(output)):
+            raise RuntimeError("missing post-tap drawable")
+        return
     with (sessions[1] / "authority.stderr").open(errors="replace") as stream:
         calls = launches(stream, picker=picker)
     if menu:
@@ -179,14 +206,19 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--picker", action="store_true")
     modes.add_argument("--menu", action="store_true")
+    parser.add_argument("--direct", action="store_true", help="one QuickCore diagnostic tap only")
     args = parser.parse_args()
+    if args.direct and not (args.menu or args.picker):
+        parser.error("--direct requires --menu or --picker")
     picker, menu = args.picker, args.menu
     if idle() < 60:
         print("aguardando ociosidade para coletar a referência")
         return 3
     run = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
     title = "Referência Binder de Activity" + (" menu" if menu else " após toque" if picker else "")
-    case = batch.Case("handoff", "AET-169", title, lambda path: collect(path, picker, menu))
+    if args.direct:
+        title = "Diagnóstico QuickCore · " + ("menu" if menu else "conversor")
+    case = batch.Case("handoff", "AET-169", title, lambda path: collect(path, picker, menu, args.direct))
     return batch.run([[case]], run, workers=1)
 
 

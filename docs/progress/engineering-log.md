@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Separate direct Calculator diagnostics for menu and Activity navigation (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Single-tap diagnostics failed. Menu produced 20 receipts without a confirmed image. After fixing script generation, navigation hit a busy window during pause with frame 11 in flight. The priority exception remains visible. Eight collector tests passed.
+
 ### AET-169 · Experimental build 85 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.8 build 85. 778 library tests passed along with four opt-in library checks, CLI, AppSearch, dashboard, PTY and Clippy. Live return across Activities remains unverified.

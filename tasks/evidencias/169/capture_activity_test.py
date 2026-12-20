@@ -1,7 +1,7 @@
 """Offline checks for the post-draw Activity reference collector."""
 import unittest
 
-from capture_activity import launches, menu_presented
+from capture_activity import launches, menu_presented, picker_image, picker_script
 
 
 def pair(index):
@@ -32,6 +32,21 @@ class ActivityReference(unittest.TestCase):
                         [pause, ack, stop[:-8]], [pause, ack.replace("hex=0", "hex=f"), stop]):
             with self.assertRaises(ValueError):
                 launches(start + invalid, picker=True)
+
+    def test_picker_steps_are_independent_lines(self):
+        for direct in (False, True):
+            self.assertEqual(picker_script(direct).splitlines()[2:],
+                             ["tap 907 80", "wait 2000"] + (["snapshot picker"] if direct else []) + ["close"])
+
+    def test_picker_image_requires_a_new_base_after_the_guarded_tap(self):
+        output = """script step=2 match=07f808f10692fe1f frame=1
+script step=3 tap x=907 y=80 frame=1 at_ms=920
+script step=5 snapshot=picker frame=5 sha256=abc
+script complete steps=6 at_ms=3000"""
+        self.assertTrue(picker_image(output))
+        for bad in ("frame=1", f"frame={1 << 62}"):
+            self.assertFalse(picker_image(output.replace("frame=5", bad)))
+        self.assertFalse(picker_image(output.replace("x=907", "x=902")))
 
     def test_menu_requires_the_same_live_modal_receipt_after_the_tap(self):
         serial = (1 << 61) + 1
