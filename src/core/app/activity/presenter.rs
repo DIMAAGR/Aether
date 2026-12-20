@@ -176,6 +176,9 @@ pub(in super::super::super) fn show(
                         "preview",
                     )?;
                     observe(&mut view, events, pid, worker, hold.seconds())?;
+                    if let Some(record) = hold.record() {
+                        record.idle();
+                    }
                     finish.request(pid)?;
                     view.wait_success("aether-window", timeout)?;
                     // Keep the finish writer live until the activity loop has drained.

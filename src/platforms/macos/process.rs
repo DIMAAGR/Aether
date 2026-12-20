@@ -262,7 +262,8 @@ pub(crate) unsafe fn thread_cpu(
     unsafe {
         let mut info: libc::thread_basic_info = std::mem::zeroed();
         let mut count = (std::mem::size_of::<libc::thread_basic_info>()
-            / std::mem::size_of::<libc::integer_t>()) as libc::mach_msg_type_number_t;
+            / std::mem::size_of::<libc::integer_t>())
+            as libc::mach_msg_type_number_t;
         let status = libc::thread_info(
             libc::pthread_mach_thread_np(key as libc::pthread_t),
             libc::THREAD_BASIC_INFO as u32,
@@ -536,6 +537,9 @@ pub(crate) fn inherit_private_fd(
     }
     fd
 }
+
+#[cfg(feature = "keystore")]
+pub(crate) mod session_usage;
 
 #[cfg(feature = "keystore")]
 pub(crate) struct ChildUsage {

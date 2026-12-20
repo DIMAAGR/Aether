@@ -1,7 +1,10 @@
 //! One observation per real opening. All marks use Darwin uptime, including
 //! Metal presentedTime. The phase names describe observable boundaries.
+mod memory;
 use super::*;
 use crate::platforms::memory_pressure::PressureLevel;
+use memory::Observer;
+pub use memory::{Memory, PERIOD_MS, Snapshot};
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -19,7 +22,7 @@ impl<'a> Window<'a> {
     pub(super) fn seconds(self) -> u16 {
         match self {
             Self::Interactive(t) => t,
-            _ => 0,
+            Self::Measure(_) => 10,
         }
     }
     pub(super) fn argument(self) -> String {
@@ -35,6 +38,7 @@ pub(super) struct Record {
     services: OnceLock<i64>,
     process: OnceLock<(i64, i64, u32)>,
     frames: OnceLock<[i64; 6]>,
+    idle: OnceLock<Result<memory::Idle, String>>,
 }
 fn invalid() -> io::Error {
     io::Error::new(
@@ -61,7 +65,13 @@ impl Record {
         )?;
         self.frames.set(marks).map_err(|_| invalid())
     }
-    fn finish(&self, start: i64, end: i64, pressure: String) -> io::Result<Sample> {
+    fn finish(
+        self,
+        start: i64,
+        end: i64,
+        pressure: String,
+        observer: Observer,
+    ) -> io::Result<Sample> {
         let (before, after, pid) = *self.process.get().ok_or_else(invalid)?;
         let services = *self.services.get().ok_or_else(invalid)?;
         let [attach, bind, bound, schedule, received, presented] =
@@ -72,11 +82,28 @@ impl Record {
         if start <= 0 || !times.is_sorted() || presented == start {
             return Err(invalid());
         }
+        let idle = self
+            .idle
+            .into_inner()
+            .ok_or_else(invalid)?
+            .map_err(io::Error::other)?;
+        if idle.end > end {
+            return Err(invalid());
+        }
+        let shutdown = end - idle.end;
+        let memory = observer.finish(idle, presented, pid)?;
         Ok(Sample {
+            memory,
             pressure,
             pid,
             startup_ns: presented - start,
-            intervals_ns: std::array::from_fn(|i| times[i + 1] - times[i]),
+            intervals_ns: std::array::from_fn(|i| {
+                if i == 9 {
+                    shutdown
+                } else {
+                    times[i + 1] - times[i]
+                }
+            }),
         })
     }
 }
@@ -149,6 +176,7 @@ pub struct Sample {
     pub startup_ns: i64,
     pub intervals_ns: [i64; 10],
     pub pressure: String,
+    pub memory: Memory,
 }
 
 /// Called before argument decoding. Keep unrelated commands independent of
@@ -162,10 +190,9 @@ pub fn measure(start: i64, target: &str, logs: LaunchLogs, regime: Regime) -> io
     let pressure = PressureLevel::current()
         .map(|p| format!("{p:?}"))
         .unwrap_or_else(|_| "n/d".into());
-    if !visual::launch(target, Window::Measure(&record), logs, regime)? {
-        return Err(io::Error::other("sessão incompleta"));
-    }
-    record.finish(start, uptime_ns()?, pressure)
+    let (observer, end) =
+        Observer::launch(|| visual::launch(target, Window::Measure(&record), logs, regime))?;
+    record.finish(start, end, pressure, observer)
 }
 
 /// Sample after retirement so launching pmset cannot enter the timed path.
@@ -200,8 +227,13 @@ mod tests {
             .frames
             .set(parse(7, broker, preview).unwrap())
             .unwrap();
-        assert!(record.finish(10, 99, String::new()).is_err());
-        let s = record.finish(10, 200, String::new()).unwrap();
+        let (observer, idle) = memory::fixture(7);
+        assert!(record.idle.set(Ok(idle)).is_ok());
+        let s = record
+            .finish(10, 10_000_000_250, String::new(), observer)
+            .unwrap();
+        assert_eq!(s.memory.idle_ns, 10_000_000_000);
+        assert_eq!(s.memory.inspection_ns, 50);
         assert_eq!(s.startup_ns, 90);
         assert_eq!(s.intervals_ns[9], 100);
         assert_eq!(s.intervals_ns[..9].iter().sum::<i64>(), 90);

@@ -342,6 +342,7 @@ impl VisualRequest {
         volume: &File,
         owner: &[u8; 16],
         expected_pid: Option<i32>,
+        record: Option<&Record>,
     ) -> io::Result<VisualOutcome> {
         let read = |channel: &mut UnixStream, expected| -> io::Result<(u8, i32)> {
             let mut frame = [0; 21];
@@ -373,6 +374,11 @@ impl VisualRequest {
             if observed == b'L' {
                 channel.write_all(b"L")?;
                 return Ok(VisualOutcome::OwnerLost);
+            }
+            if stage == b'F'
+                && let Some(record) = record
+            {
+                record.idle();
             }
             channel.set_read_timeout(Some(Duration::from_secs(15)))?;
             channel.write_all(&[stage])?;
@@ -469,7 +475,7 @@ impl VisualRequest {
             return std::thread::scope(|scope| {
                 let worker = scope.spawn(move || app.supervise());
                 let result = if self.interactive {
-                    self.supervise_finish(channel, root, volume, owner, Some(pid))
+                    self.supervise_finish(channel, root, volume, owner, Some(pid), host.record)
                 } else {
                     Ok(VisualOutcome::Complete)
                 };
@@ -485,7 +491,7 @@ impl VisualRequest {
             });
         }
         if self.interactive {
-            return self.supervise_finish(channel, root, volume, owner, None);
+            return self.supervise_finish(channel, root, volume, owner, None, None);
         }
         Ok(VisualOutcome::Complete)
     }
@@ -620,6 +626,7 @@ mod tests {
                     volume,
                     &owner,
                     Some(if fault == "wrong-child" { 32 } else { 31 }),
+                    None,
                 );
                 match fault {
                     "" => assert_eq!(result?, VisualOutcome::Complete),

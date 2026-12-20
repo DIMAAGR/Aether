@@ -721,7 +721,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         let presentation = when - receivedAt
         if displayed == 1 && hold == -1 {
             print("startup pid=\(producer) frame=\(number) received=\(UInt64(receivedAt * 1e9)) presented=\(UInt64(when * 1e9))")
-            closeDeferred = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(10)) { [weak self] in
+                self?.window?.performClose(nil)
+            }
         }
         if displayed == 1 { print("first_frame_ms=\(presentation * 1000)") }
         presentTotal += presentation

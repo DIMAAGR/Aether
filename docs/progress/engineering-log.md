@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Measure session memory and ten-second idle usage across launch regimes (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Bench now separates startup, ten-second idle, memory inspection and shutdown. The session peak uses simultaneous samples, with per-process peaks and a separate shared-object estimate. Local controls passed 756 library tests with 18 ignored and eight CLI tests, both Clippy profiles and adapter syntax. Integrated measurements pending.
+
 ### AET-169 · Scope modal focus and gesture delivery to a confirmed local layer (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Local focus, cancellation, receipt gating and translated coordinates passed isolated tests. Release tests passed 753 with 18 ignored. Both Clippy profiles passed. Dialog creation and removal remain gated.

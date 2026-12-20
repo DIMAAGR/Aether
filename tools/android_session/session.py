@@ -2759,7 +2759,7 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
         args.append(os.environ["AETHER_LAB_PAIR"])
     with process(args, [fd], logs, "preview") as view:
         endpoint.close()
-        supervise_preview(view, (app, broker, server), storage, b"", timeout=max(hold, 0) + 25 if hold else None, host_input=host_input, before_close=observe_close)
+        supervise_preview(view, (app, broker, server), storage, b"", timeout=(10 if hold == -1 else hold) + 25 if hold else None, host_input=host_input, before_close=observe_close)
     output = (logs / "preview.stdout").read_text()
     frames = [int(n) for n in re.findall(r"^presented=(\d+) ", output, re.M)]
     if not frames or frames != sorted(set(frames)) or not output.endswith("revoked\n"):

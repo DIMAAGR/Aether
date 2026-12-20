@@ -5,6 +5,11 @@ use std::{
     process::{Command, Stdio},
 };
 
+const MIB: f64 = 1_048_576.;
+fn mib(bytes: u64) -> f64 {
+    bytes as f64 / MIB
+}
+
 fn ms(ns: i64) -> f64 {
     ns as f64 / 1e6
 }
@@ -34,7 +39,7 @@ pub(super) fn single(
         "despacho da Activity",
         "Activity até quadro recebido",
         "quadro até Metal",
-        "encerramento após Metal",
+        "encerramento após coleta",
     ]
     .iter()
     .zip(sample.intervals_ns)
@@ -42,6 +47,72 @@ pub(super) fn single(
         println!("  {name} {:.3} ms", ms(ns));
     }
     println!("CLI → Metal {:.3} ms", ms(sample.startup_ns));
+    let m = &sample.memory;
+    println!(
+        "repouso {:.3} ms · inspeção {:.3} ms · {} amostras (período {} ms)",
+        ms(m.idle_ns),
+        ms(m.inspection_ns),
+        m.samples,
+        startup::PERIOD_MS
+    );
+    for (phase, snapshot) in [
+        ("pico físico observado", &m.peak),
+        ("repouso 10 s", &m.idle),
+    ] {
+        println!(
+            "{phase} · {:.2} MiB · {} processos · {} threads",
+            mib(snapshot.bytes),
+            snapshot.processes.len(),
+            snapshot.threads
+        );
+    }
+    println!("MiB por processo · picos individuais em instantes independentes");
+    println!(
+        "     PID      pico   no pico geral    repouso   RSS repouso  threads em repouso  processo"
+    );
+    for p in &m.individual {
+        let peak = m.peak.processes.iter().find(|q| p.same_instance(q));
+        let idle = m.idle.processes.iter().find(|q| p.same_instance(q));
+        let show = |n: Option<u64>| {
+            n.map(|n| format!("{:.2}", mib(n)))
+                .unwrap_or_else(|| "–".into())
+        };
+        let role = if p.pid == sample.pid && idle.is_some() {
+            " (app)"
+        } else if p.pid == std::process::id() {
+            " (CLI)"
+        } else {
+            ""
+        };
+        println!(
+            "{:8} {:9.2} {:15} {:10} {:13} {:19}  {}{role}",
+            p.pid,
+            mib(p.footprint),
+            show(peak.map(|p| p.footprint)),
+            show(idle.map(|p| p.footprint)),
+            show(idle.map(|p| p.resident)),
+            idle.map(|p| p.threads.to_string())
+                .unwrap_or_else(|| "–".into()),
+            p.name
+        );
+    }
+    let shared = m
+        .shared_bytes
+        .map(|n| format!("{:.2} MiB", mib(n)))
+        .unwrap_or_else(|| "n/d".into());
+    println!("compartilhada estimada em repouso · {shared} · separada do total físico");
+    println!(
+        "bench memory {} {} {} {} {} {} {}",
+        m.peak.bytes,
+        m.idle.bytes,
+        m.shared_bytes
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "na".into()),
+        m.peak.processes.len(),
+        m.peak.threads,
+        m.idle.processes.len(),
+        m.idle.threads
+    );
     println!(
         "bench startup_ns={} shutdown_ns={}",
         sample.startup_ns, sample.intervals_ns[9]
@@ -58,6 +129,25 @@ fn result(stdout: &[u8]) -> Option<(i64, i64)> {
     (pair.0 > 0 && pair.1 >= 0).then_some(pair)
 }
 
+fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 7]> {
+    let line = std::str::from_utf8(stdout).ok()?.lines().rev().nth(1)?;
+    let mut fields = line.strip_prefix("bench memory ")?.split_ascii_whitespace();
+    let mut data = [None; 7];
+    for (index, value) in data.iter_mut().enumerate() {
+        let field = fields.next()?;
+        if index == 2 && field == "na" {
+            continue;
+        }
+        let n = field.parse::<i64>().ok()?;
+        if n < 0 || (index != 2 && n == 0) {
+            return None;
+        }
+        *value = Some(n);
+    }
+    (fields.next().is_none() && data[0] >= data[1] && data[4] >= data[3] && data[6] >= data[5])
+        .then_some(data)
+}
+
 pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
     let index = args
         .iter()
@@ -70,6 +160,7 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
         .stderr(Stdio::inherit())
         .stdin(Stdio::inherit());
     let (mut launches, mut shutdowns) = (Vec::new(), Vec::new());
+    let mut memory: [Vec<i64>; 7] = Default::default();
     for i in 1..=n {
         println!("execução {i}/{n}");
         io::stdout().flush()?;
@@ -77,7 +168,13 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
         io::stdout().write_all(&output.stdout)?;
         if output.status.success()
             && let Some((a, b)) = result(&output.stdout)
+            && let Some(values) = memory_result(&output.stdout)
         {
+            for (column, value) in memory.iter_mut().zip(values) {
+                if let Some(n) = value {
+                    column.push(n);
+                }
+            }
             launches.push(a);
             shutdowns.push(b);
         } else {
@@ -96,21 +193,48 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
             );
         }
     }
+    for (i, (label, values)) in [
+        "pico físico (MiB)",
+        "repouso 10 s (MiB)",
+        "compartilhada estimada (MiB)",
+        "processos no pico",
+        "threads no pico",
+        "processos em repouso",
+        "threads em repouso",
+    ]
+    .into_iter()
+    .zip(memory)
+    .enumerate()
+    {
+        let count = values.len();
+        if let Some([min, mean, median, p95, max]) = summary(values, if i < 3 { MIB } else { 1. }) {
+            println!(
+                "{label} ({count}/{n}) · mínimo {min:.2} · média {mean:.2} · mediana {median:.2} · p95 {p95:.2} · máximo {max:.2}"
+            );
+        } else if i == 2 {
+            println!("{label} · n/d");
+        }
+    }
     Ok(complete)
 }
 
-fn stats(mut ns: Vec<i64>) -> Option<[f64; 5]> {
+fn stats(ns: Vec<i64>) -> Option<[f64; 5]> {
+    summary(ns, 1e6)
+}
+
+fn summary(mut ns: Vec<i64>, unit: f64) -> Option<[f64; 5]> {
+    let convert = |n: i64| n as f64 / unit;
     ns.sort_unstable();
     let min = *ns.first()?;
     let n = ns.len();
-    let mean = ns.iter().copied().map(ms).sum::<f64>() / n as f64;
-    let median = (ms(ns[(n - 1) / 2]) + ms(ns[n / 2])) / 2.;
+    let mean = ns.iter().copied().map(convert).sum::<f64>() / n as f64;
+    let median = (convert(ns[(n - 1) / 2]) + convert(ns[n / 2])) / 2.;
     Some([
-        ms(min),
+        convert(min),
         mean,
         median,
-        ms(ns[(95 * n).div_ceil(100) - 1]),
-        ms(ns[n - 1]),
+        convert(ns[(95 * n).div_ceil(100) - 1]),
+        convert(ns[n - 1]),
     ])
 }
 
@@ -132,6 +256,30 @@ mod tests {
         assert_eq!(result(b"bench startup_ns=0 shutdown_ns=1"), None);
         assert_eq!(result(b"bench startup_ns=42 shutdown_ns=1\nfailed"), None);
     }
+    #[test]
+    fn resource_series_does_not_coerce_missing_shared_pages_to_zero() {
+        let sample = |line: &str| {
+            memory_result(
+                format!("bench memory {line}\nbench startup_ns=2 shutdown_ns=1\n").as_bytes(),
+            )
+        };
+        assert_eq!(sample("300 100 na 2 3 1 1").unwrap()[2], None);
+        assert_eq!(sample("300 100 0 2 3 1 1").unwrap()[2], Some(0));
+        for bad in [
+            "300 100 -1 2 3 1 1",
+            "300 100 8 2 3 1",
+            "300 100 8 2 3 1 1 9",
+            "100 300 8 2 3 1 1",
+            "100 100 8 2 1 1 1",
+        ] {
+            assert!(sample(bad).is_none());
+        }
+        assert_eq!(
+            summary(vec![1048576, 2097152], MIB),
+            Some([1., 1.5, 1.5, 2., 2.])
+        );
+    }
+
     #[test]
     fn bench_options_preserve_regime_and_reject_ambiguous_close() {
         let parsed = |s: &str| {
