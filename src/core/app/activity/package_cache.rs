@@ -445,7 +445,14 @@ pub(super) fn component_used(
     app: AdmittedApp,
     expected: &settings::LaunchState,
 ) -> io::Result<()> {
-    let mut store = verified_store(&lease.root, owner)?;
+    commit_component_use(verified_store(&lease.root, owner)?, app, expected)
+}
+
+fn commit_component_use(
+    mut store: IntegrityEnvironment,
+    app: AdmittedApp,
+    expected: &settings::LaunchState,
+) -> io::Result<()> {
     let users = store.read(RESTRICTIONS)?;
     let system = store.read(PACKAGES)?;
     let read = |bytes: &[u8]| {
@@ -531,17 +538,46 @@ mod tests {
                 store.replace(path, bytes, 0o660)?;
                 store.replace(&[path, b".reservecopy"].concat(), bytes, 0o660)?;
             }
+            let state = settings::package_state(
+                &packages,
+                &users,
+                app.package(),
+                app.version(),
+                app.target_sdk(),
+            )?;
+            assert_eq!(
+                component_used(lease, owner, app, &state)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::WouldBlock
+            );
             drop(store);
-            let state = installed_state(volume, owner, app)?;
+            // Only retry the read-only reopen after the previous owner drops.
+            // Never replay the transaction or accept contention as a policy denial.
+            let reopen = |id| volume::released(|| verified_store(volume, id));
+            let commit = |expected: &settings::LaunchState| {
+                commit_component_use(reopen(owner)?, app, expected)
+            };
+            let read_state = || volume::released(|| installed_state(volume, owner, app));
+            assert_eq!(read_state()?, state);
             assert!(state.package.stopped);
             let mut changed = state.clone();
             changed.data = Some([42, 43]);
-            assert!(component_used(lease, owner, app, &changed).is_err());
+            assert_eq!(
+                commit(&changed).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
             changed.data = state.data;
             changed.package.last_update_time += 1;
-            assert!(component_used(lease, owner, app, &changed).is_err());
-            assert!(component_used(lease, [0; 16], app, &state).is_err());
-            assert_eq!(verified_store(volume, owner)?.read(RESTRICTIONS)?, users);
+            assert_eq!(
+                commit(&changed).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(
+                reopen([0; 16]).err().unwrap().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert_eq!(reopen(owner)?.read(RESTRICTIONS)?, users);
             assert_eq!(
                 settings::package_state(
                     &with_installer,
@@ -555,13 +591,19 @@ mod tests {
                 .kind(),
                 io::ErrorKind::Unsupported
             );
-            component_used(lease, owner, app, &state)?;
+            commit(&state)?;
             let mut expected = state.clone();
             expected.package.stopped = false;
-            assert_eq!(installed_state(volume, owner, app)?, expected);
-            assert_eq!(verified_store(volume, owner)?.read(PACKAGES)?, packages);
-            assert!(component_used(lease, owner, app, &state).is_err());
-            assert!(component_used(lease, owner, app, &expected).is_err());
+            assert_eq!(read_state()?, expected);
+            assert_eq!(reopen(owner)?.read(PACKAGES)?, packages);
+            assert_eq!(
+                commit(&state).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(
+                commit(&expected).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
             Ok(())
         })
     }

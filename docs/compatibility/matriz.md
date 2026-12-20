@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7r](../../tasks/evidencias/169/pacotes-g6.md) · O controle de primeiro uso exige WouldBlock com o proprietário vivo, InvalidData para identidade errada e PermissionDenied para estado divergente ou repetido.
+
 [AET-169 · G6.7q](../../tasks/evidencias/169/pacotes-g6.md) · Os 13 APKs da imagem produziram caminhos, flags, ABI, versão, SDK alvo e IDs iguais às entradas tipadas de G6.7h.
 
 [AET-169 · G6.7p](../../tasks/evidencias/169/pacotes-g6.md) · O cabeçalho ABX das versões interna e primary_physical coincide nos 426 bytes da instalação preservada.

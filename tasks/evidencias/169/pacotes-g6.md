@@ -139,3 +139,11 @@ Os 13 APKs da imagem produziram caminhos, flags, ABI, versão, SDK alvo e IDs ig
 162107.rwtiqEcq, 162218.HREJef8d, 162315.Exndnee8 e 162402.MRJHgiAh mostraram respectivamente uses-library, original-package, library e processes, e o rótulo de ExtShared. 162541.MQ6kXnCY comparou o perfil após separar os campos básicos. 162542.DJztcTM3 confirmou o Counter. 162426.vwSlrWzV registrou WouldBlock no teste de réplicas de primeiro uso. A repetição isolada 162516.ZvtQGgoc passou. Verificar a hipótese de herança até exec da AET-149 antes de encerrar. Sem escrita de volume real.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (724 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 162516.sEuShfcS, 162542.KmCejW7t, 162544.fWWCfTY0 e 162549.JCYarNAh. Saídas zero. Sem boot ou aceite.
+
+## Exclusão de réplicas no primeiro uso (G6.7r)
+
+O controle de primeiro uso exige WouldBlock com o proprietário vivo, InvalidData para identidade errada e PermissionDenied para estado divergente ou repetido. Uma disputa transitória já não satisfaz o controle negativo. O erro original de 162426.vwSlrWzV não identifica o ponto de retorno. A janela de descritor herdado até exec observada na AET-149 é compatível com a reabertura imediata do lock_exclusive de IntegrityEnvironment, sem prova causal daquela ocorrência. A espera de AET-149, limitada a dois segundos, aplica-se só à reabertura de leitura no teste. A escrita é chamada uma vez. Em produção o lock continua imediato e exclusivo.
+
+162644.KY1irYIC repetiu o teste isolado e 162708.86RWN1KE os quatro controles de volume. 162708.0Za5TnVf e 162709.45FwEAfY confirmaram tabelas e permissões. A biblioteca inclui replica_publication_advances_one_generation_and_preserves_open_objects, que reabre a geração seguinte e confere ambas as réplicas.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (724 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 162644.ZA45Ina0, 162709.aXHkimcX, 162711.bKYlw2QY e 162716.UJLqEZRG. Saídas zero. Sem boot ou aceite.

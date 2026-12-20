@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7r** sobre `ec4f3f8e`. [Exclusão de réplicas no primeiro uso](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Gerar o documento de pacotes completo com chaves compartilhadas e registros de domínio, comparar com a captura em memória.
+
 20/12 · **G6.7q** sobre `2594bbd0`. [Campos de varredura da imagem](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Investigar a janela de exclusão no teste de réplicas e compor a escrita de pacote, domínios e usuários compartilhados.
 
 20/12 · **G6.7p** sobre `a86b6774`. [Identificação de build e partições](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Derivar caminhos, flags e metadados dos APKs verificados do sistema e emitir os registros de pacote.

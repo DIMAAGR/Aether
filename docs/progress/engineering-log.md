@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7r (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The first-use test now distinguishes live contention, wrong identity and stale state. Reused the bounded test-only reopen from AET-149 without retrying writes. The isolated test, four volume controls and retained profile checks passed. 724 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7q (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · All thirteen system entries matched for code and library paths, ABI, flags, version, target SDK and IDs. After a concurrent WouldBlock, the replica check passed separately and in the library. The first failure remains recorded. 724 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
