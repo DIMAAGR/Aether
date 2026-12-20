@@ -284,6 +284,16 @@ impl Parcel {
                 .starts_with(&[fd_at as u64, (fd_at + 24) as u64]))
     }
 
+    /// Before translation a local binder is exported by the sender.
+    /// A forwarded handle could refer to a different domain.
+    pub(super) fn exports_only_local_binders(&self) -> bool {
+        self.offsets.iter().all(|offset| {
+            self.bytes
+                .get(*offset as usize..)
+                .is_some_and(|bytes| bytes.starts_with(&TYPE_BINDER.to_le_bytes()))
+        })
+    }
+
     pub(crate) fn file_offset(&self) -> io::Result<Option<usize>> {
         let mut file = None;
         let mut end = 0;
@@ -1652,5 +1662,16 @@ mod tests {
         assert!(peer.object(handle).is_err());
         peer.revoke_exports();
         assert_eq!(transitions(&owner), Some((0, WEAK)));
+    }
+    #[test]
+    fn local_exports_exclude_forwarded_handles_and_descriptors() {
+        let mut parcel = Parcel::new(vec![0; 48], vec![0, 24]);
+        parcel.bytes[..4].copy_from_slice(&TYPE_BINDER.to_le_bytes());
+        for kind in [TYPE_HANDLE, TYPE_FD, TYPE_BINDER] {
+            parcel.bytes[24..28].copy_from_slice(&kind.to_le_bytes());
+            assert_eq!(parcel.exports_only_local_binders(), kind == TYPE_BINDER);
+        }
+        parcel.offsets[1] = u64::MAX;
+        assert!(!parcel.exports_only_local_binders());
     }
 }

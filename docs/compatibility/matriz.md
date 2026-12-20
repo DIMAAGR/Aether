@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2af](../../tasks/evidencias/169/vinculo-g12.md) · O QuickCore envia o provedor privado único ao processo selecionado e exige AMS 31 antes de finishAttachApplication nesse perfil.
+
 [AET-169 · G6.5b](../../tasks/evidencias/169/pacotes-g6.md) · IPackageManager 15 responde pelo provedor privado único do próprio processo com metadados de texto sob demanda.
 
 [AET-169 · G6.5a](../../tasks/evidencias/169/pacotes-g6.md) · A autoridade de pacotes atende IPackageManager 11 para o launcher próprio e o destino declarado do alias no usuário 0.

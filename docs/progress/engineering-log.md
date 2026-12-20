@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.2af (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · A private provider is delivered to its owner and publication gates completion of attach. The existing Counter capture is unchanged. A separate installed APK test passed. 701 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Host scheduler G10.3s (20/12/2026)
 
 [Local pthread observations](../../tasks/evidencias/169/operacoes-g10.md) · Mach precedence reset left QoS unspecified. Self QoS restored the original requested class. Peer and process nice stayed unchanged. 699 library tests passed, eleven ignored. Scoped formatting and both Clippy configurations passed after documenting the test FFI. No production policy change.

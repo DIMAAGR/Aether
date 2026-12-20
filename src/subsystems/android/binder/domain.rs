@@ -959,6 +959,16 @@ impl Authority {
         if parcel.tube.is_some() || parcel.input_channel {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        use crate::android::activity::authority::{
+            ACTIVITY_MANAGER_NODE, PUBLISH_CONTENT_PROVIDERS,
+        };
+        if matches!(target.principal, FixturePrincipal::HostedActivity(_))
+            && node.binder == ACTIVITY_MANAGER_NODE
+            && code == PUBLISH_CONTENT_PROVIDERS
+            && !parcel.exports_only_local_binders()
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         let storage = hosted_storage_call(
             endpoint.principal,
             target.principal,

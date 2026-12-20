@@ -594,6 +594,15 @@ mod tests {
             Some("org.fossify.math.androidx-startup")
         );
         assert!(!info.component.exported);
+        let offered =
+            app_info::binding_provider(&owner.packages[0].manifest, &info.component.application)
+                .unwrap()
+                .unwrap();
+        assert_eq!(offered.authority, info.authority);
+        assert_eq!(offered.component.item.name, info.component.item.name);
+        assert!(offered.component.item.metadata.is_none());
+        assert_eq!(offered.uri_permission_patterns, Some(()));
+        assert!(info.uri_permission_patterns.is_none());
         let metadata = info.component.item.metadata.unwrap();
         assert_eq!(metadata.len(), 3);
         for class in [

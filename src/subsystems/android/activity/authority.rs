@@ -76,6 +76,7 @@ const USER_MANAGER: &str = "android.os.IUserManager";
 const IS_USER_UNLOCKING_OR_UNLOCKED: u32 = 77;
 
 // IActivityManager.
+pub(crate) const PUBLISH_CONTENT_PROVIDERS: u32 = 31;
 pub(crate) const ATTACH_APPLICATION: u32 = 25;
 pub(crate) const FINISH_ATTACH_APPLICATION: u32 = 26;
 const GET_CONTENT_PROVIDER: u32 = 30;
@@ -545,6 +546,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     window_drawn: bool,
     // Only the attached process can acquire this noReleaseNeeded holder.
     settings_issued: bool,
+    provider_published: bool,
     storage: Option<&'a crate::android::vold::InternalStorage>,
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
@@ -616,6 +618,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             thread: None,
             window_drawn: false,
             settings_issued: false,
+            provider_published: false,
             drain: None,
             storage: None,
             display: None,
@@ -896,6 +899,57 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
     }
 
+    // A private provider has no external consumers. The app owns its
+    // Binder and lifecycle. Do not keep the incoming handle after the call.
+    fn publish_provider(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        if self.state != State::Attached || self.provider_published {
+            return Err(out_of_order(self.state));
+        }
+        let provider = self
+            .start
+            .bind
+            .provider
+            .as_ref()
+            .ok_or_else(|| unanswered("no provider selected for this process"))?;
+        let denied = || Refusal::Exception(EX_SECURITY, "unexpected provider publication".into());
+        if !FixturePrincipal::matches_visual_context(call.security_context) {
+            return Err(denied());
+        }
+        let caller_offset = request.position();
+        let caller = request.handle().map_err(malformed)?;
+        if Some(caller) != self.thread
+            || request.i32().map_err(malformed)? != 1
+            || request.i32().map_err(malformed)? != 1
+        {
+            return Err(denied());
+        }
+        // ContentProviderHolder writes the selected ProviderInfo inline.
+        // Compare its entire canonical form before accepting either binder.
+        let mut expected = Writer::default();
+        provider.write_to(&mut expected);
+        if request.take(expected.bytes.len()).map_err(malformed)? != expected.bytes {
+            return Err(denied());
+        }
+        let provider_offset = request.position();
+        let handle = request.handle().map_err(malformed)?;
+        if call.objects != [caller_offset, provider_offset]
+            || handle == 0
+            || handle == caller
+            || request.nullable_handle().map_err(malformed)?.is_some()
+            || request.i32().map_err(malformed)? != 1
+            || request.i32().map_err(malformed)? != 0
+        {
+            return Err(denied());
+        }
+        finish(request)?;
+        self.provider_published = true;
+        Ok(())
+    }
+
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
@@ -959,6 +1013,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
                 self.attach(&mut request)?;
             }
+            (ACTIVITY_MANAGER_NODE, PUBLISH_CONTENT_PROVIDERS) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                self.publish_provider(call, &mut request)?;
+            }
             (ACTIVITY_MANAGER_NODE, FINISH_ATTACH_APPLICATION) => {
                 request
                     .interface(ACTIVITY_MANAGER)
@@ -966,7 +1026,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 let seq = request.i64().map_err(malformed)?;
                 let _created = request.i64().map_err(malformed)?;
                 finish(&request)?;
-                if self.state != State::Attached || seq != self.start.start_seq {
+                if self.state != State::Attached
+                    || seq != self.start.start_seq
+                    || self.start.bind.provider.is_some() != self.provider_published
+                {
                     return Err(out_of_order(self.state));
                 }
                 self.launch()?;
@@ -1279,6 +1342,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             ACTIVITY_MANAGER_NODE => matches!(
                 code,
                 ATTACH_APPLICATION
+                    | PUBLISH_CONTENT_PROVIDERS
                     | FINISH_ATTACH_APPLICATION
                     | GET_CONTENT_PROVIDER
                     | CHECK_PERMISSION_FOR_DEVICE

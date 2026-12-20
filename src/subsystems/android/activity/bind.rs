@@ -1,6 +1,6 @@
 //! `IApplicationThread.bindApplication` (code 5, one-way) as the r1 AIDL
 //! proxy writes it. Only the shape an ordinary app start produces is
-//! written: no providers to install, no instrumentation, profiler, backup,
+//! written: at most one private provider, no instrumentation, profiler, backup,
 //! autofill or content capture.
 use super::configuration::{CompatibilityInfo, Configuration};
 use crate::subsystems::android::{
@@ -10,7 +10,10 @@ use crate::subsystems::android::{
         host_service::push_binder,
         wire::{Binder, Writer},
     },
-    package::{parcel_info::ApplicationInfo, system_config::CompatChanges},
+    package::{
+        parcel_info::{ApplicationInfo, ProviderInfo},
+        system_config::CompatChanges,
+    },
 };
 
 use std::{fs::File, io, sync::Arc};
@@ -61,6 +64,7 @@ pub(crate) enum CoreSetting {
 pub(crate) struct BindApplication {
     pub(crate) package_name: String,
     pub(crate) info: ApplicationInfo,
+    pub(crate) provider: Option<Box<ProviderInfo>>,
     pub(crate) config: Configuration,
     pub(crate) compat: CompatibilityInfo,
     /// Binder objects already visible to this app, held through delivery by the
@@ -128,8 +132,27 @@ impl BindApplication {
             .string(&self.package_name)
             .i32(1);
         self.info.write_to(&mut writer);
-        // No SDK sandbox client, not in a sandbox, a null provider list.
-        writer.i32(-1).i32(-1).i32(0).i32(1).i32(-1);
+        // No sandbox client. ProviderInfoList.writeTypedList allows
+        // squashing, but a single provider cannot repeat an application.
+        writer.i32(-1).i32(-1).i32(0).i32(1);
+        if let Some(provider) = &self.provider {
+            let component = &provider.component;
+            if component.application != self.info
+                || component.item.package_name != self.info.item.package_name
+                || component.process_name != self.info.process_name
+                || component.exported
+                || !component.enabled
+                || component.item.name.is_none()
+                || component.item.metadata.is_some()
+                || matches!(provider.authority.as_deref(), None | Some("" | "settings"))
+            {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            writer.i32(1).i32(1);
+            provider.write_to(&mut writer);
+        } else {
+            writer.i32(-1);
+        }
         // testName, profilerInfo, testArguments.
         writer.i32(0).i32(0).i32(0);
         null_binder(&mut writer);

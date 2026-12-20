@@ -13,7 +13,18 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
     let package_name = r.string().unwrap();
     assert_eq!(word(&mut r), 1);
     let info = ApplicationInfo::read_from(&mut r).unwrap();
-    for expected in [-1, -1, 0, 1, -1, 0, 0, 0] {
+    for expected in [-1, -1, 0, 1] {
+        assert_eq!(word(&mut r), expected);
+    }
+    let provider = match word(&mut r) {
+        -1 => None,
+        1 => {
+            assert_eq!(word(&mut r), 1);
+            Some(Box::new(ProviderInfo::read_from(&mut r).unwrap()))
+        }
+        count => panic!("unhandled provider count {count}"),
+    };
+    for expected in [0, 0, 0] {
         assert_eq!(word(&mut r), expected);
     }
     let mut null = Writer::default();
@@ -63,6 +74,7 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
     let start_uptime_millis = r.i64().unwrap();
     assert!(r.is_empty());
     BindApplication {
+        provider,
         package_name,
         info,
         config,

@@ -1290,3 +1290,138 @@ fn user_unlock_query_requires_the_admitted_process_and_a_live_ce_grant() -> io::
     assert_ne!(status(&mut owner, &call), 0);
     Ok(())
 }
+
+#[test]
+fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
+    let mut plan = captured_start();
+    let mut provider = ProviderInfo::default();
+    provider.component.application = plan.bind.info.clone();
+    provider.component.process_name = plan.bind.info.process_name.clone();
+    provider.component.item.package_name = plan.bind.info.item.package_name.clone();
+    provider.component.item.name = Some("dev.fixture.Init".into());
+    provider.component.enabled = true;
+    provider.authority = Some("dev.fixture.init".into());
+    plan.bind.provider = Some(Box::new(provider.clone()));
+    let seq = plan.start_seq;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    let request = |caller, token, info: &ProviderInfo| {
+        let mut writer = Writer::default();
+        let mut offsets = Vec::new();
+        writer.interface(ACTIVITY_MANAGER);
+        writer.handle(&mut offsets, caller);
+        writer.i32(1).i32(1);
+        info.write_to(&mut writer);
+        writer.handle(&mut offsets, token);
+        writer
+            .i32(TYPE_BINDER as i32)
+            .i32(0)
+            .i64(0)
+            .i64(0)
+            .i32(0)
+            .i32(1)
+            .i32(0);
+        Parcel::new(writer.bytes, offsets)
+    };
+    let valid = request(THREAD, 12, &provider);
+    let call = Call {
+        node: ACTIVITY_MANAGER_NODE,
+        code: PUBLISH_CONTENT_PROVIDERS,
+        pid: PID,
+        uid: UID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &valid.bytes,
+        objects: &valid.offsets,
+    };
+    let status = |owner: &mut ActivityAuthority<'_, Recorder>, call: &Call<'_>| {
+        Reader::new(&owner.answer(call).bytes).i32().unwrap()
+    };
+    assert_ne!(status(&mut owner, &call), 0);
+    let mut attach = Writer::default();
+    let mut offsets = Vec::new();
+    attach.interface(ACTIVITY_MANAGER);
+    attach.handle(&mut offsets, THREAD);
+    attach.i64(seq);
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                code: ATTACH_APPLICATION,
+                parcel: &attach.bytes,
+                objects: &offsets,
+                ..call
+            }
+        ),
+        0
+    );
+    let sent = recorder.sent.borrow();
+    let (_, _, parcel) = sent
+        .iter()
+        .find(|(_, code, _)| *code == bind::BIND_APPLICATION)
+        .unwrap();
+    assert_eq!(
+        bind::tests::read(&parcel.bytes).provider.as_deref(),
+        Some(&provider)
+    );
+    drop(sent);
+    let mut finish = Writer::default();
+    finish.interface(ACTIVITY_MANAGER).i64(seq).i64(0);
+    let done = Call {
+        code: FINISH_ATTACH_APPLICATION,
+        parcel: &finish.bytes,
+        objects: &[],
+        ..call
+    };
+    assert_ne!(status(&mut owner, &done), 0);
+    for bad in [
+        Call {
+            uid: UID + 1,
+            ..call
+        },
+        Call {
+            pid: PID + 1,
+            ..call
+        },
+        Call {
+            security_context: b"",
+            ..call
+        },
+        Call {
+            objects: &[],
+            ..call
+        },
+    ] {
+        assert_ne!(status(&mut owner, &bad), 0);
+    }
+    let mut other = provider.clone();
+    other.authority = Some("settings".into());
+    let mut trailing = request(THREAD, 12, &provider);
+    trailing.bytes.push(0);
+    for bad in [
+        request(THREAD + 1, 12, &provider),
+        request(THREAD, THREAD, &provider),
+        request(THREAD, 0, &provider),
+        request(THREAD, 12, &other),
+        trailing,
+    ] {
+        assert_ne!(
+            status(
+                &mut owner,
+                &Call {
+                    parcel: &bad.bytes,
+                    objects: &bad.offsets,
+                    ..call
+                }
+            ),
+            0
+        );
+        assert!(!owner.provider_published);
+    }
+    assert_eq!(status(&mut owner, &call), 0);
+    assert_ne!(status(&mut owner, &call), 0);
+    assert_eq!(recorder.watched.borrow().as_slice(), [THREAD]);
+    assert_eq!(status(&mut owner, &done), 0);
+    assert_ne!(status(&mut owner, &call), 0);
+    owner.died(THREAD.into());
+    assert_ne!(status(&mut owner, &call), 0);
+}

@@ -891,6 +891,8 @@ fn install(info: &mut ApplicationInfo, code: &str, apk: &str, uid: i32, create_t
 mod app_provider;
 #[path = "launcher.rs"]
 mod launcher;
+#[cfg(any(test, feature = "keystore"))]
+pub(crate) use app_provider::binding_provider;
 pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_info};
 
 #[path = "settings_provider.rs"]

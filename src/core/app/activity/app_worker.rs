@@ -267,6 +267,7 @@ impl InitialActivity {
             .fullscreen(config, profile.activity_sequence)?;
         let window = layout.window_info();
         let bind = BindApplication {
+            provider: crate::android::package::app_info::binding_provider(manifest, &info)?,
             package_name: manifest.package.clone(),
             info,
             changes,

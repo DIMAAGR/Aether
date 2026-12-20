@@ -14,6 +14,28 @@ pub(crate) fn provider_info(
     class: &str,
     flags: i64,
 ) -> io::Result<Option<ProviderInfo>> {
+    project(manifest, app, Some(class), flags)
+}
+
+/// The process receives its own provider, without GET_META_DATA. Only
+/// query flags can request metadata separately after installation.
+#[cfg(any(test, feature = "keystore"))]
+pub(crate) fn binding_provider(
+    manifest: &Manifest,
+    app: &ApplicationInfo,
+) -> io::Result<Option<Box<ProviderInfo>>> {
+    if manifest.providers == 0 {
+        return Ok(None);
+    }
+    project(manifest, app.clone(), None, GET_URI_PERMISSION_PATTERNS).map(|p| p.map(Box::new))
+}
+
+fn project(
+    manifest: &Manifest,
+    app: ApplicationInfo,
+    class: Option<&str>,
+    flags: i64,
+) -> io::Result<Option<ProviderInfo>> {
     let declaration = manifest
         .declared
         .private_provider
@@ -31,7 +53,8 @@ pub(crate) fn provider_info(
         || provider.attributes.len() != 3
         || provider.value(EXPORTED).is_none()
         || provider.bool(true, EXPORTED)?
-        || name.as_deref() != Some(class)
+        || name.is_none()
+        || class.is_some_and(|requested| name.as_deref() != Some(requested))
         || authority.is_empty()
         || authority.contains([';', '\0'])
         || authority == "settings"

@@ -36,11 +36,16 @@ pub enum FixturePrincipal {
 }
 
 impl FixturePrincipal {
+    const VISUAL_CONTEXT: &'static str = "u:r:untrusted_app:s0:c9,c256,c512,c768";
+    pub(crate) fn matches_visual_context(sid: &[u8]) -> bool {
+        sid.strip_suffix(&[0]) == Some(Self::VISUAL_CONTEXT.as_bytes())
+    }
+
     pub(super) fn context(self) -> &'static str {
         match self {
             Self::Shell => "u:r:shell:s0",
             Self::SystemUi => "u:r:system_app:s0",
-            Self::ActivityProbe | Self::VisualProbe(_) => "u:r:untrusted_app:s0:c9,c256,c512,c768",
+            Self::ActivityProbe | Self::VisualProbe(_) => Self::VISUAL_CONTEXT,
             Self::HomeProbe => "u:r:untrusted_app:s0:c10,c256,c512,c768",
             Self::ServiceManager => "u:r:servicemanager:s0",
             Self::SystemServer | Self::HostedActivity(_) => "u:r:system_server:s0",
