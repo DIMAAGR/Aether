@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Follow-up on build 72 (20/12/2026)
+
+[Manual Counter session](../../tasks/evidencias/169/janelas-g12.md) · Both audio transactions were dispatched. Two resize receipts, 580 presentations and revocation observed. The software Canvas skipped the patterned ripple. No counter value or independent exit status recorded.
+
 ### AET-169 · Package state G6.7i (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Reconstructing initial user records and applying first component use reproduced the archived restrictions exactly from supplied metadata. The isolated replay passed after fixing a Clippy lifetime issue. 715 passed, thirteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Acompanhamento do Counter](../../tasks/evidencias/169/janelas-g12.md) no build 72. Operações 182 e 51, dois recibos de resize e revogação. Sem verificação dos pixels. Prosseguir com G6.7j a partir de 52e9d2e1.
+
 20/12 · **G6.7i** sobre `d16ebeb8`. [Estado inicial do usuário zero](../../tasks/evidencias/169/pacotes-g6.md), 715 aprovados e treze ignorados. Registrar o acompanhamento do clique no build 72 e conferir a origem dos dados CE e DE antes de publicar.
 
 20/12 · **G12.5z** sobre `2d161603`. [Identificação de camada no caminho de descarte](../../tasks/evidencias/169/janelas-g12.md), 714 aprovados e doze ignorados. Retomar G6.7, com a representação dos registros iniciais de usuário em ABX.
