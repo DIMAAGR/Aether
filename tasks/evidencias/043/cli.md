@@ -138,3 +138,7 @@ Mac ARM64, python3 -B -m unittest discover -s tasks/evidencias/169 -p bench_regi
 ## G12.2al · Distribuição por fase
 
 20/12 · CLI e laboratório G conferem os nove intervalos em ns antes de agregar. A soma deve coincidir com a apresentação menos a entrada. O período até attach inclui o ART e o restante da preparação no processo. Shutdown continua separado. Mac ARM64, logs locais run-20261220-200637.09G4bJgr (6 testes Python), 200638.RvBjiE7z (9 CLI), 200717.8G30LQax e 200718.lWv1qFa2 (Clippy release keystore e padrão). Controles de cardinalidade, sinal, soma e overflow. Sem medições novas.
+
+## G12.2am · Repouso observado e fechamento automático
+
+20/12 · Interação entregue, redimensionamento ao vivo e transição de tela cheia invalidam a amostra. O evento continua entregue. A janela só transmite uma indicação de interrupção no log do temporizador, sem dados da entrada. O leitor exige apresentação, temporizador concluído, pedido de fechamento e revogação em ordem. Quadros animados e ajuste inicial do AppKit não contam como interação. Conservar a verificação de dez segundos no relógio monotônico e o fechamento normal. Mac ARM64, release run-20261220-201854.LkddxLLT (Swift de produção e 3 testes de startup), 202015.8UI43l2o e 202030.UTTPmMIS (Clippy keystore e padrão). Sem interação real. Em D incluir clique, fechamento manual e resize negativo em cada regime, além do caminho sem intervenção.

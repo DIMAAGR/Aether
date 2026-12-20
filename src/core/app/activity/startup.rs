@@ -150,11 +150,28 @@ fn parse(pid: u32, broker: &str, preview: &str) -> io::Result<[i64; 6]> {
     let frame = value("frame=")?;
     times[4] = value("received=")?;
     times[5] = value("presented=")?;
-    let receipt = preview
-        .lines()
-        .find_map(|l| l.strip_prefix("presented="))
+    let mut events = preview.lines().filter(|line| {
+        line.starts_with("presented=")
+            || line.starts_with("bench idle ")
+            || matches!(*line, "close sent" | "revoked")
+    });
+    let receipt = events
+        .next()
+        .and_then(|l| l.strip_prefix("presented="))
         .and_then(|s| s.split_once(" time="))
         .ok_or_else(invalid)?;
+    // An app can keep animating while idle and during withdrawal.
+    let mut lifecycle = events.filter(|line| !line.starts_with("presented="));
+    match lifecycle.next() {
+        Some("bench idle completed") => (),
+        Some("bench idle interrupted") => {
+            return Err(io::Error::other("bench · interação durante o repouso"));
+        }
+        _ => return Err(invalid()),
+    }
+    if !lifecycle.eq(["close sent", "revoked"]) {
+        return Err(invalid());
+    }
     let time = receipt.1.parse::<f64>().map_err(|_| invalid())?;
     if fields.next().is_some()
         || frame >= 1 << 62
@@ -207,8 +224,13 @@ mod tests {
     fn first_presentation_requires_the_same_worker_and_clean_withdrawal() {
         let broker =
             "startup 7 attach 50\nstartup 7 bind 60\nstartup 7 bound 70\nstartup 7 schedule 80\n";
-        let preview = "drawable dropped frame=3\nstartup pid=7 frame=3 received=90 presented=100\npresented=3 time=0.0000001\nclose sent\nrevoked\n";
+        let preview = "drawable dropped frame=3\nstartup pid=7 frame=3 received=90 presented=100\npresented=3 time=0.0000001\nbench idle completed\nclose sent\nrevoked\n";
         assert!(parse(8, broker, preview).is_err());
+        let animated = preview.replace(
+            "bench idle",
+            "resize requested=400x600\npresented=4 time=0.1\nbench idle",
+        );
+        assert!(parse(7, broker, &animated).is_ok());
         for bad in [
             "",
             "revoked\n",
@@ -216,6 +238,14 @@ mod tests {
             &preview.replace("frame=3", "frame=4"),
             &preview.replace("received=90", "received=101"),
             &preview.replace("revoked", "failed"),
+            &preview.replace("bench idle completed\n", ""),
+            &preview.replace("completed", "interrupted"),
+            &preview.replace("close sent", "close sent\nclose sent"),
+            &preview.replace(
+                "bench idle completed\nclose sent",
+                "close sent\nbench idle completed",
+            ),
+            &format!("close sent\n{preview}"),
         ] {
             assert!(parse(7, broker, bad).is_err());
         }

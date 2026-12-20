@@ -287,6 +287,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var ending = false
     private var closeDeferred = false
     private var closing = false
+    private var interacted = false
     // The producer withdrew after close while a frame it authorized as
     // visible was still in Metal (I-169-1). Finish that frame without a
     // receipt, then end; the close timeout still bounds the wait.
@@ -471,7 +472,16 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         fflush(stdout)
     }
 
+    func windowWillStartLiveResize(_ notification: Notification) {
+        interacted = true
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        interacted = true
+    }
+
     func windowWillEnterFullScreen(_ notification: Notification) {
+        interacted = true
         layer?.displaySyncEnabled = true
     }
 
@@ -722,7 +732,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if displayed == 1 && hold == -1 {
             print("startup pid=\(producer) frame=\(number) received=\(UInt64(receivedAt * 1e9)) presented=\(UInt64(when * 1e9))")
             DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(10)) { [weak self] in
-                self?.window?.performClose(nil)
+                guard let self, !ending, !closing else { return }
+                print(interacted ? "bench idle interrupted" : "bench idle completed")
+                window?.performClose(nil)
             }
         }
         if displayed == 1 { print("first_frame_ms=\(presentation * 1000)") }
@@ -761,6 +773,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if last == 0, !closeDeferred, let view = window?.contentView as? AndroidContent {
             view.deliver = { [weak self] message in
                 guard let self, !ending, !closing, last > 0 else { return }
+                // Geometry can also come from AppKit during initial layout.
+                // Mark real input without retaining its value or filtering it.
+                if hold == -1 && message >> 32 != 8 { interacted = true }
                 var packet = (message | (1 << 63)).littleEndian
                 if write(channel, &packet, 8) != 8 { finish(false) }
             }

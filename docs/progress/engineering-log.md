@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Require an uninterrupted idle interval before automatic withdrawal (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). The idle interval now requires a timer receipt and rejects interactive sessions while keeping normal input delivery. Production Swift compiled, three startup tests and both Clippy profiles passed.
+
 ### AET-169 · Observe native and managed priority inheritance in one Android app (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Four reader tests passed. A first AVD session ended before APK installation. A fresh supervised run confirmed different Bionic and Java child priorities under the same creator. Guest scheduling remains restricted.

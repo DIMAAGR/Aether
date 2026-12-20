@@ -1,5 +1,7 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+G12.2am · O tempo mínimo de dez segundos não basta para demonstrar repouso. No apresentador real emitir a confirmação do temporizador e detectar interação entregue, resize ao vivo e mudança de tela cheia, sem registrar o conteúdo da entrada. Preservar a geometria inicial de AppKit e animações do app. No supervisor, conferir a ordem até revogação e excluir sessão alterada. Controles de fechamento manual, inversão de eventos, recebimento de quadros durante espera e variação do layout inicial.
+
 G12.2al · Na CLI e no comparador de G, preservar nanossegundos das nove fases observáveis em cada amostra, conferir soma contra CLI → Metal e agregar cada coluna. Controlar truncamento, sinal, excesso e inclusão acidental de teardown. Sem alterar o supervisor ou repetir lançamentos na etapa C.
 
 **G12.2ak.** O ? na conferência dos logs gerenciados podia sair antes de Scratch::finish. Separar o resultado da validação da política de retenção e continuar recusando a amostra com erro. Manter os fluxos obrigatórios da Activity e do apresentador, e do servidor quando presente. O filtro de erro deve preservar exceções não capturadas, sem converter avisos em falha nem expor dados além do solicitado. Controles locais e matriz futura de D com e sem evidência.
