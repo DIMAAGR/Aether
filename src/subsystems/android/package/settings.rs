@@ -1,5 +1,7 @@
 //! Read package identities from verified PackageManager ABX, without converting
 //! modified UTF-8 or treating an unrelated nested package as the platform.
+mod initial;
+
 use super::super::binary_xml::{Attributes, Records, named_records, records_with_flat_entry};
 use super::app_info::{PackageState, default_se_info};
 use std::io;

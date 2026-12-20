@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7i](../../tasks/evidencias/169/pacotes-g6.md) · O modelo local reconstruiu os 1.356 bytes das restrições de usuário preservadas após o primeiro uso da Fossify em G10.
+
 [AET-169 · G12.5z](../../tasks/evidencias/169/janelas-g12.md) · O compositor distingue no prefixo da transação a alteração de uma camada da retirada de uma referência ao cache.
 
 [AET-169 · G12.5y](../../tasks/evidencias/169/janelas-g12.md) · A sessão distingue o PID zero das notificações Binder do PID real das chamadas síncronas e verifica o UID, contexto visual do remetente e validade do display.

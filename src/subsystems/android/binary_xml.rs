@@ -183,13 +183,36 @@ fn read_records<'a>(
     Ok(records)
 }
 
+#[cfg(feature = "keystore")]
+pub(super) fn intern<'a>(
+    strings: &mut BTreeMap<&'a [u8], u16>,
+    out: &mut Vec<u8>,
+    text: &'a [u8],
+) -> io::Result<()> {
+    if let Some(index) = strings.get(text) {
+        out.extend(u16::to_be_bytes(*index));
+    } else {
+        out.extend(u16::MAX.to_be_bytes());
+        out.extend(
+            u16::try_from(text.len())
+                .map_err(|_| INVALID)?
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(text);
+        if strings.len() < usize::from(u16::MAX) {
+            strings.insert(text, strings.len() as u16);
+        }
+    }
+    Ok(())
+}
+
 /// Remove only boolean-true attributes from a checked flat record.
 /// Dropping an inline name shifts all later string references, including
 /// those in unrelated nested records. Re-intern in stream order as in
 /// FastDataOutput.writeInternedUTF, preserving opaque modified UTF-8.
 #[cfg(feature = "keystore")]
-pub(super) fn without_true_fields<'a>(
-    bytes: &'a [u8],
+pub(super) fn without_true_fields(
+    bytes: &[u8],
     element: &[u8],
     parent: &[u8],
     name: &[u8],
@@ -216,18 +239,6 @@ pub(super) fn without_true_fields<'a>(
     let mut out = Vec::with_capacity(bytes.len());
     out.extend_from_slice(b"ABX\0");
     let mut strings = BTreeMap::new();
-    let mut intern = |out: &mut Vec<u8>, text: &'a [u8]| {
-        if let Some(index) = strings.get(text) {
-            out.extend(u16::to_be_bytes(*index));
-        } else {
-            out.extend(u16::MAX.to_be_bytes());
-            out.extend((text.len() as u16).to_be_bytes());
-            out.extend_from_slice(text);
-            if strings.len() < usize::from(u16::MAX) {
-                strings.insert(text, strings.len() as u16);
-            }
-        }
-    };
     while !input.bytes.is_empty() {
         let at = bytes.len() - input.bytes.len();
         let token = input.take(1)?[0];
@@ -240,13 +251,13 @@ pub(super) fn without_true_fields<'a>(
             continue;
         }
         out.push(token);
-        intern(&mut out, key);
+        intern(&mut strings, &mut out, key)?;
         if token & 15 == 15 {
             let kind = token >> 4;
             let before = input.bytes;
             let value = input.value(kind)?;
             if kind == 3 {
-                intern(&mut out, value);
+                intern(&mut strings, &mut out, value)?;
             } else {
                 out.extend_from_slice(&before[..before.len() - input.bytes.len()]);
             }
