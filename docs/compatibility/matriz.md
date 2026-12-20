@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G9.8c](../../tasks/evidencias/169/encerramento-g9.md) · O modelo de encerramento entrega uma confirmação de destruição vinculada ao PID e à sequência de início.
+
 [AET-169 · G9.8b](../../tasks/evidencias/169/encerramento-g9.md) · Um pipe privado por lançamento leva um único pedido de encerramento ao laço Binder existente.
 
 [AET-169 · G9.8a](../../tasks/evidencias/169/encerramento-g9.md) · O modelo distingue activityDestroyed da perda de IApplicationThread, da falha no envio e do fim prematuro do transporte.

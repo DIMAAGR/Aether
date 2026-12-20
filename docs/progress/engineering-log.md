@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Activity shutdown G9.8c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · One owned sleep child survived mismatched PID and start sequence, then terminated with the expected signal after a matching activity drain. A second stop was refused. 607 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Activity shutdown G9.8b (19/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · The activity loop accepts one finish request over a private native pipe. Replay and negative controls covered cancellation, wrong PID, repeat, early shutdown, timeout and transport loss. 606 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

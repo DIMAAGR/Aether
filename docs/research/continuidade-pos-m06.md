@@ -1,8 +1,10 @@
 # Continuidade do Pós-M06
 
-Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 19/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
+Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 20/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
 
 ## Ponto de retomada
+
+20/12 · **G9.8c** sobre `017353fb`. [Confirmação consumida pelo worker](../../tasks/evidencias/169/encerramento-g9.md), 607 aprovados e oito ignorados. Seguir com a composição de settings na G12.1, com escopo de leitura por consumidor, nó e operação. G9.8 aguarda a ligação ao processo Android.
 
 19/12 · **G9.8b** sobre `9c9fe2eb`. [Pedido de encerramento do proprietário](../../tasks/evidencias/169/encerramento-g9.md), 606 aprovados e oito ignorados. Vincular a confirmação de destruição ao PID e à sequência do worker e coletar o status com a infraestrutura existente.
 

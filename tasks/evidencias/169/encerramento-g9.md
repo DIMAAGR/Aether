@@ -15,3 +15,9 @@ O modelo distingue activityDestroyed da perda de IApplicationThread, da falha no
 Um pipe privado por lançamento leva um único pedido de encerramento ao laço Binder existente. O descritor de escrita fica com o supervisor. HostEvent usa o prazo da composição após o pedido de pausa. A conversa capturada agora passa pelo pipe. PID errado, segundo pedido, EOF, cancelamento durante pausa, pedido prematuro e prazo vencido não confirmam drenagem. O método run_until_destroyed verifica o resultado do laço e da drenagem. Falta o vínculo ao worker da sessão QuickCore.
 
 19/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (606 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235703.wGesgvUS, 235703.ImC5jLF7, 235741.nQyfPlhB e 235751.Ko1T84Zv. Saídas zero. Sem boot ou aceite.
+
+## Confirmação consumida pelo worker (G9.8c)
+
+O modelo de encerramento entrega uma confirmação de destruição vinculada ao PID e à sequência de início. A autoridade é consumida. Um filho local /bin/sleep resistiu às recusas por PID e sequência errados, teve SIGTERM verificado na operação correta e não foi aceito novamente. Reutiliza terminate_and_wait, com prazo de 12 s. A prova combina o aviso final capturado com um filho de laboratório. A operação ainda aguarda o supervisor QuickCore em G12 e não substitui o controle da referência. Os quatro comandos iniciaram em 19/12.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (607 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235908.Kw8xi3z4, 235908.7pOD9TSG, 235946.Tzze3gJU e 235955.vbW1GE7x. Saídas zero. Sem boot ou aceite.

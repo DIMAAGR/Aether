@@ -167,6 +167,19 @@ enum State {
 /// `checkPermission(permission, uid, deviceId)` of the permission authority.
 pub(crate) type CheckPermission<'a> = Box<dyn Fn(&str, u32, i32) -> i32 + Send + 'a>;
 
+/// Issued only by a completed activity drain. The supervisor still owns
+/// the unreaped child and must independently validate its exit status.
+pub(crate) struct DrainedActivity {
+    pid: u32,
+    sequence: i64,
+}
+
+impl DrainedActivity {
+    pub(crate) fn matches(&self, pid: u32, sequence: u64) -> bool {
+        self.pid == pid && self.sequence > 0 && u64::try_from(self.sequence) == Ok(sequence)
+    }
+}
+
 /// One private writer per launch. Keep it until the activity has drained.
 /// Dropping it early cancels the operation, including during a pause.
 pub(crate) struct FinishRequest {
@@ -231,7 +244,7 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
 impl ActivityAuthority<'_, HostService> {
     /// A transport disconnect also ends the Binder loop. Only the matching
     /// destroy acknowledgement makes the activity drain successful.
-    pub(crate) fn run_until_destroyed(mut self) -> io::Result<()> {
+    pub(crate) fn run_until_destroyed(mut self) -> io::Result<DrainedActivity> {
         if self.drain.is_none() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -325,13 +338,16 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
     }
 
     // Transport EOF alone never certifies an orderly activity drain.
-    fn drained(&mut self) -> io::Result<()> {
+    fn drained(mut self) -> io::Result<DrainedActivity> {
         self.release_thread(false)?;
         if self.state != State::Destroyed {
             self.state = State::Lost;
             return Err(io::ErrorKind::ConnectionAborted.into());
         }
-        Ok(())
+        Ok(DrainedActivity {
+            pid: self.start.pid,
+            sequence: self.start.start_seq,
+        })
     }
 
     fn send(&mut self, code: u32, parcel: Parcel) -> Result<(), Refusal> {
@@ -832,7 +848,7 @@ pub(crate) fn initial_launch(
 
 #[cfg(test)]
 mod tests;
-#[cfg(all(test, feature = "keystore"))]
-pub(crate) use tests::captured_settings;
 #[cfg(test)]
 pub(crate) use tests::captured_start;
+#[cfg(all(test, feature = "keystore"))]
+pub(crate) use tests::{captured_drain, captured_settings};

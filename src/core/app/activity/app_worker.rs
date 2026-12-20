@@ -48,6 +48,7 @@ fn profile(
 }
 
 pub(super) struct Worker {
+    sequence: u64,
     child: Running,
     control: UnixStream,
     interactive: bool,
@@ -139,6 +140,7 @@ impl Worker {
         unix_rights::send_marked_file(channel.as_fd(), &File::from(OwnedFd::from(client)))?;
         control.write_all(&child.0.id().to_le_bytes())?;
         Ok(Self {
+            sequence,
             child,
             control,
             interactive,
@@ -147,6 +149,33 @@ impl Worker {
 
     pub(super) fn id(&self) -> i32 {
         self.child.0.id() as i32
+    }
+
+    /// QuickCore owns the child through wait. The reference adapter has
+    /// its own T command and cannot manufacture this drain confirmation.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "QuickCore worker composition AET-169 G12")
+    )]
+    pub(super) fn stop_after_drain(
+        &mut self,
+        drained: crate::android::activity::authority::DrainedActivity,
+    ) -> io::Result<()> {
+        let child = &mut self.child.0;
+        if !drained.matches(child.id(), self.sequence) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if let Some(status) = child.try_wait()? {
+            return Err(io::Error::other(format!(
+                "visual worker exited before stop: {status}"
+            )));
+        }
+        let status = process::terminate_and_wait(child, Duration::from_secs(12))?
+            .ok_or(io::ErrorKind::TimedOut)?;
+        if status.signal() != Some(libc::SIGTERM) {
+            return Err(io::Error::other(format!("visual worker: {status}")));
+        }
+        Ok(())
     }
 
     pub(super) fn supervise(mut self) -> io::Result<()> {
@@ -174,7 +203,10 @@ impl Worker {
                     .unwrap_or_else(|| -status.signal().unwrap_or(1));
                 self.control.write_all(&code.to_le_bytes())?;
                 if op[0] != b'T' || code != -libc::SIGTERM {
-                    return Err(io::Error::other(format!("visual worker: {status}")));
+                    return Err(io::Error::other(format!(
+                        "visual worker sequence {}: {status}",
+                        self.sequence
+                    )));
                 }
                 return Ok(());
             }
@@ -189,6 +221,42 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_matching_destroyed_activity_can_stop_its_live_worker() -> io::Result<()> {
+        use crate::android::activity::authority::captured_drain;
+        let (control, _client) = UnixStream::pair()?;
+        let mut worker = Worker {
+            child: Running(Command::new("/bin/sleep").arg("15").spawn()?),
+            control,
+            interactive: false,
+            sequence: 12,
+        };
+        let pid = worker.child.0.id();
+        assert_eq!(
+            worker
+                .stop_after_drain(captured_drain(pid))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        worker.sequence = 11;
+        assert_eq!(
+            worker
+                .stop_after_drain(captured_drain(pid + 1))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(worker.child.0.try_wait()?.is_none());
+        worker.stop_after_drain(captured_drain(pid))?;
+        assert_eq!(
+            worker.child.0.try_wait()?.unwrap().signal(),
+            Some(libc::SIGTERM)
+        );
+        assert!(worker.stop_after_drain(captured_drain(pid)).is_err());
+        Ok(())
+    }
 
     #[test]
     fn grants_deny_other_environments_and_write_only_app_data() -> io::Result<()> {

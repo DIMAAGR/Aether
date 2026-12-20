@@ -293,9 +293,12 @@ fn the_captured_conversation_is_reproduced() {
     assert_eq!(answered, 13);
     assert_eq!(authority.state, State::Destroyed);
     assert!(!authority.active());
-    authority.drained().unwrap();
-    assert_eq!(*app.forgotten.borrow(), [(THREAD, false)]);
     assert!(authority.start.font_map.is_none());
+    let drained = authority.drained().unwrap();
+    assert!(drained.matches(PID, 11));
+    assert!(!drained.matches(PID + 1, 11));
+    assert!(!drained.matches(PID, 12));
+    assert_eq!(*app.forgotten.borrow(), [(THREAD, false)]);
     assert_eq!(*app.watched.borrow(), [THREAD]);
     let expected: Vec<_> = conversation
         .iter()
@@ -615,10 +618,9 @@ fn premature_death_failed_bind_and_eof_never_confirm_destruction() {
             owner.died(THREAD.into());
             assert!(!owner.active());
         }
-        assert!(owner.drained().is_err());
-        assert_eq!(owner.state, State::Lost);
-        assert_eq!(*app.forgotten.borrow(), [(THREAD, died)]);
         assert!(owner.finish().is_err());
+        assert!(owner.drained().is_err());
+        assert_eq!(*app.forgotten.borrow(), [(THREAD, died)]);
     }
 }
 
@@ -657,4 +659,29 @@ fn cancellation_out_of_order_finish_and_expiry_do_not_drain_an_activity() {
         assert_eq!(owner.event_source().err().unwrap().kind(), expected);
         assert!(owner.drained().is_err());
     }
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) fn captured_drain(pid: u32) -> DrainedActivity {
+    let captures = conversation();
+    let destroyed = captures
+        .iter()
+        .find(|c| c.interface == CLIENT_CONTROLLER && c.code == ACTIVITY_DESTROYED)
+        .unwrap();
+    let app = Recorder::default();
+    let mut plan = start(&captures);
+    plan.pid = pid;
+    let mut authority = ActivityAuthority::new(&app, plan, Box::new(|_, _, _| -1));
+    authority.state = State::Destroying;
+    authority.thread = Some(THREAD);
+    authority.oneway(&Call {
+        node: CONTROLLER_NODE,
+        pid: 0,
+        uid: UID,
+        security_context: b"",
+        code: ACTIVITY_DESTROYED,
+        parcel: &received(&destroyed.bytes, &destroyed.objects),
+        objects: &destroyed.objects,
+    });
+    authority.drained().unwrap()
 }
