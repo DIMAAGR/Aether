@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G3.1 (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/transporte-g3.md) · Nested synchronous callbacks now receive INVALID_OPERATION on the original thread while the client retains the outer buffer. A scripted transport peer checked two reentries before a reply and before peer death. 709 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · G10.3x and build 70 (20/12/2026)
 
 [QoS probe](../../tasks/evidencias/169/operacoes-g10.md) · No observed propagation of the requested class to a Builder child. Both sampled priority fields stayed at 31. Scheduler restrictions unchanged. [Release 0.8.2+70](../../tasks/evidencias/043/cli.md) · CLI and dashboard built, versions and PTY checked. Library 708 passed, 12 ignored, CLI 7 and dashboard 29 passed, two separate Calculator tests passed offline. Scoped formatting and Clippy passed. No app launch.

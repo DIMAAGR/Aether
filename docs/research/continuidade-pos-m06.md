@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G3.1** sobre `d7d581b6`. [Reentrada durante chamada síncrona](../../tasks/evidencias/169/transporte-g3.md), 709 aprovados e doze ignorados. Investigar G11 por propriedade de estado e operação, sem substituir o núcleo SystemServer no Hybrid.
+
 20/12 · **Build 70** sobre 80dd0b03. [CLI e dashboard](../../tasks/evidencias/043/cli.md), 708 passaram e 12 ignorados. [QoS não propagada na amostra](../../tasks/evidencias/169/operacoes-g10.md), sem autorização nova. G3 agora tem consumidor síncrono em G12.4ah. Tratar a reentrada com o slot existente antes da etapa D.
 
 20/12 · **G12.4ag** sobre `50daa76d`. [Troca de Activity no mesmo processo, incluindo G12.4ah](../../tasks/evidencias/169/vinculo-g12.md), 707 aprovados e doze ignorados. Investigar herança de QoS nos descendentes criados pelo worker. Sem mudar concessões.

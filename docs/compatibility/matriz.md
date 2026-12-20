@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G3.1](../../tasks/evidencias/169/transporte-g3.md) · O transporte devolve INVALID_OPERATION (-38 em STATUS_CODE) ao pedido síncrono reentrante e segue aguardando a resposta original.
+
 [AET-169 · G12.4ag](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade admite uma transição explícita antes do primeiro desenho e exige finishActivity da origem antes de activityPaused.
 
 [AET-169 · G12.4af](../../tasks/evidencias/169/vinculo-g12.md) · O dono da janela aceita dois handles traduzidos do publicador original e exige o token vigente, PID, UID e contexto de sistema.

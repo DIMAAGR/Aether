@@ -46,7 +46,10 @@ const DUMP_PRIORITY_DEFAULT: i32 = 8;
 pub(crate) const NODE: u64 = 1;
 // The service has one thread, so it reuses one receive slot.
 const SLOT: u32 = 0;
+// Also receives a synchronous reply during Service::answer while SLOT
+// still belongs to the outer call.
 const HELD_SLOT: u32 = 1;
+const INVALID_OPERATION: i32 = -38;
 
 /// Export a system-stable child Binder with the caller security context.
 pub(crate) fn push_binder(reply: &mut Writer, offsets: &mut Vec<u64>, node: u64) {
@@ -170,6 +173,24 @@ impl HostClient {
         loop {
             match self.next(slot, false, None)? {
                 Some(Delivery::Parcel(reply)) if reply.reply => return Ok(reply.parcel),
+                Some(Delivery::Parcel(nested)) => {
+                    // eligible_transaction only routes a synchronous callback
+                    // from this very callee while its outbound ticket is live.
+                    // Never re-enter an authority with a borrowed outer call.
+                    let oneway = nested.flags & ONE_WAY != 0;
+                    eprintln!(
+                        "binder: refused reentrant call code={} oneway={oneway}",
+                        nested.code
+                    );
+                    drop(nested.parcel);
+                    self.domain.free_buffer(slot)?;
+                    if oneway {
+                        return Err(ErrorKind::InvalidData.into());
+                    }
+                    let status = Parcel::new(INVALID_OPERATION.to_le_bytes().to_vec(), Vec::new());
+                    self.domain
+                        .submit_parcel(self.tid, true, 0, 0, super::STATUS_CODE, &status)?;
+                }
                 Some(Delivery::DeadReply) => return Err(ErrorKind::NotConnected.into()),
                 Some(Delivery::Node { .. }) | None => {}
                 Some(_) => return Err(ErrorKind::InvalidData.into()),
@@ -592,6 +613,30 @@ impl HostService {
         }
         Ok(())
     }
+}
+
+#[test]
+fn reentrant_callbacks_get_status_before_the_original_reply() -> io::Result<()> {
+    for dead in [false, true] {
+        let (socket, peer) = std::os::unix::net::UnixStream::pair()?;
+        let client = HostClient::new(Domain::remote(
+            socket,
+            super::FixturePrincipal::SystemServer,
+        )?);
+        let broker = std::thread::spawn(move || {
+            super::context_transport::reentrant_peer(peer, HELD_SLOT, dead)
+        });
+        let result = client.transact_parcel(HELD_SLOT, 7, 31, &Parcel::new(Vec::new(), Vec::new()));
+        if dead {
+            assert_eq!(result.err().unwrap().kind(), ErrorKind::NotConnected);
+        } else {
+            let reply = result?;
+            client.domain.free_buffer(HELD_SLOT)?;
+            HostService::void_status(&reply)?;
+        }
+        broker.join().unwrap()?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

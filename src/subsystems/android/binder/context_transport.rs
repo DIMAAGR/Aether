@@ -2014,3 +2014,63 @@ fn late_pickup(endpoint: &Endpoint, tid: i64, call: &super::parcel::Incoming) {
         );
     }
 }
+
+/// Transport peer for the host client's synchronous callback refusal.
+/// The outer request's buffer must remain untouched throughout.
+#[cfg(test)]
+pub(super) fn reentrant_peer(mut peer: UnixStream, slot: u32, dead: bool) -> io::Result<()> {
+    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut pid = [0; 4];
+    peer.read_exact(&mut pid)?;
+    assert_eq!(u32::from_le_bytes(pid), std::process::id());
+    let mut call = [0; 21];
+    peer.read_exact(&mut call)?;
+    assert_eq!(call[0], CALL);
+    assert!(parcel::read_parcel(&peer, ACCEPT_FDS)?.bytes.is_empty());
+    peer.write_all(&[0])?;
+    let receive = |peer: &mut UnixStream| -> io::Result<()> {
+        let mut request = [0; 13];
+        peer.read_exact(&mut request)?;
+        assert_eq!(request[0], RECEIVE_OR_WAIT);
+        assert_eq!(request[1..9], call[1..9]);
+        assert_eq!(request[9..], slot.to_le_bytes());
+        Ok(())
+    };
+    for code in [11, 12, 0] {
+        receive(&mut peer)?;
+        if code == 0 && dead {
+            return peer.write_all(&[10]);
+        }
+        send_received(
+            &mut peer,
+            &ReceivedParcel {
+                binder: 1,
+                cookie: 1,
+                code,
+                pid: 77,
+                uid: 1000,
+                flags: 0,
+                reply: code == 0,
+                parcel: Parcel::new(vec![0; 4], Vec::new()),
+                security_context: Vec::new(),
+            },
+        )?;
+        let mut free = [0; 5];
+        peer.read_exact(&mut free)?;
+        assert_eq!(free, slot_frame(FREE_BUFFER, slot));
+        peer.write_all(&[0])?;
+        if code != 0 {
+            let mut reply = [0; 21];
+            peer.read_exact(&mut reply)?;
+            assert_eq!(reply[0], REPLY);
+            assert_eq!(reply[1..9], call[1..9]);
+            assert_eq!(reply[9..17], [0; 8]);
+            assert_eq!(reply[17..], parcel::STATUS_CODE.to_le_bytes());
+            let status = parcel::read_parcel(&peer, parcel::STATUS_CODE)?;
+            assert!(status.offsets.is_empty());
+            assert_eq!(status.bytes, (-38i32).to_le_bytes());
+            peer.write_all(&[0])?;
+        }
+    }
+    Ok(())
+}
