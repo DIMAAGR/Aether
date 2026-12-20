@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.14 · Oferta, limpeza e falha de thread**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.14 não transfere serviços. Ofertas não demonstram prontidão. Reter 220708 para D, preservar restrição de prioridade e preparar a referência por thread.
+
 20/12 · **G10.3af · Consultas repetidas ao display**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). G10.3af não concede propriedades. Preservar a coleta G12.4ai para host disponível e o seguimento de G11.13.
 
 20/12 · **G11.13c · Cabeçalho sob demanda**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Manter em aberto o boot e a recuperação completa do Icing. G12.4ai aguarda tela disponível. Retomar as operações observadas de G10.2 e G10.3.

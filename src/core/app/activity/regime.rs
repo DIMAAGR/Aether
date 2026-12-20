@@ -104,6 +104,9 @@ impl Regime {
             active.extend_from_slice(CORE);
             active.extend([
                 "SystemServer.java:hardware_properties",
+                "com.android.server.audio.AudioService",
+                "com.android.server.NetworkStatsServiceInitializer",
+                "com.android.server.appsearch.AppSearchModule",
                 "com.android.server.location.altitude.AltitudeService",
                 "com.android.server.timedetector.TimeDetectorService",
                 "com.android.server.timezonedetector.TimeZoneDetectorService",
@@ -525,7 +528,15 @@ mod tests {
                     assert!(names.contains(name) && seen.insert(name), "{name}");
                 }
             }
-            assert_eq!(seen.len(), 14);
+            assert_eq!(seen.len(), 17);
+            for component in [
+                "com.android.server.audio.AudioService",
+                "com.android.server.NetworkStatsServiceInitializer",
+                "com.android.server.appsearch.AppSearchModule",
+            ] {
+                assert!(entries("planned_default_owner").contains(component));
+                assert!(!Regime::QuickCore.visual_manifest(app).contains(component));
+            }
             assert!(
                 entries("planned_default_owner")
                     .contains("com.android.server.location.altitude.AltitudeService")

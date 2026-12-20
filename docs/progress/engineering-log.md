@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Check managed offers against secondary service failures (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed manifest covers 17 B2 components. The offline checker now distinguishes publication, asynchronous AppSearch pruning failure and ADR 084 log failures. Five Rust tests, eight Python tests and both Clippy profiles passed.
+
 ### AET-169 · Reuse the built-in display reply only after validating each request (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). G5 and G9 each contain 13 identical display replies. Four unit checks and both Clippy profiles passed. Requests still cross Binder and are authenticated individually. No measured speedup claimed.

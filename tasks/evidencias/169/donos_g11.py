@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests/differential"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests/support"))
+from batch import fatal
 from service_inventory import binder
 from matriz_b2 import read
 from ofertas_g10 import resolve
@@ -15,13 +17,17 @@ ALTITUDE = "android.frameworks.location.altitude.IAltitudeService/default"
 # Principal Binder names in the G11.1 subset. The component IDs come from B2.
 NAMES = ("activity", "activity_task", "display", "package", "user", "window", "input",
          "time_detector", "time_zone_detector", "network_time_update_service",
-         "textclassification", "media.camera.proxy", "hardware_properties", ALTITUDE)
+         "textclassification", "media.camera.proxy", "hardware_properties", ALTITUDE,
+         "audio", "netstats", "app_search")
 
 
 def components():
     result = {}
     for row in resolve(read("matriz-b2.tsv"), read("publicacoes-g10.tsv")):
         for name in row["nomes_binder"].split(";"):
+            # B2 did not see the indirect publication through the APEX lifecycle.
+            if name == "-" and row["component"] == "com.android.server.appsearch.AppSearchModule":
+                name = "app_search"  # r1 AppSearchManagerService.onStart, Context.APP_SEARCH_SERVICE
             if name == "CAMERA_SERVICE_PROXY_BINDER_NAME":
                 name = "media.camera.proxy"  # r1 CameraServiceProxy.java:126,1052
             if name in NAMES:
@@ -35,7 +41,7 @@ def components():
 
 # SystemServer can catch an exception after a Binder offer. Keep the
 # failure even when the name and owner match, including unknown operations.
-SERVER = re.compile(r"^\S+ \S+ +(\d+) +(\d+) ([A-Z]) SystemServer: (.*)$")
+SERVER = re.compile(r"^\S+ \S+ +(\d+) +(\d+) ([A-Z]) (SystemServer|AppSearchManagerService): (.*)$")
 
 
 def failures(lines, managed):
@@ -45,9 +51,12 @@ def failures(lines, managed):
         match = SERVER.fullmatch(line.rstrip("\n"))
         if not match or int(match[1]) != managed:
             continue
-        seen = True
-        if match[4].startswith(("BOOT FAILURE", "Failure starting ")):
-            result.append((number, int(match[2]), match[4]))
+        if match[4] == "SystemServer":
+            seen = True
+            if match[5].startswith(("BOOT FAILURE", "Failure starting ")):
+                result.append((number, int(match[2]), match[5]))
+        elif match[3] == "E" and match[5].startswith("Unable to prune packages for "):
+            result.append((number, int(match[2]), "AppSearch: package pruning failed"))
     if not seen:
         raise ValueError("missing SystemServer log for the managed PID")
     return result
@@ -73,7 +82,7 @@ def observed(session):
         return managed, offers, failures(stream, managed)
 
 
-def check(plan, managed, offers, errors):
+def check(plan, managed, offers, errors, fatals):
     if (plan["regime"] not in ("hybrid", "systemserver") or plan["default_owner"] != "system_server"
             or plan["transferred"] != [] or plan["partial"] != []):
         raise ValueError("unexpected G11.1 regime")
@@ -95,8 +104,8 @@ def check(plan, managed, offers, errors):
         if owners != ([managed] if component in active else []):
             raise ValueError(f"{name}: inconsistent offer PIDs {owners}")
 
-    if errors:
-        raise ValueError(f"managed startup reported {len(errors)} failures")
+    if errors or fatals:
+        raise ValueError(f"managed startup reported {len(errors)} failures, {len(fatals)} fatal log entries")
 
 
 def main():
@@ -114,8 +123,11 @@ def main():
                 print(name, [o["owner_pid"] for o in offers if o["name"] == name])
             for number, tid, message in errors:
                 print("managed.stderr", number, "tid", tid, message)
+            fatals = fatal(session)
+            for category, path, line in fatals:
+                print(path.name, line, category)
             if not args.observe_only:
-                check(plan, managed, offers, errors)
+                check(plan, managed, offers, errors, fatals)
         except (OSError, ValueError, KeyError, TypeError) as error:
             failed = True
             print(session.name, error, file=sys.stderr)
