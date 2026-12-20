@@ -109,20 +109,24 @@ fn printable(s: &str) -> String {
 
 impl Scratch {
     pub(super) fn create(dest: &Path, command: &mut Command) -> io::Result<Self> {
+        let (scratch, stderr) = Self::new(dest)?;
+        command.stderr(stderr);
+        Ok(scratch)
+    }
+
+    pub(super) fn new(dest: &Path) -> io::Result<(Self, File)> {
         let root = dest.with_extension("scratch");
         fs::DirBuilder::new().mode(0o700).create(&root)?;
         let scratch = Self {
             work: root.join("session"),
             root,
         };
-        command.stderr(
-            File::options()
-                .append(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(scratch.root.join("host.stderr"))?,
-        );
-        Ok(scratch)
+        let stderr = File::options()
+            .append(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(scratch.root.join("host.stderr"))?;
+        Ok((scratch, stderr))
     }
 
     pub(super) fn host_log(&self) -> io::Result<File> {

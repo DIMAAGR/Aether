@@ -23,7 +23,7 @@ fn empty_area() -> Vec<u8> {
     area
 }
 
-fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> {
+fn build_properties(root: &File, manifest: &mut File) -> io::Result<()> {
     let framework = package_cache::directory(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target/differential/aet-030-alarm-upstream/assets-clock"),
@@ -47,6 +47,12 @@ fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> 
         create(root, &guest, &bytes)?;
         writeln!(manifest, "file {guest} {digest} 0 0")?;
     }
+    Ok(())
+}
+
+fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> {
+    build_properties(root, manifest)?;
+    let path = |name: &str| format!("/dev/__properties__/u:object_r:{name}:s0");
     let area = empty_area();
     let mut names = vec![
         "system_prop",
@@ -148,6 +154,79 @@ fn mounts(text: &str) -> io::Result<String> {
     Ok(set.into_iter().collect())
 }
 
+const GRAPHICS: &str = include_str!("../../../../tests/fixtures/graphics-buffer/manifest.xml");
+fn data_geometry(manifest: &mut File) -> io::Result<()> {
+    let capture =
+        include_str!("../../../../tests/fixtures/system-server/data-system-statfs.android15");
+    if sha256_hex(capture.as_bytes())
+        != "8dd55617b758b245571d849c99754c0174e8cae3c26c72db279df436ffbe55dc"
+    {
+        return Err(BAD.into());
+    }
+    let mut geometry = capture.trim().to_owned();
+    let flags = u8::from_str_radix(&geometry[160..162], 16).map_err(|_| BAD)?;
+    geometry.replace_range(160..162, &format!("{:02x}", flags | 1));
+    writeln!(manifest, "fs /data/system {geometry}")?;
+    Ok(())
+}
+
+fn publish_inventory(
+    root: &File,
+    manifest: &mut File,
+    system: &str,
+    vendor: &str,
+) -> io::Result<()> {
+    for (path, xml) in [
+        ("/system/etc/vintf/manifest.xml", system),
+        ("/vendor/etc/vintf/manifest.xml", vendor),
+    ] {
+        create(root, path, xml.as_bytes())?;
+        writeln!(manifest, "file {path} {}", sha256_hex(xml.as_bytes()))?;
+    }
+    let mut text = String::new();
+    source(root, "/manifest.txt")?.read_to_string(&mut text)?;
+    let payload = mounts(&text)?;
+    create(root, "/proc/mounts", payload.as_bytes())?;
+    writeln!(
+        manifest,
+        "file /proc/mounts {} 0 0",
+        sha256_hex(payload.as_bytes())
+    )?;
+    Ok(())
+}
+
+/// Installed producer. No package scan, firewall boot or managed service HALs.
+pub(super) fn direct(logs: &Path) -> io::Result<()> {
+    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
+    build_properties(&root, &mut manifest)?;
+    data_geometry(&mut manifest)?;
+    publish_inventory(
+        &root,
+        &mut manifest,
+        r#"<manifest version="8.0" type="framework"></manifest>"#,
+        GRAPHICS,
+    )?;
+    boot_id(logs)
+}
+
+pub(super) fn boot_id(logs: &Path) -> io::Result<()> {
+    let mut bytes = [0; 16];
+    process::entropy(&mut bytes)?;
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    let id = format!("{:032x}", u128::from_be_bytes(bytes));
+    writeln!(
+        binder_domain::log(logs, "boot-id")?,
+        "{}-{}-{}-{}-{}",
+        &id[..8],
+        &id[8..12],
+        &id[12..16],
+        &id[16..20],
+        &id[20..]
+    )
+}
+
 pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
@@ -162,17 +241,7 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
     )?;
     source(&root, "/apex/com.android.i18n/etc/icu/icudt75l.dat")?;
     writeln!(manifest, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
-    let capture =
-        include_str!("../../../../tests/fixtures/system-server/data-system-statfs.android15");
-    if sha256_hex(capture.as_bytes())
-        != "8dd55617b758b245571d849c99754c0174e8cae3c26c72db279df436ffbe55dc"
-    {
-        return Err(BAD.into());
-    }
-    let mut geometry = capture.trim().to_owned();
-    let flags = u8::from_str_radix(&geometry[160..162], 16).map_err(|_| BAD)?;
-    geometry.replace_range(160..162, &format!("{:02x}", flags | 1));
-    writeln!(manifest, "fs /data/system {geometry}")?;
+    data_geometry(&mut manifest)?;
     let keystore = include_str!(
         "../../../../tests/fixtures/system-server/android.system.keystore2-service.xml"
     );
@@ -187,34 +256,32 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
     )?;
     let health = include_str!("../../../../tests/fixtures/health/device-manifest.xml");
     let vendor = if matches!(phase, Phase::Preview(..)) {
-        compose(
-            health,
-            include_str!("../../../../tests/fixtures/graphics-buffer/manifest.xml"),
-        )?
+        compose(health, GRAPHICS)?
     } else {
         health.to_owned()
     };
-    for (path, xml) in [
-        ("/system/etc/vintf/manifest.xml", system),
-        ("/vendor/etc/vintf/manifest.xml", vendor),
-    ] {
-        create(&root, path, xml.as_bytes())?;
-        writeln!(manifest, "file {path} {}", sha256_hex(xml.as_bytes()))?;
-    }
-    let mut text = String::new();
-    source(&root, "/manifest.txt")?.read_to_string(&mut text)?;
-    let payload = mounts(&text)?;
-    create(&root, "/proc/mounts", payload.as_bytes())?;
-    writeln!(
-        manifest,
-        "file /proc/mounts {} 0 0",
-        sha256_hex(payload.as_bytes())
-    )?;
+    publish_inventory(&root, &mut manifest, &system, &vendor)?;
     Ok(manifest)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn boot_identity_is_created_only_once() -> io::Result<()> {
+        visual_request::with_installed_code(|root, _, _| {
+            boot_id(root)?;
+            let bytes = fs::read(root.join("boot-id"))?;
+            assert_eq!(bytes.len(), 37);
+            assert_eq!(bytes[14], b'4');
+            assert!(matches!(bytes[19], b'8' | b'9' | b'a' | b'b'));
+            assert_eq!(
+                boot_id(root).unwrap_err().kind(),
+                io::ErrorKind::AlreadyExists
+            );
+            assert_eq!(fs::read(root.join("boot-id"))?, bytes);
+            Ok(())
+        })
+    }
     #[test]
     fn mount_grants() {
         let mut stat =

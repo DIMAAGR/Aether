@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2u](../../tasks/evidencias/169/vinculo-g12.md) · A sessão direta prepara o snapshot privado, APEX verificados, identidade de boot, propriedades de build, inventário de montagem e somente a declaração VINTF do produtor gráfico.
+
 [AET-169 · G12.2t](../../tasks/evidencias/169/vinculo-g12.md) · A reserva vincula display, preview opcional, domínio privado e ciclo da atividade à mesma abertura.
 
 [AET-169 · G12.2s](../../tasks/evidencias/169/vinculo-g12.md) · A abertura direta inicia o alocador do produtor visual depois da inspeção de armazenamento e exige confirmação privada após registro VINTF.

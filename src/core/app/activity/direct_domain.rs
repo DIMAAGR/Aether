@@ -14,7 +14,6 @@ mod angle;
 pub(in super::super) struct Session<'a> {
     pub(in super::super) store: &'a Path,
     pub(in super::super) logs: &'a Path,
-    pub(in super::super) projection: &'a app_snapshot::Projection,
     pub(in super::super) trace: bool,
     pub(in super::super) compositor_timeout: Duration,
     pub(in super::super) drain_timeout: Duration,
@@ -35,11 +34,9 @@ struct Clients {
     manager: Command,
 }
 
-/// # Safety
-/// Keep this session's private property files fixed in size and export
-/// only read-only views through the end of the call.
+/// Own the private snapshots until all readers and the broker have joined.
 #[expect(dead_code, reason = "G12 installed visual opening")]
-pub(in super::super) unsafe fn run(
+pub(in super::super) fn run(
     launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
     preview: Option<(UnixStream, Option<UnixStream>)>,
@@ -51,6 +48,7 @@ pub(in super::super) unsafe fn run(
         None => display,
     };
     let logs = session.logs;
+    let projection = stage(logs, session.trace)?;
     let (
         domain,
         Clients {
@@ -65,7 +63,7 @@ pub(in super::super) unsafe fn run(
             let activity = launch.open(
                 session.store,
                 logs,
-                session.projection,
+                &projection,
                 opening,
                 session.trace,
                 || {
@@ -103,6 +101,13 @@ pub(in super::super) unsafe fn run(
             with_manager(child, ready, Duration::from_secs(12), open)
         })
     }
+}
+
+fn stage(logs: &Path, trace: bool) -> io::Result<app_snapshot::Projection> {
+    snapshot::create(logs, snapshot::Role::System)?;
+    let projection = reuse::measure(trace, logs, "apex", || role_apex::stage(logs))?;
+    boot_files::direct(logs)?;
+    Ok(projection)
 }
 
 pub(in super::super) fn start_allocator(logs: &Path, client: UnixStream) -> io::Result<Running> {
@@ -228,7 +233,7 @@ impl Direct {
         logs: &Path,
         consume: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
-        let app = binder::hosted_visual_app(
+        binder::hosted_visual_app(
             self.participants.iter().map(|p| p.1),
             [Principal::ServiceManager].into_iter(),
             Some(&self.display),
@@ -236,7 +241,7 @@ impl Direct {
         )?
         .ok_or(io::ErrorKind::PermissionDenied)?;
         // SAFETY: the session owner retains the fixed-size clones through join.
-        let readiness = unsafe { snapshot::visual_readiness(logs, app)? };
+        let readiness = unsafe { snapshot::visual_readiness(logs)? };
         let (evaluator, policy) = binder_policy::direct(logs)?;
         let result = std::thread::scope(move |scope| {
             let broker = scope.spawn(move || {
@@ -356,6 +361,51 @@ mod tests {
         assert!(windows.configuration().is_err());
         assert!(ready.recv().is_err());
         Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires pinned property, framework and role APEX artifacts"]
+    fn direct_files_match_consumers() -> io::Result<()> {
+        visual_request::with_installed_code(|store, lease, _| {
+            let (scratch, _stderr) = diagnostics::Scratch::new(&store.join("direct"))?;
+            let logs = scratch.work.clone();
+            let projection = stage(&logs, false)?;
+            let base = logs.join("session");
+            for path in [
+                "data/system/ifw/aether.xml",
+                "mutable-properties.txt",
+                "dev/__properties__/u:object_r:default_prop:s0",
+                "data/rollback",
+            ] {
+                assert!(!base.join(path).try_exists()?);
+            }
+            let framework = fs::read_to_string(base.join("system/etc/vintf/manifest.xml"))?;
+            assert!(!framework.contains("<hal"));
+            let device = fs::read_to_string(base.join("vendor/etc/vintf/manifest.xml"))?;
+            assert!(device.contains("IAllocator/default") && !device.contains("health"));
+            // SAFETY: the private fixture keeps fixed-size clones through drop,
+            // with only this thread able to update readiness.
+            let mut ready = unsafe { snapshot::visual_readiness(&logs)? };
+            assert_ne!(
+                ready.set(b"media.metrics.enabled", b"0", false, |_| Ok(true)),
+                0
+            );
+            ready.update(true)?;
+            let _storage = internal_vold(store, lease.binding, &logs, UnixStream::pair()?.0)?;
+            let apk = File::open(store.join("data/app/~~slot").join(format!(
+                "{}-slot/base.apk",
+                VisualFixture::Counter.app().package()
+            )))?;
+            app_snapshot::create(&logs, &apk, &projection)?;
+            let areas = logs.join("app-session/dev/__properties__");
+            let reader = crate::android::properties::PropertyReader::open(areas)?;
+            assert_eq!(
+                reader.checked_value("servicemanager.ready")?.as_deref(),
+                Some("true")
+            );
+            assert!(reader.checked_value("media.metrics.enabled")?.is_none());
+            Ok(())
+        })
     }
 
     #[test]

@@ -30,25 +30,17 @@ fn areas(snapshot: &File) -> io::Result<File> {
 /// broker shutdown and grant only read-only views to hosted workers.
 pub(super) unsafe fn visual_readiness(
     logs: &Path,
-    app: AdmittedApp,
 ) -> io::Result<crate::android::properties::Readiness> {
-    use crate::android::properties::{Readiness, SessionAreas, SessionProduct};
+    use crate::android::properties::Readiness;
     let root = private_files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let dir = areas(&root)?;
     let context = private_files::open(&dir, READY, true, true, false)?;
     let serial = private_files::open(&dir, SERIAL, true, true, false)?;
-    use std::os::unix::ffi::OsStrExt;
-    let path =
-        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(&private_files::path_of(&dir)?));
-    let product = SessionAreas::open(path)?;
+    // Only the dedicated readiness protocol writes. This opening has no
+    // SystemServer product switches or general property writer.
     // SAFETY: both files belong to the session pinned above. Readiness
     // checks size and link count. The caller owns their lifetime and writes.
-    unsafe { Readiness::new(context, serial)? }.with_session(
-        product,
-        None,
-        SessionProduct::Visual(app),
-        true,
-    )
+    unsafe { Readiness::new(context, serial) }
 }
 
 #[derive(Clone, Copy, PartialEq)]

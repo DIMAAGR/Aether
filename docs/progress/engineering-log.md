@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.2u (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Staged the installed projection without managed boot files. The separate pinned-image unit passed after using the existing scratch cleanup for read-only APEX directories. 663 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.2t (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Composed the installed activity lifetime with optional preview and demand-driven ANGLE. Unit checks cover withdrawal, malformed requests and a non-consuming first read. 662 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
