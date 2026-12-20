@@ -47,24 +47,31 @@ fn profile(
     Ok(profile)
 }
 
-pub(super) struct Worker {
+// The admitted launch inputs are independent of who supplies the endpoints.
+struct WorkerSpec<'a> {
+    logs: &'a Path,
+    store: &'a Path,
+    installed: &'a File,
+    app: AdmittedApp,
     sequence: u64,
-    child: Running,
-    control: UnixStream,
-    interactive: bool,
+    counter_text: bool,
+    trace: bool,
 }
 
-impl Worker {
-    pub(super) fn start(
-        channel: &mut UnixStream,
-        host: &visual_request::Hosted<'_>,
-        store: &Path,
-        installed: &File,
-        app: AdmittedApp,
-        sequence: u64,
-        interactive: bool,
-    ) -> io::Result<Self> {
-        let logs = host.logs;
+impl WorkerSpec<'_> {
+    fn command(
+        self,
+        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
+    ) -> io::Result<Command> {
+        let Self {
+            logs,
+            store,
+            installed,
+            app,
+            sequence,
+            counter_text,
+            trace,
+        } = self;
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let option = |prefix: &str| {
             PROFILE
@@ -85,8 +92,7 @@ impl Worker {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let profile = profile(root, logs, store, app.package())?;
-        let binder = stream(channel)?;
-        let egl = stream(channel)?;
+        let (binder, egl) = endpoints()?;
         let mut command = Command::new(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, binder.into());
         let gpu = process::inherit_private_fd(&mut command, egl.into());
@@ -127,28 +133,27 @@ impl Worker {
             .stdin(Stdio::piped())
             .stdout(log(logs, "activity-probe.stdout")?)
             .stderr(log(logs, "activity-probe.stderr")?);
-        if app.is(VisualFixture::Counter) && host.counter_text {
+        if app.is(VisualFixture::Counter) && counter_text {
             command.env("AETHER_TEST_COUNTER_TEXT", "1");
         }
-        if host.decisions.trace {
+        if trace {
             command.env("AETHER_TEST_ARTIFACT_IO", "1");
         }
-        let (mut control, client) = UnixStream::pair()?;
-        control.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let child = Running(command.spawn()?);
-        drop(command);
-        unix_rights::send_marked_file(channel.as_fd(), &File::from(OwnedFd::from(client)))?;
-        control.write_all(&child.0.id().to_le_bytes())?;
+        Ok(command)
+    }
+}
+
+pub(super) struct Worker {
+    sequence: u64,
+    child: Running,
+}
+
+impl Worker {
+    fn spawn(mut command: Command, sequence: u64) -> io::Result<Self> {
         Ok(Self {
             sequence,
-            child,
-            control,
-            interactive,
+            child: Running(command.spawn()?),
         })
-    }
-
-    pub(super) fn id(&self) -> i32 {
-        self.child.0.id() as i32
     }
 
     /// QuickCore owns the child through wait. The reference adapter has
@@ -177,12 +182,56 @@ impl Worker {
         }
         Ok(())
     }
+}
+
+/// Only the managed adapter owns the control protocol and stdin handoff.
+pub(super) struct ManagedWorker {
+    worker: Worker,
+    control: UnixStream,
+    interactive: bool,
+}
+
+impl ManagedWorker {
+    pub(super) fn start(
+        channel: &mut UnixStream,
+        host: &visual_request::Hosted<'_>,
+        store: &Path,
+        installed: &File,
+        app: AdmittedApp,
+        sequence: u64,
+        interactive: bool,
+    ) -> io::Result<Self> {
+        let command = WorkerSpec {
+            logs: host.logs,
+            store,
+            installed,
+            app,
+            sequence,
+            counter_text: host.counter_text,
+            trace: host.decisions.trace,
+        }
+        .command(|| Ok((stream(channel)?, stream(channel)?)))?;
+        let (mut control, client) = UnixStream::pair()?;
+        control.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let worker = Worker::spawn(command, sequence)?;
+        unix_rights::send_marked_file(channel.as_fd(), &File::from(OwnedFd::from(client)))?;
+        control.write_all(&worker.child.0.id().to_le_bytes())?;
+        Ok(Self {
+            worker,
+            control,
+            interactive,
+        })
+    }
+
+    pub(super) fn id(&self) -> i32 {
+        self.worker.child.0.id() as i32
+    }
 
     pub(super) fn supervise(mut self) -> io::Result<()> {
         let mut op = [0];
         loop {
             self.control.read_exact(&mut op)?;
-            let child = &mut self.child.0;
+            let child = &mut self.worker.child.0;
             let status = match op[0] {
                 b'R' if self.interactive => {
                     self.interactive = false;
@@ -205,7 +254,7 @@ impl Worker {
                 if op[0] != b'T' || code != -libc::SIGTERM {
                     return Err(io::Error::other(format!(
                         "visual worker sequence {}: {status}",
-                        self.sequence
+                        self.worker.sequence
                     )));
                 }
                 return Ok(());
@@ -222,16 +271,36 @@ impl Worker {
 mod tests {
     use super::*;
 
+    fn sleeper(sequence: u64) -> io::Result<Worker> {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("15");
+        Worker::spawn(command, sequence)
+    }
+
+    #[test]
+    fn managed_worker_reports_liveness_and_the_collected_stop_signal() -> io::Result<()> {
+        let (control, mut client) = UnixStream::pair()?;
+        client.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let managed = ManagedWorker {
+            worker: sleeper(11)?,
+            control,
+            interactive: false,
+        };
+        assert_eq!(managed.id() as u32, managed.worker.child.0.id());
+        let monitor = std::thread::spawn(move || managed.supervise());
+        client.write_all(b"PT")?;
+        let mut status = [0; 4];
+        client.read_exact(&mut status)?;
+        assert_eq!(i32::from_le_bytes(status), i32::MAX);
+        client.read_exact(&mut status)?;
+        assert_eq!(i32::from_le_bytes(status), -libc::SIGTERM);
+        monitor.join().unwrap()
+    }
+
     #[test]
     fn only_the_matching_destroyed_activity_can_stop_its_live_worker() -> io::Result<()> {
         use crate::android::activity::authority::captured_drain;
-        let (control, _client) = UnixStream::pair()?;
-        let mut worker = Worker {
-            child: Running(Command::new("/bin/sleep").arg("15").spawn()?),
-            control,
-            interactive: false,
-            sequence: 12,
-        };
+        let mut worker = sleeper(12)?;
         let pid = worker.child.0.id();
         assert_eq!(
             worker

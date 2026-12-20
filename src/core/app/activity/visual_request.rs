@@ -388,7 +388,7 @@ impl VisualRequest {
             let seq = u64::from_le_bytes(proof[16..24].try_into().unwrap());
             self.check_storage(volume, proof)?;
             verify_owner(root, volume, owner)?;
-            let app = app_worker::Worker::start(
+            let app = app_worker::ManagedWorker::start(
                 channel,
                 &host,
                 root,

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Hosted worker G12.4p (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The visual worker owns the child independently of the managed adapter. A local child returned its live status and actual termination signal through the managed protocol. The direct drain test now runs without an adapter control socket. 624 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Font map delivery G12.4o (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The visual launch model selects the r1 preinstalled font path and refuses imported handles, mismatched launch identities and invalid sequences. Reference FD coverage remains separate. Rendering and cost are unverified. 623 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
