@@ -15,11 +15,15 @@ const TYPE_HANDLE: u32 = 0x7368_2a85;
 struct Recorder {
     sent: RefCell<Vec<(u32, u32, u32)>>,
     watched: RefCell<Vec<u32>>,
+    fail_watch: std::cell::Cell<Option<u32>>,
     forgotten: RefCell<Vec<(u32, bool)>>,
 }
 
 impl App for Recorder {
     fn watch(&self, handle: u32) -> io::Result<()> {
+        if self.fail_watch.get() == Some(handle) {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         self.watched.borrow_mut().push(handle);
         Ok(())
     }
@@ -431,13 +435,65 @@ fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     assert!(offer(&request).is_err());
     request.objects = &offsets;
     assert!(app.watched.borrow().is_empty());
-    let (_manager, reply) = offer(&request).unwrap();
+    let (mut manager, reply) = offer(&request).unwrap();
     let mut read = Reader::with_objects(&reply.bytes, &reply.offsets);
     assert_eq!(read.i32().unwrap(), 0);
     assert_eq!(read.nullable_local_binder().unwrap(), Some(NODE));
     assert!(read.is_empty());
     assert!(offer(&request).is_err());
     assert_eq!(*app.watched.borrow(), [17]);
+
+    let mut windows = WindowAuthority::default();
+    let mut next = FIRST_SESSION;
+    let mut compositor = Compositor {
+        windows: &mut windows,
+        display: display(),
+        next_node: &mut next,
+    };
+    let mut change = Writer::default();
+    let mut objects = Vec::new();
+    change.interface(OFFER_DESCRIPTOR).handle(&mut objects, 17);
+    change.handle(&mut objects, 18);
+    assert!(manager.windows.replace_activity(17, 17).is_err());
+    assert!(manager.windows.replace_activity(16, 18).is_err());
+    let transfer = Call {
+        node: NODE,
+        code: REPLACE_ACTIVITY,
+        parcel: &change.bytes,
+        objects: &objects,
+        ..request
+    };
+    let mut status = |call: &Call<'_>| exception(&manager.answer(call, &mut compositor).parcel);
+    for bad in [
+        Call {
+            pid: publisher + 1,
+            ..transfer
+        },
+        Call {
+            uid: UID,
+            ..transfer
+        },
+        Call {
+            security_context: b"u:r:untrusted_app:s0\0",
+            ..transfer
+        },
+        Call {
+            objects: &[],
+            ..transfer
+        },
+    ] {
+        assert_ne!(status(&bad), 0);
+    }
+    app.fail_watch.set(Some(18));
+    assert_eq!(status(&transfer), EX_ILLEGAL_STATE);
+    assert!(app.forgotten.borrow().is_empty());
+    app.fail_watch.set(None);
+    assert_eq!(status(&transfer), 0);
+    assert_eq!(status(&transfer), EX_SECURITY);
+    assert_eq!(*app.watched.borrow(), [17, 18]);
+    assert_eq!(*app.forgotten.borrow(), [(17, false)]);
+    assert!(!manager.windows.owns_handle(17));
+    assert!(manager.windows.owns_handle(18));
 }
 
 #[test]
@@ -477,6 +533,10 @@ fn the_first_draw_goes_to_the_retained_activity_handle_once() {
             _channel = answer.parcel.file.clone();
         }
     }
+    assert_eq!(
+        manager.windows.replace_activity(17, 18).unwrap_err().kind(),
+        io::ErrorKind::ResourceBusy
+    );
     assert_eq!(
         *app.sent.borrow(),
         [(17, crate::android::activity::authority::WINDOW_DRAWN, PID)]

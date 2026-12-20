@@ -282,6 +282,33 @@ impl<'a, A: App> WindowSessions<'a, A> {
         Ok(())
     }
 
+    /// One fullscreen Activity per process. Never reassign a live input
+    /// channel or a surface. A replacement cannot borrow a client handle.
+    pub(super) fn replace_activity(&mut self, previous: u32, next: u32) -> io::Result<()> {
+        if next == 0 || self.owns_handle(next) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let process = self
+            .processes
+            .iter_mut()
+            .find(|p| p.activity_token == Binder::Handle(previous))
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        if self
+            .windows
+            .iter()
+            .any(|w| (w.uid, w.pid) == (process.uid, process.pid))
+        {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        self.app.watch(next)?;
+        if let Err(error) = self.app.forget(previous, false) {
+            self.app.forget(next, false)?;
+            return Err(error);
+        }
+        process.activity_token = Binder::Handle(next);
+        Ok(())
+    }
+
     pub(super) fn in_touch_mode(&self) -> bool {
         self.in_touch_mode
     }

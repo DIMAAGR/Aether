@@ -382,3 +382,9 @@ activity-probe.stdout contém a especialização ART antes dos quatro eventos es
 IPM11 projeta uma Activity direta com nome e exported=false sem filhos no pacote do UID chamador. O inventário retém índices das declarações simples antes ou depois do launcher. A consulta exige classe única habilitada, mantém a afinidade e permissão da aplicação e não herda o tema do launcher. Teste sintético com duplicata, exportação, desativação e metadados. Teste isolado provider_query_from_installed_apk com o APK instalado de org.fossify.math, MainActivity, flags 0x100c0000 e 0x100c0280 e recusa de UID alheio (130735.FLScmyxy, passou). Falta lançar e comparar em D.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (706 passaram e onze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 130659.hmotNZ6T, 130659.gv12c9v0, 130725.NBau082n e 130731.90hFnybN. Saídas zero. Sem boot ou aceite.
+
+## Substituição do token sem janela ativa (G12.4af)
+
+O dono da janela aceita dois handles traduzidos do publicador original e exige o token vigente, PID, UID e contexto de sistema. Não transfere superfícies nem entrada. Recusa janela ativa, callback e reutilização. Fixa o novo antes de retirar o antigo. Controle de repetição, falha de aquisição, ausência de tabela de objetos e identidade alheia. A primeira compilação do teste encadeava duas escritas sem retorno (130919.t98D8aQf, 130924.MYpiGpp8 e 130929.1sZP3HNC, 101). Escritas separadas na repetição. O emissor em activity ainda está pendente.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (706 passaram e onze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 130932.kzL300sI, 130932.65GhivZ6, 130957.LZLEuyK6 e 131002.wB8NVjnG. Saídas zero. Sem boot ou aceite.

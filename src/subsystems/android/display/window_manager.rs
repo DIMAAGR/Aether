@@ -30,7 +30,8 @@ use std::io;
 // Private, synchronous composition call on the compositor root. The
 // original Service Manager authorizes the publisher of the returned node.
 pub(super) const OFFER_WINDOW: u32 = u32::from_be_bytes(*b"_AWW");
-pub(super) const OFFER_DESCRIPTOR: &str = "aether.private.WindowOffer";
+pub(crate) const REPLACE_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWR");
+pub(crate) const OFFER_DESCRIPTOR: &str = "aether.private.WindowOffer";
 
 /// Called once by the authorized activity endpoint before attachment.
 /// Neither endpoint assumes the other endpoint's handle numbers.
@@ -109,6 +110,7 @@ pub(crate) struct WindowManager<'a, A: App> {
     windows: WindowSessions<'a, A>,
     animator_scale: f32,
     sessions: Vec<Session>,
+    publisher_pid: Option<u32>,
 }
 
 enum Refusal {
@@ -140,6 +142,7 @@ impl<'a, A: App> WindowManager<'a, A> {
             windows: WindowSessions::new(app),
             animator_scale,
             sessions: Vec::new(),
+            publisher_pid: None,
         }
     }
 
@@ -169,6 +172,7 @@ impl<'a, A: App> WindowManager<'a, A> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut manager = Self::new(app, root, plan.animator_scale);
+        manager.publisher_pid = Some(plan.publisher_pid);
         let mut process = pending.take().ok_or(io::ErrorKind::NotConnected)?.process;
         process.activity_token = crate::android::binder::wire::Binder::Handle(token);
         manager.admit(process)?;
@@ -264,6 +268,34 @@ impl<'a, A: App> WindowManager<'a, A> {
         compositor: &mut Compositor<'_, '_>,
     ) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
+        if call.code == REPLACE_ACTIVITY {
+            let denied = || Refusal::Exception(EX_SECURITY, "invalid activity transfer".into());
+            if call.node != self.root
+                || Some(call.pid) != self.publisher_pid
+                || call.uid != 1000
+                || call.security_context != b"u:r:system_server:s0\0"
+            {
+                return Err(denied());
+            }
+            request.interface(OFFER_DESCRIPTOR).map_err(|_| denied())?;
+            let first = request.position();
+            let previous = request.handle().map_err(malformed)?;
+            let second = request.position();
+            let next = request.handle().map_err(malformed)?;
+            finish(&request)?;
+            if call.objects != [first, second] || self.sessions.iter().any(|s| s.callback == next) {
+                return Err(denied());
+            }
+            self.windows
+                .replace_activity(previous, next)
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::PermissionDenied => denied(),
+                    _ => {
+                        Refusal::Exception(EX_ILLEGAL_STATE, format!("activity transfer: {error}"))
+                    }
+                })?;
+            return Ok(Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new()));
+        }
         request
             .interface(DESCRIPTOR)
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
@@ -428,6 +460,7 @@ impl<'a, A: App> WindowManager<'a, A> {
             matches!(
                 code,
                 OPEN_SESSION
+                    | REPLACE_ACTIVITY
                     | GET_CURRENT_ANIMATOR_SCALE
                     | SET_IN_TOUCH_MODE
                     | IS_IN_TOUCH_MODE

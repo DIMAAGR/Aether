@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.4af (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Window token transfer requires the authorized publisher, the current token and no live window. Fixed a test writer compilation error before rerunning all checks. 706 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.4ae (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The package owner projects private Activity metadata with no overrides. The separate installed Calculator test passed both flag sets and refused another UID. 706 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
