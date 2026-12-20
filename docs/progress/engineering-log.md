@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.2ag (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The existing CE lease backs a process-local storage query. The removed volume and denied directory creation grant no filesystem access. 705 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.5d (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Reviewed all pinned provider actions and limited empty replies to proven absence. Both offline product and APK checks passed after correcting the inventory and test placement. 704 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

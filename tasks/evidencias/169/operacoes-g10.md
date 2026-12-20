@@ -142,3 +142,9 @@ Inspeção estática do APK instalado de org.fossify.math com dexdump 36.1.0 -d 
 ## G10.3u · Resolução implícita de provedores por ação
 
 Em G10.3t a inspeção local encontrou a pesquisa de fonte emoji. IPackageManager.aidl:156 e ApplicationPackageManager.java:1679–1683, ResolveIntentHelper.java:514–524, BaseParceledListSlice.java:179–181. O índice fixado pelo produto contém uma ocorrência de DOCUMENTS_PROVIDER e três de SEARCH_INDEXABLES_PROVIDER. A comparação com todos os APKs só ocorre na revisão offline. Na operação, a autoridade exige identidade e ausência de candidatos no aplicativo e no índice verificado. Rejeitar resultados potencialmente não vazios. Não obter ou iniciar provedor para uma pesquisa.
+
+## G10.3v · Volume primário ausente e diretório externo recusado
+
+Referência de descoberta G10, org.fossify.math chama IStorageManager 30 duas vezes e 35 uma vez. Hybrid activity-34bab36b1c5c12bbac079cf41d42617d, managed.stderr:9833–9835, duas sínteses de volume após startActivity da MainActivity. activity-probe.stderr às 11:33:25.141, ContextImpl registra SecurityException no caminho /sdcard/Android/data/org.fossify.math/files. O erro separado de QueuedWork invalida a sessão positiva.
+
+Android 15 r1 IStorageManager.aidl:84,92 (offsets 29 e 34), ActivityThread.java:1331, StorageManager.java:491,1375–1410, Environment.java:185 e ContextImpl.java:3690–3710. O cache no vínculo basta para os dois consumidores. StorageManagerService.java:3751–3821,3823–3844,4012–4034. Sem montagem, a primária é stub_primary, removida. StorageVolume.writeToParcel, Parcel.java:2762–2764 e UserHandle.java:627. EXTERNAL_STORAGE do produto em tests/differential/m03.rs:215. aapt2 36.1.0 dump resources no framework-res 3e20b77d…19a5d, evidence-run 125700.PAMwVVlo, saída zero, string/unknownName é Unknown no perfil en-US. O dono interno de CE continua em vold.rs. Não usar caminho do hospedeiro nem oferecer uma montagem para satisfazer a consulta.

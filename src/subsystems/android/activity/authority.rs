@@ -69,7 +69,9 @@ pub(crate) const STORAGE_LISTENER_NODE: u64 = SETTINGS_NODE + 1;
 const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
 const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
 const USER_NODE: u64 = PACKAGE_NODE + 1;
-pub(crate) const FIRST_FACADE_NODE: u64 = USER_NODE + 1;
+const MOUNT_NODE: u64 = USER_NODE + 1;
+pub(crate) const FIRST_FACADE_NODE: u64 = MOUNT_NODE + 1;
+mod storage;
 
 const USER_MANAGER: &str = "android.os.IUserManager";
 // IUserManager.aidl r1, ContextImpl.getSharedPreferences.
@@ -432,6 +434,13 @@ impl Start {
                 .services
                 .push((name.into(), Binder::Local(node)));
         }
+        // StorageManager uses the bound process cache. The private node
+        // needs neither a global registration nor another storage owner.
+        owner
+            .start
+            .bind
+            .services
+            .push(("mount".into(), Binder::Local(MOUNT_NODE)));
         owner.start.check_display()?;
         host.check()?;
         ready(finish)?;
@@ -987,6 +996,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     "not the started app".into(),
                 ));
             }
+            (MOUNT_NODE, _) => self.storage_call(call, &mut request, &mut reply)?,
             (USER_NODE, IS_USER_UNLOCKING_OR_UNLOCKED) => {
                 request
                     .interface(USER_MANAGER)
@@ -1152,15 +1162,15 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             );
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
-        if call.node == USER_NODE && !self.session_client(call) {
+        if matches!(call.node, USER_NODE | MOUNT_NODE) && !self.session_client(call) {
             let mut reply = Writer::default();
             reply
                 .i32(EX_SECURITY)
-                .string("user outside the admitted session")
+                .string("service outside the admitted session")
                 .i32(0);
             return Parcel::new(reply.bytes, Vec::new());
         }
-        if call.node >= DISPLAY_NODE && call.node != USER_NODE {
+        if call.node >= DISPLAY_NODE && !matches!(call.node, USER_NODE | MOUNT_NODE) {
             if self.session_client(call) {
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
@@ -1209,6 +1219,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         match call.code {
             PING => {}
             INTERFACE => match call.node {
+                MOUNT_NODE => {
+                    reply.string(storage::DESCRIPTOR);
+                }
                 USER_NODE => {
                     reply.string(USER_MANAGER);
                 }
@@ -1338,6 +1351,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         let known = match node {
             CONNECTION_NODE => false,
+            MOUNT_NODE => matches!(code, storage::GET_VOLUME_LIST | storage::MKDIRS),
             USER_NODE => code == IS_USER_UNLOCKING_OR_UNLOCKED,
             ACTIVITY_MANAGER_NODE => matches!(
                 code,

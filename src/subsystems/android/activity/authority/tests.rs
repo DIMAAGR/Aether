@@ -1425,3 +1425,114 @@ fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
     owner.died(THREAD.into());
     assert_ne!(status(&mut owner, &call), 0);
 }
+
+#[test]
+fn removed_primary_storage_is_not_a_path_grant() -> io::Result<()> {
+    let (lease, peer) = crate::android::vold::InternalStorage::test_session()?;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    let package = owner.start.bind.package_name.clone();
+    let list = |user, name: &str, flags| {
+        let mut w = Writer::default();
+        w.interface(storage::DESCRIPTOR)
+            .i32(user)
+            .string(name)
+            .i32(flags);
+        w.bytes
+    };
+    let bytes = list(0, &package, 256);
+    let call = Call {
+        node: MOUNT_NODE,
+        pid: PID,
+        uid: UID,
+        code: storage::GET_VOLUME_LIST,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &bytes,
+        objects: &[],
+    };
+    let status = |owner: &mut ActivityAuthority<'_, Recorder>, call: &Call<'_>| {
+        Reader::new(&owner.answer(call).bytes).i32().unwrap()
+    };
+    assert_eq!(status(&mut owner, &call), EX_SECURITY);
+    owner.thread = Some(THREAD);
+    owner.state = State::Attached;
+    assert_ne!(status(&mut owner, &call), 0);
+    owner.storage = Some(&lease);
+    let reply = owner.answer(&call);
+    assert!(reply.offsets.is_empty() && reply.file.is_none());
+    let mut r = Reader::new(&reply.bytes);
+    assert_eq!([r.i32()?, r.i32()?, r.i32()?], [0, 1, 1]);
+    for field in ["stub_primary", "/sdcard", "/sdcard", "Unknown"] {
+        assert_eq!(r.string8()?.as_deref(), Some(field));
+    }
+    assert_eq!(
+        [r.i32()?, r.i32()?, r.i32()?, r.i32()?, r.i32()?],
+        [1, 0, 1, 0, 0]
+    );
+    assert_eq!(r.i64()?, 0);
+    assert_eq!(r.string()?, "android.os.UserHandle");
+    assert_eq!([r.i32()?, r.i32()?], [0, 0]);
+    assert_eq!(r.string8()?, None);
+    assert_eq!(r.string8()?.as_deref(), Some("removed"));
+    assert!(r.is_empty());
+    for bad in [
+        Call {
+            uid: UID + 1,
+            ..call
+        },
+        Call {
+            pid: PID + 1,
+            ..call
+        },
+        Call {
+            objects: &[0],
+            ..call
+        },
+        Call {
+            security_context: b"",
+            ..call
+        },
+    ] {
+        assert_eq!(status(&mut owner, &bad), EX_SECURITY);
+    }
+    for parcel in [
+        list(1, &package, 0),
+        list(0, "other", 0),
+        list(0, &package, 0x4000),
+    ] {
+        assert_ne!(
+            status(
+                &mut owner,
+                &Call {
+                    parcel: &parcel,
+                    ..call
+                }
+            ),
+            0
+        );
+    }
+    let mut create = Writer::default();
+    let path = format!("/sdcard/Android/data/{package}/files");
+    create
+        .interface(storage::DESCRIPTOR)
+        .string(&package)
+        .string(&path);
+    let mkdir = Call {
+        code: storage::MKDIRS,
+        parcel: &create.bytes,
+        ..call
+    };
+    let reply = owner.answer(&mkdir);
+    let mut r = Reader::new(&reply.bytes);
+    assert_eq!(r.i32()?, EX_SECURITY);
+    assert_eq!(
+        r.string()?,
+        format!("Invalid mkdirs path: {path} is not a known app path.")
+    );
+    assert_eq!(r.i32()?, 0);
+    assert!(r.is_empty());
+    drop(peer);
+    assert_eq!(status(&mut owner, &call), EX_ILLEGAL_STATE);
+    assert_eq!(status(&mut owner, &mkdir), EX_ILLEGAL_STATE);
+    Ok(())
+}
