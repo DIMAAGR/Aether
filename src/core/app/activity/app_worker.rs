@@ -170,7 +170,8 @@ impl WorkerSpec<'_> {
 )]
 pub(super) struct VisualProfile {
     pub display: DisplayConfiguration,
-    pub configuration: Configuration,
+    pub inherited_locales: String,
+    pub global_sequence: i32,
     pub gender: GrammaticalGender,
     pub device_density: i32,
     pub activity_sequence: i32,
@@ -199,7 +200,7 @@ pub(super) struct InitialActivity {
 )]
 impl InitialActivity {
     pub(super) fn prepare(
-        mut profile: VisualProfile,
+        profile: VisualProfile,
         permissions: Permissions,
         manifest: &Manifest,
         info: ApplicationInfo,
@@ -214,21 +215,30 @@ impl InitialActivity {
             binding,
             provider: settings,
         } = session;
-        profile
-            .configuration
-            .apply_locales(binding.system_locales.as_deref(), binding.force_rtl)?;
-        profile.configuration.apply_visual_policy(
+        if profile.global_sequence <= 0 || profile.activity_sequence <= 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // Fresh visual session, no SIM configuration or asset updates.
+        // No unfiltered global configuration crosses into the app.
+        let mut config = Configuration {
+            locales: profile.inherited_locales,
+            seq: profile.global_sequence,
+            font_scale: binding.font_scale,
+            font_weight_adjustment: binding.font_weight_adjustment,
+            grammatical_gender: profile.gender.for_app(
+                info.uid,
+                binding.system_terms_enabled,
+                &permissions,
+            )?,
+            ..Default::default()
+        };
+        config.apply_locales(binding.system_locales.as_deref(), binding.force_rtl)?;
+        config.apply_visual_policy(
             binding.has_soft_input,
             binding.ui_mode_type,
             binding.night_mode,
             profile.night_mode_power_save,
         )?;
-        profile.configuration.font_scale = binding.font_scale;
-        profile.configuration.font_weight_adjustment = binding.font_weight_adjustment;
-        profile.configuration.grammatical_gender =
-            profile
-                .gender
-                .for_app(info.uid, binding.system_terms_enabled, &permissions)?;
         // Same pair and order as ProcessList.startProcessLocked and the
         // guest clock_gettime paths. Presentation and wall time do not enter.
         let millis = |clock| {
@@ -240,7 +250,7 @@ impl InitialActivity {
         let compat = CompatibilityInfo::for_device(profile.device_density, &info, &changes)?;
         let layout = profile
             .display
-            .fullscreen(profile.configuration, profile.activity_sequence)?;
+            .fullscreen(config, profile.activity_sequence)?;
         let window = layout.window_info();
         let bind = BindApplication {
             package_name: manifest.package.clone(),
@@ -460,34 +470,20 @@ mod tests {
         use crate::android::{activity::authority::captured_start, package::inspection_for_tests};
         let manifest = inspection_for_tests::counter();
         let app = VisualFixture::Counter.app();
-        let prepare = |display| {
+        let project = |display, global_sequence, activity_sequence| {
             let mut permissions = Permissions::default();
             permissions.install(10009, &manifest, None, || Ok(vec![]))?;
             let plan = captured_start();
             let profile = VisualProfile {
                 display,
-                configuration: Configuration {
-                    screen_layout: 0,
-                    locales: "en-US".into(),
-                    keyboard: 0,
-                    keyboard_hidden: 0,
-                    hard_keyboard_hidden: 0,
-                    navigation: 0,
-                    navigation_hidden: 0,
-                    touchscreen: 0,
-                    ui_mode: 0,
-                    color_mode: 0,
-                    font_scale: 2.,
-                    font_weight_adjustment: 123,
-                    grammatical_gender: 3,
-                    ..plan.bind.config
-                },
+                inherited_locales: "en-US".into(),
+                global_sequence,
                 gender: GrammaticalGender {
                     application: 0,
                     developer: 0,
                 },
                 device_density: 160,
-                activity_sequence: plan.launch.override_config.seq,
+                activity_sequence,
                 ident: plan.launch.ident,
                 low_ram: false,
                 night_mode_power_save: false,
@@ -512,8 +508,26 @@ mod tests {
         let uptime = now(process::Clock::Monotonic)?;
         let elapsed = now(process::Clock::BootTime)?;
         let original = DisplayConfiguration::new(1080, 2400, 420)?;
-        let initial = prepare(original)?;
         let reference = captured_start();
+        assert!(
+            matches!(project(original, 0, 1), Err(e) if e.kind() == io::ErrorKind::InvalidInput)
+        );
+        assert!(
+            matches!(project(original, 1, -1), Err(e) if e.kind() == io::ErrorKind::InvalidInput)
+        );
+        let prepare = |display| {
+            project(
+                display,
+                reference.bind.config.seq,
+                reference.launch.override_config.seq,
+            )
+        };
+        let initial = prepare(original)?;
+        assert_eq!(initial.launch.config, reference.launch.config);
+        assert_eq!(
+            initial.launch.override_config,
+            reference.launch.override_config
+        );
         assert_eq!(initial.bind.config, reference.bind.config);
         assert_eq!(initial.bind.config.grammatical_gender, 0);
         assert_eq!(initial.launch.config.grammatical_gender, 0);

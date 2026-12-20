@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Initial visual configuration G12.4w (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Built all three configurations from session inputs. The G9 replay supplies sequence numbers and activity identity. Zero and negative sequences were rejected. 640 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Visual locale and direction G12.4v (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Projected user locales, ordered duplicates and RTL direction into the G9 configuration. Unresolved scripts remain unsupported. 640 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
