@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Provision the verified AppSearch native payload for managed sessions (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The two AppSearch worker failures share a missing native library. Provisioned three verified libraries from the same reference APEX as the service JAR. The managed policy gate and artifact checks passed offline. 764 unit tests passed, 18 ignored. Both Clippy profiles passed.
+
 ### AET-169 · Keep native network statistics readers separate from the configuration writer (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The installed native reader opens the configuration with read-only flags. The duplicated view cannot upgrade to the writer or acquire a statistics barrier. 764 library tests passed, 18 ignored. Both Clippy profiles passed.

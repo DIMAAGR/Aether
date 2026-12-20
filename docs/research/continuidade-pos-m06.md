@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.13 · Namespace nativo do AppSearch**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Preparar build 78. Retomar G12.4 na solicitação de nova Activity depois do desenho de e71a9734. A coleta manual 683ed266 do Counter termina com 53 apresentações e revogação. ZipException no DEX cru segue na AET-141.
+
 20/12 · **G11.12b · Leitores nativos de estatísticas**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Próxima investigação independente G11, duas exceções de AppSearch com origem comum em libicing.so. SoundPool depende da cadeia da AET-153. Sem novo boot.
 
 20/12 · **G11.12a · Seletor de contabilidade e sincronização**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Continuar G11.12b no consumidor nativo de libnetworkstats. Conferir BpfMapRO da configuração e de interfaces sem permitir escrita ou duplicar estado.

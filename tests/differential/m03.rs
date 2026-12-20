@@ -1154,6 +1154,72 @@ fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn st
     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
     Ok(())
 }
+// AppSearchModule is in the managed class path. Only its loader decides
+// when to load Icing. Publish no native code in the application worker.
+fn publish_appsearch() -> Result<(), Box<dyn std::error::Error>> {
+    let objects = root().join("target/store/sha256");
+    for row in include_str!("appsearch-native.lock").lines() {
+        let mut fields = row.split_whitespace();
+        let (Some(digest), Some(size), Some(guest), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err("invalid AppSearch manifest".into());
+        };
+        if !matches!(
+            guest.strip_prefix("/apex/com.android.appsearch/lib64/"),
+            Some("libc++.so" | "libicing.so" | "libprotobuf-cpp-lite.so")
+        ) || projected_role_path(guest)
+        {
+            return Err("unexpected AppSearch namespace".into());
+        }
+        let relro = process::art_file_relro(digest).ok_or("missing AppSearch RELRO")?;
+        let size = size.parse::<u64>()?;
+        let path = objects.join(&digest[..2]).join(digest);
+        let file = Artifact::Library
+            .open_with(&path, &[digest], size..=size)
+            .map_err(|e| {
+                format!("AppSearch {guest}: {e} (tests/differential/prepare-appsearch.py)")
+            })?;
+        if !file.metadata()?.permissions().readonly() {
+            return Err("writable AppSearch artifact".into());
+        }
+        aether::linux::publish_system_image_node(guest.as_bytes(), file, 1000, 1000, 0o644)?;
+        aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires provisioned Android 15 AppSearch libraries"]
+fn appsearch_pins_match_the_native_namespace_and_require_managed_authority() {
+    let mut files = Vec::new();
+    for row in include_str!("appsearch-native.lock").lines() {
+        let fields = row.split_whitespace().collect::<Vec<_>>();
+        let [digest, size, guest] = fields.as_slice() else {
+            panic!("invalid AppSearch manifest")
+        };
+        let path = root()
+            .join("target/store/sha256")
+            .join(&digest[..2])
+            .join(digest);
+        let size = size.parse::<u64>().unwrap();
+        let file = Artifact::Library
+            .open_with(&path, &[digest], size..=size)
+            .unwrap();
+        assert!(file.metadata().unwrap().permissions().readonly());
+        let span = process::art_file_relro(digest).unwrap();
+        assert_eq!((span.start | span.end) % 16384, 0);
+        assert!(Artifact::Library.open(&path, &"0".repeat(64)).is_err());
+        files.push(*guest);
+    }
+    assert_eq!(files.len(), 3);
+    let error = publish_appsearch().unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+}
+
 fn publish_system_assets(manifest: &str) -> Result<(), Box<dyn std::error::Error>> {
     for row in manifest.lines() {
         let mut fields = row.split_whitespace();
@@ -2748,6 +2814,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     if companions {
                         publish_system_assets(include_str!("font-assets.lock"))
                             .map_err(|err| format!("fonts: {err}"))?;
+                        publish_appsearch()?;
                         for &(guest, digest, size) in COMPANIONS.iter().chain(SHARED_SERVICES) {
                             let name = guest.rsplit('/').next().unwrap();
                             let file = Artifact::Classpath
