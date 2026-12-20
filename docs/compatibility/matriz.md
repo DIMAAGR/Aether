@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G9.8a](../../tasks/evidencias/169/encerramento-g9.md) · O modelo distingue activityDestroyed da perda de IApplicationThread, da falha no envio e do fim prematuro do transporte.
+
 [AET-169 · G12.5j](../../tasks/evidencias/169/janelas-g12.md) · A preparação entrega ao compositor apenas a identidade do publicador e do processo, a escala do animador, o fator de compatibilidade e a geometria.
 
 [AET-169 · G12.5i](../../tasks/evidencias/169/janelas-g12.md) · O gerente usa o handle retido do token da atividade para um único aviso Binder oneway após mostrar a janela.

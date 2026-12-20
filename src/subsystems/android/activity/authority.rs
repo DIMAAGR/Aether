@@ -154,6 +154,7 @@ enum State {
     Pausing,
     Destroying,
     Destroyed,
+    Lost,
 }
 
 /// `checkPermission(permission, uid, deviceId)` of the permission authority.
@@ -249,27 +250,47 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
     }
 
-    fn send(&self, code: u32, parcel: Parcel) {
-        let Some(thread) = self.thread else {
-            return;
-        };
-        if let Err(error) = self.app.send(thread, code, parcel) {
-            eprintln!("activity-authority: send code={code} failed: {error}");
+    fn release_thread(&mut self, died: bool) -> io::Result<()> {
+        if let Some(thread) = self.thread.take() {
+            self.app.forget(thread, died)?;
         }
+        Ok(())
     }
 
-    fn set_process_state(&self, state: i32) {
+    // Transport EOF alone never certifies an orderly activity drain.
+    fn drained(&mut self) -> io::Result<()> {
+        self.release_thread(false)?;
+        if self.state != State::Destroyed {
+            self.state = State::Lost;
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        Ok(())
+    }
+
+    fn send(&mut self, code: u32, parcel: Parcel) -> Result<(), Refusal> {
+        let Some(thread) = self.thread else {
+            self.state = State::Lost;
+            return Err(out_of_order(self.state));
+        };
+        self.app.send(thread, code, parcel).map_err(|error| {
+            self.state = State::Lost;
+            eprintln!("activity-authority: send code={code} failed: {error}");
+            Refusal::Exception(EX_ILLEGAL_STATE, "application thread unavailable".into())
+        })
+    }
+
+    fn set_process_state(&mut self, state: i32) -> Result<(), Refusal> {
         let mut writer = Writer::default();
         writer.interface(bind::DESCRIPTOR).i32(state);
-        self.send(SET_PROCESS_STATE, Parcel::new(writer.bytes, Vec::new()));
+        self.send(SET_PROCESS_STATE, Parcel::new(writer.bytes, Vec::new()))
     }
 
-    fn schedule(&self, items: &[Item]) {
+    fn schedule(&mut self, items: &[Item]) -> Result<(), Refusal> {
         let (bytes, offsets) = transaction::schedule(items);
         self.send(
             transaction::SCHEDULE_TRANSACTION,
             Parcel::new(bytes, offsets),
-        );
+        )
     }
 
     fn token() -> Token {
@@ -284,7 +305,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if self.state != State::Starting {
             return Err(out_of_order(self.state));
         }
-        if seq != self.start.start_seq {
+        if thread == 0 || seq != self.start.start_seq {
             return Err(Refusal::Exception(EX_SECURITY, "unknown start".into()));
         }
         let bind = &self.start.bind;
@@ -304,19 +325,19 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         self.state = State::Attached;
         // The outbound parcel now owns the reference through delivery.
         self.start.font_map = None;
-        self.send(bind::BIND_APPLICATION, parcel);
+        let sent = self.send(bind::BIND_APPLICATION, parcel);
         if self.window.take().is_some() {
             self.start
                 .bind
                 .services
                 .retain(|(name, _)| name != "window");
         }
-        self.set_process_state(PROCESS_STATE_CACHED_EMPTY);
-        Ok(())
+        sent?;
+        self.set_process_state(PROCESS_STATE_CACHED_EMPTY)
     }
 
     /// `ActivityTaskSupervisor.realStartActivityLocked` for the one activity.
-    fn launch(&mut self) {
+    fn launch(&mut self) -> Result<(), Refusal> {
         let mut launch = self.start.launch.clone();
         launch.token = Self::token();
         launch.assist_token = Token::Node(ASSIST_TOKEN);
@@ -333,13 +354,14 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 forward: true,
                 send_compat_fake_focus: false,
             },
-        ]);
+        ])?;
         self.schedule(&[Item::TopResumedChange {
             token: Self::token(),
             on_top: true,
-        }]);
-        self.set_process_state(PROCESS_STATE_TOP);
+        }])?;
+        self.set_process_state(PROCESS_STATE_TOP)?;
         self.state = State::Resumed;
+        Ok(())
     }
 
     /// The activity's window drew its first frame, as the session
@@ -357,17 +379,22 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             let mut offsets = Vec::new();
             writer.interface(bind::DESCRIPTOR);
             push_binder(&mut writer, &mut offsets, ACTIVITY_TOKEN);
-            self.send(
-                SCHEDULE_ENTER_ANIMATION_COMPLETE,
-                Parcel::new(writer.bytes, offsets),
-            );
+            if self
+                .send(
+                    SCHEDULE_ENTER_ANIMATION_COMPLETE,
+                    Parcel::new(writer.bytes, offsets),
+                )
+                .is_err()
+            {
+                return;
+            }
         }
     }
 
     /// The session ends: the activity loses the top and pauses as finishing.
-    pub(crate) fn finish(&mut self) {
+    pub(crate) fn finish(&mut self) -> io::Result<()> {
         if self.state != State::Resumed {
-            return;
+            return Err(io::ErrorKind::InvalidInput.into());
         }
         self.state = State::Pausing;
         self.schedule(&[
@@ -382,7 +409,8 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 dont_report: false,
                 auto_entering_pip: false,
             },
-        ]);
+        ])
+        .map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
     /// `getContentProvider` for the one provider this regime serves.
@@ -428,6 +456,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         let mut reply = Writer::default();
         let mut offsets = Vec::new();
         reply.i32(0);
+        if !self.active() {
+            return Err(out_of_order(self.state));
+        }
         let own = call.uid == self.start.uid && call.pid == self.start.pid;
         match (call.node, call.code) {
             (ACTIVITY_MANAGER_NODE, CHECK_PERMISSION_FOR_DEVICE) => {
@@ -465,7 +496,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 if self.state != State::Attached || seq != self.start.start_seq {
                     return Err(out_of_order(self.state));
                 }
-                self.launch();
+                self.launch()?;
             }
             (ACTIVITY_MANAGER_NODE, GET_CONTENT_PROVIDER) => {
                 request
@@ -504,7 +535,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                         self.schedule(&[Item::Destroy {
                             token: Self::token(),
                             finished: true,
-                        }]);
+                        }])?;
                     }
                     code => return Err(unanswered(format!("controller code {code}"))),
                 }
@@ -516,6 +547,22 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 }
 
 impl<A: App> Service for ActivityAuthority<'_, A> {
+    fn active(&self) -> bool {
+        !matches!(self.state, State::Destroyed | State::Lost)
+    }
+
+    fn died(&mut self, cookie: u64) {
+        if self
+            .thread
+            .is_some_and(|thread| u64::from(thread) == cookie)
+        {
+            self.state = State::Lost;
+            if let Err(error) = self.release_thread(true) {
+                eprintln!("activity-authority: release dead thread failed: {error}");
+            }
+        }
+    }
+
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(

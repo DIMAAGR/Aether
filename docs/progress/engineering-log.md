@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Activity shutdown G9.8a (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · Application thread death, failed bind and EOF fail the drain. The recorded lifecycle releases the thread once on orderly destruction. 605 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Window composition G12.5j (19/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The compositor receives an owned window projection without borrowing the activity launch plan. Its token is filled only by the authenticated offer. 604 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

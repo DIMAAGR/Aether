@@ -16,6 +16,8 @@ const TYPE_HANDLE: u32 = 0x7368_2a85;
 
 #[derive(Default)]
 struct Recorder {
+    forgotten: RefCell<Vec<(u32, bool)>>,
+    fail_code: Option<u32>,
     watched: RefCell<Vec<u32>>,
     sent: RefCell<Vec<(u32, u32, Parcel)>>,
 }
@@ -26,11 +28,15 @@ impl App for Recorder {
         Ok(())
     }
 
-    fn forget(&self, _handle: u32, _died: bool) -> io::Result<()> {
-        unreachable!("no binder release expected")
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        self.forgotten.borrow_mut().push((handle, died));
+        Ok(())
     }
 
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        if self.fail_code == Some(code) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         self.sent.borrow_mut().push((handle, code, parcel));
         Ok(())
     }
@@ -208,7 +214,7 @@ fn the_captured_conversation_is_reproduced() {
                     Item::Pause { .. }
                 )
             {
-                authority.finish();
+                authority.finish().unwrap();
             }
             // The first draw, as the session authority will report it.
             if captured.code == SCHEDULE_ENTER_ANIMATION_COMPLETE {
@@ -275,6 +281,9 @@ fn the_captured_conversation_is_reproduced() {
     }
     assert_eq!(answered, 13);
     assert_eq!(authority.state, State::Destroyed);
+    assert!(!authority.active());
+    authority.drained().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(THREAD, false)]);
     assert!(authority.start.font_map.is_none());
     assert_eq!(*app.watched.borrow(), [THREAD]);
     let expected: Vec<_> = conversation
@@ -555,4 +564,49 @@ fn compatibility_uses_device_density_independently_of_the_logical_display() {
     let scaled = CompatibilityInfo::for_device(240, &bind.info, &changes).unwrap();
     assert_eq!(scaled.application_scale, 0.85);
     assert_eq!(scaled.application_density, 282);
+}
+
+#[test]
+fn premature_death_failed_bind_and_eof_never_confirm_destruction() {
+    let captures = conversation();
+    let attach = captures
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
+        .unwrap();
+    let bytes = received(&attach.bytes, &attach.objects);
+    let call = Call {
+        node: ACTIVITY_MANAGER_NODE,
+        pid: PID,
+        security_context: b"",
+        code: ATTACH_APPLICATION,
+        uid: UID,
+        parcel: &bytes,
+        objects: &attach.objects,
+    };
+    for (failed, died) in [(false, true), (false, false), (true, false)] {
+        let app = Recorder {
+            fail_code: failed.then_some(bind::BIND_APPLICATION),
+            ..Default::default()
+        };
+        let mut owner = ActivityAuthority::new(&app, start(&captures), Box::new(|_, _, _| -1));
+        assert!(owner.finish().is_err());
+        let reply = owner.answer(&call);
+        assert_eq!(
+            i32::from_le_bytes(reply.bytes[..4].try_into().unwrap()),
+            if failed { EX_ILLEGAL_STATE } else { 0 }
+        );
+        assert_eq!(owner.active(), !failed);
+        assert_eq!(app.sent.borrow().len(), if failed { 0 } else { 2 });
+        if died {
+            owner.died(u64::from(THREAD) + 1);
+            assert!(owner.active());
+            owner.died(THREAD.into());
+            owner.died(THREAD.into());
+            assert!(!owner.active());
+        }
+        assert!(owner.drained().is_err());
+        assert_eq!(owner.state, State::Lost);
+        assert_eq!(*app.forgotten.borrow(), [(THREAD, died)]);
+        assert!(owner.finish().is_err());
+    }
 }
