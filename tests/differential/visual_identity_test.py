@@ -275,6 +275,16 @@ class VisualIdentity(unittest.TestCase):
             segment = ((stride * height * 4 + 16383) // 16384) * 16384
             self.assertEqual(geometry(segment), (width, height, stride))
 
+    def test_preview_uses_the_supplied_display(self):
+        geometry = DOMAIN["snapshot_geometry"]
+        segment = 720 * 1280 * 4
+        self.assertIsNone(geometry(segment))
+        self.assertEqual(geometry(segment, width=720, height=1280), (720, 1280, 720))
+        self.assertEqual(geometry(segment * 4, 720, 1280), (1440, 2560, 1440))
+        # Multiple scales of a tiny display occupy the same 16 KiB segment.
+        self.assertIsNone(geometry(16384, 20, 30))
+        self.assertIsNone(geometry(0, 0, 1280))
+
     def test_preview_requires_producer_and_private_memory(self):
         for producer in (123, 124):
             with self.subTest(producer=producer), tempfile.TemporaryDirectory() as temporary:

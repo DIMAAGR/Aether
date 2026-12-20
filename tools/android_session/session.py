@@ -2784,18 +2784,20 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     print(f"{title} presented {len(frames)} Android frames", flush=True)
 
 
-def snapshot_geometry(segment_bytes):
+def snapshot_geometry(segment_bytes, width=1080, height=2400):
     """Resolve a unique (width, height, stride) for a whole RGBX snapshot.
 
     r1 CompatModePackages.getScalingFactor offers 0.9 down to 0.3; the app's
     extent is the display divided by the factor, rounded half up, with the
     stride aligned to four pixels.
     """
+    if width <= 0 or height <= 0:
+        return None
     geometry = None
     for factor in (1, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3):
-        w, h = int(1080 / factor + 0.5), int(2400 / factor + 0.5)
+        w, h = int(width / factor + 0.5), int(height / factor + 0.5)
         stride = (w + 3) & ~3
-        if (stride * h * 4 + 16383) & ~16383 == segment_bytes:
+        if ((stride * h * 4 + 16383) & ~16383) == segment_bytes:
             if geometry is not None:
                 return None
             geometry = w, h, stride

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Parametric snapshot display (19/12/2026)
+
+[Preview unit controls](../../tasks/evidencias/170/geometria.md) passed 16/16 after restoring width and height parameters. A second display and a deliberately ambiguous segment exercise the broker independently of the default profile.
+
 ### AET-170 · Snapshot geometry and visual controls (19/12/2026)
 
 [Stage C evidence](../../tasks/evidencias/170/geometria.md) on `quickcore/aet-169`, base `dba0317a`. The one-shot preview now uses the authorized RGBX dimensions and stride. Layout, panel bounds, Counter crops and pixel comparison account for the two target scales. Swift type checks and offscreen controls passed, including 30 resize transitions. Python unit tests passed 32/32. Rust library tests passed 567 with 5 ignored. Release Clippy passed for default, keystore and counter-audit. The format check reported existing differences in nine untouched Rust files. No Android session, differential verdict, M00 or new build number.

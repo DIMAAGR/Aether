@@ -24,3 +24,7 @@ Os IDs abaixo identificam diretórios locais em `~/.local/share/aether-context-t
 | `cargo fmt --check` | exit 1, desvios preexistentes em nove arquivos Rust, nenhum alterado neste recorte | 215237.pINeSA6K |
 
 Na etapa D, conferir a leitura completa e a revogação do preview, a sequência de Layout, os pixels externos ao painel de Input, o OCR e os cliques do Counter com e sem override. O leitor interativo continua limitado a 1200×2667. O reconhecimento de 14 tamanhos no broker não demonstra apresentação interativa em 14 escalas. Não houve prova diferencial nem aceite.
+
+## Parametrização do display
+
+A revisão de `b9f4fc45` restaurou os parâmetros `width` e `height` de `snapshot_geometry`, com o perfil padrão de 1080×2400. O teste usa também 720×1280 nas escalas 1 e 0,5 e recusa a ambiguidade de 20×30 em um único segmento. `visual_identity_test.py` passou 16/16 (220155.t4ShDQHI). As duas faixas calibradas do Counter pertencem exclusivamente à fixture de auditoria e ao leitor offline. Esse teste não amplia o perfil interativo.
