@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4v** sobre `1bf6a169`. [Idioma e direção do layout](../../tasks/evidencias/169/vinculo-g12.md), 640 aprovados e oito ignorados. G12.4w · construir a configuração inicial sem importar a estrutura da referência.
+
 20/12 · **G12.4u** sobre `03cc2d51`. [Entrada e modo de interface do produto](../../tasks/evidencias/169/vinculo-g12.md), 638 aprovados e oito ignorados. G12.4v · resolver idioma e direção do layout do usuário visual.
 
 20/12 · **G12.4t** sobre `ae277e0a`. [Densidade estável da imagem](../../tasks/evidencias/169/vinculo-g12.md), 636 aprovados e oito ignorados. G12.4 · compor campos de entrada e cor segundo o perfil de dispositivos, além de localizar preferências de idioma e modo de interface.

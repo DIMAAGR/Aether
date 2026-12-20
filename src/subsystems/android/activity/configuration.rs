@@ -201,6 +201,54 @@ impl GrammaticalGender {
 }
 
 impl Configuration {
+    /// Settings.System.adjustConfigurationForUser retains the inherited list
+    /// only when the setting is absent. Accept canonical language[-region]
+    /// tags for the r1 ULocale fast path. Other scripts need ICU resolution.
+    pub(crate) fn apply_locales(
+        &mut self,
+        setting: Option<&str>,
+        force_rtl: bool,
+    ) -> io::Result<()> {
+        let input = setting.unwrap_or(&self.locales).trim_end_matches(',');
+        let mut locales = String::new();
+        let mut rtl = force_rtl;
+        if !input.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            let mut tags = input.split(',').peekable();
+            while let Some(tag) = tags.next() {
+                if !seen.insert(tag) {
+                    continue;
+                }
+                let (language, region) = tag
+                    .split_once('-')
+                    .map_or((tag, None), |(l, r)| (l, Some(r)));
+                if region
+                    .is_some_and(|r| r.len() != 2 || !r.bytes().all(|b| b.is_ascii_uppercase()))
+                {
+                    return Err(ErrorKind::Unsupported.into());
+                }
+                let right_to_left = match language {
+                    "ar" | "he" | "fa" => true,
+                    "en" | "es" | "pt" | "zh" | "ja" | "ko" | "de" | "fr" | "it" | "ru" | "nl"
+                    | "pl" | "th" | "tr" => false,
+                    _ => return Err(ErrorKind::Unsupported.into()),
+                };
+                if locales.is_empty() {
+                    rtl |= right_to_left;
+                }
+                locales.push_str(tag);
+                // LocaleList appends according to the original position,
+                // even when all remaining entries are duplicates.
+                if tags.peek().is_some() {
+                    locales.push(',');
+                }
+            }
+        }
+        self.screen_layout = (self.screen_layout & !0xc0) | if rtl { 0x80 } else { 0x40 };
+        self.locales = locales;
+        Ok(())
+    }
+
     /// Rectangular SDR product with no Android hardware input devices.
     /// Host window events do not advertise a physical touchscreen or keys.
     pub(crate) fn apply_visual_policy(
@@ -345,6 +393,31 @@ impl CompatibilityInfo {
 mod tests {
     use super::*;
     use crate::android::{package::permission_decl::test_manifest, permissions::Permissions};
+
+    #[test]
+    fn locale_projection_preserves_other_bits_and_uses_the_first_tag() {
+        let mut c = Configuration {
+            locales: "ar-EG".into(),
+            screen_layout: 0x151,
+            ..Default::default()
+        };
+        c.apply_locales(None, false).unwrap();
+        assert_eq!(c.screen_layout, 0x191);
+        assert_eq!(c.locales, "ar-EG");
+        c.apply_locales(Some("pt-BR,ar,pt-BR"), false).unwrap();
+        assert_eq!(c.locales, "pt-BR,ar,");
+        assert_eq!(c.screen_layout, 0x151);
+        let original = c.clone();
+        for invalid in ["en-US,fa-Cyrl", "en_US", "pt-br", "en,,he"] {
+            assert!(c.apply_locales(Some(invalid), false).is_err());
+            assert_eq!(c, original);
+        }
+        c.apply_locales(Some(""), true).unwrap();
+        assert!(c.locales.is_empty());
+        assert_eq!(c.screen_layout, 0x191);
+        c.apply_locales(None, false).unwrap();
+        assert_eq!(c.screen_layout, 0x151);
+    }
 
     #[test]
     fn visual_policy_uses_only_effective_input_and_night_state() {

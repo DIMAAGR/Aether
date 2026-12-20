@@ -214,6 +214,9 @@ impl InitialActivity {
             binding,
             provider: settings,
         } = session;
+        profile
+            .configuration
+            .apply_locales(binding.system_locales.as_deref(), binding.force_rtl)?;
         profile.configuration.apply_visual_policy(
             binding.has_soft_input,
             binding.ui_mode_type,
@@ -464,6 +467,8 @@ mod tests {
             let profile = VisualProfile {
                 display,
                 configuration: Configuration {
+                    screen_layout: 0,
+                    locales: "en-US".into(),
                     keyboard: 0,
                     keyboard_hidden: 0,
                     hard_keyboard_hidden: 0,

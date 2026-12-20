@@ -118,6 +118,8 @@ impl Store {
 
 /// One user snapshot. Only core is sent in the CoreSettingsObserver bundle.
 pub(crate) struct BindingSettings {
+    pub(crate) force_rtl: bool,
+    pub(crate) system_locales: Option<String>,
     pub(crate) has_soft_input: bool,
     pub(crate) ui_mode_type: i32,
     pub(crate) night_mode: i32,
@@ -152,6 +154,10 @@ impl SettingsAuthority {
             defaults.default_night_mode
         };
         Ok(BindingSettings {
+            // ActivityTaskManagerService.retrieveSettings takes the
+            // decision from Global before Configuration.setLayoutDirection.
+            force_rtl: self.global.int_setting("debug.force_rtl", 0)? != 0,
+            system_locales: system.get("system_locales").map(text).transpose()?,
             has_soft_input: secure
                 .get("default_input_method")
                 .is_some_and(|v| !v.is_empty()),
@@ -302,6 +308,23 @@ mod tests {
     use super::*;
     use CoreSetting::{Float, Integer};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn locales_distinguish_an_absent_user_setting_from_an_empty_list() {
+        let authority = SettingsAuthority::new(
+            store(&[("debug.force_rtl", Some("-1"))]),
+            Box::new(|_| None),
+        );
+        let empty = store(&[]);
+        for value in [None, Some(""), Some("pt-BR,en-US")] {
+            let system = store(&[("system_locales", value)]);
+            let binding = authority
+                .binding_settings(&empty, &system, &empty, &image_defaults())
+                .unwrap();
+            assert!(binding.force_rtl);
+            assert_eq!(binding.system_locales.as_deref(), value);
+        }
+    }
 
     #[test]
     fn only_completed_setup_selects_the_user_night_mode() {
