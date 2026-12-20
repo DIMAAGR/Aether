@@ -527,6 +527,20 @@ impl SurfaceFlinger<'_> {
         }
     }
 
+    // A descriptorless transaction must belong to the offered base or
+    // its current local dialog. Remote panels still supply a fresh fd.
+    fn cached_layers(&self) -> [Option<scene::LayerId>; 2] {
+        let scene = self.windows.scene();
+        let dialog = self.offered.and_then(|id| {
+            if !matches!(self.managed, Some(WindowSlot::Ready(_))) {
+                return None;
+            }
+            let base = scene.windows.iter().find(|w| w.layer == id)?;
+            Some(scene.dialog(base)?.0.layer)
+        });
+        [self.offered, dialog]
+    }
+
     fn submit(
         &mut self,
         call: &Call<'_>,
@@ -548,7 +562,7 @@ impl SurfaceFlinger<'_> {
         let (id, mask) = scene_wire::drawing_target(&mut r)?;
         let (producer, size, reader) = match source {
             Some((pid, size, file)) if call.objects.len() == 7 => (pid, Some(size), Some(file)),
-            None if call.objects.len() == 6 && self.offered == Some(id) => {
+            None if call.objects.len() == 6 && self.cached_layers().contains(&Some(id)) => {
                 let window = self
                     .windows
                     .scene()
@@ -636,9 +650,16 @@ impl SurfaceFlinger<'_> {
             let mut r = Reader::with_objects(call.parcel, call.objects);
             r.interface(LEGACY).map_err(|_| -1)?;
             let (listener, buffer) = scene_wire::drawing::eviction(&mut r).map_err(|_| -1)?;
-            let id = self.offered.ok_or(-1)?;
             let producer = (buffer >> 32) as u32;
-            if !self.windows.scene().may_submit(id, call.uid, producer)
+            let mut owners = self.cached_layers().into_iter().flatten().filter(|&id| {
+                self.windows.scene().may_submit(id, call.uid, producer)
+                    && self
+                        .pending
+                        .get(&id)
+                        .is_some_and(|q| q.listener == listener && q.cached(buffer).is_some())
+            });
+            let id = owners.next().ok_or(-1)?;
+            if owners.next().is_some()
                 || !self
                     .pending
                     .get_mut(&id)

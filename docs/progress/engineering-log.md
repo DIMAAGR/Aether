@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Preserve the local RGBA allocation through cached dialog submissions (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The cached allocation carries its pixel format. Local RGBA reuse preserves in-flight rights. 757 unit tests passed, 18 ignored. Both Clippy profiles passed.
+
 ### AET-169 · Experimental build 77 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.0 build 77. Bench samples session physical footprint and per-process usage with a ten-second idle interval. Scoped the VM walk in the live test to children under test control after ESRCH in the parallel run. Rerun passed 756 library and eight CLI tests. Functional comparison pending.

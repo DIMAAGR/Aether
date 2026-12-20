@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5ad.3a · Reutilização local do buffer de diálogo**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Etapa C. Prosseguir com admissão, relayout e retirada de um diálogo da Activity.
+
 20/12 · [Build 77](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.0. Etapa C, 66/86. Comparação de memória pendente em lote. Prosseguir G12.5ad.3 com reutilização de buffers RGBA e admissão modal.
 
 20/12 · **G12.2af · Memória do processo e da sessão**. [Evidência](../../tasks/evidencias/043/cli.md). Métricas de memória em --bench nos três regimes, sem execução integrada em C. Preparar build 77 e prosseguir G12.5ad.3.

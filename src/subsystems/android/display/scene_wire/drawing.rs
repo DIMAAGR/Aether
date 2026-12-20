@@ -86,7 +86,7 @@ pub(in crate::subsystems::android::display) fn parse(
     what: u64,
     pid: u32,
     size: Option<u64>,
-    cached: impl FnOnce(u64) -> Option<(i32, [i32; 2])>,
+    cached: impl FnOnce(u64) -> Option<(i32, [i32; 2], i32)>,
 ) -> io::Result<Frame> {
     const BUFFER: u64 = 0x200000;
     const CALLBACKS: u64 = 0x20000000;
@@ -213,8 +213,8 @@ pub(in crate::subsystems::android::display) fn parse(
         Some((w, h, s, f, g, id)) if id == buffer => (w, h, s, f, g),
         Some(_) => return Err(invalid()),
         None => {
-            let (g, [w, h]) = cached(buffer).ok_or_else(invalid)?;
-            (w, h, (w + 3) & !3, 2, g)
+            let (g, [w, h], format) = cached(buffer).ok_or_else(invalid)?;
+            (w, h, (w + 3) & !3, format, g)
         }
     };
     r.i64()?; // no barrier
