@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · End managed wakeup reads when the hosted profile lacks Android suspend (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Managed BatteryStats uses r1's terminal read for an absent suspend source. Canonical JNI relink, ELF and ownership checks passed. Release tests passed 744 with 18 ignored and both Clippy profiles passed. Runtime confirmation pending.
+
 ### AET-169 · Load Vision only for OCR and compare the captured virtual keyboard reply (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). A local key exposed one byte of generation difference across 6744 bytes. Both capture attempts failed overall, the second on seven uncaught managed exceptions. No acceptance. 744 tests passed, 18 ignored. The selected offline comparison, formatting and Clippy passed.

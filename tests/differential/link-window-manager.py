@@ -331,7 +331,9 @@ def main():
                     "    if (android::register_android_window_ScreenCapture(env) != 0 || "
                     "env->ExceptionCheck()) return JNI_ERR;\n" + private))
                 if args.canonical_runtime:
-                    arguments.append("-DAETHER_SDR_OUTPUT")
+                    arguments.extend(["-DAETHER_SDR_OUTPUT", "-DAETHER_NO_SUSPEND_EVENTS"])
+                    rails = source.with_name("register_battery_rails.cpp")
+                    (stage / rails).write_bytes((ROOT / rails).read_bytes())
                     # The hosted product has no Android thermal HAL. Keep the
                     # framework's own AppOps and permission enforcement.
                     hardware = source.with_name("hardware_properties.cpp")

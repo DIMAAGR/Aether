@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.9 · Fim da leitura de despertares**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). JNI canônico recompilado e auditado. Confirmar na etapa D. Próxima exceção gerenciada em ExternalCaptureStateTracker.connect. G12.5ab independente.
+
 20/12 · **G10.3ae · Tecla local e comparação do Parcel**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Duas referências de teclado reprovadas. Tecla e 6744 bytes coletados na segunda, diferença de geração registrada. Três falhas gerenciadas anteriores ausentes nesta amostra, duas de rede e sete exceções continuam. Primeiro erro em BatteryStatsService.nativeWaitWakeup. G12.5ab permanece independente.
 
 20/12 · **G12.5aa · Admissão anterior à política de janela**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Abertura de diálogo continua bloqueada até G12.5ab–ad. Em paralelo a referência de teclado 205532 ficou incompleta antes da tecla. Tratar aquisição de OCR no laboratório.
