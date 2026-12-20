@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5a](../../tasks/evidencias/169/janelas-g12.md#identidade-da-sessão) · Controles locais de UID, PID e entrega oneway na sessão de janelas. Roteamento no compositor pendente.
+
 [AET-169/170 · G12.4i](../../tasks/evidencias/169/vinculo-g12.md#densidade-do-dispositivo) · CompatibilityInfo da captura reproduzido com densidade de dispositivo parametrizada. Propriedades reais e entrega pendentes.
 
 [AET-169 · Build 60](../../tasks/evidencias/169/regimes.md#build-60) · Estado de permissões em memória para o Counter e a Calculadora. Sem persistência, concessão em tempo de execução ou despacho pelo processo.

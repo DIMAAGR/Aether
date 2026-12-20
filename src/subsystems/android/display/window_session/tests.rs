@@ -121,10 +121,16 @@ impl<'r> Bench<'r> {
         }
     }
 
-    fn call_as(&mut self, uid: u32, code: u32, (bytes, objects): &(Vec<u8>, Vec<u64>)) -> Answer {
+    fn call_as(
+        &mut self,
+        uid: u32,
+        pid: u32,
+        code: u32,
+        (bytes, objects): &(Vec<u8>, Vec<u64>),
+    ) -> Answer {
         let call = Call {
             node: SESSION_NODE,
-            pid: PID,
+            pid,
             security_context: b"",
             code,
             uid,
@@ -136,12 +142,15 @@ impl<'r> Bench<'r> {
             display: display(),
             next_node: &mut self.next_node,
         };
-        self.sessions
-            .answer(SESSION_NODE, (UID, PID), &call, &mut compositor)
+        self.sessions.answer((UID, PID), &call, &mut compositor)
     }
 
     fn call(&mut self, code: u32, request: &(Vec<u8>, Vec<u64>)) -> Answer {
-        self.call_as(UID, code, request)
+        let pid = match code {
+            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO => 0,
+            _ => PID,
+        };
+        self.call_as(UID, pid, code, request)
     }
 }
 
@@ -293,7 +302,7 @@ fn only_the_activity_of_a_started_process_adds_one_window() {
     let mut bench = Bench::new(&app);
     // Another uid on the session.
     assert_eq!(
-        exception(&bench.call_as(UID + 1, ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        exception(&bench.call_as(UID + 1, PID, ADD_TO_DISPLAY_AS_USER, &received("54"))),
         EX_SECURITY
     );
     // A token that is not the activity's.
@@ -378,5 +387,42 @@ fn the_window_goes_with_its_client_or_its_session() {
         .released(SESSION_NODE + 1, &mut bench.windows);
     assert_eq!(bench.sessions.windows.len(), 1, "another session");
     bench.sessions.released(SESSION_NODE, &mut bench.windows);
+    assert!(bench.sessions.windows.is_empty());
+}
+
+#[test]
+fn delivery_mode_and_session_owner_are_checked_before_mutation() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    for pid in [0, PID + 1] {
+        assert_eq!(
+            exception(&bench.call_as(UID, pid, ADD_TO_DISPLAY_AS_USER, &received("54"))),
+            EX_SECURITY
+        );
+    }
+    assert!(bench.sessions.windows.is_empty());
+    assert_eq!(bench.next_node, FIRST_NODE);
+    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    for (code, id, pid) in [
+        (RELAYOUT, "61", PID + 1),
+        (REMOVE, "80", PID + 1),
+        (REMOVE, "80", 0),
+        (FINISH_DRAWING, "64", PID),
+        (SET_ON_BACK_INVOKED_CALLBACK_INFO, "59", PID),
+    ] {
+        assert_eq!(
+            exception(&bench.call_as(UID, pid, code, &received(id))),
+            EX_SECURITY
+        );
+    }
+    assert_eq!(
+        exception(&bench.call_as(UID + 1, 0, FINISH_DRAWING, &received("64"))),
+        EX_SECURITY
+    );
+    assert_eq!(bench.sessions.windows.len(), 1);
+    assert!(!bench.sessions.windows[0].laid_out);
+    bench.call(RELAYOUT, &received("61"));
+    assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+    bench.call(REMOVE, &received("80"));
     assert!(bench.sessions.windows.is_empty());
 }

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Window session identity (19/12/2026)
+
+[Window session tests](../../tasks/evidencias/169/janelas-g12.md#identidade-da-sessão) now exercise the broker's one-way PID and reject synchronous calls from another PID with the same UID. Both Clippy profiles and 595 library tests passed, eight ignored.
+
 ### AET-169 and AET-170 · Application density (19/12/2026)
 
 [The initial model](../../tasks/evidencias/169/vinculo-g12.md#densidade-do-dispositivo) produced 467 instead of 178. Separating device density from the logical display reproduced all compatibility fields with the default device density input. Both Clippy profiles and 594 library tests passed, eight ignored. Real session properties remain unverified.

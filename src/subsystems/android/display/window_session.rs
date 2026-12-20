@@ -242,17 +242,22 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .find(|window| (window.session, window.client) == (session, client))
     }
 
-    /// A call to the session node `session`, which `owner` (uid and pid)
-    /// opened. A one-way call has no caller pid; its uid must still be the
-    /// owner's.
+    /// The manager resolved the owner of call.node. context_transport
+    /// supplies pid zero only for one-way calls. Keep the owner's pid for
+    /// the actual window operations, including the drawn notification.
     pub(super) fn answer(
         &mut self,
-        session: u64,
         owner: (u32, u32),
         call: &Call<'_>,
         compositor: &mut Compositor<'_, '_>,
     ) -> Answer {
-        let result = if call.uid != owner.0 {
+        let session = call.node;
+        let one_way = matches!(
+            call.code,
+            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO
+        );
+        let expected_pid = if one_way { 0 } else { owner.1 };
+        let result = if owner.1 == 0 || call.uid != owner.0 || call.pid != expected_pid {
             Err(refused(EX_SECURITY, "not the session's process"))
         } else {
             self.dispatch(session, owner, call, compositor)
