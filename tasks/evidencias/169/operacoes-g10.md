@@ -94,3 +94,7 @@ G9 Counter e G10 Calculadora mostram a mesma distribuição por app. Uma chamada
 ## G10.3l · Modo de toque sob demanda no display do app
 
 G9 Counter e G10 org.fossify.math em binder-count-capture-g9.tsv e binder-count-discover-g10.tsv registram 4, 41 e 73 de IWindowManager na abertura, sem 42 ou 44. Em r1, ViewRootImpl.java 6965–6986 e 8914–8921 solicita a transição conforme a entrada. Não antecipar pelo tipo de tecla ou movimento. O pedido usa a conexão já concedida e o retorno finished. Sem novo serviço, canal ou consulta no início. Em D observar mudanças de foco e navegação por teclado e toque.
+
+## G10.3m · Fontes pré-instaladas no vínculo visual
+
+Não houve chamada IFontManager nas contagens G9 e G10. O ramo ui_start do worker (app_worker.rs, src/hosted.rs e tests/differential/m03.rs 1551–1578, 2986–2996) publica os ativos já verificados no perfil visual. ActivityThread 7286–7292 e Typeface 1361–1382 aceitam o mapa nulo. [Inspeção G12.4ab](vinculo-g12.md). Não antecipar a fachada font ou exportar uma região de outro domínio para esse consumidor. Atualização de fontes e clientes de memória compartilhada precisam de evidência própria.
