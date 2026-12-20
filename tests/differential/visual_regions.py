@@ -17,6 +17,12 @@ STEPS = {"hello": {"first": "hello", "close": "hello"},
          "input": {"first": "input-unicode"}, "layout": {"first": "layout-initial", "close": "layout-end"}}
 
 
+def window_extent(trace):
+    """Require a single presenter geometry for the full-size captures."""
+    extent, = re.findall(r"^window=[1-9]\d* source=APK RGBX=(\d+x\d+)$", trace, re.M)
+    return extent
+
+
 def compare(tool, batch, output=None):
     paths = sorted(batch.rglob("summary.json"))
     if not paths:
@@ -30,15 +36,16 @@ def compare(tool, batch, output=None):
         steps = dict(STEPS[name])
         if row.get("keyboard"):
             steps["typed"] = "input-typed"
+        trace = (folder / "preview.stdout").read_text()
+        extent = window_extent(trace)
         for label, step in steps.items():
             image = folder / f"drawable-{label}.png"
             if label == "before" and not image.exists():
                 continue
-            trace = (folder / "preview.stdout").read_text()
             frame = re.search(rf"^drawable evidence={label} frame=(\d+)$", trace, re.M)
             if not frame or not re.search(rf"^presented={frame[1]} time=", trace, re.M):
                 raise ValueError("missing presentation receipt")
-            data = json.loads(subprocess.check_output([tool, name, reference(step), image], timeout=20))
+            data = json.loads(subprocess.check_output([tool, name, reference(step), image, extent], timeout=20))
             zones = dict(zip(["outside"] + ZONES[name], (r for r in data if r["count"]), strict=True))
             if sum(r["count"] for r in zones.values()) != 1080 * 2400:
                 raise ValueError("incomplete grid")

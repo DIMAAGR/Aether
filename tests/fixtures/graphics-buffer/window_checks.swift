@@ -9,6 +9,13 @@ struct WindowChecks {
             liveResize()
             return
         }
+        for (full, initial, landscape) in [(SIMD2(1080, 2400), 1730, 680), (SIMD2(1200, 2667), 1920, 750)] {
+            for (w, h, y) in [(300, 480, initial), (480, 480, full.x), (720, 450, landscape), (252, 560, full.y)] {
+                let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+                precondition(PresentationArea.canvas(for: bounds, full: full) == SIMD2(full.x, y))
+            }
+            precondition(PresentationArea.canvas(for: .zero, full: full) == nil)
+        }
         for order: [DisplayReceipt.Signal] in [[.display(42), .gpu(true)], [.gpu(true), .display(42)]] {
             var receipt = DisplayReceipt()
             precondition(receipt.accept(order[0]) == .wait)
@@ -85,12 +92,11 @@ struct WindowChecks {
             }
             return true
         }
-        precondition(PresentationArea.canvas(for: .zero) == nil)
         for scale in [1,2] {
             layer.contentsScale = CGFloat(scale)
             for (w,h,x,y) in sizes {
                 let bounds = CGRect(x: 0, y: 0, width: w, height: h)
-                precondition(PresentationArea.canvas(for: bounds) == SIMD2(x,y))
+                precondition(PresentationArea.canvas(for: bounds, full: SIMD2(1200, 2667)) == SIMD2(x,y))
                 PresentationArea.layout(layer, in: bounds, waiting: true)
                 precondition(layer.frame == bounds && layer.contentsGravity == .resizeAspectFill)
                 precondition(filled(w,h,scale), "uncovered edge during live resize")

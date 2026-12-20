@@ -1,6 +1,6 @@
 # AET-169 — QuickCore como autoridade fundamental do ambiente hospedado
 
-**Estado:** fase 1 (investigação) aberta em 19/12/2026. Decisão: [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado). Subordinada ao [ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk) e aplicada pelo método de transição do [ADR 077](../docs/decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação). Frente estrutural de longo prazo do Pós-M06. Não amplia o escopo de builds já em andamento.
+**Estado:** etapa C em `quickcore/aet-169` em 19/12/2026. G9.9 implementado em isolamento. A [AET-170](170-configuracao-de-compatibilidade.md) prepara a nova referência. A composição operacional e as etapas D–G continuam abertas. Decisão: [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado). Subordinada ao [ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk) e aplicada pelo método de transição do [ADR 077](../docs/decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação). Frente estrutural de longo prazo do Pós-M06. Não amplia o escopo de builds já em andamento.
 
 ## Pedido do mantenedor (19/12/2026)
 

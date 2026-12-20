@@ -241,7 +241,7 @@ class VisualIdentity(unittest.TestCase):
                 for bad in (app.replace(" 10 ", " 10 x "), f"{app}\n{app}", app.removesuffix(" 36"),
                             app.replace(" 36", " 036"), app.replace(" 36", " 0"),
                             app.replace("org.fossify.math ", "dev.aether.probes.math "),
-                            next(iter(open(DOMAIN["VISUAL_ROOT"] / "verified.lock"))).strip()):
+                            (DOMAIN["VISUAL_ROOT"] / "verified.lock").read_text().splitlines()[0]):
                     table.write_text(bad + "\n")
                     with self.assertRaises((RuntimeError, ValueError)):
                         scope["admitted_rows"]()
@@ -257,6 +257,23 @@ class VisualIdentity(unittest.TestCase):
                 (path / "hello.apk").write_bytes(payload)
                 with self.assertRaisesRegex(ValueError, "unexpected signed APK"):
                     DOMAIN["verify_activity"](path, digest)
+
+    def test_preview_geometry_includes_row_padding(self):
+        geometry = DOMAIN["snapshot_geometry"]
+        for width, height, stride in ((1080, 2400, 1080), (1200, 2667, 1200),
+                                      (1271, 2824, 1272), (3600, 8000, 3600)):
+            segment = (stride * height * 4 + 16383) & ~16383
+            self.assertEqual(geometry(segment), (width, height, stride))
+            for invalid in (segment - 1, segment + 16384):
+                self.assertIsNone(geometry(invalid))
+        self.assertIsNone(geometry(0))
+        # Independent harness factors, including every padded stride.
+        from visual_frames import DISPLAY, FACTORS
+        for factor in FACTORS:
+            width, height = (int(n / factor + 0.5) for n in DISPLAY)
+            stride = 4 * ((width + 3) // 4)
+            segment = ((stride * height * 4 + 16383) // 16384) * 16384
+            self.assertEqual(geometry(segment), (width, height, stride))
 
     def test_preview_requires_producer_and_private_memory(self):
         for producer in (123, 124):

@@ -762,7 +762,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         view.presentedSize = CGSize(width: width, height: height)
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout" {
-            layoutProbe.advance(window, size: SIMD2(width, height))
+            layoutProbe.advance(window, size: SIMD2(width, height), full: full)
         }
         #endif
     }

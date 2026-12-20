@@ -1,0 +1,26 @@
+# AET-170 · Geometria no laboratório, 19/12/2026
+
+Etapa C sobre `dba0317a`, macOS 27.0 (26A428) ARM64, Swift 6.4, Python 3.11.6, Rust 1.100.1. Sem boot Android, coleta de tela ou entrega de binário. Os resultados abaixo são locais.
+
+## Fluxos e controles
+
+- `activity preview` chama `activity::preview` com `hold=None`. A sessão do laboratório seleciona `live.swift` e `surface.swift`. O SF envia um fd somente leitura e o PID. O broker autoriza o segmento, copia apenas os bytes RGBX com stride alinhado a quatro pixels e fecha stdin após a cópia. O leitor exige a quantidade exata. O log precisa confirmar as dimensões e a revogação. Não há canal de eventos, recibo do Metal nem passagem por `frame_reader.h`. Preservado o protocolo do SF.
+- O teste do broker confirmou as 14 geometrias distintas em segmentos de 16 KiB, incluindo 1080×2400, 1200×2667 e 1271×2824 com stride 1272. Tamanhos inválidos, arquivo comum e PID incorreto permanecem recusados.
+- `activity run` usa o canal interativo. Os unitários confirmaram que as janelas de 300×480, 480×480, 720×450 e 252×560 pontos pedem alturas 1730, 1080, 680 e 2400 na largura 1080 e 1920, 1200, 750 e 2667 na largura 1200. O controle fora da tela preserva as 30 transições históricas, inclusive a detecção de margens vazias. O roteiro Layout avança pelo recibo. A pose do painel já chega em pixels do Canvas.
+- A comparação por região exige uma única geometria de janela e o PNG correspondente. A grade de 1080×2400, os limites de tinta, os erros RGB e os limites de posição permanecem. A máscara secundária de OCR do Input conserva o requisito de retângulo cheio. O Counter usa as faixas do leitor offline, 1080×129 em y=1066 ou 1200×144 em y=1184, e recusa troca no meio da sequência.
+
+## Reprodução e saídas
+
+Os IDs abaixo identificam diretórios locais em `~/.local/share/aether-context-tools/logs/run-20261219-<id>`, com argv, stdout, stderr e exit. O subprocesso de `evidence-run` restaurou a umask 022 do chamador. Os comandos Swift usam `xcrun swiftc -warnings-as-errors`, as fixtures de `tests/fixtures/graphics-buffer` e o backend de `src/platforms/macos`.
+
+| Verificação | Resultado | ID |
+| --- | --- | --- |
+| Tipos de surface + live e android_window + drawable_evidence com AETHER_DRAWABLE_EVIDENCE e frame_reader.h | exit 0 | 215226.fiBjKsvK, 215228.VEt2CmQV |
+| Compilação AETHER_WINDOW_CHECKS conforme v6-metal-build, execução simples e com `--resize` | exit 0 | 215229.jF1OKR6T, 215231.4yEslgW0, 215526.mxo9ym1R |
+| Tipos de compare_regions, counter_clicks offline e read_drawable | exit 0 | 215413.3tOIrFx0, 215415.4yU2vByi, 215525.3XnUzZMm |
+| `python3 tests/differential/<nome>_test.py` para visual_identity, visual_layout, visual_ownership, visual_replay e counter_clicks | 15 + 4 + 4 + 2 + 7 aprovados | 215521.b1oV5cuT, 215525.hbmTbXzO, 215525.4P3izdsM, 215525.XAWovJu2, 215416.pUZ0SQFD |
+| `CARGO_INCREMENTAL=0 cargo test --release --features keystore --lib` | 567 aprovados, 5 ignorados | 215253.Yp8zvF1P |
+| `CARGO_INCREMENTAL=0 cargo clippy --release --all-targets` com `-- -D warnings`, padrão, keystore e counter-audit | exit 0 nas três configurações | 215239.RbQlMF4a, 215240.iZGe6SoK, 215416.uOj9rimG |
+| `cargo fmt --check` | exit 1, desvios preexistentes em nove arquivos Rust, nenhum alterado neste recorte | 215237.pINeSA6K |
+
+Na etapa D, conferir a leitura completa e a revogação do preview, a sequência de Layout, os pixels externos ao painel de Input, o OCR e os cliques do Counter com e sem override. O leitor interativo continua limitado a 1200×2667. O reconhecimento de 14 tamanhos no broker não demonstra apresentação interativa em 14 escalas. Não houve prova diferencial nem aceite.

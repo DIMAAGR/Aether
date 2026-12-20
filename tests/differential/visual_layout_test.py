@@ -3,6 +3,7 @@
 import unittest
 
 from visual_cohort import initial_layout
+from visual_regions import window_extent
 from visual_frames import layout_sequence, whole_extent
 
 
@@ -11,6 +12,14 @@ def resizes(*sizes):
 
 
 class VisualLayout(unittest.TestCase):
+    def test_pixel_comparison_uses_one_presenter_extent(self):
+        for size in ("1080x2400", "1200x2667"):
+            marker = f"window=55 source=APK RGBX={size}\n"
+            self.assertEqual(window_extent(marker + "revoked\n"), size)
+            for invalid in ("", marker * 2, marker.replace("55", "0"), marker.replace("APK", "other")):
+                with self.assertRaises(ValueError):
+                    window_extent(invalid)
+
     def test_whole_extent_is_the_display_at_an_r1_scale(self):
         for size in ("1080x2400", "1200x2667", "2160x4800"):
             self.assertTrue(whole_extent(size), size)

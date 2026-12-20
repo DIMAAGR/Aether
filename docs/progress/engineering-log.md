@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Snapshot geometry and visual controls (19/12/2026)
+
+[Stage C evidence](../../tasks/evidencias/170/geometria.md) on `quickcore/aet-169`, base `dba0317a`. The one-shot preview now uses the authorized RGBX dimensions and stride. Layout, panel bounds, Counter crops and pixel comparison account for the two target scales. Swift type checks and offscreen controls passed, including 30 resize transitions. Python unit tests passed 32/32. Rust library tests passed 567 with 5 ignored. Release Clippy passed for default, keystore and counter-audit. The format check reported existing differences in nine untouched Rust files. No Android session, differential verdict, M00 or new build number.
+
 ### AET-170 · Compat configs of the active APEXes, and the ART specialization gap (19/12/2026)
 
 On branch `quickcore/aet-169`. [AET-170](../../tasks/170-configuracao-de-compatibilidade.md)

@@ -7,7 +7,13 @@ import Vision
 
 // AET-069, Counter at 420 dpi. The text spans [0,1081][1080,1193] in the
 // reference. Read only the projected band above the Increment button.
-private let band = CGRect(x: 0, y: 1184, width: 1200, height: 144)
+private func countBand(_ width: Int, _ height: Int) -> CGRect? {
+    switch (width, height) {
+    case (1080, 2400): return CGRect(x: 0, y: 1066, width: 1080, height: 129)
+    case (1200, 2667): return CGRect(x: 0, y: 1184, width: 1200, height: 144)
+    default: return nil
+    }
+}
 
 private func readCount(_ image: CGImage) throws -> (Int, String) {
     for level: VNRequestTextRecognitionLevel in [.fast, .accurate] {
@@ -35,7 +41,8 @@ final class CounterClicks {
     private var last: Data?
     private var expected = 0
     private var finished = false
-    private let pitch = 4864 // 1200 BGRA pixels aligned to 256 bytes.
+    private var region: CGRect?
+    private var pitch = 0
     // AET-152: click count and a random gap range, validated by the Core.
     private let target: Int
     private let gap: ClosedRange<Int>
@@ -70,24 +77,24 @@ final class CounterClicks {
     // only after BOTH command completion and a positive presentation receipt.
     func encode(_ command: MTLCommandBuffer, _ target: MTLTexture) -> Bool {
         guard !finished else { return true }
-        guard target.width == 1200, target.height == 2667, target.pixelFormat == .bgra8Unorm else {
-            return false
-        }
-        let bytes = pitch * Int(band.height)
+        guard let band = countBand(target.width, target.height),
+              region == nil || region == band, target.pixelFormat == .bgra8Unorm else { return false }
         if buffer == nil {
-            buffer = target.device.makeBuffer(length: bytes, options: .storageModeShared)
+            region = band
+            pitch = (target.width * 4 + 255) & ~255
+            buffer = target.device.makeBuffer(length: pitch * Int(band.height), options: .storageModeShared)
         }
         guard let buffer, let copy = command.makeBlitCommandEncoder() else { return false }
         copy.copy(from: target, sourceSlice: 0, sourceLevel: 0,
                   sourceOrigin: MTLOrigin(x: 0, y: Int(band.minY), z: 0),
                   sourceSize: MTLSize(width: Int(band.width), height: Int(band.height), depth: 1),
-                  to: buffer, destinationOffset: 0, destinationBytesPerRow: pitch, destinationBytesPerImage: bytes)
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: pitch, destinationBytesPerImage: buffer.length)
         copy.endEncoding()
         return true
     }
 
     func presented(_ window: NSWindow, frame: Int64, time: TimeInterval) {
-        guard !finished, time > 0, let buffer else { return }
+        guard !finished, time > 0, let buffer, let band = region else { return }
         let begin = CACurrentMediaTime()
         let pixels = Data(bytes: buffer.contents(), count: buffer.length)
         guard pixels != last else { return }
@@ -164,12 +171,11 @@ private enum ReadCounter {
             guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw CocoaError(.fileReadCorruptFile) }
             let region: CGRect
-            switch (image.width, image.height) {
-            case (1200, 2667): region = band
-            case (1200, 144): region = CGRect(origin: .zero, size: band.size)
-            case (1080, 2400): region = CGRect(x: 0, y: 1066, width: 1080, height: 129)
-            default: throw CocoaError(.fileReadCorruptFile)
-            }
+            if let band = countBand(image.width, image.height) {
+                region = band
+            } else if (image.width, image.height) == (1200, 144) || (image.width, image.height) == (1080, 129) {
+                region = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            } else { throw CocoaError(.fileReadCorruptFile) }
             guard let strip = image.cropping(to: region) else { throw CocoaError(.fileReadCorruptFile) }
             let (value, text) = try readCount(strip)
             print("\(path) value=\(value) text=\(text)")

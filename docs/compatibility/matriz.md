@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-170 · geometria](../../tasks/evidencias/170/geometria.md) · Etapa C, macOS ARM64. Preview avulso com stride alinhado, controles locais de Canvas em 1080×2400 e 1200×2667. A comparação com Android, os recibos nas duas escalas e a validação do OCR permanecem pendentes.
+
 [AET-149 · build 38](../../tasks/149-confinamento-hospedado.md#resultado-do-build-38) · Sonda de isolamento Android 15 ARM64 em macOS com código nativo do APK no worker confinado: arquivos do host inexistentes, /dev/null aberto, socket EACCES, kill do pai EPERM, biblioteca com `svc #0x80` recusada no carregamento e dados próprios graváveis. Duas sessões simultâneas. CLI 8f560f23, nativo b38eb7e0, matriz 38a 44/44.
 
 [AET-149 · build 37](../../tasks/149-confinamento-hospedado.md#resultado-do-build-37) · Counter Android 15 ARM64 em macOS com identidade visual vinda do registro do Core e worker confinado. CLI 16475b3c92 3/3, nativo e4bf01e855.

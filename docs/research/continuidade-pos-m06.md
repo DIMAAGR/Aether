@@ -1,8 +1,14 @@
 # Continuidade do Pós-M06
 
-Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 18/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
+Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 19/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
 
 ## Ponto de retomada
+
+19/12 · **AET-169 etapa C, AET-170 passo 3 implementado** em `quickcore/aet-169`, base `dba0317a`. O último commit anterior corrigiu a espera da concessão do volume na AET-149. A investigação parou na escolha de `--visual-preview`. Sem alterações rastreadas na retomada, `website/` local preservado. Última sessão fixada `20261219-231814-art-specialization`, exit 3 por tela bloqueada.
+
+- O preview usa `live.swift`. A geometria vem do segmento autorizado. Corrigidos também Layout, Input, Counter e comparador. [Comandos e resultados](../../tasks/evidencias/170/geometria.md). Sem bateria funcional. Pós-M06 em 210/407, 2/29 tarefas encerradas. AET-169 em 54/86.
+- Seguir com G10.3, distinguindo classes da B2, nomes publicados e aquisição real na AET-125. G10.2 requer chamadas observadas. G9.8 depende de G12. Híbrido e QuickCore ainda recusados até a composição G11/G12. Não iniciar D por serviço.
+- AET-170 mantém 1b(b) em lote próprio, passo 6 parcial, controles com override e nova captura pendentes. O total de IDs depende dos APEX ativos. Comparar os IDs, não só a quantidade. M00 somente no encerramento autorizado.
 
 **Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
 

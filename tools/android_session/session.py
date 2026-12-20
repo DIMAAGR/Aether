@@ -2784,18 +2784,22 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     print(f"{title} presented {len(frames)} Android frames", flush=True)
 
 
-def snapshot_extents(width=1080, height=2400):
-    """RGBX bytes of the display seen at 1 and at each r1 DOWNSCALE factor.
+def snapshot_geometry(segment_bytes):
+    """Resolve a unique (width, height, stride) for a whole RGBX snapshot.
 
     r1 CompatModePackages.getScalingFactor offers 0.9 down to 0.3; the app's
     extent is the display divided by the factor, rounded half up, with the
     stride aligned to four pixels.
     """
-    extents = []
+    geometry = None
     for factor in (1, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3):
-        w, h = int(width / factor + 0.5), int(height / factor + 0.5)
-        extents.append(((w + 3) & ~3) * h * 4)
-    return extents
+        w, h = int(1080 / factor + 0.5), int(2400 / factor + 0.5)
+        stride = (w + 3) & ~3
+        if (stride * h * 4 + 16383) & ~16383 == segment_bytes:
+            if geometry is not None:
+                return None
+            geometry = w, h, stride
+    return geometry
 
 
 def preview_visual(endpoint, app, logs, binary, storage, broker, server, title):
@@ -2812,22 +2816,23 @@ def preview_visual(endpoint, app, logs, binary, storage, broker, server, title):
         meta = os.fstat(fd)
         # The grant states no extent. It is the display at one of the r1
         # compatibility scales (AET-170), recognized by the segment size.
-        sizes = {(extent + 16383) // 16384 * 16384: extent for extent in snapshot_extents()}
-        expected = sizes.get(meta.st_size)
+        geometry = snapshot_geometry(meta.st_size)
         if (endpoint.recv(4, socket.MSG_WAITALL) != struct.pack("<I", app.pid)
                 or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY
-                or stat.S_IFMT(meta.st_mode) or meta.st_nlink or expected is None):
+                or stat.S_IFMT(meta.st_mode) or meta.st_nlink or geometry is None):
             raise RuntimeError("invalid visual frame grant")
+        width, height, stride = geometry
+        expected = stride * height * 4
         with mmap.mmap(fd, expected, access=mmap.ACCESS_READ) as mapping:
             pixels = mapping[:]
     if len(pixels) != expected or app.poll() is not None:
         raise RuntimeError("incomplete or retired visual frame")
     print("Visual RGBX SHA256", hashlib.sha256(pixels).hexdigest(), flush=True)
     activation_event(logs, "visual.snapshot.authorized", app)
-    with process([binary, title], [], logs, "preview") as view:
+    with process([binary, title, str(width), str(height), str(stride)], [], logs, "preview") as view:
         supervise_preview(view, (app, broker, server), storage, pixels, layer=endpoint)
     if app.poll() is not None or not re.fullmatch(
-            r"window=[1-9][0-9]* source=APK RGBX=[1-9][0-9]*x[1-9][0-9]*\nrevoked\n",
+            rf"window=[1-9][0-9]* source=APK RGBX={width}x{height}\nrevoked\n",
             (logs / "preview.stdout").read_text()):
         raise RuntimeError("Visual preview did not complete")
 
