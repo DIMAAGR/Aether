@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5r** sobre `8fac354e`. [Coordenadas de gesto no display ativo](../../tasks/evidencias/169/janelas-g12.md), 669 aprovados e nove ignorados. G12.5s · rotear tecla e toque à conexão da janela local focada. Preservar a confirmação de cena remota nos demais regimes.
+
 20/12 · **G12.5q** sobre `9e246cfa`. [Retorno do canal de entrada no compositor](../../tasks/evidencias/169/janelas-g12.md), 668 aprovados e nove ignorados. G12.5r · corrigir geometria de gestos e conectar entrada local por janela, sem impor listener remoto.
 
 20/12 · **G12.5p** sobre `a9b17065`. [Foco no primeiro desenho local](../../tasks/evidencias/169/janelas-g12.md), 666 aprovados e nove ignorados. G12.5q · integrar respostas do canal e prazo do evento mais antigo à espera existente do compositor.

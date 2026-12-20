@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5r](../../tasks/evidencias/169/janelas-g12.md) · O compositor converte os eixos Q16 pela largura e altura do display admitido antes de verificar o recorte autorizado.
+
 [AET-169 · G12.5q](../../tasks/evidencias/169/janelas-g12.md) · A espera Binder do compositor observa o canal da janela exibida e o prazo do evento mais antigo junto do display e da apresentação.
 
 [AET-169 · G12.5p](../../tasks/evidencias/169/janelas-g12.md) · O primeiro finishDrawing entrega o evento de foco pelo canal da janela local elegível antes de autorizar sua entrada.

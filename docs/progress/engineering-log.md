@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Hosted compositor G12.5r (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Mapped normalized touches through the current display. Preserved reference coordinates and tested cropped, odd, landscape and maximum dimensions. 669 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Hosted compositor G12.5q (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Integrated window responses and the oldest pending deadline into compositor wait. Kept storage revocation exclusive to activity events. 668 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

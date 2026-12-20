@@ -55,6 +55,7 @@ Na referência atual, toda mudança `@Disabled` do framework e dos serviços est
     - Revisão de 19/12 dos consumidores de evidência. O comparador deve exigir o tamanho declarado pela janela e conservar a grade da referência de 1080×2400 e todos os limiares. O OCR auxiliar do Input deve reescalar a busca do cursor sem aceitar buracos no retângulo. Counter deve usar as duas faixas já conhecidas pelo leitor offline, rejeitando mudança de tamanho no meio da sequência. Os controles com drawable real e o OCR permanecem para D.
     - [Evidência local da etapa C](evidencias/170/geometria.md). As marcações do passo 3 registram implementação. A validação funcional com e sem override continua no passo 4.
     - G12.4s da AET-169. Usar o perfil do Core para a geometria lógica de entrada e do preview. Manter o teto de redimensionamento do apresentador e as referências calibradas em controles separados.
+    - [G12.5r da AET-169](evidencias/169/janelas-g12.md). Mapear os gestos normalizados no display lógico da sessão antes de limitar a região autorizada.
     - Sem mudança prevista no worker visual do app: ele recebe a extensão nos pacotes de redimensionamento.
   - [x] 3d. Harnesses diferenciais que fixam 1200×2667 e passam a tirar a extensão do primeiro quadro (`canvas layer=… extent=`). Eles mudam junto com a ativação do passo 2:
     - `visual_frames.py` (tamanho padrão);

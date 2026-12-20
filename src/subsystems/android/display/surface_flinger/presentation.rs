@@ -531,6 +531,7 @@ impl SurfaceFlinger<'_> {
                         gesture(
                             (message & !0xffffffff) | (y << 16) | x,
                             producer,
+                            display,
                             window.region,
                             &mut queue.gesture,
                         )
@@ -796,14 +797,20 @@ fn keyboard_requires_ordered_key_pairs_and_preserves_shift() {
 // The native window supplies normalized Q16 coordinates. The compositor
 // owns the authorized display bounds. The Android dispatcher performs the
 // transform from logical display pixels into the app's buffer space.
-fn gesture(message: i64, pid: u32, region: [i32; 4], active: &mut bool) -> Option<[u8; 13]> {
+fn gesture(
+    message: i64,
+    pid: u32,
+    display: DisplayConfiguration,
+    region: [i32; 4],
+    active: &mut bool,
+) -> Option<[u8; 13]> {
     let bits = message as u64;
     if bits >> 40 != 1 << 23 || pid == 0 {
         return None;
     }
     let action = (bits >> 32) as u8;
-    let x = (((bits & 65535) * 1080) >> 16) as i32;
-    let y = ((((bits >> 16) & 65535) * 2400) >> 16) as i32;
+    let x = (((bits & 65535) * u64::from(display.width)) >> 16) as i32;
+    let y = ((((bits >> 16) & 65535) * u64::from(display.height)) >> 16) as i32;
     if action > 3
         || (action == 0) == *active
         || !(region[0]..region[2]).contains(&x)
@@ -822,17 +829,45 @@ fn gesture(message: i64, pid: u32, region: [i32; 4], active: &mut bool) -> Optio
 
 #[test]
 fn coordinates_and_order_are_scoped_to_the_authorized_region() {
+    let display = DisplayConfiguration::new(1080, 2400, 420).unwrap();
     let full = [0, 0, 1080, 2400];
     let mut active = false;
     let center = i64::MIN | 0x80008000;
-    assert!(gesture(center, 7, [0, 0, 1, 1], &mut active).is_none());
-    let down = gesture(center, 7, full, &mut active).unwrap();
+    assert!(gesture(center, 7, display, [0, 0, 1, 1], &mut active).is_none());
+    let down = gesture(center, 7, display, full, &mut active).unwrap();
     assert_eq!(down[5..9], 540_i32.to_be_bytes());
     assert_eq!(down[9..], 1200_i32.to_be_bytes());
-    assert!(gesture(center, 7, full, &mut active).is_none());
-    assert!(gesture(center | (3 << 32), 7, full, &mut active).is_some());
+    assert!(gesture(center, 7, display, full, &mut active).is_none());
+    assert!(gesture(center | (3 << 32), 7, display, full, &mut active).is_some());
     assert!(!active);
-    assert!(gesture(center | (1 << 32), 7, full, &mut active).is_none());
+    assert!(gesture(center | (1 << 32), 7, display, full, &mut active).is_none());
+}
+
+#[test]
+fn normalized_touches_use_display_coordinates_before_region_checks() {
+    for (w, h) in [(1360, 768), (721, 1281), (16384, 16384)] {
+        let display = DisplayConfiguration::new(w, h, 240).unwrap();
+        let mut active = false;
+        let (x, y) = ((w / 2) as i32, (h / 2) as i32);
+        let center = i64::MIN | 0x80008000;
+        assert!(gesture(center, 17, display, [0, 0, x, y], &mut active).is_none());
+        assert!(!active);
+        let region = [x, y, w as i32, h as i32];
+        let down = gesture(center, 17, display, region, &mut active).unwrap();
+        assert_eq!(down[5..9], x.to_be_bytes());
+        assert_eq!(down[9..], y.to_be_bytes());
+        let up = gesture(
+            i64::MIN | (1 << 32) | 0xffff_ffff,
+            17,
+            display,
+            region,
+            &mut active,
+        )
+        .unwrap();
+        assert_eq!(up[5..9], (w - 1).to_be_bytes());
+        assert_eq!(up[9..], (h - 1).to_be_bytes());
+        assert!(!active);
+    }
 }
 
 #[test]
