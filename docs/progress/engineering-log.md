@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · G10.3a Binder inventory (19/12/2026)
+
+[Static inspection and archived observations](../../tasks/evidencias/169/ofertas-g10.md) identified 92 names for 89 B2 responsibilities. The six preserved build 55 launches each showed 87 offers and no recorded first dispatch for this set. The extractor now preserves dotted service names. Nine Python unit checks passed. Ownership, on-demand activation and release remain open.
+
 ### AET-170 · Parametric snapshot display (19/12/2026)
 
 [Preview unit controls](../../tasks/evidencias/170/geometria.md) passed 16/16 after restoring width and height parameters. A second display and a deliberately ambiguous segment exercise the broker independently of the default profile.

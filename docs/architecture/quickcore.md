@@ -332,7 +332,7 @@ O conteúdo de cada grupo:
 - **G10. Fachadas e ofertas.**
   - `accessibility`, `input_method`, `connectivity`, `network_management` e `voiceinteraction` respondem como um aparelho com a capacidade inativa, com a resposta tirada da referência.
   - As demais fachadas seguem a matriz B2.
-  - As 89 ofertas sob demanda usam o mecanismo da AET-125.
+  - As 89 responsabilidades sob demanda usam o mecanismo da AET-125. A [inspeção G10.3a](../../tasks/evidencias/169/ofertas-g10.md) identificou 92 nomes. Nomes, proprietários e consumidores têm contagens independentes.
 - **G11. Híbrido.**
   - Transferência da periferia pelos `config.disable_*` e pela ausência de recurso, conforme a matriz.
   - Tabela estática de donos por build.
@@ -363,7 +363,7 @@ Reavaliação diante desta arquitetura. O ADR 085 suspende a otimização exclus
 
 | Tarefa | Situação | Diante do QuickCore |
 |---|---|---|
-| [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md) · serviços sob demanda | 3/35 | Passa a ser o mecanismo das 89 ofertas sob demanda e das fachadas (G10). Os itens que só aguardam ofertas do SystemServer viram referência. |
+| [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md) · serviços sob demanda | 3/35 | Passa a ser o mecanismo das 89 responsabilidades sob demanda e das fachadas (G10). Os itens que só aguardam ofertas do SystemServer viram referência. |
 | [AET-146](../../tasks/146-escala.md) · escala e memória | 1/7 | As medidas passam a cobrir os três regimes na etapa G. As medidas exclusivas do SystemServer param. |
 | [AET-148](../../tasks/148-sessao-rust.md) · sessão Rust | 36/36 | Concluída. É a base da composição onde entra o `enum Regime` (G2). |
 | [AET-149](../../tasks/149-confinamento-hospedado.md) · confinamento | 58/68 | Continua. Os workers das autoridades novas recebem o mesmo confinamento e concessões nomeadas. Os processos de app não mudam. |

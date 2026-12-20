@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **AET-169 etapa C, G10.3a** sobre `30632fe8`. [Inspeção e reprodução](../../tasks/evidencias/169/ofertas-g10.md). As 89 responsabilidades têm 92 nomes identificados. Nas seis aberturas do build 55 houve 87 ofertas por sessão para esse grupo e nenhum primeiro despacho observado. A2 preserva nomes com ponto. G10.3 segue aberta. Próximo recorte independente de janela é cruzar A4 com esses nomes, verificar as condições dos cinco ausentes e identificar os proprietários antes de compor as ofertas. Não confundir tentativa de publicação com autorização ou prontidão.
+
+AET-170 em `b9f4fc45` e `30632fe8`. Parâmetros de largura e altura preservados no broker, 16/16 unitários de identidade visual. Geometrias calibradas do Counter restritas à instrumentação. G10.2 aguarda chamadas observadas. Permanecem as pendências da retomada abaixo.
+
 19/12 · **AET-169 etapa C, AET-170 passo 3 implementado** em `quickcore/aet-169`, base `dba0317a`. O último commit anterior corrigiu a espera da concessão do volume na AET-149. A investigação parou na escolha de `--visual-preview`. Sem alterações rastreadas na retomada, `website/` local preservado. Última sessão fixada `20261219-231814-art-specialization`, exit 3 por tela bloqueada.
 
 - O preview usa `live.swift`. A geometria vem do segmento autorizado. Corrigidos também Layout, Input, Counter e comparador. [Comandos e resultados](../../tasks/evidencias/170/geometria.md). Sem bateria funcional. Pós-M06 em 210/407, 2/29 tarefas encerradas. AET-169 em 54/86.

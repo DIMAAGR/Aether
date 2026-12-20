@@ -420,4 +420,4 @@ Reproduzir com target/release/aether test m06 --only v6-temporary --only v6-publ
 
 ## Reavaliação pela AET-169 (19/12/2026)
 
-Esta tarefa passa a fornecer o mecanismo das 89 ofertas sob demanda e das fachadas do regime QuickCore (grupo G10). Os itens que só aguardam ofertas do SystemServer ficam como referência. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).
+Esta tarefa passa a fornecer o mecanismo das [89 responsabilidades sob demanda](evidencias/169/ofertas-g10.md) e das fachadas do regime QuickCore (grupo G10). Os itens que só aguardam ofertas do SystemServer ficam como referência. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

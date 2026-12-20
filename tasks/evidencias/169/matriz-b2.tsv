@@ -165,9 +165,9 @@ SystemServer.java:vpn_management	-	sim	-	vpn_management	-	-	sob demanda	-	a defi
 SystemServer.java:diskstats	-	sim	-	diskstats	-	-	sob demanda	-	a definir no B5	-	-
 SystemServer.java:dynamic_system	-	sim	-	dynamic_system	-	-	sob demanda	-	a definir no B5	-	-
 SystemServer.java:network_time_update_service	-	sim	-	network_time_update_service	-	-	sob demanda	-	a definir no B5	-	-
-SystemServer.java:registry	-	sim	-	registry	-	-	sob demanda	-	a definir no B5	-	-
 SystemServer.java:runtime	-	sim	-	runtime	-	-	sob demanda	-	a definir no B5	-	-
 SystemServer.java:scheduling_policy	-	sim	-	scheduling_policy	-	-	sob demanda	-	a definir no B5	-	-
 SystemServer.java:sec_key_att_app_id_provider	-	sim	-	sec_key_att_app_id_provider	-	-	sob demanda	-	a definir no B5	-	-
 SystemServer.java:system_server_dumper	-	sim	-	system_server_dumper	-	-	sob demanda	-	a definir no B5	-	-
+SystemServer.java:telephony.registry	-	sim	-	telephony.registry	-	-	sob demanda	-	a definir no B5	-	-
 com.android.providers.settings.SettingsProvider	conteudo_dados	sim	-	settings	-	-	exige investigação	1	-	-	roda dentro do system_server (UID 1000); autoridade Rust ou processo ART próprio (quickcore.md, seção 7)

@@ -33,6 +33,12 @@ HOOKS = re.compile(r'public void (onBootPhase|onStart|onUserStarting|onUserUnloc
 SHUTDOWN = re.compile(r'void shutdown\(|onShutdown\(|ACTION_SHUTDOWN')
 
 
+def binder_names(src):
+    # Only Java qualifiers are removable. Dots inside a literal are part of the name.
+    return sorted({x[1:-1] if x.startswith('"') else x.removeprefix("Context.")
+                   for x in BINDER_PUT.findall(src)})
+
+
 def sentence(doc):
     text = " ".join(l.strip().lstrip("*").strip() for l in doc.splitlines())
     text = re.sub(r"\{@\w+\s+([^}]*)\}", r"\1", text)
@@ -81,7 +87,7 @@ def main():
         state = sorted({next(x for x in g if x) for g in STATE.findall(src)})
         rows.append(r + [
             doc,
-            ";".join(sorted({x.strip('"').split(".")[-1] for x in BINDER_PUT.findall(src)})) or "-",
+            ";".join(binder_names(src)) or "-",
             ";".join(sorted({x.split(".")[-1] for x in LOCAL_PUT.findall(src)})) or "-",
             ";".join(state[:8]) + (f";+{len(state) - 8}" if len(state) > 8 else "") or "-",
             str(len(set(PERM.findall(src)))),
