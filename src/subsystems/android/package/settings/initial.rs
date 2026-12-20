@@ -16,6 +16,102 @@ use crate::android::{
     permissions::Permissions,
 };
 
+pub(crate) struct ImageApk<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) path: &'a str,
+    pub(crate) bytes: &'a [u8],
+}
+
+struct Scanned<'a> {
+    code: &'a str,
+    lib: String,
+    abi: Option<&'static str>,
+    info: crate::android::package::app_info::ImageFields,
+    signing: super::signing::Signing<'a>,
+}
+
+fn image_entry<'a>(
+    apk: &ImageApk<'a>,
+    m: &Manifest,
+    platform: Option<&[u8]>,
+) -> io::Result<Scanned<'a>> {
+    use crate::{
+        android::package::{app_info, inventory::native_abi},
+        shared::codecs::zip::ZipArchive,
+    };
+    let bad = io::ErrorKind::InvalidData;
+    let path = apk.path;
+    if !path.ends_with(".apk")
+        || !path.is_ascii()
+        || path
+            .split('/')
+            .skip(1)
+            .any(|s| matches!(s, "" | "." | ".."))
+    {
+        return Err(bad.into());
+    }
+    let zip = ZipArchive::parse(apk.bytes).map_err(|_| bad)?;
+    let signing = super::signing::metadata(zip.trailing_data())?;
+    let platform_signed =
+        platform.map_or(m.package == "android", |cert| cert == signing.certificate);
+    if m.shared_user_id.is_some() && !platform_signed {
+        return Err(bad.into());
+    }
+    let mut info = app_info::image_info(m)
+        .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", m.package)))?;
+    if info.target_sdk_version <= 0 || info.long_version_code < 0 {
+        return Err(bad.into());
+    }
+    let (code, lib, privileged) = if m.package == "android" {
+        if path != "/system/framework/framework-res.apk" {
+            return Err(bad.into());
+        }
+        (path, "/system/lib64/framework-res".to_owned(), true)
+    } else {
+        let (dir, _) = path.rsplit_once('/').ok_or(bad)?;
+        let partition = dir
+            .strip_prefix("/system/")
+            .or_else(|| dir.strip_prefix("/product/"))
+            .or_else(|| dir.strip_prefix("/apex/")?.split_once('/').map(|(_, p)| p))
+            .ok_or(bad)?;
+        let (kind, leaf) = partition.split_once('/').ok_or(bad)?;
+        if !matches!(kind, "app" | "priv-app") || leaf.contains('/') {
+            return Err(bad.into());
+        }
+        (dir, format!("{dir}/lib"), kind == "priv-app")
+    };
+    info.flags |= app_info::FLAG_SYSTEM;
+    if privileged {
+        info.private_flags |= app_info::PRIVATE_FLAG_PRIVILEGED;
+    }
+    if path.starts_with("/product/") {
+        info.private_flags |= app_info::PRIVATE_FLAG_PRODUCT;
+    }
+    if platform_signed {
+        info.private_flags |= app_info::PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY;
+    }
+    let mut abi = None;
+    for name in zip.entries().iter().filter_map(|e| native_abi(&e.name)) {
+        if name != "arm64-v8a" {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        abi = Some("arm64-v8a");
+    }
+    Ok(Scanned {
+        code,
+        lib,
+        abi,
+        info,
+        signing,
+    })
+}
+
+struct Scan<'a> {
+    ids: Allocation,
+    registry: Permissions,
+    entries: Vec<Scanned<'a>>,
+}
+
 /// Fresh scan only. No removal, reuse, or allocation over a persistent volume.
 struct Allocation {
     system: Vec<u32>,
@@ -63,13 +159,13 @@ fn allocate(system: &[Manifest], app: &Manifest) -> io::Result<Allocation> {
 
 /// The caller authenticates the complete product inventory before scanning.
 /// No use of the installed package database to allocate IDs or order owners.
-fn scan(
-    system: &[(&str, &[u8])],
+fn scan<'a>(
+    system: &[ImageApk<'a>],
     app: &Manifest,
     splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
-) -> io::Result<(Allocation, Permissions)> {
+) -> io::Result<Scan<'a>> {
     let mut manifests = Vec::with_capacity(system.len());
-    for &(name, bytes) in system {
+    for &ImageApk { name, bytes, .. } in system {
         let parsed = if name == "android" {
             inspection::platform_manifest(bytes).map_err(io::Error::other)?
         } else {
@@ -87,13 +183,24 @@ fn scan(
         registry.register_image(m)?;
     }
     registry.install(ids.app, app, None, splits)?;
-    Ok((ids, registry))
+    let mut entries = Vec::new();
+    let mut platform = None;
+    for (apk, m) in system.iter().zip(&manifests) {
+        let entry = image_entry(apk, m, platform)?;
+        platform.get_or_insert(entry.signing.certificate);
+        entries.push(entry);
+    }
+    Ok(Scan {
+        ids,
+        registry,
+        entries,
+    })
 }
 
 #[cfg(test)]
 pub(crate) fn compare_installation(
     xml: &[u8],
-    system: &[(&str, &[u8])],
+    system: &[ImageApk<'_>],
     apk: &[u8],
     splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
 ) -> io::Result<()> {
@@ -105,11 +212,48 @@ pub(crate) fn compare_installation(
     let app = AdmittedApp::from_digest(&sha256_hex(apk)).ok_or(bad)?;
     let m = inspect(apk).map_err(io::Error::other)?.manifest;
     assert_eq!(app.package(), m.package);
-    let (ids, registry) = scan(system, &m, splits)?;
+    let Scan {
+        ids,
+        registry,
+        entries,
+    } = scan(system, &m, splits)?;
     let records = super::named_records(xml, b"package", Some(b"packages"))?;
     assert_eq!(records.len(), system.len() + 1);
-    for ((name, _), uid) in system.iter().zip(&ids.system) {
+    let mut differences = Vec::new();
+    for ((ImageApk { name, .. }, uid), entry) in system.iter().zip(&ids.system).zip(&entries) {
         let row = records.get(name.as_bytes()).ok_or(bad)?;
+        assert_eq!(
+            row[b"codePath".as_slice()],
+            (2, entry.code.as_bytes()),
+            "{name}"
+        );
+        assert_eq!(
+            row[b"nativeLibraryPath".as_slice()],
+            (2, entry.lib.as_bytes()),
+            "{name}"
+        );
+        assert_eq!(
+            row.get(b"primaryCpuAbi".as_slice()).copied(),
+            entry.abi.map(|a| (2, a.as_bytes())),
+            "{name}"
+        );
+        for (field, value) in [
+            ("publicFlags", entry.info.flags),
+            ("privateFlags", entry.info.private_flags),
+            ("targetSdkVersion", entry.info.target_sdk_version),
+        ] {
+            let (kind, expected) = row[field.as_bytes()];
+            assert_eq!(kind, 6);
+            let expected = i32::from_be_bytes(expected.try_into().unwrap());
+            if expected != value {
+                differences.push((name, field, format!("{:08x}", expected ^ value)));
+            }
+        }
+        assert_eq!(
+            row[b"version".as_slice()],
+            (8, entry.info.long_version_code.to_be_bytes().as_slice()),
+            "{name}"
+        );
         let key = if APPLICATION_UIDS.contains(uid) {
             b"userId".as_slice()
         } else {
@@ -125,6 +269,7 @@ pub(crate) fn compare_installation(
         ids.app,
         super::installation(xml, app.package(), app.version(), app.target_sdk())?.uid
     );
+    assert!(differences.is_empty(), "{differences:?}");
     println!("app uid {}", ids.app);
     super::signing::compare_signing(xml, system, app, apk)?;
     super::entry::compare_permissions(xml, &registry)

@@ -35,7 +35,7 @@ fn verified_inventory(dir: &File, hash: &str) -> io::Result<Vec<u8>> {
 /// list of names as well as the digest for each document.
 pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>> {
     let mut docs = Vec::new();
-    visit_files(base, |dir, path, digest| {
+    visit_files(base, |_, dir, path, digest| {
         if path.starts_with(directory) && path.ends_with(".xml") {
             let tree = files::open_directory(dir, b"tree")?;
             docs.push(system_profile::verified_xml(&tree, path, digest)?);
@@ -47,7 +47,7 @@ pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>>
 
 fn visit_files(
     base: &Path,
-    mut visit: impl FnMut(&File, &str, &str) -> io::Result<()>,
+    mut visit: impl FnMut(&str, &File, &str, &str) -> io::Result<()>,
 ) -> io::Result<()> {
     let store = package_cache::directory(&base.join("apex"))?;
     let mut rows = LOCK.lines().skip(2);
@@ -67,7 +67,7 @@ fn visit_files(
                 continue;
             }
             let path = fields.next().ok_or(BAD)?;
-            visit(&dir, path, fields.nth(4).ok_or(BAD)?)?;
+            visit(module, &dir, path, fields.nth(4).ok_or(BAD)?)?;
         }
     }
     if rows.next().is_some() {
@@ -79,12 +79,16 @@ fn visit_files(
 #[cfg(test)]
 pub(super) fn review_apks(
     base: &Path,
-    mut review: impl FnMut(File, &str) -> io::Result<()>,
+    mut review: impl FnMut(File, &str, &str) -> io::Result<()>,
 ) -> io::Result<()> {
-    visit_files(base, |dir, path, digest| {
+    visit_files(base, |module, dir, path, digest| {
         if path.ends_with(".apk") {
             let tree = files::open_directory(dir, b"tree")?;
-            review(source(&tree, path)?, digest)?;
+            review(
+                source(&tree, path)?,
+                digest,
+                &format!("/apex/{module}{path}"),
+            )?;
         }
         Ok(())
     })

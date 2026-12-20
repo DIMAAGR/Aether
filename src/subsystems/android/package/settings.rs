@@ -2,6 +2,7 @@
 //! modified UTF-8 or treating an unrelated nested package as the platform.
 mod entry;
 mod initial;
+pub(crate) use initial::ImageApk;
 mod signing;
 mod version;
 #[cfg(test)]
@@ -231,8 +232,7 @@ fn system_row(
         FLAG_DEBUGGABLE, FLAG_SYSTEM, PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE,
         PRIVATE_FLAG_PROFILEABLE_BY_SHELL, PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY,
     };
-    const PRIVILEGED: u32 = 1 << 3;
-    const PRODUCT: u32 = 1 << 19;
+    use super::app_info::{PRIVATE_FLAG_PRIVILEGED, PRIVATE_FLAG_PRODUCT};
     let invalid = io::ErrorKind::InvalidData;
     let int = |key: &[u8]| -> io::Result<u32> {
         let Some(&(6, b)) = fields.get(key) else {
@@ -296,12 +296,12 @@ fn system_row(
     } else {
         "default"
     };
-    let privilege = if private & PRIVILEGED != 0 {
+    let privilege = if private & PRIVATE_FLAG_PRIVILEGED as u32 != 0 {
         ":privapp"
     } else {
         ""
     };
-    let partition = if private & PRODUCT != 0 {
+    let partition = if private & PRIVATE_FLAG_PRODUCT as u32 != 0 {
         "product"
     } else {
         "system"

@@ -131,3 +131,11 @@ O cabeçalho ABX das versões interna e primary_physical coincide nos 426 bytes 
 151338.J4K01ATY divergiu no byte 197. A base de visual_properties precede a projeção de fingerprint_prop e build_vendor_prop. O proprietário deve ler as propriedades após boot_files::direct. 151513.qGM8sQor repetiu a comparação com snapshot::create e boot_files::direct em Scratch descartado, conferiu também os IDs e as duas tabelas G6.7o. 151536.JAbt1PV0 conferiu as permissões do Counter. Sem abertura de processo Android.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (724 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 151513.bOzevrhL, 151537.3XqbKzhg, 151539.kqaBKDiG e 151545.vwdkKJy8. Saídas zero. Sem boot ou aceite.
+
+## Campos de varredura da imagem (G6.7q)
+
+Os 13 APKs da imagem produziram caminhos, flags, ABI, versão, SDK alvo e IDs iguais às entradas tipadas de G6.7h. O caminho vem do inventário conferido de cada partição ou APEX. Privilégio segue a origem e a assinatura de plataforma exige igualdade do certificado. Persistência limitada ao pacote android com android.uid.system e sem condição de feature. Fontes r1 ParsingPackageUtils 2446–2468, 2555–2568, 2696–2710 e 2757–2767, PackageInfoUtils 942–1008. A leitura dos campos básicos dispensa rótulo, migração anterior, bibliotecas e processos. A resposta integral de ApplicationInfo ainda recusa os casos não implementados.
+
+162107.rwtiqEcq, 162218.HREJef8d, 162315.Exndnee8 e 162402.MRJHgiAh mostraram respectivamente uses-library, original-package, library e processes, e o rótulo de ExtShared. 162541.MQ6kXnCY comparou o perfil após separar os campos básicos. 162542.DJztcTM3 confirmou o Counter. 162426.vwSlrWzV registrou WouldBlock no teste de réplicas de primeiro uso. A repetição isolada 162516.ZvtQGgoc passou. Verificar a hipótese de herança até exec da AET-149 antes de encerrar. Sem escrita de volume real.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (724 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 162516.sEuShfcS, 162542.KmCejW7t, 162544.fWWCfTY0 e 162549.JCYarNAh. Saídas zero. Sem boot ou aceite.

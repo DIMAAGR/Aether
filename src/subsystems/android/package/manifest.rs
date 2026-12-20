@@ -119,6 +119,8 @@ pub(super) struct Declared {
     /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
     /// answers depend on it.
     pub(super) application_metadata: bool,
+    pub(super) has_migration: bool,
+    pub(super) has_library_process_or_property: bool,
     pub(super) permission_tree: bool,
     pub(super) partially_direct_boot_aware: bool,
     pub(super) component_properties: bool,
@@ -145,16 +147,10 @@ pub(super) struct ProviderDeclaration {
 /// answer and have no model here yet.
 const UNMODELLED: &[(&str, &str)] = &[
     ("manifest", "uses-split"),
-    ("manifest", "original-package"),
-    ("manifest", "adopt-permissions"),
     ("manifest", "uses-sdk-library"),
-    ("application", "processes"),
-    ("application", "property"),
-    ("application", "uses-library"),
     ("application", "uses-native-library"),
     ("application", "uses-static-library"),
     ("application", "uses-sdk-library"),
-    ("application", "library"),
     ("application", "static-library"),
     ("application", "sdk-library"),
 ];
@@ -319,6 +315,11 @@ fn parse_as(
                             .uses_permissions
                             .push((name.clone(), attributes.clone()));
                     }
+                    (Some("manifest"), "original-package" | "adopt-permissions")
+                        if stack.len() == 1 =>
+                    {
+                        manifest.declared.has_migration = true;
+                    }
                     (Some("manifest"), "permission-tree") => {
                         manifest.declared.permission_tree = true;
                     }
@@ -354,6 +355,12 @@ fn parse_as(
                     }
                     (Some("application"), "meta-data") if stack.len() == 2 => {
                         manifest.declared.application_metadata = true;
+                    }
+                    (
+                        Some("application"),
+                        "property" | "uses-library" | "library" | "processes",
+                    ) if stack.len() == 2 => {
+                        manifest.declared.has_library_process_or_property = true;
                     }
                     (Some("application"), "profileable") if stack.len() == 2 => {
                         manifest.declared.profileable.push(attributes.clone());

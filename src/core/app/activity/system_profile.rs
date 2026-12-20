@@ -400,8 +400,8 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     expect(dead_code, reason = "G6.7 temporary image composition")
 )]
 fn scan_order(
-    system: &std::collections::BTreeMap<String, Vec<u8>>,
-) -> io::Result<Vec<(&'static str, &[u8])>> {
+    system: &std::collections::BTreeMap<String, (String, Vec<u8>)>,
+) -> io::Result<Vec<crate::android::package::settings::ImageApk<'_>>> {
     const PACKAGES: [&str; 13] = [
         "android",
         "com.android.providers.settings",
@@ -422,7 +422,10 @@ fn scan_order(
     }
     PACKAGES
         .into_iter()
-        .map(|name| Ok((name, system.get(name).ok_or(BAD)?.as_slice())))
+        .map(|name| {
+            let (path, bytes) = system.get(name).ok_or(BAD)?;
+            Ok(crate::android::package::settings::ImageApk { name, path, bytes })
+        })
         .collect()
 }
 
@@ -465,11 +468,11 @@ mod tests {
     }
 
     fn review_packages() -> io::Result<()> {
-        visit_reviewed_packages(|_, _| Ok(()))
+        visit_reviewed_packages(|_, _, _| Ok(()))
     }
 
     fn visit_reviewed_packages(
-        mut visit: impl FnMut(String, Vec<u8>) -> io::Result<()>,
+        mut visit: impl FnMut(String, &str, Vec<u8>) -> io::Result<()>,
     ) -> io::Result<()> {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
         let store = package_cache::directory(&base.join("store/sha256"))?;
@@ -479,7 +482,7 @@ mod tests {
         let mut roles = Vec::new();
         let mut properties = Vec::new();
         let mut provider_actions = Vec::new();
-        let mut review = |file: File, pin: &str| -> io::Result<()> {
+        let mut review = |file: File, pin: &str, guest: &str| -> io::Result<()> {
             let mut bytes = Vec::new();
             file.take(MAX + 1).read_to_end(&mut bytes)?;
             assert!(bytes.len() as u64 <= MAX);
@@ -491,21 +494,25 @@ mod tests {
                 &mut provider_actions,
             )
             .map_err(io::Error::other)?;
-            visit(package, bytes)
+            visit(package, guest, bytes)
         };
         for row in package_cache::PINS.lines() {
             let mut fields = row.split_ascii_whitespace();
             let guest = format!("/{}", fields.next().unwrap());
-            review(source(&system, &guest)?, fields.next().unwrap())?;
+            review(source(&system, &guest)?, fields.next().unwrap(), &guest)?;
         }
         for (guest, pin) in GRANTS {
             if guest.ends_with(".apk") {
-                review(source(&product, guest)?, pin)?;
+                review(source(&product, guest)?, pin, guest)?;
             }
         }
         for (guest, pin) in STORE {
             if guest.ends_with(".apk") {
-                review(source(&store, &format!("/{}/{pin}", &pin[..2]))?, pin)?;
+                review(
+                    source(&store, &format!("/{}/{pin}", &pin[..2]))?,
+                    pin,
+                    guest,
+                )?;
             }
         }
         role_apex::review_apks(&base.join("store"), review)?;
@@ -525,8 +532,8 @@ mod tests {
     #[ignore = "requires reviewed system packages and a retained install"]
     fn package_tables_match_snapshot() -> io::Result<()> {
         let mut system = std::collections::BTreeMap::new();
-        visit_reviewed_packages(|name, bytes| {
-            assert!(system.insert(name, bytes).is_none());
+        visit_reviewed_packages(|name, path, bytes| {
+            assert!(system.insert(name, (path.to_owned(), bytes)).is_none());
             Ok(())
         })?;
         let dir = std::path::PathBuf::from(std::env::var_os("AETHER_LIST_REFERENCE").ok_or(BAD)?);

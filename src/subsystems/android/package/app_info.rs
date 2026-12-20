@@ -125,6 +125,7 @@ const Q: i32 = 29;
 pub(crate) const APPLICATION_UIDS: std::ops::RangeInclusive<u32> = 10_000..=19_999;
 // ApplicationInfo.flags
 pub(super) const FLAG_SYSTEM: i32 = 1;
+const FLAG_PERSISTENT: i32 = 1 << 3;
 const FLAG_HAS_CODE: i32 = 1 << 2;
 const FLAG_ALLOW_TASK_REPARENTING: i32 = 1 << 5;
 const FLAG_ALLOW_CLEAR_USER_DATA: i32 = 1 << 6;
@@ -151,6 +152,9 @@ const FLAG_EXTRACT_NATIVE_LIBS: i32 = 1 << 28;
 const FLAG_HARDWARE_ACCELERATED: i32 = 1 << 29;
 const FLAG_MULTIARCH: i32 = 1 << 31;
 // ApplicationInfo.privateFlags
+pub(super) const PRIVATE_FLAG_PRIVILEGED: i32 = 1 << 3;
+#[cfg(feature = "keystore")]
+pub(super) const PRIVATE_FLAG_PRODUCT: i32 = 1 << 19;
 const PRIVATE_FLAG_CANT_SAVE_STATE: i32 = 1 << 1;
 pub(super) const PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE: i32 = 1 << 5;
 const PRIVATE_FLAG_DIRECT_BOOT_AWARE: i32 = 1 << 6;
@@ -480,36 +484,32 @@ fn parse(manifest: &Manifest) -> io::Result<Parsed> {
 }
 
 fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
-    let declared = &manifest.declared;
-    if let Some(element) = declared.unmodelled.first() {
-        return Err(unsupported(format!("{element} is not modelled")));
+    if manifest.declared.has_migration {
+        return Err(unsupported("application migration"));
+    }
+    if manifest.declared.has_library_process_or_property {
+        return Err(unsupported(
+            "application property, process declaration or library",
+        ));
     }
     let package = manifest.package.as_str();
-    let root = Element {
-        tag: "manifest",
-        attributes: &declared.manifest,
-    };
-    let empty = [];
-    let app = Element {
-        tag: "application",
-        attributes: declared.application.as_deref().unwrap_or(&empty),
-    };
-    if declared.application.is_none() {
-        return Err(unsupported("a package without <application>"));
-    }
-    let screens = Element {
-        tag: "supports-screens",
-        attributes: declared.supports_screens.as_deref().unwrap_or(&empty),
-    };
-    if root.bool(false, ISOLATED_SPLITS)? {
-        return Err(unsupported("isolatedSplits"));
-    }
-    if app.value(KNOWN_EMBEDDING_CERTS).is_some() {
-        return Err(unsupported("knownActivityEmbeddingCerts"));
-    }
-    let min_sdk = sdk_level(manifest.min_sdk.as_deref(), 1, "minSdkVersion")?;
-    let target_sdk = sdk_level(manifest.target_sdk.as_deref(), min_sdk, "targetSdkVersion")?;
-
+    let declared = &manifest.declared;
+    let base = parse_base(manifest)?;
+    let long_version_code = base.version();
+    let Base {
+        root,
+        app,
+        screens,
+        min_sdk,
+        target_sdk,
+        flags,
+        private,
+        profileable,
+        backup_agent_name,
+        version_code,
+        version_code_major,
+    } = base;
+    let mut ext = 0;
     // ParsingPackageUtils.parseBaseApplication: the label is a literal or a
     // resource; a literal fills nonLocalizedLabel.
     let (label_res, non_localized_label) = match app.value(LABEL) {
@@ -518,41 +518,8 @@ fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
         Some(Value::Str(label)) => (0, Some(label.clone())),
         Some(_) => return Err(unsupported("android:label of another type")),
     };
-    let backup = app.bool(true, ALLOW_BACKUP)?;
-    let mut flags = 0;
-    let mut private = 0;
-    set(
-        &mut private,
-        declared.partially_direct_boot_aware,
-        PRIVATE_FLAG_PARTIALLY_DIRECT_BOOT_AWARE,
-    );
-    let mut ext = 0;
-    let mut backup_agent_name = None;
     let mut full_backup_content = 0;
-    if backup {
-        backup_agent_name = class_name(package, app.string(BACKUP_AGENT)?);
-        if backup_agent_name.is_some() {
-            set(
-                &mut flags,
-                app.bool(true, KILL_AFTER_RESTORE)?,
-                FLAG_KILL_AFTER_RESTORE,
-            );
-            set(
-                &mut flags,
-                app.bool(false, RESTORE_ANY_VERSION)?,
-                FLAG_RESTORE_ANY_VERSION,
-            );
-            set(
-                &mut flags,
-                app.bool(false, FULL_BACKUP_ONLY)?,
-                FLAG_FULL_BACKUP_ONLY,
-            );
-            set(
-                &mut private,
-                app.bool(false, BACKUP_IN_FOREGROUND)?,
-                PRIVATE_FLAG_BACKUP_IN_FOREGROUND,
-            );
-        }
+    if flags & FLAG_ALLOW_BACKUP != 0 {
         // "false" is -1, "true" is 0, otherwise the resource.
         full_backup_content = match app.value(FULL_BACKUP_CONTENT) {
             None => 0,
@@ -560,26 +527,6 @@ fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
             Some(Value::Bool(value)) => i32::from(*value) - 1,
             Some(_) => return Err(unsupported("android:fullBackupContent of another type")),
         };
-    }
-    let persistent = app.bool(false, PERSISTENT)?;
-    if persistent {
-        // persistentWhenFeatureAvailable needs the feature table.
-        return Err(unsupported("persistent applications"));
-    }
-    match app.value(RESIZEABLE_ACTIVITY) {
-        None => set(
-            &mut private,
-            target_sdk >= N,
-            PRIVATE_FLAG_RESIZEABLE_VIA_SDK_VERSION,
-        ),
-        Some(_) => {
-            let bit = if app.bool(true, RESIZEABLE_ACTIVITY)? {
-                PRIVATE_FLAG_RESIZEABLE
-            } else {
-                PRIVATE_FLAG_UNRESIZEABLE
-            };
-            private |= bit;
-        }
     }
     let task_affinity = match app.string(TASK_AFFINITY)? {
         None => Some(package.to_owned()),
@@ -615,6 +562,213 @@ fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
         Some(_) => -i32::from(app.bool(false, RAW_EXTERNAL_STORAGE)?),
     };
 
+    // The hidden API allowlist of SystemConfig holds only system packages.
+    for (on, bit) in [
+        (profileable, PRIVATE_FLAG_EXT_PROFILEABLE),
+        (
+            app.bool(false, ATTRIBUTIONS_USER_VISIBLE)?,
+            PRIVATE_FLAG_EXT_ATTRIBUTIONS_USER_VISIBLE,
+        ),
+        (
+            app.bool(false, ON_BACK_INVOKED)?,
+            PRIVATE_FLAG_EXT_ON_BACK_INVOKED,
+        ),
+    ] {
+        set(&mut ext, on, bit);
+    }
+
+    let icon_res = app.resource(ICON)?;
+    let class = class_name(package, app.string(NAME)?);
+    let info = ApplicationInfo {
+        item: ItemInfo {
+            name: class.clone(),
+            package_name: Some(package.to_owned()),
+            label_res,
+            non_localized_label,
+            icon: icon_res,
+            logo: app.resource(LOGO)?,
+            banner: app.resource(BANNER)?,
+            show_user_icon: USER_NULL,
+            archived: false,
+            metadata: None,
+        },
+        task_affinity,
+        permission: app.string(PERMISSION)?,
+        process_name: Some(process_name),
+        class_name: class,
+        theme: app.resource(THEME)?,
+        flags,
+        private_flags: private,
+        private_flags_ext: ext,
+        requires_smallest_width_dp: screens.int(0, REQUIRES_SMALLEST_WIDTH)?,
+        compatible_width_limit_dp: screens.int(0, COMPATIBLE_WIDTH_LIMIT)?,
+        largest_width_limit_dp: screens.int(0, LARGEST_WIDTH_LIMIT)?,
+        storage_uuid: Some(UUID_DEFAULT),
+        native_library_root_requires_isa: true,
+        min_sdk_version: min_sdk,
+        target_sdk_version: target_sdk,
+        enabled: app.bool(true, ENABLED)?,
+        install_location: root.int(-1, INSTALL_LOCATION)?,
+        manage_space_activity_name: class_name(package, app.string(MANAGE_SPACE_ACTIVITY)?),
+        backup_agent_name,
+        description_res: app.resource(DESCRIPTION)?,
+        ui_options: app.int(0, UI_OPTIONS)?,
+        full_backup_content,
+        data_extraction_rules_res: app.resource(DATA_EXTRACTION_RULES)?,
+        cross_profile: app.bool(false, CROSS_PROFILE)?,
+        network_security_config_res: app.resource(NETWORK_SECURITY_CONFIG)?,
+        category: app.int(CATEGORY_UNDEFINED, APP_CATEGORY)?,
+        target_sandbox_version: root.int(1, TARGET_SANDBOX)?,
+        class_loader_name,
+        compile_sdk_version: root.int(0, COMPILE_SDK)?,
+        compile_sdk_version_codename: root.string(COMPILE_SDK_CODENAME)?,
+        app_component_factory: class_name(package, app.string(APP_COMPONENT_FACTORY)?),
+        icon_res,
+        round_icon_res: app.resource(ROUND_ICON)?,
+        hidden_api_policy: HIDDEN_API_DEFAULT,
+        zygote_preload_name: app.string(ZYGOTE_PRELOAD_NAME)?,
+        gwp_asan_mode: app.int(-1, GWP_ASAN_MODE)?,
+        memtag_mode: app.int(-1, MEMTAG_MODE)?,
+        native_heap_zero_initialized,
+        request_raw_external_storage_access,
+        locale_config_res: app.resource(LOCALE_CONFIG)?,
+        allow_cross_uid_activity_switch_from_below: app.bool(true, CROSS_UID_SWITCH_FROM_BELOW)?,
+        ..ApplicationInfo::default()
+    };
+    Ok(Parsed {
+        version_name: root.string(VERSION_NAME)?,
+        compile_sdk: info.compile_sdk_version,
+        compile_sdk_codename: info.compile_sdk_version_codename.clone(),
+        install_location: info.install_location,
+        application_metadata: declared.application_metadata,
+        version_code,
+        version_code_major,
+        info: ApplicationInfo {
+            long_version_code,
+            ..info
+        },
+    })
+}
+
+fn set(target: &mut i32, on: bool, bit: i32) {
+    if on {
+        *target |= bit;
+    }
+}
+
+struct Base<'a> {
+    root: Element<'a>,
+    app: Element<'a>,
+    screens: Element<'a>,
+    min_sdk: i32,
+    target_sdk: i32,
+    flags: i32,
+    private: i32,
+    profileable: bool,
+    backup_agent_name: Option<String>,
+    version_code: i32,
+    version_code_major: i32,
+}
+
+impl Base<'_> {
+    fn version(&self) -> i64 {
+        (i64::from(self.version_code_major) << 32) | i64::from(self.version_code as u32)
+    }
+}
+
+fn parse_base(manifest: &Manifest) -> io::Result<Base<'_>> {
+    let declared = &manifest.declared;
+    if let Some(element) = declared.unmodelled.first() {
+        return Err(unsupported(format!("{element} is not modelled")));
+    }
+    let package = manifest.package.as_str();
+    let root = Element {
+        tag: "manifest",
+        attributes: &declared.manifest,
+    };
+    let app = Element {
+        tag: "application",
+        attributes: declared.application.as_deref().unwrap_or(&[]),
+    };
+    if declared.application.is_none() {
+        return Err(unsupported("a package without <application>"));
+    }
+    let screens = Element {
+        tag: "supports-screens",
+        attributes: declared.supports_screens.as_deref().unwrap_or(&[]),
+    };
+    if root.bool(false, ISOLATED_SPLITS)? {
+        return Err(unsupported("isolatedSplits"));
+    }
+    if app.value(KNOWN_EMBEDDING_CERTS).is_some() {
+        return Err(unsupported("knownActivityEmbeddingCerts"));
+    }
+    let min_sdk = sdk_level(manifest.min_sdk.as_deref(), 1, "minSdkVersion")?;
+    let target_sdk = sdk_level(manifest.target_sdk.as_deref(), min_sdk, "targetSdkVersion")?;
+
+    let backup = app.bool(true, ALLOW_BACKUP)?;
+    let mut flags = 0;
+    let mut private = 0;
+    set(
+        &mut private,
+        declared.partially_direct_boot_aware,
+        PRIVATE_FLAG_PARTIALLY_DIRECT_BOOT_AWARE,
+    );
+    let mut backup_agent_name = None;
+    if backup {
+        backup_agent_name = class_name(package, app.string(BACKUP_AGENT)?);
+        if backup_agent_name.is_some() {
+            set(
+                &mut flags,
+                app.bool(true, KILL_AFTER_RESTORE)?,
+                FLAG_KILL_AFTER_RESTORE,
+            );
+            set(
+                &mut flags,
+                app.bool(false, RESTORE_ANY_VERSION)?,
+                FLAG_RESTORE_ANY_VERSION,
+            );
+            set(
+                &mut flags,
+                app.bool(false, FULL_BACKUP_ONLY)?,
+                FLAG_FULL_BACKUP_ONLY,
+            );
+            set(
+                &mut private,
+                app.bool(false, BACKUP_IN_FOREGROUND)?,
+                PRIVATE_FLAG_BACKUP_IN_FOREGROUND,
+            );
+        }
+    }
+    let persistent = app.bool(false, PERSISTENT)?;
+    if persistent {
+        // The pinned framework has unconditional persistence. Never infer
+        // persistence for an ordinary package or a feature-dependent entry.
+        if manifest.package != "android"
+            || manifest.shared_user_id.as_deref() != Some("android.uid.system")
+            || app
+                .value(attr("persistentWhenFeatureAvailable", 0x0101_0563))
+                .is_some()
+        {
+            return Err(unsupported("persistent applications"));
+        }
+        flags |= FLAG_PERSISTENT;
+    }
+    match app.value(RESIZEABLE_ACTIVITY) {
+        None => set(
+            &mut private,
+            target_sdk >= N,
+            PRIVATE_FLAG_RESIZEABLE_VIA_SDK_VERSION,
+        ),
+        Some(_) => {
+            let bit = if app.bool(true, RESIZEABLE_ACTIVITY)? {
+                PRIVATE_FLAG_RESIZEABLE
+            } else {
+                PRIVATE_FLAG_UNRESIZEABLE
+            };
+            private |= bit;
+        }
+    }
     // PackageInfoUtils.appInfoFlags, before the state flags.
     let screen = |value: Option<bool>, since: i32| value.unwrap_or(target_sdk >= since);
     let small = screen(screens.tristate(SMALL_SCREENS)?, DONUT);
@@ -722,101 +876,43 @@ fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
     ] {
         set(&mut private, on, bit);
     }
-    // The hidden API allowlist of SystemConfig holds only system packages.
-    for (on, bit) in [
-        (profileable, PRIVATE_FLAG_EXT_PROFILEABLE),
-        (
-            app.bool(false, ATTRIBUTIONS_USER_VISIBLE)?,
-            PRIVATE_FLAG_EXT_ATTRIBUTIONS_USER_VISIBLE,
-        ),
-        (
-            app.bool(false, ON_BACK_INVOKED)?,
-            PRIVATE_FLAG_EXT_ON_BACK_INVOKED,
-        ),
-    ] {
-        set(&mut ext, on, bit);
-    }
-
-    let icon_res = app.resource(ICON)?;
-    let class = class_name(package, app.string(NAME)?);
-    let info = ApplicationInfo {
-        item: ItemInfo {
-            name: class.clone(),
-            package_name: Some(package.to_owned()),
-            label_res,
-            non_localized_label,
-            icon: icon_res,
-            logo: app.resource(LOGO)?,
-            banner: app.resource(BANNER)?,
-            show_user_icon: USER_NULL,
-            archived: false,
-            metadata: None,
-        },
-        task_affinity,
-        permission: app.string(PERMISSION)?,
-        process_name: Some(process_name),
-        class_name: class,
-        theme: app.resource(THEME)?,
-        flags,
-        private_flags: private,
-        private_flags_ext: ext,
-        requires_smallest_width_dp: screens.int(0, REQUIRES_SMALLEST_WIDTH)?,
-        compatible_width_limit_dp: screens.int(0, COMPATIBLE_WIDTH_LIMIT)?,
-        largest_width_limit_dp: screens.int(0, LARGEST_WIDTH_LIMIT)?,
-        storage_uuid: Some(UUID_DEFAULT),
-        native_library_root_requires_isa: true,
-        min_sdk_version: min_sdk,
-        target_sdk_version: target_sdk,
-        enabled: app.bool(true, ENABLED)?,
-        install_location: root.int(-1, INSTALL_LOCATION)?,
-        manage_space_activity_name: class_name(package, app.string(MANAGE_SPACE_ACTIVITY)?),
-        backup_agent_name,
-        description_res: app.resource(DESCRIPTION)?,
-        ui_options: app.int(0, UI_OPTIONS)?,
-        full_backup_content,
-        data_extraction_rules_res: app.resource(DATA_EXTRACTION_RULES)?,
-        cross_profile: app.bool(false, CROSS_PROFILE)?,
-        network_security_config_res: app.resource(NETWORK_SECURITY_CONFIG)?,
-        category: app.int(CATEGORY_UNDEFINED, APP_CATEGORY)?,
-        target_sandbox_version: root.int(1, TARGET_SANDBOX)?,
-        class_loader_name,
-        compile_sdk_version: root.int(0, COMPILE_SDK)?,
-        compile_sdk_version_codename: root.string(COMPILE_SDK_CODENAME)?,
-        app_component_factory: class_name(package, app.string(APP_COMPONENT_FACTORY)?),
-        icon_res,
-        round_icon_res: app.resource(ROUND_ICON)?,
-        hidden_api_policy: HIDDEN_API_DEFAULT,
-        zygote_preload_name: app.string(ZYGOTE_PRELOAD_NAME)?,
-        gwp_asan_mode: app.int(-1, GWP_ASAN_MODE)?,
-        memtag_mode: app.int(-1, MEMTAG_MODE)?,
-        native_heap_zero_initialized,
-        request_raw_external_storage_access,
-        locale_config_res: app.resource(LOCALE_CONFIG)?,
-        allow_cross_uid_activity_switch_from_below: app.bool(true, CROSS_UID_SWITCH_FROM_BELOW)?,
-        ..ApplicationInfo::default()
-    };
     let version_code = root.int(0, VERSION_CODE)?;
     let version_code_major = root.int(0, VERSION_CODE_MAJOR)?;
-    Ok(Parsed {
-        version_name: root.string(VERSION_NAME)?,
-        compile_sdk: info.compile_sdk_version,
-        compile_sdk_codename: info.compile_sdk_version_codename.clone(),
-        install_location: info.install_location,
-        application_metadata: declared.application_metadata,
+    Ok(Base {
+        root,
+        app,
+        screens,
+        min_sdk,
+        target_sdk,
+        flags,
+        private,
+        profileable,
+        backup_agent_name,
         version_code,
         version_code_major,
-        info: ApplicationInfo {
-            long_version_code: (i64::from(version_code_major) << 32)
-                | i64::from(version_code as u32),
-            ..info
-        },
     })
 }
 
-fn set(target: &mut i32, on: bool, bit: i32) {
-    if on {
-        *target |= bit;
-    }
+#[cfg(feature = "keystore")]
+pub(super) struct ImageFields {
+    pub(super) flags: i32,
+    pub(super) private_flags: i32,
+    pub(super) target_sdk_version: i32,
+    pub(super) long_version_code: i64,
+}
+
+/// A fresh image has no previous package to migrate.
+/// Library, process and application property declarations do not enter
+/// these four PackageSetting fields. Never return this as ApplicationInfo.
+#[cfg(feature = "keystore")]
+pub(super) fn image_info(manifest: &Manifest) -> io::Result<ImageFields> {
+    let info = parse_base(manifest)?;
+    Ok(ImageFields {
+        flags: info.flags,
+        private_flags: info.private,
+        target_sdk_version: info.target_sdk,
+        long_version_code: info.version(),
+    })
 }
 
 /// PackageSetting flags precede user-specific installed and stopped flags.
@@ -1128,6 +1224,14 @@ mod tests {
             .push("<application>/<uses-library>".into());
         let error = application_info(&declared, &state, 0, 0).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
+        let mut dependency = manifest.clone();
+        dependency.declared.has_library_process_or_property = true;
+        assert!(application_info(&dependency, &state, 0, 0).is_err());
+        #[cfg(feature = "keystore")]
+        assert_eq!(
+            image_info(&dependency).unwrap().flags,
+            image_info(&manifest).unwrap().flags
+        );
         let mut metadata = manifest.clone();
         metadata.declared.application_metadata = true;
         assert!(application_info(&metadata, &state, 0, 0).is_ok());

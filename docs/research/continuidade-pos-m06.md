@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7q** sobre `2594bbd0`. [Campos de varredura da imagem](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Investigar a janela de exclusão no teste de réplicas e compor a escrita de pacote, domínios e usuários compartilhados.
+
 20/12 · **G6.7p** sobre `a86b6774`. [Identificação de build e partições](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Derivar caminhos, flags e metadados dos APKs verificados do sistema e emitir os registros de pacote.
 
 20/12 · **G6.7o** sobre `2aef8686`. [Ordem da imagem e IDs da instalação limpa](../../tasks/evidencias/169/pacotes-g6.md), 723 aprovados e dezessete ignorados. Compor cabeçalho de versão a partir das propriedades do produto e conferir as duas entradas de volume.

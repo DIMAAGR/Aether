@@ -54,7 +54,7 @@ fn field<'a>(data: &mut &'a [u8]) -> io::Result<&'a [u8]> {
 }
 
 // ApkSigningBlockUtils.findApkSigningBlock / findApkSignatureSchemeBlock.
-fn metadata(tail: &[u8]) -> io::Result<Signing<'_>> {
+pub(super) fn metadata(tail: &[u8]) -> io::Result<Signing<'_>> {
     let footer = tail.strip_suffix(b"APK Sig Block 42").ok_or(InvalidData)?;
     let (rest, size) = footer.split_last_chunk::<8>().ok_or(InvalidData)?;
     let len = usize::try_from(u64::from_le_bytes(*size)).map_err(|_| InvalidData)?;
@@ -213,13 +213,13 @@ impl<'a> Tables<'a> {
 #[cfg(test)]
 pub(super) fn compare_signing(
     xml: &[u8],
-    system: &[(&str, &[u8])],
+    system: &[super::ImageApk<'_>],
     app: AdmittedApp,
     apk: &[u8],
 ) -> io::Result<()> {
     use crate::android::{binary_xml::package_sections, binder::bundle::java_hash};
     let mut rows = Vec::new();
-    for &(name, bytes) in system {
+    for &super::ImageApk { name, bytes, .. } in system {
         let zip = ZipArchive::parse(bytes).map_err(|_| InvalidData)?;
         rows.push((name, metadata(zip.trailing_data())?));
     }
