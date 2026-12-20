@@ -256,6 +256,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var geometry = SIMD4<Float>.zero
     private var dimensions = SIMD2<Int32>.zero
     private var panelSequence: Int64 = 1 << 62
+    private var modal = false
+    private var dim: Float = 0
     private var retryLink: CADisplayLink?
     private var remaining = 0
 
@@ -363,25 +365,24 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func prepareRenderer() -> Bool {
-        guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue() else { return false }
-        queue = commands
-        // Android CPU Canvas supplies RGBX. Do not treat padding as alpha.
-        // Read the producer's shared allocation directly, with no image
-        // provider, CPU pixel conversion, or intermediate texture.
-        let source = """
+    // Android CPU Canvas supplies RGBX. Do not treat padding as alpha.
+    // Read the producer's shared allocation directly, with no image
+    // provider, CPU pixel conversion, or intermediate texture.
+    static let presentationKernel = """
         #include <metal_stdlib>
         using namespace metal;
         kernel void present_rgbx(device const uchar4 *pixels [[buffer(0)]],
                                  device const uchar4 *panel [[buffer(1)]],
                                  constant float4 &pose [[buffer(2)]],
                                  constant int2 &size [[buffer(3)]],
+                                 constant float &dim [[buffer(4)]],
                                  texture2d<float, access::write> target [[texture(0)]],
                                  uint2 index [[thread_position_in_grid]]) {
             uint w = target.get_width();
             if (index.x >= w || index.y >= target.get_height()) return;
             float3 rgb = float3(pixels[index.y * ((w + 3u) & ~3u) + index.x].rgb) / 255.0f;
             if (pose.w > 0) {
+                rgb *= 1.0f - dim;
                 // The pose is in Canvas pixels, at the app's own scale.
                 float2 canvas = float2(index) + 0.5f;
                 int2 p = int2(floor((canvas - pose.xy) / pose.z));
@@ -393,8 +394,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             target.write(float4(rgb, 1.0f), index);
         }
         """
+
+    private func prepareRenderer() -> Bool {
+        guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue() else { return false }
+        queue = commands
         do {
-            let library = try gpu.makeLibrary(source: source, options: nil)
+            let library = try gpu.makeLibrary(source: Self.presentationKernel, options: nil)
             guard let kernel = library.makeFunction(name: "present_rgbx") else { return false }
             renderer = try gpu.makeComputePipelineState(function: kernel)
         } catch { print(error); return false }
@@ -525,11 +530,28 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             }
             finish(closing && fd == -2); return
         }
-        defer { if fd >= 0 { close(fd) } }
+        defer {
+            if fd >= 0 { close(fd) }
+            if meta.base_fd >= 0 { close(meta.base_fd) }
+        }
         receivedAt = CACurrentMediaTime()
         if number >= 1 << 62 {
-            guard CommandLine.arguments[3] == "Input", pending == nil,
-                  number == panelSequence + 1, let base = retained, last > 0 else { finish(false); return }
+            let isModal = meta.base_frame != 0
+            let serial = isModal ? number & ~(Int64(1) << 61) : number
+            guard pending == nil, last > 0, serial == panelSequence + 1 else { finish(false); return }
+            if isModal {
+                guard Int64(meta.base_frame) == last else { finish(false); return }
+                if meta.base_fd >= 0 {
+                    guard !modal, panel == nil,
+                          aether_base_size(meta.base_fd, Int32(width), Int32(height)) != 0,
+                          let base = mapPixels(meta.base_fd, bytes: ((width+3) & ~3) * height * 4)
+                    else { finish(false); return }
+                    retained = base
+                } else if !modal { finish(false); return }
+                modal = fd >= 0
+                dim = meta.dim
+            } else if modal || CommandLine.arguments[3] != "Input" { finish(false); return }
+            guard let base = retained else { finish(false); return }
             if fd == -3 && meta.alpha == 0 {
                 panel = nil
                 dimensions = .zero
@@ -544,7 +566,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                 guard panel != nil else { finish(false); return }
                 geometry = SIMD4(meta.x, meta.y, meta.scale, meta.alpha)
             }
-            panelSequence = number
+            panelSequence = serial
             pending = number
             draw(base, number, attempts: 8)
             return
@@ -605,6 +627,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         encoder.setBuffer(panel ?? frame, offset: 0, index: 1)
         encoder.setBytes(&geometry, length: 16, index: 2)
         encoder.setBytes(&dimensions, length: 8, index: 3)
+        encoder.setBytes(&dim, length: 4, index: 4)
         encoder.setTexture(drawable.texture, index: 0)
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: renderer.threadExecutionWidth, height: 4, depth: 1))
@@ -686,6 +709,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if number >= 1 << 62 {
             print("panel receipt=\(number - (1 << 62)) alpha=\(geometry.w) time=\(when)")
             pending = nil
+            if !modal && CommandLine.arguments[3] != "Input" { retained = nil }
             if revoked { finish(true) }
             return
         }
@@ -742,7 +766,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         last = number
         pending = nil
         if revoked { finish(true); return }
-        if CommandLine.arguments[3] != "Input" { retained = nil }
+        if !modal && CommandLine.arguments[3] != "Input" { retained = nil }
         if closeDeferred, let window {
             closeDeferred = false
             _ = windowShouldClose(window)

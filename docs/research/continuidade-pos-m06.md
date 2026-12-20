@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5ac.1 · Leitor e kernel Metal**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Leitor e kernel prontos para dois direitos só na primeira composição modal. Em ac.2 ligar o envio ao último recibo e à camada autorizada. Admissão de segunda janela continua fechada.
+
 20/12 · **G12.5ab · Geometria da janela centralizada**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Modelo de geometria com medidas independentes. Tipo ainda recusado. Em G12.5ac preservar o teto de bytes do leitor e os recibos da base. Depois ad, foco e canais.
 
 20/12 · **G11.10 · Observador de captura externa**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Cliente e transação 95 implementados, sem dispositivo de captura. Confirmar ciclo em D. A carga obrigatória de SoundPool pertence à AET-153. Prosseguir G12.5ab.

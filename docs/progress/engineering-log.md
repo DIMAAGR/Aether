@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Validate on-demand modal mappings and composite premultiplied pixels in Metal (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The Metal kernel passed an isolated three-pixel test with and without dim and after removal. Swift builds, receipt checks, Clang ASan/UBSan descriptor controls and suite syntax passed. Sender, focus and app-level validation remain open.
+
 ### AET-169 · Model centered application window geometry in owner and client pixels (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Centered application window projection now distinguishes display and producer pixels, surface padding and dim. Release tests passed 747 with 18 ignored and Clippy passed twice. Secondary admission is still gated on Metal composition and focus transfer.

@@ -282,6 +282,8 @@ def plan():
     yield [Group("M06", (
         Case("v6-metal", "Buffers e sincronização", "GPU, recibos tardios e duas escalas",
              lambda p: command(p, [p.parent / "v6-metal-build/checks"]), ("v6-metal-build",)),
+        Case("v6-composition", "Composição", "RGBX, RGBA pré-multiplicado, escurecimento e retirada",
+             lambda p: command(p, [p.parent / "v6-metal-build/checks", "--composition"]), ("v6-metal-build",)),
         Case("v6-resize", "Redimensionamento", "Arraste rápido, retorno e bordas sem iniciar Android",
              lambda p: command(p, [p.parent / "v6-metal-build/checks", "--resize"]), ("v6-metal-build",)),
         external("v6-native", "Superfícies", "IOSurface, Metal, direitos e descritores",
