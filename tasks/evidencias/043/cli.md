@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 83
+
+20/12/2026 · 0.10.6+83, ADR 078. O apresentador informa o fim da espera sem intervenção. Uma sessão manipulada deixa de ser uma amostra válida. Registro completo inclui PID de spawn e retirada no QuickCore e consultas às doze fachadas.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 202043.va4cDUcp (rustfmt), 202043.vn2F5LBr (9 CLI), 202123.gEkDXEt5 (AppSearch), 202123.B9EaGS2S e 202128.iGJX0AXo (build dashboard e CLI), 202133.1KOnQUPo, 25kbu1Zv e 202134.UCgGf3Rp (versões e PTY), 202141.ZqpSxNDi (773 biblioteca, 18 ignorados), 202236.B4q8DNIh e QEG1uf3M (dois desses selecionados, Calculator e Counter), 202237.rXNdrH4l e 202251.d8sCXkHw (Clippy keystore e padrão), 202300.U49bHGXP e 202305.4COSkb27 (dashboard e Clippy). Sem boot ou medição de desempenho.
+
 ## Build 82
 
 20/12/2026 · 0.10.5+82, ADR 078. O benchmark exige os fluxos de diagnóstico dos participantes mesmo sem retenção. --repeat agrega nove fases em ns conferidas contra o total de inicialização e exibe as estatísticas em ms.

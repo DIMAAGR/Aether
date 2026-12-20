@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 83 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.6 build 83. The production presenter signals an uninterrupted timer. 773 library tests and nine CLI tests passed, plus the dashboard, PTY, AppSearch, Calculator, Counter and Clippy checks. Session comparison remains pending.
+
 ### AET-169 · Require an uninterrupted idle interval before automatic withdrawal (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/043/cli.md). The idle interval now requires a timer receipt and rejects interactive sessions while keeping normal input delivery. Production Swift compiled, three startup tests and both Clippy profiles passed.

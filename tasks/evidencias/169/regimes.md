@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 83
+
+[CLI e dashboard](../043/cli.md) em 0.10.6. O apresentador informa o fim da espera sem intervenção. Uma sessão manipulada deixa de ser uma amostra válida. Registro completo inclui PID de spawn e retirada no QuickCore e consultas às doze fachadas.
+
 ## Build 82
 
 [CLI e dashboard](../043/cli.md) em 0.10.5. O benchmark exige os fluxos de diagnóstico dos participantes mesmo sem retenção. --repeat agrega nove fases em ns conferidas contra o total de inicialização e exibe as estatísticas em ms.

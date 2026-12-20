@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 83](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.6. Etapa C, 66/86. Em curso G11.8a, callbacks de rede no servidor gerenciado. Não acrescentar pré-requisitos de rede ao QuickCore.
+
 20/12 · **G12.2am · Repouso observado e fechamento automático**. [Evidência](../../tasks/evidencias/043/cli.md). Aguardar D para janela real e G para comparação. G12.4ai ainda depende do desbloqueio da tela.
 
 20/12 · **G10.3ai · Pthread criada sem vínculo com o ART**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). A herança Bionic depende do nice efetivo, enquanto ART reaplica a prioridade Java. Não há equivalência do escalonamento nem autorização transitiva. AVD encerrado.
