@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5p](../../tasks/evidencias/169/janelas-g12.md) · O primeiro finishDrawing entrega o evento de foco pelo canal da janela local elegível antes de autorizar sua entrada.
+
 [AET-169 · G12.2u](../../tasks/evidencias/169/vinculo-g12.md) · A sessão direta prepara o snapshot privado, APEX verificados, identidade de boot, propriedades de build, inventário de montagem e somente a declaração VINTF do produtor gráfico.
 
 [AET-169 · G12.2t](../../tasks/evidencias/169/vinculo-g12.md) · A reserva vincula display, preview opcional, domínio privado e ciclo da atividade à mesma abertura.

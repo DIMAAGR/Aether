@@ -1,9 +1,6 @@
 use super::*;
-use crate::subsystems::android::{
-    activity::tests::{CAPTURES, field, hex},
-    display::input_message::Outgoing,
-};
-use std::{cell::RefCell, os::unix::net::UnixStream, time::Instant};
+use crate::subsystems::android::activity::tests::{CAPTURES, field, hex};
+use std::{cell::RefCell, os::unix::net::UnixStream};
 
 const UID: u32 = 10009;
 const PID: u32 = 4242;
@@ -226,20 +223,11 @@ fn the_counter_adds_lays_out_draws_and_removes_its_window() {
     // The channel's other end reaches the app.
     let socket = added.parcel.file.as_ref().unwrap().try_clone().unwrap();
     let client = PacketStream::new(UnixStream::from(std::os::fd::OwnedFd::from(socket))).unwrap();
-    let seq = bench.sessions.windows[0]
-        .connection
-        .publish(
-            &Outgoing::Focus {
-                event_id: 1,
-                has_focus: true,
-            },
-            Instant::now(),
-        )
-        .unwrap();
     let mut buffer = [0; 64];
-    let packet = client.receive(&mut buffer, false).unwrap().unwrap();
-    assert_eq!(packet.count, 16, "a focus message");
-    assert_eq!(buffer[4..8], seq.to_le_bytes());
+    assert_eq!(
+        client.receive(&mut buffer, false).err().unwrap().kind(),
+        io::ErrorKind::WouldBlock
+    );
 
     // The back callback, then the first relayout, with a new surface.
     assert!(
@@ -295,8 +283,19 @@ fn the_counter_adds_lays_out_draws_and_removes_its_window() {
     assert_eq!(scene.windows[0].layer, app_window.surface);
     assert_eq!(scene.windows[0].inverse_scale, 1. / 0.9);
     assert_eq!(scene.windows[0].sink.pid, PID);
+    assert!(bench.windows.permits_input(&scene.windows[0]));
+    let packet = client.receive(&mut buffer, false).unwrap().unwrap();
+    assert_eq!(packet.count, 16);
+    let event_id = i32::from_le_bytes(buffer[8..12].try_into().unwrap());
+    assert_eq!(event_id >> 30, 1);
+    let focus = crate::android::display::input_message::Outgoing::Focus {
+        event_id,
+        has_focus: true,
+    };
+    assert_eq!(&buffer[..16], focus.encode(1).unwrap());
     assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, None);
 
+    assert_eq!(bench.sessions.windows[0].connection.waiting(), 1);
     // The back callback is cleared, then the window removed.
     bench.call(SET_ON_BACK_INVOKED_CALLBACK_INFO, &received("79"));
     assert_eq!(bench.sessions.windows[0].back, None);
@@ -394,7 +393,7 @@ fn drawing_waits_for_the_surface_and_hiding_is_refused() {
 fn the_window_goes_with_its_client_or_its_session() {
     let app = Recorder::default();
     let mut bench = Bench::new(&app);
-    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
     bench.call(RELAYOUT, &received("61"));
     bench.call(FINISH_DRAWING, &received("64"));
     assert_eq!(bench.windows.scene().windows.len(), 1);
@@ -426,7 +425,7 @@ fn delivery_mode_and_session_owner_are_checked_before_mutation() {
     }
     assert!(bench.sessions.windows.is_empty());
     assert_eq!(bench.next_node, FIRST_NODE);
-    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
     for (code, id, pid) in [
         (RELAYOUT, "61", PID + 1),
         (REMOVE, "80", PID + 1),
@@ -509,4 +508,37 @@ fn remote_window_uses_the_same_target_geometry_and_scale_as_launch() {
     start.launch.window.embedded = false;
     start.bind.compat.application_inverted_scale = 1.;
     assert!(admit(&start).is_err());
+}
+
+#[test]
+fn a_dead_channel_cannot_grant_focus_or_report_first_draw() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let socket = UnixStream::from(std::os::fd::OwnedFd::from(
+        added.parcel.file.as_ref().unwrap().try_clone().unwrap(),
+    ));
+    socket.shutdown(std::net::Shutdown::Both).unwrap();
+    bench.call(RELAYOUT, &received("61"));
+    let drawn = bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!(drawn.drawn, None);
+    assert!(bench.sessions.windows.is_empty());
+    assert!(bench.windows.scene().windows.is_empty());
+    assert_eq!(*app.forgotten.borrow(), [(WINDOW, false)]);
+}
+
+#[test]
+fn a_non_focusable_window_draws_without_input_authority() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench.call(RELAYOUT, &received("61"));
+    bench.sessions.windows[0].flags |= 8;
+    assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+    assert!(
+        !bench
+            .windows
+            .permits_input(&bench.windows.scene().windows[0])
+    );
+    assert_eq!(bench.sessions.windows[0].connection.waiting(), 0);
 }

@@ -104,6 +104,49 @@ impl WindowFocus {
         })
     }
 
+    /// The window session and dispatcher share the committed scene. Local
+    /// channels have no remote handles and cannot use the listener protocol.
+    pub(super) fn local(
+        &mut self,
+        windows: &[InputWindow],
+        layer: LayerId,
+        submit: impl FnOnce() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        use std::io::ErrorKind::PermissionDenied;
+        let window = windows
+            .iter()
+            .find(|w| w.layer == layer)
+            .ok_or(PermissionDenied)?;
+        let sink = &window.sink;
+        let channel = sink.endpoint.channel().ok_or(PermissionDenied)?;
+        if self.pending.is_some()
+            || self.active.is_some()
+            || window.hidden
+            || window.alpha != 1.0
+            || channel.handles != [0; 3]
+            || channel.panel
+        {
+            return Err(PermissionDenied.into());
+        }
+        const FLAG_NOT_FOCUSABLE: i32 = 0x8;
+        if channel.flags & FLAG_NOT_FOCUSABLE != 0 {
+            return Ok(());
+        }
+        let target = Target {
+            layer,
+            pid: sink.pid,
+            uid: sink.uid,
+            handles: channel.handles,
+            package: channel.package.clone(),
+        };
+        if !target.current(windows) {
+            return Err(PermissionDenied.into());
+        }
+        submit()?;
+        self.active = Some(target);
+        Ok(())
+    }
+
     pub(super) fn release(&mut self, layer: LayerId) {
         if self
             .pending
@@ -237,6 +280,37 @@ mod tests {
         WindowFocus::default()
             .stage(request(), &[update(1, 7)], true)
             .unwrap()
+    }
+
+    #[test]
+    fn local_focus_requires_a_unique_channel_and_no_pending_remote_grant() {
+        let target = |n| {
+            let mut w = window(id(n), 42, 0);
+            let super::super::scene::Endpoint::Channel(channel) = &mut w.sink.endpoint else {
+                panic!()
+            };
+            channel.handles = [0; 3];
+            w
+        };
+        let mut focus = WindowFocus::default();
+        assert!(
+            focus
+                .local(&[target(1), target(2)], id(1), || panic!())
+                .is_err()
+        );
+        assert!(
+            focus
+                .local(&[window(id(1), 42, 7)], id(1), || panic!())
+                .is_err()
+        );
+        let mut remote = pending();
+        assert!(remote.local(&[target(1)], id(1), || panic!()).is_err());
+        assert!(remote.pending.is_some());
+        focus.local(&[target(1)], id(1), || Ok(())).unwrap();
+        assert!(focus.permits(&target(1)));
+        assert!(!focus.permits(&target(2)));
+        focus.release(id(1));
+        assert!(!focus.permits(&target(1)));
     }
 
     #[test]

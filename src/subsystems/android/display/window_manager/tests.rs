@@ -290,6 +290,7 @@ fn a_live_session_borrows_the_compositor_and_reports_the_first_draw() {
     assert!(manager.owns(FIRST_SESSION));
     // Another compositor client advances the same allocator.
     *compositor.next_node += 1;
+    let mut _channel = None;
     for (code, id, pid, drawn) in [
         (2, "54", PID, None),
         (40, "59", 0, None),
@@ -302,6 +303,9 @@ fn a_live_session_borrows_the_compositor_and_reports_the_first_draw() {
             &call(FIRST_SESSION, code, pid, &body, &objects),
             &mut compositor,
         );
+        if code == 2 {
+            _channel = answer.parcel.file.clone();
+        }
         assert_eq!(answer.drawn, drawn);
         if pid == 0 {
             assert!(answer.parcel.bytes.is_empty());
@@ -462,12 +466,16 @@ fn the_first_draw_goes_to_the_retained_activity_handle_once() {
         exception(&manager.answer(&request, &mut compositor).parcel),
         0
     );
+    let mut _channel = None;
     for (code, id, pid) in [(2, "54", PID), (6, "61", PID), (10, "64", 0), (10, "64", 0)] {
         let (body, objects) = window_session::tests::translated(id, Some(17));
-        manager.answer(
+        let answer = manager.answer(
             &call(FIRST_SESSION, code, pid, &body, &objects),
             &mut compositor,
         );
+        if code == 2 {
+            _channel = answer.parcel.file.clone();
+        }
     }
     assert_eq!(
         *app.sent.borrow(),

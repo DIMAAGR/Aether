@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5p** sobre `a9b17065`. [Foco no primeiro desenho local](../../tasks/evidencias/169/janelas-g12.md), 666 aprovados e nove ignorados. G12.5q · integrar respostas do canal e prazo do evento mais antigo à espera existente do compositor.
+
 20/12 · **G12.2u** sobre `104e4d59`. [Arquivos privados da sessão instalada](../../tasks/evidencias/169/vinculo-g12.md), 663 aprovados e nove ignorados. G12 · ligar apresentação, entrada, cancelamento e encerramento à sessão privada. A CLI ainda interrompe antes do convidado.
 
 20/12 · **G12.2t** sobre `b706523c`. [Aquisição EGL por demanda da atividade](../../tasks/evidencias/169/vinculo-g12.md), 662 aprovados e oito ignorados. G12.2u · recortar a preparação de arquivos e propriedades da sessão direta por consumidor.

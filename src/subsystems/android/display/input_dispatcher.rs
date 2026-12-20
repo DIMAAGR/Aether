@@ -75,6 +75,29 @@ impl Connection {
         }
     }
 
+    pub(super) fn initial_focus(&mut self) -> io::Result<()> {
+        // A Darwin socket may accept a write after peer shutdown. Require an
+        // open return path with no preloaded answer before the first event.
+        match self.receive(Instant::now()) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            Ok(None) => return Err(io::ErrorKind::BrokenPipe.into()),
+            Ok(Some(_)) => return Err(io::ErrorKind::InvalidData.into()),
+            Err(e) => return Err(e),
+        }
+        // r1 IdGenerator::Source::INPUT_DISPATCHER in the top two bits.
+        let mut bytes = [0; 4];
+        crate::platforms::process::entropy(&mut bytes)?;
+        let event_id = (i32::from_ne_bytes(bytes) & 0x3fff_ffff) | 0x4000_0000;
+        self.publish(
+            &Outgoing::Focus {
+                event_id,
+                has_focus: true,
+            },
+            Instant::now(),
+        )?;
+        Ok(())
+    }
+
     // r1 sequence numbers start at 1 and never use 0.
     fn take_seq(&mut self) -> u32 {
         let seq = self.next_seq;

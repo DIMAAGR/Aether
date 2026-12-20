@@ -609,9 +609,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let _seq = request.i32().map_err(malformed)?;
         finish(request)?;
         let screen = compositor.display;
-        let window = self
-            .window(session, client)
+        let index = self
+            .windows
+            .iter()
+            .position(|w| (w.session, w.client) == (session, client))
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+        let window = &mut self.windows[index];
         if !window.laid_out {
             return Err(refused(EX_ILLEGAL_STATE, "drawn before its surface"));
         }
@@ -644,6 +647,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .windows
             .show_app_window(window.app, sink, screen)
             .map_err(|error| refused(EX_ILLEGAL_STATE, format!("show: {error:?}")))?;
+        if let Err(error) = compositor
+            .windows
+            .focus_app_window(window.app, || window.connection.initial_focus())
+        {
+            let failed = self.windows.remove(index);
+            self.close(failed, compositor.windows, false);
+            return Err(refused(EX_ILLEGAL_STATE, format!("focus: {error}")));
+        }
         window.shown = true;
         Ok(Some(window.pid))
     }

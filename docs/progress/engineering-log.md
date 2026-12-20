@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Hosted compositor G12.5p (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Sent initial focus from the committed local window through its input connection. Covered unavailable channels, non-focusable windows, duplicate drawing and remote conflicts. 666 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.2u (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Staged the installed projection without managed boot files. The separate pinned-image unit passed after using the existing scratch cleanup for read-only APEX directories. 663 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

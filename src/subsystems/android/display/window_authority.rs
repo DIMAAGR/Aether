@@ -348,6 +348,18 @@ impl WindowAuthority<'_> {
         Ok(())
     }
 
+    pub(super) fn focus_app_window(
+        &mut self,
+        window: AppWindow,
+        submit: impl FnOnce() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        if self.revoked || self.scene.owner(window.surface) != Some(AUTHORITY) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        self.focus
+            .local(&self.scene.windows, window.surface, submit)
+    }
+
     /// Removes the window (`IWindowSession.remove` or the app's death).
     pub(super) fn close_app_window(&mut self, window: AppWindow) {
         for id in [window.surface, window.container] {
