@@ -68,12 +68,7 @@ impl Regime {
                     &["SystemServer.java:network_time_update_service"],
                     &["com.android.server.camera.CameraServiceProxy"],
                 ),
-                Self::QuickCore => (
-                    "quickcore",
-                    &[],
-                    &[],
-                    &["com.android.server.pm.PackageManagerService"],
-                ),
+                Self::QuickCore => ("quickcore", &[], &[], &[]),
             };
         let list = |items: &[&str]| {
             items
@@ -88,6 +83,7 @@ impl Regime {
                 "com.android.server.wm.ActivityTaskManagerService",
                 "com.android.server.wm.WindowManagerService",
                 "com.android.server.display.DisplayManagerService",
+                "com.android.server.pm.PackageManagerService",
             ])
         } else {
             String::new()
@@ -183,6 +179,11 @@ pub(super) fn quickcore(
             format!("quickcore · permissões da plataforma: {e}"),
         )
     })?;
+    let low_ram = configuration::low_ram(
+        |key| reader.checked_value(key),
+        || Ok(reader.get_int("ro.debuggable")? == Some(1)),
+    )?;
+    let mut rules = None;
     // Neither a missing feature table nor a failed split lookup is an
     // implicit grant. No runtime grants are persisted by this projection.
     permissions
@@ -190,7 +191,12 @@ pub(super) fn quickcore(
             u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?,
             &apk.manifest,
             None,
-            system_profile::split_permissions,
+            || {
+                let mut platform = system_profile::platform_rules(low_ram)?;
+                let splits = platform.take_splits();
+                rules = Some(platform);
+                Ok(splits)
+            },
         )
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · permissões do pacote: {e}")))?;
     if logs == LaunchLogs::Full {
@@ -213,10 +219,6 @@ pub(super) fn quickcore(
             format!("quickcore · configurações de vínculo: {e}"),
         )
     })?;
-    let low_ram = configuration::low_ram(
-        |key| reader.checked_value(key),
-        || Ok(reader.get_int("ro.debuggable")? == Some(1)),
-    )?;
     // The first global and activity configurations have independent
     // sequences. The only record in this session owns its local identity.
     // A direct ART worker has no -Duser.locale override (libcore System).
@@ -239,16 +241,28 @@ pub(super) fn quickcore(
                 .unwrap_or(0),
         },
     };
+    code.check_path(&lease.root, &state.code_path)?;
     let initial = super::app_worker::InitialActivity::prepare(
         profile,
         permissions,
-        &apk.manifest,
+        package::authority::PackageAuthority {
+            packages: vec![package::authority::Installed {
+                manifest: apk.manifest,
+                state,
+            }],
+            features: package::authority::FeatureTable::new(Box::new(move || {
+                system_profile::features(rules, low_ram)
+            })),
+            // role_apex::stage verifies the pinned roles before publication.
+            sdk_sandbox: Some("com.android.sdksandbox".into()),
+            system_properties: None,
+            uptime_millis: Box::new(uptime_millis),
+        },
         info,
         changes,
         session,
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
-    code.check_path(&lease.root, &state.code_path)?;
     let launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner)?;
     if logs == LaunchLogs::Full {
         launch.log_plan();
@@ -400,9 +414,7 @@ mod tests {
         assert!(!manifest.contains("system_server"));
         assert!(manifest.contains(r#""partial":["com.android.server.am.ActivityManagerService""#));
         assert!(manifest.contains(r#""transferred":[]"#));
-        assert!(
-            manifest.contains(r#""unavailable":["com.android.server.pm.PackageManagerService"]"#)
-        );
+        assert!(manifest.contains(r#""unavailable":[]"#));
     }
 
     #[test]

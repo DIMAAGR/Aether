@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.2x (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The admitted package backs a local Binder node. Its feature table loads on first use. The separate pinned image check passed. 677 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.2w (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Bind now carries both local and remote Binder objects. The display callback is scoped to the live reservation. 676 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

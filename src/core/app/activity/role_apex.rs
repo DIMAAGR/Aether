@@ -33,7 +33,7 @@ fn verified_inventory(dir: &File, hash: &str) -> io::Result<Vec<u8>> {
 /// Read the active role payloads' compatibility declarations without staging
 /// trees or opening unrelated files. The pinned inventory authenticates the
 /// list of names as well as the digest for each document.
-pub(super) fn compat_documents(base: &Path) -> io::Result<Vec<String>> {
+pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>> {
     let store = package_cache::directory(&base.join("apex"))?;
     let mut rows = LOCK.lines().skip(2);
     let mut docs = Vec::new();
@@ -53,7 +53,7 @@ pub(super) fn compat_documents(base: &Path) -> io::Result<Vec<String>> {
                 continue;
             }
             let path = fields.next().ok_or(BAD)?;
-            if path.starts_with("/etc/compatconfig/") {
+            if path.starts_with(directory) && path.ends_with(".xml") {
                 let digest = fields.nth(4).ok_or(BAD)?;
                 let tree = files::open_directory(&dir, b"tree")?;
                 docs.push(system_profile::verified_xml(&tree, path, digest)?);

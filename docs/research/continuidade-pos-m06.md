@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2x** sobre `3cc8a79b`. [PackageManager da instalação admitida](../../tasks/evidencias/169/vinculo-g12.md), 677 aprovados e nove ignorados. G12.2y · inventariar propriedades e papel SDK pelos manifestos fixados. Expandir o controle da fronteira por consumidor.
+
 20/12 · **G12.2w** sobre `44b1f030`. [Oferta local de display](../../tasks/evidencias/169/vinculo-g12.md), 676 aprovados e nove ignorados. G12.2x · derivar dependências por operação do PackageManager e manter as consultas fora do perfil explícitas.
 
 20/12 · **G12.2v** sobre `07da1d0f`. [Build 64](../../tasks/evidencias/169/regimes.md#build-64). CLI ligada ao supervisor de instalações. 675 aprovados e nove ignorados, imagem privada separada e 29 testes do painel. Seguir G12.2 com a auditoria do que ainda não tem consumidor, depois A8 e G10.3 por operação. Execução real em D.

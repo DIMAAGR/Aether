@@ -351,8 +351,8 @@ impl Collector {
     }
 
     /// Split rules do not depend on device features or the RAM class.
-    pub(crate) fn into_splits(self) -> Vec<SplitPermission> {
-        self.splits
+    pub(crate) fn take_splits(&mut self) -> Vec<SplitPermission> {
+        std::mem::take(&mut self.splits)
     }
 
     pub(crate) fn finish(mut self, device: &DeviceState) -> SystemConfig {
@@ -509,7 +509,7 @@ mod tests {
         let mut rules = Collector::new(true);
         rules.read(SPLITS, Partition::Platform).unwrap();
         rules.read(SPLITS, Partition::Device).unwrap();
-        assert_eq!(rules.into_splits(), config.split_permissions);
+        assert_eq!(rules.take_splits(), config.split_permissions);
         assert_eq!(
             config.split_permissions,
             [

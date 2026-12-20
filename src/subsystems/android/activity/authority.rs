@@ -66,6 +66,7 @@ pub(crate) const SETTINGS_NODE: u64 = CONNECTION_NODE + 1;
 /// Private death anchor for the internal CE lease, never published by name.
 pub(crate) const STORAGE_LISTENER_NODE: u64 = SETTINGS_NODE + 1;
 const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
+const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
 
 // IActivityManager.
 const ATTACH_APPLICATION: u32 = 25;
@@ -153,6 +154,7 @@ impl VisualHost {
 
 /// The process the composition asked the zygote for, and what it will run.
 pub(crate) struct Start {
+    pub(crate) packages: Option<crate::android::package::authority::PackageAuthority>,
     pub(crate) uid: u32,
     pub(crate) pid: u32,
     pub(crate) start_seq: i64,
@@ -264,6 +266,7 @@ impl Start {
             start_seq,
             bind,
             launch,
+            packages: None,
             font_map: None,
             display: None,
             compositor_registered: None,
@@ -389,12 +392,22 @@ impl Start {
             return Err(io::ErrorKind::NotConnected.into());
         }
         self.check_display()?;
+        if self.packages.is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         let host = self.register(connect, app)?;
         let mut owner = ActivityAuthority::new(&host.service, self);
         owner.storage = Some(&host.storage);
         let finish = owner.arm_finish(drain_timeout)?;
         owner.publish_window(compositor_timeout)?;
         owner.offer_display()?;
+        host.service
+            .add_service("package", PACKAGE_NODE, Stability::System, 0x1000)?;
+        owner
+            .start
+            .bind
+            .services
+            .push(("package".into(), Binder::Local(PACKAGE_NODE)));
         host.service
             .add_service("display", DISPLAY_NODE, Stability::System, 0x1000)?;
         owner.start.check_display()?;
@@ -635,6 +648,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             pid: self.start.pid,
             requested: false,
         })
+    }
+
+    fn session_client(&self, call: &Call<'_>) -> bool {
+        self.active()
+            && self.start.check_display().is_ok()
+            && call.pid == self.start.pid
+            && call.uid == self.start.uid
     }
 
     fn release_thread(&mut self, died: bool) -> io::Result<()> {
@@ -1018,22 +1038,22 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             );
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
-        if call.node == DISPLAY_NODE {
-            if self.active()
-                && self.start.check_display().is_ok()
-                && call.pid == self.start.pid
-                && call.uid == self.start.uid
-                && let Some(display) = &mut self.display
-            {
-                return display.answer(&Call {
+        if matches!(call.node, DISPLAY_NODE | PACKAGE_NODE) {
+            if self.session_client(call) {
+                let local = Call {
                     node: NODE,
                     ..*call
-                });
+                };
+                match (call.node, &mut self.start.packages, &mut self.display) {
+                    (PACKAGE_NODE, Some(packages), _) => return packages.answer(&local),
+                    (DISPLAY_NODE, _, Some(display)) => return display.answer(&local),
+                    _ => {}
+                }
             }
             let mut reply = Writer::default();
             reply
                 .i32(EX_SECURITY)
-                .string("display outside the admitted session")
+                .string("service outside the admitted session")
                 .i32(0);
             return Parcel::new(reply.bytes, Vec::new());
         }
@@ -1091,6 +1111,19 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn oneway(&mut self, call: &Call<'_>) {
+        if call.node == PACKAGE_NODE {
+            if self.session_client(call)
+                && let Some(packages) = &mut self.start.packages
+            {
+                packages.oneway(&Call {
+                    node: NODE,
+                    ..*call
+                });
+            } else {
+                eprintln!("activity-authority: rejected package notification");
+            }
+            return;
+        }
         if call.node == ACTIVITY_TOKEN && call.code == WINDOW_DRAWN {
             if call.uid == 1000
                 && call.pid == 0
@@ -1135,6 +1168,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node == PACKAGE_NODE {
+            return self
+                .start
+                .packages
+                .as_ref()
+                .map_or(STATUS_CODE, |owner| owner.reply_flags(NODE, code));
+        }
         if node == DISPLAY_NODE {
             return self
                 .display

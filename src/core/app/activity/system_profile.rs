@@ -95,7 +95,7 @@ pub(super) fn compat_changes(
 ) -> io::Result<crate::android::package::system_config::CompatChanges> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store");
     let store = package_cache::directory(&base.join("sha256"))?;
-    let mut docs = role_apex::compat_documents(&base)?;
+    let mut docs = role_apex::documents(&base, "/etc/compatconfig/")?;
     for (_, digest) in compat_config()? {
         docs.push(verified_xml(
             &store,
@@ -120,13 +120,14 @@ fn system_image() -> io::Result<File> {
 /// Only platform partitions may supply split permissions. This product
 /// publishes one system XML from the image and the rest from the Store.
 /// Feature discovery is a separate operation and needs the device state.
-pub(super) fn split_permissions()
--> io::Result<Vec<crate::android::package::system_config::SplitPermission>> {
+pub(super) fn platform_rules(
+    low_ram: bool,
+) -> io::Result<crate::android::package::system_config::Collector> {
     use crate::android::package::system_config::{Collector, Partition};
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
     let system = system_image()?;
     let store = package_cache::directory(&base.join("store/sha256"))?;
-    let mut collector = Collector::default();
+    let mut collector = Collector::new(low_ram);
     collector.read(
         &verified_xml(&system, PRIVAPP.0, PRIVAPP.1)?,
         Partition::Platform,
@@ -139,7 +140,46 @@ pub(super) fn split_permissions()
             collector.read(&verified_xml(&store, &path, digest)?, Partition::Platform)?;
         }
     }
-    Ok(collector.into_splits())
+    Ok(collector)
+}
+
+// Only the first hasSystemFeature needs the device state and APEX XML.
+// Reuse the platform rules if permission installation already needed them.
+pub(super) fn features(
+    rules: Option<crate::android::package::system_config::Collector>,
+    low_ram: bool,
+) -> io::Result<crate::android::package::system_config::SystemFeatures> {
+    use crate::android::package::system_config::{DeviceState, Partition};
+    let mut collector = match rules {
+        Some(rules) => rules,
+        None => platform_rules(low_ram)?,
+    };
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store");
+    for doc in role_apex::documents(&base, "/etc/permissions/")? {
+        collector.read(&doc, Partition::Device)?;
+    }
+    let props = visual_properties()?;
+    let adoptable = match props.checked_value("persist.sys.adoptable")?.as_deref() {
+        Some("force_on") => true,
+        Some("force_off") => false,
+        _ => props
+            .checked_value("vold.has_adoptable")?
+            .as_deref()
+            .and_then(crate::android::properties::parse_bool)
+            .unwrap_or(false),
+    };
+    Ok(collector
+        .finish(&DeviceState {
+            low_ram,
+            adoptable,
+            initial_sdk: props.get_int("ro.product.first_api_level")?.unwrap_or(0),
+            vendor_api_level: props.get_int("ro.vendor.api_level")?,
+            file_encrypted: props.checked_value("ro.crypto.type")?.as_deref() == Some("file"),
+            // The directory profile exposes neither IncFS nor /sys/fs/erofs.
+            incremental_version: 0,
+            erofs_kernel: None,
+        })
+        .features)
 }
 
 fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
@@ -356,7 +396,13 @@ mod tests {
     #[ignore = "requires the pinned APK and platform XML"]
     fn installed_permission_profile_matches_counter_checks() -> io::Result<()> {
         use crate::android::{package::inspection_for_tests, permissions::Permissions};
-        assert!(split_permissions()?.is_empty());
+        let mut rules = platform_rules(false)?;
+        assert!(rules.take_splits().is_empty());
+        let table = features(Some(rules), false)?;
+        assert_eq!(table, features(None, false)?);
+        assert!(table.has("android.hardware.ram.normal", 0));
+        assert!(!table.has("android.software.incremental_delivery", 0));
+        assert!(features(None, true)?.has("android.hardware.ram.low", 0));
         let mut permissions = Permissions::new(&platform_manifest()?)?;
         assert_eq!(core_defaults()?.analog_clock_seconds_hand_fps, 1);
         let uid = 10009;

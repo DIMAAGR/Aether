@@ -309,3 +309,9 @@ A sessão direta prepara o snapshot privado, APEX verificados, identidade de boo
 A sessão oferece display pela autoridade visual com o PID e UID do cliente e a geometria da reserva viva. O cache de bindApplication distingue nó local de handle delegado e preserva os bytes de referência mascarados. O callback é liberado no drain ou na notificação de morte. Testes cobrem identidade divergente, perda da reserva, nulidade, repetição e retirada. Ver G10.3i. Mudança no código posterior ao executável 64.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (676 passaram e nove ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 093235.ZEa5btGj, 093235.hkYHkoud, 093316.DaD8uBOw e 093325.VJltdFZ7. Saídas zero. Sem boot ou aceite.
+
+## PackageManager da instalação admitida (G12.2x)
+
+A autoridade recebe o manifesto e o estado da instalação sob lease e oferece o nó local package ao mesmo PID e UID do display. O inventário de recursos só é criado no método 104. Sem inventário para 209 há recusa explícita. O método 145 deriva do papel do produto fixado. Ver G10.3j. Primeira compilação apontou uso depois da transferência (093657.bLdUdyKT, 093706.m2dliTnO e 093712.gRfGqZJW). A conferência de caminho precede a transferência. Teste separado installed_permission_profile_matches_counter_checks 093756.DPxI6kik com a imagem local, aprovado com e sem coletor prévio e com perfis de RAM distintos.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (677 passaram e nove ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 093718.Dn87ylxu, 093718.tYlvSDdH, 093801.hBf5B0aG e 093809.8N70a2Fl. Saídas zero. Sem boot ou aceite.

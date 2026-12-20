@@ -14,7 +14,7 @@ use crate::android::{
     },
     display::{DisplayConfiguration, PrivateDisplay},
     package::{
-        Manifest,
+        authority::PackageAuthority,
         parcel_info::{ApplicationInfo, ProviderInfo},
         system_config::CompatChanges,
     },
@@ -197,6 +197,7 @@ pub(super) struct VisualProfile {
 /// The worker PID is unknown until spawn. No handles are valid before the
 /// activity endpoint is registered in this session.
 pub(super) struct InitialActivity {
+    packages: PackageAuthority,
     display: DisplayConfiguration,
     bind: BindApplication,
     launch: LaunchActivity,
@@ -208,13 +209,18 @@ impl InitialActivity {
     pub(super) fn prepare(
         profile: VisualProfile,
         permissions: Permissions,
-        manifest: &Manifest,
+        packages: PackageAuthority,
         info: ApplicationInfo,
         changes: CompatChanges,
         session: regime::SessionSettings,
     ) -> io::Result<Self> {
         let uid = u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
-        if !permissions.installed_for(uid, &manifest.package) {
+        let [installed] = packages.packages.as_slice() else {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        };
+        let manifest = &installed.manifest;
+        if installed.state.app_id != info.uid || !permissions.installed_for(uid, &manifest.package)
+        {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let regime::SessionSettings {
@@ -279,6 +285,7 @@ impl InitialActivity {
             window,
         )?;
         Ok(Self {
+            packages,
             display: profile.display,
             bind,
             launch,
@@ -328,7 +335,7 @@ impl InitialActivity {
         prepared.command.env(WAIT_FOR_ACTIVITY, "1");
         let mut worker = prepared.spawn()?;
         worker.require_live()?;
-        let start = Start::visual(
+        let mut start = Start::visual(
             app,
             worker.child.0.id(),
             worker.sequence,
@@ -337,6 +344,7 @@ impl InitialActivity {
             self.settings,
             self.permissions,
         )?;
+        start.packages = Some(self.packages);
         Ok((worker, start))
     }
 }
@@ -788,7 +796,7 @@ mod tests {
             InitialActivity::prepare(
                 profile,
                 permissions,
-                &manifest,
+                crate::android::package::authority::captured_packages(),
                 plan.bind.info,
                 plan.bind.changes,
                 regime::SessionSettings {

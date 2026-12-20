@@ -9,7 +9,7 @@
 //! the reference would have shown. Codes outside the table get
 //! `UNKNOWN_TRANSACTION`, as the r1 `Stub.onTransact` default does.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
@@ -61,15 +61,19 @@ pub(crate) struct Installed {
 }
 
 /// What the composition gives the authority.
+pub(crate) type FeatureTable = std::sync::LazyLock<
+    io::Result<SystemFeatures>,
+    Box<dyn FnOnce() -> io::Result<SystemFeatures> + Send>,
+>;
 pub(crate) struct PackageAuthority {
     pub(crate) packages: Vec<Installed>,
-    pub(crate) features: SystemFeatures,
+    pub(crate) features: FeatureTable,
     /// `PackageManagerService.mRequiredSdkSandboxPackage`, resolved from
     /// the image at boot.
     pub(crate) sdk_sandbox: Option<String>,
     /// `<property>` names declared by system packages. Admitted packages
     /// that declare properties are refused at derivation.
-    pub(crate) system_properties: BTreeSet<String>,
+    pub(crate) system_properties: Option<BTreeSet<String>>,
     /// `SystemClock.uptimeMillis` of the guest.
     pub(crate) uptime_millis: Box<dyn Fn() -> io::Result<i64> + Send>,
 }
@@ -155,7 +159,12 @@ impl PackageAuthority {
                 let name = request.string().map_err(malformed)?;
                 let version = request.i32().map_err(malformed)?;
                 finish(&mut request)?;
-                reply.i32(i32::from(self.features.has(&name, version)));
+                reply.i32(i32::from(
+                    self.features
+                        .as_ref()
+                        .map_err(|_| unanswered("system feature inventory"))?
+                        .has(&name, version),
+                ));
             }
             GET_SDK_SANDBOX_PACKAGE_NAME => {
                 finish(&mut request)?;
@@ -168,10 +177,11 @@ impl PackageAuthority {
                 let name = request.nullable_string().map_err(malformed)?;
                 let _component_type = request.i32().map_err(malformed)?;
                 finish(&mut request)?;
-                if name
+                let properties = self
+                    .system_properties
                     .as_ref()
-                    .is_some_and(|n| self.system_properties.contains(n))
-                {
+                    .ok_or_else(|| unanswered("system property inventory"))?;
+                if name.as_ref().is_some_and(|n| properties.contains(n)) {
                     return Err(unanswered("a property declared by a system package"));
                 }
                 // A non-null, empty ParceledListSlice.
@@ -245,6 +255,11 @@ impl Service for PackageAuthority {
 }
 
 #[cfg(test)]
+pub(crate) fn captured_packages() -> PackageAuthority {
+    tests::authority(Default::default())
+}
+
+#[cfg(test)]
 mod tests {
     use super::super::{inspection, system_config};
     use super::*;
@@ -294,7 +309,7 @@ mod tests {
             .collect()
     }
 
-    fn authority(clock: Arc<AtomicI64>) -> PackageAuthority {
+    pub(super) fn authority(clock: Arc<AtomicI64>) -> PackageAuthority {
         let apk = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/visual-probes/build/counter-unsigned.apk"
@@ -330,11 +345,13 @@ mod tests {
                     stopped: false,
                 },
             }],
-            features: features
-                .finish(&system_config::DeviceState::default())
-                .features,
+            features: FeatureTable::new(Box::new(move || {
+                Ok(features
+                    .finish(&system_config::DeviceState::default())
+                    .features)
+            })),
             sdk_sandbox: Some("com.android.sdksandbox".into()),
-            system_properties: BTreeSet::new(),
+            system_properties: Some(BTreeSet::new()),
             uptime_millis: Box::new(move || Ok(clock.load(Ordering::Relaxed))),
         }
     }
@@ -420,6 +437,24 @@ mod tests {
     }
 
     #[test]
+    fn only_feature_queries_need_the_inventory() {
+        let mut owner = captured_packages();
+        owner.features = FeatureTable::new(Box::new(|| Err(io::ErrorKind::NotFound.into())));
+        owner.system_properties = None;
+        for (code, bytes, expected) in exchanges() {
+            if expected.is_none() {
+                continue;
+            }
+            let reply = owner.answer(&call(code, UID, &bytes));
+            if code == HAS_SYSTEM_FEATURE || code == QUERY_PROPERTY {
+                assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+            } else {
+                assert_eq!(exception(&reply.bytes), 0);
+            }
+        }
+    }
+
+    #[test]
     fn what_cannot_be_answered_is_refused() {
         let clock = Arc::new(AtomicI64::new(0));
         let mut authority = authority(clock);
@@ -471,6 +506,8 @@ mod tests {
         // A property a system package declares.
         authority
             .system_properties
+            .as_mut()
+            .unwrap()
             .insert("android.window.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS".into());
         let property = request(QUERY_PROPERTY);
         let reply = authority.answer(&call(QUERY_PROPERTY, UID, &property));
