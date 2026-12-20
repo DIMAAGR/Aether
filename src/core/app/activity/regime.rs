@@ -72,10 +72,7 @@ impl Regime {
                     "quickcore",
                     &[],
                     &[],
-                    &[
-                        "com.android.server.pm.PackageManagerService",
-                        "com.android.server.display.DisplayManagerService",
-                    ],
+                    &["com.android.server.pm.PackageManagerService"],
                 ),
             };
         let list = |items: &[&str]| {
@@ -90,6 +87,7 @@ impl Regime {
                 "com.android.server.am.ActivityManagerService",
                 "com.android.server.wm.ActivityTaskManagerService",
                 "com.android.server.wm.WindowManagerService",
+                "com.android.server.display.DisplayManagerService",
             ])
         } else {
             String::new()
@@ -402,7 +400,9 @@ mod tests {
         assert!(!manifest.contains("system_server"));
         assert!(manifest.contains(r#""partial":["com.android.server.am.ActivityManagerService""#));
         assert!(manifest.contains(r#""transferred":[]"#));
-        assert!(manifest.contains(r#""unavailable":["com.android.server.pm.PackageManagerService","com.android.server.display.DisplayManagerService"]"#));
+        assert!(
+            manifest.contains(r#""unavailable":["com.android.server.pm.PackageManagerService"]"#)
+        );
     }
 
     #[test]

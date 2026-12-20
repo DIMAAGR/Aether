@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.2w (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Bind now carries both local and remote Binder objects. The display callback is scoped to the live reservation. 676 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct launch wiring in build 64 (20/12/2026)
 
 [Evidence](../../tasks/evidencias/169/regimes.md#build-64) · Installed QuickCore requests now enter the direct supervisor. Scoped formatting, both locked release builds, both Clippy profiles, 675 library tests, a separate private image check, 29 dashboard tests, dashboard Clippy and PTY passed. Nine library tests ignored. No Android execution or equivalence claim.

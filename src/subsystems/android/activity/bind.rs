@@ -7,7 +7,8 @@ use crate::subsystems::android::{
     binder::{
         Parcel, SharedRegion, TYPE_FD,
         bundle::{self, Reply},
-        wire::Writer,
+        host_service::push_binder,
+        wire::{Binder, Writer},
     },
     package::{parcel_info::ApplicationInfo, system_config::CompatChanges},
 };
@@ -62,9 +63,9 @@ pub(crate) struct BindApplication {
     pub(crate) info: ApplicationInfo,
     pub(crate) config: Configuration,
     pub(crate) compat: CompatibilityInfo,
-    /// Handles already visible to this app, held through delivery by the
+    /// Binder objects already visible to this app, held through delivery by the
     /// composition. Omitted services incur no lookup or acquisition.
-    pub(crate) services: Vec<(String, u32)>,
+    pub(crate) services: Vec<(String, Binder)>,
     pub(crate) core_settings: Vec<(String, CoreSetting)>,
     pub(crate) changes: CompatChanges,
     pub(crate) start_elapsed_millis: i64,
@@ -83,12 +84,14 @@ fn null_binder(writer: &mut Writer) {
 }
 
 impl BindApplication {
-    fn common_services(&self) -> io::Result<Vec<(&'static str, u32)>> {
+    fn common_services(&self) -> io::Result<Vec<(&'static str, Binder)>> {
         let mut services = Vec::new();
         for &name in COMMON {
             let mut matches = self.services.iter().filter(|(key, _)| key == name);
             if let Some((_, handle)) = matches.next() {
-                if *handle == 0 || matches.next().is_some() {
+                if matches!(handle, Binder::Null | Binder::Handle(0) | Binder::Local(0))
+                    || matches.next().is_some()
+                {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 services.push((name, *handle));
@@ -142,7 +145,11 @@ impl BindApplication {
         writer.i32(services.len() as i32);
         for (name, handle) in services {
             writer.i32(VAL_STRING).string(name).i32(VAL_IBINDER);
-            writer.handle(&mut offsets, handle);
+            match handle {
+                Binder::Local(node) => push_binder(&mut writer, &mut offsets, node),
+                Binder::Handle(id) => writer.handle(&mut offsets, id),
+                Binder::Null => return Err(io::ErrorKind::InvalidData.into()),
+            }
         }
         writer.i32(1);
         let settings = self

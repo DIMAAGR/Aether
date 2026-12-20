@@ -15,7 +15,7 @@
 //! The rest of the interface is refused with
 //! `UnsupportedOperationException` and logged as `unanswered`.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
@@ -196,6 +196,14 @@ impl<'a, A: App> DisplayManager<'a, A> {
         }
     }
 
+    pub(crate) fn release(&mut self) -> io::Result<()> {
+        let mut result = Ok(());
+        for callback in self.callbacks.drain(..) {
+            result = result.and(self.app.forget(callback.handle, false));
+        }
+        result
+    }
+
     fn register(&mut self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<(), Refusal> {
         let handle = request.nullable_handle().map_err(malformed)?;
         let events = request.i64().map_err(malformed)?;
@@ -295,8 +303,16 @@ impl<A: App> Service for DisplayManager<'_, A> {
     }
 
     fn died(&mut self, cookie: u64) {
-        self.callbacks
-            .retain(|callback| u64::from(callback.handle) != cookie);
+        if let Some(index) = self
+            .callbacks
+            .iter()
+            .position(|callback| u64::from(callback.handle) == cookie)
+        {
+            let callback = self.callbacks.swap_remove(index);
+            if let Err(error) = self.app.forget(callback.handle, true) {
+                eprintln!("display-manager: release dead callback failed: {error}");
+            }
+        }
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {

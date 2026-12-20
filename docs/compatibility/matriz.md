@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2w](../../tasks/evidencias/169/vinculo-g12.md) · A sessão oferece display pela autoridade visual com o PID e UID do cliente e a geometria da reserva viva.
+
 [AET-169 · build 64](../../tasks/evidencias/169/regimes.md#build-64) · O comando experimental QuickCore aciona a sessão direta para instalação admitida. Apenas controles locais, sem lançamento Android. APK avulso depende de G6.7.
 
 [AET-169 · G9.8f](../../tasks/evidencias/169/encerramento-g9.md) · O supervisor associa o PID ao recibo inicial, encaminha apresentação e resize pelo canal privado do worker e pede finish após o último quadro.

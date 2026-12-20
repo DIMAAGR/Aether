@@ -329,7 +329,13 @@ fn visual_start_uses_the_workers_preinstalled_fonts_without_a_reference_fd() {
     assert!(prepare(0, 11, |_| {}).is_err());
     assert!(prepare(PID, 0, |_| {}).is_err());
     assert!(prepare(PID, u64::MAX, |_| {}).is_err());
-    assert!(prepare(PID, 11, |s| s.bind.services.push(("window".into(), 7))).is_err());
+    assert!(
+        prepare(PID, 11, |s| s
+            .bind
+            .services
+            .push(("window".into(), Binder::Handle(7))))
+        .is_err()
+    );
     assert!(prepare(PID, 11, |s| s.bind.info.target_sdk_version += 1).is_err());
     assert!(
         prepare(PID, 11, |s| {
@@ -1133,4 +1139,66 @@ fn an_incomplete_visual_endpoint_never_notifies_the_supervisor() {
         }
         assert!(display.windows.take().unwrap().registered.send(()).is_err());
     }
+}
+
+#[test]
+fn display_offer_is_bound_to_the_reserved_screen_and_its_process() {
+    use crate::android::{
+        display::{DisplayConfiguration, display_manager},
+        visual_fixture::VisualFixture,
+    };
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let mut start = captured_start();
+    start.bind.services.clear();
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, start);
+    assert!(owner.offer_display().is_err());
+    let mut display = crate::display::private_display(screen).unwrap();
+    owner
+        .start
+        .prepare_windows(VisualFixture::Counter.app(), &mut display, false)
+        .unwrap();
+    owner.offer_display().unwrap();
+    assert!(owner.offer_display().is_err());
+    assert_eq!(
+        owner.start.bind.services,
+        [("display".into(), Binder::Local(DISPLAY_NODE))]
+    );
+    let mut request = Writer::default();
+    request.interface(display_manager::DESCRIPTOR).i32(0);
+    let call = Call {
+        node: DISPLAY_NODE,
+        code: 1,
+        pid: PID,
+        uid: UID,
+        security_context: b"",
+        parcel: &request.bytes,
+        objects: &[],
+    };
+    let answer = |owner: &mut ActivityAuthority<'_, Recorder>, c: &Call<'_>| {
+        Reader::new(&owner.answer(c).bytes).i32().unwrap()
+    };
+    assert_eq!(answer(&mut owner, &call), 0);
+    assert_eq!(
+        answer(
+            &mut owner,
+            &Call {
+                pid: PID + 1,
+                ..call
+            }
+        ),
+        EX_SECURITY
+    );
+    assert_eq!(
+        answer(
+            &mut owner,
+            &Call {
+                uid: UID + 1,
+                ..call
+            }
+        ),
+        EX_SECURITY
+    );
+    display.revocation().revoke();
+    assert_eq!(answer(&mut owner, &call), EX_SECURITY);
 }

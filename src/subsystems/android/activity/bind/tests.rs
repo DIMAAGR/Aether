@@ -34,7 +34,7 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
             let name = r.string().unwrap();
             assert_eq!(word(&mut r), VAL_IBINDER);
             r.take(28).unwrap();
-            (name, i as u32 + 1)
+            (name, Binder::Handle(i as u32 + 1))
         })
         .collect();
     assert_eq!(word(&mut r), 1);
@@ -135,12 +135,30 @@ fn only_visible_common_handles_enter_the_bind_cache() {
             .collect::<Vec<_>>(),
         ["vibrator"]
     );
-    bind.services = vec![("vibrator_manager".into(), 51), ("jobscheduler".into(), 23)];
-    assert_eq!(bind.common_services().unwrap(), [("jobscheduler", 23)]);
-    bind.services.push(("jobscheduler".into(), 24));
+    bind.services = vec![
+        ("vibrator_manager".into(), Binder::Handle(51)),
+        ("jobscheduler".into(), Binder::Handle(23)),
+    ];
+    assert_eq!(
+        bind.common_services().unwrap(),
+        [("jobscheduler", Binder::Handle(23))]
+    );
+    bind.services
+        .push(("jobscheduler".into(), Binder::Handle(24)));
     assert!(bind.parcel(None).is_err());
-    bind.services = vec![("package".into(), 0)];
+    bind.services = vec![("package".into(), Binder::Handle(0))];
     assert!(bind.parcel(None).is_err());
+    for object in [Binder::Null, Binder::Local(0)] {
+        bind.services = vec![("display".into(), object)];
+        assert!(bind.parcel(None).is_err());
+    }
+    bind.services = vec![("display".into(), Binder::Local(11))];
+    let parcel = bind.parcel(None).unwrap();
+    let [offset] = parcel.offsets[..] else {
+        panic!("one service")
+    };
+    let mut reader = Reader::with_objects(&parcel.bytes[offset as usize..], &[0]);
+    assert_eq!(reader.binder().unwrap(), Binder::Local(11));
     bind.services.clear();
     assert!(bind.common_services().unwrap().is_empty());
     let parcel = bind.parcel(None).unwrap();

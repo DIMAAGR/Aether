@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2w** sobre `44b1f030`. [Oferta local de display](../../tasks/evidencias/169/vinculo-g12.md), 676 aprovados e nove ignorados. G12.2x · derivar dependências por operação do PackageManager e manter as consultas fora do perfil explícitas.
+
 20/12 · **G12.2v** sobre `07da1d0f`. [Build 64](../../tasks/evidencias/169/regimes.md#build-64). CLI ligada ao supervisor de instalações. 675 aprovados e nove ignorados, imagem privada separada e 29 testes do painel. Seguir G12.2 com a auditoria do que ainda não tem consumidor, depois A8 e G10.3 por operação. Execução real em D.
 
 20/12 · **G9.8f** sobre `36c35975`. [Supervisão da janela AppKit](../../tasks/evidencias/169/encerramento-g9.md), 673 aprovados e nove ignorados. G12.2v · conectar a sessão instalada à CLI experimental, preservando o isolamento e o diagnóstico de falhas.

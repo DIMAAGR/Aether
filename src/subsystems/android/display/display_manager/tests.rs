@@ -10,6 +10,7 @@ const TYPE_HANDLE: u32 = 0x7368_2a85;
 
 #[derive(Default)]
 struct Recorder {
+    forgotten: RefCell<Vec<(u32, bool)>>,
     watched: RefCell<Vec<u32>>,
     sent: RefCell<Vec<(u32, u32, Parcel)>>,
 }
@@ -20,8 +21,9 @@ impl App for Recorder {
         Ok(())
     }
 
-    fn forget(&self, _handle: u32, _died: bool) -> io::Result<()> {
-        unreachable!("no binder release expected")
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        self.forgotten.borrow_mut().push((handle, died));
+        Ok(())
     }
 
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
@@ -131,6 +133,9 @@ fn the_captured_answers_are_reproduced() {
         }]
     );
     assert!(app.sent.borrow().is_empty());
+    display.release().unwrap();
+    display.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(CALLBACK, false)]);
 }
 
 #[test]
@@ -208,6 +213,8 @@ fn what_the_display_manager_cannot_answer_is_refused() {
     assert_eq!(exception(&reply), 0);
     display.died(u64::from(CALLBACK));
     assert!(display.callbacks.is_empty());
+    display.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(CALLBACK, true)]);
 
     // Codes outside the facade are unknown transactions.
     let reply = display.answer(&call(2, PID, &request.bytes, &[]));

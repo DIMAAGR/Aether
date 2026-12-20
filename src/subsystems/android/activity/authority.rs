@@ -27,8 +27,9 @@ use crate::subsystems::android::{
         host_service::{
             Call, HeldHandle, HostEvent, HostService, NODE, Service, Stability, push_binder,
         },
-        wire::{Reader, Writer},
+        wire::{Binder, Reader, Writer},
     },
+    display::display_manager::DisplayManager,
     package::{
         Manifest, app_info,
         parcel_info::{ActivityInfo, ApplicationInfo, ProviderInfo},
@@ -64,6 +65,7 @@ const CONNECTION_NODE: u64 = 8;
 pub(crate) const SETTINGS_NODE: u64 = CONNECTION_NODE + 1;
 /// Private death anchor for the internal CE lease, never published by name.
 pub(crate) const STORAGE_LISTENER_NODE: u64 = SETTINGS_NODE + 1;
+const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
 
 // IActivityManager.
 const ATTACH_APPLICATION: u32 = 25;
@@ -392,6 +394,9 @@ impl Start {
         owner.storage = Some(&host.storage);
         let finish = owner.arm_finish(drain_timeout)?;
         owner.publish_window(compositor_timeout)?;
+        owner.offer_display()?;
+        host.service
+            .add_service("display", DISPLAY_NODE, Stability::System, 0x1000)?;
         owner.start.check_display()?;
         host.check()?;
         ready(finish)?;
@@ -509,6 +514,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     storage: Option<&'a crate::android::vold::InternalStorage>,
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
+    display: Option<DisplayManager<'a, A>>,
     window: Option<HeldHandle<'a>>,
 }
 
@@ -560,7 +566,7 @@ impl ActivityAuthority<'_, HostService> {
         self.start
             .bind
             .services
-            .push(("window".into(), window.handle()));
+            .push(("window".into(), Binder::Handle(window.handle())));
         self.window = Some(window);
         Ok(())
     }
@@ -577,8 +583,37 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             settings_issued: false,
             drain: None,
             storage: None,
+            display: None,
             window: None,
         }
+    }
+
+    // The already reserved display serves this process only. Keep the
+    // callback list empty until the client registers its first listener.
+    fn offer_display(&mut self) -> io::Result<()> {
+        if self.state != State::Starting
+            || self.display.is_some()
+            || self
+                .start
+                .bind
+                .services
+                .iter()
+                .any(|(name, _)| name == "display")
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let config = self
+            .start
+            .display
+            .as_ref()
+            .and_then(|(view, _)| view.configuration())
+            .ok_or(io::ErrorKind::NotConnected)?;
+        self.display = Some(DisplayManager::new(self.app, config));
+        self.start
+            .bind
+            .services
+            .push(("display".into(), Binder::Local(DISPLAY_NODE)));
+        Ok(())
     }
 
     pub(crate) fn arm_finish(&mut self, timeout: Duration) -> io::Result<FinishRequest> {
@@ -611,7 +646,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 
     // Transport EOF alone never certifies an orderly activity drain.
     fn drained(mut self) -> io::Result<DrainedActivity> {
+        let callbacks = self
+            .display
+            .as_mut()
+            .map(DisplayManager::release)
+            .transpose();
         self.release_thread(false)?;
+        callbacks?;
         if self.state != State::Destroyed {
             self.state = State::Lost;
             return Err(io::ErrorKind::ConnectionAborted.into());
@@ -955,6 +996,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn died(&mut self, cookie: u64) {
+        if let Some(display) = &mut self.display {
+            display.died(cookie);
+        }
         if self
             .thread
             .is_some_and(|thread| u64::from(thread) == cookie)
@@ -973,6 +1017,25 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 call.node, call.code, call.uid
             );
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
+        }
+        if call.node == DISPLAY_NODE {
+            if self.active()
+                && self.start.check_display().is_ok()
+                && call.pid == self.start.pid
+                && call.uid == self.start.uid
+                && let Some(display) = &mut self.display
+            {
+                return display.answer(&Call {
+                    node: NODE,
+                    ..*call
+                });
+            }
+            let mut reply = Writer::default();
+            reply
+                .i32(EX_SECURITY)
+                .string("display outside the admitted session")
+                .i32(0);
+            return Parcel::new(reply.bytes, Vec::new());
         }
         if call.node == SETTINGS_NODE {
             if self.active()
@@ -1072,6 +1135,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node == DISPLAY_NODE {
+            return self
+                .display
+                .as_ref()
+                .map_or(STATUS_CODE, |display| display.reply_flags(NODE, code));
+        }
         if node == SETTINGS_NODE {
             return self
                 .start
