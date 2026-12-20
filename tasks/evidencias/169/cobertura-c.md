@@ -1,0 +1,9 @@
+# AET-169 · Conferência da etapa C em ff6bc743
+
+20/12/2026 · Releitura de código e de evidence-run 135510.l7k26IgT (715 aprovados, 14 ignorados). Seis marcações no quadro de [AET-169](../../169-quickcore-autoridade.md). Sem nova execução.
+
+- G5 e último item. Em activity/authority/tests.rs, the_captured_conversation_is_reproduced compara o holder da operação 30, os nós de provedor e conexão e as chamadas de IApplicationThread. Conferir offsets e bytes estáveis pela regra G9.2, excluindo cabeçalho variável e identidades Binder. Em activity/transaction/tests.rs, the_captured_transactions_are_rewritten_byte_for_byte cobre os quatro agendamentos. Em display/display_manager/tests.rs, the_captured_answers_are_reproduced cobre as 17 respostas de display. Igualdade limitada às formas capturadas.
+- [G6.6](pacotes-g6.md). user_unlock_query_requires_the_admitted_process_and_a_live_ce_grant cobre user 77, usuário 0, com a concessão CE do processo. Em D acompanhar a saída de Application.onCreate da Fossify e a revogação.
+- [G8](settings-g8.md). G8.1 a G8.6 implementados no recorte. A leitura pública LIST_config ampliou o conjunto inicial. Observadores sem consumidor identificado continuam ausentes. Confrontar a geração e os valores em D.
+- [G12.4](regimes.md). regime.rs e app_worker.rs entregam InitialActivity. binding_uses_one_display_and_the_live_workers_identity verifica identidade e configuração. Fontes pré-instaladas com mapa nulo. Ainda comparar a inicialização completa.
+- [G12.5](janelas-g12.md). O domínio direto autoriza a composição. Em surface_flinger.rs o WindowSlot passa de Reserved a Ready e empresta next_connection ao gerenciador. Testes de window_session cobrem entrega, token remoto, desenho, remoção e morte. A observação manual do build 72 deixa pixels e encerramento em aberto. G9.8 segue pendente.

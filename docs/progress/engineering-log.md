@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Stage C coverage (20/12/2026)
+
+[Coverage review](../../tasks/evidencias/169/cobertura-c.md) at ff6bc743 reconciles six implementation items with retained unit results. 62 of 86 items checked. Integrated validation remains open.
+
 ### AET-169 · Package state G6.7j (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The direct plan checks the existing CE and DE roots against sealed user state before asking installd for an opening receipt. Four installations matched. Two more offline snapshot tests passed. 715 passed, fourteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

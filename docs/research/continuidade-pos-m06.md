@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Revisão da etapa C](../../tasks/evidencias/169/cobertura-c.md) sobre ff6bc743. 62/86. Continuar G6.7k com os atributos de package. G9.8 aguarda prova de saída.
+
 20/12 · **G6.7j** sobre `9c10d11b`. [Conferência de dados selados antes de OPN1](../../tasks/evidencias/169/pacotes-g6.md), 715 aprovados e quatorze ignorados. Revisar cobertura efetiva dos contratos G5 e da composição G12 com as capturas locais.
 
 20/12 · [Acompanhamento do Counter](../../tasks/evidencias/169/janelas-g12.md) no build 72. Operações 182 e 51, dois recibos de resize e revogação. Sem verificação dos pixels. Prosseguir com G6.7j a partir de 52e9d2e1.
