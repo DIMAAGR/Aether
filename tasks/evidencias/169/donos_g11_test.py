@@ -113,8 +113,11 @@ class OwnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = Path(tmp)
             events = session / "activation.jsonl"
-            terminal = '{"event":"session.core.collected"}\n'
-            events.write_text(terminal)
+            spawn = '{"event":"activity.spawn","monotonic_ns":1,"pid":9}\n'
+            reaped = '{"event":"activity.reaped","monotonic_ns":2,"pid":9}\n'
+            terminal = '{"event":"session.core.collected","monotonic_ns":3}\n'
+            valid = spawn + reaped + terminal
+            events.write_text(valid)
             log = session / "authority.stderr"
             log.write_text(records)
             check_bench(session, plan, 8, 9)
@@ -126,9 +129,14 @@ class OwnerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_bench(session, plan, 8, 9)
             log.write_text(records)
-            events.write_text('{"event":"managed.spawn"}\n' + terminal)
-            with self.assertRaises(ValueError):
-                check_bench(session, plan, 8, 9)
+            for invalid in ('{"event":"managed.spawn"}\n' + valid, terminal,
+                            spawn + terminal, spawn + valid, valid + reaped,
+                            reaped + spawn + terminal, valid.replace('"pid":9', '"pid":8', 1),
+                            valid.replace('ns":2', 'ns":4'), valid.replace('ns":2', 'ns":null'),
+                            spawn + reaped.replace('"pid":9', '"pid":8') + terminal):
+                events.write_text(invalid)
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    check_bench(session, plan, 8, 9)
 
     def test_invalid_plan(self):
         for plan in [dict(self.plan, regime="quickcore"), dict(self.plan, reasons={}),

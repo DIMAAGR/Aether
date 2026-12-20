@@ -360,7 +360,10 @@ pub(super) fn quickcore(
     // show has joined the scoped broker and presenter and dropped all
     // worker guards, including on error. Only now may the suite move logs.
     if trace && work.is_dir() {
-        super::binder_domain::log(work, "activation.jsonl")?;
+        // A staging failure can precede creation of the activation stream.
+        if result.is_err() && !work.join("activation.jsonl").try_exists()? {
+            super::binder_domain::log(work, "activation.jsonl")?;
+        }
         super::binder_domain::child_sample::mark(work, "session.core.collected")?;
     }
     let result = result.and_then(|()| {

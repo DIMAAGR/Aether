@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Tie direct activity traces to the supervised process through retirement (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/encerramento-g9.md). The direct supervisor records the worker PID before release and after drain and wait. 104 composition and 16 lab tests passed, nine ignored. Both Clippy profiles passed. Real retirement still needs stage D.
+
 ### AET-169 · Distinguish manager interest from Binder dispatch by consumer (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Five inventory tests, six offer tests, two Rust tests and both release Clippy profiles passed. Archived traces show dispatch may appear without a recorded lookup.

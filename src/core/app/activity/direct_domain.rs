@@ -53,6 +53,9 @@ fn run(
     };
     let logs = session.logs;
     let projection = stage(logs, session.trace)?;
+    if session.trace {
+        log(logs, "activation.jsonl")?;
+    }
     log(logs, "regime.json")?.write_all(
         Regime::QuickCore
             .manifest_with_offers(&profile.offers().map(|(name, _)| name).collect::<Vec<_>>())
@@ -83,6 +86,7 @@ fn run(
             );
             let operation = activity.and_then(|activity| {
                 activity.serve(
+                    session.trace.then_some(logs),
                     session.compositor_timeout,
                     session.drain_timeout,
                     |pid, finish, input| {

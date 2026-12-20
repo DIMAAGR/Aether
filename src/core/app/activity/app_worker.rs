@@ -1,7 +1,7 @@
 //! Hosted visual worker. The binary, code, sequence and private data roots
 //! are bound by the caller before either of the process endpoints is used.
 use super::{
-    binder_domain::{log, stream},
+    binder_domain::{child_sample, log, stream},
     binder_policy::Running,
     *,
 };
@@ -663,10 +663,15 @@ pub(super) struct RunningActivity {
 impl RunningActivity {
     pub(super) fn serve(
         self,
+        trace: Option<&Path>,
         compositor_timeout: Duration,
         drain_timeout: Duration,
         ready: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
     ) -> io::Result<()> {
+        let pid = self.worker.child.0.id();
+        if let Some(logs) = trace {
+            child_sample::activity(logs, "spawn", pid)?;
+        }
         let mut vold = self.vold;
         self.worker.serve(
             self.start,
@@ -676,6 +681,10 @@ impl RunningActivity {
             drain_timeout,
             ready,
         )?;
+        // serve returns success only after the matching drain and child wait.
+        if let Some(logs) = trace {
+            child_sample::activity(logs, "reaped", pid)?;
+        }
         let mut allocator = self.allocator;
         allocator.stop("graphics-allocator").and(vold.stop("vold"))
     }

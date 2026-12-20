@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G9.8h · PID direto da admissão à coleta**. [Evidência](../../tasks/evidencias/169/encerramento-g9.md). Registros completos posteriores ao build 82 exigem o mesmo PID até a retirada em G. Falta execução real de D.
+
 20/12 · **G10.2c · Interesse por consumidor**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). QuickCore 683ed266 só emite coleta no fluxo de ativação. Cruzar identidade e ordem da saída no supervisor direto.
 
 20/12 · [Build 82](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.5. Etapa C, 66/86. G10.2c em curso. Mantida comparação integrada para G.

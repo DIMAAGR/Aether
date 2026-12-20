@@ -127,10 +127,16 @@ def check_bench(session, plan, cli_pid, app_pid):
         if (plan["default_owner"] != "quickcore" or plan["planned_default_owner"]
                 or plan["transferred"] or (session / "managed.stderr").exists()):
             raise ValueError("unexpected managed evidence in QuickCore")
-        events = [json.loads(line)["event"] for line in (session / "activation.jsonl").read_text().splitlines()]
-        if (not events or events[-1] != "session.core.collected"
-                or any(event.startswith(("managed.", "worker.managed.")) for event in events)):
+        events = [json.loads(line) for line in (session / "activation.jsonl").read_text().splitlines()]
+        stages = ["activity.spawn", "activity.reaped", "session.core.collected"]
+        lifecycle = [row for row in events if row["event"] in stages]
+        if ([row["event"] for row in lifecycle] != stages or events[-1] != lifecycle[-1]
+                or any(row["event"].startswith(("managed.", "worker.managed.")) for row in events)
+                or any(type(row.get("pid")) is not int or row["pid"] != app_pid for row in lifecycle[:2])):
             raise ValueError("unexpected QuickCore lifecycle")
+        times = [row.get("monotonic_ns") for row in lifecycle]
+        if any(type(t) is not int or t < 0 for t in times) or times != sorted(times):
+            raise ValueError("invalid QuickCore transition times")
         with (session / "authority.stderr").open(errors="replace") as stream:
             offers = binder((line.rstrip("\n") for line in stream), app_pid)
         # Mirror only the direct composition. A filtered facade must stay absent.
