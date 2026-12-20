@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 73
+
+[CLI e dashboard](../043/cli.md) em 0.9.0. Caso para D com APK temporário, `./target/release/aether run target/differential/installed-dev.aether.probes.counter/counter.apk --regime quickcore -l`. Verificar instalação isolada, ausência do SystemServer, primeiro conteúdo, interação, encerramento e liberação da árvore. Preservar o catálogo instalado.
+
 19/12/2026, macOS 27 ARM64, Rust 1.100.1, imagem Android 15 r1. Solicitação do mantenedor para expor os três seletores antes do aceite. A autorização permite experimentar e observar falhas. Nenhum resultado deste recorte encerra G2, G11, G12 ou a validação D.
 
 ```sh

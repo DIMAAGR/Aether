@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Build 73 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.0 build 73. Experimental temporary APK path for QuickCore. Release builds, scoped formatting, Clippy, 729 library tests (17 ignored), two separately selected offline controls, seven CLI and 29 dashboard tests and PTY checks passed. APK execution pending stage D.
+
 ### AET-169 · Package state G6.7z (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The experimental APK path now composes temporary installation and uses the existing launch path. Fresh settings reproduced the reference binding and three global responses. Unmodelled global reads fail explicitly. 729 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **Build 73** sobre 20ea55c4. [CLI e dashboard](../../tasks/evidencias/043/cli.md) 0.9.0 experimentais verificados em C. Prosseguir com transporte, consumidores de G10 e donos de G11. Lançamento temporário e equivalência pendentes em D e etapas seguintes.
+
 20/12 · **G6.7z** sobre `90c20a4f`. [Composição do APK temporário no QuickCore](../../tasks/evidencias/169/pacotes-g6.md), 729 aprovados e dezessete ignorados. Preparar entrega experimental da CLI e dashboard. G10.2 e G10.3 seguem por consumidor, G11 ainda pendente.
 
 20/12 · **G6.7y** sobre `517d375a`. [Código e dados na mesma concessão](../../tasks/evidencias/169/pacotes-g6.md), 728 aprovados e dezessete ignorados. Resolver a projeção de configurações do usuário temporário por consumidor e compor a abertura com o canal privado.

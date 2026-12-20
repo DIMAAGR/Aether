@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 73
+
+20/12/2026 · 0.9.0+73 (ADR 078, nova capacidade pública). APK temporário no QuickCore experimental pelo caminho normal de instalação e lançamento. [G6.7z](../169/pacotes-g6.md). A execução com APK pertence a D.
+
+Evidências locais em ~/.local/share/aether-context-tools/logs/run-20261220- com sufixos 165537.PiRS25cn (rustfmt do recorte), 165537.rMv2VE3g (7 CLI), 165603.2gkhpdr4 e 165607.VVMIwioA (release), 165610.UDXZCwM0 e 165611.6VVq58fD (versões coincidentes), 165611.5ivcGCYC (PTY, atualização ao vivo), 165618.qXrbLM4l (729 aprovados, 17 ignorados), 165646.Op3CZyL2 e 165646.IshGHtJO (dois controles offline de pacotes e permissões selecionados entre os ignorados), 165646.Ja53THNs e 165656.XKA31PlF (Clippy com e sem keystore), 165701.koFNmEde (13 + 16 dashboard), 165704.kFT5vr8m (Clippy dashboard). Todos com saída 0.
+
 ## Build 72
 
 20/12/2026 · macOS ARM64 · 0.8.4+72 (ADR 078). [Causa do encerramento no clique e correção](../169/janelas-g12.md). Sem alteração de privilégios. Cliques e apresentação ainda sem aceite.
