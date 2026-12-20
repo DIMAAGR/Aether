@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Build 72 (20/12/2026)
+
+[Release 0.8.3+72](../../tasks/evidencias/043/cli.md) · CLI and dashboard built, versions and PTY checked. Library 713 passed, 12 ignored, CLI 7 and dashboard 29 passed, two offline Calculator tests passed. Scoped formatting and Clippy passed. No app launch.
+
 ### AET-169 · Direct Binder domain G12.5y (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The session exposes the navigation repeat query and validates one-way UI effects without granting playback. The broker supplies the visual SID for PID-zero notifications. Fixed a test borrow error. Audit Clippy passed. 713 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

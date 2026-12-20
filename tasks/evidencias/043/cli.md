@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 72
+
+20/12/2026 · macOS ARM64 · 0.8.4+72 (ADR 078). [Causa do encerramento no clique e correção](../169/janelas-g12.md). Sem alteração de privilégios. Cliques e apresentação ainda sem aceite.
+
+evidence-run, todos zero. Rustfmt 134448.BOlCIdH6, CLI sete testes 134448.ctAW9F5M, builds dashboard e CLI 134506.VupakVTZ e 134508.1xgaKTP6, versões 134511.3xOHtKyx e 134511.akNSXj2l, PTY 134512.dO1PUtAQ, biblioteca 713 passaram e 12 ignorados 134519.1SbNEhny. Troca de Activity e consulta do APK locais 134547.DPQNd6xF e 134547.kF3LVMRh, QoS 134547.BsPNhvBE. Clippy com e sem keystore 134547.A5dgr8v9 e 134557.SihRYtRp. Dashboard 29 testes e Clippy 134602.oYWRpNpA e 134605.oPOr74Th.
+
 ## Build 71
 
 20/12/2026 · macOS ARM64 · 0.8.3+71 (ADR 078). [Extensão e relayout](../169/janelas-g12.md). Sem alteração de privilégios. Cliques e apresentação ainda sem aceite.
