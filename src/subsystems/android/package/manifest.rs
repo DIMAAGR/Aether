@@ -119,6 +119,7 @@ pub(super) struct Declared {
     /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
     /// answers depend on it.
     pub(super) application_metadata: bool,
+    pub(super) permission_tree: bool,
     pub(super) partially_direct_boot_aware: bool,
     pub(super) component_properties: bool,
     pub(super) provider_filter: bool,
@@ -317,6 +318,9 @@ fn parse_as(
                             .declared
                             .uses_permissions
                             .push((name.clone(), attributes.clone()));
+                    }
+                    (Some("manifest"), "permission-tree") => {
+                        manifest.declared.permission_tree = true;
                     }
                     (Some("manifest"), "permission") => {
                         manifest.declared.permissions.push(attributes.clone());
@@ -563,6 +567,15 @@ pub(crate) fn review_product_apk(
         return Err("incomplete package".into());
     }
     package.ok_or_else(|| "missing package".into())
+}
+
+/// AconfigFlags.skipCurrentElement uses the qualified attribute name,
+/// independently of the resource map. The pinned product projects none of
+/// the four partition flag tables, so even a negated flag is unknown.
+pub(super) fn unknown_feature_flag(attributes: &[Attribute]) -> bool {
+    attributes
+        .iter()
+        .any(|a| a.namespace.as_deref() == Some(ANDROID_NS) && a.name == "featureFlag")
 }
 
 fn plain(attributes: &[Attribute], name: &str) -> Option<String> {

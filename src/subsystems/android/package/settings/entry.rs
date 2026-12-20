@@ -94,6 +94,96 @@ pub(super) fn start_package(
     doc.emit(0x6f, b"appMetadataSource", &0i32.to_be_bytes())
 }
 
+/// LegacyPermissionSettings writes definitions, never the grants of a UID.
+fn permissions(
+    doc: &mut Document,
+    registry: &crate::android::permissions::Permissions,
+) -> io::Result<()> {
+    use crate::android::{binder::bundle::java_hash, package::permission_decl::PROTECTION_NORMAL};
+    let mut rows = BTreeMap::new();
+    for row in registry.definitions() {
+        if !row.name.is_ascii()
+            || row.name.contains('\0')
+            || row.name.len() > u16::MAX as usize
+            || (row.package != "android" && !is_package_name(&row.package))
+            || row.package.len() > u16::MAX as usize
+            || rows.insert(java_hash(&row.name), row).is_some()
+        {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+    }
+    doc.emit(0x32, b"permission-trees", &[])?;
+    doc.emit(0x33, b"permission-trees", &[])?;
+    doc.emit(0x32, b"permissions", &[])?;
+    for row in rows.into_values() {
+        doc.emit(0x32, b"item", &[])?;
+        doc.emit(0x2f, b"name", row.name.as_bytes())?;
+        doc.emit(0x2f, b"package", row.package.as_bytes())?;
+        if row.protection_level != PROTECTION_NORMAL {
+            doc.emit(0x6f, b"protection", &row.protection_level.to_be_bytes())?;
+        }
+        doc.emit(0x33, b"item", &[])?;
+    }
+    doc.emit(0x33, b"permissions", &[])
+}
+
+#[cfg(test)]
+pub(crate) fn compare_permissions(
+    xml: &[u8],
+    system: &BTreeMap<String, Vec<u8>>,
+    apk: &[u8],
+    splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
+) -> io::Result<()> {
+    use crate::android::{
+        admission::AdmittedApp,
+        binary_xml::package_sections,
+        package::{inspection, manifest},
+        permissions::Permissions,
+    };
+    let bad = io::ErrorKind::InvalidData;
+    let platform = inspection::platform_manifest(system.get("android").ok_or(bad)?)
+        .map_err(io::Error::other)?;
+    let mut registry = Permissions::new(&platform)?;
+    println!("platform {}", registry.definitions().len());
+    let records = super::named_records(xml, b"package", Some(b"packages"))?;
+    let mut order = BTreeMap::new();
+    for (name, bytes) in system {
+        let fields = records.get(name.as_bytes()).ok_or(bad)?;
+        assert!(
+            order
+                .insert(super::time(fields, b"ut")?, (name, bytes))
+                .is_none()
+        );
+    }
+    for (name, bytes) in order.into_values() {
+        if name == "android" {
+            continue;
+        }
+        let raw = inspection::manifest_xml(bytes).map_err(io::Error::other)?;
+        let m = manifest::parse(&raw).map_err(io::Error::other)?;
+        assert_eq!(&m.package, name);
+        registry.register_image(&m)?;
+    }
+    let app =
+        AdmittedApp::from_digest(&crate::shared::algorithms::digest::sha256_hex(apk)).ok_or(bad)?;
+    let m = crate::android::package::inspect(apk)
+        .map_err(io::Error::other)?
+        .manifest;
+    let record = super::installation(xml, app.package(), app.version(), app.target_sdk())?;
+    registry.install(record.uid, &m, None, splits)?;
+    let mut doc = Document::default();
+    permissions(&mut doc, &registry)?;
+    let expected = package_sections(xml, true)?;
+    println!(
+        "{} permissions, {} bytes",
+        registry.definitions().len(),
+        doc.bytes.len()
+    );
+    assert_eq!(doc.bytes.len(), expected.len());
+    assert!(doc.bytes == expected);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +201,27 @@ mod tests {
         doc.bytes.push(0x11);
         Ok(doc.bytes)
     }
+    #[test]
+    fn permission_records_keep_first_owner_and_refuse_unknown_hash_order() -> io::Result<()> {
+        use crate::android::{package::permission_decl::test_manifest, permissions::Permissions};
+        let platform = test_manifest("android", 35, &[], &[("dev.Aa", 0)]);
+        let mut registry = Permissions::new(&platform)?;
+        let mut image = test_manifest("dev.image", 35, &[], &[("dev.Aa", 2)]);
+        registry.register_image(&image)?;
+        let owner = registry.definitions().next().unwrap();
+        assert_eq!(owner.package, "android");
+        assert_eq!(owner.protection_level, 0);
+        assert_eq!(registry.definitions().len(), 1);
+        image.declared.permission_tree = true;
+        assert!(crate::android::package::permission_decl::definitions(&image).is_err());
+        let image = test_manifest("dev.image", 35, &[], &[("dev.BB", 0)]);
+        registry.register_image(&image)?;
+        let mut doc = Document::default();
+        assert!(permissions(&mut doc, &registry).is_err());
+        assert!(doc.bytes.is_empty());
+        Ok(())
+    }
+
     #[test]
     fn installation_header_binds_identity_and_excludes_user_flags() -> io::Result<()> {
         let m = counter();

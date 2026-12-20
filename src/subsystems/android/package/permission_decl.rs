@@ -13,7 +13,7 @@
 use super::{
     DEVICE_SDK, Manifest,
     axml::{Attribute, Value},
-    manifest::{AndroidAttr, find},
+    manifest::{AndroidAttr, find, unknown_feature_flag},
     system_config::{SplitPermission, SystemFeatures},
 };
 use std::io::{self, ErrorKind};
@@ -117,8 +117,14 @@ fn fix_protection_level(mut level: i32) -> i32 {
 
 /// The `<permission>` elements of a manifest.
 pub(crate) fn definitions(manifest: &Manifest) -> io::Result<Vec<Definition>> {
+    if manifest.declared.permission_tree {
+        return Err(unsupported("permission-tree"));
+    }
     let mut out = Vec::new();
     for attributes in &manifest.declared.permissions {
+        if unknown_feature_flag(attributes) {
+            continue;
+        }
         let name = string(attributes, NAME, "permission")?
             .filter(|name| !name.is_empty())
             .ok_or_else(|| invalid("<permission> without a name"))?;
@@ -176,6 +182,9 @@ pub(crate) fn requested(
     };
     let mut out: Vec<Requested> = Vec::new();
     for (tag, attributes) in &manifest.declared.uses_permissions {
+        if unknown_feature_flag(attributes) {
+            continue;
+        }
         let Some(name) = string(attributes, NAME, tag)? else {
             continue;
         };
@@ -308,6 +317,37 @@ mod tests {
 
     fn named(name: &str) -> Attribute {
         attribute("name", Value::Str(name.into()))
+    }
+
+    #[test]
+    fn unknown_manifest_flags_skip_definitions_and_requests_before_validation() {
+        let mut foreign = attribute("featureFlag", Value::Str("dev.flag".into()));
+        foreign.namespace = None;
+        let hidden = |name: &str| attribute("featureFlag", Value::Str(name.into()));
+        let m = manifest(
+            vec![
+                ("uses-permission", vec![named("dev.HIDDEN"), hidden("flag")]),
+                (
+                    "uses-permission-sdk-23",
+                    vec![named("dev.NEGATED"), hidden("!flag")],
+                ),
+                (
+                    "uses-permission",
+                    vec![named("dev.VISIBLE"), foreign.clone()],
+                ),
+            ],
+            vec![
+                vec![hidden("flag")],
+                vec![named("dev.NEGATED"), hidden("!flag")],
+                vec![named("dev.VISIBLE"), foreign],
+            ],
+        );
+        let defs = definitions(&m).unwrap();
+        assert_eq!(defs.len(), 1);
+        assert_eq!(defs[0].name, "dev.VISIBLE");
+        let requests = requested(&m, 35, None, || Ok(vec![])).unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].name, "dev.VISIBLE");
     }
 
     #[test]

@@ -217,7 +217,7 @@ pub(crate) fn compare_signing(
     apk: &[u8],
 ) -> io::Result<()> {
     use crate::android::{
-        binary_xml::{named_records, signing_sections},
+        binary_xml::{named_records, package_sections},
         binder::bundle::java_hash,
     };
     let records = named_records(xml, b"package", Some(b"packages"))?;
@@ -252,7 +252,7 @@ pub(crate) fn compare_signing(
         tables.package(&mut doc, &identity)?;
     }
     tables.finish(&mut doc)?;
-    let expected = signing_sections(xml)?;
+    let expected = package_sections(xml, false)?;
     assert_eq!(doc.bytes.len(), expected.len());
     assert!(doc.bytes == expected);
     println!("{} packages, {} bytes", records.len(), expected.len());

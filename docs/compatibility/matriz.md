@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7n](../../tasks/evidencias/169/pacotes-g6.md) · A autoridade filtra declarações e pedidos condicionados a flags desconhecidas no perfil hospedado e o escritor reproduz 993 definições em 72.823 bytes ABX com nomes reindexados.
+
 [AET-169 · G6.7m](../../tasks/evidencias/169/pacotes-g6.md) · O escritor reproduz os 11.158 bytes das seções sigs e proper-signing-keyset dos 14 pacotes e keyset-settings depois de reindexar os nomes ABX.
 
 [AET-169 · G6.7l](../../tasks/evidencias/169/pacotes-g6.md) · O escritor recupera os dados públicos de um signatário somente para os bytes exatos de um APK admitido, conferindo também o resumo do certificado.

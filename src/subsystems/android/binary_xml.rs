@@ -269,7 +269,7 @@ pub(super) fn without_true_fields(
 /// Compare retained sections independent of names interned in unrelated
 /// sections. Keep typed attribute bytes and order, including binary values.
 #[cfg(all(test, feature = "keystore"))]
-pub(super) fn signing_sections(bytes: &[u8]) -> io::Result<Vec<u8>> {
+pub(super) fn package_sections(bytes: &[u8], permissions: bool) -> io::Result<Vec<u8>> {
     let mut input = Reader {
         bytes: bytes.strip_prefix(b"ABX\0\x10").ok_or(INVALID)?,
         strings: Vec::new(),
@@ -282,13 +282,21 @@ pub(super) fn signing_sections(bytes: &[u8]) -> io::Result<Vec<u8>> {
         let token = input.take(1)?[0];
         let key = input.intern()?;
         if token == 0x32 {
-            if matches!(
-                (stack.as_slice(), key),
-                (
-                    [b"packages", b"package"],
-                    b"sigs" | b"proper-signing-keyset"
-                ) | ([b"packages"], b"keyset-settings")
-            ) {
+            let include = if permissions {
+                matches!(
+                    (stack.as_slice(), key),
+                    ([b"packages"], b"permission-trees" | b"permissions")
+                )
+            } else {
+                matches!(
+                    (stack.as_slice(), key),
+                    (
+                        [b"packages", b"package"],
+                        b"sigs" | b"proper-signing-keyset"
+                    ) | ([b"packages"], b"keyset-settings")
+                )
+            };
+            if include {
                 selected = Some(stack.len());
             }
             stack.push(key);

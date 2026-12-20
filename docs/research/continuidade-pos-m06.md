@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7n** sobre `0c8c599e`. [Declarações efetivas e precedência da imagem](../../tasks/evidencias/169/pacotes-g6.md), 722 aprovados e dezessete ignorados. Derivar os metadados da imagem verificada por pacote e a alocação dos IDs da instalação inicial.
+
 20/12 · **G6.7m** sobre `1bab9c69`. [Índices de certificados e conjuntos de chaves](../../tasks/evidencias/169/pacotes-g6.md), 720 aprovados e dezessete ignorados. Derivar as declarações de permissões do inventário revisado, sem alterar concessões.
 
 20/12 · **G6.7l** sobre `b6a2dc87`. [Identidade de assinatura para instalação temporária](../../tasks/evidencias/169/pacotes-g6.md), 719 aprovados e dezesseis ignorados. Compor índices de certificados na ordem de escrita e identificadores de chave na ordem de instalação.

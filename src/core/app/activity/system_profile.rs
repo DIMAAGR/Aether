@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires reviewed system packages and a retained install"]
-    fn signing_tables_match_snapshot() -> io::Result<()> {
+    fn package_tables_match_snapshot() -> io::Result<()> {
         let mut system = std::collections::BTreeMap::new();
         visit_reviewed_packages(|name, bytes| {
             assert!(system.insert(name, bytes).is_none());
@@ -499,7 +499,10 @@ mod tests {
         let dir = std::path::PathBuf::from(std::env::var_os("AETHER_LIST_REFERENCE").ok_or(BAD)?);
         let apk = fs::read(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
         let xml = fs::read(dir.join("packages.xml"))?;
-        crate::android::package::settings::compare_signing(&xml, &system, &apk)
+        crate::android::package::settings::compare_signing(&xml, &system, &apk)?;
+        crate::android::package::settings::compare_permissions(&xml, &system, &apk, || {
+            Ok(platform_rules(false)?.take_splits())
+        })
     }
 
     #[test]
