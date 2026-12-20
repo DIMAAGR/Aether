@@ -596,6 +596,22 @@ mod publication_tests {
         drop(reply);
         let (w, offsets) = HostService::remote_registration("window", handle);
         let mut call = Parcel::new(w.bytes, offsets);
+        use crate::android::binder::offers::Offer;
+        assert!(
+            matches!(Offer::decode(&publisher, manager.principal, 3, &call),
+            Some(Offer { owner: (32, FixturePrincipal::SurfaceFlinger), binder: 5, name }) if name == "window")
+        );
+        assert!(Offer::decode(&owner, manager.principal, 3, &call).is_none());
+        let (wrong, offsets) = HostService::remote_registration("package", handle);
+        assert!(
+            Offer::decode(
+                &publisher,
+                manager.principal,
+                3,
+                &Parcel::new(wrong.bytes, offsets)
+            )
+            .is_none()
+        );
         assert!(
             call.transfer(&publisher, 33, &manager, |_| Ok(false))
                 .is_err()

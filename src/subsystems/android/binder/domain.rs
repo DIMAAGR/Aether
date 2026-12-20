@@ -998,7 +998,7 @@ impl Authority {
                 && matches!(target.principal, FixturePrincipal::ServiceManager)
         });
         let offer = if packages.is_some() || self.first_use.is_some() {
-            Offer::decode(target.principal, code, &parcel)
+            Offer::decode(endpoint, target.principal, code, &parcel)
         } else {
             None
         };
@@ -1050,14 +1050,21 @@ impl Authority {
             queued: std::time::Instant::now(),
         }));
         if result.is_ok() {
-            if let (Some(gate), Some(Offer(_, name))) = (packages, &offer)
+            if let (Some(gate), Some(Offer { name, .. })) = (packages, &offer)
                 && matches!(name.as_str(), "package" | "activity")
                 && let Ok(mut gate) = gate.lock()
             {
                 gate.observe(sender.0, name);
             }
             if let Some(trace) = &self.first_use {
-                trace.dispatched(sender, target.pid, node.binder, code, offer, lookup);
+                trace.dispatched(
+                    sender,
+                    (target.pid, target.principal),
+                    node.binder,
+                    code,
+                    offer,
+                    lookup,
+                );
             }
         }
         result.map(|()| target)

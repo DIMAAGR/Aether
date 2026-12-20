@@ -33,3 +33,9 @@ cargo test --release --features keystore --lib
 ```
 
 A primeira execução unitária usava palavras incorretas na fixture de Intent (selector e contentUserHint). Corrigida para 1, 11 e 13 em um Intent vazio. A mesma execução detectou a intermitência da [AET-149](../../149-confinamento-hospedado.md). Em `221937.Ufzx56ez`, 570 aprovados, cinco ignorados. Inclui captura G9, targets 27, 28 e 35, instantâneo e recusa sem observador. Sem integração ou equivalência demonstrada.
+
+## Primeiro uso por dono e consumidor (G10.3d)
+
+O instrumento separa papéis no mesmo PID e atribui window ao nó original do compositor. O lookup de SurfaceFlingerAIDL indica interesse. A reoferta limpa apenas o uso do nó correspondente. A leitura do handle ocorre antes da tradução, sem reter o objeto ou mudar a política. O gate de pacotes continua exclusivo das ofertas locais do SystemServer. A observação depende de AETHER_TEST_FIRST_USE e não adquire serviços. Clippy inicial 001336.FPBBgruK e 001344.KutKQFqJ saiu 101 por referência redundante, removida antes de repetir rustfmt (001404.NPR3ymWi) e Clippy.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (613 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 001255.KQG3y7ip, 001255.Eg7WIVSl, 001404.p1bldPdw e 001413.T6jGjlWu. Saídas zero. Sem boot ou aceite.

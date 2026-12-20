@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · First use by endpoint G10.3d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · Shared supervisor PID and node numbers no longer merge observations across roles. Delegated window offers refer to the compositor. Removed a redundant borrow reported by both initial Clippy runs. 613 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Settings composition G12.1c (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/settings-g12.md) · The hosted activity principal is scoped to the admitted app and excluded from reference sessions. The broker restricts tracked reads by operation and node. 612 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

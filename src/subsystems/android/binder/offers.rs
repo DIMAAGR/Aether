@@ -1,14 +1,23 @@
 //! One session-local wakeup for the package consumer. A queued registration
 //! is only a scheduling hint. The consumer must acquire both actual proxies.
-use super::{FixturePrincipal, Parcel, wire::Reader};
+use super::{FixturePrincipal, Parcel, parcel::Endpoint, wire::Reader};
 use std::{io::Write, os::unix::net::UnixStream, sync::Mutex};
 
-pub(super) struct Offer(pub(super) u64, pub(super) String);
+pub(super) struct Offer {
+    pub(super) owner: (u32, FixturePrincipal),
+    pub(super) binder: u64,
+    pub(super) name: String,
+}
 
 impl Offer {
     // Decode only the service name and object identity before parcel translation.
     // No token, key, address or argument from an application call is logged.
-    pub(super) fn decode(target: FixturePrincipal, code: u32, parcel: &Parcel) -> Option<Offer> {
+    pub(super) fn decode(
+        sender: &Endpoint,
+        target: FixturePrincipal,
+        code: u32,
+        parcel: &Parcel,
+    ) -> Option<Offer> {
         if !matches!(target, FixturePrincipal::ServiceManager) || code != 3 {
             return None;
         }
@@ -23,6 +32,17 @@ impl Offer {
         {
             return None;
         }
+        // Only the hosted window publisher forwards a compositor object.
+        // Resolve it before translation without keeping a reference in the trace.
+        if matches!(sender.principal, FixturePrincipal::HostedActivity(_)) && name == "window" {
+            let object = sender.object(reader.handle().ok()?).ok()?;
+            let owner = object.owner.upgrade()?;
+            return matches!(owner.principal, FixturePrincipal::SurfaceFlinger).then_some(Offer {
+                owner: (owner.pid, owner.principal),
+                binder: object.node.binder,
+                name,
+            });
+        }
         let offset = usize::try_from(reader.position()).ok()?;
         if parcel.offsets.first().copied() != Some(reader.position())
             || reader.i32().ok()? as u32 != 0x7362_2a85
@@ -31,7 +51,11 @@ impl Offer {
         }
         let binder =
             u64::from_le_bytes(parcel.bytes.get(offset + 8..offset + 16)?.try_into().ok()?);
-        (binder != 0).then_some(Offer(binder, name))
+        (binder != 0).then_some(Offer {
+            owner: (sender.pid, sender.principal),
+            binder,
+            name,
+        })
     }
 }
 
@@ -137,13 +161,14 @@ mod tests {
         bytes.extend(27u64.to_le_bytes());
         bytes.extend([0; 8]);
         let mut parcel = Parcel::new(bytes, vec![offset]);
+        let sender = Endpoint::new(31, FixturePrincipal::SystemServer, None);
         let manager = FixturePrincipal::ServiceManager;
         assert!(
-            matches!(Offer::decode(manager,3,&parcel),Some(Offer(27,name)) if name=="activity_task")
+            matches!(Offer::decode(&sender, manager,3,&parcel),Some(Offer{binder:27,name,owner:(31,FixturePrincipal::SystemServer)}) if name=="activity_task")
         );
-        assert!(Offer::decode(manager, 2, &parcel).is_none());
-        assert!(Offer::decode(FixturePrincipal::Shell, 3, &parcel).is_none());
+        assert!(Offer::decode(&sender, manager, 2, &parcel).is_none());
+        assert!(Offer::decode(&sender, FixturePrincipal::Shell, 3, &parcel).is_none());
         parcel.offsets.clear();
-        assert!(Offer::decode(manager, 3, &parcel).is_none());
+        assert!(Offer::decode(&sender, manager, 3, &parcel).is_none());
     }
 }

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3d** sobre `86917e8e`. [Primeiro uso por dono e consumidor](../../tasks/evidencias/169/operacoes-g10.md), 613 aprovados e oito ignorados. Provar a transferência da geração na G12.1d. As 89 responsabilidades seguem em análise.
+
 20/12 · **G12.1c** sobre `2c6751f5`. [Identidade e região no broker](../../tasks/evidencias/169/settings-g12.md), 612 aprovados e oito ignorados. Separar ofertas por endpoint na G10.3 e provar a entrega de geração no broker.
 
 20/12 · **G12.1b** sobre `9ea76b68`. [Provedor no endpoint de atividades](../../tasks/evidencias/169/settings-g12.md), 610 aprovados e oito ignorados. Delimitar o novo papel interno no broker pelo app, operação e nó sem ampliar as permissões de outros participantes.

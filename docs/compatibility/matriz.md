@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G10.3d](../../tasks/evidencias/169/operacoes-g10.md) · O instrumento separa papéis no mesmo PID e atribui window ao nó original do compositor.
+
 [AET-169 · G12.1c](../../tasks/evidencias/169/settings-g12.md) · O broker confere app admitido, GET_global síncrono e nó 9 para a região de geração hospedada.
 
 [AET-169 · G12.1b](../../tasks/evidencias/169/settings-g12.md) · O modelo exporta o provedor de configurações por um nó anônimo entregue ao processo ligado na resposta de activity 30.
