@@ -45,3 +45,9 @@ CLI 231630.gw3SNAvP, painel 231710.27uCI8XM, versão 231719.ynTx0wzL. Preparaç�
 Rustfmt dirigido 231630.1RMo4F9v. Biblioteca 231715.oTHgbILI com 592 aprovados e sete ignorados. Na etapa D comparar a unidade e a progressão do relógio nas respostas e o perfil de compatibilidade efetivamente entregue aos processos.
 
 Clippy com e sem keystore 231757.Bm9UyY3R e 231817.3s7VRjNX. Painel 29/29 em 231827.wdNSZZuQ.
+
+## Permissões por operação
+
+G7.3a sobre bf7da36d. Ao aplicar um manifesto, filtrar declarações pelo SDK, consultar features somente diante de uma condição efetiva e ler regras de divisão apenas se restarem pedidos explícitos ou implícitos. Uma condição sem informação disponível recusa a projeção. O teste do Counter falha se o leitor de splits for chamado. A Calculadora tem um pedido explícito, sem condição de feature, observado por aapt2 em 231732.tGw1G6dn.
+
+A implementação anterior registrava as definições novas antes de terminar a avaliação dos pedidos. Uma recusa tardia podia deixar a definição sem app. A autoridade agora considera o proprietário já registrado primeiro e só publica definições e estado após avaliar o conjunto. Testes preservam o registro e a concessão anterior após recusa por assinatura de outro pacote ou falha de leitura. Rustfmt dirigido 231939.y3sNMD4s, 593 unitários aprovados e sete ignorados 231939.bcsthvcy, Clippy com e sem keystore 232021.jJ8CUTBM e 232031.42Zb4taW.

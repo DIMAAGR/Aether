@@ -166,9 +166,14 @@ const COMPAT_PERMISSIONS: [(&str, i32); 3] = [
 pub(crate) fn requested(
     manifest: &Manifest,
     target_sdk: i32,
-    features: &SystemFeatures,
-    splits: &[SplitPermission],
+    features: Option<&SystemFeatures>,
+    splits: impl FnOnce() -> io::Result<Vec<SplitPermission>>,
 ) -> io::Result<Vec<Requested>> {
+    let has = |feature: &str| -> io::Result<bool> {
+        Ok(features
+            .ok_or_else(|| unsupported(format!("unavailable feature {feature}")))?
+            .has(feature, 0))
+    };
     let mut out: Vec<Requested> = Vec::new();
     for (tag, attributes) in &manifest.declared.uses_permissions {
         let Some(name) = string(attributes, NAME, tag)? else {
@@ -180,12 +185,12 @@ pub(crate) fn requested(
             continue;
         }
         if let Some(feature) = string(attributes, REQUIRED_FEATURE, tag)? {
-            if !features.has(&feature, 0) {
+            if !has(&feature)? {
                 continue;
             }
         }
         if let Some(feature) = string(attributes, REQUIRED_NOT_FEATURE, tag)? {
-            if features.has(&feature, 0) {
+            if has(&feature)? {
                 continue;
             }
         }
@@ -219,7 +224,10 @@ pub(crate) fn requested(
         }
         implicit(&mut out, name);
     }
-    for split in splits {
+    if out.is_empty() {
+        return Ok(out);
+    }
+    for split in splits()? {
         if target_sdk >= split.target_sdk || !out.iter().any(|r| r.name == split.split) {
             continue;
         }
@@ -339,12 +347,22 @@ mod tests {
             new: vec!["android.permission.READ_EXTERNAL_STORAGE".into()],
             target_sdk: 10001,
         }];
+        assert_eq!(
+            requested(&manifest, 35, None, || panic!(
+                "check features before splits"
+            ))
+            .unwrap_err()
+            .kind(),
+            ErrorKind::Unsupported
+        );
         let names = |target: i32| -> Vec<(String, bool)> {
-            requested(&manifest, target, &config.features, &splits)
-                .unwrap()
-                .into_iter()
-                .map(|r| (r.name, r.implicit))
-                .collect()
+            requested(&manifest, target, Some(&config.features), || {
+                Ok(splits.to_vec())
+            })
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.name, r.implicit))
+            .collect()
         };
         let explicit = [
             ("a.KEEP".to_owned(), false),
@@ -381,7 +399,9 @@ mod tests {
         );
         let features = SystemFeatures::default();
         assert_eq!(
-            requested(&conflict, 35, &features, &[]).unwrap_err().kind(),
+            requested(&conflict, 35, Some(&features), || Ok(vec![]))
+                .unwrap_err()
+                .kind(),
             ErrorKind::InvalidData
         );
         let reference = manifest(
@@ -392,7 +412,7 @@ mod tests {
             vec![],
         );
         assert_eq!(
-            requested(&reference, 35, &features, &[])
+            requested(&reference, 35, Some(&features), || Ok(vec![]))
                 .unwrap_err()
                 .kind(),
             ErrorKind::Unsupported

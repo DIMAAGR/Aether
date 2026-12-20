@@ -1,11 +1,7 @@
 use super::*;
 use crate::subsystems::android::{
     binder::wire::Reader,
-    package::{
-        inspection_for_tests,
-        permission_decl::test_manifest,
-        system_config::{Collector, DeviceState},
-    },
+    package::{inspection_for_tests, permission_decl::test_manifest},
 };
 
 const CAPTURES: &str = include_str!(concat!(
@@ -34,10 +30,6 @@ fn platform() -> Permissions {
     .unwrap()
 }
 
-fn config() -> SystemConfig {
-    Collector::new(false).finish(&DeviceState::default())
-}
-
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     line.split(' ')
         .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
@@ -47,7 +39,9 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 fn the_counter_checks_get_the_reference_answers() {
     let mut permissions = platform();
     permissions
-        .install(APP, &inspection_for_tests::counter(), &config())
+        .install(APP, &inspection_for_tests::counter(), None, || {
+            panic!("no applicable permissions")
+        })
         .unwrap();
     let lines: Vec<&str> = CAPTURES.lines().collect();
     let mut checked = 0;
@@ -114,7 +108,9 @@ fn install_grants_follow_the_protection_level() {
             ("android.permission.INTERNET", 0x2),
         ],
     );
-    permissions.install(10010, &app, &config()).unwrap();
+    permissions
+        .install(10010, &app, None, || Ok(vec![]))
+        .unwrap();
     let check = |name: &str| permissions.check(Some(name), 10010, 0, 10010).unwrap();
     assert_eq!(check("android.permission.INTERNET"), PERMISSION_GRANTED);
     assert_eq!(check("dev.app.OWN"), PERMISSION_GRANTED);
@@ -140,7 +136,9 @@ fn install_grants_follow_the_protection_level() {
 fn identities_and_unanswerable_questions() {
     let mut permissions = platform();
     permissions
-        .install(10010, &test_manifest("dev.app", 35, &[], &[]), &config())
+        .install(10010, &test_manifest("dev.app", 35, &[], &[]), None, || {
+            Ok(vec![])
+        })
         .unwrap();
     let check = |uid: u32, device: i32, caller: u32| {
         permissions.check(Some("android.permission.CAMERA"), uid, device, caller)
@@ -162,7 +160,6 @@ fn identities_and_unanswerable_questions() {
         );
     }
     // Older targets, reused app IDs and permissions of other packages.
-    let config = config();
     for (app_id, manifest) in [
         (10011, test_manifest("dev.old", 22, &[], &[])),
         (10010, test_manifest("dev.again", 35, &[], &[])),
@@ -173,12 +170,13 @@ fn identities_and_unanswerable_questions() {
             .install(
                 10010,
                 &test_manifest("dev.app", 35, &[], &[("dev.app.X", 0x2)]),
-                &config,
+                None,
+                || Ok(vec![]),
             )
             .unwrap();
         assert_eq!(
             permissions
-                .install(app_id, &manifest, &config)
+                .install(app_id, &manifest, None, || Ok(vec![]))
                 .unwrap_err()
                 .kind(),
             ErrorKind::Unsupported,
@@ -186,4 +184,41 @@ fn identities_and_unanswerable_questions() {
             manifest.package
         );
     }
+}
+
+#[test]
+fn failed_install_publishes_neither_definitions_nor_grants() {
+    let mut permissions = platform();
+    let first = test_manifest("dev.one", 35, &["one.PRIVATE"], &[("one.PRIVATE", 2)]);
+    permissions
+        .install(APP, &first, None, || Ok(vec![]))
+        .unwrap();
+    let second = test_manifest(
+        "dev.two",
+        35,
+        &["two.OWN", "one.PRIVATE"],
+        &[("two.OWN", 2)],
+    );
+    let before = permissions.registry.len();
+    assert!(
+        permissions
+            .install(APP + 1, &second, None, || Ok(vec![]))
+            .is_err()
+    );
+    assert_eq!(permissions.registry.len(), before);
+    assert!(!permissions.registry.contains_key("two.OWN"));
+    assert!(!permissions.apps.contains_key(&(APP + 1)));
+    assert_eq!(
+        permissions.check(Some("one.PRIVATE"), APP, 0, APP).unwrap(),
+        PERMISSION_GRANTED
+    );
+    let no_splits = || Err(io::ErrorKind::NotFound.into());
+    assert_eq!(
+        permissions
+            .install(APP + 1, &second, None, no_splits)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotFound
+    );
+    assert_eq!(permissions.registry.len(), before);
 }

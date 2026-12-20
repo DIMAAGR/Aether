@@ -23,7 +23,7 @@ use crate::subsystems::android::package::{
         self, Definition, PROTECTION_DANGEROUS, PROTECTION_FLAG_PRIVILEGED,
         PROTECTION_FLAG_RUNTIME_ONLY, PROTECTION_INTERNAL, PROTECTION_NORMAL, PROTECTION_SIGNATURE,
     },
-    system_config::SystemConfig,
+    system_config::{SplitPermission, SystemFeatures},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -85,19 +85,18 @@ impl Permissions {
             ));
         }
         let mut permissions = Self::default();
-        permissions.register(platform)?;
+        permissions.register(permission_decl::definitions(platform)?);
         Ok(permissions)
     }
 
     /// A definition never replaces one from another package, as r1 keeps
     /// the original owner.
-    fn register(&mut self, manifest: &Manifest) -> io::Result<()> {
-        for definition in permission_decl::definitions(manifest)? {
+    fn register(&mut self, definitions: Vec<Definition>) {
+        for definition in definitions {
             self.registry
                 .entry(definition.name.clone())
                 .or_insert(definition);
         }
-        Ok(())
     }
 
     /// `restorePermissionState` for a fresh install of an admitted app.
@@ -105,7 +104,8 @@ impl Permissions {
         &mut self,
         app_id: u32,
         manifest: &Manifest,
-        config: &SystemConfig,
+        features: Option<&SystemFeatures>,
+        splits: impl FnOnce() -> io::Result<Vec<SplitPermission>>,
     ) -> io::Result<()> {
         if !(10_000..90_000).contains(&app_id) {
             return Err(unsupported(format!("app id {app_id}")));
@@ -118,20 +118,21 @@ impl Permissions {
             // Legacy runtime grants need the review-required flow.
             return Err(unsupported(format!("targetSdkVersion {target_sdk}")));
         }
-        let requested = permission_decl::requested(
-            manifest,
-            target_sdk,
-            &config.features,
-            &config.split_permissions,
-        )?;
-        self.register(manifest)?;
+        let requested = permission_decl::requested(manifest, target_sdk, features, splits)?;
+        // Resolve against existing owners first. Publish neither definitions
+        // nor grants if a later request is outside the supported profile.
+        let definitions = permission_decl::definitions(manifest)?;
         let mut state = AppState {
             package: manifest.package.clone(),
             ..AppState::default()
         };
         for request in requested {
             // An unknown permission is skipped, as r1 does.
-            let Some(definition) = self.registry.get(&request.name) else {
+            let Some(definition) = self
+                .registry
+                .get(&request.name)
+                .or_else(|| definitions.iter().find(|d| d.name == request.name))
+            else {
                 continue;
             };
             let level = definition.protection_level;
@@ -166,6 +167,7 @@ impl Permissions {
                 }
             }
         }
+        self.register(definitions);
         self.apps.insert(app_id, state);
         Ok(())
     }

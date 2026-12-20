@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Permission projection (19/12/2026)
+
+[Permission installation](../../tasks/evidencias/169/regimes.md#permissões-por-operação) skips split rules without requests and leaves the registry unchanged on failure. Both Clippy profiles and 593 library tests passed, seven ignored.
+
 ### AET-169 · Build 59 installed application metadata (19/12/2026)
 
 [QuickCore preparation](../../tasks/evidencias/169/regimes.md#build-59) derived ApplicationInfo and compatibility lists for the installed Counter and Calculator. Both stopped before process creation. Corrected the creation clock contract to uptime milliseconds. 592 library tests passed, seven ignored.
