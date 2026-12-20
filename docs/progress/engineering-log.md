@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct activity shutdown G9.8e (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · Hosted client teardown revokes the private display and wakes the activity even before attach. Unit coverage includes concurrent hangups and deadline handling. 647 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct activity shutdown G9.8d (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · Bound direct activity serving to worker lifetime and drain identity. A local child covered early death, wrong PID or sequence and failed registration. 646 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

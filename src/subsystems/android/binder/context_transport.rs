@@ -684,7 +684,7 @@ fn only_the_matching_live_display_selects_a_hosted_visual_product() {
         check(Some(&display), ServiceManager, false).unwrap(),
         Some(app)
     );
-    display.1.revocation().revoke();
+    drop(VisualClient(display.1.revocation()));
     assert_eq!(
         check(Some(&display), ServiceManager, false)
             .unwrap_err()
@@ -701,6 +701,16 @@ fn only_the_matching_live_display_selects_a_hosted_visual_product() {
         .unwrap(),
         None
     );
+}
+
+// The sole hosted client can disappear before attach, when there is
+// no application thread to watch. Wake both consumers even on unwind.
+struct VisualClient(crate::android::display::DisplayRevocation);
+
+impl Drop for VisualClient {
+    fn drop(&mut self) {
+        self.0.revoke();
+    }
 }
 
 pub(crate) fn supervise(
@@ -750,6 +760,10 @@ pub(crate) fn supervise(
             grant.windows.as_ref().map(|publication| publication.app),
         )?;
     }
+    // Take the weak revocation before the owner consumes the grant.
+    let mut visual_client = hosted
+        .zip(display.as_ref())
+        .map(|(app, (_, grant))| (app, VisualClient(grant.revocation())));
     let compositor = if property_channel.is_some() {
         display
             .as_mut()
@@ -867,7 +881,14 @@ pub(crate) fn supervise(
                 };
                 let authority = &authority;
                 let property = property_channel.take();
+                let client = match identity {
+                    FixturePrincipal::VisualProbe(app) => {
+                        visual_client.take_if(|(owner, _)| *owner == app)
+                    }
+                    _ => None,
+                };
                 scope.spawn(move || {
+                    let _client = client;
                     serve(authority, channel, identity, notification, property, grant)
                 })
             })

@@ -126,6 +126,7 @@ pub(crate) struct Start {
     pub(crate) bind: BindApplication,
     /// The serialized system font map and its size.
     pub(crate) font_map: Option<(Arc<File>, u64)>,
+    display: Option<(crate::android::display::DisplayView, Arc<File>)>,
     pub(crate) compositor_registered: Option<std::sync::mpsc::Receiver<()>>,
     /// The launch item; the authority sets its tokens.
     pub(crate) launch: LaunchActivity,
@@ -231,6 +232,7 @@ impl Start {
             bind,
             launch,
             font_map: None,
+            display: None,
             compositor_registered: None,
             settings: Some(settings),
             permissions,
@@ -284,10 +286,11 @@ impl Start {
     ) -> io::Result<()> {
         self.check_window_start()?;
         self.host_principal(reservation.app)?;
-        if self.compositor_registered.is_some() {
+        if self.display.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let configuration = reservation.configuration()?;
+        let disconnect = reservation.view.disconnect_reader()?;
         // WindowManagerService.getCurrentAnimatorScale and WindowManager.fixScale.
         // The session supplies the effective power policy, never an app value.
         let animator_scale = if animations_disabled {
@@ -307,7 +310,19 @@ impl Start {
             .plan
             .try_send(Box::new(windows))
             .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        self.display = Some((reservation.view, disconnect));
         self.compositor_registered = Some(reservation.ready);
+        Ok(())
+    }
+
+    fn check_display(&self) -> io::Result<()> {
+        if self
+            .display
+            .as_ref()
+            .is_some_and(|(view, _)| view.configuration().is_none())
+        {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         Ok(())
     }
 
@@ -340,10 +355,12 @@ impl Start {
         if self.compositor_registered.is_none() || self.settings.is_none() {
             return Err(io::ErrorKind::NotConnected.into());
         }
+        self.check_display()?;
         let host = self.register(channel, app)?;
         let mut owner = ActivityAuthority::new(&host, self);
         let finish = owner.arm_finish(drain_timeout)?;
         owner.publish_window(compositor_timeout)?;
+        owner.start.check_display()?;
         ready(finish)?;
         owner.run_until_destroyed()
     }
@@ -497,6 +514,7 @@ impl ActivityAuthority<'_, HostService> {
         }
         self.start.check_window_start()?;
         self.start.wait_for_compositor(timeout)?;
+        self.start.check_display()?;
         let window = crate::android::display::window_manager::publish(self.app)?;
         self.start
             .bind
@@ -852,6 +870,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 
 impl<A: App> Service for ActivityAuthority<'_, A> {
     fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
+        self.start.check_display()?;
         let Some(drain) = &mut self.drain else {
             return Ok(None);
         };
@@ -874,10 +893,16 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 Err(error) => return Err(error),
             }
         }
-        Ok(self.drain.as_ref().map(|drain| match drain.deadline {
-            Some(limit) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
-            None => HostEvent::Readable(drain.reader.as_fd()),
-        }))
+        Ok(self
+            .drain
+            .as_ref()
+            .map(|drain| match (&self.start.display, drain.deadline) {
+                (Some((_, disconnect)), deadline) => {
+                    HostEvent::Display(disconnect.as_fd(), drain.reader.as_fd(), deadline)
+                }
+                (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
+                (None, None) => HostEvent::Readable(drain.reader.as_fd()),
+            }))
     }
 
     fn active(&self) -> bool {

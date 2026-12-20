@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G9.8e](../../tasks/evidencias/169/encerramento-g9.md) · A saída do único cliente visual do domínio hospedado revoga o display mesmo antes do primeiro pedido Binder.
+
 [AET-169 · G9.8d](../../tasks/evidencias/169/encerramento-g9.md) · A abertura direta entrega processo, app e atividade juntos e só admite saída ordenada com a confirmação da mesma geração.
 
 [AET-169 · G12.5o](../../tasks/evidencias/169/janelas-g12.md) · O plano direto cria o display com a mesma configuração lógica que gerou o vínculo e consome a abertura ao reservar a janela.

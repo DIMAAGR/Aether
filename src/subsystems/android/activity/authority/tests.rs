@@ -166,6 +166,7 @@ fn start(conversation: &[Captured]) -> Start {
         .unwrap();
     Start {
         permissions,
+        display: None,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -232,6 +233,34 @@ fn a_reserved_display_needs_no_worker_until_the_activity_offer() {
             publication.plan.try_recv(),
             Err(TryRecvError::Disconnected)
         ));
+    }
+}
+
+#[test]
+fn display_loss_before_attach_cancels_the_activity_wait() {
+    use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    for explicit in [false, true] {
+        let mut start = captured_start();
+        start.bind.services.clear();
+        let mut display = crate::display::private_display(screen).unwrap();
+        start
+            .prepare_windows(VisualFixture::Counter.app(), &mut display, false)
+            .unwrap();
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, start);
+        let _finish = owner.arm_finish(Duration::from_secs(1)).unwrap();
+        assert!(matches!(
+            owner.event_source().unwrap(),
+            Some(HostEvent::Display(_, _, None))
+        ));
+        if explicit {
+            display.revocation().revoke();
+        } else {
+            drop(display);
+        }
+        assert!(matches!(owner.event_source(),Err(e) if e.kind()==io::ErrorKind::NotConnected));
+        assert!(owner.drained().is_err());
     }
 }
 

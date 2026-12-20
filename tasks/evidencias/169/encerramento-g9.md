@@ -27,3 +27,9 @@ O modelo de encerramento entrega uma confirmação de destruição vinculada ao 
 A abertura direta entrega processo, app e atividade juntos e só admite saída ordenada com a confirmação da mesma geração. A autoridade confere o filho antes do registro e ao entregar a capacidade de encerramento. O teste usa /bin/sleep, NOTE_EXIT e um par privado para distinguir PID e sequência divergentes, morte anterior e EOF na resposta ao registro. Nenhum deles anuncia prontidão. O guarda coleta o filho em falhas. Falta ligar ao domínio em produção.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (646 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 081039.YzOlY8FX, 081039.Zf1ymxsE, 081102.9fOhUGLe e 081109.Vomh6tEW. Saídas zero. Sem boot ou aceite.
+
+## Saída antes da associação Binder (G9.8e)
+
+A saída do único cliente visual do domínio hospedado revoga o display mesmo antes do primeiro pedido Binder. A autoridade observa o mesmo leitor de desconexão do compositor e a capacidade de encerramento no poll existente, com o prazo de drenagem. A vista fraca recusa a publicação perdida e o atendimento após revogação. Sem monitor adicional ou ação no produto gerenciado. Controles de HUP concomitante, revogação explícita, queda do dono e prazo. Primeira compilação do teste recusou unwrap de PipeError sem Debug (081301.e88ox9pt, 081306.ulivJuss e 081310.ArpMekj1), corrigida pela conversão local para io::Error.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (647 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 081314.TxhlbjFl, 081314.8eB3GKY3, 081336.UwTwGtTx e 081340.9y1Dr0w7. Saídas zero. Sem boot ou aceite.

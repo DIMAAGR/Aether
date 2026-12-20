@@ -378,7 +378,7 @@ impl Service for SurfaceFlinger<'_> {
                     .and_then(|id| self.pending.get(&id)?.input_deadline())
                 {
                     Some(until) => HostEvent::DisconnectUntil(fd.as_fd(), until),
-                    None => HostEvent::Display(fd.as_fd(), socket.as_fd()),
+                    None => HostEvent::Display(fd.as_fd(), socket.as_fd(), None),
                 }
             }
             _ => HostEvent::Disconnect(fd.as_fd()),

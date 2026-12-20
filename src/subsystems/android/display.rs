@@ -196,6 +196,13 @@ pub(crate) struct DisplayView {
 }
 
 impl DisplayView {
+    /// Sharing the read end grants no control over the sole writer.
+    pub(crate) fn disconnect_reader(&self) -> io::Result<Arc<File>> {
+        self.disconnection
+            .upgrade()
+            .ok_or(io::ErrorKind::NotConnected.into())
+    }
+
     pub(crate) fn alive(&self) -> bool {
         self.lifetime.strong_count() != 0
     }
