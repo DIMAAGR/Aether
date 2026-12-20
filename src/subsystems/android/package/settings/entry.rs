@@ -128,51 +128,13 @@ fn permissions(
 }
 
 #[cfg(test)]
-pub(crate) fn compare_permissions(
+pub(super) fn compare_permissions(
     xml: &[u8],
-    system: &BTreeMap<String, Vec<u8>>,
-    apk: &[u8],
-    splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
+    registry: &crate::android::permissions::Permissions,
 ) -> io::Result<()> {
-    use crate::android::{
-        admission::AdmittedApp,
-        binary_xml::package_sections,
-        package::{inspection, manifest},
-        permissions::Permissions,
-    };
-    let bad = io::ErrorKind::InvalidData;
-    let platform = inspection::platform_manifest(system.get("android").ok_or(bad)?)
-        .map_err(io::Error::other)?;
-    let mut registry = Permissions::new(&platform)?;
-    println!("platform {}", registry.definitions().len());
-    let records = super::named_records(xml, b"package", Some(b"packages"))?;
-    let mut order = BTreeMap::new();
-    for (name, bytes) in system {
-        let fields = records.get(name.as_bytes()).ok_or(bad)?;
-        assert!(
-            order
-                .insert(super::time(fields, b"ut")?, (name, bytes))
-                .is_none()
-        );
-    }
-    for (name, bytes) in order.into_values() {
-        if name == "android" {
-            continue;
-        }
-        let raw = inspection::manifest_xml(bytes).map_err(io::Error::other)?;
-        let m = manifest::parse(&raw).map_err(io::Error::other)?;
-        assert_eq!(&m.package, name);
-        registry.register_image(&m)?;
-    }
-    let app =
-        AdmittedApp::from_digest(&crate::shared::algorithms::digest::sha256_hex(apk)).ok_or(bad)?;
-    let m = crate::android::package::inspect(apk)
-        .map_err(io::Error::other)?
-        .manifest;
-    let record = super::installation(xml, app.package(), app.version(), app.target_sdk())?;
-    registry.install(record.uid, &m, None, splits)?;
+    use crate::android::binary_xml::package_sections;
     let mut doc = Document::default();
-    permissions(&mut doc, &registry)?;
+    permissions(&mut doc, registry)?;
     let expected = package_sections(xml, true)?;
     println!(
         "{} permissions, {} bytes",

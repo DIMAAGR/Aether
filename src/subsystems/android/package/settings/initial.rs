@@ -11,6 +11,125 @@ use std::{
     io,
 };
 
+use crate::android::{
+    package::{Manifest, app_info::APPLICATION_UIDS, inspection, manifest},
+    permissions::Permissions,
+};
+
+/// Fresh scan only. No removal, reuse, or allocation over a persistent volume.
+struct Allocation {
+    system: Vec<u32>,
+    app: u32,
+}
+
+fn allocate(system: &[Manifest], app: &Manifest) -> io::Result<Allocation> {
+    let bad = io::ErrorKind::InvalidData;
+    if system.first().is_none_or(|m| m.package != "android")
+        || app.shared_user_id.is_some()
+        || !manifest::is_package_name(&app.package)
+    {
+        return Err(bad.into());
+    }
+    let mut names = BTreeSet::from([app.package.as_str()]);
+    let mut ordinary = APPLICATION_UIDS;
+    let mut ids = Vec::with_capacity(system.len());
+    for m in system {
+        if !names.insert(m.package.as_str()) {
+            return Err(bad.into());
+        }
+        let id = match (m.package.as_str(), m.shared_user_id.as_deref()) {
+            (
+                "android" | "com.android.providers.settings" | "com.android.location.fused",
+                Some("android.uid.system"),
+            ) => 1000,
+            ("com.android.shell", Some("android.uid.shell")) => 2000,
+            (
+                "android"
+                | "com.android.providers.settings"
+                | "com.android.location.fused"
+                | "com.android.shell",
+                _,
+            ) => return Err(bad.into()),
+            (name, None) if manifest::is_package_name(name) => ordinary.next().ok_or(bad)?,
+            _ => return Err(bad.into()),
+        };
+        ids.push(id);
+    }
+    Ok(Allocation {
+        system: ids,
+        app: ordinary.next().ok_or(bad)?,
+    })
+}
+
+/// The caller authenticates the complete product inventory before scanning.
+/// No use of the installed package database to allocate IDs or order owners.
+fn scan(
+    system: &[(&str, &[u8])],
+    app: &Manifest,
+    splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
+) -> io::Result<(Allocation, Permissions)> {
+    let mut manifests = Vec::with_capacity(system.len());
+    for &(name, bytes) in system {
+        let parsed = if name == "android" {
+            inspection::platform_manifest(bytes).map_err(io::Error::other)?
+        } else {
+            let xml = inspection::manifest_xml(bytes).map_err(io::Error::other)?;
+            manifest::parse(&xml).map_err(io::Error::other)?
+        };
+        if parsed.package != name {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        manifests.push(parsed);
+    }
+    let ids = allocate(&manifests, app)?;
+    let mut registry = Permissions::new(&manifests[0])?;
+    for m in &manifests[1..] {
+        registry.register_image(m)?;
+    }
+    registry.install(ids.app, app, None, splits)?;
+    Ok((ids, registry))
+}
+
+#[cfg(test)]
+pub(crate) fn compare_installation(
+    xml: &[u8],
+    system: &[(&str, &[u8])],
+    apk: &[u8],
+    splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
+) -> io::Result<()> {
+    use crate::{
+        android::{admission::AdmittedApp, package::inspect},
+        shared::algorithms::digest::sha256_hex,
+    };
+    let bad = io::ErrorKind::InvalidData;
+    let app = AdmittedApp::from_digest(&sha256_hex(apk)).ok_or(bad)?;
+    let m = inspect(apk).map_err(io::Error::other)?.manifest;
+    assert_eq!(app.package(), m.package);
+    let (ids, registry) = scan(system, &m, splits)?;
+    let records = super::named_records(xml, b"package", Some(b"packages"))?;
+    assert_eq!(records.len(), system.len() + 1);
+    for ((name, _), uid) in system.iter().zip(&ids.system) {
+        let row = records.get(name.as_bytes()).ok_or(bad)?;
+        let key = if APPLICATION_UIDS.contains(uid) {
+            b"userId".as_slice()
+        } else {
+            b"sharedUserId"
+        };
+        assert_eq!(
+            row.get(key),
+            Some(&(6, uid.to_be_bytes().as_slice())),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        ids.app,
+        super::installation(xml, app.package(), app.version(), app.target_sdk())?.uid
+    );
+    println!("app uid {}", ids.app);
+    super::signing::compare_signing(xml, system, app, apk)?;
+    super::entry::compare_permissions(xml, &registry)
+}
+
 pub(crate) struct Installed<'a> {
     pub(crate) name: &'a str,
     pub(crate) first_install_ms: i64,
@@ -84,6 +203,31 @@ pub(crate) fn restrictions(system: &[Installed<'_>], app: &Installed<'_>) -> io:
 mod tests {
     use super::super::{named_records, on_component_use, time, user_state};
     use super::*;
+
+    #[test]
+    fn only_reviewed_shared_users_skip_ordinary_allocation() -> io::Result<()> {
+        let make = |name: &str, shared: Option<&str>| Manifest {
+            package: name.into(),
+            shared_user_id: shared.map(str::to_owned),
+            ..Manifest::default()
+        };
+        let mut image = [
+            make("android", Some("android.uid.system")),
+            make("dev.first", None),
+            make("com.android.shell", Some("android.uid.shell")),
+            make("dev.second", None),
+        ];
+        let app = make("dev.app", None);
+        let ids = allocate(&image, &app)?;
+        assert_eq!(ids.system, [1000, 10000, 2000, 10001]);
+        assert_eq!(ids.app, 10002);
+        assert!(allocate(&image[1..], &app).is_err());
+        assert!(allocate(&image, &image[1]).is_err());
+        assert!(allocate(&image, &make("dev.app", Some("android.uid.system"))).is_err());
+        image[1].shared_user_id = Some("android.uid.shell".into());
+        assert!(allocate(&image, &app).is_err());
+        Ok(())
+    }
 
     #[test]
     fn new_user_has_one_stopped_app_and_no_shared_directory() -> io::Result<()> {

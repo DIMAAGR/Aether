@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7o (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · A fresh product scan allocated all 14 IDs and reproduced both tables independently of the retained installation timestamps. Thirty retained system rosters had the same order. The Counter permission profile also passed. 723 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7n (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Fixed effective permission definitions for the current product. The retained package tables matched 993 declarations including 969 platform entries. Counter permission checks passed separately. 722 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

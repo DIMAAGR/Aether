@@ -211,39 +211,22 @@ impl<'a> Tables<'a> {
 }
 
 #[cfg(test)]
-pub(crate) fn compare_signing(
+pub(super) fn compare_signing(
     xml: &[u8],
-    system: &std::collections::BTreeMap<String, Vec<u8>>,
+    system: &[(&str, &[u8])],
+    app: AdmittedApp,
     apk: &[u8],
 ) -> io::Result<()> {
-    use crate::android::{
-        binary_xml::{named_records, package_sections},
-        binder::bundle::java_hash,
-    };
-    let records = named_records(xml, b"package", Some(b"packages"))?;
+    use crate::android::{binary_xml::package_sections, binder::bundle::java_hash};
     let mut rows = Vec::new();
-    for (name, bytes) in system {
+    for &(name, bytes) in system {
         let zip = ZipArchive::parse(bytes).map_err(|_| InvalidData)?;
-        let identity =
-            metadata(zip.trailing_data()).map_err(|e| io::Error::new(e.kind(), name.clone()))?;
-        rows.push((name.as_str(), identity));
+        rows.push((name, metadata(zip.trailing_data())?));
     }
-    let app = AdmittedApp::from_digest(&sha256_hex(apk)).ok_or(InvalidData)?;
     rows.push((app.package(), admitted(apk, app)?));
-    assert_eq!(rows.len(), records.len());
-    // The retained first installation has distinct update times in scan order.
-    let mut order = std::collections::BTreeMap::new();
-    for (name, identity) in rows {
-        let fields = records.get(name.as_bytes()).ok_or(InvalidData)?;
-        assert!(
-            order
-                .insert(super::time(fields, b"ut")?, (name, identity))
-                .is_none()
-        );
-    }
     let mut tables = Tables::default();
     let mut packages = std::collections::BTreeMap::new();
-    for (name, identity) in order.into_values() {
+    for (name, identity) in rows {
         tables.install(&identity)?;
         assert!(packages.insert(java_hash(name), identity).is_none());
     }
@@ -255,7 +238,7 @@ pub(crate) fn compare_signing(
     let expected = package_sections(xml, false)?;
     assert_eq!(doc.bytes.len(), expected.len());
     assert!(doc.bytes == expected);
-    println!("{} packages, {} bytes", records.len(), expected.len());
+    println!("{} packages, {} bytes", system.len() + 1, expected.len());
     Ok(())
 }
 

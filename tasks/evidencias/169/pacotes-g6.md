@@ -115,3 +115,11 @@ A autoridade filtra declarações e pedidos condicionados a flags desconhecidas 
 150622.8i6flFvh · aapt2 36.1.0 dump xmltree da plataforma identificou sete declarações com featureFlag entre 976. A referência tem 969. 150812.sEyigxAn reproduziu essa quantidade e recusou quatro colisões entre AdServices e ExtServices. A referência mantém o primeiro dono. Após reusar a ordem de varredura com o registro de G7, 150905.1V4uik5B confirmou o conteúdo integral de permission-trees e permissions, além das assinaturas G6.7m. 150929.ALyvpOpH conferiu o perfil do Counter. Sem concessão nova ou prova de interação.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (722 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 150905.Kyhd0Xt7, 150929.LvVDqdN4, 150931.r2ISSh41 e 150936.9unZKk6K. Saídas zero. Sem boot ou aceite.
+
+## Ordem da imagem e IDs da instalação limpa (G6.7o)
+
+O inventário deriva os 14 IDs sem ler ut ou userId para decidir a ordem, mantendo a igualdade das tabelas de permissões e assinaturas. R1 InitAppsHelper 317–355, Settings.registerAppIdLPw 1324, AppIdSettingMap 137–152 e PackageManagerService 2037–2048. Inspeção 151027.o2N19h8W dos 30 packages.xml em suites/aet-169. As 30 sequências de 13 pacotes da imagem ordenadas por ut coincidem. A composição fixa essa ordem para este produto. O manifesto de cada entrada deve confirmar nome e compartilhamento. Rejeitar incompletos, repetição e UID compartilhado em aplicativo comum. O controle unitário usa outra quantidade de apps para que o UID final não seja uma constante do perfil.
+
+151152.pL5bspYm · package_tables_match_snapshot sobre G6.7h atribuiu 10009 à Fossify, conferiu os 13 IDs de sistema e reconstituiu 11.158 e 72.823 bytes reindexados. 151215.XbUsVQka confirmou as consultas do Counter. Reavaliar a ordem na troca da imagem ou diferença em D. Sem alteração da abertura instalada.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (723 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 151152.mP938zoY, 151216.xEpa3oGp, 151218.TAlhM171 e 151223.gQlxnpal. Saídas zero. Sem boot ou aceite.

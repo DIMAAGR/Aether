@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7o](../../tasks/evidencias/169/pacotes-g6.md) · O inventário deriva os 14 IDs sem ler ut ou userId para decidir a ordem, mantendo a igualdade das tabelas de permissões e assinaturas.
+
 [AET-169 · G6.7n](../../tasks/evidencias/169/pacotes-g6.md) · A autoridade filtra declarações e pedidos condicionados a flags desconhecidas no perfil hospedado e o escritor reproduz 993 definições em 72.823 bytes ABX com nomes reindexados.
 
 [AET-169 · G6.7m](../../tasks/evidencias/169/pacotes-g6.md) · O escritor reproduz os 11.158 bytes das seções sigs e proper-signing-keyset dos 14 pacotes e keyset-settings depois de reindexar os nomes ABX.

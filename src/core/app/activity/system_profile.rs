@@ -393,6 +393,39 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     Ok(deferred)
 }
 
+// InitAppsHelper.scanSystemDirs on the reviewed immutable product. Parallel
+// parsing must not change the order of app IDs or the first permission owner.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "G6.7 temporary image composition")
+)]
+fn scan_order(
+    system: &std::collections::BTreeMap<String, Vec<u8>>,
+) -> io::Result<Vec<(&'static str, &[u8])>> {
+    const PACKAGES: [&str; 13] = [
+        "android",
+        "com.android.providers.settings",
+        "com.android.location.fused",
+        "com.android.packageinstaller",
+        "com.android.shell",
+        "android.ext.shared",
+        "com.android.modulemetadata",
+        "com.android.adservices.api",
+        "com.android.sdksandbox",
+        "com.android.safetycenter.resources",
+        "com.android.permissioncontroller",
+        "com.android.connectivity.resources",
+        "android.ext.services",
+    ];
+    if system.len() != PACKAGES.len() {
+        return Err(BAD.into());
+    }
+    PACKAGES
+        .into_iter()
+        .map(|name| Ok((name, system.get(name).ok_or(BAD)?.as_slice())))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,8 +532,9 @@ mod tests {
         let dir = std::path::PathBuf::from(std::env::var_os("AETHER_LIST_REFERENCE").ok_or(BAD)?);
         let apk = fs::read(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
         let xml = fs::read(dir.join("packages.xml"))?;
-        crate::android::package::settings::compare_signing(&xml, &system, &apk)?;
-        crate::android::package::settings::compare_permissions(&xml, &system, &apk, || {
+        packages().ok_or(BAD)?;
+        let ordered = scan_order(&system)?;
+        crate::android::package::settings::compare_installation(&xml, &ordered, &apk, || {
             Ok(platform_rules(false)?.take_splits())
         })
     }

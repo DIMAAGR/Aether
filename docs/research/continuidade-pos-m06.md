@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7o** sobre `2aef8686`. [Ordem da imagem e IDs da instalação limpa](../../tasks/evidencias/169/pacotes-g6.md), 723 aprovados e dezessete ignorados. Compor cabeçalho de versão a partir das propriedades do produto e conferir as duas entradas de volume.
+
 20/12 · **G6.7n** sobre `0c8c599e`. [Declarações efetivas e precedência da imagem](../../tasks/evidencias/169/pacotes-g6.md), 722 aprovados e dezessete ignorados. Derivar os metadados da imagem verificada por pacote e a alocação dos IDs da instalação inicial.
 
 20/12 · **G6.7m** sobre `1bab9c69`. [Índices de certificados e conjuntos de chaves](../../tasks/evidencias/169/pacotes-g6.md), 720 aprovados e dezessete ignorados. Derivar as declarações de permissões do inventário revisado, sem alterar concessões.

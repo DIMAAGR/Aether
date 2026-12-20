@@ -4,9 +4,7 @@ mod entry;
 mod initial;
 mod signing;
 #[cfg(test)]
-pub(crate) use entry::compare_permissions;
-#[cfg(test)]
-pub(crate) use signing::compare_signing;
+pub(crate) use initial::compare_installation;
 
 use super::super::binary_xml::{Attributes, Records, named_records, records_with_flat_entry};
 use super::app_info::{PackageState, default_se_info};
