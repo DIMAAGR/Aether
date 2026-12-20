@@ -149,3 +149,11 @@ Android 15 r1 · IWindowSession.aidl:115–133, ViewRootImpl.java:9199–9268, W
 Parcelas r1 do Counter 54, 61, 64 e 70, com tamanhos e sequência sintéticos. Área 1200×2667 → quadrada → 1200×750 → integral sobre display 1080×2400. Controles para sessão, tamanho, sequência e destino antigo. Pendente na etapa D verificar pixels, gesto e recibo em ambas as escalas. Sem atribuir à mudança de tamanho o encerramento relatado no build 66.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (711 passaram e doze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 133116.VytKXrFh, 133116.1luP8qwd, 133140.jrSOdHQS e 133146.dXmofSyR. Saídas zero. Sem boot ou aceite.
+
+## Extensão explícita no transporte interativo (G12.5w)
+
+O emissor interativo envia a extensão no bit 61 para todos os tamanhos e mantém o número Android nos 32 bits baixos. Swift só dimensiona o drawable a partir do pacote validado. A janela oculta continua antecipando a preparação sem pedir layout antes de conhecer a área. O leitor C concentra a interpretação do pacote antigo, mantém teto, correspondência de memória, PID, modo e posse dos descritores. Preview e painéis preservados.
+
+macOS ARM64 · clang 133323.pHuSVNpk e controle local 133323.Wh6kSxgM. 24 transferências incluindo a dimensão antiga explícita e implícita, memória incompatível e altura excessiva, delta de descritores zero. Swift typecheck da apresentação hospedada 133324.1s1mgaig e AETHER_DRAWABLE_EVIDENCE 133325.qqD1YcPX, todos zero. A comparação de pixels e o custo da primeira apresentação seguem para D.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (711 passaram e doze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 133327.uv5A7B2x, 133327.j6xbJywa, 133401.pEC6x13g e 133410.qigAQEMC. Saídas zero. Sem boot ou aceite.

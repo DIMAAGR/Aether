@@ -14,7 +14,7 @@ static int descriptor_count(void) {
     return count;
 }
 
-static void transfer(int reader, unsigned rights, uint32_t pid, int64_t number,
+static void transfer_packet(AetherPanel *meta, int reader, unsigned rights, uint32_t pid, int64_t number,
                      size_t length, int end, int accepted) {
     int channel[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, channel) == 0);
@@ -40,9 +40,10 @@ static void transfer(int reader, unsigned rights, uint32_t pid, int64_t number,
     assert(write(channel[0], header, length) == (ssize_t)length);
     if (end) assert(!shutdown(channel[0], SHUT_WR));
     int64_t received = 0;
-    int fd = aether_frame(channel[1], 42, &received);
+    int fd = meta ? aether_packet(channel[1], 42, &received, meta)
+                  : aether_frame(channel[1], 42, &received);
     if (accepted) {
-        assert(fd >= 0 && received == number && fcntl(fd, F_GETFD) == FD_CLOEXEC);
+        assert(fd >= 0 && received == (meta ? (number & UINT32_MAX) : number) && fcntl(fd, F_GETFD) == FD_CLOEXEC);
         assert(!close(fd));
     } else {
         assert(fd == -1);
@@ -50,6 +51,19 @@ static void transfer(int reader, unsigned rights, uint32_t pid, int64_t number,
     assert(descriptor_count() == baseline);
     close(channel[0]);
     close(channel[1]);
+}
+
+static void transfer(int reader, unsigned rights, uint32_t pid, int64_t number,
+                     size_t length, int end, int accepted) {
+    transfer_packet(NULL, reader, rights, pid, number, length, end, accepted);
+}
+
+static void dimensions(int reader, int w, int h, int accepted) {
+    AetherPanel meta = {0};
+    int64_t wire = UINT32_MAX;
+    if (w) wire |= (INT64_C(1) << 61) | ((int64_t)w << 48) | ((int64_t)h << 32);
+    transfer_packet(&meta, reader, 1, 42, wire, 12, 1, accepted);
+    if (accepted) assert(meta.width == (w ? w : 1200) && meta.height == (h ? h : 2667));
 }
 
 static void panel_update(int pid, int width, int length, int expected) {
@@ -91,8 +105,12 @@ int main(void) {
     for (unsigned n = 0; n < 12; ++n) transfer(reader, 1, 42, 1, n, 1, 0);
     transfer(reader, 1, 42, 1, 5, 0, 0);
     transfer(reader, 1, 42, 2, 12, 1, 1);
+    dimensions(reader, 0, 0, 1);
+    dimensions(reader, 1200, 2667, 1);
+    dimensions(reader, 1080, 2400, 0);
+    dimensions(reader, 1200, 2668, 0);
     close(reader);
     close(writer);
     assert(descriptor_count() == baseline);
-    puts("frame reader: 20 transfers, isolation and recovery, zero descriptor delta");
+    puts("frame reader: 24 transfers, isolation and recovery, zero descriptor delta");
 }

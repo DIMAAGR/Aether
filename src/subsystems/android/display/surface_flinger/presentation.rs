@@ -15,11 +15,6 @@ use std::{
     sync::Arc,
 };
 
-// The extent the host presenter assumes for a frame that states none
-// (Android's 1080×2400 at the 0.9 compatibility scale). Any other extent
-// travels with the frame.
-const PRESENTER_DEFAULT: [i32; 2] = [1200, 2667];
-
 // A resize stays inside the app's whole extent, as the scene admitted it.
 fn resize(message: i64, producer: u32, full: [i32; 2]) -> Option<([i32; 2], [u8; 13])> {
     let bits = message as u64;
@@ -660,7 +655,9 @@ impl SurfaceFlinger<'_> {
             return Ok(());
         };
         let size = [frame.width, frame.height];
-        if frame.number > i64::from(u32::MAX)
+        if !(1..=i64::from(u32::MAX)).contains(&frame.number)
+            || !(1..1 << 13).contains(&frame.width)
+            || !(1..=i32::from(u16::MAX)).contains(&frame.height)
             || frame.buffer >> 32 != u64::from(producer)
             || (size != queue.displayed && Some(size) != queue.requested)
             || frame.format != 2
@@ -678,16 +675,12 @@ impl SurfaceFlinger<'_> {
         unix_rights::send_marked_file(endpoint.as_fd(), file)?;
         endpoint.write_all(&producer.to_le_bytes())?;
         if events.is_some() {
-            // Bit 61 marks a non-default extent. Preserve the Android frame
-            // number in the low word for the ordinary presentation receipt.
-            let wire = if size == PRESENTER_DEFAULT {
-                frame.number
-            } else {
-                (1i64 << 61)
-                    | (i64::from(frame.width) << 48)
-                    | (i64::from(frame.height) << 32)
-                    | frame.number
-            };
+            // Explicit extent even for legacy sizes. The receipt names
+            // only the Android frame in the low word.
+            let wire = (1i64 << 61)
+                | (i64::from(frame.width) << 48)
+                | (i64::from(frame.height) << 32)
+                | frame.number;
             endpoint.write_all(&wire.to_le_bytes())?;
             self.windows
                 .latch(id, display)
@@ -1012,7 +1005,7 @@ mod tests {
     #[test]
     fn resize_is_scoped_and_eviction_preserves_in_flight_ownership() {
         let packet = |w: i64, h: i64| i64::MIN | (8 << 32) | (h << 16) | w;
-        let full = PRESENTER_DEFAULT;
+        let full = [1200, 2667];
         assert!(resize(packet(1200, 1200), 0, full).is_none());
         assert!(resize(packet(1201, 1200), 1, full).is_none());
         assert!(resize(packet(1200, 239), 1, full).is_none());
@@ -1032,11 +1025,8 @@ mod tests {
         assert!(q.enqueue(landscape(), Some(&file)).is_err());
         q.requested = Some(size);
         q.enqueue(landscape(), Some(&file)).unwrap();
-        assert_eq!(
-            q.full, PRESENTER_DEFAULT,
-            "the first frame is the whole extent"
-        );
-        assert_eq!(q.cached(1), Some((7, PRESENTER_DEFAULT)));
+        assert_eq!(q.full, full, "the first frame is the whole extent");
+        assert_eq!(q.cached(1), Some((7, full)));
         assert_eq!(q.cached(2), Some((7, size)));
         assert!(!q.evict(13, 1));
         assert!(q.evict(12, 1));

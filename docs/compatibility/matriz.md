@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5w](../../tasks/evidencias/169/janelas-g12.md) · O emissor interativo envia a extensão no bit 61 para todos os tamanhos e mantém o número Android nos 32 bits baixos.
+
 [AET-169 · G12.5v](../../tasks/evidencias/169/janelas-g12.md) · No modelo local, os pedidos síncronos e assíncronos atualizam a região de entrada da mesma superfície sem reduzir o display lógico ou reenviar o foco.
 
 [AET-169 · G12.5u](../../tasks/evidencias/169/janelas-g12.md) · O painel de entrada compara o recorte de tela inteira com a geometria vinculada ao latch.

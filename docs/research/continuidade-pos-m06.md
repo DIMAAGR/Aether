@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5w** sobre `35ab50f5`. [Extensão explícita no transporte interativo](../../tasks/evidencias/169/janelas-g12.md), 711 aprovados e doze ignorados. Empacotar o build 71 e conferir o consumidor da lista de pacotes em G6.7.
+
 20/12 · **G12.5v** sobre `325c82ac`. [Geometria da janela em relayout assíncrono](../../tasks/evidencias/169/janelas-g12.md), 711 aprovados e doze ignorados. Verificar o transporte explícito de dimensões ao apresentador e os controles da AET-170.
 
 20/12 · **G12.5u** sobre `9d8f8ac5`. [Recorte do painel e integridade do relayout](../../tasks/evidencias/169/janelas-g12.md), 710 aprovados e doze ignorados. G12.5v, conferir IWindowSession 7 e coordenadas do recibo de redimensionamento.

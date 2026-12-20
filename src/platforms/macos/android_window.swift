@@ -301,9 +301,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     #endif
     private var presentTotal = 0.0
     private var displayed = 0
-    private var width = 1200, height = 2667
-    // The app's whole extent. A frame that states none is 1200x2667.
-    private var full = SIMD2(1200, 2667)
+    // Hidden preflight has no Canvas until the first validated packet.
+    private var width = 0, height = 0
+    private var full = SIMD2<Int>.zero
     private var resizing: SIMD2<Int>?
     private var requested: SIMD2<Int>?
 
@@ -421,7 +421,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         output.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         output.framebufferOnly = false
         output.isOpaque = true
-        output.drawableSize = CGSize(width: width,height: height)
+        if width > 0 { output.drawableSize = CGSize(width: width, height: height) }
         // AET-152: in a window the WindowServer composes whole surfaces, so a
         // drawable need not wait for the layer's own vsync (about 10 ms
         // instead of 32 to 49 from commit to glass). Full screen may scan
@@ -483,7 +483,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard !closing, !closeDeferred, !ending else { return }
         view.cancel()
         view.presentedSize = nil
-        guard let target = PresentationArea.canvas(for: view.bounds, full: full) else { return }
+        guard width > 0, let target = PresentationArea.canvas(for: view.bounds, full: full) else { return }
         requested = target
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout", target != SIMD2(width, height),
@@ -550,7 +550,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             return
         }
         let start = CACurrentMediaTime()
-        let size = meta.width == 0 ? SIMD2(1200, 2667) : SIMD2(Int(meta.width), Int(meta.height))
+        let size = SIMD2(Int(meta.width), Int(meta.height))
         if size != SIMD2(width, height) {
             // The first frame states the app's whole extent; later ones
             // change it only as a requested resize.
@@ -777,7 +777,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.contentsScale = window.backingScaleFactor
-        layer.drawableSize = CGSize(width: width, height: height)
+        if width > 0 { layer.drawableSize = CGSize(width: width, height: height) }
         CATransaction.commit()
         print("window backing scale=\(window.backingScaleFactor)")
     }

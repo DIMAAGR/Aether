@@ -85,7 +85,13 @@ static inline int aether_packet(int channel, uint32_t producer, int64_t *number,
             panel->width = w;
             panel->height = h;
         } else if (frame < AETHER_PANEL_TAG) {
-            if (fd < 0 || st.st_size != ((1200 * 2667 * 4 + 16383) & ~16383)) goto fail;
+            // Untagged packets from older senders had one fixed extent.
+            const int w = 1200, h = 2667;
+            if (fd < 0 || st.st_size != ((w * h * 4 + 16383) & ~16383)) goto fail;
+            if (panel) {
+                panel->width = w;
+                panel->height = h;
+            }
         } else {
             uint8_t meta[24];
             if (!panel || frame == AETHER_PANEL_TAG ||
