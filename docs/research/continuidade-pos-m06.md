@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4k** sobre `ec71dc82`. [Precedência de DeviceConfig](../../tasks/evidencias/169/vinculo-g12.md), 619 aprovados e oito ignorados. Tratar o segundo elemento namespaceHashes do SettingsState nos ABX instalados e conferir a ausência de settings_config.xml antes de ligar as tabelas.
+
 20/12 · **G12.5m** sobre `ef4af0d1`. [Confirmação de registro do compositor](../../tasks/evidencias/169/janelas-g12.md), 618 aprovados e oito ignorados. Compor os insumos de settings para o vínculo em G12.4, mantendo DeviceConfig separado das tabelas diretamente legíveis.
 
 20/12 · **G12.5l** sobre `6ac6b3ec`. [Plano do display no supervisor](../../tasks/evidencias/169/janelas-g12.md), 617 aprovados e oito ignorados. Ordenar a aquisição de SurfaceFlingerAIDL pelo publicador. A composição do processo permanece pendente.

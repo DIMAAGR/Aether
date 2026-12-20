@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4k](../../tasks/evidencias/169/vinculo-g12.md) · As 18 chaves de DeviceConfig do vínculo consultam apenas o override local correspondente antes do valor base e da conversão.
+
 [AET-169 · G12.5m](../../tasks/evidencias/169/janelas-g12.md) · Apenas o publicador de window aguarda a conclusão dos dois registros do compositor e a confirmação de display ativo.
 
 [AET-169 · G12.5l](../../tasks/evidencias/169/janelas-g12.md) · Start prepara a projeção no display ativo antes de registrar a atividade e o supervisor só a move ao compositor após conferir o par e a política.

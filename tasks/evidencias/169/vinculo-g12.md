@@ -79,3 +79,9 @@ Revisão corrigida. Rustfmt 232522.CyNBiZQB, biblioteca 594 aprovados e oito ign
 O broker restringe a região de fontes do vínculo hospedado ao mesmo par de autoridade e app admitido usado pela geração. A chamada exige IApplicationThread, código 5, oneway e nome do processo destinatário. O controle usa o vínculo reconstituído da captura e troca remetente, destinatário, direção, operação e flags. Mantidos os filtros de tipo, aceitação de arquivos e fd use. A origem do mapa real na sessão segue pendente.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (615 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 001540.9HbKZw4z, 001540.uNI5YeSS, 001619.6ku3R8TG e 001628.lkdCcJqO. Saídas zero. Sem boot ou aceite.
+
+## Precedência de DeviceConfig (G12.4k)
+
+As 18 chaves de DeviceConfig do vínculo consultam apenas o override local correspondente antes do valor base e da conversão. Android 15 r1 DeviceConfig.java 1033–1036, 1114–1142 e 1302–1304 e Settings.java 20678–20685. O namespace device_config_overrides usa namespace:nome como chave. Nulo mantém a base, vazio a substitui. Local sem base, namespace vizinho, chave desconhecida e valor inválido têm controles próprios. Nenhuma criação de região ou abertura de serviço.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (619 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 002403.2sZcQOJz, 002403.Heho3rP5, 002443.fYwjEkmB e 002453.mzm595a6. Saídas zero. Sem boot ou aceite.

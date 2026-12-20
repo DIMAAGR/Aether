@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Font map delivery G12.4k (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The initial binding resolves non-null DeviceConfig overrides per observed key before conversion, including overrides without a base value. 619 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Hosted compositor G12.5m (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The window publisher consumes a bounded registration notification before lookup. The compositor can post without waiting for the activity. Tested timeout and cancellation on either side. 618 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

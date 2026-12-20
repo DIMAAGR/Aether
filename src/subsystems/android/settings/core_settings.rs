@@ -1,6 +1,6 @@
 //! Initial CoreSettingsObserver projection for the read-only session.
 //! The ordinary app never receives the underlying tables or a way to query
-//! additional keys. DeviceConfig is the effective view, after overrides.
+//! additional keys. DeviceConfig overrides are resolved per observed key.
 use super::{SettingsAuthority, Store};
 use crate::android::activity::bind::CoreSetting;
 use std::io;
@@ -92,6 +92,15 @@ impl Flag {
     }
 }
 
+impl Store {
+    // DeviceConfig.applyOverrides (r1) precedes typed conversion. A null
+    // override leaves the stored value intact, but an empty string wins.
+    fn device_flag(&self, namespace: &str, name: &str) -> Option<&[u16]> {
+        self.get(&format!("device_config_overrides/{namespace}:{name}"))
+            .or_else(|| self.get(&format!("{namespace}/{name}")))
+    }
+}
+
 impl SettingsAuthority {
     /// CoreSettingsObserver.populateSettings and populateSettingsFromDeviceConfig.
     pub(crate) fn core_settings(
@@ -135,17 +144,20 @@ impl SettingsAuthority {
             ("magnifier_zoom_factor", Float(1.5)),
             ("magnifier_aspect_ratio", Float(5.5)),
         ] {
-            let value = device.get(&format!("widget/CursorControlFeature__{name}"));
+            let value = device.device_flag("widget", &format!("CursorControlFeature__{name}"));
             result.push((format!("widget__{name}"), default.resolve(value)?));
         }
         result.push((
             "widget__analog_clock_seconds_hand_fps".into(),
-            Integer(defaults.analog_clock_seconds_hand_fps)
-                .resolve(device.get("widget/AnalogClockFeature__analog_clock_seconds_hand_fps"))?,
+            Integer(defaults.analog_clock_seconds_hand_fps).resolve(device.device_flag(
+                "widget",
+                "AnalogClockFeature__analog_clock_seconds_hand_fps",
+            ))?,
         ));
         result.push((
             "text__enable_new_context_menu".into(),
-            Boolean(true).resolve(device.get("text/TextEditing__enable_new_context_menu"))?,
+            Boolean(true)
+                .resolve(device.device_flag("text", "TextEditing__enable_new_context_menu"))?,
         ));
         for (name, default) in [
             (
@@ -165,7 +177,7 @@ impl SettingsAuthority {
             ),
         ] {
             let key = format!("com.android.text.flags.{name}");
-            let value = device.get(&format!("text/{key}"));
+            let value = device.device_flag("text", &key);
             result.push((format!("text__{key}"), Boolean(default).resolve(value)?));
         }
         Ok(result)
@@ -205,6 +217,63 @@ mod tests {
     use super::*;
     use CoreSetting::{Float, Integer};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn local_overrides_apply_before_conversion_only_for_the_observed_namespace() {
+        let authority = SettingsAuthority::new(store(&[]), Box::new(|_| None));
+        let device = store(&[
+            ("widget/CursorControlFeature__line_slop_ratio", Some("bad")),
+            (
+                "device_config_overrides/widget:CursorControlFeature__line_slop_ratio",
+                Some("0.625"),
+            ),
+            (
+                "widget/CursorControlFeature__insertion_handle_opacity",
+                Some("25"),
+            ),
+            (
+                "device_config_overrides/widget:CursorControlFeature__insertion_handle_opacity",
+                Some("bad"),
+            ),
+            (
+                "device_config_overrides/widget:AnalogClockFeature__analog_clock_seconds_hand_fps",
+                Some("31"),
+            ),
+            ("text/TextEditing__enable_new_context_menu", Some("true")),
+            (
+                "device_config_overrides/text:TextEditing__enable_new_context_menu",
+                Some(""),
+            ),
+            (
+                "text/com.android.text.flags.icu_bidi_migration",
+                Some("false"),
+            ),
+            (
+                "device_config_overrides/text:com.android.text.flags.icu_bidi_migration",
+                None,
+            ),
+            (
+                "device_config_overrides/textual:com.android.text.flags.icu_bidi_migration",
+                Some("true"),
+            ),
+            ("device_config_overrides/text:unlisted", Some("true")),
+        ]);
+        let values: BTreeMap<_, _> = authority
+            .core_settings(&store(&[]), &store(&[]), &device, &image_defaults())
+            .unwrap()
+            .into_iter()
+            .collect();
+        assert_eq!(values.len(), 18);
+        assert_eq!(values["widget__line_slop_ratio"], Float(0.625));
+        assert_eq!(values["widget__insertion_handle_opacity"], Integer(50));
+        assert_eq!(values["widget__analog_clock_seconds_hand_fps"], Integer(31));
+        assert_eq!(values["text__enable_new_context_menu"], Integer(0));
+        assert_eq!(
+            values["text__com.android.text.flags.icu_bidi_migration"],
+            Integer(0)
+        );
+        assert!(!authority.generations.as_ref().unwrap().allocated());
+    }
 
     #[test]
     fn only_observed_keys_from_their_own_table_reach_the_app() {
