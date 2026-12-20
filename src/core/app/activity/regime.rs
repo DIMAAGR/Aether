@@ -145,6 +145,17 @@ pub(super) fn quickcore(
             changes.loggable.len()
         );
     }
+    let compatibility = crate::android::activity::configuration::CompatibilityInfo::for_device(
+        system_profile::device_density()?,
+        &info,
+        &changes,
+    )?;
+    if logs == LaunchLogs::Full {
+        println!(
+            "quickcore · compatibilidade · densidade do aplicativo {} dpi · escala {}",
+            compatibility.application_density, compatibility.application_scale
+        );
+    }
     let platform = system_profile::platform_manifest()
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
     let mut permissions = Permissions::new(&platform).map_err(|e| {

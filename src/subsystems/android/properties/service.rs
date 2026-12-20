@@ -349,6 +349,16 @@ fn valid_type(kind: &str, value: &str) -> bool {
 }
 
 fn integer(value: &str, unsigned: bool) -> bool {
+    integer_parts(value).is_some_and(|(negative, number)| {
+        if unsigned {
+            !negative
+        } else {
+            number <= i64::MAX as u64 + u64::from(negative)
+        }
+    })
+}
+
+pub(super) fn integer_parts(value: &str) -> Option<(bool, u64)> {
     let value = value.trim_start_matches(|ch: char| ch.is_ascii_whitespace());
     let negative = value.starts_with('-');
     let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
@@ -360,15 +370,9 @@ fn integer(value: &str, unsigned: bool) -> bool {
             u64::from_str_radix(hex, 16)
         }
         _ if digits.bytes().all(|byte| byte.is_ascii_digit()) => digits.parse(),
-        _ => return false,
+        _ => return None,
     };
-    parsed.is_ok_and(|number| {
-        if unsigned {
-            !negative
-        } else {
-            number <= i64::MAX as u64 + u64::from(negative)
-        }
-    })
+    Some((negative, parsed.ok()?))
 }
 
 fn double(value: &str) -> bool {

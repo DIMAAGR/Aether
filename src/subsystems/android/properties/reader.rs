@@ -31,6 +31,24 @@ impl PropertyReader {
         self.info.resolve(name).map(|(context, _)| context)
     }
 
+    /// SystemProperties.getInt uses its default for absent keys and
+    /// malformed integers. Preserve I/O errors for the session owner.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn get_int(&self, name: &str) -> io::Result<Option<i32>> {
+        let context = self.context(name).ok_or_else(super::invalid)?;
+        let area = match super::service::open(&self.root, context, false) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            result => result?,
+        };
+        if area.metadata()?.len() != AREA_SIZE as u64 {
+            return Err(super::invalid());
+        }
+        let raw = (0..ATTEMPTS)
+            .find_map(|_| value(&area, name))
+            .ok_or_else(super::invalid)?;
+        Ok(raw.as_deref().and_then(parse_int))
+    }
+
     /// None if the session does not have the property.
     pub(crate) fn get(&self, name: &str) -> Option<String> {
         let area = super::service::open(&self.root, self.context(name)?, false).ok()?;
@@ -39,10 +57,21 @@ impl PropertyReader {
     }
 }
 
+// libbase ParseInt uses decimal even with a leading zero. A leading
+// 0x selects hexadecimal only before any sign. C isspace includes VT.
+#[cfg(any(test, feature = "keystore"))]
+fn parse_int(value: &str) -> Option<i32> {
+    let value = value.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b');
+    let (negative, magnitude) = super::service::integer_parts(value)?;
+    let n = i128::from(magnitude);
+    i32::try_from(if negative { -n } else { n }).ok()
+}
+
 /// None if the property changed while it was read.
 fn value(area: &File, name: &str) -> Option<Option<String>> {
     let mut bytes = vec![0; AREA_SIZE];
     area.read_exact_at(&mut bytes, 0).ok()?;
+    super::data(&bytes)?;
     let Some(record) = find_property(&bytes, name) else {
         return Some(None);
     };
@@ -61,6 +90,31 @@ fn value(area: &File, name: &str) -> Option<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn java_integer_properties_use_signed_32_bit_libbase_rules() {
+        for (text, n) in [
+            ("0420", 420),
+            (" \t+320", 320),
+            ("\x0b0X1a4", 420),
+            ("-2147483648", i32::MIN),
+            ("0x7fffffff", i32::MAX),
+        ] {
+            assert_eq!(parse_int(text), Some(n));
+        }
+        for invalid in [
+            "",
+            "1 ",
+            "0x+10",
+            "-0x10",
+            "0x80000000",
+            "2147483648",
+            "-2147483649",
+            "1.0",
+        ] {
+            assert_eq!(parse_int(invalid), None);
+        }
+    }
 
     #[test]
     fn values_are_read_whole_or_again() {

@@ -1,9 +1,11 @@
 //! CompatModePackages for the ordinary, non-TV display with no scale
 //! provider or forced legacy mode. The scene consumes the same factors.
+#[cfg(any(test, feature = "keystore"))]
 use crate::android::{
     activity::configuration::CompatibilityInfo,
     package::{parcel_info::ApplicationInfo, system_config::CompatChanges},
 };
+#[cfg(any(test, feature = "keystore"))]
 use std::io;
 
 // r1 getScalingFactor checks the highest percentage first.
@@ -23,13 +25,21 @@ pub(super) const SCALES: [(i64, f32); 13] = [
     (189_970_040, 0.30),
 ];
 
+#[cfg(any(test, feature = "keystore"))]
 impl CompatibilityInfo {
+    /// Resolve the device value, not the session display's logical dpi.
+    pub(crate) fn device_density(
+        mut read: impl FnMut(&str) -> io::Result<Option<i32>>,
+    ) -> io::Result<i32> {
+        const DENSITY_DEFAULT: i32 = 160;
+        match read("qemu.sf.lcd_density")? {
+            Some(density) => Ok(density),
+            None => Ok(read("ro.sf.lcd_density")?.unwrap_or(DENSITY_DEFAULT)),
+        }
+    }
+
     /// DisplayMetrics.getDeviceDensity, unchanged after initialization in
     /// this profile. This is independent of Configuration.densityDpi.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "QuickCore session composition AET-169 G12")
-    )]
     pub(crate) fn for_device(
         device_density: i32,
         app: &ApplicationInfo,
@@ -73,4 +83,26 @@ impl CompatibilityInfo {
             application_density_inverted_scale: inverted,
         })
     }
+}
+
+#[test]
+fn device_density_only_reads_the_properties_that_decide_the_result() {
+    assert_eq!(
+        CompatibilityInfo::device_density(|key| {
+            assert_eq!(key, "qemu.sf.lcd_density");
+            Ok(Some(280))
+        })
+        .unwrap(),
+        280
+    );
+    assert_eq!(
+        CompatibilityInfo::device_density(|key| Ok((key == "ro.sf.lcd_density").then_some(320)))
+            .unwrap(),
+        320
+    );
+    assert_eq!(
+        CompatibilityInfo::device_density(|_| Ok(None)).unwrap(),
+        160
+    );
+    assert!(CompatibilityInfo::device_density(|_| Err(io::ErrorKind::InvalidData.into())).is_err());
 }
