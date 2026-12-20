@@ -1,7 +1,7 @@
 """AET-169. One local Counter click in QuickCore or an explicit keyboard reference."""
-from datetime import datetime, timezone
 import argparse
 import os
+import secrets
 from pathlib import Path
 import subprocess
 import sys
@@ -41,8 +41,6 @@ def keyboard_replies(lines):
 
 def collect(path, keyboard=False):
     path.mkdir(mode=0o700)
-    label = "G10.3aa · teclado de referência" if keyboard else "G12.5x · diagnóstico de entrada"
-    (path.parent / ".keep").write_text(f"AET-169 {label}\n")
     # AET-069, 1080x2400. Scope the point to the instrumented drawable.
     script = path / "click.txt"
     action = "key a" if keyboard else "tap 540 1260"
@@ -67,6 +65,8 @@ def collect(path, keyboard=False):
     elif ("drawable=1080x2400" not in output or output.count(" tap x=") != 1
             or "script complete steps=4" not in output):
         raise RuntimeError("incomplete click diagnostic")
+    if keyboard:
+        (path.parent / ".keep").write_text("AET-169 G10.3aa · teclado de referência\n")
 
 
 def main():
@@ -75,15 +75,11 @@ def main():
     keyboard = parser.parse_args().keyboard_reference
     if idle() < 60:
         return 3
-    directory = suite_store.ROOT / "suites" / "aet-169"
-    directory.mkdir(parents=True, exist_ok=True)
+    run = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
     name = "keyboard-reference" if keyboard else "click"
-    run = directory / datetime.now(timezone.utc).strftime(f"%Y%m%d-%H%M%S-{name}")
     title = "Referência Binder do teclado virtual" if keyboard else "Diagnóstico de um toque"
     case = batch.Case(name, "AET-169", title, lambda path: collect(path, keyboard))
-    status = batch.run([[case]], run, workers=1)
-    suite_store.collect(suite_store.ROOT, run)
-    return status
+    return batch.run([[case]], run, workers=1)
 
 
 if __name__ == "__main__":

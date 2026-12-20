@@ -2,9 +2,9 @@
 from pathlib import Path
 import argparse
 import os
+import secrets
 import subprocess
 import sys
-from datetime import datetime, timezone
 
 from measure import idle
 
@@ -55,8 +55,6 @@ def launches(lines):
 
 def collect(path, picker=False):
     path.mkdir(mode=0o700)
-    label = "G12.4ai" if picker else "G12.4ad"
-    (path.parent / ".keep").write_text(f"AET-169 {label} · referência local da transição de Activity\n")
     binary = "target/audit-169/release/aether" if picker else "target/release/aether"
     command = [ROOT / binary, "run", "org.fossify.math",
                "--regime", "systemserver", "-l", "--hold", "25" if picker else "3"]
@@ -91,6 +89,8 @@ def collect(path, picker=False):
             ("org.fossify.math.activities." + name).encode("utf-16le") not in data
             for name, data in zip(expected, calls)):
         raise RuntimeError("unexpected startActivity sequence")
+    label = "G12.4ai" if picker else "G12.4ad"
+    (path.parent / ".keep").write_text(f"AET-169 {label} · referência local da transição de Activity\n")
 
 
 def main():
@@ -100,14 +100,10 @@ def main():
     if idle() < 60:
         print("aguardando ociosidade para coletar a referência")
         return 3
-    directory = suite_store.ROOT / "suites" / "aet-169"
-    directory.mkdir(parents=True, exist_ok=True)
-    name = "picker" if picker else "activity"
-    run = directory / datetime.now(timezone.utc).strftime(f"%Y%m%d-%H%M%S-{name}-reference")
-    case = batch.Case("handoff", "AET-169", "Referência Binder de Activity", lambda path: collect(path, picker))
-    status = batch.run([[case]], run, workers=1)
-    suite_store.collect(suite_store.ROOT, run)
-    return status
+    run = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
+    title = "Referência Binder de Activity" + (" após toque" if picker else "")
+    case = batch.Case("handoff", "AET-169", title, lambda path: collect(path, picker))
+    return batch.run([[case]], run, workers=1)
 
 
 if __name__ == "__main__":

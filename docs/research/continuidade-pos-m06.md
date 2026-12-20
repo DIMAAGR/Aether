@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4aj · Retenção das próximas coletas locais**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Repetir G12.4ai apenas com sessão desbloqueada e ociosa. Usar o diretório impresso pelo executor.
+
 20/12 · **G12.2ai · Concorrência por sessão**. [Evidência](../../tasks/evidencias/043/cli.md). Máximos independentes nas séries. A medição dos três regimes segue em D.
 
 20/12 · **G10.3ah · Herança Java e prioridade da thread**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Sem concessão nova para prioridade. A referência G10.3ah separa o campo Java do nice. Próximo recorte independente de instrumentação G12.2ah.

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Rotate unpinned Activity and input diagnostics through the shared suite store (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Both synthetic collector tests and all three storage tests passed. Incomplete references no longer acquire a permanent pin before their first operation. No original logs were moved.
+
 ### AET-169 · Report independent process and thread maxima across session samples (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/043/cli.md). Release unit checks passed for startup (4) and CLI (8). The peak footprint, largest process count and largest thread count can occur at different times. No application comparison yet.
