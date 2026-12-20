@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Prepare interleaved production bench comparisons for stage G (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Five synthetic checks passed for the stage G comparison tool. It requires complete interleaved sessions and consistent builds, pressure, energy and regime ownership. No live performance series was started.
+
 ### AET-169 · Experimental build 81 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.4 build 81. The release library passed 772 tests with 18 skipped. Two of those passed separately. Eight CLI checks, one AppSearch fixture, 16 dashboard checks, terminal updates and Clippy passed. No live Android app run.

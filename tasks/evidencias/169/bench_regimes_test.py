@@ -1,0 +1,95 @@
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import bench_regimes as bench
+
+
+def output(regime):
+    return (f"bench · {regime} · 0.10.4 (build 81) · PID 7 · pressão inicial Normal · "
+            "energia ao fim lowpowermode=0\nbench maxima 4 9\nbench memory 600 500 na 4 8 2 5\n"
+            "bench startup_ns=700 shutdown_ns=110\n")
+
+
+class Regimes(unittest.TestCase):
+    def test_complete_counters_and_separate_times(self):
+        text = output("quickcore")
+        _, sample = bench.parse(text, "quickcore")
+        self.assertEqual(sample["startup_ns"], 700)
+        self.assertEqual(sample["shutdown_ns"], 110)
+        self.assertIsNone(sample["shared_bytes"])
+        self.assertEqual(sample["max_threads"], 9)
+        for wrong in (text.replace("quickcore", "hybrid"), text.replace("Normal", "n/d"),
+                      text.replace("600", "400"), text.replace("4 9", "4 7"),
+                      text + "failed", text + text, text.split("bench memory")[0]):
+            with self.assertRaises(ValueError):
+                bench.parse(wrong, "quickcore")
+
+    def test_nearest_rank_and_unknown_shared_pages(self):
+        self.assertIsNone(bench.summary([1, None]))
+        stats = bench.summary(list(range(100, 0, -1)))
+        self.assertEqual([stats[k] for k in ("minimum", "mean", "median", "p95", "p99", "maximum")],
+                         [1, 50.5, 50.5, 95, 99, 100])
+        self.assertEqual(bench.summary([0, 2])["population_sd"], 1)
+
+    def series(self, fault):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            order = []
+
+            def run(command, *, stdout, **_):
+                regime = command[4]
+                order.append(regime)
+                self.assertEqual(command[1:], ["run", "counter", "--regime", regime, "--bench", "-l"])
+                session = root / f"activity-{len(order):032x}"
+                session.mkdir()
+                (session / "activation.jsonl").write_text('{"event":"session.core.collected"}\n')
+                (session / "preview.stdout").touch()
+                owner = "quickcore" if regime == "quickcore" else "system_server"
+                if fault == "owner" and regime == "quickcore":
+                    owner = "system_server"
+                (session / "regime.json").write_text(json.dumps({"regime": regime, "default_owner": owner}))
+                data = output(regime)
+                if len(order) == 2:
+                    if fault == "fatal":
+                        (session / "managed.stderr").write_text('Exception in thread "test"\n')
+                    elif fault == "manifest":
+                        (session / "regime.json").write_text('{"regime":"systemserver"}')
+                    elif isinstance(fault, tuple):
+                        data = data.replace(*fault)
+                stdout.write(f"evidência {session}\n{data}".encode())
+                return subprocess.CompletedProcess(command, 0)
+
+            with (patch.object(bench.suite_store, "ROOT", root),
+                  patch.object(bench, "idle", return_value=60), patch.object(subprocess, "run", run)):
+                folder = bench.suite_store.destination(root, "aet-169", "0123456789")
+                code = bench.batch.run(bench.plan("counter", 2), folder, workers=1)
+                self.assertEqual(order, list(bench.REGIMES) * 2)
+                report = folder / "comparison/report.json"
+                self.assertEqual(code, int(bool(fault)))
+                self.assertEqual(report.exists(), not fault)
+                if not fault:
+                    row = json.loads(report.read_text())["results"]["hybrid"]
+                    self.assertEqual(row["shutdown_ns"]["n"], 2)
+                    self.assertIsNone(row["shared_bytes"])
+
+    def test_busy_host_does_not_launch(self):
+        with patch.object(bench, "idle", return_value=59), patch.object(subprocess, "run") as run:
+            with self.assertRaises(bench.batch.Blocked):
+                bench.opening("counter", "hybrid", None)
+            run.assert_not_called()
+
+    def test_complete_and_interleaved(self):
+        self.series(None)
+
+    def test_failures_do_not_stop_independent_openings_or_enter_the_report(self):
+        for fault in ("fatal", "manifest", "owner", ("81", "82"), ("Normal", "Warning"), ("mode=0", "mode=1")):
+            with self.subTest(fault=fault):
+                self.series(fault)
+
+
+if __name__ == "__main__":
+    unittest.main()
