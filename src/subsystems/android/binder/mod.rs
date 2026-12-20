@@ -17,7 +17,7 @@ mod transaction_count;
 pub(crate) use policy::visual_property_policy;
 pub(crate) mod wire;
 
-pub(crate) use context_transport::{hosted_visual_app, supervise};
+pub(crate) use context_transport::{ManagerChannel, hosted_visual_app, supervise};
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
 pub(crate) use parcel::{

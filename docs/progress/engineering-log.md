@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Manager readiness G12.2p (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The hosted compositor wakes on authorized manager readiness and checks liveness. Local property requests exercised denial, early disconnect and one-shot delivery. 657 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Internal storage admission G12.2o (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · G10.3g assigns storage calls in the three existing traces by operation and caller. The direct launch releases installd before guest handoff and retains vold through drain. Local children exercise release and premature exit. 656 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

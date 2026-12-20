@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2p](../../tasks/evidencias/169/vinculo-g12.md) · A publicação autorizada de servicemanager.ready acorda os consumidores da sessão uma vez.
+
 [AET-169 · G12.2o](../../tasks/evidencias/169/vinculo-g12.md) · A abertura reservada aciona installd para confirmar o layout e só então prepara vold.
 
 [AET-169 · G12.2n](../../tasks/evidencias/169/vinculo-g12.md) · O encerramento do canal de CE ou qualquer byte extra rejeita a espera da atividade mesmo com sinal simultâneo do broker ou do display.

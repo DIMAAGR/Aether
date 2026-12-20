@@ -267,3 +267,9 @@ O encerramento do canal de CE ou qualquer byte extra rejeita a espera da ativida
 A abertura reservada aciona installd para confirmar o layout e só então prepara vold. A cessão dos canais ao app exige confirmação de abertura, saída supervisionada de installd e retenção de vold até o fim da atividade. O guarda de cada processo coleta o filho nas falhas. O teste usa dois filhos locais, recusa uma segunda liberação e rejeita morte prematura. Atribuição de chamadas e hipótese de duração em [G10.3g](operacoes-g10.md). Falta a ligação do domínio privado, sem lançamento da CLI.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (656 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 084127.ILfI7lyS, 084127.4ISXu0gX, 084204.Qbts5jQd e 084212.PmBcSaEe. Saídas zero. Sem boot ou aceite.
+
+## Prontidão do registro no domínio direto (G12.2p)
+
+A publicação autorizada de servicemanager.ready acorda os consumidores da sessão uma vez. O compositor hospedado deixou de consultar a cada 10 ms e ainda confirma display e looper ativos antes do registro. A perda do gerente revoga a concessão do display. O adaptador mantém a condição anterior. Teste com pares privados e protocolo de propriedade cobre fechamento antes do comando, valor inválido, negativa e sucesso com dois receptores. Formatação conferida antes de restaurar duas quebras preexistentes de testes alheios em linux/mod.rs.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (657 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 084453.ZKZB7xxo, 084453.j6pR1153, 084529.j1NQ01qP e 084537.DIpuitFT. Saídas zero. Sem boot ou aceite.

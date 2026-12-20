@@ -253,7 +253,10 @@ pub unsafe fn supervise_binder_readiness_fixture(
     crate::subsystems::android::binder::supervise(
         policy,
         participants,
-        Some((endpoint, property)),
+        Some((
+            crate::android::binder::ManagerChannel::new(endpoint),
+            property,
+        )),
         Vec::new(),
         None,
         None,
@@ -444,7 +447,10 @@ pub unsafe fn supervise_session_with_display(
     crate::subsystems::android::binder::supervise(
         policy,
         participants,
-        Some((endpoint, properties)),
+        Some((
+            crate::android::binder::ManagerChannel::new(endpoint),
+            properties,
+        )),
         property_participants,
         display,
         artd,
