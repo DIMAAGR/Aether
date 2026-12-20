@@ -564,7 +564,7 @@ fn request_artd(mut control: &UnixStream) -> io::Result<Option<UnixStream>> {
 
 fn validate_activity_roles(
     roles: impl Iterator<Item = FixturePrincipal> + Clone,
-) -> io::Result<bool> {
+) -> io::Result<Option<crate::android::admission::AdmittedApp>> {
     // The reference session cannot coexist with a hosted activity owner.
     let mut owners = roles.clone().filter_map(|role| match role {
         FixturePrincipal::HostedActivity(app) => Some(app),
@@ -578,15 +578,48 @@ fn validate_activity_roles(
         if owners.next().is_some()
             || clients.next() != Some(app)
             || clients.next().is_some()
-            || roles
-                .clone()
-                .any(|role| matches!(role, FixturePrincipal::SystemServer))
+            || roles.clone().any(|role| {
+                matches!(
+                    role,
+                    FixturePrincipal::SystemServer
+                        | FixturePrincipal::ActivityProbe
+                        | FixturePrincipal::HomeProbe
+                        | FixturePrincipal::SystemUi
+                        | FixturePrincipal::SurfaceFlinger
+                )
+            })
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        return Ok(true);
+        return Ok(Some(app));
     }
-    Ok(false)
+    Ok(None)
+}
+
+/// Select the visual product before any property mutation. Check again
+/// when consuming the display, since revocation can race preparation.
+pub(crate) fn hosted_visual_app(
+    mut roles: impl Iterator<Item = FixturePrincipal> + Clone,
+    mut property_roles: impl Iterator<Item = FixturePrincipal>,
+    display: Option<&(usize, crate::android::display::PrivateDisplay)>,
+    managed_launch: bool,
+) -> io::Result<Option<crate::android::admission::AdmittedApp>> {
+    use FixturePrincipal::{HostedActivity, SystemServer};
+    let Some(app) = validate_activity_roles(roles.clone())? else {
+        return Ok(None);
+    };
+    let (index, grant) = display.ok_or(io::ErrorKind::PermissionDenied)?;
+    if managed_launch
+        || !matches!(roles.nth(*index), Some(HostedActivity(owner)) if owner == app)
+        || grant.windows.as_ref().map(|plan| plan.app) != Some(app)
+        || property_roles.any(|role| matches!(role, SystemServer | HostedActivity(_)))
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    if !grant.active() {
+        return Err(io::ErrorKind::NotConnected.into());
+    }
+    Ok(Some(app))
 }
 
 #[test]
@@ -603,11 +636,71 @@ fn the_activity_endpoint_has_one_client_and_excludes_the_reference() {
         vec![host, client, other],
         vec![host, host, client],
         vec![SystemServer, host, client],
+        vec![ActivityProbe, host, client],
+        vec![HomeProbe, host, client],
+        vec![SystemUi, host, client],
+        vec![SurfaceFlinger, host, client],
     ] {
         assert!(validate_activity_roles(denied.into_iter()).is_err());
     }
-    assert!(validate_activity_roles([host, client].into_iter()).unwrap());
-    assert!(!validate_activity_roles([SystemServer, client].into_iter()).unwrap());
+    assert_eq!(
+        validate_activity_roles([host, client].into_iter()).unwrap(),
+        Some(app)
+    );
+    assert_eq!(
+        validate_activity_roles([SystemServer, client].into_iter()).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn only_the_matching_live_display_selects_a_hosted_visual_product() {
+    use crate::android::{
+        activity::authority::captured_start, display::DisplayConfiguration,
+        visual_fixture::VisualFixture,
+    };
+    use FixturePrincipal::*;
+    let app = VisualFixture::Counter.app();
+    let host = HostedActivity(app);
+    let roles = [ServiceManager, host, VisualProbe(app)];
+    let check =
+        |display: Option<&(usize, crate::android::display::PrivateDisplay)>, property, managed| {
+            hosted_visual_app(roles.into_iter(), [property].into_iter(), display, managed)
+        };
+    assert!(check(None, ServiceManager, false).is_err());
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let mut display = (1, crate::display::private_display(screen).unwrap());
+    assert!(check(Some(&display), ServiceManager, false).is_err());
+    let mut start = captured_start();
+    start.bind.services.clear();
+    start.prepare_windows(app, &mut display.1, false).unwrap();
+    display.0 = 2;
+    assert!(check(Some(&display), ServiceManager, false).is_err());
+    display.0 = 1;
+    assert!(check(Some(&display), SystemServer, false).is_err());
+    assert!(check(Some(&display), host, false).is_err());
+    assert!(check(Some(&display), ServiceManager, true).is_err());
+    assert_eq!(
+        check(Some(&display), ServiceManager, false).unwrap(),
+        Some(app)
+    );
+    display.1.revocation().revoke();
+    assert_eq!(
+        check(Some(&display), ServiceManager, false)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotConnected
+    );
+    assert_eq!(
+        hosted_visual_app(
+            [ServiceManager, SystemServer, VisualProbe(app)].into_iter(),
+            [SystemServer].into_iter(),
+            None,
+            true
+        )
+        .unwrap(),
+        None
+    );
 }
 
 pub(crate) fn supervise(
@@ -619,15 +712,13 @@ pub(crate) fn supervise(
     mut artd: Option<UnixStream>,
     activity_launch: Option<(UnixStream, Option<UnixStream>)>,
 ) -> io::Result<()> {
-    let hosted = validate_activity_roles(participants.iter().map(|(_, role, _)| *role))?;
-    if hosted
-        && (readiness.is_none()
-            || activity_launch.is_some()
-            || display.is_none()
-            || participants
-                .iter()
-                .any(|(_, role, _)| matches!(role, FixturePrincipal::SurfaceFlinger)))
-    {
+    let hosted = hosted_visual_app(
+        participants.iter().map(|p| p.1),
+        property_participants.iter().map(|p| p.1),
+        display.as_ref(),
+        activity_launch.is_some(),
+    )?;
+    if hosted.is_some() && readiness.is_none() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let (mut property_channel, readiness) = match readiness {

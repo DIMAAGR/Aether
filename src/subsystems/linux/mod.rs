@@ -402,8 +402,17 @@ pub unsafe fn supervise_session_with_display(
 ) -> std::io::Result<()> {
     use crate::subsystems::android::properties::{Readiness, SessionAreas, SessionProduct};
     let (areas, private_userdata, launch, no_metrics) = storage;
+    let hosted = crate::android::binder::hosted_visual_app(
+        participants.iter().map(|p| p.1),
+        property_participants.iter().map(|p| p.1),
+        display.as_ref(),
+        launch.is_some(),
+    )?;
     let (product, control) = match launch {
-        None => (SessionProduct::Framework, None),
+        None => (
+            hosted.map_or(SessionProduct::Framework, SessionProduct::Visual),
+            None,
+        ),
         Some(ActivityLaunch::Provision(channel, offers)) => {
             if !provisioning_roles(participants.iter().map(|p| p.1)) {
                 return Err(std::io::ErrorKind::PermissionDenied.into());
