@@ -62,11 +62,21 @@ pub(super) enum Error {
     Capacity,
 }
 
+/// Projected only by the in-process window owner. A remote WindowInfo
+/// cannot designate another layer as the backing image of a dialog.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Dialog {
+    pub(super) base: LayerId,
+    pub(super) origin: [i32; 2],
+    pub(super) dim: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
     pub(super) flags: i32,
     pub(super) extent: [i32; 2],
     pub(super) panel: bool,
+    pub(super) dialog: Option<Dialog>,
     pub(super) package: String,
     pub(super) occlusion: i32,
     pub(super) handles: [u32; 3],
@@ -196,6 +206,36 @@ pub(super) struct Scene {
 }
 
 impl Scene {
+    pub(super) fn dialog(&self, main: &InputWindow) -> Option<(&InputWindow, Dialog)> {
+        if self.windows.len() < 2 {
+            return None;
+        }
+        let base = main.sink.endpoint.channel()?;
+        if self.latched != Some(main.layer)
+            || base.panel
+            || base.handles != [0; 3]
+            || !self.may_submit(main.layer, main.sink.uid, main.sink.pid)
+        {
+            return None;
+        }
+        let top = self
+            .windows
+            .iter()
+            .take_while(|w| w.layer != main.layer)
+            .find(|w| !w.hidden && w.alpha > 0.)?;
+        let channel = top.sink.endpoint.channel()?;
+        let dialog = channel.dialog?;
+        (channel.panel
+            && channel.handles == [0; 3]
+            && dialog.base == main.layer
+            && channel.package == base.package
+            && top.sink.uid == main.sink.uid
+            && top.sink.pid == main.sink.pid
+            && top.inverse_scale == main.inverse_scale
+            && self.may_submit(top.layer, top.sink.uid, top.sink.pid))
+        .then_some((top, dialog))
+    }
+
     // Window order is front to back. Only the admitted Input panel above
     // its own main surface can be sampled. Coordinates here are display
     // pixels, independent of the main Canvas backing scale.
@@ -209,7 +249,7 @@ impl Scene {
         }
         for w in self.windows.iter().take_while(|w| w.layer != main.layer) {
             let panel = match &w.sink.endpoint {
-                Endpoint::Channel(c) => c.panel && c.package == package,
+                Endpoint::Channel(c) => c.panel && c.dialog.is_none() && c.package == package,
                 Endpoint::Passive {
                     package: name,
                     flags: 0x41800208,
@@ -822,6 +862,7 @@ mod tests {
                     },
                     extent: [1200, 2667],
                     panel,
+                    dialog: None,
                     occlusion: 0,
                     package: "dev.aether.probes.input".into(),
                     handles: if panel { [4, 5, 6] } else { [1, 2, 3] },
@@ -1050,6 +1091,7 @@ mod tests {
                             flags: 0x1810120,
                             extent: [1200, 2667],
                             panel: false,
+                            dialog: None,
                             occlusion: 0,
                             package: "android".into(),
                             handles: [1, 2, 3],
@@ -1165,6 +1207,7 @@ mod tests {
                     flags: 0x81810120u32 as i32,
                     extent,
                     panel: false,
+                    dialog: None,
                     occlusion: 0,
                     package: "dev.aether.probes.counter".into(),
                     handles: [1, 2, 3],

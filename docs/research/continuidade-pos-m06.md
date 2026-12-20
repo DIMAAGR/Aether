@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5ac.2 · Envio e posse do quadro**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Emissor protegido por identidade, camada e última apresentação. Prosseguir ad com dois canais monitorados no mesmo poll, transferência de foco, entrada e ciclo de vida antes de admitir a segunda janela.
+
 20/12 · **G12.5ac.1 · Leitor e kernel Metal**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Leitor e kernel prontos para dois direitos só na primeira composição modal. Em ac.2 ligar o envio ao último recibo e à camada autorizada. Admissão de segunda janela continua fechada.
 
 20/12 · **G12.5ab · Geometria da janela centralizada**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Modelo de geometria com medidas independentes. Tipo ainda recusado. Em G12.5ac preservar o teto de bytes do leitor e os recibos da base. Depois ad, foco e canais.

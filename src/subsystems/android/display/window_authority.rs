@@ -407,6 +407,7 @@ mod tests {
                 flags: 0x81810120u32 as i32,
                 extent: [1080, 2400],
                 panel: false,
+                dialog: None,
                 occlusion: 0,
                 package: "dev.aether.probes.counter".into(),
                 handles: [1, 2, 3],
@@ -414,6 +415,62 @@ mod tests {
                 crop: window.container,
             }),
         }
+    }
+
+    #[test]
+    fn only_a_local_dialog_above_its_live_latched_base_may_compose() {
+        let mut windows = WindowAuthority::default();
+        let base = windows
+            .open_app_window("base", 10009, 84, 1., display())
+            .unwrap();
+        let top = windows
+            .open_app_window("top", 10009, 84, 1., display())
+            .unwrap();
+        let local = |window, parent| {
+            let mut sink = channel(window, 10009, 84);
+            let scene::Endpoint::Channel(c) = &mut sink.endpoint else {
+                unreachable!()
+            };
+            c.handles = [0; 3];
+            if let Some(layer) = parent {
+                c.panel = true;
+                c.dialog = Some(scene::Dialog {
+                    base: layer,
+                    origin: [5, 7],
+                    dim: 0.4,
+                });
+            }
+            sink
+        };
+        windows
+            .show_app_window(base, local(base, None), display())
+            .unwrap();
+        windows
+            .show_app_window(top, local(top, Some(base.surface)), display())
+            .unwrap();
+        let find = |windows: &WindowAuthority<'_>| {
+            let scene = windows.scene();
+            let main = scene
+                .windows
+                .iter()
+                .find(|w| w.layer == base.surface)
+                .unwrap();
+            scene.dialog(main).map(|(window, _)| window.layer)
+        };
+        assert_eq!(find(&windows), None);
+        windows.latch(base.surface, display()).unwrap();
+        assert_eq!(find(&windows), Some(top.surface));
+        windows
+            .show_app_window(top, local(top, Some(top.surface)), display())
+            .unwrap();
+        assert_eq!(find(&windows), None);
+        windows
+            .show_app_window(top, local(top, Some(base.surface)), display())
+            .unwrap();
+        windows.scene.retire_producer(top.surface);
+        assert_eq!(find(&windows), None);
+        windows.close_app_window(top);
+        assert_eq!(find(&windows), None);
     }
 
     #[test]

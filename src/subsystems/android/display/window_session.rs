@@ -170,6 +170,7 @@ struct Window {
     format: i32,
     factor: f32,
     app: AppWindow,
+    dialog: Option<scene::Dialog>,
     /// The server end of the input channel.
     connection: Connection,
     /// The input channel's token.
@@ -198,7 +199,8 @@ impl Window {
             endpoint: scene::Endpoint::Channel(scene::Channel {
                 flags: self.flags,
                 extent,
-                panel: false,
+                panel: self.dialog.is_some(),
+                dialog: self.dialog,
                 package: self.package.clone(),
                 occlusion: 0,
                 // No WindowInfo listener holds handles in this regime: the
@@ -683,6 +685,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             factor,
             title,
             app,
+            dialog: None,
             connection,
             token,
             composer,

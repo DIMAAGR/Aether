@@ -630,23 +630,39 @@ impl SurfaceFlinger<'_> {
             queue.finish_sent = true;
             return Ok(());
         }
-        if app.is(VisualFixture::Input) && events.is_some() && queue.previous.is_some() {
+        if events.is_some() && queue.previous.is_some() {
             let idle = queue.frames.is_empty();
-            if self.panel.update(
-                // The presenter composes the panel in Canvas pixels, at the
-                // app's own scale; the scene places it in display pixels.
-                (
-                    scene.input_panel(window).map(|(id, [x, y, scale, alpha])| {
+            let overlay = if matches!(self.managed, Some(WindowSlot::Ready(_)))
+                && let Some((top, dialog)) = scene.dialog(window)
+            {
+                Some(panel::Overlay::dialog(window, top, dialog, factor))
+            } else if self.panel.modal() {
+                Some(panel::Overlay {
+                    geometry: None,
+                    bounds: full,
+                    modal: Some((id, 0.)),
+                })
+            } else if app.is(VisualFixture::Input) {
+                Some(panel::Overlay {
+                    geometry: scene.input_panel(window).map(|(id, [x, y, scale, alpha])| {
                         (id, [x / factor, y / factor, scale / factor, alpha])
                     }),
-                    full,
-                ),
-                producer,
-                &mut self.pending,
-                endpoint,
-                self.binder,
-                idle,
-            )? {
+                    bounds: full,
+                    modal: None,
+                })
+            } else {
+                None
+            };
+            if let Some(overlay) = overlay
+                && self.panel.update(
+                    overlay,
+                    producer,
+                    &mut self.pending,
+                    endpoint,
+                    self.binder,
+                    idle,
+                )?
+            {
                 return Ok(());
             }
         }
@@ -1000,6 +1016,30 @@ mod tests {
             crop: [0; 4],
             destination: [0, 0, 1200, 2667],
         }
+    }
+
+    #[test]
+    fn only_a_held_presented_base_can_supply_the_modal_opening() {
+        let id = (84_u64 << 32) | 1;
+        let mut q = Queue::new(&frame(id, 1), true);
+        let file = File::open("/dev/null").unwrap();
+        q.enqueue(frame(id, 1), Some(&file)).unwrap();
+        assert!(q.modal_base(84, true).is_err());
+        q.frames.pop_front();
+        q.previous = Some((id, 1));
+        assert!(q.modal_base(83, true).is_err());
+        let (frame, base) = q.modal_base(84, true).unwrap();
+        assert_eq!(frame, 1);
+        assert!(Arc::ptr_eq(&base.unwrap(), &q.cache[&id].file));
+        q.in_flight = Some(7);
+        assert!(q.modal_base(84, true).is_err());
+        q.in_flight = None;
+        q.released = true;
+        assert!(q.modal_base(84, false).is_err());
+        q.released = false;
+        assert!(q.evict(12, id));
+        assert!(q.modal_base(84, true).is_err());
+        assert!(q.modal_base(84, false).unwrap().1.is_none());
     }
 
     #[test]

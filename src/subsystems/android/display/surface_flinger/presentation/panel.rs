@@ -1,20 +1,65 @@
-//! One non-focusable selection panel on the existing private presenter.
+//! One selection panel or one local modal surface on the private presenter.
 //! Never advance an Android buffer on a geometry-only receipt.
 use super::*;
 
 pub(super) const TAG: i64 = 1 << 62;
+const MODAL_BIT: i64 = 1 << 61;
 type Geometry = (scene::LayerId, [f32; 4]);
+
+pub(super) struct Overlay {
+    pub geometry: Option<Geometry>,
+    pub bounds: [i32; 2],
+    pub modal: Option<(scene::LayerId, f32)>,
+}
+
+impl Overlay {
+    pub fn dialog(
+        base: &scene::InputWindow,
+        window: &scene::InputWindow,
+        dialog: scene::Dialog,
+        factor: f32,
+    ) -> Self {
+        let [x, y] = dialog.origin;
+        Self {
+            geometry: Some((
+                window.layer,
+                [x as f32 / factor, y as f32 / factor, 1., window.alpha],
+            )),
+            bounds: window
+                .sink
+                .endpoint
+                .channel()
+                .expect("validated dialog channel")
+                .extent,
+            modal: Some((base.layer, dialog.dim)),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(in crate::subsystems::android::display::surface_flinger) struct Panel {
     serial: i64,
     active: Option<Geometry>,
-    flight: Option<Option<scene::LayerId>>,
+    flight: Option<(i64, Option<scene::LayerId>)>,
+    modal: bool,
 }
 
 impl Panel {
+    pub(super) fn modal(&self) -> bool {
+        self.modal
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.flight.is_some()
+    }
+
+    fn take_receipt(&mut self, receipt: i64) -> io::Result<Option<scene::LayerId>> {
+        let (_, change) = self
+            .flight
+            .filter(|(wire, _)| *wire == receipt)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        self.flight = None;
+        Ok(change)
     }
 
     pub(super) fn confirm(
@@ -23,10 +68,7 @@ impl Panel {
         queues: &mut BTreeMap<scene::LayerId, Queue>,
         binder: &HostService,
     ) -> io::Result<()> {
-        if receipt != TAG + self.serial {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let change = self.flight.take().ok_or(io::ErrorKind::InvalidData)?;
+        let change = self.take_receipt(receipt)?;
         if let Some(id) = change {
             // A producer can die between submit and display. Never call
             // back into a retired generation.
@@ -53,9 +95,11 @@ impl Panel {
 
     pub(super) fn update(
         &mut self,
-        // The panel's pose and the main window's whole extent, which
-        // bounds the panel's buffer.
-        (mut geometry, full): (Option<Geometry>, [i32; 2]),
+        Overlay {
+            mut geometry,
+            bounds: full,
+            modal,
+        }: Overlay,
         producer: u32,
         queues: &mut BTreeMap<scene::LayerId, Queue>,
         endpoint: &mut UnixStream,
@@ -63,6 +107,27 @@ impl Panel {
         idle: bool,
     ) -> io::Result<bool> {
         geometry = geometry.filter(|(id, _)| queues.contains_key(id));
+        if self.busy() || self.serial >= MODAL_BIT - 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut base_file = None;
+        let mut base_frame = 0;
+        let mut dim = 0.;
+        if let Some((base, darkness)) = modal {
+            if self.active.is_some() && self.active.map(|g| g.0) != geometry.map(|g| g.0) {
+                // Remove the preceding generation before mapping its replacement.
+                geometry = None;
+            }
+            if geometry.is_none() && !self.modal {
+                return Ok(false);
+            }
+            let q = queues.get(&base).ok_or(io::ErrorKind::NotFound)?;
+            let opening = geometry.is_some() && !self.modal;
+            (base_frame, base_file) = q.modal_base(producer, opening)?;
+            if geometry.is_some() {
+                dim = darkness;
+            }
+        }
         let next = geometry.and_then(|(id, _)| queues.get_mut(&id).map(|q| (id, q)));
         let mut dims = [0i32; 2];
         let mut submitted = None;
@@ -71,6 +136,8 @@ impl Panel {
         {
             let (w, h) = (f.width, f.height);
             if f.buffer >> 32 != u64::from(producer)
+                || (modal.is_some()
+                    && ([w, h] != full || i64::from(f.stride) * i64::from(h) * 4 > 12_801_600))
                 || f.format != 1
                 || f.dataspace != 0
                 || !(1..=full[0]).contains(&w)
@@ -83,7 +150,11 @@ impl Panel {
                 eprintln!("surfaceflinger: rejected panel {f:?}");
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+            if let Some(base) = base_file {
+                unix_rights::send_modal_files(endpoint.as_fd(), file, &base)?;
+            } else {
+                unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+            }
             dims = [w, h];
             let latch = now()?;
             q.in_flight = Some(latch);
@@ -92,6 +163,11 @@ impl Panel {
             }
             submitted = Some(id);
         } else {
+            // A modal pose is conveyed with its own frame. Only removal
+            // can redraw the base without a fresh modal buffer.
+            if modal.is_some() && geometry.is_some() {
+                return Ok(false);
+            }
             if geometry.map(|g| g.0) != self.active.map(|g| g.0) {
                 geometry = None;
             }
@@ -102,15 +178,66 @@ impl Panel {
         }
         self.serial += 1;
         endpoint.write_all(&producer.to_le_bytes())?;
-        endpoint.write_all(&(TAG + self.serial).to_le_bytes())?;
+        let wire = TAG | self.serial | if modal.is_some() { MODAL_BIT } else { 0 };
+        endpoint.write_all(&wire.to_le_bytes())?;
         for n in dims {
             endpoint.write_all(&n.to_le_bytes())?;
         }
         for value in geometry.map_or([0.; 4], |g| g.1) {
             endpoint.write_all(&value.to_le_bytes())?;
         }
+        if modal.is_some() {
+            endpoint.write_all(&base_frame.to_le_bytes())?;
+            endpoint.write_all(&dim.to_le_bytes())?;
+            endpoint.write_all(&0u32.to_le_bytes())?;
+        }
         self.active = geometry;
-        self.flight = Some(submitted);
+        self.modal = modal.is_some() && geometry.is_some();
+        self.flight = Some((wire, submitted));
         Ok(true)
     }
+}
+
+impl Queue {
+    pub(super) fn modal_base(
+        &self,
+        producer: u32,
+        opening: bool,
+    ) -> io::Result<(u32, Option<Arc<File>>)> {
+        let (buffer, frame) = self.previous.ok_or(io::ErrorKind::InvalidData)?;
+        if self.released || self.in_flight.is_some() || buffer >> 32 != u64::from(producer) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let number = u32::try_from(frame)
+            .ok()
+            .filter(|n| *n != 0)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        let file = if opening {
+            let entry = self
+                .cache
+                .get(&buffer)
+                .filter(|c| c.size == self.displayed)
+                .ok_or(io::ErrorKind::NotFound)?;
+            Some(Arc::clone(&entry.file))
+        } else {
+            None
+        };
+        Ok((number, file))
+    }
+}
+
+#[test]
+fn modal_receipts_require_the_exact_family_and_sequence_once() {
+    let wire = TAG | MODAL_BIT | 3;
+    let mut panel = Panel {
+        flight: Some((wire, None)),
+        ..Default::default()
+    };
+    for wrong in [TAG | 3, wire - 1, wire + 1] {
+        assert!(panel.take_receipt(wrong).is_err());
+        assert!(panel.busy());
+    }
+    assert_eq!(panel.take_receipt(wire).unwrap(), None);
+    assert!(!panel.busy());
+    assert!(panel.take_receipt(wire).is_err());
 }

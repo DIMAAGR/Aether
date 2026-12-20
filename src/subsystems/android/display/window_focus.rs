@@ -251,6 +251,7 @@ mod tests {
                     flags: 0x1810120,
                     extent: [1200, 2667],
                     panel: false,
+                    dialog: None,
                     occlusion: 0,
                     package: "android".into(),
                     handles: [token, 8, 9],

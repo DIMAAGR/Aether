@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Bind modal submissions to the held base and the exact Metal receipt (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The compositor can lend the held base only to a local modal overlay. Scene identity, buffer lifetime and receipt tests passed. Release tests passed 750 with 18 ignored and Clippy passed twice. Admission and actual delivery remain pending.
+
 ### AET-169 · Validate on-demand modal mappings and composite premultiplied pixels in Metal (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The Metal kernel passed an isolated three-pixel test with and without dim and after removal. Swift builds, receipt checks, Clang ASan/UBSan descriptor controls and suite syntax passed. Sender, focus and app-level validation remain open.

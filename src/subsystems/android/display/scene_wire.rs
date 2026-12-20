@@ -229,6 +229,7 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
                 flags,
                 extent: [bounds[3], bounds[4]],
                 panel,
+                dialog: None,
                 occlusion,
                 package,
                 handles: [channel, app, token],
@@ -363,7 +364,9 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
             Endpoint::Passive { flags, .. } => *flags,
             Endpoint::Consumer => 0,
         })
-        .i32(if channel.is_some_and(|c| c.panel) {
+        .i32(if channel.is_some_and(|c| c.dialog.is_some()) {
+            2
+        } else if channel.is_some_and(|c| c.panel) {
             1002
         } else if passive {
             2
