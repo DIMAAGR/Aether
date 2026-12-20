@@ -5,6 +5,21 @@ use super::{
     binder_policy::Running,
     *,
 };
+use crate::android::{
+    activity::{
+        authority::{Start, initial_launch},
+        bind::{BindApplication, CoreSetting},
+        configuration::{CompatibilityInfo, Configuration},
+        transaction::LaunchActivity,
+    },
+    display::DisplayConfiguration,
+    package::{
+        Manifest,
+        parcel_info::{ApplicationInfo, ProviderInfo},
+        system_config::CompatChanges,
+    },
+    settings::SettingsAuthority,
+};
 use crate::platforms::{confinement, unix_rights};
 use std::os::{
     fd::{AsFd, OwnedFd},
@@ -62,7 +77,7 @@ impl WorkerSpec<'_> {
     fn command(
         self,
         endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
-    ) -> io::Result<Command> {
+    ) -> io::Result<PreparedWorker> {
         let Self {
             logs,
             store,
@@ -139,7 +154,134 @@ impl WorkerSpec<'_> {
         if trace {
             command.env("AETHER_TEST_ARTIFACT_IO", "1");
         }
-        Ok(command)
+        Ok(PreparedWorker {
+            command,
+            app,
+            sequence,
+        })
+    }
+}
+
+/// Inputs owned by the visual session, separate from package metadata.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "AET-169 G12 visual composition")
+)]
+pub(super) struct VisualProfile {
+    pub display: DisplayConfiguration,
+    pub configuration: Configuration,
+    pub device_density: i32,
+    pub activity_sequence: i32,
+    pub ident: i32,
+    pub low_ram: bool,
+    pub shell_visible: bool,
+}
+
+/// The worker PID is unknown until spawn. No handles are valid before the
+/// activity endpoint is registered in this session.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "AET-169 G12 visual composition")
+)]
+pub(super) struct InitialActivity {
+    bind: BindApplication,
+    launch: LaunchActivity,
+    settings: (ProviderInfo, SettingsAuthority),
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "AET-169 G12 visual composition")
+)]
+impl InitialActivity {
+    pub(super) fn prepare(
+        profile: VisualProfile,
+        manifest: &Manifest,
+        info: ApplicationInfo,
+        changes: CompatChanges,
+        core_settings: Vec<(String, CoreSetting)>,
+        settings: (ProviderInfo, SettingsAuthority),
+    ) -> io::Result<Self> {
+        // Same pair and order as ProcessList.startProcessLocked and the
+        // guest clock_gettime paths. Presentation and wall time do not enter.
+        let millis = |clock| {
+            let (seconds, nanos) = process::clock_time(clock)?;
+            regime::clock_millis(seconds, nanos)
+        };
+        let start_uptime_millis = millis(process::Clock::Monotonic)?;
+        let start_elapsed_millis = millis(process::Clock::BootTime)?;
+        let compat = CompatibilityInfo::for_device(profile.device_density, &info, &changes)?;
+        let layout = profile
+            .display
+            .fullscreen(profile.configuration, profile.activity_sequence)?;
+        let window = layout.window_info();
+        let bind = BindApplication {
+            package_name: manifest.package.clone(),
+            info,
+            changes,
+            compat,
+            config: layout.global,
+            services: Vec::new(),
+            core_settings,
+            start_uptime_millis,
+            start_elapsed_millis,
+        };
+        let launch = initial_launch(
+            manifest,
+            &bind,
+            profile.ident,
+            profile.low_ram,
+            profile.shell_visible,
+            layout.activity,
+            window,
+        )?;
+        Ok(Self {
+            bind,
+            launch,
+            settings,
+        })
+    }
+
+    fn spawn(self, prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
+        let app = prepared.app;
+        if self.bind.package_name != app.package() || !(1..1 << 63).contains(&prepared.sequence) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut worker = prepared.spawn()?;
+        worker.require_live()?;
+        let start = Start::visual(
+            app,
+            worker.child.0.id(),
+            worker.sequence,
+            self.bind,
+            self.launch,
+            self.settings,
+        )?;
+        Ok((worker, start))
+    }
+}
+
+// Consumed on spawn. The identity and sequence come from the same spec as
+// the inherited channels and command environment.
+struct PreparedWorker {
+    command: Command,
+    app: AdmittedApp,
+    sequence: u64,
+}
+
+impl PreparedWorker {
+    fn spawn(mut self) -> io::Result<Worker> {
+        let child = self.command.spawn().map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("visual worker {}: {error}", self.app.package()),
+            )
+        })?;
+
+        Ok(Worker {
+            sequence: self.sequence,
+            child: Running(child),
+        })
     }
 }
 
@@ -149,11 +291,18 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    fn spawn(mut command: Command, sequence: u64) -> io::Result<Self> {
-        Ok(Self {
-            sequence,
-            child: Running(command.spawn()?),
-        })
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "AET-169 G12 visual composition")
+    )]
+    fn require_live(&mut self) -> io::Result<()> {
+        if let Some(status) = self.child.0.try_wait()? {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!("visual worker exited: {status}"),
+            ));
+        }
+        Ok(())
     }
 
     /// QuickCore owns the child through wait. The reference adapter has
@@ -166,15 +315,11 @@ impl Worker {
         &mut self,
         drained: crate::android::activity::authority::DrainedActivity,
     ) -> io::Result<()> {
-        let child = &mut self.child.0;
-        if !drained.matches(child.id(), self.sequence) {
+        if !drained.matches(self.child.0.id(), self.sequence) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        if let Some(status) = child.try_wait()? {
-            return Err(io::Error::other(format!(
-                "visual worker exited before stop: {status}"
-            )));
-        }
+        self.require_live()?;
+        let child = &mut self.child.0;
         let status = process::terminate_and_wait(child, Duration::from_secs(12))?
             .ok_or(io::ErrorKind::TimedOut)?;
         if status.signal() != Some(libc::SIGTERM) {
@@ -213,7 +358,7 @@ impl ManagedWorker {
         .command(|| Ok((stream(channel)?, stream(channel)?)))?;
         let (mut control, client) = UnixStream::pair()?;
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let worker = Worker::spawn(command, sequence)?;
+        let worker = command.spawn()?;
         unix_rights::send_marked_file(channel.as_fd(), &File::from(OwnedFd::from(client)))?;
         control.write_all(&worker.child.0.id().to_le_bytes())?;
         Ok(Self {
@@ -271,10 +416,83 @@ impl ManagedWorker {
 mod tests {
     use super::*;
 
-    fn sleeper(sequence: u64) -> io::Result<Worker> {
+    fn sleeper(sequence: u64) -> PreparedWorker {
         let mut command = Command::new("/bin/sleep");
         command.arg("15");
-        Worker::spawn(command, sequence)
+        PreparedWorker {
+            command,
+            sequence,
+            app: VisualFixture::Counter.app(),
+        }
+    }
+
+    #[test]
+    fn binding_uses_one_display_and_the_live_workers_identity() -> io::Result<()> {
+        use crate::android::{activity::authority::captured_start, package::inspection_for_tests};
+        let manifest = inspection_for_tests::counter();
+        let app = VisualFixture::Counter.app();
+        let prepare = |display| {
+            let plan = captured_start();
+            let profile = VisualProfile {
+                display,
+                configuration: plan.bind.config,
+                device_density: 160,
+                activity_sequence: plan.launch.override_config.seq,
+                ident: plan.launch.ident,
+                low_ram: false,
+                shell_visible: true,
+            };
+            InitialActivity::prepare(
+                profile,
+                &manifest,
+                plan.bind.info,
+                plan.bind.changes,
+                plan.bind.core_settings,
+                plan.settings.unwrap(),
+            )
+        };
+        let now = |clock| -> io::Result<i64> {
+            let (s, n) = process::clock_time(clock)?;
+            regime::clock_millis(s, n)
+        };
+        let uptime = now(process::Clock::Monotonic)?;
+        let elapsed = now(process::Clock::BootTime)?;
+        let original = DisplayConfiguration::new(1080, 2400, 420)?;
+        let initial = prepare(original)?;
+        let reference = captured_start();
+        assert_eq!(initial.bind.config, reference.bind.config);
+        assert_eq!(initial.bind.compat, reference.bind.compat);
+        assert_eq!(initial.launch.window, reference.launch.window);
+        assert_eq!(initial.launch.info, reference.launch.info);
+        assert!(
+            (uptime..=now(process::Clock::Monotonic)?).contains(&initial.bind.start_uptime_millis)
+        );
+        assert!(
+            (elapsed..=now(process::Clock::BootTime)?).contains(&initial.bind.start_elapsed_millis)
+        );
+        let mut wrong = sleeper(17);
+        wrong.app = VisualFixture::Input.app();
+        assert!(prepare(original)?.spawn(wrong).is_err());
+        assert!(prepare(original)?.spawn(sleeper(0)).is_err());
+        let (mut worker, mut start) = initial.spawn(sleeper(17))?;
+        let pid = worker.child.0.id();
+        assert_eq!((start.pid, start.start_seq), (pid, 17));
+        let rotated = DisplayConfiguration::new(1600, 900, 240)?;
+        let mut grant = crate::display::private_display(rotated)?;
+        assert!(start.prepare_windows(app, &mut grant, 1.).is_err());
+        let (other, mut alternate) = prepare(rotated)?.spawn(sleeper(18))?;
+        assert_eq!(alternate.pid, other.child.0.id());
+        assert_ne!(alternate.pid, pid);
+        assert_eq!(alternate.bind.config.density_dpi, 240);
+        assert_eq!(alternate.bind.config, alternate.launch.config);
+        alternate.prepare_windows(app, &mut grant, 1.)?;
+        worker.child.0.kill()?;
+        worker.child.0.wait()?;
+        assert_eq!(
+            worker.require_live().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        Ok(())
     }
 
     #[test]
@@ -282,7 +500,7 @@ mod tests {
         let (control, mut client) = UnixStream::pair()?;
         client.set_read_timeout(Some(Duration::from_secs(5)))?;
         let managed = ManagedWorker {
-            worker: sleeper(11)?,
+            worker: sleeper(11).spawn()?,
             control,
             interactive: false,
         };
@@ -300,7 +518,7 @@ mod tests {
     #[test]
     fn only_the_matching_destroyed_activity_can_stop_its_live_worker() -> io::Result<()> {
         use crate::android::activity::authority::captured_drain;
-        let mut worker = sleeper(12)?;
+        let mut worker = sleeper(12).spawn()?;
         let pid = worker.child.0.id();
         assert_eq!(
             worker

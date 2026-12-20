@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4q** sobre `81df0867`. [Vínculo do processo visual](../../tasks/evidencias/169/vinculo-g12.md), 625 aprovados e oito ignorados. G10.3 · mapear consumidores da configuração por operação e permissão antes de compor o perfil visual.
+
 20/12 · **G12.4p** sobre `8b787201`. [Processo e controlador do adaptador](../../tasks/evidencias/169/vinculo-g12.md), 624 aprovados e oito ignorados. Compor os modelos de vínculo e lançamento com os relógios de processo da G12.4 e associá-los ao filho admitido.
 
 20/12 · **G12.4o** sobre `b27bbfc6`. [Fontes pré-instaladas do worker visual](../../tasks/evidencias/169/vinculo-g12.md), 623 aprovados e oito ignorados. Compor o vínculo antes da partida do worker, com relógios do processo, configuração e lançamento derivados dos dados da sessão.

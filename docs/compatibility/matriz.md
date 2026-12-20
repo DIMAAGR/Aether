@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4q](../../tasks/evidencias/169/vinculo-g12.md) · O plano de vínculo e lançamento usa o mesmo display e perfil e consome uma única preparação do processo vivo, conferindo aplicação e sequência antes de criar o filho.
+
 [AET-169 · G12.4p](../../tasks/evidencias/169/vinculo-g12.md) · O comando do worker visual recebe os canais após conferir o caminho do APK e montar o perfil de confinamento.
 
 [AET-169 · G12.4o](../../tasks/evidencias/169/vinculo-g12.md) · O plano visual sem atualizações de fontes usa o caminho r1 de fontes pré-instaladas no app e não importa handles ou FD da referência.

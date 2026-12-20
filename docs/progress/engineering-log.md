@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Worker binding G12.4q (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The prepared command binds one live child to matching application and sequence. The first draft passed 625 tests. After enforcing single use, one monitor test saw WouldBlock (624 passed, eight ignored). A fork control reproduced deferred EOF. The test now requires hangup and EOF within a bounded wait. 625 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Hosted worker G12.4p (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The visual worker owns the child independently of the managed adapter. A local child returned its live status and actual termination signal through the managed protocol. The direct drain test now runs without an adapter control socket. 624 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

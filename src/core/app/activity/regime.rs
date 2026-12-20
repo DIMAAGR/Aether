@@ -130,7 +130,7 @@ pub(super) fn quickcore(
         &apk.manifest,
         &state,
         0,
-        uptime_millis(seconds, nanos)?,
+        clock_millis(seconds, nanos)?,
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · ApplicationInfo: {e}")))?;
     let changes = system_profile::compat_changes(info.target_sdk_version)
@@ -201,7 +201,7 @@ pub(super) fn quickcore(
     ))
 }
 
-fn uptime_millis(seconds: i64, nanos: i64) -> io::Result<i64> {
+pub(super) fn clock_millis(seconds: i64, nanos: i64) -> io::Result<i64> {
     if seconds < 0 || !(0..1_000_000_000).contains(&nanos) {
         return Err(io::ErrorKind::InvalidData.into());
     }
@@ -232,9 +232,9 @@ mod tests {
 
     #[test]
     fn application_timestamp_truncates_to_guest_uptime_millis() {
-        assert_eq!(uptime_millis(12, 345_999_999).unwrap(), 12345);
+        assert_eq!(clock_millis(12, 345_999_999).unwrap(), 12345);
         for (s, n) in [(0, -1), (-1, 0), (0, 1_000_000_000), (i64::MAX, 0)] {
-            assert!(uptime_millis(s, n).is_err());
+            assert!(clock_millis(s, n).is_err());
         }
     }
 
