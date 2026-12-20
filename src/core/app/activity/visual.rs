@@ -175,8 +175,7 @@ fn open(
     let client = dir.join(format!("{}.apk", app.stem()));
     let (entry, bytes) = resolve_locked(reservation, lease, app)?;
     if !regime.uses_system_server() {
-        visual_request::verified_code(&lease.root, app)?;
-        return regime::quickcore(app, &bytes, logs);
+        return regime::quickcore(app, &bytes, logs, Some((lease, entry.owner)));
     }
     drop(bytes);
     let marks = match start {
@@ -274,7 +273,7 @@ fn create(
 ) -> io::Result<bool> {
     let (app, bytes) = source(path)?;
     if !regime.uses_system_server() {
-        return regime::quickcore(app, &bytes, logs);
+        return regime::quickcore(app, &bytes, logs, None);
     }
     let root = workspace()?;
     let dir = if temporary.is_some() {

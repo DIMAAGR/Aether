@@ -397,7 +397,9 @@ fn optional<T: Default>(result: io::Result<T>) -> io::Result<T> {
     }
 }
 
-fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result<bool> {
+/// Verified primary image, with the same replica and recovery constraints
+/// for both the original package cache and QuickCore admission.
+pub(super) fn verified_packages(volume: &File, owner: [u8; 16]) -> io::Result<Vec<u8>> {
     let store = IntegrityEnvironment::open(
         private_files::open_directory(volume, b"anchor")?,
         private_files::open_directory(volume, b"objects")?,
@@ -414,7 +416,11 @@ fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result
             0o660,
         )?;
     }
-    let time = settings::framework_time(&store.read(b"/data/system/packages.xml")?)?;
+    store.read(b"/data/system/packages.xml")
+}
+
+fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result<bool> {
+    let time = settings::framework_time(&verified_packages(volume, owner)?)?;
     let millis = modified
         .duration_since(UNIX_EPOCH)
         .map_err(|_| INVALID)?

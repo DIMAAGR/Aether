@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · Build 57](../../tasks/evidencias/169/regimes.md#build-57) · Counter instalado no usuário 0. Identidade e APK conferidos localmente. Sem concessão de execução, estado do usuário ou início do processo.
+
 [AET-169 · Build 56](../../tasks/evidencias/169/regimes.md) · CLI experimental no macOS ARM64. Seletores expostos. QuickCore ainda sem criar processo, Hybrid sem nova transferência. Abertura funcional pendente.
 
 [AET-169 · G12.4c](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display) · Android 15 r1, macOS ARM64. Configurações de tela cheia derivadas em testes locais, sem decoração ou recorte. Sem prova de apresentação.

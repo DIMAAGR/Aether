@@ -11,7 +11,7 @@
 *Between worlds. Beyond platforms.*
 
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
-![Version](https://img.shields.io/badge/0.6.4-build%2056-2a1e5c?style=flat-square)
+![Version](https://img.shields.io/badge/0.6.4-build%2057-2a1e5c?style=flat-square)
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3321d6?style=flat-square)](LICENSE)

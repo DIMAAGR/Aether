@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **Build 57** sobre `3a999b0a`. [G6.7a](../../tasks/evidencias/169/regimes.md#build-57) confere o UID e o APK instalados do Counter. Seguir com as restrições do usuário 0 no mesmo volume e ActivityInfo em G12.4d. Sem escritor temporário nem abertura QuickCore.
+
 19/12 · **Build 56 experimental** sobre `3dacd5e0`. [Uso e limites](../../tasks/evidencias/169/regimes.md). SystemServer padrão. Hybrid compartilha a periferia já hospedada. QuickCore chega ao registro da plataforma sem iniciar Android. Próximo passo G6.7/G12, recuperar o UID da instalação sob lease e conferir o vínculo com o APK. Manter a recusa em vez de conceder identidade presumida.
 
 19/12 · **G12.4c** sobre `bf12d73d`. [Geometria do display](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display). 580 aprovados, seis ignorados. Pendente derivar ActivityInfo do lançamento a partir do G6 e integrar o modelo. Prioridade do mantenedor para a CLI experimental dos três regimes.

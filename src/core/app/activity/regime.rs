@@ -1,6 +1,9 @@
 //! AET-169 B4: the execution regime of a hosted session. The composition
 //! chooses it once. Subsystems and authorities never see it.
-use super::{AdmittedApp, LaunchLogs, catalog, process, system_profile, workspace};
+use super::{
+    AdmittedApp, LaunchLogs, app_snapshot, catalog, package_cache, process, system_profile,
+    visual_request, volume, workspace,
+};
 use crate::android::{package, permissions::Permissions};
 use std::{fs, io, os::unix::fs::DirBuilderExt};
 
@@ -80,7 +83,12 @@ impl Regime {
 
 /// Start with the admitted package and the platform registry. A reviewed
 /// launcher is not a grant to invent an app id or reuse SystemServer state.
-pub(super) fn quickcore(app: AdmittedApp, bytes: &[u8], logs: LaunchLogs) -> io::Result<bool> {
+pub(super) fn quickcore(
+    app: AdmittedApp,
+    bytes: &[u8],
+    logs: LaunchLogs,
+    installed: Option<(&volume::Lease, [u8; 16])>,
+) -> io::Result<bool> {
     let apk = package::inspect(bytes)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?;
     catalog::admit(app, &apk).map_err(|item| {
@@ -111,13 +119,38 @@ pub(super) fn quickcore(app: AdmittedApp, bytes: &[u8], logs: LaunchLogs) -> io:
     if logs == LaunchLogs::Full {
         println!("quickcore · registro de permissões da plataforma pronto");
     }
+    let Some((lease, owner)) = installed else {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "quickcore · instalação temporária aguarda o escritor de pacotes (G6.7). Nenhum processo Android foi iniciado.",
+        ));
+    };
+    let uid = installed_uid(lease, owner, app).map_err(|e| {
+        io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
+    })?;
+    if logs == LaunchLogs::Full {
+        println!("quickcore · instalação conferida · UID {uid}");
+    }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         format!(
-            "quickcore · {} · falta compor o registro de instalação e o UID do app (G6.7/G12). Nenhum processo Android foi iniciado.",
+            "quickcore · {} · falta compor o estado do usuário e o início do processo (G12). Nenhum processo Android foi iniciado.",
             app.package()
         ),
     ))
+}
+
+fn installed_uid(lease: &volume::Lease, owner: [u8; 16], app: AdmittedApp) -> io::Result<u32> {
+    let volume = &lease.root;
+    let (code, version) = visual_request::verified_code(volume, app)?;
+    let bytes = package_cache::verified_packages(volume, owner)?;
+    let record =
+        package::settings::installation(&bytes, app.package(), app.version(), app.target_sdk())?;
+    let path = format!("{}/base.apk", record.code_path);
+    let named = app_snapshot::source(volume, &path)?;
+    package_cache::same_version(&version, &named.metadata()?)?;
+    package_cache::same_version(&version, &code.metadata()?)?;
+    Ok(record.uid)
 }
 
 #[cfg(test)]
