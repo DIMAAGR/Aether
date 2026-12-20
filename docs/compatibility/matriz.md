@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4j](../../tasks/evidencias/169/vinculo-g12.md) · O broker restringe a região de fontes do vínculo hospedado ao mesmo par de autoridade e app admitido usado pela geração.
+
 [AET-169 · G12.1d](../../tasks/evidencias/169/settings-g12.md) · A primeira consulta GET_global capturada do Counter passa por SettingsAuthority e send_reply no broker local e entrega a região de 16 KiB somente leitura.
 
 [AET-169 · G10.3d](../../tasks/evidencias/169/operacoes-g10.md) · O instrumento separa papéis no mesmo PID e atribui window ao nó original do compositor.

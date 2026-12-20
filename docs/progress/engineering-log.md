@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Font map delivery G12.4j (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The reconstructed bind parcel now passes the hosted font-map routing guard. Tests reject mismatched apps, reversed roles and the wrong method or flags. 615 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Settings composition G12.1d (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/settings-g12.md) · The broker delivered the captured read through the hosted provider. The local policy stub checked both denial and permission for descriptor use. 614 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

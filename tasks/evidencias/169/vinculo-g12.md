@@ -73,3 +73,9 @@ G12.4i sobre 12287a84. CompatModePackages.java r1 473–482 e 518–543 (d1005f8
 O primeiro teste (232402.J4jw6dnb) calculou 467 ao usar os 420 dpi lógicos, contra 178 na captura. Rustfmt 232402.irwodWYP e Clippy 232444.QtaomW72 e 232454.CpU5fyua passaram naquela revisão. Corrigida a origem da entrada sem alterar a referência. Com a densidade padrão de 160 como hipótese da fixture e fator 0,9, os seis campos coincidem. A origem efetiva das propriedades deve ser conferida na sessão. O caso sem escala mantém a densidade recebida, inclusive no controle com 240. As 13 razões de escala são compartilhadas com a cena. O perfil não aceita TV, provedor de escala, modo legado ou transformação direta sem suporte no compositor. Faltam a ligação às propriedades e a verificação de entrega na etapa D.
 
 Revisão corrigida. Rustfmt 232522.CyNBiZQB, biblioteca 594 aprovados e oito ignorados em 232522.BSIzmpUl, Clippy com e sem keystore 232606.D7vWc9rr e 232615.RKSnJ5dk.
+
+## Mapa de fontes no broker (G12.4j)
+
+O broker restringe a região de fontes do vínculo hospedado ao mesmo par de autoridade e app admitido usado pela geração. A chamada exige IApplicationThread, código 5, oneway e nome do processo destinatário. O controle usa o vínculo reconstituído da captura e troca remetente, destinatário, direção, operação e flags. Mantidos os filtros de tipo, aceitação de arquivos e fd use. A origem do mapa real na sessão segue pendente.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (615 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 001540.9HbKZw4z, 001540.uNI5YeSS, 001619.6ku3R8TG e 001628.lkdCcJqO. Saídas zero. Sem boot ou aceite.

@@ -1125,7 +1125,7 @@ impl Authority {
                 && (status_reply
                     || !allows_files
                     || !caller.settings_read
-                    || !settings_peers(caller.endpoint.principal, endpoint.principal)))
+                    || !activity_region_peers(caller.endpoint.principal, endpoint.principal)))
             || (parcel.tube.is_some()
                 && (status_reply
                     || !allows_files
@@ -1193,18 +1193,47 @@ fn font_binding(
     bytes: &[u8],
 ) -> bool {
     let mut input = super::wire::Reader::new(bytes);
-    matches!(sender, FixturePrincipal::SystemServer)
-        && matches!(
-            recipient,
-            FixturePrincipal::SystemUi
-                | FixturePrincipal::ActivityProbe
-                | FixturePrincipal::HomeProbe
-                | FixturePrincipal::VisualProbe(_)
-        )
-        && code == 5
+    activity_region_peers(recipient, sender)
+        && code == crate::android::activity::bind::BIND_APPLICATION
         && flags & super::parcel::ONE_WAY != 0
         && input.interface("android.app.IApplicationThread").is_ok()
         && input.string().as_deref().ok() == Some(recipient.name())
+}
+
+#[test]
+fn hosted_font_binding_is_restricted_to_the_admitted_process() {
+    use super::parcel::ONE_WAY;
+    use crate::android::{activity::authority::captured_start, visual_fixture::VisualFixture};
+    use FixturePrincipal::*;
+    let app = VisualFixture::Counter.app();
+    let other = AdmittedApp::all()
+        .find(|candidate| *candidate != app)
+        .unwrap();
+    let start = captured_start();
+    let owner = start.host_principal(app).unwrap();
+    let client = VisualProbe(app);
+    let parcel = start.bind.parcel(start.font_map.as_ref()).unwrap();
+    assert!(matches!(parcel.region, Some(super::SharedRegion::Fonts(_))));
+    let bytes = &parcel.bytes;
+    assert!(font_binding(owner, client, 5, ONE_WAY, bytes));
+    assert!(font_binding(SystemServer, client, 5, ONE_WAY, bytes));
+    assert!(!font_binding(
+        HostedActivity(other),
+        client,
+        5,
+        ONE_WAY,
+        bytes
+    ));
+    assert!(!font_binding(
+        HostedActivity(other),
+        VisualProbe(other),
+        5,
+        ONE_WAY,
+        bytes
+    ));
+    assert!(!font_binding(client, owner, 5, ONE_WAY, bytes));
+    assert!(!font_binding(owner, client, 5, 0, bytes));
+    assert!(!font_binding(owner, client, 6, ONE_WAY, bytes));
 }
 
 #[test]
@@ -1404,7 +1433,7 @@ fn activity_peers(sender: FixturePrincipal, receiver: FixturePrincipal) -> bool 
     }
 }
 
-fn settings_peers(client: FixturePrincipal, owner: FixturePrincipal) -> bool {
+fn activity_region_peers(client: FixturePrincipal, owner: FixturePrincipal) -> bool {
     use FixturePrincipal::*;
     match owner {
         SystemServer => matches!(
@@ -1424,7 +1453,7 @@ fn settings_request(
     flags: u32,
     bytes: &[u8],
 ) -> bool {
-    if code != 21 || flags & super::parcel::ONE_WAY != 0 || !settings_peers(client, owner) {
+    if code != 21 || flags & super::parcel::ONE_WAY != 0 || !activity_region_peers(client, owner) {
         return false;
     }
     let hosted = matches!(owner, FixturePrincipal::HostedActivity(_));
@@ -1542,7 +1571,7 @@ fn generation_access_requires_the_provider_read_contract() {
         HomeProbe,
         VisualProbe(apps.next().unwrap()),
     ] {
-        assert!(!settings_peers(caller, owner));
+        assert!(!activity_region_peers(caller, owner));
         assert!(!settings_request(
             caller,
             owner,
@@ -1564,7 +1593,7 @@ fn generation_access_requires_the_provider_read_contract() {
             &bytes
         ));
     }
-    assert!(!settings_peers(client, SurfaceFlinger));
+    assert!(!activity_region_peers(client, SurfaceFlinger));
     assert!(owner.is_host_service());
     assert!(activity_peers(owner, client) && activity_peers(client, owner));
     assert!(activity_peers(owner, ServiceManager));
