@@ -1,9 +1,5 @@
 //! Settings.writePackageRestrictionsLPr, Android 15 r1. Initial single-app
 //! user only. No mutations of an existing user's preferences or restrictions.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 temporary install composition")
-)]
 use super::{
     domains::Domains,
     entry::{self, Document, Header},

@@ -151,6 +151,7 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
 
 /// What the caller asked of one opening of an installed app.
 struct Opening<'a> {
+    fresh: Option<volume::SettingsTables>,
     hold: Window<'a>,
     logs: LaunchLogs,
     start: Option<i64>,
@@ -165,6 +166,7 @@ fn open(
     opening: Opening,
 ) -> io::Result<bool> {
     let Opening {
+        fresh,
         hold,
         logs,
         start,
@@ -179,12 +181,13 @@ fn open(
             app,
             &bytes,
             logs,
-            Some(regime::Installed {
+            regime::Installed {
+                fresh,
                 lease,
                 owner: entry.owner,
                 store: &store,
                 hold,
-            }),
+            },
         );
     }
     drop(bytes);
@@ -266,6 +269,7 @@ pub(super) fn launch(
         let reservation = reserve(&dir)?;
         let lease = volume::Lease::acquire(&reservation.0, false)?;
         let opening = Opening {
+            fresh: None,
             hold,
             logs,
             start,
@@ -286,6 +290,60 @@ pub fn install_visual(path: &Path) -> io::Result<bool> {
     create(path, None, LaunchLogs::Off, super::Regime::default())
 }
 
+/// A disposable installation owns its data until the same opening path as
+/// the installed app takes over. The caller removes the tree on every exit.
+fn install_temporary(
+    root: &Path,
+    store: &Path,
+    lease: &volume::Lease,
+    app: AdmittedApp,
+    bytes: &[u8],
+    logs: LaunchLogs,
+) -> io::Result<volume::SettingsTables> {
+    use crate::android::package::{self, settings::initial::Product};
+    let inventory = package::inspect(bytes).map_err(io::Error::other)?;
+    let (application, modified) = package_cache::stage_code(lease, store, app, &inventory, bytes)?;
+    let system = system_profile::installation_image()?;
+    let product = Product {
+        system: &system,
+        profile: system_profile::packages().ok_or(io::ErrorKind::InvalidData)?,
+        rules: system_profile::platform_rules(false)?,
+    };
+    let (dest, _) = session_path(root)?;
+    let scratch = if logs == LaunchLogs::Full {
+        println!("evidência de instalação {}", dest.display());
+        None
+    } else {
+        Some(diagnostics::Scratch::new(&dest)?)
+    };
+    let work = scratch
+        .as_ref()
+        .map_or(dest.as_path(), |(s, _)| s.work.as_path());
+    let result = (|| {
+        snapshot::create(work, snapshot::Role::System)?;
+        let properties = boot_files::install_properties(work)?;
+        let (s, ns) = process::clock_time(process::Clock::Realtime)?;
+        let files = product.files(
+            application,
+            modified,
+            regime::clock_millis(s, ns)?,
+            role_apex::active_names(),
+            |name| properties.checked_value(name),
+            |requests| lease.initial_data(store, work, requests),
+        )?;
+        diagnostics::check_installation(work)?;
+        package_cache::publish_initial(lease, store, app, &files)?;
+        Ok::<_, io::Error>(volume::SettingsTables::fresh())
+    })();
+    if let Some((scratch, mut host)) = scratch {
+        if let Err(e) = &result {
+            writeln!(host, "quickcore · instalação: {e}")?;
+        }
+        scratch.finish(&dest, logs, result.is_ok())?;
+    }
+    result.map_err(|e| io::Error::new(e.kind(), format!("quickcore · instalação: {e}")))
+}
+
 fn create(
     path: &Path,
     temporary: Option<Window<'_>>,
@@ -293,8 +351,8 @@ fn create(
     regime: super::Regime,
 ) -> io::Result<bool> {
     let (app, bytes) = source(path)?;
-    if !regime.uses_system_server() {
-        return regime::quickcore(app, &bytes, logs, None);
+    if !regime.uses_system_server() && temporary.is_none() {
+        return Err(io::ErrorKind::Unsupported.into());
     }
     let root = workspace()?;
     let dir = if temporary.is_some() {
@@ -312,16 +370,21 @@ fn create(
         private_files::publish(pinned, filename.as_bytes(), &bytes, false)?;
         let store = dir.join("volume");
         let lease = volume::Lease::acquire(pinned, true)?;
-        if !provision(
-            &root,
-            &store,
-            &dir.join(filename),
-            app.digest(),
-            logs,
-            Some(&lease),
-        )? {
-            return Ok(false);
-        }
+        let fresh = if regime.uses_system_server() {
+            if !provision(
+                &root,
+                &store,
+                &dir.join(filename),
+                app.digest(),
+                logs,
+                Some(&lease),
+            )? {
+                return Ok(false);
+            }
+            None
+        } else {
+            Some(install_temporary(&root, &store, &lease, app, &bytes, logs)?)
+        };
         let volume = lease.binding.checked(&store)?;
         visual_request::verified_code(&volume, app)?;
         let owner = identity(&volume)?;
@@ -329,6 +392,7 @@ fn create(
         catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
         if let Some(hold) = temporary {
             let opening = Opening {
+                fresh,
                 hold,
                 logs,
                 start: None,

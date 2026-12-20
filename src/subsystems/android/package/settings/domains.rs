@@ -1,9 +1,5 @@
 //! DomainVerificationPersistence for a new user without verified links.
 //! Domain IDs in package headers and active states must agree.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 initial packages.xml composition")
-)]
 use super::entry::Document;
 use crate::android::{binder::bundle::java_hash, uuid};
 use std::{

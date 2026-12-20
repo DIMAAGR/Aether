@@ -178,10 +178,6 @@ impl ApplicationInfo {
     /// Settings.writePackageListLPrInternal, for a regular installation
     /// of user 0. The permission owner supplies the GIDs in Android order.
     /// A complete list also needs the system packages before publication.
-    #[cfg_attr(
-        all(not(test), feature = "keystore"),
-        expect(dead_code, reason = "G6.7 complete list publication")
-    )]
     pub(crate) fn package_list_row(
         &self,
         gids: &[u32],
@@ -317,10 +313,6 @@ pub(crate) struct PackageState {
 
 /// `PackageManagerServiceUtils.getNextCodePath`: two levels named from 16
 /// random bytes each, URL-safe Base64 with padding.
-#[cfg_attr(
-    all(not(test), feature = "keystore"),
-    expect(dead_code, reason = "G6.7 package writer")
-)]
 pub(crate) fn code_path(package: &str, first: &[u8; 16], second: &[u8; 16]) -> String {
     format!(
         "/data/app/~~{}/{package}-{}",
@@ -329,10 +321,6 @@ pub(crate) fn code_path(package: &str, first: &[u8; 16], second: &[u8; 16]) -> S
     )
 }
 
-#[cfg_attr(
-    all(not(test), feature = "keystore"),
-    expect(dead_code, reason = "G6.7 package writer")
-)]
 fn base64_url(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);

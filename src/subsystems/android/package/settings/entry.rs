@@ -1,9 +1,5 @@
 //! Settings.writePackageLPr for a new, unshared shell installation.
 //! The document owner appends signing data before closing the package.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 initial packages.xml composition")
-)]
 
 use super::{PackageState, validate_code_path};
 use crate::android::{

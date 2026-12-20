@@ -395,10 +395,6 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
 
 // Only the installer needs APK bodies. Installed applications retain
 // the inexpensive pinned profile for queries and permission checks.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 temporary image composition")
-)]
 fn visit_reviewed_packages(
     mut visit: impl FnMut(&str, Vec<u8>, i64) -> io::Result<()>,
 ) -> io::Result<()> {
@@ -448,10 +444,6 @@ fn visit_reviewed_packages(
 
 // InitAppsHelper.scanSystemDirs on the reviewed immutable product. Parallel
 // parsing must not change the order of app IDs or the first permission owner.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 temporary image composition")
-)]
 pub(super) fn installation_image() -> io::Result<Vec<crate::android::package::settings::ImageApk>> {
     use crate::android::package::settings::ImageApk;
     const PACKAGES: [&str; 13] = [
@@ -566,10 +558,7 @@ mod tests {
         let (dest, _) = session_path(&std::env::temp_dir())?;
         let (scratch, _stderr) = diagnostics::Scratch::new(&dest)?;
         snapshot::create(&scratch.work, snapshot::Role::System)?;
-        boot_files::direct(&scratch.work)?;
-        let properties = crate::android::properties::PropertyReader::open(
-            scratch.work.join("session/dev/__properties__"),
-        )?;
+        let properties = boot_files::install_properties(&scratch.work)?;
         crate::android::package::settings::compare_version(&xml, |name| {
             properties.checked_value(name)
         })?;

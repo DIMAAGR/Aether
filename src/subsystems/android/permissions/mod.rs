@@ -92,7 +92,6 @@ impl Permissions {
     /// Extend the initial registry from verified product manifests only,
     /// before computing any app grants. No app installation is implied.
     #[cfg(feature = "keystore")]
-    #[cfg_attr(not(test), expect(dead_code, reason = "G6.7 initial image inventory"))]
     pub(crate) fn register_image(&mut self, manifest: &Manifest) -> io::Result<()> {
         if !self.apps.is_empty() || manifest.package == PLATFORM_PACKAGE {
             return Err(ErrorKind::InvalidInput.into());
@@ -103,7 +102,6 @@ impl Permissions {
     }
 
     #[cfg(feature = "keystore")]
-    #[cfg_attr(not(test), expect(dead_code, reason = "G6.7 initial image inventory"))]
     pub(crate) fn definitions(&self) -> impl ExactSizeIterator<Item = &Definition> {
         self.registry.values()
     }

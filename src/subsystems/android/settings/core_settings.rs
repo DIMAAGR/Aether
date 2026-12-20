@@ -121,6 +121,7 @@ impl Store {
 }
 
 /// One user snapshot. Only core is sent in the CoreSettingsObserver bundle.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct BindingSettings {
     pub(crate) force_rtl: bool,
     pub(crate) system_locales: Option<String>,

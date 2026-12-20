@@ -295,6 +295,14 @@ fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
 }
 
 pub(super) fn check_direct(logs: &Path) -> io::Result<()> {
+    check_workers(logs, true)
+}
+
+pub(super) fn check_installation(logs: &Path) -> io::Result<()> {
+    check_workers(logs, false)
+}
+
+fn check_workers(logs: &Path, expect_preview: bool) -> io::Result<()> {
     let check = |name: &str, preview| {
         let file = File::options()
             .read(true)
@@ -313,7 +321,10 @@ pub(super) fn check_direct(logs: &Path) -> io::Result<()> {
             check(name, false)?;
         }
     }
-    check("preview.stdout", true)
+    if expect_preview {
+        check("preview.stdout", true)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

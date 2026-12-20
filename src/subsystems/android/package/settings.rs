@@ -173,10 +173,6 @@ fn from_records<'a>(
 // Settings.writePackageListLPrInternal for the pinned, single-app product.
 // Only identity fields are pinned. Install times, signatures and other
 // unrelated ABX state do not participate in this projection.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 publication at first consumer")
-)]
 pub(crate) fn package_list(
     bytes: &[u8],
     app: &super::parcel_info::ApplicationInfo,

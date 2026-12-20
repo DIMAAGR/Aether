@@ -74,7 +74,6 @@ impl<'a> ZipArchive<'a> {
     /// Unclaimed interval after the last payload, before the directory.
     /// May include a data descriptor. No interpretation of container metadata.
     #[cfg(feature = "keystore")]
-    #[cfg_attr(not(test), expect(dead_code, reason = "G6.7 temporary package writer"))]
     pub(crate) fn trailing_data(&self) -> &'a [u8] {
         let end = self
             .entries

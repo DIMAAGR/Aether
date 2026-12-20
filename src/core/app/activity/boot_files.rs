@@ -204,6 +204,17 @@ fn publish_inventory(
 }
 
 /// Installed producer. No package scan, firewall boot or managed service HALs.
+/// Package versions need the build areas only. No graphics, boot ID or
+/// service publication is part of this transaction.
+pub(super) fn install_properties(
+    logs: &Path,
+) -> io::Result<crate::android::properties::PropertyReader> {
+    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
+    build_properties(&root, &mut manifest)?;
+    crate::android::properties::PropertyReader::open(logs.join("session/dev/__properties__"))
+}
+
 pub(super) fn direct(logs: &Path) -> io::Result<()> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;

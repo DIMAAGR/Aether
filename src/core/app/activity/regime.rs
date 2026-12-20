@@ -134,6 +134,7 @@ impl Regime {
 }
 
 pub(super) struct Installed<'a> {
+    pub(super) fresh: Option<volume::SettingsTables>,
     pub(super) lease: &'a volume::Lease,
     pub(super) owner: [u8; 16],
     pub(super) store: &'a Path,
@@ -165,7 +166,7 @@ pub(super) fn quickcore(
     app: AdmittedApp,
     bytes: &[u8],
     logs: LaunchLogs,
-    installed: Option<Installed<'_>>,
+    installed: Installed<'_>,
 ) -> io::Result<bool> {
     let apk = package::inspect(bytes)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?;
@@ -180,18 +181,13 @@ pub(super) fn quickcore(
             app.launcher()
         );
     }
-    let Some(Installed {
+    let Installed {
         lease,
         owner,
         store,
         hold,
-    }) = installed
-    else {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "quickcore · instalação temporária aguarda o escritor de pacotes (G6.7). Nenhum processo Android foi iniciado.",
-        ));
-    };
+        fresh,
+    } = installed;
     let (code, record) = installed_state(lease, owner, app).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
     })?;
@@ -267,7 +263,7 @@ pub(super) fn quickcore(
     }
     // The initial projection is a binding input. Keep Global in its sole
     // authority and release the other read-only tables after projection.
-    let tables = lease.settings().map_err(|e| {
+    let tables = fresh.map_or_else(|| lease.settings(), Ok).map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("quickcore · tabelas de configurações: {e}"),

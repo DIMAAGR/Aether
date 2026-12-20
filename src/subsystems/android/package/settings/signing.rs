@@ -1,6 +1,5 @@
 //! Public metadata for Settings.writePackageLPr, only for exact APKs
 //! already reviewed and pinned by admission. Never a signature verifier.
-#![cfg_attr(not(test), expect(dead_code, reason = "G6.7 temporary package writer"))]
 use super::entry::Document;
 use crate::{
     android::{

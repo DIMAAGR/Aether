@@ -372,10 +372,6 @@ impl Collector {
     /// PermissionService.getGidsForUid starts from global groups, then
     /// adds groups of granted permissions. The reviewed product has neither
     /// source. Only the list writer requires this restricted profile.
-    #[cfg_attr(
-        all(not(test), feature = "keystore"),
-        expect(dead_code, reason = "G6.7 complete list publication")
-    )]
     pub(crate) fn package_list_gids(&self) -> io::Result<&[u32]> {
         if self.has_permission_groups {
             return Err(io::ErrorKind::Unsupported.into());

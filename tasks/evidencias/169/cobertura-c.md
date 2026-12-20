@@ -7,3 +7,11 @@
 - [G8](settings-g8.md). G8.1 a G8.6 implementados no recorte. A leitura pública LIST_config ampliou o conjunto inicial. Observadores sem consumidor identificado continuam ausentes. Confrontar a geração e os valores em D.
 - [G12.4](regimes.md). regime.rs e app_worker.rs entregam InitialActivity. binding_uses_one_display_and_the_live_workers_identity verifica identidade e configuração. Fontes pré-instaladas com mapa nulo. Ainda comparar a inicialização completa.
 - [G12.5](janelas-g12.md). O domínio direto autoriza a composição. Em surface_flinger.rs o WindowSlot passa de Reserved a Ready e empresta next_connection ao gerenciador. Testes de window_session cobrem entrega, token remoto, desenho, remoção e morte. A observação manual do build 72 deixa pixels e encerramento em aberto. G9.8 segue pendente.
+
+## Instalação e composição em 20/12
+
+Sobre 90c20a4f, 65/86 itens marcados, incluindo G6, G6.7 e G12.2. A contagem inclui implementação e validação. Não equivale ao aceite.
+
+- [G6.7z](pacotes-g6.md) conecta a instalação descartável ao caminho da CLI. A autoridade de pacotes gera uma única instalação. O verificador da lista não concede lançamento. O pacote e as restrições têm duas réplicas cada. A abertura mantém o catálogo, a testemunha de armazenamento e o primeiro uso da instalação normal.
+- G12.2 encerra os dois pontos de G12.2aa. O despachante já produz TouchMode e o caminho aleatório agora tem consumidor no instalador. Em G5–G9 as expectativas restantes estão condicionadas à ausência de keystore e de testes, sem composição visual nesse perfil. Clippy nos dois perfis.
+- D deve confrontar Counter e Fossify por caminho e pelo catálogo nos três regimes. Registrar APK e versão, UID, caminho, estado parado e transição única, layout, processos e política, provedor, recibo Metal, fechamento e limpeza. Variar logs completos, sem retenção e benchmark, preservar os controles de troca de volume, negação de acesso, biblioteca incompatível, falha fatal e arquivo truncado. Falha de autorização ou de apresentação reprova o positivo. Exercitar a retirada do volume temporário também na falha.

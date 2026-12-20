@@ -77,7 +77,10 @@ fn utf16(bytes: &[u8]) -> io::Result<Vec<u16>> {
 /// The values of one settings table. A null value and an absent row read
 /// the same to an app; both map to `None`.
 #[derive(Default)]
-pub(crate) struct Store(BTreeMap<String, Option<Vec<u16>>>);
+pub(crate) struct Store {
+    values: BTreeMap<String, Option<Vec<u16>>>,
+    partial: bool,
+}
 
 impl Store {
     /// `SettingsState.readStateSyncLocked` of an ABX table. A base64 value
@@ -98,7 +101,10 @@ impl Store {
             };
             values.insert(name, value);
         }
-        Ok(Self(values))
+        Ok(Self {
+            values,
+            partial: false,
+        })
     }
 
     pub(super) fn prefix<'a>(
@@ -106,24 +112,59 @@ impl Store {
         prefix: &'a str,
     ) -> impl Iterator<Item = (&'a str, Option<&'a [u16]>)> {
         use std::ops::Bound::{Included, Unbounded};
-        self.0
+        self.values
             .range::<str, _>((Included(prefix), Unbounded))
             .take_while(move |(key, _)| key.starts_with(prefix))
             .map(|(key, value)| (key.as_str(), value.as_deref()))
     }
 
     pub(in crate::subsystems::android) fn get(&self, name: &str) -> Option<&[u16]> {
-        self.0.get(name)?.as_deref()
+        self.values.get(name)?.as_deref()
     }
 }
 
-#[cfg(test)]
+impl Store {
+    pub(super) fn covers(&self, name: &str) -> bool {
+        !self.partial || self.values.contains_key(name)
+    }
+
+    // The pinned SettingsProvider product. Keep unmodelled public Global
+    // keys distinct from verified null answers on a fresh user.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn fresh_global() -> Self {
+        Self {
+            partial: true,
+            ..store(&[
+                ("render_shadows_in_compositor", None),
+                ("force_resizable_activities", None),
+                ("show_angle_in_use_dialog_box", None),
+            ])
+        }
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn fresh_secure() -> Self {
+        store(&[
+            ("long_press_timeout", Some("400")),
+            ("multi_press_timeout", Some("300")),
+        ])
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn fresh_system() -> Self {
+        store(&[("sound_effects_enabled", Some("1"))])
+    }
+}
+
+#[cfg(any(test, feature = "keystore"))]
 pub(super) fn store(rows: &[(&str, Option<&str>)]) -> Store {
-    Store(
-        rows.iter()
+    Store {
+        values: rows
+            .iter()
             .map(|(name, value)| ((*name).into(), value.map(|v| v.encode_utf16().collect())))
             .collect(),
-    )
+        partial: false,
+    }
 }
 
 #[cfg(all(test, feature = "keystore"))]

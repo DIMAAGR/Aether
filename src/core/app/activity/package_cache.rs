@@ -424,10 +424,6 @@ const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
 
 /// On a new lease only. No path supplied by the CLI contributes a component
 /// of /data/app. The two random names are shared with the settings writer.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 temporary volume composition")
-)]
 pub(super) fn stage_code<'a>(
     lease: &volume::Lease,
     path: &Path,
@@ -488,10 +484,6 @@ pub(super) fn stage_code<'a>(
 
 /// The private volume is unpublished until its owner is visible. packages.list
 /// is a separate session projection, never a verity record or a launch grant.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 temporary volume composition")
-)]
 pub(super) fn publish_initial(
     lease: &volume::Lease,
     path: &Path,

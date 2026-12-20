@@ -49,6 +49,19 @@ pub(super) struct SettingsTables {
     pub(super) config: Store,
 }
 
+impl SettingsTables {
+    /// Only the new, authenticated, single-use product. Never recover a
+    /// missing installed table by consulting these initial projections.
+    pub(super) fn fresh() -> Self {
+        Self {
+            global: Store::fresh_global(),
+            system: Store::fresh_system(),
+            secure: Store::fresh_secure(),
+            config: Store::default(),
+        }
+    }
+}
+
 impl Lease {
     pub(super) fn data(&self, store: &Path) -> io::Result<File> {
         self.binding.checked(store)?;
@@ -60,7 +73,6 @@ impl Lease {
 
     // No guest or Binder service can obtain this private one-shot endpoint.
     // Recheck the pinned tree after both workers have exited successfully.
-    #[expect(dead_code, reason = "G6.7 temporary volume publication")]
     pub(super) fn initial_data(
         &self,
         store: &Path,

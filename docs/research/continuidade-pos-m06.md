@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7z** sobre `90c20a4f`. [Composição do APK temporário no QuickCore](../../tasks/evidencias/169/pacotes-g6.md), 729 aprovados e dezessete ignorados. Preparar entrega experimental da CLI e dashboard. G10.2 e G10.3 seguem por consumidor, G11 ainda pendente.
+
 20/12 · **G6.7y** sobre `517d375a`. [Código e dados na mesma concessão](../../tasks/evidencias/169/pacotes-g6.md), 728 aprovados e dezessete ignorados. Resolver a projeção de configurações do usuário temporário por consumidor e compor a abertura com o canal privado.
 
 20/12 · **G6.7x** sobre `da80b25e`. [Primeira geração de réplicas do volume](../../tasks/evidencias/169/pacotes-g6.md), 728 aprovados e dezessete ignorados. Preparar o layout privado novo e o caminho aleatório do APK a partir do inventário admitido, mantendo os leitores e a autorização existentes.

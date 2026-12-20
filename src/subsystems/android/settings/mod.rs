@@ -284,6 +284,9 @@ impl SettingsAuthority {
         }
         let name = name.ok_or_else(|| unanswered("null name"))?;
         self.enforce_readable(call.uid, &name)?;
+        if !self.global.covers(&name) {
+            return Err(unanswered("unmodelled initial global setting"));
+        }
         let tracking = extras
             .as_ref()
             .is_some_and(|extras| extras.iter().any(|(key, _)| key == TRACK_GENERATION));

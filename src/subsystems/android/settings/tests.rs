@@ -151,6 +151,32 @@ fn captured_requests_get_the_captured_replies() {
     }
 }
 
+#[cfg(feature = "keystore")]
+#[test]
+fn fresh_user_binds_defaults_and_refuses_unknown_global_values() {
+    let mut owner = SettingsAuthority::new(Store::fresh_global(), Box::new(caller));
+    for (request, objects, expected) in exchanges() {
+        let reply = owner.answer(&call(CALL, UID, &request, &objects));
+        assert!(reply.file.is_some());
+        let mut masked = expected;
+        masked[204..212].copy_from_slice(&reply.bytes[204..212]);
+        assert_eq!(reply.bytes, masked);
+    }
+    assert_eq!(
+        status(&get(&mut owner, UID, "unmodelled", false)),
+        DB_UNSUPPORTED_OPERATION
+    );
+    let binding = owner
+        .binding_settings(
+            &Store::fresh_secure(),
+            &Store::fresh_system(),
+            &Store::default(),
+            &core_settings::image_defaults(),
+        )
+        .unwrap();
+    assert_eq!(binding, core_settings::captured_binding());
+}
+
 #[test]
 fn generation_indices_follow_the_registry() {
     let mut authority = authority(&[("set", Some("1")), ("null", None)], true);

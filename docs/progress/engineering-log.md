@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7z (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The experimental APK path now composes temporary installation and uses the existing launch path. Fresh settings reproduced the reference binding and three global responses. Unmodelled global reads fail explicitly. 729 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7y (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The staged code and real data directories now share one private lease in the fixture. The published package state and installed code checks agreed. Native extraction remains out of scope for this proof. 728 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

@@ -1,8 +1,4 @@
 //! Settings.VersionInfo.forceCurrent and PackagePartitions.getFingerprint, r1.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "G6.7 initial packages.xml composition")
-)]
 use super::entry::Document;
 use crate::{
     android::package::DEVICE_SDK, platforms::legacy_digest, shared::algorithms::digest::digest_hex,
