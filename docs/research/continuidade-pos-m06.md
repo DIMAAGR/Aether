@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.1b** sobre `9ea76b68`. [Provedor no endpoint de atividades](../../tasks/evidencias/169/settings-g12.md), 610 aprovados e oito ignorados. Delimitar o novo papel interno no broker pelo app, operação e nó sem ampliar as permissões de outros participantes.
+
 20/12 · **G12.1a** sobre `0aa0b0a1`. [Aquisição da região por operação](../../tasks/evidencias/169/settings-g12.md), 609 aprovados e oito ignorados. Compor o nó anônimo do provedor no endpoint da atividade e restringir a região no broker sem ampliar as operações permitidas.
 
 20/12 · **G9.8c** sobre `017353fb`. [Confirmação consumida pelo worker](../../tasks/evidencias/169/encerramento-g9.md), 607 aprovados e oito ignorados. Seguir com a composição de settings na G12.1, com escopo de leitura por consumidor, nó e operação. G9.8 aguarda a ligação ao processo Android.

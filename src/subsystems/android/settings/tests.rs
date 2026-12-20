@@ -20,7 +20,7 @@ fn hex(text: &str) -> Vec<u8> {
 }
 
 /// Request, its object offsets and the reply the reference gave.
-fn exchanges() -> Vec<(Vec<u8>, Vec<u64>, Vec<u8>)> {
+pub(crate) fn exchanges() -> Vec<(Vec<u8>, Vec<u64>, Vec<u8>)> {
     let lines: Vec<&str> = CAPTURES.lines().collect();
     lines
         .iter()
@@ -298,4 +298,8 @@ fn only_an_authorized_tracked_read_acquires_the_region() {
     assert!(exported.upgrade().is_some());
     drop(owner);
     assert!(exported.upgrade().is_none());
+}
+
+pub(crate) fn captured_provider() -> SettingsAuthority {
+    authority(&[], true)
 }

@@ -167,7 +167,6 @@ fn fonts_require_a_bounded_readonly_view() {
     assert!(Arc::ptr_eq(parcel.file.as_ref().unwrap(), &reader));
 }
 
-#[cfg(feature = "keystore")]
 #[test]
 fn the_settings_authority_rebuilds_the_initial_bundle() {
     let requests = captured(DESCRIPTOR, BIND_APPLICATION);

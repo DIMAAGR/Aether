@@ -292,3 +292,5 @@ impl Service for SettingsAuthority {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::{captured_provider, exchanges};

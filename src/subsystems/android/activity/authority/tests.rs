@@ -10,7 +10,6 @@ const CAPTURES: &str = include_str!(concat!(
 const UID: u32 = 10009;
 const PID: u32 = 4242;
 const THREAD: u32 = 9;
-const SETTINGS: u32 = 12;
 const TYPE_BINDER: u32 = 0x7362_2a85;
 const TYPE_HANDLE: u32 = 0x7368_2a85;
 
@@ -161,7 +160,7 @@ fn start(conversation: &[Captured]) -> Start {
     assert_eq!([reader.i32().unwrap(), reader.i32().unwrap()], [0, 1]);
     let info = ProviderInfo::read_from(&mut reader).unwrap();
     Start {
-        settings: Some((info, SETTINGS)),
+        settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
         pid: PID,
         start_seq: 11,
@@ -276,6 +275,16 @@ fn the_captured_conversation_is_reproduced() {
             None => authority.oneway(&call),
             Some((expected, expected_objects)) => {
                 let reply = authority.answer(&call);
+                if node == ACTIVITY_MANAGER_NODE && captured.code == GET_CONTENT_PROVIDER {
+                    let mut reader = Reader::with_objects(&reply.bytes, &reply.offsets);
+                    assert_eq!([reader.i32().unwrap(), reader.i32().unwrap()], [0, 1]);
+                    ProviderInfo::read_from(&mut reader).unwrap();
+                    assert_eq!(reader.nullable_local_binder().unwrap(), Some(SETTINGS_NODE));
+                    assert_eq!(
+                        reader.nullable_local_binder().unwrap(),
+                        Some(CONNECTION_NODE)
+                    );
+                }
                 assert_eq!(&reply.offsets, expected_objects, "reply to {}", captured.id);
                 assert_eq!(
                     masked(
@@ -684,4 +693,51 @@ pub(crate) fn captured_drain(pid: u32) -> DrainedActivity {
         objects: &destroyed.objects,
     });
     authority.drained().unwrap()
+}
+
+#[test]
+fn settings_generation_is_scoped_to_the_attached_activity_process() {
+    let app = Recorder::default();
+    let mut owner = ActivityAuthority::new(&app, captured_start(), Box::new(|_, _, _| -1));
+    let exchanges = crate::android::settings::exchanges();
+    assert_eq!(exchanges.len(), 3);
+    for (bytes, objects, mut expected) in exchanges {
+        let mut query = Call {
+            node: SETTINGS_NODE,
+            code: 21,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &bytes,
+            objects: &objects,
+        };
+        if owner.thread.is_none() {
+            let refused = owner.answer(&query);
+            assert_eq!(
+                i32::from_le_bytes(refused.bytes[..4].try_into().unwrap()),
+                EX_SECURITY
+            );
+            owner.thread = Some(THREAD);
+            owner.state = State::Attached;
+        }
+        for (uid, pid) in [(UID, PID + 1), (UID + 1, PID), (UID, 0)] {
+            query.uid = uid;
+            query.pid = pid;
+            let refused = owner.answer(&query);
+            assert_eq!(
+                i32::from_le_bytes(refused.bytes[..4].try_into().unwrap()),
+                EX_SECURITY
+            );
+            assert!(refused.file.is_none() && refused.region.is_none());
+        }
+        query.uid = UID;
+        query.pid = PID;
+        let reply = owner.answer(&query);
+        assert_eq!(reply.offsets, [196]);
+        assert!(reply.file.is_some() && matches!(reply.region, Some(SharedRegion::Settings(_))));
+        expected[204..212].copy_from_slice(&reply.bytes[204..212]);
+        assert_eq!(reply.bytes, expected);
+    }
+    owner.start.settings = None;
+    assert_eq!(owner.reply_flags(SETTINGS_NODE, 21), STATUS_CODE);
 }

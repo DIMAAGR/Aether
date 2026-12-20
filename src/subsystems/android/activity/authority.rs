@@ -30,6 +30,7 @@ use crate::subsystems::android::{
         Manifest, app_info,
         parcel_info::{ActivityInfo, ApplicationInfo, ProviderInfo},
     },
+    settings::SettingsAuthority,
 };
 use std::{
     fs::File,
@@ -55,6 +56,8 @@ const CALLER_INFO_TOKEN: u64 = 7;
 /// The `ContentProviderConnection` of the settings provider: a plain
 /// binder the app keeps but, with `noReleaseNeeded`, never calls.
 const CONNECTION_NODE: u64 = 8;
+/// Anonymous IContentProvider returned to this process by activity 30.
+pub(crate) const SETTINGS_NODE: u64 = CONNECTION_NODE + 1;
 
 // IActivityManager.
 const ATTACH_APPLICATION: u32 = 25;
@@ -122,8 +125,8 @@ pub(crate) struct Start {
     /// The launch item; the authority sets its tokens.
     pub(crate) launch: LaunchActivity,
     /// The settings provider (G8): its `ProviderInfo` from the image and
-    /// the handle of the settings authority's node.
-    pub(crate) settings: Option<(ProviderInfo, u32)>,
+    /// the sole owner of its table and generation region.
+    pub(crate) settings: Option<(ProviderInfo, SettingsAuthority)>,
 }
 
 impl Start {
@@ -512,7 +515,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if Some(caller) != self.thread || package != self.start.bind.package_name {
             return Err(Refusal::Exception(EX_SECURITY, "caller".into()));
         }
-        let Some((info, provider)) = &self.start.settings else {
+        let Some((info, _)) = &self.start.settings else {
             return Err(unanswered("no settings provider"));
         };
         if info.authority.as_deref() != Some(name.as_str()) || user != 0 {
@@ -520,7 +523,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
         reply.i32(1);
         info.write_to(reply);
-        reply.handle(offsets, *provider);
+        push_binder(reply, offsets, SETTINGS_NODE);
         push_binder(reply, offsets, CONNECTION_NODE);
         // noReleaseNeeded: the provider lives as long as the environment.
         reply.i32(1).i32(0);
@@ -683,6 +686,26 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             );
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
+        if call.node == SETTINGS_NODE {
+            if self.active()
+                && self.thread.is_some()
+                && call.uid == self.start.uid
+                && call.pid == self.start.pid
+                && let Some((_, provider)) = &mut self.start.settings
+            {
+                // The anonymous node is the provider's root in this endpoint.
+                return provider.answer(&Call {
+                    node: NODE,
+                    ..*call
+                });
+            }
+            let mut reply = Writer::default();
+            reply
+                .i32(EX_SECURITY)
+                .string("not the attached process")
+                .i32(0);
+            return Parcel::new(reply.bytes, Vec::new());
+        }
         let mut reply = Writer::default();
         match call.code {
             PING => {}
@@ -760,6 +783,15 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node == SETTINGS_NODE {
+            return self
+                .start
+                .settings
+                .as_ref()
+                .map_or(STATUS_CODE, |(_, provider)| {
+                    provider.reply_flags(NODE, code)
+                });
+        }
         let known = match node {
             CONNECTION_NODE => false,
             ACTIVITY_MANAGER_NODE => matches!(

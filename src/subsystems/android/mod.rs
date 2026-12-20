@@ -1,9 +1,8 @@
 //! Contratos e artefatos do Android: pacotes APK e seus componentes.
 
-pub mod admission;
 pub(crate) mod activity;
+pub mod admission;
 pub mod audio;
-#[cfg(feature = "keystore")]
 mod binary_xml;
 pub(crate) mod binder;
 pub mod display;
@@ -22,7 +21,6 @@ pub(crate) mod permissions;
 #[doc(hidden)]
 pub mod properties;
 pub mod runtime;
-#[cfg(feature = "keystore")]
 pub(crate) mod settings;
 pub(crate) mod suspend_blocker;
 #[cfg(feature = "keystore")]

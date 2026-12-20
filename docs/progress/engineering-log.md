@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Settings composition G12.1b (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · The anonymous settings provider shares the activity endpoint with a distinct owner for settings data. All three captured reads match. The default library also passed 518 with one ignored. 610 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Settings composition G12.1a (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/settings-g12.md) · Generation tracking now allocates shared memory only after an authorized tracked read. The tests cover deferred acquisition, retry, sharing and release. 609 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

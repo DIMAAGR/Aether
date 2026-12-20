@@ -57,6 +57,7 @@ pub(super) fn named_records<'a>(
 
 /// A consumer without component-level overrides must not silently discard
 /// child elements of its record. Unrelated records may have children.
+#[cfg(feature = "keystore")]
 pub(super) fn flat_record<'a>(
     bytes: &'a [u8],
     element: &[u8],

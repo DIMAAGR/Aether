@@ -26,3 +26,11 @@ Comparação com a imagem 1/1 (`222630.EKhlK8ZI`). Suíte 571 aprovados e seis i
 A autoridade de settings só cria a região de geração no primeiro GET_global autorizado com rastreamento. GenerationRegistry.java r1 150–183 e 208–235, SHA-256 3d37526d27d84fe2. A preparação de coreSettings, a leitura simples e a recusa não criam a região. Falha de criação preserva o valor e permite nova tentativa sem consumir índice. O teste verifica reuso do mesmo descritor somente leitura e liberação da referência local com o dono. Clippy preliminar 000133.pPYJ3Zef passou.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (609 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 000154.2wtwtnNA, 000154.elDIHNak, 000230.AA3nRv2Q e 000238.fglk9MOV. Saídas zero. Sem boot ou aceite.
+
+Primeira passagem G12.1b em 20/12, rustfmt 000341.tE4oBLwb, biblioteca 000341.iDLWDjs4 (610 passaram, oito ignorados), Clippy com keystore 000420.JsM33cwK. Sem keystore 000428.QCmVvnSn falhou na importação de settings. Os codecs de settings e ABX não exigem keystore. Mantido o recorte do consumidor de flat_record. Rustfmt 000531.LB1jnlGD solicitou ordenar os módulos na fachada Android, corrigido. Biblioteca sem keystore 000616.GpG8qLHy passou 518 com um ignorado, incluindo a projeção de coreSettings.
+
+## Provedor no endpoint de atividades (G12.1b)
+
+O modelo exporta o provedor de configurações por um nó anônimo entregue ao processo ligado na resposta de activity 30. O atendimento pertence à própria SettingsAuthority, sem consulta ao Service Manager ou novo laço. A resposta usa os dois nós locais corretos. As três leituras r1 reproduzem os bytes com a máscara já existente do descritor. Outro UID, outro PID e ausência do vínculo não recebem a região. A política do broker segue em G12.1c.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (610 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 000543.ltc4a9Ar, 000539.XaSVjLmp, 000531.4ASwekQd e 000519.yXuhgtfB. Saídas zero. Sem boot ou aceite.
