@@ -78,6 +78,15 @@ pub(super) fn direct(logs: &Path) -> io::Result<(Running, UnixStream)> {
     start_policy(command, false)
 }
 
+pub(super) fn installation(logs: &Path) -> io::Result<(Running, UnixStream)> {
+    let mut command = policy_command();
+    command
+        .env_clear()
+        .stdout(Stdio::null())
+        .stderr(binder_domain::log(logs, "install-policy.stderr")?);
+    start_policy(command, true)
+}
+
 fn start_policy(mut command: Command, install: bool) -> io::Result<(Running, UnixStream)> {
     let (client, server) = UnixStream::pair()?;
     process::inherit_adapter_endpoint(&mut command, server);

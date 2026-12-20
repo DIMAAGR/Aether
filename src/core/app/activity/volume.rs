@@ -58,6 +58,36 @@ impl Lease {
         self.data.try_clone()
     }
 
+    // No guest or Binder service can obtain this private one-shot endpoint.
+    // Recheck the pinned tree after both workers have exited successfully.
+    #[expect(dead_code, reason = "G6.7 temporary volume publication")]
+    pub(super) fn initial_data(
+        &self,
+        store: &Path,
+        logs: &Path,
+        requests: &[crate::android::installd::DataRequest],
+    ) -> io::Result<Vec<[u64; 2]>> {
+        let data = self.data(store)?;
+        let (policy, channel) = binder_policy::installation(logs)?;
+        let (client, server) = UnixStream::pair()?;
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .env_clear()
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["__hosted", "installd"])
+            .stdin(Stdio::null());
+        process::inherit_adapter_endpoint(&mut command, channel);
+        let fd = process::inherit_private_fd(&mut command, data.into());
+        command.arg(fd.to_string()).arg("--fresh-data");
+        process::inherit_adapter_endpoint(&mut command, server);
+        let worker = app_worker::start_service(command, logs, "install-data")?;
+        let pairs = crate::android::installd::request_data(client, self.binding.data, requests)?;
+        worker.wait_success("installd", Duration::from_secs(5))?;
+        policy.finish(Duration::from_secs(5))?;
+        self.binding.checked(store)?;
+        Ok(pairs)
+    }
+
     /// Only the admitted session reads this projection, before the worker
     /// starts. Refuse pending AtomicFile recovery without mutating the volume.
     pub(super) fn settings(&self) -> io::Result<SettingsTables> {

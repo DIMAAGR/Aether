@@ -62,7 +62,7 @@ pub(super) struct Created {
 }
 
 /// The rule upstream takes from PackageParser.java.
-fn valid_package(name: &str) -> bool {
+pub(super) fn valid_package(name: &str) -> bool {
     let (package, suffix) = match name.find('-') {
         Some(at) => name.split_at(at),
         None => (name, ""),

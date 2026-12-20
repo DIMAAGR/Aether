@@ -479,6 +479,23 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
         let [channel, storage, seapp_contexts, mode @ ..] = args else {
             return Err("uso: installd CANAL DIRETORIO SEAPP_CONTEXTS".into());
         };
+        #[cfg(feature = "keystore")]
+        if let [request] = mode
+            && seapp_contexts == "--fresh-data"
+        {
+            let descriptors = [channel, storage, request]
+                .map(|value| value.parse::<i32>())
+                .into_iter()
+                .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+            if descriptors.len() != 3 {
+                return Err("descritores duplicados na criação de dados".into());
+            }
+            return Ok(aether::android::installd::serve_initial_data(
+                inherited_policy_stream(channel)?,
+                fs::File::from(inherited_binder_fd(storage)?),
+                inherited_policy_stream(request)?,
+            )?);
+        }
         let mut pinned = None;
         let (mode, proof) = match mode {
             [flag, option, fd, target]

@@ -4,6 +4,12 @@
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
 mod app_data;
+#[cfg(feature = "keystore")]
+mod initial;
+#[cfg(feature = "keystore")]
+pub(crate) use initial::request_data;
+#[cfg(feature = "keystore")]
+pub use initial::serve_initial_data;
 mod layout;
 mod seapp;
 mod storage;
@@ -41,7 +47,6 @@ pub(crate) fn verify_contexts(bytes: &[u8]) -> io::Result<()> {
 /// AppDataHelper.prepareAppData and Installer.buildCreateAppDataArgs for
 /// fresh, internal user-0 packages without SDK library dependencies.
 #[cfg(feature = "keystore")]
-#[cfg_attr(not(test), expect(dead_code, reason = "G6.7 installation transport"))]
 pub(crate) struct DataRequest(CreateArgs);
 
 #[cfg(feature = "keystore")]

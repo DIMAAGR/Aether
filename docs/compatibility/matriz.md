@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7w](../../tasks/evidencias/169/pacotes-g6.md) · O processo de instalação recebe apenas descritores distintos de dados, política e pedido, sem nome de caminho ou canal de aplicativo.
+
 [AET-169 · G6.7v](../../tasks/evidencias/169/pacotes-g6.md) · As 13 solicitações de dados geraram 26 diretórios principais CE e DE com inodes reais em área privada do teste.
 
 [AET-169 · G6.7u](../../tasks/evidencias/169/pacotes-g6.md) · A instalação em memória gerou packages.xml (91.345 bytes), packages.list (2.007 bytes idênticos à captura) e package-restrictions.xml (1.375 bytes antes do primeiro uso).
