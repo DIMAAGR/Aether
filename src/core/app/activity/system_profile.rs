@@ -495,6 +495,43 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a retained post-AET-170 packages snapshot and its admitted APK"]
+    fn complete_package_list_matches_snapshot() -> io::Result<()> {
+        use crate::android::package::{app_info, inspect, settings};
+        review_packages()?;
+        let dir = std::path::PathBuf::from(std::env::var_os("AETHER_LIST_REFERENCE").ok_or(BAD)?);
+        let bytes = fs::read(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
+        let app = AdmittedApp::from_digest(&sha256_hex(&bytes)).ok_or(BAD)?;
+        let manifest = inspect(&bytes).map_err(io::Error::other)?.manifest;
+        assert_eq!(manifest.package, app.package());
+        let mut xml = fs::read(dir.join("packages.xml"))?;
+        let restrictions = fs::read(dir.join("users/0/package-restrictions.xml"))?;
+        let state = settings::package_state(
+            &xml,
+            &restrictions,
+            app.package(),
+            app.version(),
+            app.target_sdk(),
+        )?;
+        let mut info = app_info::application_info(&manifest, &state.package, 0, 0)?;
+        let rules = platform_rules(false)?;
+        let image = packages().ok_or(BAD)?;
+        let list = settings::package_list(&xml, &info, image, &rules)?;
+        assert_eq!(list, fs::read_to_string(dir.join("packages.list"))?);
+        info.uid += 1;
+        assert!(settings::package_list(&xml, &info, image, &rules).is_err());
+        info.uid -= 1;
+        let scan = info.scan_source_dir.take();
+        assert!(settings::package_list(&xml, &info, image, &rules).is_err());
+        info.scan_source_dir = scan;
+        let key = b"/system/priv-app/Shell";
+        let offset = xml.windows(key.len()).position(|w| w == key).ok_or(BAD)?;
+        xml[offset + key.len() - 1] = b'X';
+        assert!(settings::package_list(&xml, &info, image, &rules).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn unique_geometry() {
         let anchor = "/system/lib64/libbase.so";
         let line = format!("fs {anchor} {}", "a".repeat(240));

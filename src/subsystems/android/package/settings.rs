@@ -64,8 +64,18 @@ fn installation<'a>(
     version: i64,
     target_sdk: u16,
 ) -> io::Result<Installation<'a>> {
-    let invalid = io::ErrorKind::InvalidData;
     let records = named_records(bytes, b"package", Some(b"packages"))?;
+    from_records(bytes, &records, package, version, target_sdk)
+}
+
+fn from_records<'a>(
+    bytes: &'a [u8],
+    records: &Records<'a>,
+    package: &str,
+    version: i64,
+    target_sdk: u16,
+) -> io::Result<Installation<'a>> {
+    let invalid = io::ErrorKind::InvalidData;
     let fields = records
         .get(package.as_bytes())
         .ok_or(io::ErrorKind::NotFound)?;
@@ -90,7 +100,7 @@ fn installation<'a>(
     {
         return Err(invalid.into());
     }
-    for (name, row) in &records {
+    for (name, row) in records {
         if *name != package.as_bytes()
             && [b"userId".as_slice(), b"sharedUserId"]
                 .iter()
@@ -135,12 +145,160 @@ fn installation<'a>(
     };
     Ok(Installation {
         uid,
-        core_shell: core_shell(&records, &shared),
+        core_shell: core_shell(records, &shared),
         has_installer: fields.contains_key(b"installer".as_slice()),
         code_path,
         updated: time(fields, b"ut")?,
         abi,
     })
+}
+
+// Settings.writePackageListLPrInternal for the pinned, single-app product.
+// Only identity fields are pinned. Install times, signatures and other
+// unrelated ABX state do not participate in this projection.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "G6.7 publication at first consumer")
+)]
+pub(crate) fn package_list(
+    bytes: &[u8],
+    app: &super::parcel_info::ApplicationInfo,
+    image: super::authority::SystemPackages,
+    rules: &super::system_config::Collector,
+) -> io::Result<String> {
+    use crate::{android::binder::bundle::java_hash, shared::algorithms::digest::sha256_hex};
+    let invalid = io::ErrorKind::InvalidData;
+    let package = app.item.package_name.as_deref().ok_or(invalid)?;
+    let records = named_records(bytes, b"package", Some(b"packages"))?;
+    let installed = from_records(
+        bytes,
+        &records,
+        package,
+        app.long_version_code,
+        app.target_sdk_version.try_into().map_err(|_| invalid)?,
+    )?;
+    if installed.has_installer
+        || installed.uid as i32 != app.uid
+        || app.scan_source_dir.as_deref() != Some(installed.code_path)
+        || !rules.package_list_gids()?.is_empty()
+    {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let mut rows = std::collections::BTreeMap::new();
+    rows.insert(java_hash(package), app.package_list_row(&[], None)?);
+    let mut roster = String::new();
+    for (name, fields) in records {
+        let name = std::str::from_utf8(name).map_err(|_| invalid)?;
+        let Some(row) = system_row(name, &fields, package, image.sdk_sandbox, &mut roster)? else {
+            continue;
+        };
+        // ArrayMap's equal-hash order needs insertion history, absent here.
+        if rows.insert(java_hash(name), row).is_some() {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+    }
+    if sha256_hex(roster.as_bytes())
+        != "db6190e907b04196b7dde7016675b61fe00db55c462442577a22c383731eac05"
+    {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(rows.into_values().collect())
+}
+
+fn system_row(
+    name: &str,
+    fields: &Attributes<'_>,
+    package: &str,
+    sdk_sandbox: &str,
+    roster: &mut String,
+) -> io::Result<Option<String>> {
+    use super::app_info::{
+        FLAG_DEBUGGABLE, FLAG_SYSTEM, PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE,
+        PRIVATE_FLAG_PROFILEABLE_BY_SHELL, PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY,
+    };
+    const PRIVILEGED: u32 = 1 << 3;
+    const PRODUCT: u32 = 1 << 19;
+    let invalid = io::ErrorKind::InvalidData;
+    let int = |key: &[u8]| -> io::Result<u32> {
+        let Some(&(6, b)) = fields.get(key) else {
+            return Err(invalid.into());
+        };
+        Ok(u32::from_be_bytes(b.try_into().map_err(|_| invalid)?))
+    };
+    let flags = int(b"publicFlags")?;
+    if name == package {
+        if flags & FLAG_SYSTEM as u32 != 0 {
+            return Err(invalid.into());
+        }
+        return Ok(None);
+    }
+    let private = int(b"privateFlags")?;
+    let Some(&(8, version)) = fields.get(b"version".as_slice()) else {
+        return Err(invalid.into());
+    };
+    let version = i64::from_be_bytes(version.try_into().map_err(|_| invalid)?);
+    let target = int(b"targetSdkVersion")?;
+    let Some(&(2, path)) = fields.get(b"codePath".as_slice()) else {
+        return Err(invalid.into());
+    };
+    let path = std::str::from_utf8(path).map_err(|_| invalid)?;
+    if flags & FLAG_SYSTEM as u32 == 0
+        || name.contains(char::is_whitespace)
+        || path.contains(char::is_whitespace)
+        || fields.contains_key(b"appId".as_slice())
+        || fields.contains_key(b"sharedUserAppId".as_slice())
+    {
+        return Err(invalid.into());
+    }
+    let (uid, identity) = match (
+        fields.contains_key(b"userId".as_slice()),
+        fields.contains_key(b"sharedUserId".as_slice()),
+    ) {
+        (true, false) => {
+            let id = int(b"userId")?;
+            (id, format!("{id} -"))
+        }
+        (false, true) => {
+            let id = int(b"sharedUserId")?;
+            (id, format!("- {id}"))
+        }
+        _ => return Err(invalid.into()),
+    };
+    roster.push_str(&format!(
+        "{name} {identity} {version} {target} {flags} {private} {path}\n"
+    ));
+    let data = if name == "android" {
+        "/data/system".to_owned()
+    } else if private & PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE as u32 != 0 {
+        format!("/data/user_de/0/{name}")
+    } else {
+        format!("/data/user/0/{name}")
+    };
+    let domain = if private & PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY as u32 != 0 {
+        "platform"
+    } else if name == sdk_sandbox {
+        "sdk_sandbox"
+    } else {
+        "default"
+    };
+    let privilege = if private & PRIVILEGED != 0 {
+        ":privapp"
+    } else {
+        ""
+    };
+    let partition = if private & PRODUCT != 0 {
+        "product"
+    } else {
+        "system"
+    };
+    let debug = u8::from(flags & FLAG_DEBUGGABLE as u32 != 0);
+    let shell = u8::from(private & PRIVATE_FLAG_PROFILEABLE_BY_SHELL as u32 != 0);
+    // review_product_apk checks the default profileable value in the
+    // sealed image. System takes precedence over product for installer.
+    let row = format!(
+        "{name} {uid} {debug} {data} {domain}{privilege}:targetSdkVersion={target}:partition={partition} none {shell} {version} 1 @system\n"
+    );
+    Ok(Some(row))
 }
 
 pub(crate) struct LaunchState {

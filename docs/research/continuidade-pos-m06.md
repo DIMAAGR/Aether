@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7h** sobre `300073d0`. [Lista completa do produto fixado](../../tasks/evidencias/169/pacotes-g6.md), 694 aprovados e dez ignorados. Mapear o consumidor e o ponto de publicação antes de escrever a lista. Aprofundar evidência visual do Counter.
+
 20/12 · **G6.6a e G10.3p sobre 7fd0c7f0**. [user 77](../../tasks/evidencias/169/pacotes-g6.md) no domínio visual após o build 67. 694 unitários passaram e nove ignorados. Exceção de prioridade da Fossify em Hybrid separada da aquisição de preferências. Retomar G6.7h, sem antecipar validação funcional.
 
 20/12 · **G12.2ae sobre f239a758**. [CLI e dashboard 0.7.0+67](../../tasks/evidencias/043/cli.md) com --bench, --repeat e correção de LIST_config. Sem bateria Android. Investigar agora SharedPreferences e UserManager na Fossify, depois prioridade da thread e G6.7h. Manter a distinção entre apresentação, toque, resize e qualidade.

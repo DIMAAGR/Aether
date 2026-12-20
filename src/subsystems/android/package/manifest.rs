@@ -434,6 +434,16 @@ pub(crate) fn review_product_apk(
             Event::Start { name, attributes } => {
                 match name.as_str() {
                     "manifest" => package = plain(&attributes, "package"),
+                    // The fixed list profile assumes the r1 default of
+                    // profileable=true. Refuse resource indirection too.
+                    "profileable"
+                        if !matches!(
+                            find(&attributes, ENABLED),
+                            None | Some(Value::Bool(true))
+                        ) =>
+                    {
+                        return Err("system package overrides profileable".into());
+                    }
                     "property" => {
                         properties.push(string(&attributes, NAME).ok_or("missing property name")?)
                     }
