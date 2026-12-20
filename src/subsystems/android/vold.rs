@@ -272,6 +272,10 @@ impl InternalStorage {
         Ok(storage)
     }
 
+    pub(crate) fn signal(&self) -> std::os::fd::BorrowedFd<'_> {
+        std::os::fd::AsFd::as_fd(&self.0)
+    }
+
     pub(crate) fn check(&self) -> io::Result<()> {
         loop {
             match (&self.0).read(&mut [0]) {

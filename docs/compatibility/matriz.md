@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2n](../../tasks/evidencias/169/vinculo-g12.md) · O encerramento do canal de CE ou qualquer byte extra rejeita a espera da atividade mesmo com sinal simultâneo do broker ou do display.
+
 [AET-169 · G12.2m](../../tasks/evidencias/169/vinculo-g12.md) · A mesma conexão que mantém o listener de IVold publica os nomes da atividade após a preparação e permanece até a confirmação da drenagem.
 
 [AET-169 · G12.2l](../../tasks/evidencias/169/vinculo-g12.md) · A preparação de CE usa o mesmo endpoint antes da publicação e exige quatro respostas vazias de sucesso e sinal privado único.

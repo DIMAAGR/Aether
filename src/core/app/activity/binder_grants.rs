@@ -111,7 +111,7 @@ impl Session {
                 command.arg("-");
             }
             "vold" => {
-                self.directory_boot(&logs.join("session"))?;
+                directory_boot(&self.store, self.binding, &logs.join("session"))?;
                 command.args(["absent", "absent", "0", ""]);
                 if self.reopen {
                     command.arg("verified-ce");
@@ -123,44 +123,67 @@ impl Session {
         }
         Ok(())
     }
+}
 
-    fn directory_boot(&self, snapshot: &Path) -> io::Result<()> {
-        let root = self.volume()?;
-        let data = private(private_files::open_directory(&root, b"data")?)?;
-        if data.metadata()?.dev() != root.metadata()?.dev() {
+// Called only after installd has confirmed this generation's CE layout.
+// The internal profile receives no media directory or adapter control.
+#[cfg_attr(not(test), expect(dead_code, reason = "G12 direct broker"))]
+pub(in super::super) fn internal_vold(
+    store: &Path,
+    binding: volume::Binding,
+    logs: &Path,
+    client: UnixStream,
+) -> io::Result<(Command, UnixStream)> {
+    directory_boot(store, binding, &logs.join("session"))?;
+    let (signal, owner) = UnixStream::pair()?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .env_clear()
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["__hosted", "vold"])
+        .stdin(Stdio::null());
+    process::inherit_adapter_endpoint(&mut command, client);
+    command.args(["absent", "absent", "0", "", "internal-ce"]);
+    process::inherit_adapter_endpoint(&mut command, owner);
+    Ok((command, signal))
+}
+
+fn directory_boot(store: &Path, binding: volume::Binding, snapshot: &Path) -> io::Result<()> {
+    let root = binding.checked(store)?;
+    let data = private(private_files::open_directory(&root, b"data")?)?;
+    if data.metadata()?.dev() != root.metadata()?.dev() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    for path in [
+        snapshot.join("metadata"),
+        store.join("metadata"),
+        store.join("data/misc/vold"),
+    ] {
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            _ => return Err(io::ErrorKind::PermissionDenied.into()),
+        }
+    }
+    let manifest = fs::read_to_string(snapshot.join("manifest.txt"))?;
+    let mounts = fs::read_to_string(snapshot.join("proc/mounts"))?;
+    validate_mounts(&manifest, &mounts)?;
+    for entry in fs::read_dir(snapshot.join("dev/__properties__"))? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(entry.path())?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let key = b"ro.crypto.type\0";
+        if bytes.windows(key.len()).any(|name| name == key) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        for path in [
-            snapshot.join("metadata"),
-            self.store.join("metadata"),
-            self.store.join("data/misc/vold"),
-        ] {
-            match path.symlink_metadata() {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                _ => return Err(io::ErrorKind::PermissionDenied.into()),
-            }
-        }
-        let manifest = fs::read_to_string(snapshot.join("manifest.txt"))?;
-        let mounts = fs::read_to_string(snapshot.join("proc/mounts"))?;
-        validate_mounts(&manifest, &mounts)?;
-        for entry in fs::read_dir(snapshot.join("dev/__properties__"))? {
-            let entry = entry?;
-            if !entry.file_type()?.is_file() {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            let mut file = File::options()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(entry.path())?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
-            let key = b"ro.crypto.type\0";
-            if bytes.windows(key.len()).any(|name| name == key) {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-        }
-        Ok(())
     }
+    Ok(())
 }
 
 fn validate_mounts(manifest: &str, mounts: &str) -> io::Result<()> {
@@ -288,6 +311,43 @@ mod tests {
             assert!(validate_mounts(&row(&invalid), &invalid).is_err());
         }
         assert!(validate_mounts(&row(""), base).is_err());
+    }
+
+    #[test]
+    fn internal_vold_requires_verified_inventory_and_receives_no_media() -> io::Result<()> {
+        visual_request::with_installed_code(|store, lease, _| {
+            let snapshot = store.join("session");
+            fs::create_dir_all(snapshot.join("dev/__properties__"))?;
+            fs::create_dir(snapshot.join("proc"))?;
+            let mounts = "system /system ext4 ro 0 0\ndata /data ext4 rw 0 0\n";
+            fs::write(snapshot.join("proc/mounts"), mounts)?;
+            fs::write(
+                snapshot.join("manifest.txt"),
+                format!("file /proc/mounts {} 0 0", sha256_hex(mounts.as_bytes())),
+            )?;
+            let prepare = || internal_vold(store, lease.binding, store, UnixStream::pair()?.0);
+            let (command, mut signal) = prepare()?;
+            let args = command
+                .get_args()
+                .map(|s| s.to_str().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(&args[..2], &["__hosted", "vold"]);
+            assert_eq!(&args[3..8], &["absent", "absent", "0", "", "internal-ce"]);
+            assert_eq!(args.len(), 9);
+            assert_ne!(args[2], args[8]);
+            signal.set_read_timeout(Some(Duration::from_secs(2)))?;
+            drop(command);
+            assert_eq!(signal.read(&mut [0])?, 0);
+            fs::create_dir(store.join("metadata"))?;
+            assert!(prepare().is_err());
+            fs::remove_dir(store.join("metadata"))?;
+            fs::write(
+                snapshot.join("dev/__properties__/test"),
+                b"ro.crypto.type\0",
+            )?;
+            assert!(prepare().is_err());
+            Ok(())
+        })
     }
 
     #[test]

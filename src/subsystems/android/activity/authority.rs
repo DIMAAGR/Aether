@@ -389,6 +389,7 @@ impl Start {
         self.check_display()?;
         let host = self.register(connect, app)?;
         let mut owner = ActivityAuthority::new(&host.service, self);
+        owner.storage = Some(&host.storage);
         let finish = owner.arm_finish(drain_timeout)?;
         owner.publish_window(compositor_timeout)?;
         owner.start.check_display()?;
@@ -505,6 +506,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     window_drawn: bool,
     // Only the attached process can acquire this noReleaseNeeded holder.
     settings_issued: bool,
+    storage: Option<&'a crate::android::vold::InternalStorage>,
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
     window: Option<HeldHandle<'a>>,
@@ -574,6 +576,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             window_drawn: false,
             settings_issued: false,
             drain: None,
+            storage: None,
             window: None,
         }
     }
@@ -936,9 +939,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             .drain
             .as_ref()
             .map(|drain| match (&self.start.display, drain.deadline) {
-                (Some((_, disconnect)), deadline) => {
-                    HostEvent::Display(disconnect.as_fd(), drain.reader.as_fd(), deadline)
-                }
+                (Some((_, disconnect)), deadline) => HostEvent::Activity {
+                    display: disconnect.as_fd(),
+                    finish: drain.reader.as_fd(),
+                    deadline,
+                    storage: self.storage.map(|lease| lease.signal()),
+                },
                 (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
                 (None, None) => HostEvent::Readable(drain.reader.as_fd()),
             }))

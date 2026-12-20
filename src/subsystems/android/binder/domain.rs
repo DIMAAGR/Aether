@@ -30,22 +30,24 @@ use std::{
 fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::io::Result<bool> {
     use crate::platforms::fd_events::{Interest, poll};
     use std::io::ErrorKind;
-    let deadline = match host {
-        HostEvent::DisconnectUntil(_, deadline) => Some(deadline),
-        HostEvent::Display(_, _, deadline) => deadline,
-        _ => None,
+    let (fd, disconnect, extra, storage, deadline) = match host {
+        HostEvent::Readable(fd) => (fd, false, None, None, None),
+        HostEvent::Disconnect(fd) => (fd, true, None, None, None),
+        HostEvent::DisconnectUntil(fd, limit) => (fd, true, None, None, Some(limit)),
+        HostEvent::Display(fd, extra) => (fd, true, Some(extra), None, None),
+        HostEvent::Activity {
+            display,
+            finish,
+            storage,
+            deadline,
+        } => (display, true, Some(finish), storage, deadline),
     };
-    let (fd, disconnect, extra) = match host {
-        HostEvent::Readable(fd) => (fd, false, None),
-        HostEvent::Disconnect(fd) | HostEvent::DisconnectUntil(fd, _) => (fd, true, None),
-        HostEvent::Display(fd, extra, _) => (fd, true, Some(extra)),
-    };
-    let interests = [signal, fd, extra.unwrap_or(fd)].map(|fd| Interest {
+    let interests = [signal, fd, extra.unwrap_or(fd), storage.unwrap_or(fd)].map(|fd| Interest {
         fd,
         read: true,
         write: false,
     });
-    let interests = &interests[..if extra.is_some() { 3 } else { 2 }];
+    let interests = &interests[..2 + usize::from(extra.is_some()) + usize::from(storage.is_some())];
     loop {
         let ready = match poll(
             interests,
@@ -56,6 +58,11 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
         };
         if ready.iter().any(|r| r.error || r.invalid) || (ready[1].hangup && !disconnect) {
             return Err(ErrorKind::InvalidData.into());
+        }
+        // The storage owner never sends another byte after preparation.
+        // Revocation outranks concurrent Binder traffic or a finish request.
+        if ready.get(3).is_some_and(|r| r.read || r.hangup) {
+            return Err(ErrorKind::ConnectionAborted.into());
         }
         return Ok(
             deadline.is_some_and(|limit| std::time::Instant::now() >= limit)
@@ -70,7 +77,13 @@ fn native_event_and_broker_close_remain_observable_together() {
     let [signal, broker] = pipe(false).map_err(std::io::Error::from).unwrap();
     let [host, writer] = pipe(true).map_err(std::io::Error::from).unwrap();
     let [display, owner] = pipe(true).map_err(std::io::Error::from).unwrap();
-    let event = |deadline| HostEvent::Display(display.as_fd(), host.as_fd(), deadline);
+    let (grant, retire) = UnixStream::pair().unwrap();
+    let event = |deadline| HostEvent::Activity {
+        display: display.as_fd(),
+        finish: host.as_fd(),
+        storage: Some(grant.as_fd()),
+        deadline,
+    };
     assert!(host_ready(signal.as_fd(), event(Some(std::time::Instant::now()))).unwrap());
     let ready = || host_ready(signal.as_fd(), HostEvent::Readable(host.as_fd()));
     let deadline = std::time::Instant::now() + Duration::from_millis(2);
@@ -91,6 +104,11 @@ fn native_event_and_broker_close_remain_observable_together() {
     assert!(!host_ready(signal.as_fd(), event(None)).unwrap());
     drop(owner);
     assert!(host_ready(signal.as_fd(), event(None)).unwrap());
+    retire.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(
+        host_ready(signal.as_fd(), event(None)).unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionAborted
+    );
     drop(writer);
     assert!(ready().is_err());
     assert!(host_ready(signal.as_fd(), HostEvent::Disconnect(host.as_fd())).unwrap());

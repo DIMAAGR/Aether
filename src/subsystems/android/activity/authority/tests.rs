@@ -252,7 +252,7 @@ fn display_loss_before_attach_cancels_the_activity_wait() {
         let _finish = owner.arm_finish(Duration::from_secs(1)).unwrap();
         assert!(matches!(
             owner.event_source().unwrap(),
-            Some(HostEvent::Display(_, _, None))
+            Some(HostEvent::Activity { deadline: None, .. })
         ));
         if explicit {
             display.revocation().revoke();

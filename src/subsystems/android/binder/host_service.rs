@@ -17,11 +17,13 @@ use std::{
 /// A hangup revokes a display but is a fault on a notification stream.
 #[derive(Clone, Copy)]
 pub(crate) enum HostEvent<'a> {
-    Display(
-        std::os::fd::BorrowedFd<'a>,
-        std::os::fd::BorrowedFd<'a>,
-        Option<Instant>,
-    ),
+    Display(std::os::fd::BorrowedFd<'a>, std::os::fd::BorrowedFd<'a>),
+    Activity {
+        display: std::os::fd::BorrowedFd<'a>,
+        finish: std::os::fd::BorrowedFd<'a>,
+        storage: Option<std::os::fd::BorrowedFd<'a>>,
+        deadline: Option<Instant>,
+    },
     Readable(std::os::fd::BorrowedFd<'a>),
     Disconnect(std::os::fd::BorrowedFd<'a>),
     DisconnectUntil(std::os::fd::BorrowedFd<'a>, std::time::Instant),

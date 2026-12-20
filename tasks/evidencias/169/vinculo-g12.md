@@ -255,3 +255,9 @@ A preparação de CE usa o mesmo endpoint antes da publicação e exige quatro r
 A mesma conexão que mantém o listener de IVold publica os nomes da atividade após a preparação e permanece até a confirmação da drenagem. Abertura instalada exige ICE1, registro e preparação CE, OPN1 e só então canais do convidado. Revalidações antes da projeção, entrega de canais, criação do filho, publicação e prontidão. A perda da concessão invalida a saída ordenada. Os controles de EOF e ausência de CE ou DE são separados. Primeira rodada 082931.oXKhDOv6, 082932.KVXpk2Ap, 083000.1ayBNbfP e 083043.yrq1sfqt aprovada, repetida com controles ampliados. A composição do processo vold e a interrupção da espera ainda estão pendentes.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (654 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 083639.vbihsWXd, 083639.OwMRbE0J, 083757.0NgzKDhV e 083807.8zXFjm8g. Saídas zero. Sem boot ou aceite.
+
+## Revogação de CE na espera da atividade (G12.2n)
+
+O encerramento do canal de CE ou qualquer byte extra rejeita a espera da atividade mesmo com sinal simultâneo do broker ou do display. O poll existente agrega o descritor emprestado sem thread ou temporizador adicional. O comando nativo de vold valida o inventário de diretório compartilhado com o adaptador e só recebe Binder e confirmação interna. Teste de comando e retenção com diretório privado, metadados e propriedade incompatível, sem lançamento. Conectar os filhos à abertura continua pendente.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (655 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 083913.bNY5Xgsi, 083913.k3Uh1Q5f, 083955.Yc1KRgEu e 084004.KVptytxA. Saídas zero. Sem boot ou aceite.
