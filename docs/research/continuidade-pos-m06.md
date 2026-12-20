@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 82](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.5. Etapa C, 66/86. G10.2c em curso. Mantida comparação integrada para G.
+
 20/12 · **G10.2b · Integridade da contagem**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Não calcular médias sobre sessões incompletas. Prosseguir com a observação das consultas das doze fachadas.
 
 20/12 · **G12.2al · Distribuição por fase**. [Evidência](../../tasks/evidencias/043/cli.md). Comparador G requer a nova linha de fases. Coletar os três regimes com o mesmo build após integração.

@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 82
+
+[CLI e dashboard](../043/cli.md) em 0.10.5. O benchmark exige os fluxos de diagnóstico dos participantes mesmo sem retenção. --repeat agrega nove fases em ns conferidas contra o total de inicialização e exibe as estatísticas em ms.
+
 ## Build 81
 
 [CLI e dashboard](../043/cli.md) em 0.10.4. Validação da sessão visual nas confirmações do ciclo de vida (G9.8g) e escrita ao fim do volume com preservação do cursor em pwrite64 (G11.13e). Mantidos os perfis, a restrição de prioridade e o caminho CLI até Metal.

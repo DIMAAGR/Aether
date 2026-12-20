@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 82 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.5 build 82. Nine CLI, 773 library and 16 dashboard tests passed. AppSearch, Calculator, Counter, PTY and all three Clippy checks passed separately. No functional validation.
+
 ### AET-169 · Reject partial and duplicated Binder counter reports (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Three counter tests and ten capture tests passed. The mixed historical batch correctly failed. G5, G9 and G10 tables match byte for byte with their corresponding method maps.

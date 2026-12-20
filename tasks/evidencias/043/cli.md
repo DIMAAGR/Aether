@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 82
+
+20/12/2026 · 0.10.5+82, ADR 078. O benchmark exige os fluxos de diagnóstico dos participantes mesmo sem retenção. --repeat agrega nove fases em ns conferidas contra o total de inicialização e exibe as estatísticas em ms.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 200742.EFHEfNzL (rustfmt), 200742.cSpljK0s (9 CLI), 200823.Kl3MHAGw (AppSearch), 200823.LqD4TZ6c e 200827.sFuLdt17 (build dashboard e CLI), 200833.IjXPqfNd, sDMgtXQb e dmxwhvra (versões e PTY), 200840.e2Oa4Ciz (773 biblioteca, 18 ignorados), 200938.hlcPf8V3 e AWerZ0c4 (dois desses selecionados, Calculator e Counter), 200938.U4M72dIi e 200953.TXmp98Mp (Clippy keystore e padrão), 201001.hBu7ZRbF e 201006.T5FZz3Gq (16 dashboard e Clippy). Sem boot ou medição de desempenho.
+
 ## Build 81
 
 20/12/2026 · 0.10.4+81, ADR 078. Validação da sessão visual nas confirmações do ciclo de vida (G9.8g) e escrita ao fim do volume com preservação do cursor em pwrite64 (G11.13e). Mantidos os perfis, a restrição de prioridade e o caminho CLI até Metal.
