@@ -79,13 +79,21 @@ pub(crate) fn serve(
     channel: UnixStream,
     display: DisplayView,
     preview: Option<(AdmittedApp, UnixStream, Option<UnixStream>)>,
-    hosted: Option<HostedWindows>,
+    hosted: Option<super::WindowPublication>,
 ) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
     binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1100)?;
     let mut next_connection = DISPLAY_TOKEN + 1;
-    let managed = if let Some(hosted) = hosted {
+    let managed = if let Some(publication) = hosted {
+        if display.configuration().is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        publication
+            .registered
+            .send(())
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        let hosted = publication.plan;
         let root = next_connection;
         next_connection += 1;
         Some(Box::new(ManagedWindows {

@@ -160,6 +160,7 @@ fn start(conversation: &[Captured]) -> Start {
     assert_eq!([reader.i32().unwrap(), reader.i32().unwrap()], [0, 1]);
     let info = ProviderInfo::read_from(&mut reader).unwrap();
     Start {
+        compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
         pid: PID,
@@ -176,6 +177,49 @@ fn start(conversation: &[Captured]) -> Start {
         )),
         launch: (**launch).clone(),
     }
+}
+
+#[test]
+fn only_window_publication_consumes_the_compositor_registration() {
+    use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
+    let prepare = || {
+        let mut start = captured_start();
+        start.bind.services.retain(|(name, _)| name != "window");
+        let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut display = crate::display::private_display(screen).unwrap();
+        start
+            .prepare_windows(VisualFixture::Counter.app(), &mut display, 1.)
+            .unwrap();
+        (start, display.windows.take().unwrap())
+    };
+    let (mut start, publication) = prepare();
+    publication.registered.send(()).unwrap();
+    start.wait_for_compositor(Duration::ZERO).unwrap();
+    assert_eq!(
+        start
+            .wait_for_compositor(Duration::ZERO)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotConnected
+    );
+    let (mut start, publication) = prepare();
+    drop(publication);
+    assert_eq!(
+        start
+            .wait_for_compositor(Duration::ZERO)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::BrokenPipe
+    );
+    let (mut start, publication) = prepare();
+    assert_eq!(
+        start
+            .wait_for_compositor(Duration::ZERO)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert!(publication.registered.send(()).is_err());
 }
 
 #[test]

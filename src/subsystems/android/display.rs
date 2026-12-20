@@ -52,14 +52,19 @@ impl DisplayConfiguration {
     }
 }
 
+/// One startup handoff. Registration only signals when to try the
+/// authorized Binder lookup. It conveys no object or access right.
+pub(crate) struct WindowPublication {
+    pub(crate) app: super::admission::AdmittedApp,
+    pub(crate) plan: window_manager::HostedWindows,
+    pub(crate) registered: std::sync::mpsc::SyncSender<()>,
+}
+
 /// Unique, non-cloneable grant. Moving it into the authenticated endpoint
 /// binds its lifetime to that channel, including an incomplete handshake.
 pub struct PrivateDisplay {
     // Moved once into the compositor after broker authorization.
-    pub(crate) windows: Option<(
-        super::admission::AdmittedApp,
-        Box<window_manager::HostedWindows>,
-    )>,
+    pub(crate) windows: Option<Box<WindowPublication>>,
     pub(crate) preview: Option<(UnixStream, Option<UnixStream>)>,
     identity: [u8; 16],
     configuration: DisplayConfiguration,

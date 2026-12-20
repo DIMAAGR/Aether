@@ -549,7 +549,7 @@ mod publication_tests {
         let mut duplicate =
             ActivityAuthority::new(&publisher, captured_start(), Box::new(|_, _, _| -1));
         assert_eq!(
-            duplicate.publish_window().unwrap_err().kind(),
+            duplicate.publish_window(Duration::ZERO).unwrap_err().kind(),
             ErrorKind::AlreadyExists
         );
         start.bind.services.retain(|(name, _)| name != "window");
@@ -564,14 +564,6 @@ mod publication_tests {
         assert!(clean.prepare_windows(app, &mut plan, f32::NAN).is_err());
         assert!(clean.prepare_windows(other, &mut plan, 1.).is_err());
         assert!(plan.windows.is_none());
-        clean.prepare_windows(app, &mut plan, 1.).unwrap();
-        assert_eq!(
-            clean
-                .prepare_windows(app, &mut plan, 1.)
-                .unwrap_err()
-                .kind(),
-            ErrorKind::AlreadyExists
-        );
         let mut revoked = crate::display::private_display(screen).unwrap();
         revoked.revocation().revoke();
         assert_eq!(
@@ -581,6 +573,14 @@ mod publication_tests {
                 .kind(),
             ErrorKind::NotConnected
         );
+        clean.prepare_windows(app, &mut plan, 1.).unwrap();
+        assert_eq!(
+            clean
+                .prepare_windows(app, &mut plan, 1.)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::AlreadyExists
+        );
         let mut ready = ActivityAuthority::new(&publisher, clean, Box::new(|_, _, _| -1));
         let _owner = ready.arm_finish(Duration::from_secs(15)).unwrap();
         assert!(ready.run_until_destroyed().is_err());
@@ -589,7 +589,7 @@ mod publication_tests {
         start.uid += 1;
         let mut invalid = ActivityAuthority::new(&publisher, start, Box::new(|_, _, _| -1));
         assert_eq!(
-            invalid.publish_window().unwrap_err().kind(),
+            invalid.publish_window(Duration::ZERO).unwrap_err().kind(),
             ErrorKind::PermissionDenied
         );
     }

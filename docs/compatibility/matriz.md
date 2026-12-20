@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5m](../../tasks/evidencias/169/janelas-g12.md) · Apenas o publicador de window aguarda a conclusão dos dois registros do compositor e a confirmação de display ativo.
+
 [AET-169 · G12.5l](../../tasks/evidencias/169/janelas-g12.md) · Start prepara a projeção no display ativo antes de registrar a atividade e o supervisor só a move ao compositor após conferir o par e a política.
 
 [AET-169 · G12.5k](../../tasks/evidencias/169/janelas-g12.md) · A saudação dos dois endpoints locais exige o PID atual e a confirmação do processo pelo kernel do macOS.

@@ -125,6 +125,7 @@ pub(crate) struct Start {
     pub(crate) bind: BindApplication,
     /// The serialized system font map and its size.
     pub(crate) font_map: Option<(Arc<File>, u64)>,
+    pub(crate) compositor_registered: Option<std::sync::mpsc::Receiver<()>>,
     /// The launch item; the authority sets its tokens.
     pub(crate) launch: LaunchActivity,
     /// The settings provider (G8): its `ProviderInfo` from the image and
@@ -158,14 +159,14 @@ impl Start {
     /// Prepare before the supervisor starts. Registration needs the running
     /// manager, whereas the supervisor already needs the display grant.
     pub(crate) fn prepare_windows(
-        &self,
+        &mut self,
         app: AdmittedApp,
         display: &mut crate::android::display::PrivateDisplay,
         animator_scale: f32,
     ) -> io::Result<()> {
         self.check_window_start()?;
         self.host_principal(app)?;
-        if display.windows.is_some() {
+        if display.windows.is_some() || self.compositor_registered.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let configuration = display
@@ -177,8 +178,26 @@ impl Start {
             configuration,
             animator_scale,
         )?;
-        display.windows = Some((app, Box::new(windows)));
+        let (registered, ready) = std::sync::mpsc::sync_channel(1);
+        display.windows = Some(Box::new(crate::android::display::WindowPublication {
+            app,
+            plan: windows,
+            registered,
+        }));
+        self.compositor_registered = Some(ready);
         Ok(())
+    }
+
+    fn wait_for_compositor(&mut self, timeout: Duration) -> io::Result<()> {
+        use std::sync::mpsc::RecvTimeoutError;
+        self.compositor_registered
+            .take()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .recv_timeout(timeout)
+            .map_err(|error| match error {
+                RecvTimeoutError::Disconnected => io::ErrorKind::BrokenPipe.into(),
+                RecvTimeoutError::Timeout => io::ErrorKind::TimedOut.into(),
+            })
     }
 
     pub(crate) fn register(
@@ -325,11 +344,12 @@ impl ActivityAuthority<'_, HostService> {
         result.and(drained)
     }
 
-    pub(crate) fn publish_window(&mut self) -> io::Result<()> {
+    pub(crate) fn publish_window(&mut self, timeout: Duration) -> io::Result<()> {
         if self.state != State::Starting {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         self.start.check_window_start()?;
+        self.start.wait_for_compositor(timeout)?;
         let window = crate::android::display::window_manager::publish(self.app)?;
         self.start
             .bind

@@ -654,7 +654,10 @@ pub(crate) fn supervise(
         if grant.windows.is_some() && !grant.active() {
             return Err(io::ErrorKind::NotConnected.into());
         }
-        authority.authorize_display(owner, grant.windows.as_ref().map(|(app, _)| *app))?;
+        authority.authorize_display(
+            owner,
+            grant.windows.as_ref().map(|publication| publication.app),
+        )?;
     }
     let compositor = if property_channel.is_some() {
         display
@@ -673,7 +676,7 @@ pub(crate) fn supervise(
                 } else {
                     None
                 };
-                let windows = display.windows.take().map(|(_, plan)| plan);
+                let windows = display.windows.take();
                 UnixStream::pair()
                     .map(|(server, client)| (display.view(), server, client, preview, windows))
             })
