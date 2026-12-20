@@ -47,12 +47,13 @@ impl<'a> Reader<'a> {
 
 pub(super) type Records<'a> = BTreeMap<&'a [u8], Attributes<'a>>;
 
+#[cfg(any(test, feature = "keystore"))]
 pub(super) fn named_records<'a>(
     bytes: &'a [u8],
     element: &[u8],
     parent: Option<&[u8]>,
 ) -> io::Result<Records<'a>> {
-    read_records(bytes, element, parent, None)
+    read_records(bytes, element, parent, None, None)
 }
 
 /// A consumer without component-level overrides must not silently discard
@@ -64,9 +65,21 @@ pub(super) fn flat_record<'a>(
     parent: &[u8],
     name: &[u8],
 ) -> io::Result<Attributes<'a>> {
-    read_records(bytes, element, Some(parent), Some(name))?
+    read_records(bytes, element, Some(parent), Some(name), None)?
         .remove(name)
         .ok_or(io::ErrorKind::NotFound.into())
+}
+
+/// SettingsState writes a second top-level section for banned namespace
+/// hashes. It is metadata for writes, never a source of setting values.
+pub(super) fn settings_records(bytes: &[u8]) -> io::Result<Records<'_>> {
+    read_records(
+        bytes,
+        b"setting",
+        Some(b"settings"),
+        None,
+        Some((b"namespaceHashes", b"namespaceHash")),
+    )
 }
 
 fn read_records<'a>(
@@ -74,6 +87,7 @@ fn read_records<'a>(
     element: &[u8],
     parent: Option<&[u8]>,
     flat: Option<&[u8]>,
+    trailer: Option<(&[u8], &[u8])>,
 ) -> io::Result<Records<'a>> {
     let mut input = Reader {
         bytes: bytes.strip_prefix(b"ABX\0").ok_or(INVALID)?,
@@ -82,6 +96,7 @@ fn read_records<'a>(
     let mut stack: Vec<(&[u8], Attributes, bool)> = Vec::new();
     let mut records = BTreeMap::new();
     let mut root = false;
+    let mut metadata = false;
     while !input.bytes.is_empty() {
         let token = input.take(1)?[0];
         match token {
@@ -90,10 +105,22 @@ fn read_records<'a>(
             0x32 => {
                 let tag = input.intern()?;
                 if stack.is_empty() {
-                    if parent.is_some_and(|expected| root || tag != expected) {
-                        return Err(INVALID.into());
+                    if let Some(expected) = parent {
+                        if !root && tag != expected {
+                            return Err(INVALID.into());
+                        }
+                        if root {
+                            if metadata || trailer.map(|(section, _)| section) != Some(tag) {
+                                return Err(INVALID.into());
+                            }
+                            metadata = true;
+                        }
                     }
                     root = true;
+                } else if metadata
+                    && (stack.len() != 1 || trailer.map(|(_, entry)| entry) != Some(tag))
+                {
+                    return Err(INVALID.into());
                 }
                 if stack.len() >= 256 {
                     return Err(INVALID.into());
@@ -108,7 +135,7 @@ fn read_records<'a>(
                 if input.intern()? != tag {
                     return Err(INVALID.into());
                 }
-                if tag != element || (parent.is_some() && stack.len() != 1) {
+                if metadata || tag != element || (parent.is_some() && stack.len() != 1) {
                     continue;
                 }
                 let name = fields.get(b"name".as_slice()).ok_or(INVALID)?.1;
@@ -145,6 +172,25 @@ fn read_records<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn settings_metadata_is_optional_and_cannot_introduce_rows() {
+        let base = b"ABX\0\x10\x32\xff\xff\0\x08settings\x33\0\0";
+        let hashes = b"\x32\xff\xff\0\x0fnamespaceHashes";
+        let hash = b"\x32\xff\xff\0\x0dnamespaceHash\x2f\xff\xff\0\x09namespace\0\x01a\x2f\xff\xff\0\x0abannedHash\0\x011\x33\0\x02";
+        let injected = b"\x32\xff\xff\0\x07setting\x2f\xff\xff\0\x04name\0\x01a\x33\0\x02";
+        let end = b"\x33\0\x01\x11";
+        for body in [b"".as_slice(), hash] {
+            let data = [base.as_slice(), hashes, body, end].concat();
+            assert!(settings_records(&data).unwrap().is_empty());
+            assert!(named_records(&data, b"setting", Some(b"settings")).is_err());
+        }
+        for extra in [injected.as_slice(), b"\x33\0\x01\x32\0\x01", b"\x32\0\x01"] {
+            let data = [base.as_slice(), hashes, extra, end].concat();
+            assert!(settings_records(&data).is_err());
+        }
+        assert!(settings_records(&[base.as_slice(), hashes].concat()).is_err());
+    }
+
     #[test]
     fn opaque_names_and_duplicate_records() {
         let prefix = b"ABX\0\x10\x32\xff\xff\0\x01r";

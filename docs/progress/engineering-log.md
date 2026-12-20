@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Font map delivery G12.4l (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The settings reader handles the optional r1 namespace metadata section. All twelve installed tables parsed in a read-only inspection. Gated the generic entry point after a dead-code warning in the featureless build. 620 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Font map delivery G12.4k (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The initial binding resolves non-null DeviceConfig overrides per observed key before conversion, including overrides without a base value. 619 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
