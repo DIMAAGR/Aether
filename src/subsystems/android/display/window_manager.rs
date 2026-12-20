@@ -192,6 +192,13 @@ impl<'a, A: App> WindowManager<'a, A> {
         self.windows.shown_connection()
     }
 
+    pub(super) fn target_connection(
+        &mut self,
+        target: &super::scene::InputWindow,
+    ) -> io::Result<&mut super::input_dispatcher::Connection> {
+        self.windows.target_connection(target)
+    }
+
     pub(super) fn owns(&self, node: u64) -> bool {
         node == self.root || self.session(node).is_some()
     }

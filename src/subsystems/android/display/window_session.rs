@@ -289,6 +289,32 @@ impl<'a, A: App> WindowSessions<'a, A> {
         Ok(current.map(|window| &mut window.connection))
     }
 
+    pub(super) fn target_connection(
+        &mut self,
+        target: &scene::InputWindow,
+    ) -> io::Result<&mut Connection> {
+        let sink = &target.sink;
+        let channel = sink
+            .endpoint
+            .channel()
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let mut shown = self.windows.iter_mut().filter(|window| window.shown);
+        let window = shown.next().ok_or(io::ErrorKind::NotConnected)?;
+        if shown.next().is_some()
+            || window.app.surface != target.layer
+            || window.app.container != channel.crop
+            || window.pid != sink.pid
+            || window.uid != sink.uid
+            || window.package != channel.package
+            || channel.handles != [0; 3]
+            || channel.panel
+            || window.connection.broken()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(&mut window.connection)
+    }
+
     pub(super) fn owns_handle(&self, handle: u32) -> bool {
         self.processes
             .iter()

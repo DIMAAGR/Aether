@@ -2,8 +2,10 @@
 //! here: the producer has already completed CPU writes. The Metal endpoint
 //! reports the frame number only after the drawable is actually presented.
 use super::*;
+mod input;
 mod panel;
 use crate::platforms::{memory::file::readonly_shm, unix_rights};
+use input::{Event, Keys};
 pub(super) use panel::Panel;
 use scene_wire::drawing::Frame;
 use std::{
@@ -38,6 +40,7 @@ fn resize(message: i64, producer: u32, full: [i32; 2]) -> Option<([i32; 2], [u8;
     Some(([w, h], packet))
 }
 
+const FLAG_NOT_TOUCHABLE: i32 = 0x10;
 type Credit = Option<Arc<File>>;
 // The drawing parser admits 32 callbacks per transaction. Past that a newer
 // frame waits behind the queued one instead of inheriting its callbacks.
@@ -108,8 +111,8 @@ pub(super) struct Queue {
     in_flight: Option<i64>,
     receipt: [u8; 8],
     filled: usize,
-    gesture: bool,
-    keys: u128,
+    gesture: Option<i64>,
+    keys: Keys,
     closing: bool,
     finish_sent: bool,
 }
@@ -136,7 +139,7 @@ impl Queue {
         self.waiting.map(|input| input.until)
     }
 
-    pub(super) fn new(frame: &Frame) -> Self {
+    pub(super) fn new(frame: &Frame, local: bool) -> Self {
         Self {
             waiting: None,
             recent: VecDeque::new(),
@@ -155,8 +158,12 @@ impl Queue {
             in_flight: None,
             receipt: [0; 8],
             filled: 0,
-            gesture: false,
-            keys: 0,
+            gesture: None,
+            keys: if local {
+                Keys::Local(BTreeMap::new())
+            } else {
+                Keys::Remote(0)
+            },
             closing: false,
             finish_sent: false,
         }
@@ -484,12 +491,24 @@ impl SurfaceFlinger<'_> {
                     eprintln!("surfaceflinger: input refused focus={focused} expired={expired}");
                     return Ok(());
                 }
-                match admission(
-                    &self.listeners,
-                    display,
-                    &scene.windows,
-                    waiting.map(|event| event.update),
-                ) {
+                let local = match &mut self.managed {
+                    Some(WindowSlot::Ready(manager)) if waiting.is_none() => {
+                        Some(manager.target_connection(window)?)
+                    }
+                    Some(_) => return Err(io::ErrorKind::PermissionDenied.into()),
+                    None => None,
+                };
+                let authorization = if local.is_some() {
+                    Admission::Ready
+                } else {
+                    admission(
+                        &self.listeners,
+                        display,
+                        &scene.windows,
+                        waiting.map(|event| event.update),
+                    )
+                };
+                match authorization {
                     Admission::Await(update) => {
                         queue.waiting = Some(waiting.unwrap_or_else(|| {
                             eprintln!("surfaceflinger: awaiting input update={update}");
@@ -515,16 +534,27 @@ impl SurfaceFlinger<'_> {
                     }
                 }
                 if let Some((extent, packet)) = resize(message, producer, full) {
-                    if !queue.gesture && queue.requested.is_none() && queue.displayed != extent {
+                    if queue.gesture.is_none()
+                        && queue.requested.is_none()
+                        && queue.displayed != extent
+                    {
                         input.write_all(&packet)?;
                         queue.requested = Some(extent);
                         eprintln!("surfaceflinger: resize producer={producer} extent={extent:?}");
                     }
                     return Ok(());
                 }
-                let packet = match (message as u64 >> 32) as u8 {
-                    4 | 5 => keyboard(message, producer, &mut queue.keys),
-                    _ if queue.requested.is_none() => {
+                let time = if local.is_some() { now()? } else { 0 };
+                let event = match (message as u64 >> 32) as u8 {
+                    4 | 5 => keyboard(message, producer, &mut queue.keys, time),
+                    _ if queue.requested.is_none()
+                        && (local.is_none()
+                            || window
+                                .sink
+                                .endpoint
+                                .channel()
+                                .is_some_and(|c| c.flags & FLAG_NOT_TOUCHABLE == 0)) =>
+                    {
                         let [w, h] = queue.displayed;
                         let x = (message & 65535) * i64::from(w) / i64::from(full[0]);
                         let y = ((message >> 16) & 65535) * i64::from(h) / i64::from(full[1]);
@@ -534,16 +564,24 @@ impl SurfaceFlinger<'_> {
                             display,
                             window.region,
                             &mut queue.gesture,
+                            time,
                         )
                     }
                     _ => None,
                 };
-                let Some(packet) = packet else {
+                let Some(event) = event else {
                     eprintln!("surfaceflinger: invalid gesture");
                     return Ok(());
                 };
-                input.write_all(&packet)?;
-                timing("gesture", id, ("action", i64::from(packet[0])), None);
+                if let Some(channel) = local {
+                    channel.publish(
+                        &event.local(window.inverse_scale)?,
+                        std::time::Instant::now(),
+                    )?;
+                } else {
+                    input.write_all(&event.packet(producer))?;
+                }
+                timing("gesture", id, ("action", i64::from(event.action)), None);
                 return Ok(());
             }
             if message >= panel::TAG {
@@ -692,7 +730,7 @@ impl SurfaceFlinger<'_> {
 
 // A small hardware keyboard contract. Preserve OS shortcuts on the Mac.
 // Translate scalar values and AppKit function keys only after focus validation.
-fn keyboard(message: i64, pid: u32, held: &mut u128) -> Option<[u8; 13]> {
+fn keyboard(message: i64, pid: u32, held: &mut Keys, time: i64) -> Option<Event> {
     let bits = message as u64;
     let action = (bits >> 32) as u8;
     if pid == 0 || bits >> 40 != 1 << 23 || !matches!(action, 4 | 5) || bits & 0xfffc0000 != 0 {
@@ -749,17 +787,14 @@ fn keyboard(message: i64, pid: u32, held: &mut u128) -> Option<[u8; 13]> {
         }
         _ => return None,
     };
-    let mask = 1_u128 << code;
-    if (*held & mask == 0) != (action == 4) {
-        return None;
-    }
-    *held ^= mask;
-    let mut packet = [0; 13];
-    packet[0] = action;
-    packet[1..5].copy_from_slice(&pid.to_be_bytes());
-    packet[5..9].copy_from_slice(&code.to_be_bytes());
-    packet[12] = shift;
-    Some(packet)
+    let down_time = held.transition(code, action == 4, time)?;
+    Some(Event {
+        action,
+        x: code,
+        y: u32::from(shift),
+        down_time,
+        time,
+    })
 }
 
 #[test]
@@ -773,25 +808,27 @@ fn punctuation_uses_the_virtual_key_map() {
         (63, 76, 1),
         (64, 9, 1),
     ] {
-        let packet = keyboard(i64::MIN | (4 << 32) | scalar, 1, &mut 0).unwrap();
+        let packet = keyboard(i64::MIN | (4 << 32) | scalar, 1, &mut Keys::Remote(0), 0)
+            .unwrap()
+            .packet(1);
         assert_eq!((packet[8], packet[12]), (code, shift));
     }
 }
 
 #[test]
 fn keyboard_requires_ordered_key_pairs_and_preserves_shift() {
-    let mut held = 0;
+    let mut held = Keys::Remote(0);
     let down = i64::MIN | (4 << 32) | (1 << 16) | 0xf702;
     let up = down | (1 << 32);
-    assert!(keyboard(up, 1, &mut held).is_none());
+    assert!(keyboard(up, 1, &mut held, 0).is_none());
     assert_eq!(
-        keyboard(down, 1, &mut held).unwrap()[5..],
+        keyboard(down, 1, &mut held, 0).unwrap().packet(1)[5..],
         [0, 0, 0, 21, 0, 0, 0, 1]
     );
-    assert!(keyboard(down, 1, &mut held).is_none());
-    assert!(keyboard(up, 1, &mut held).is_some());
-    assert_eq!(held, 0);
-    assert!(keyboard(down | (1 << 22), 1, &mut held).is_none());
+    assert!(keyboard(down, 1, &mut held, 0).is_none());
+    assert!(keyboard(up, 1, &mut held, 0).is_some());
+    assert!(matches!(held, Keys::Remote(0)));
+    assert!(keyboard(down | (1 << 22), 1, &mut held, 0).is_none());
 }
 
 // The native window supplies normalized Q16 coordinates. The compositor
@@ -802,8 +839,9 @@ fn gesture(
     pid: u32,
     display: DisplayConfiguration,
     region: [i32; 4],
-    active: &mut bool,
-) -> Option<[u8; 13]> {
+    active: &mut Option<i64>,
+    time: i64,
+) -> Option<Event> {
     let bits = message as u64;
     if bits >> 40 != 1 << 23 || pid == 0 {
         return None;
@@ -812,48 +850,54 @@ fn gesture(
     let x = (((bits & 65535) * u64::from(display.width)) >> 16) as i32;
     let y = ((((bits >> 16) & 65535) * u64::from(display.height)) >> 16) as i32;
     if action > 3
-        || (action == 0) == *active
+        || (action == 0) == active.is_some()
         || !(region[0]..region[2]).contains(&x)
         || !(region[1]..region[3]).contains(&y)
     {
         return None;
     }
-    *active = matches!(action, 0 | 2);
-    let mut packet = [0; 13];
-    packet[0] = action;
-    packet[1..5].copy_from_slice(&pid.to_be_bytes());
-    packet[5..9].copy_from_slice(&x.to_be_bytes());
-    packet[9..].copy_from_slice(&y.to_be_bytes());
-    Some(packet)
+    let down_time = active.unwrap_or(time);
+    *active = matches!(action, 0 | 2).then_some(down_time);
+    Some(Event {
+        action,
+        x: x as u32,
+        y: y as u32,
+        down_time,
+        time,
+    })
 }
 
 #[test]
 fn coordinates_and_order_are_scoped_to_the_authorized_region() {
     let display = DisplayConfiguration::new(1080, 2400, 420).unwrap();
     let full = [0, 0, 1080, 2400];
-    let mut active = false;
+    let mut active = None;
     let center = i64::MIN | 0x80008000;
-    assert!(gesture(center, 7, display, [0, 0, 1, 1], &mut active).is_none());
-    let down = gesture(center, 7, display, full, &mut active).unwrap();
+    assert!(gesture(center, 7, display, [0, 0, 1, 1], &mut active, 0).is_none());
+    let down = gesture(center, 7, display, full, &mut active, 0)
+        .unwrap()
+        .packet(7);
     assert_eq!(down[5..9], 540_i32.to_be_bytes());
     assert_eq!(down[9..], 1200_i32.to_be_bytes());
-    assert!(gesture(center, 7, display, full, &mut active).is_none());
-    assert!(gesture(center | (3 << 32), 7, display, full, &mut active).is_some());
-    assert!(!active);
-    assert!(gesture(center | (1 << 32), 7, display, full, &mut active).is_none());
+    assert!(gesture(center, 7, display, full, &mut active, 0).is_none());
+    assert!(gesture(center | (3 << 32), 7, display, full, &mut active, 0).is_some());
+    assert!(active.is_none());
+    assert!(gesture(center | (1 << 32), 7, display, full, &mut active, 0).is_none());
 }
 
 #[test]
 fn normalized_touches_use_display_coordinates_before_region_checks() {
     for (w, h) in [(1360, 768), (721, 1281), (16384, 16384)] {
         let display = DisplayConfiguration::new(w, h, 240).unwrap();
-        let mut active = false;
+        let mut active = None;
         let (x, y) = ((w / 2) as i32, (h / 2) as i32);
         let center = i64::MIN | 0x80008000;
-        assert!(gesture(center, 17, display, [0, 0, x, y], &mut active).is_none());
-        assert!(!active);
+        assert!(gesture(center, 17, display, [0, 0, x, y], &mut active, 0).is_none());
+        assert!(active.is_none());
         let region = [x, y, w as i32, h as i32];
-        let down = gesture(center, 17, display, region, &mut active).unwrap();
+        let down = gesture(center, 17, display, region, &mut active, 0)
+            .unwrap()
+            .packet(17);
         assert_eq!(down[5..9], x.to_be_bytes());
         assert_eq!(down[9..], y.to_be_bytes());
         let up = gesture(
@@ -862,11 +906,13 @@ fn normalized_touches_use_display_coordinates_before_region_checks() {
             display,
             region,
             &mut active,
+            0,
         )
-        .unwrap();
+        .unwrap()
+        .packet(17);
         assert_eq!(up[5..9], (w - 1).to_be_bytes());
         assert_eq!(up[9..], (h - 1).to_be_bytes());
-        assert!(!active);
+        assert!(active.is_none());
     }
 }
 
@@ -975,7 +1021,7 @@ mod tests {
         assert!(resize(packet(1200, 750), 1, [1080, 2400]).is_none());
         assert!(resize(packet(1080, 2400), 1, [1080, 2400]).is_some());
         let (size, _) = resize(packet(1200, 750), 1, full).unwrap();
-        let mut q = Queue::new(&frame(1, 1));
+        let mut q = Queue::new(&frame(1, 1), false);
         let file = File::open("/dev/null").unwrap();
         let landscape = || Frame {
             height: 750,
@@ -1003,7 +1049,7 @@ mod tests {
 
     #[test]
     fn allocation_owns_one_descriptor_until_last_frame_retires() {
-        let mut q = Queue::new(&frame(7, 1));
+        let mut q = Queue::new(&frame(7, 1), false);
         let reader = File::open("/dev/null").unwrap();
         q.enqueue(frame(7, 1), Some(&reader)).unwrap();
         drop(reader);
@@ -1022,7 +1068,7 @@ mod tests {
     #[test]
     fn cache_is_local_and_cannot_reuse_a_presented_or_pending_buffer() {
         let file = File::open("/dev/null").unwrap();
-        let mut q = Queue::new(&frame(7, 1));
+        let mut q = Queue::new(&frame(7, 1), false);
         q.enqueue(frame(7, 1), Some(&file)).unwrap();
         assert!(q.enqueue(frame(7, 2), None).is_err());
         q.frames.clear();
@@ -1048,13 +1094,17 @@ mod tests {
             assert!(q.enqueue(f, None).is_err());
         }
         q.enqueue(frame(7, 3), None).unwrap();
-        assert!(Queue::new(&frame(7, 1)).enqueue(frame(7, 3), None).is_err());
+        assert!(
+            Queue::new(&frame(7, 1), false)
+                .enqueue(frame(7, 3), None)
+                .is_err()
+        );
     }
 
     #[test]
     fn only_unoffered_frames_are_superseded_and_their_callbacks_survive() {
         let file = File::open("/dev/null").unwrap();
-        let mut q = Queue::new(&frame(1, 1));
+        let mut q = Queue::new(&frame(1, 1), false);
         assert!(q.enqueue(frame(1, 1), Some(&file)).unwrap().is_empty());
         assert!(q.enqueue(frame(2, 2), Some(&file)).unwrap().is_empty());
         // The front frame stays even when it has not been offered yet.
@@ -1087,7 +1137,7 @@ mod tests {
     #[test]
     fn a_full_callback_set_waits_instead_of_superseding() {
         let file = File::open("/dev/null").unwrap();
-        let mut q = Queue::new(&frame(1, 1));
+        let mut q = Queue::new(&frame(1, 1), false);
         q.enqueue(frame(1, 1), Some(&file)).unwrap();
         let many = |buffer, number: i64| Frame {
             callbacks: (0..20).map(|i| (number * 100 + i, 0)).collect(),
@@ -1104,7 +1154,7 @@ mod tests {
 
     #[test]
     fn a_previous_released_at_latch_can_return_but_a_held_one_cannot() {
-        let mut q = Queue::new(&frame(7, 1));
+        let mut q = Queue::new(&frame(7, 1), false);
         q.enqueue(frame(7, 1), Some(&File::open("/dev/null").unwrap()))
             .unwrap();
         q.frames.clear();
@@ -1155,7 +1205,7 @@ mod tests {
 
     #[test]
     fn finish_waits_for_admitted_frames_and_is_delivered_once() {
-        let mut q = Queue::new(&frame(2, 4));
+        let mut q = Queue::new(&frame(2, 4), false);
         assert!(!q.ready_to_finish());
         q.enqueue(frame(2, 4), Some(&File::open("/dev/null").unwrap()))
             .unwrap();
@@ -1174,7 +1224,7 @@ mod tests {
     fn only_a_complete_matching_receipt_can_advance_the_display() {
         let (mut socket, mut sender) = UnixStream::pair().unwrap();
         socket.set_nonblocking(true).unwrap();
-        let mut q = Queue::new(&frame(2, 4));
+        let mut q = Queue::new(&frame(2, 4), false);
         q.enqueue(frame(2, 4), Some(&File::open("/dev/null").unwrap()))
             .unwrap();
         sender.write_all(&4_i64.to_le_bytes()).unwrap();

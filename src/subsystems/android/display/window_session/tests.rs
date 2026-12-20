@@ -284,6 +284,13 @@ fn the_counter_adds_lays_out_draws_and_removes_its_window() {
     assert_eq!(scene.windows[0].inverse_scale, 1. / 0.9);
     assert_eq!(scene.windows[0].sink.pid, PID);
     assert!(bench.windows.permits_input(&scene.windows[0]));
+    let mut stale = scene.windows[0].clone();
+    assert!(bench.sessions.target_connection(&stale).is_ok());
+    stale.sink.pid += 1;
+    assert!(bench.sessions.target_connection(&stale).is_err());
+    stale.sink.pid = PID;
+    stale.layer = app_window.container;
+    assert!(bench.sessions.target_connection(&stale).is_err());
     let packet = client.receive(&mut buffer, false).unwrap().unwrap();
     assert_eq!(packet.count, 16);
     let event_id = i32::from_le_bytes(buffer[8..12].try_into().unwrap());

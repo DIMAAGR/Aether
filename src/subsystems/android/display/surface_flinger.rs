@@ -587,7 +587,7 @@ impl SurfaceFlinger<'_> {
         let dropped = if let Some(queue) = self.pending.get_mut(&id) {
             queue.enqueue_charged(frame, reader, credit)?
         } else {
-            let mut queue = Queue::new(&frame);
+            let mut queue = Queue::new(&frame, self.managed.is_some());
             let dropped = queue.enqueue_charged(frame, reader, credit)?;
             self.binder
                 .watch(queue.listener, PRODUCER_DEATH | id.sequence() as u64)?;
