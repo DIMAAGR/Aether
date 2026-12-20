@@ -15,7 +15,9 @@
 //! `UnsupportedOperationException` and logged as `unanswered`.
 use super::{
     bind::{self, BindApplication},
-    transaction::{self, Item, LaunchActivity, Token},
+    configuration::Configuration,
+    intent::Intent,
+    transaction::{self, ActivityWindowInfo, Item, LaunchActivity, Token},
 };
 use crate::subsystems::android::{
     binder::{
@@ -210,13 +212,22 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         let bind = &self.start.bind;
         let launch = &self.start.launch;
         let component = &launch.info.component;
+        let same_target = launch
+            .intent
+            .component
+            .as_ref()
+            .is_some_and(|(pkg, class)| {
+                pkg == &bind.package_name
+                    && !class.is_empty()
+                    && component.item.name.as_ref() == Some(class)
+            });
         if !(10_000..=19_999).contains(&self.start.uid)
             || u32::try_from(bind.info.uid).ok() != Some(self.start.uid)
             || bind.info.item.package_name.as_deref() != Some(&bind.package_name)
             || component.application.uid != bind.info.uid
             || component.application.item.package_name != bind.info.item.package_name
             || component.item.package_name != bind.info.item.package_name
-            || !matches!(&launch.intent.component, Some((pkg,class)) if pkg==&bind.package_name && !class.is_empty() && component.item.name.as_ref()==Some(class))
+            || !same_target
         {
             return Err(Refusal::Exception(
                 EX_SECURITY,
@@ -541,7 +552,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
 
 /// ActivityRecord.computeTaskAffinity runs on the launch copy, leaving the
 /// package declaration and the bound application untouched.
-pub(crate) fn launch_info(
+fn launch_info(
     manifest: &Manifest,
     app: &ApplicationInfo,
     low_ram: bool,
@@ -554,6 +565,44 @@ pub(crate) fn launch_info(
         }
     }
     Ok(info)
+}
+
+/// First fullscreen launch on the default device. The record identity is
+/// session-owned. Only the shell referrer can be disclosed in this profile,
+/// after the caller has applied the package visibility check. The authority
+/// installs its own Binder nodes when scheduling, never from the caller.
+pub(crate) fn initial_launch(
+    manifest: &Manifest,
+    bind: &BindApplication,
+    ident: i32,
+    low_ram: bool,
+    shell_visible: bool,
+    override_config: Configuration,
+    window: ActivityWindowInfo,
+) -> io::Result<LaunchActivity> {
+    if bind.package_name != manifest.package {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let info = launch_info(manifest, &bind.info, low_ram)?;
+    Ok(LaunchActivity {
+        intent: Intent::launcher(&info)?,
+        ident,
+        info,
+        config: bind.config.clone(),
+        override_config,
+        device_id: 0,
+        referrer: shell_visible.then(|| "com.android.shell".to_owned()),
+        proc_state: PROCESS_STATE_CACHED_EMPTY,
+        forward: true,
+        launched_from_bubble: false,
+        window,
+        token: Token::Null,
+        assist_token: Token::Null,
+        activity_client_controller: Token::Null,
+        shareable_activity_token: Token::Null,
+        task_fragment_token: Token::Null,
+        initial_caller_info_access_token: Token::Null,
+    })
 }
 
 #[cfg(test)]

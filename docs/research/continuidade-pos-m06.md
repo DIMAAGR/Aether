@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.4f** sobre `6b0ae00c`. [Transação inicial](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) derivada no modelo. 588 aprovados, seis ignorados. Seguir com os conjuntos disabled e loggable de bindApplication a partir dos XML efetivos de AET-170.
+
 19/12 · **G12.4e** sobre `86084d54`. [Intent visual](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) conferido com #22 e controles locais. 587 aprovados, seis ignorados. Compor LaunchActivityItem usando o vínculo, a geometria e o referrer filtrado. Identidade dinâmica vem da sessão.
 
 19/12 · **G12.4d** sobre `ef705ad5`. [ActivityInfo](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) coincide com a captura G9. 585 aprovados, seis ignorados. Próximo passo projetar Intent e os campos da transação de lançamento, sem inventar identidade ou handles.

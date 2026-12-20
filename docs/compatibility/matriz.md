@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4f](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) · Reprodução unitária da conversa G9 com LaunchActivityItem derivado. O vínculo inicial ainda é entrada da captura.
+
 [AET-169 · G12.4e](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) · Intent visual do Counter reproduzido no modelo. Quatro modos de documento no perfil standard e recusas de identidade antes do vínculo. Sem despacho real.
 
 [AET-169 · G12.4d](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) · ActivityInfo completo do Counter na captura G9 reproduzido em modelo local com o ApplicationInfo do vínculo. Abertura e perfis de manifesto mais amplos pendentes.

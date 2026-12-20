@@ -169,7 +169,24 @@ fn start(conversation: &[Captured]) -> Start {
 fn the_captured_conversation_is_reproduced() {
     let conversation = conversation();
     let app = Recorder::default();
-    let mut authority = ActivityAuthority::new(&app, start(&conversation), Box::new(|_, _, _| -1));
+    let mut plan = start(&conversation);
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    let layout = crate::android::display::DisplayConfiguration::new(1080, 2400, 420)
+        .unwrap()
+        .fullscreen(plan.bind.config.clone(), plan.launch.override_config.seq)
+        .unwrap();
+    let window = layout.window_info();
+    plan.launch = initial_launch(
+        &manifest,
+        &plan.bind,
+        plan.launch.ident,
+        false,
+        true,
+        layout.activity,
+        window,
+    )
+    .unwrap();
+    let mut authority = ActivityAuthority::new(&app, plan, Box::new(|_, _, _| -1));
     let mut answered = 0;
     for captured in &conversation {
         if captured.to_app {
@@ -409,7 +426,6 @@ fn launcher_matches_the_complete_captured_activity_info() {
 
 #[test]
 fn visual_intent_applies_the_document_mode_before_delivery() {
-    use crate::android::activity::intent::Intent;
     let plan = start(&conversation());
     let manifest = crate::android::package::inspection_for_tests::counter();
     let mut info = launch_info(&manifest, &plan.bind.info, false).unwrap();
@@ -451,4 +467,30 @@ fn launch_identity_cannot_redirect_the_bound_application() {
     let mut plan = start(&messages);
     plan.launch.intent.component = None;
     refused_before_watch(&messages, plan, EX_SECURITY);
+}
+
+#[test]
+fn a_hidden_shell_is_not_disclosed_in_the_initial_launch() {
+    let mut plan = start(&conversation());
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    let launch = |bind: &BindApplication| {
+        initial_launch(
+            &manifest,
+            bind,
+            42,
+            false,
+            false,
+            plan.launch.override_config.clone(),
+            plan.launch.window.clone(),
+        )
+    };
+    let item = launch(&plan.bind).unwrap();
+    assert_eq!(item.ident, 42);
+    assert_eq!(item.referrer, None);
+    assert_eq!(item.token, Token::Null);
+    plan.bind.package_name.push_str(".other");
+    assert_eq!(
+        launch(&plan.bind).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
 }

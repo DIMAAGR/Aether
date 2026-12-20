@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Initial transaction (19/12/2026)
+
+[Activity launch](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) now uses a derived launch item in the G9 conversation replay. The captured binding remains an input. Both Clippy profiles and 588 library tests passed, six ignored.
+
 ### AET-169 · Visual intent (19/12/2026)
 
 [Counter intent](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) matched G9 request 22. Mismatched identities were rejected before watching the app thread. 587 library tests passed, six ignored.

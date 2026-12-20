@@ -47,3 +47,9 @@ G12.4e sobre 86084d54. InstallActivityProbe.java 254–255 e o cliente nativo em
 Conferir antes do watch que a identidade da aplicação no lançamento e o componente explícito concordam com o vínculo. Na etapa D trocar UID, classe e pacote e verificar ausência de observação, serviço ou dados entregues à thread. Reversão local sem alteração do cliente de referência.
 
 Rustfmt dirigido 230834.Rb3UPDDK, biblioteca 230835.6OPljtrJ com 587 aprovados e seis ignorados, Clippy com e sem keystore 230925.gsaLukJ8 e 230939.Bm1NImp1. Comparação do Intent inteiro e controles unitários dos quatro modos e da identidade passaram.
+
+## Transação inicial
+
+G12.4f sobre 6b0ae00c. ActivityTaskSupervisor.java r1 931–939 (6a7487644a6ccc79) entrega o processo ainda em CACHED_EMPTY, identidade do registro, configurações, informações de janela e origem filtrada por ActivityRecord.java 10538–10545. No perfil visual com uma janela no dispositivo padrão, a autoridade monta o item com o Intent e ActivityInfo derivados e só atribui os próprios nós ao agendar. A composição ainda deve decidir a visibilidade do shell. Testes cobrem origem oculta e pacote divergente.
+
+A reprodução da conversa G9 agora fornece à autoridade o lançamento gerado, preservando a comparação das respostas e envios completos, bytes com referências Binder mascaradas e offsets. Permanecem entradas de laboratório o vínculo, a identidade efêmera do registro, sequência, visibilidade e perfil da tela. Rustfmt dirigido 231026.l6dj2vK6, biblioteca 231026.XYI8UjvQ com 588 aprovados e seis ignorados e Clippy com e sem keystore 231115.ueQwIOmO e 231124.CaxqJWJ4. Em D verificar os nós, o processo e a origem na sessão real.
