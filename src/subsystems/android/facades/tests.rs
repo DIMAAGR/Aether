@@ -595,3 +595,48 @@ fn config_observation_cannot_authorize_other_content_or_notify_writes() {
     assert_eq!(owner.reply_flags(CONTENT_NODE, 3), STATUS_CODE);
     assert!(app.watched.borrow().is_empty());
 }
+
+#[test]
+fn tracker_absence_is_scoped_to_the_no_ime_profile() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut args = Writer::default();
+    args.interface(INPUT_METHOD);
+    let query = call(INPUT_METHOD_NODE, 36, UID, &args.bytes, &[]);
+    let reply = owner.answer(None, &query);
+    assert!(reply.offsets.is_empty());
+    let mut reader = Reader::new(&reply.bytes);
+    assert_eq!(reader.i32().unwrap(), 0);
+    assert_eq!(reader.nullable_local_binder().unwrap(), None);
+    assert!(reader.is_empty());
+    assert_eq!(
+        exception(&owner.answer(
+            None,
+            &Call {
+                security_context: b"",
+                ..query
+            }
+        )),
+        EX_SECURITY
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            None,
+            &Call {
+                objects: &[0],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    assert_eq!(owner.reply_flags(INPUT_METHOD_NODE, 35), STATUS_CODE);
+    owner.profile.ime_selected = true;
+    assert_eq!(owner.reply_flags(INPUT_METHOD_NODE, 36), STATUS_CODE);
+    owner.profile.ime_selected = false;
+    args.i32(1);
+    assert_eq!(
+        exception(&owner.answer(None, &call(INPUT_METHOD_NODE, 36, UID, &args.bytes, &[]))),
+        EX_BAD_PARCELABLE
+    );
+    assert!(app.sent.borrow().is_empty());
+}

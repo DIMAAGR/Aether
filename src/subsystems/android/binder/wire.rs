@@ -234,6 +234,11 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
+    /// writeStrongBinder(null) has no object offset and undeclared stability.
+    pub(crate) fn null_binder(&mut self) {
+        self.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+    }
+
     pub(crate) fn handle(&mut self, offsets: &mut Vec<u64>, handle: u32) {
         offsets.push(self.bytes.len() as u64);
         self.i32(TYPE_HANDLE as i32)

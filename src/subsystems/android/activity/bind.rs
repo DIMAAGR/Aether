@@ -22,8 +22,6 @@ pub(crate) const DESCRIPTOR: &str = "android.app.IApplicationThread";
 pub(crate) const BIND_APPLICATION: u32 = 5;
 const VAL_STRING: i32 = 0;
 const VAL_IBINDER: i32 = 15;
-/// `BINDER_TYPE_BINDER`, as `writeStrongBinder(null)` writes it.
-const TYPE_BINDER: i32 = 0x7362_2a85;
 
 // ActivityManagerService.getCommonServicesLocked, in r1 insertion order.
 // This is a projection of already authorized handles, never a lookup list.
@@ -81,10 +79,6 @@ fn long_array(writer: &mut Writer, values: &[i64]) {
     for value in values {
         writer.i64(*value);
     }
-}
-
-fn null_binder(writer: &mut Writer) {
-    writer.i32(TYPE_BINDER).i32(0).i64(0).i64(0).i32(0);
 }
 
 impl BindApplication {
@@ -155,8 +149,8 @@ impl BindApplication {
         }
         // testName, profilerInfo, testArguments.
         writer.i32(0).i32(0).i32(0);
-        null_binder(&mut writer);
-        null_binder(&mut writer);
+        writer.null_binder();
+        writer.null_binder();
         // debugMode, enableBinderTracking, trackAllocation,
         // restrictedBackupMode, persistent.
         writer.i32(0).i32(0).i32(0).i32(0).i32(0);

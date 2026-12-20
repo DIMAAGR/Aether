@@ -28,7 +28,7 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
         assert_eq!(word(&mut r), expected);
     }
     let mut null = Writer::default();
-    null_binder(&mut null);
+    null.null_binder();
     for _ in 0..2 {
         assert_eq!(r.take(28).unwrap(), null.bytes);
     }

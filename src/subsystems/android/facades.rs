@@ -157,6 +157,7 @@ const GET_FOCUS_COLOR: u32 = 26;
 // IInputMethodManager.
 const ADD_INPUT_METHOD_CLIENT: u32 = 1;
 const START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC: u32 = 13;
+const GET_IME_TRACKER_SERVICE: u32 = 36;
 const IS_IME_TRACE_ENABLED: u32 = 25;
 // IInputMethodClient.
 const ON_START_INPUT_RESULT: u32 = 2;
@@ -261,7 +262,7 @@ fn no_ime(start_input_seq: i32) -> Parcel {
         .i32(1)
         .i32(ERROR_NO_IME);
     // No input method: a null strong binder.
-    writer.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+    writer.null_binder();
     // No accessibility sessions, no channel, no id, sequence -1, and the
     // spell checker is not suppressed.
     writer.i32(-1).i32(0).i32(-1).i32(-1).i32(0);
@@ -495,6 +496,23 @@ impl<'a, A: App> Facades<'a, A> {
             (INPUT_METHOD_NODE, START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC) => {
                 self.start_input(call, &mut request)?;
             }
+            (INPUT_METHOD_NODE, GET_IME_TRACKER_SERVICE) => {
+                if !crate::android::binder::FixturePrincipal::matches_visual_context(
+                    call.security_context,
+                ) {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "tracker outside session".into(),
+                    ));
+                }
+                finish(&request)?;
+                if !call.objects.is_empty() {
+                    return Err(malformed(io::ErrorKind::InvalidData.into()));
+                }
+                // With no selected IME there is no tracking endpoint. The r1
+                // invoker owns its empty token and skips tracker notifications.
+                reply.null_binder();
+            }
             (INPUT_METHOD_NODE, IS_IME_TRACE_ENABLED) => {
                 finish(&request)?;
                 reply.i32(0);
@@ -618,6 +636,7 @@ impl<'a, A: App> Facades<'a, A> {
                 ADD_INPUT_METHOD_CLIENT
                     | START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC
                     | IS_IME_TRACE_ENABLED
+                    | GET_IME_TRACKER_SERVICE
             ),
             CONNECTIVITY_NODE => code == GET_PROXY_FOR_NETWORK,
             NETWORK_MANAGEMENT_NODE => code == SET_UID_CLEARTEXT_NETWORK_POLICY,

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Report IME tracker absence in the QuickCore no-IME profile (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The no-IME session explicitly reports no tracking endpoint. Android r1 handles this case but its full service supplies a tracker. 739 release library tests passed, 17 ignored. Formatting and both Clippy configurations passed.
+
 ### AET-169 · Authorize read-only DeviceConfig observer lifetimes in QuickCore (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Fossify reached three distinct main-thread failures in manual build 74 runs. Added scoped immutable Settings observers. 738 release library tests passed, 17 ignored. Formatting and both Clippy configurations passed. Menu replay pending.
