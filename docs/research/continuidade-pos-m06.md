@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2h** sobre `ac2ce3f9`. [Inspeção de dados instalados sem reconciliação](../../tasks/evidencias/169/vinculo-g12.md), 649 aprovados e oito ignorados. G12.2i · exigir pedido privado na abertura, sem confundir com criação. O desbloqueio continua sob responsabilidade de IVold.
+
 20/12 · **G12.2g** sobre `178df6dc`. [Liberação após publicação](../../tasks/evidencias/169/vinculo-g12.md), 648 aprovados e oito ignorados. G12.2h · derivar createAppData do vínculo instalado e preservar o testemunho independente de installd.
 
 20/12 · **G9.8e** sobre `ec154c7d`. [Saída antes da associação Binder](../../tasks/evidencias/169/encerramento-g9.md), 647 aprovados e oito ignorados. G12.2g · impedir execução convidada antes da publicação e da transferência do controle de encerramento.

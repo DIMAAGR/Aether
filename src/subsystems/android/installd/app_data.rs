@@ -1,6 +1,9 @@
 //! Data directories of each app. Ported from `InstalldNativeService.cpp`,
 //! `utils.cpp` and `fs.cpp` of Android 15 r1.
 use super::{EPERM, Failure, seapp::SeappContexts, storage::Directory};
+use crate::android::{
+    admission::AdmittedApp, binder::FixturePrincipal, package::app_info::default_se_info,
+};
 use crate::subsystems::android::inode::{Identity, is_deleted_name};
 use std::{ffi::CStr, io};
 
@@ -28,6 +31,7 @@ const PROFILE_LABEL: &str = "u:object_r:user_profile_data_file:s0";
 
 // SELinux directory class, by permission number minus one.
 const DIRECTORY: u16 = 8;
+const GETATTR_SEARCH: u32 = (1 << 4) | (1 << 28);
 const CREATE: u32 = (1 << 3) | (1 << 4) | (1 << 5); // create, getattr, setattr
 const ADD_NAME: u32 = (1 << 2) | (1 << 25) | (1 << 28); // write, add_name, search
 const REMOVE_NAME: u32 = (1 << 2) | (1 << 26) | (1 << 28); // write, remove_name, search
@@ -124,6 +128,14 @@ fn shared_gid(app: u32) -> Option<u32> {
         FIRST_APP..=LAST_APP => Some(app - FIRST_APP + FIRST_SHARED_GID),
         0..FIRST_APP => Some(app),
         _ => None,
+    }
+}
+
+fn home_mode(target_sdk: i32) -> u32 {
+    if target_sdk >= MIN_RESTRICTED_HOME_SDK {
+        0o700
+    } else {
+        0o751
     }
 }
 
@@ -237,6 +249,37 @@ impl AppData<'_> {
         parent.remove_stage(name, &stage, apk)
     }
 
+    // Opening installed code never repairs ownership, walks app contents
+    // or reconciles SDK sandboxes. Both roots must already be usable.
+    #[cfg_attr(not(test), expect(dead_code, reason = "G12.2i private open receipt"))]
+    pub(super) fn installed_inodes(&self, app: AdmittedApp) -> io::Result<(u64, u64)> {
+        let uid = FixturePrincipal::VisualProbe(app).uid();
+        let sdk = i32::from(app.target_sdk());
+        let seinfo = format!("{}:complete", default_se_info(sdk));
+        let expected = Identity {
+            uid,
+            gid: uid,
+            mode: home_mode(sdk),
+            label: self.contexts.data_label(uid, &seinfo, app.package())?,
+        };
+        self.require(&expected.label, GETATTR_SEARCH)?;
+        let inspect = |path: &str| -> io::Result<u64> {
+            let parent = self.data.walk(path)?;
+            self.require(&parent.identity()?.label, GETATTR_SEARCH)?;
+            let dir = parent.open(app.package())?;
+            if dir.identity()? != expected {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            dir.inode()
+        };
+        let ce = inspect(&ce_path(0))?;
+        let de = inspect(&de_path(0))?;
+        if ce == 0 || de == 0 || ce == de {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok((ce, de))
+    }
+
     pub(super) fn create_app_data(&self, args: &CreateArgs) -> Created {
         let mut created = Created {
             ce_inode: -1,
@@ -325,10 +368,7 @@ impl AppData<'_> {
         let parent = self.data.walk(parent)?;
         let label = self.contexts.data_label(uid, &args.seinfo, &args.package)?;
         let existing = open_optional(&parent, &args.package)?.is_some();
-        let mode = match args.target_sdk >= MIN_RESTRICTED_HOME_SDK {
-            true => 0o700,
-            false => 0o751,
-        };
+        let mode = home_mode(args.target_sdk);
         let directory = self.prepare(&parent, &args.package, mode, uid, uid)?;
         let mut fresh = Vec::new();
         for name in ["cache", "code_cache"] {
@@ -726,6 +766,66 @@ mod tests {
         assert!(other.0.join("data/app/vmdl42.tmp").exists());
         reopened.data = layout::reopen(other.open()).unwrap();
         reopened.remove_stage(name, path).unwrap();
+    }
+
+    #[test]
+    fn installed_open_checks_both_existing_roots_without_repair() -> io::Result<()> {
+        let sandbox = Sandbox::new();
+        let mut service = app_data(&sandbox);
+        let app = crate::android::visual_fixture::VisualFixture::Counter.app();
+        let uid = FixturePrincipal::VisualProbe(app).uid();
+        let sdk = i32::from(app.target_sdk());
+        assert_eq!(
+            service.installed_inodes(app).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        let args = CreateArgs {
+            package: app.package().into(),
+            app: uid as i32,
+            target_sdk: sdk,
+            flags: STORAGE_DE | STORAGE_CE,
+            seinfo: format!("{}:complete", default_se_info(sdk)),
+            ..CreateArgs::default()
+        };
+        let created = service.create_app_data(&args);
+        created.status.unwrap();
+        let expected = (created.ce_inode as u64, created.de_inode as u64);
+        assert_eq!(service.installed_inodes(app)?, expected);
+        for path in [ce_path(0), de_path(0)] {
+            let dir = service.data.walk(&path)?.open(app.package())?;
+            let original = dir.identity()?;
+            for change in [
+                (|v: &mut Identity| v.uid += 1) as fn(&mut Identity),
+                |v| v.gid += 1,
+                |v| v.mode ^= 1,
+                |v| v.label.push_str(":c1"),
+            ] {
+                let mut invalid = original.clone();
+                change(&mut invalid);
+                dir.set_identity(&invalid)?;
+                assert_eq!(
+                    service.installed_inodes(app).unwrap_err().kind(),
+                    io::ErrorKind::PermissionDenied
+                );
+                assert_eq!(dir.identity()?, invalid);
+                dir.set_identity(&original)?;
+            }
+        }
+        for path in sandbox_paths(0, args.flags) {
+            let parent = service.data.walk(&path)?;
+            let dir = parent.create(app.package(), &parent.identity()?)?;
+            assert_eq!(service.installed_inodes(app)?, expected);
+            assert_eq!(parent.open(app.package())?.inode()?, dir.inode()?);
+        }
+        service.authorize = Box::new(|_, class, access| {
+            assert_eq!((class, access), (DIRECTORY, GETATTR_SEARCH));
+            Err(io::ErrorKind::PermissionDenied.into())
+        });
+        assert_eq!(
+            service.installed_inodes(app).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        Ok(())
     }
 
     fn args() -> CreateArgs {

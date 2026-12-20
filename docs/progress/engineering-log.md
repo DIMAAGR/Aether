@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Installed app data G12.2h (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Installed CE and DE verification checks policy and recorded identities without running reconciliation. Local tests preserve mismatches and SDK sandbox inodes. 649 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct worker release G12.2g (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Direct workers wait after confinement for service publication and handoff. A local pipe exercised release, cancellation and malformed input. 648 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
