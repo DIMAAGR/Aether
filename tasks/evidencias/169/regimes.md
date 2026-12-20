@@ -27,3 +27,11 @@ G6.7a sobre 3a999b0a, macOS ARM64, Android 15 r1. No volume travado do usuário 
 - O comando do Counter com quickcore e -l chegou ao UID 10009 da instalação local e recusou o início sem estado de usuário, código 3 esperado (225830.9TSCHMzp). O número pertence à fixture. Não há janela ou teste diferencial. Na etapa D variar versão, identidade do arquivo e estado de recuperação e exigir recusa sem processo ou troca de regime.
 - Biblioteca 225702.0TPKGRbk com 580 aprovados, seis ignorados e uma falha. A leitura não bloqueante imediatamente após drop do outro extremo devolveu WouldBlock em channel_export_excludes_file_rights_on_both_ends. Causa do atraso não isolada. Os dois testes de fechamento aguardam prontidão por até dois segundos e ainda exigem EOF real. Sem ajuste no transporte em produção.
 - Após ajuste dos testes, rustfmt 225851.kieE8zCD, biblioteca 581 aprovados e seis ignorados em 225852.oXoJRL9Y, Clippy com e sem keystore 225931.tti40yhc e 225940.gqbNzfGl, todos com saída zero.
+
+## Build 58
+
+G6.7b sobre b109dc14. Mesma máquina, usuário e comando do build 57. Um único IntegrityEnvironment confere as duas famílias de réplicas sob lease. O leitor do cache original continua sem pedir o conteúdo das restrições. No QuickCore, formar PackageState com a identidade conferida, ABI única do perfil ou ausente, tempos tipados e seInfo do SDK admitido (AET-170). No pkg do usuário 0, aceitar somente atributos conhecidos do recorte padrão, preservando stopped e recusando filhos como disabled-components. Não inferir permissão de início, nem gravar a transição de primeira abertura. A etapa D deve comparar a projeção e a persistência antes e depois do primeiro início e da atualização.
+
+- CLI 230111.CEVtqAlf, painel 230144.oMrMOuJE e versão 230156.gqnBcWDl. Counter 230156.wblr3f1P retornou UID 10009 e stopped=false e parou sem vínculo ou processo (saída esperada 3).
+- Rustfmt dirigido 230132.aFLDVgcx e 582 unitários da biblioteca aprovados, seis ignorados (230132.lAYJ8Uy2). Controles de instalação ausente, ocultação, suspensão, tipo, marcador de lançamento, atributo desconhecido e substituição por componente.
+- Clippy com e sem keystore 230221.vuAOEmrO e 230237.NA4smMFz. Painel 29/29 em 230244.spUAopj4.

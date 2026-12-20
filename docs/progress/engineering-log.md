@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Build 58 package state (19/12/2026)
+
+[Read-only admission](../../tasks/evidencias/169/regimes.md#build-58) recovered the installed Counter state for user 0 and stopped before process creation. Both release builds, both Clippy profiles, 582 library tests and 29 dashboard tests passed. Six library tests were ignored. No launch or persistence claim.
+
 ### AET-169 · Build 57 installed identity (19/12/2026)
 
 [QuickCore admission](../../tasks/evidencias/169/regimes.md#build-57) matched the installed Counter UID and base APK before stopping at user state (expected exit 3). One nonblocking EOF assertion initially failed. After waiting for readiness in the tests, 581 library tests passed and six were ignored. Dashboard 29/29, both release builds and Clippy profiles passed. No Android launch.

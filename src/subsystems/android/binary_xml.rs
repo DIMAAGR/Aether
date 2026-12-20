@@ -52,11 +52,33 @@ pub(super) fn named_records<'a>(
     element: &[u8],
     parent: Option<&[u8]>,
 ) -> io::Result<Records<'a>> {
+    read_records(bytes, element, parent, None)
+}
+
+/// A consumer without component-level overrides must not silently discard
+/// child elements of its record. Unrelated records may have children.
+pub(super) fn flat_record<'a>(
+    bytes: &'a [u8],
+    element: &[u8],
+    parent: &[u8],
+    name: &[u8],
+) -> io::Result<Attributes<'a>> {
+    read_records(bytes, element, Some(parent), Some(name))?
+        .remove(name)
+        .ok_or(io::ErrorKind::NotFound.into())
+}
+
+fn read_records<'a>(
+    bytes: &'a [u8],
+    element: &[u8],
+    parent: Option<&[u8]>,
+    flat: Option<&[u8]>,
+) -> io::Result<Records<'a>> {
     let mut input = Reader {
         bytes: bytes.strip_prefix(b"ABX\0").ok_or(INVALID)?,
         strings: Vec::new(),
     };
-    let mut stack: Vec<(&[u8], Attributes)> = Vec::new();
+    let mut stack: Vec<(&[u8], Attributes, bool)> = Vec::new();
     let mut records = BTreeMap::new();
     let mut root = false;
     while !input.bytes.is_empty() {
@@ -75,10 +97,13 @@ pub(super) fn named_records<'a>(
                 if stack.len() >= 256 {
                     return Err(INVALID.into());
                 }
-                stack.push((tag, BTreeMap::new()));
+                if let Some(parent) = stack.last_mut() {
+                    parent.2 = true;
+                }
+                stack.push((tag, BTreeMap::new(), false));
             }
             0x33 => {
-                let (tag, fields) = stack.pop().ok_or(INVALID)?;
+                let (tag, fields, children) = stack.pop().ok_or(INVALID)?;
                 if input.intern()? != tag {
                     return Err(INVALID.into());
                 }
@@ -86,6 +111,9 @@ pub(super) fn named_records<'a>(
                     continue;
                 }
                 let name = fields.get(b"name".as_slice()).ok_or(INVALID)?.1;
+                if children && flat == Some(name) {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
                 if records.insert(name, fields).is_some() {
                     return Err(INVALID.into());
                 }

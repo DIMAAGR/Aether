@@ -125,32 +125,37 @@ pub(super) fn quickcore(
             "quickcore · instalação temporária aguarda o escritor de pacotes (G6.7). Nenhum processo Android foi iniciado.",
         ));
     };
-    let uid = installed_uid(lease, owner, app).map_err(|e| {
+    let state = installed_state(lease, owner, app).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
     })?;
     if logs == LaunchLogs::Full {
-        println!("quickcore · instalação conferida · UID {uid}");
+        println!(
+            "quickcore · instalação conferida · UID {} · usuário 0 · stopped={}",
+            state.app_id, state.stopped
+        );
     }
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         format!(
-            "quickcore · {} · falta compor o estado do usuário e o início do processo (G12). Nenhum processo Android foi iniciado.",
+            "quickcore · {} · falta compor o vínculo e o início do processo (G12). Nenhum processo Android foi iniciado.",
             app.package()
         ),
     ))
 }
 
-fn installed_uid(lease: &volume::Lease, owner: [u8; 16], app: AdmittedApp) -> io::Result<u32> {
+fn installed_state(
+    lease: &volume::Lease,
+    owner: [u8; 16],
+    app: AdmittedApp,
+) -> io::Result<package::app_info::PackageState> {
     let volume = &lease.root;
     let (code, version) = visual_request::verified_code(volume, app)?;
-    let bytes = package_cache::verified_packages(volume, owner)?;
-    let record =
-        package::settings::installation(&bytes, app.package(), app.version(), app.target_sdk())?;
+    let record = package_cache::installed_state(volume, owner, app)?;
     let path = format!("{}/base.apk", record.code_path);
     let named = app_snapshot::source(volume, &path)?;
     package_cache::same_version(&version, &named.metadata()?)?;
     package_cache::same_version(&version, &code.metadata()?)?;
-    Ok(record.uid)
+    Ok(record)
 }
 
 #[cfg(test)]

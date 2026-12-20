@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · Build 58](../../tasks/evidencias/169/regimes.md#build-58) · Leitura local da instalação do Counter e das restrições do usuário 0 no perfil padrão. Escrita e efeitos no lançamento pendentes.
+
 [AET-169 · Build 57](../../tasks/evidencias/169/regimes.md#build-57) · Counter instalado no usuário 0. Identidade e APK conferidos localmente. Sem concessão de execução, estado do usuário ou início do processo.
 
 [AET-169 · Build 56](../../tasks/evidencias/169/regimes.md) · CLI experimental no macOS ARM64. Seletores expostos. QuickCore ainda sem criar processo, Hybrid sem nova transferência. Abertura funcional pendente.

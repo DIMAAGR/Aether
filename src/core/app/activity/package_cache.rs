@@ -397,9 +397,9 @@ fn optional<T: Default>(result: io::Result<T>) -> io::Result<T> {
     }
 }
 
-/// Verified primary image, with the same replica and recovery constraints
+/// Verified package store, with the same replica and recovery constraints
 /// for both the original package cache and QuickCore admission.
-pub(super) fn verified_packages(volume: &File, owner: [u8; 16]) -> io::Result<Vec<u8>> {
+fn verified_store(volume: &File, owner: [u8; 16]) -> io::Result<IntegrityEnvironment> {
     let store = IntegrityEnvironment::open(
         private_files::open_directory(volume, b"anchor")?,
         private_files::open_directory(volume, b"objects")?,
@@ -416,11 +416,28 @@ pub(super) fn verified_packages(volume: &File, owner: [u8; 16]) -> io::Result<Ve
             0o660,
         )?;
     }
-    store.read(b"/data/system/packages.xml")
+    Ok(store)
+}
+
+pub(super) fn installed_state(
+    volume: &File,
+    owner: [u8; 16],
+    app: AdmittedApp,
+) -> io::Result<crate::android::package::app_info::PackageState> {
+    let store = verified_store(volume, owner)?;
+    settings::package_state(
+        &store.read(b"/data/system/packages.xml")?,
+        &store.read(b"/data/system/users/0/package-restrictions.xml")?,
+        app.package(),
+        app.version(),
+        app.target_sdk(),
+    )
 }
 
 fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result<bool> {
-    let time = settings::framework_time(&verified_packages(volume, owner)?)?;
+    let time = settings::framework_time(
+        &verified_store(volume, owner)?.read(b"/data/system/packages.xml")?,
+    )?;
     let millis = modified
         .duration_since(UNIX_EPOCH)
         .map_err(|_| INVALID)?

@@ -1,6 +1,7 @@
 //! Read package identities from verified PackageManager ABX, without converting
 //! modified UTF-8 or treating an unrelated nested package as the platform.
-use super::super::binary_xml::named_records;
+use super::super::binary_xml::{Attributes, flat_record, named_records};
+use super::app_info::{PackageState, default_se_info};
 use std::io;
 
 pub(crate) fn framework_time(bytes: &[u8]) -> io::Result<Option<u64>> {
@@ -26,12 +27,14 @@ pub(crate) fn framework_time(bytes: &[u8]) -> io::Result<Option<u64>> {
 /// The identity fields written by Settings.writePackageLPr for a regular
 /// user-0 app. They do not grant execution, permissions, or data access.
 #[derive(Debug, PartialEq)]
-pub(crate) struct Installation<'a> {
-    pub(crate) uid: u32,
-    pub(crate) code_path: &'a str,
+struct Installation<'a> {
+    uid: u32,
+    code_path: &'a str,
+    updated: i64,
+    abi: Option<&'a str>,
 }
 
-pub(crate) fn installation<'a>(
+fn installation<'a>(
     bytes: &'a [u8],
     package: &str,
     version: i64,
@@ -96,7 +99,79 @@ pub(crate) fn installation<'a>(
             return Err(invalid.into());
         }
     }
-    Ok(Installation { uid, code_path })
+    if fields.contains_key(b"secondaryCpuAbi".as_slice())
+        || fields.contains_key(b"cpuAbiOverride".as_slice())
+    {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let abi = match fields.get(b"primaryCpuAbi".as_slice()) {
+        None => None,
+        Some(&(2, b"arm64-v8a")) => Some("arm64-v8a"),
+        _ => return Err(io::ErrorKind::Unsupported.into()),
+    };
+    Ok(Installation {
+        uid,
+        code_path,
+        updated: time(fields, b"ut")?,
+        abi,
+    })
+}
+
+pub(crate) fn package_state(
+    packages: &[u8],
+    restrictions: &[u8],
+    package: &str,
+    version: i64,
+    target_sdk: u16,
+) -> io::Result<PackageState> {
+    let record = installation(packages, package, version, target_sdk)?;
+    let (first_install_time, stopped) = user_state(restrictions, package)?;
+    Ok(PackageState {
+        app_id: record.uid as i32,
+        code_path: record.code_path.into(),
+        first_install_time,
+        stopped,
+        last_update_time: record.updated,
+        primary_cpu_abi: record.abi.map(str::to_owned),
+        se_info: default_se_info(target_sdk.into()),
+    })
+}
+
+fn time(fields: &Attributes<'_>, key: &[u8]) -> io::Result<i64> {
+    let Some(&(9, value)) = fields.get(key) else {
+        return Err(io::ErrorKind::InvalidData.into());
+    };
+    let millis = i64::from_be_bytes(value.try_into().map_err(|_| io::ErrorKind::InvalidData)?);
+    if millis <= 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(millis)
+}
+
+/// Only the default user state emitted by Settings.writePackageRestrictionsLPr
+/// and the two first-launch markers are supported. Do not clear either here.
+fn user_state(bytes: &[u8], package: &str) -> io::Result<(i64, bool)> {
+    let fields = flat_record(bytes, b"pkg", b"package-restrictions", package.as_bytes())?;
+    for (&key, &(kind, _)) in &fields {
+        match (key, kind) {
+            (b"name", 2)
+            | (b"first-install-time", 9)
+            | (b"ceDataInode" | b"deDataInode", 8)
+            | (b"install-reason", 6)
+            | (b"stopped" | b"nl", 12) => (),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "restrição do usuário fora do perfil",
+                ));
+            }
+        }
+    }
+    let stopped = fields.contains_key(b"stopped".as_slice());
+    if !stopped && fields.contains_key(b"nl".as_slice()) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok((time(&fields, b"first-install-time")?, stopped))
 }
 
 #[cfg(test)]
@@ -122,26 +197,62 @@ mod tests {
         data[end + 2] = 55;
         assert!(framework_time(&data).is_err());
     }
-    #[test]
-    fn package_identity_is_bound_to_the_typed_unshared_installation() {
-        fn string(data: &mut Vec<u8>, value: &[u8]) {
-            data.extend((value.len() as u16).to_be_bytes());
+    fn string(data: &mut Vec<u8>, value: &[u8]) {
+        data.extend((value.len() as u16).to_be_bytes());
+        data.extend(value);
+    }
+    fn field(data: &mut Vec<u8>, kind: u8, name: &[u8], value: &[u8]) {
+        data.extend([kind << 4 | 15, 255, 255]);
+        string(data, name);
+        if kind == 2 {
+            string(data, value);
+        } else {
             data.extend(value);
         }
-        fn field(data: &mut Vec<u8>, kind: u8, name: &[u8], value: &[u8]) {
-            data.extend([kind << 4 | 15, 255, 255]);
-            string(data, name);
-            if kind == 2 {
-                string(data, value);
-            } else {
-                data.extend(value);
-            }
+    }
+    fn restrictions(extra: &[u8]) -> Vec<u8> {
+        let mut bytes =
+            b"ABX\0\x10\x32\xff\xff\0\x14package-restrictions\x32\xff\xff\0\x03pkg".to_vec();
+        field(&mut bytes, 2, b"name", b"dev.test");
+        field(&mut bytes, 9, b"first-install-time", &31i64.to_be_bytes());
+        bytes.extend(extra);
+        bytes.extend(b"\x33\0\x01\x33\0\0\x11");
+        bytes
+    }
+
+    #[test]
+    fn user_restrictions_are_not_lost_at_admission() {
+        let parse = |extra: &[u8]| user_state(&restrictions(extra), "dev.test");
+        assert_eq!(parse(&[]).unwrap(), (31, false));
+        let mut markers = Vec::new();
+        field(&mut markers, 12, b"stopped", &[]);
+        field(&mut markers, 12, b"nl", &[]);
+        assert_eq!(parse(&markers).unwrap(), (31, true));
+        for (kind, key) in [
+            (13, b"inst".as_slice()),
+            (12, b"hidden"),
+            (12, b"suspended"),
+            (13, b"stopped"),
+            (12, b"nl"),
+            (12, b"unknown"),
+        ] {
+            let mut extra = Vec::new();
+            field(&mut extra, kind, key, &[]);
+            assert!(parse(&extra).is_err());
         }
+        let child = b"\x32\xff\xff\0\x13disabled-components\x33\0\x04";
+        assert_eq!(parse(child).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert!(user_state(&restrictions(&[]), "dev.other").is_err());
+    }
+
+    #[test]
+    fn package_identity_is_bound_to_the_typed_unshared_installation() {
         let path = super::super::app_info::code_path("dev.test", &[1; 16], &[2; 16]);
         let build = |uid: u32, kind, path: &str, extra: &[u8]| {
             let mut data = b"ABX\0\x10\x32\xff\xff\0\x08packages\x32\xff\xff\0\x07package".to_vec();
             field(&mut data, 2, b"name", b"dev.test");
             field(&mut data, kind, b"userId", &uid.to_be_bytes());
+            field(&mut data, 9, b"ut", &42i64.to_be_bytes());
             field(&mut data, 8, b"version", &7i64.to_be_bytes());
             field(&mut data, 6, b"targetSdkVersion", &35i32.to_be_bytes());
             field(&mut data, 2, b"codePath", path.as_bytes());
@@ -163,9 +274,16 @@ mod tests {
             installation(&valid, "dev.test", 7, 35).unwrap(),
             Installation {
                 uid: 10023,
-                code_path: &path
+                code_path: &path,
+                updated: 42,
+                abi: None,
             }
         );
+        let state = package_state(&valid, &restrictions(&[]), "dev.test", 7, 35).unwrap();
+        assert_eq!(state.app_id, 10023);
+        assert_eq!(state.first_install_time, 31);
+        assert_eq!(state.last_update_time, 42);
+        assert_eq!(state.se_info, "default:targetSdkVersion=35");
         assert!(installation(&valid, "dev.test", 8, 35).is_err());
         assert!(installation(&valid, "dev.test", 7, 36).is_err());
         assert!(installation(&valid, "dev.other", 7, 35).is_err());
