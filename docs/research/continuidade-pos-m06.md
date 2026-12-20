@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5z** sobre `2d161603`. [Identificação de camada no caminho de descarte](../../tasks/evidencias/169/janelas-g12.md), 714 aprovados e doze ignorados. Retomar G6.7, com a representação dos registros iniciais de usuário em ABX.
+
 20/12 · **Build 72** sobre 936ce7fb. [CLI e dashboard](../../tasks/evidencias/043/cli.md), 713 passaram e 12 ignorados. G10.3y integrado no código. Confirmar incremento em D. Agora G12.5z e depois G6.7.
 
 20/12 · **G12.5y** sobre `426cba18`. [Notificações da sessão e efeito de clique](../../tasks/evidencias/169/janelas-g12.md), 713 aprovados e doze ignorados. Build 72. G12.5z, rastrear o campo da primeira transação gráfica recusada antes do primeiro quadro.

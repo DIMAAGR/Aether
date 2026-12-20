@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.5z (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The first rejected two-object parcel declared a layer. The shared decoder now distinguishes it from eviction without granting scene mutation. 714 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Build 72 (20/12/2026)
 
 [Release 0.8.3+72](../../tasks/evidencias/043/cli.md) · CLI and dashboard built, versions and PTY checked. Library 713 passed, 12 ignored, CLI 7 and dashboard 29 passed, two offline Calculator tests passed. Scoped formatting and Clippy passed. No app launch.

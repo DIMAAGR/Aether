@@ -44,7 +44,21 @@ pub(in crate::subsystems::android::display) fn eviction(
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
     }
-    empty(r)?;
+    // Object count alone cannot distinguish a cache token and listener
+    // from a layer and apply token. A layer is never an eviction, even
+    // if its transaction also contains an uncache command.
+    match r.i32()? {
+        0 => {}
+        1 => {
+            let (id, what) = layer_header(r)?;
+            eprintln!(
+                "surfaceflinger: refused producer layer={} changes={what:#x} outside buffer submission",
+                id.sequence()
+            );
+            return Err(unsupported());
+        }
+        _ => return Err(unsupported()),
+    }
     empty(r)?;
     expect(r, 0x20)?;
     r.handle()?;
@@ -249,4 +263,61 @@ pub(in crate::subsystems::android::display) fn parse(
         crop,
         destination,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::android::binder::wire::Writer;
+
+    #[test]
+    fn two_objects_do_not_imply_a_cache_eviction() {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.i32(44);
+        w.bytes.resize(44, 0);
+        w.i32(0).i32(0).i32(0x20).handle(&mut offsets, 4);
+        w.i32(0)
+            .i32(0)
+            .i64(30)
+            .i32(1)
+            .i32(1)
+            .handle(&mut offsets, 7);
+        w.i64(93).i32(0).i32(0).i64(45).i32(0);
+        let parse =
+            |bytes: &[u8], objects: &[u64]| eviction(&mut Reader::with_objects(bytes, objects));
+        assert_eq!(parse(&w.bytes, &offsets).unwrap(), (7, 93));
+        for n in 0..w.bytes.len() {
+            assert!(parse(&w.bytes[..n], &offsets).is_err());
+        }
+        let mut layer = Writer::default();
+        layer.bytes.extend_from_slice(&w.bytes[..44]);
+        let id = (1i64 << 32) + 2;
+        layer
+            .i32(1)
+            .i32(0x7362_2a85)
+            .i32(0)
+            .i64(id)
+            .i64(id)
+            .i32(12)
+            .i32(2)
+            .i64(1);
+        let mut objects = vec![48];
+        layer.handle(&mut objects, 4);
+        assert_eq!(
+            parse(&layer.bytes, &objects).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert_eq!(
+            parse(&layer.bytes, &[]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        layer.bytes[76..80].copy_from_slice(&3_i32.to_le_bytes());
+        assert_eq!(
+            parse(&layer.bytes, &objects).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        w.bytes[44..48].copy_from_slice(&1_i32.to_le_bytes());
+        assert!(parse(&w.bytes, &offsets).is_err());
+    }
 }

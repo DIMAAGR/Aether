@@ -449,6 +449,10 @@ pub(super) fn drawing_target(r: &mut Reader<'_>) -> io::Result<(LayerId, u64)> {
     if blob_with_size(r)?.len() != 40 || r.i32()? != 1 {
         return Err(unsupported());
     }
+    layer_header(r)
+}
+
+fn layer_header(r: &mut Reader<'_>) -> io::Result<(LayerId, u64)> {
     let id = surface(r)?;
     if r.i32()? != id.sequence() {
         return Err(invalid());
@@ -540,11 +544,7 @@ fn layer(
     group: &mut Option<Completion>,
     display: super::DisplayConfiguration,
 ) -> io::Result<(LayerId, Update)> {
-    let id = surface(r)?;
-    if r.i32()? != id.sequence() {
-        return Err(invalid());
-    }
-    let what = r.i64()? as u64;
+    let (id, what) = layer_header(r)?;
     if what & !CHANGES != 0 || what & (Z | RELATIVE_Z) == Z | RELATIVE_Z {
         eprintln!("surfaceflinger: unsupported layer transaction changes {what:#x}");
         return Err(unsupported());

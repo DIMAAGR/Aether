@@ -173,3 +173,11 @@ A sessão distingue o PID zero das notificações Binder do PID real das chamada
 Controles para PID síncrono em notificação, UID, SID, revogação, código de escrita, argumentos, objetos e efeitos fora dos limites. Primeira versão do teste teve E0502 no teste e em dois Clippy (134333.VZEmYtPp, 134338.5vGjEb7V e 134343.pHLLlrRN, formato 134333.qjwvZ8dq). Corrigido o empréstimo no teste. Clippy counter-audit passou em 134347.mLrgaNLw e 134425.mqUG2NQW.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (713 passaram e doze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 134352.0Uk9lfUS, 134352.7UturGWv, 134416.STLx1uer e 134421.YEDcdfon. Saídas zero. Sem boot ou aceite.
+
+## Identificação de camada no caminho de descarte (G12.5z)
+
+O compositor distingue no prefixo da transação a alteração de uma camada da retirada de uma referência ao cache. Em 20261220-164054-click/click/stderr.log:8–16 o valor 1 em drawing.rs:47 é a contagem de ComposerState. ISurfaceComposer.cpp:71–92, SurfaceComposerClient.cpp:1055–1068 e LayerState.cpp:101–105,343–345 r1. Dois objetos não determinam a operação. A máscara não está na evidência original. O decodificador compartilhado só registra sequência e máscara de camada com Binder local traduzido e sequência conferida. A transação continua recusada. As três recusas síncronas posteriores ocorreram na fronteira de identidade, sem campos para inferir o conteúdo. Nenhuma delas impediu o primeiro quadro ou explica a exceção Java no clique.
+
+Controle sintético de descarte, todos os truncamentos, transação mista, objeto sem tradução e sequência divergente. Sem concessão para alterações de cena. Inspecionar a máscara na próxima captura do lote antes de considerar suporte adicional.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (714 passaram e doze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 134707.eHb7VLiO, 134707.Pf9o4A4e, 134732.c9e5PLJv e 134738.HRt4EFKw. Saídas zero. Sem boot ou aceite.
