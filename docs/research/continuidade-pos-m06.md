@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4av · Drenagem e primeira imagem do menu**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Rever a política de último relayout da origem com WindowManagerService r1 2579–2601. Preservar a falha de prioridade independente.
+
 20/12 · **G12.4au · Primeiras divergências no QuickCore**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Drenar o quadro em trânsito ao trocar a base, sem entrada na antiga. Conferir composição estável do menu contra a imagem anterior ao toque.
 
 20/12 · [Build 85](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.8. Etapa C, 66/86. Build experimental com uma origem retida. Separar as coletas de diagnóstico do aceite em D.

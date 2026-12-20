@@ -125,9 +125,12 @@ fn next_serial(last: u32, frame: i64) -> io::Result<u32> {
 }
 
 impl Queue {
+    pub(super) fn awaiting_receipt(&self) -> bool {
+        self.in_flight.is_some()
+    }
+
     pub(super) fn can_switch(&self) -> bool {
         self.presented_base()
-            && self.in_flight.is_none()
             && self.filled == 0
             && self.waiting.is_none()
             && self.requested.is_none()
@@ -333,6 +336,54 @@ impl Queue {
         Ok(dropped)
     }
 
+    fn confirm_frame(&mut self, id: scene::LayerId, binder: &HostService) -> io::Result<()> {
+        let latch = self.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
+        let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
+        let producer = frame.buffer >> 32;
+        timing("receipt", id, ("frame", frame.number), None);
+        if let Some(parcel) = stats(id, &frame, self.previous, !self.released, latch, false) {
+            binder.notify_parcel(frame.listener, 1, parcel)?;
+        }
+        eprintln!(
+            "surfaceflinger: presented layer={} frame={} buffer={} previous={:?}",
+            id.sequence(),
+            frame.number,
+            frame.buffer,
+            self.previous
+        );
+        self.displayed = [frame.width, frame.height];
+        if self.requested == Some(self.displayed) {
+            self.requested = None;
+            eprintln!(
+                "surfaceflinger: resized producer={producer} extent={:?} frame={}",
+                self.displayed, frame.number
+            );
+        }
+        self.held = self.charges.remove(&frame.buffer).flatten();
+
+        self.previous = Some((frame.buffer, frame.number));
+        self.released = false;
+        Ok(())
+    }
+
+    // The old base no longer has focus. Consume only its outstanding
+    // presentation, never forwarding interleaved events to either Activity.
+    fn drain_receipt(&mut self, endpoint: &mut UnixStream) -> io::Result<bool> {
+        let Some(message) = self.receipt(endpoint)? else {
+            return Ok(false);
+        };
+        if message < 0 {
+            if message == (i64::MIN | (9 << 32)) {
+                self.closing = true;
+            }
+            return Ok(false);
+        }
+        if message >= panel::TAG {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(true)
+    }
+
     fn receipt(&mut self, socket: &mut UnixStream) -> io::Result<Option<i64>> {
         while self.filled < 8 {
             match socket.read(&mut self.receipt[self.filled..]) {
@@ -464,6 +515,34 @@ impl SurfaceFlinger<'_> {
             .display
             .configuration()
             .ok_or(io::ErrorKind::NotConnected)?;
+        if let Some(id) = self.draining {
+            let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
+            if !queue.drain_receipt(endpoint)? {
+                return Ok(());
+            }
+            queue.confirm_frame(id, self.binder)?;
+            let producer = (queue.previous.ok_or(io::ErrorKind::InvalidData)?.0 >> 32) as u32;
+            if queue.closing {
+                let mut close = [0u8; 13];
+                close[0] = 9;
+                close[1..5].copy_from_slice(&producer.to_be_bytes());
+                events
+                    .as_mut()
+                    .ok_or(io::ErrorKind::NotConnected)?
+                    .write_all(&close)?;
+            }
+            self.draining = None;
+            self.retry_update = true;
+            let scene = self.windows.scene();
+            if !scene
+                .windows
+                .iter()
+                .any(|w| w.layer == id && scene.may_submit(id, w.sink.uid, producer))
+            {
+                self.retire(id, false);
+            }
+            return Ok(());
+        }
         let scene = self.windows.scene();
         let visible = self
             .windows
@@ -624,28 +703,7 @@ impl SurfaceFlinger<'_> {
                 self.retry_update = true;
                 return Ok(());
             }
-            let latch = queue.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
-            let (frame, _) = queue.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
-            timing("receipt", id, ("frame", frame.number), None);
-            if let Some(parcel) = stats(id, &frame, queue.previous, !queue.released, latch, false) {
-                self.binder.notify_parcel(frame.listener, 1, parcel)?;
-            }
-            eprintln!(
-                "surfaceflinger: presented layer={} frame={} buffer={} previous={:?}",
-                id.sequence(),
-                frame.number,
-                frame.buffer,
-                queue.previous
-            );
-            queue.displayed = [frame.width, frame.height];
-            if queue.requested == Some(queue.displayed) {
-                queue.requested = None;
-                eprintln!(
-                    "surfaceflinger: resized producer={producer} extent={:?} frame={}",
-                    queue.displayed, frame.number
-                );
-            }
-            queue.held = queue.charges.remove(&frame.buffer).flatten();
+            queue.confirm_frame(id, self.binder)?;
             if !self.announced {
                 let mut visible = [0u8; 13];
                 visible[0] = 7;
@@ -653,8 +711,6 @@ impl SurfaceFlinger<'_> {
                 input.write_all(&visible)?;
                 self.announced = true;
             }
-            queue.previous = Some((frame.buffer, frame.number));
-            queue.released = false;
         }
         if queue.in_flight.is_some() || self.panel.busy() {
             return Ok(());
@@ -1364,7 +1420,13 @@ mod tests {
         assert_eq!(next_serial(17, 42).unwrap(), 42);
         assert!(next_serial(u32::MAX, 1).is_err());
         q.previous = Some((2, 1));
-        assert!(!q.can_switch());
+        assert!(q.can_switch() && q.awaiting_receipt());
+        sender.write_all(&i64::MIN.to_le_bytes()).unwrap();
+        assert!(!q.drain_receipt(&mut socket).unwrap());
+        sender.write_all(&15i64.to_le_bytes()).unwrap();
+        assert!(q.drain_receipt(&mut socket).is_err());
+        sender.write_all(&16i64.to_le_bytes()).unwrap();
+        assert!(q.drain_receipt(&mut socket).unwrap());
         q.in_flight = None;
         assert!(q.can_switch());
         q.gesture = Some(1);

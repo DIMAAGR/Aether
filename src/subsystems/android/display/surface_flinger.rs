@@ -110,6 +110,7 @@ pub(crate) fn serve(
         interactive_schedule: matches!(preview, Some((_, _, Some(_)))),
         preview,
         offered: None,
+        draining: None,
         last_serial: 0,
         announced: false,
         disconnect: display.disconnection.upgrade(),
@@ -187,6 +188,7 @@ struct SurfaceFlinger<'a> {
     interactive_schedule: bool,
     offered: Option<scene::LayerId>,
     // One presentation stream, potentially several independent producer queues.
+    draining: Option<scene::LayerId>,
     last_serial: u32,
     announced: bool,
     panel: presentation::Panel,
@@ -298,7 +300,10 @@ impl Service for SurfaceFlinger<'_> {
             // Only an authenticated, committed change can withdraw the
             // previous offer. Retain each queue with its own Android numbers.
             if transition && answer.parcel.bytes == 0i32.to_le_bytes() {
-                self.offered = None;
+                self.draining = self
+                    .offered
+                    .take()
+                    .filter(|id| self.pending.get(id).is_some_and(Queue::awaiting_receipt));
             }
             return answer.parcel;
         }
@@ -346,7 +351,7 @@ impl Service for SurfaceFlinger<'_> {
         self.events.remove(&node);
         self.windows.disconnect(node);
         if let Some(id) = scene::LayerId::from_binder(node) {
-            if !self.panel.holds_dialog(id) {
+            if self.draining != Some(id) && !self.panel.holds_dialog(id) {
                 self.retire(id, false);
             }
             self.windows.released_reference(id);
@@ -401,7 +406,9 @@ impl Service for SurfaceFlinger<'_> {
         // While a listener acknowledgement is pending leave the next host
         // event queued. The local input channel remains independently armed.
         let preview = match &self.preview {
-            Some((_, socket, Some(_))) if self.offered.is_some() && deadline.is_none() => {
+            Some((_, socket, Some(_)))
+                if (self.offered.is_some() || self.draining.is_some()) && deadline.is_none() =>
+            {
                 Some(socket.as_fd())
             }
             _ => None,
@@ -505,6 +512,7 @@ impl Service for SurfaceFlinger<'_> {
             if matches!(self.managed, Some(WindowSlot::Ready(_))) {
                 while let Some(&id) = self.pending.keys().find(|&&id| {
                     Some(id) != self.offered
+                        && Some(id) != self.draining
                         && !self.panel.holds_dialog(id)
                         && self.windows.scene().owner(id).is_none()
                 }) {
@@ -549,6 +557,10 @@ impl SurfaceFlinger<'_> {
     fn retire(&mut self, id: scene::LayerId, died: bool) {
         if died && self.pending.contains_key(&id) {
             self.windows.retire_producer(id);
+        }
+        if self.draining == Some(id) {
+            self.preview = None;
+            self.draining = None;
         }
         if self.offered == Some(id) {
             self.preview = None;

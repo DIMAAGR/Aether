@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Drain an outstanding Metal receipt before offering the next Activity (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The QuickCore menu image shows Settings and About. The picker reached frame 11 acknowledgement but the original window failed a final relayout. Both sessions failed. 44 unit tests and two Clippy profiles passed.
+
 ### AET-169 · Separate direct Calculator diagnostics for menu and Activity navigation (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Single-tap diagnostics failed. Menu produced 20 receipts without a confirmed image. After fixing script generation, navigation hit a busy window during pause with frame 11 in flight. The priority exception remains visible. Eight collector tests passed.

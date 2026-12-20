@@ -133,6 +133,7 @@ final class AppScript {
     private var latest: (CGImage, Int64)?
     private var unread = false
     private var presentedPanel = false
+    private var beforePanel: Data?
     private var reading = false
     private var ocrReady = false
     private lazy var ocr = DispatchQueue(label: "aether.app-script.ocr", qos: .userInitiated)
@@ -178,12 +179,10 @@ final class AppScript {
     func presented(_ window: NSWindow, frame: Int64, time: TimeInterval, panel: Bool = false) {
         guard !finished, time > 0, let buffer else { return }
         let pixels = Data(bytes: buffer.contents(), count: buffer.length)
-        // Even an identical removal invalidates the previous panel receipt.
-        guard pixels != last else {
-            if !panel { presentedPanel = false }
-            return
-        }
-        presentedPanel = panel
+        // A base redraw may already include the final panel pixels. Check
+        // the panel receipt against the drawable that received the tap.
+        presentedPanel = panel && beforePanel.map { $0 != pixels } == true
+        guard pixels != last || presentedPanel else { return }
         last = pixels
         let flags = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
         guard let provider = CGDataProvider(data: pixels as CFData),
@@ -254,6 +253,9 @@ final class AppScript {
                 if index < steps.count, case .wait = steps[index] { continue }
                 return
             case .tap(let x, let y):
+                if steps[index...].contains(where: { if case .snapshot(_, true) = $0 { return true }; return false }) {
+                    beforePanel = last
+                }
                 guard tap(window, x, y, id: step) else { fail(window, "focus step=\(step)"); return }
                 print("script step=\(step) tap x=\(x) y=\(y) frame=\(frame) at_ms=\(ms())")
                 // Later taps and checks wait for a frame drawn after this
@@ -267,7 +269,7 @@ final class AppScript {
                 guard let hash = save(image, "\(step)-\(name)") else { fail(window, "snapshot step=\(step)"); return }
                 if panel { print("script panel frame=\(frame)") }
                 print("script step=\(step) snapshot=\(name) frame=\(frame) sha256=\(hash) at_ms=\(ms())")
-                if panel { unread = false }
+                if panel { unread = false; beforePanel = nil }
                 advance(window)
             case .match(let region, let reference):
                 guard unread else { return }
