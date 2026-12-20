@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2g](../../tasks/evidencias/169/vinculo-g12.md) · O processo visual direto aplica o confinamento e aguarda um byte no pipe privado antes de carregar a imagem, o linker ou o convidado.
+
 [AET-169 · G9.8e](../../tasks/evidencias/169/encerramento-g9.md) · A saída do único cliente visual do domínio hospedado revoga o display mesmo antes do primeiro pedido Binder.
 
 [AET-169 · G9.8d](../../tasks/evidencias/169/encerramento-g9.md) · A abertura direta entrega processo, app e atividade juntos e só admite saída ordenada com a confirmação da mesma geração.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2g** sobre `178df6dc`. [Liberação após publicação](../../tasks/evidencias/169/vinculo-g12.md), 648 aprovados e oito ignorados. G12.2h · derivar createAppData do vínculo instalado e preservar o testemunho independente de installd.
+
 20/12 · **G9.8e** sobre `ec154c7d`. [Saída antes da associação Binder](../../tasks/evidencias/169/encerramento-g9.md), 647 aprovados e oito ignorados. G12.2g · impedir execução convidada antes da publicação e da transferência do controle de encerramento.
 
 20/12 · **G9.8d** sobre `a2dd7120`. [Posse do processo até a drenagem](../../tasks/evidencias/169/encerramento-g9.md), 646 aprovados e oito ignorados. G9.8 · cobrir perda do canal do worker antes de attach no domínio privado. G12 · ligar broker e admissão.

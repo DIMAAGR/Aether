@@ -30,6 +30,20 @@ use std::os::{
 /// The worker applies this profile to itself before loading the linker.
 pub(super) const CONFINEMENT: &str = "AETHER_HOST_CONFINEMENT";
 
+pub(super) const WAIT_FOR_ACTIVITY: &str = "AETHER_HOST_WAIT_FOR_ACTIVITY";
+const RUN_ACTIVITY: u8 = b'R';
+
+// One byte on the existing private stdin pipe, before the linker. Never
+// buffer bytes intended for the guest or give it a second control channel.
+pub(super) fn wait_for_activity(mut input: impl Read) -> io::Result<()> {
+    let mut command = [0];
+    input.read_exact(&mut command)?;
+    if command != [RUN_ACTIVITY] {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
 /// What every hosted worker of a session may read (ADR 079): verified
 /// artifacts and this session's logs. Other sessions, other environments,
 /// suite logs and external APK copies are denied. Memory backings use the
@@ -306,12 +320,13 @@ impl InitialActivity {
         )
     }
 
-    fn spawn(self, prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
+    fn spawn(self, mut prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
         let app = prepared.app;
         self.check_worker(app)?;
         if !(1..1 << 63).contains(&prepared.sequence) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        prepared.command.env(WAIT_FOR_ACTIVITY, "1");
         let mut worker = prepared.spawn()?;
         worker.require_live()?;
         let start = Start::visual(
@@ -369,6 +384,13 @@ impl Worker {
             ));
         }
         Ok(())
+    }
+
+    fn release_activity(&mut self, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        self.require_live()?;
+        let mut input = self.child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        ready()?;
+        input.write_all(&[RUN_ACTIVITY])
     }
 
     /// QuickCore owns the child through wait. The reference adapter has
@@ -527,10 +549,7 @@ impl RunningActivity {
             self.app,
             compositor_timeout,
             drain_timeout,
-            |finish| {
-                self.worker.require_live()?;
-                ready(pid, finish)
-            },
+            |finish| self.worker.release_activity(|| ready(pid, finish)),
         )?;
         self.worker.stop_after_drain(drained)
     }
@@ -827,6 +846,54 @@ mod tests {
         client.read_exact(&mut status)?;
         assert_eq!(i32::from_le_bytes(status), -libc::SIGTERM);
         monitor.join().unwrap()
+    }
+
+    #[test]
+    fn direct_worker_requires_one_release_after_supervisor_handoff() -> io::Result<()> {
+        let mut input = &[RUN_ACTIVITY, 42][..];
+        wait_for_activity(&mut input)?;
+        assert_eq!(input, &[42]);
+        assert_eq!(
+            wait_for_activity(&[][..]).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            wait_for_activity(&b"T"[..]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        for accept in [false, true] {
+            let mut command = Command::new("/bin/cat");
+            command.stdin(Stdio::piped()).stdout(Stdio::piped());
+            let mut worker = PreparedWorker {
+                command,
+                ..sleeper(11)
+            }
+            .spawn()?;
+            let result = worker.release_activity(|| {
+                if accept {
+                    Ok(())
+                } else {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                }
+            });
+            assert_eq!(result.is_ok(), accept);
+            let mut output = Vec::new();
+            worker
+                .child
+                .0
+                .stdout
+                .take()
+                .unwrap()
+                .read_to_end(&mut output)?;
+            assert!(worker.child.0.wait()?.success());
+            assert_eq!(output, if accept { vec![RUN_ACTIVITY] } else { vec![] });
+            assert!(
+                worker
+                    .release_activity(|| panic!("duplicate handoff"))
+                    .is_err()
+            );
+        }
+        Ok(())
     }
 
     #[test]

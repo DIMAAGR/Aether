@@ -96,13 +96,24 @@ mod catalog;
 /// composed a confinement profile for this worker, apply it or fail closed.
 /// Returns the time spent, or None when this worker has no profile.
 pub fn confine_worker() -> io::Result<Option<Duration>> {
+    let wait = match std::env::var_os(app_worker::WAIT_FOR_ACTIVITY) {
+        None => false,
+        Some(value) if value == "1" => true,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
     match std::env::var(app_worker::CONFINEMENT) {
         Ok(profile) => {
             // Resolved before confinement, which denies confstr's lookup.
             crate::platforms::memory::file::temporary_directory()?;
-            crate::platforms::confinement::apply(&profile).map(Some)
+            let spent = crate::platforms::confinement::apply(&profile)?;
+            if wait {
+                use std::os::fd::AsFd;
+                let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+                app_worker::wait_for_activity(input)?;
+            }
+            Ok(Some(spent))
         }
-        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotPresent) if !wait => Ok(None),
         Err(_) => Err(io::ErrorKind::InvalidData.into()),
     }
 }
