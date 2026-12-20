@@ -43,7 +43,7 @@ impl Running {
         Ok(())
     }
 
-    fn finish(mut self, timeout: Duration) -> io::Result<()> {
+    pub(super) fn finish(mut self, timeout: Duration) -> io::Result<()> {
         let status = process::wait_for_exit(&mut self.0, timeout, [], |_, _| {})?
             .ok_or(io::ErrorKind::TimedOut)?;
         if !status.success() {
@@ -51,6 +51,36 @@ impl Running {
         }
         Ok(())
     }
+}
+
+fn policy_command() -> Command {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = root.join("target/differential/aet-029/uapi/source");
+    let mut command = Command::new(source.join("check-policy"));
+    command
+        .current_dir(root)
+        .arg(source.join("policy/precompiled_sepolicy"))
+        .arg("--socket")
+        .stdin(Stdio::null());
+    command
+}
+
+pub(super) fn direct(logs: &Path) -> io::Result<(Running, UnixStream)> {
+    let mut command = policy_command();
+    command
+        .env_clear()
+        .stdout(Stdio::null())
+        .stderr(binder_domain::log(logs, "policy.stderr")?);
+    start_policy(command, false)
+}
+
+fn start_policy(mut command: Command, install: bool) -> io::Result<(Running, UnixStream)> {
+    let (client, server) = UnixStream::pair()?;
+    process::inherit_adapter_endpoint(&mut command, server);
+    let child = Running(command.spawn()?);
+    drop(command);
+    let client = crate::android::binder::visual_property_policy(client, install)?;
+    Ok((child, client))
 }
 
 impl Evaluator {
@@ -69,14 +99,7 @@ impl Evaluator {
             Phase::Preview(_, Some(_)) => b'V',
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         };
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let source = root.join("target/differential/aet-029/uapi/source");
-        let mut command = Command::new(source.join("check-policy"));
-        command
-            .current_dir(root)
-            .arg(source.join("policy/precompiled_sepolicy"))
-            .arg("--socket")
-            .stdin(Stdio::null());
+        let mut command = policy_command();
         for (key, value) in adapter.get_envs() {
             if let Some(value) = value {
                 command.env(key, value);
@@ -95,7 +118,7 @@ impl Evaluator {
     }
 
     pub(super) fn supervise(
-        mut self,
+        self,
         mut control: UnixStream,
         logs: &Path,
         store: &Path,
@@ -106,11 +129,7 @@ impl Evaluator {
         if phase[0] != self.phase {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let (client, server) = UnixStream::pair()?;
-        process::inherit_adapter_endpoint(&mut self.command, server);
-        let child = Running(self.command.spawn()?);
-        drop(self.command);
-        let client = crate::android::binder::visual_property_policy(client, self.phase == b'I')?;
+        let (child, client) = start_policy(self.command, self.phase == b'I')?;
         // The adapter only receives the management channel, never the policy.
         let (owner, remote) = UnixStream::pair()?;
         unix_rights::send_marked_file(control.as_fd(), &File::from(OwnedFd::from(remote)))?;

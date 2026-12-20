@@ -25,6 +25,32 @@ fn areas(snapshot: &File) -> io::Result<File> {
     private_files::open_directory(&dev, b"__properties__")
 }
 
+/// # Safety
+/// The session owner must keep these private clones fixed in size until
+/// broker shutdown and grant only read-only views to hosted workers.
+pub(super) unsafe fn visual_readiness(
+    logs: &Path,
+    app: AdmittedApp,
+) -> io::Result<crate::android::properties::Readiness> {
+    use crate::android::properties::{Readiness, SessionAreas, SessionProduct};
+    let root = private_files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let dir = areas(&root)?;
+    let context = private_files::open(&dir, READY, true, true, false)?;
+    let serial = private_files::open(&dir, SERIAL, true, true, false)?;
+    use std::os::unix::ffi::OsStrExt;
+    let path =
+        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(&private_files::path_of(&dir)?));
+    let product = SessionAreas::open(path)?;
+    // SAFETY: both files belong to the session pinned above. Readiness
+    // checks size and link count. The caller owns their lifetime and writes.
+    unsafe { Readiness::new(context, serial)? }.with_session(
+        product,
+        None,
+        SessionProduct::Visual(app),
+        true,
+    )
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Role {
     System,

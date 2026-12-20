@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2q](../../tasks/evidencias/169/vinculo-g12.md) · A reserva ativa determina a identidade de atividade e app nos seis canais privados, com notificação e propriedades exclusivas do servicemanager.
+
 [AET-169 · G12.2p](../../tasks/evidencias/169/vinculo-g12.md) · A publicação autorizada de servicemanager.ready acorda os consumidores da sessão uma vez.
 
 [AET-169 · G12.2o](../../tasks/evidencias/169/vinculo-g12.md) · A abertura reservada aciona installd para confirmar o layout e só então prepara vold.

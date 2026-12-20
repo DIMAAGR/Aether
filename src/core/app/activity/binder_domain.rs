@@ -11,6 +11,8 @@ use std::os::{
 mod artd;
 #[path = "child_sample.rs"]
 pub(super) mod child_sample;
+#[path = "direct_domain.rs"]
+pub(super) mod direct;
 #[path = "installer.rs"]
 mod installer;
 pub(super) use installer::DispatchGate;

@@ -273,3 +273,9 @@ A abertura reservada aciona installd para confirmar o layout e só então prepar
 A publicação autorizada de servicemanager.ready acorda os consumidores da sessão uma vez. O compositor hospedado deixou de consultar a cada 10 ms e ainda confirma display e looper ativos antes do registro. A perda do gerente revoga a concessão do display. O adaptador mantém a condição anterior. Teste com pares privados e protocolo de propriedade cobre fechamento antes do comando, valor inválido, negativa e sucesso com dois receptores. Formatação conferida antes de restaurar duas quebras preexistentes de testes alheios em linux/mod.rs.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (657 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 084453.ZKZB7xxo, 084453.j6pR1153, 084529.j1NQ01qP e 084537.DIpuitFT. Saídas zero. Sem boot ou aceite.
+
+## Domínio Binder de uma reserva visual (G12.2q)
+
+A reserva ativa determina a identidade de atividade e app nos seis canais privados, com notificação e propriedades exclusivas do servicemanager. O teste verifica os pares e quatro descritores distintos, rejeita painel sem reserva e confirma que áreas ausentes impedem até o início do avaliador. O domínio reutiliza o perfil visual e o avaliador de política, sem SystemServer, artd ou canal gerenciado. Clippy inicial 084920.4mxGuIsm sinalizou campos ainda sem consumidor e comentário de segurança deslocado. Expectativa temporária de código morto delimitada até a conexão e comentário junto ao bloco.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (658 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 085116.B4HuuLFq, 085116.rnKwECIU, 085155.ASeZUoeI e 085207.HEVkZesW. Saídas zero. Sem boot ou aceite.

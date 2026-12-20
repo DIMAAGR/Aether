@@ -46,24 +46,30 @@ impl Service {
         })
     }
 
-    pub(super) fn prepare(
-        spec: Profile,
-        parent: &Command,
+    pub(super) fn command(
+        spec: &Profile,
+        parent: Option<&Command>,
         logs: &Path,
-        control: UnixStream,
         client: UnixStream,
-    ) -> io::Result<Self> {
-        control.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let mut command = Command::new(parent.get_program());
+    ) -> io::Result<Command> {
+        let mut command = match parent {
+            Some(parent) => Command::new(parent.get_program()),
+            None => Command::new(std::env::current_exe()?),
+        };
+
         command
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .arg("__hosted");
-        for (key, value) in parent.get_envs() {
-            if let Some(value) = value {
-                command.env(key, value);
-            } else {
-                command.env_remove(key);
+        if let Some(parent) = parent {
+            for (key, value) in parent.get_envs() {
+                if let Some(value) = value {
+                    command.env(key, value);
+                } else {
+                    command.env_remove(key);
+                }
             }
+        } else {
+            command.env_clear();
         }
         if matches!(spec.name, "manager" | "provider") {
             command
@@ -94,6 +100,18 @@ impl Service {
         }
         process::inherit_adapter_endpoint(&mut command, client);
         command.args(spec.flags).stdin(Stdio::piped());
+        Ok(command)
+    }
+
+    pub(super) fn prepare(
+        spec: Profile,
+        parent: &Command,
+        logs: &Path,
+        control: UnixStream,
+        client: UnixStream,
+    ) -> io::Result<Self> {
+        control.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let command = Self::command(&spec, Some(parent), logs, client)?;
         Ok(Self {
             control,
             stop_sample: (matches!(
@@ -119,11 +137,20 @@ impl Service {
         if spec.name != "manager" {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        Self::manager_endpoints(command, notify, address, properties);
+        Ok(())
+    }
+
+    pub(super) fn manager_endpoints(
+        command: &mut Command,
+        notify: OwnedFd,
+        address: UnixStream,
+        properties: UnixStream,
+    ) {
         let fd = process::inherit_private_fd(command, notify);
         command.arg(fd.to_string());
         process::inherit_adapter_endpoint(command, address);
         process::inherit_adapter_endpoint(command, properties);
-        Ok(())
     }
 
     pub(super) fn advance(&mut self, grants: &grants::Session) -> io::Result<bool> {

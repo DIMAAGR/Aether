@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2q** sobre `f7568f19`. [Domínio Binder de uma reserva visual](../../tasks/evidencias/169/vinculo-g12.md), 658 aprovados e oito ignorados. G12.2r · supervisionar o registro até a retirada dos consumidores.
+
 20/12 · **G12.2p** sobre `0129d1d3`. [Prontidão do registro no domínio direto](../../tasks/evidencias/169/vinculo-g12.md), 657 aprovados e oito ignorados. G12.2q · compor domínio privado e papéis, vincular o consumidor de prontidão à abertura.
 
 20/12 · **G12.2o** sobre `18bdaf15`. [Ciclo de vida dos dois filhos de armazenamento](../../tasks/evidencias/169/vinculo-g12.md), 656 aprovados e oito ignorados. G12 · conectar os participantes do domínio privado sem canal gerenciado e verificar posse de propriedades e cancelamento.
