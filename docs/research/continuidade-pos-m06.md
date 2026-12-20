@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7d** sobre `abc6e02c`. [Primeiro uso no ABX do usuário](../../tasks/evidencias/169/pacotes-g6.md), 686 aprovados e nove ignorados. G6.7e · validar a substituição de primário e reserva na mesma geração do armazém, sem alterar transações existentes.
+
 20/12 · **G12.2ac** sobre `bf79d73e`. [Build 66 e evidências manuais do build 65](../../tasks/evidencias/169/regimes.md#build-66). Falha comum anterior ao handshake por statfs sem exportação. Preservar os diretórios e conferir a prontidão no lote D. Seguir em C pelo ABX do usuário 0 no G6.7. Nenhum serviço adicional ou alteração nos regimes de referência.
 
 20/12 · **G6.7c** sobre `163ac1b3`. [Registro da instalação comum](../../tasks/evidencias/169/pacotes-g6.md), 684 aprovados e nove ignorados. Seguir a transição de stopped e nl no ABX do usuário, com preservação de outros registros, antes de publicar réplicas.

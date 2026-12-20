@@ -65,7 +65,13 @@ pub(super) fn records_with_flat_entry<'a>(
     parent: &[u8],
     name: &[u8],
 ) -> io::Result<Records<'a>> {
-    read_records(bytes, element, Some(parent), Some(name), None)
+    read_records(
+        bytes,
+        element,
+        Some(parent),
+        Some((name, &mut (0..0))),
+        None,
+    )
 }
 
 /// SettingsState writes a second top-level section for banned namespace
@@ -84,7 +90,7 @@ fn read_records<'a>(
     bytes: &'a [u8],
     element: &[u8],
     parent: Option<&[u8]>,
-    flat: Option<&[u8]>,
+    mut flat: Option<(&[u8], &mut std::ops::Range<usize>)>,
     trailer: Option<(&[u8], &[u8])>,
 ) -> io::Result<Records<'a>> {
     let mut input = Reader {
@@ -93,6 +99,7 @@ fn read_records<'a>(
     };
     let mut stack: Vec<(&[u8], Attributes, bool)> = Vec::new();
     let mut records = BTreeMap::new();
+    let mut entry_start = 0;
     let mut root = false;
     let mut metadata = false;
     while !input.bytes.is_empty() {
@@ -126,9 +133,13 @@ fn read_records<'a>(
                 if let Some(parent) = stack.last_mut() {
                     parent.2 = true;
                 }
+                if flat.is_some() && stack.len() == 1 && tag == element {
+                    entry_start = bytes.len() - input.bytes.len();
+                }
                 stack.push((tag, BTreeMap::new(), false));
             }
             0x33 => {
+                let entry_end = bytes.len() - input.bytes.len() - 1;
                 let (tag, fields, children) = stack.pop().ok_or(INVALID)?;
                 if input.intern()? != tag {
                     return Err(INVALID.into());
@@ -137,8 +148,13 @@ fn read_records<'a>(
                     continue;
                 }
                 let name = fields.get(b"name".as_slice()).ok_or(INVALID)?.1;
-                if children && flat == Some(name) {
-                    return Err(io::ErrorKind::Unsupported.into());
+                if let Some((target, span)) = flat.as_mut()
+                    && *target == name
+                {
+                    if children {
+                        return Err(io::ErrorKind::Unsupported.into());
+                    }
+                    **span = entry_start..entry_end;
                 }
                 if records.insert(name, fields).is_some() {
                     return Err(INVALID.into());
@@ -165,6 +181,82 @@ fn read_records<'a>(
         return Err(INVALID.into());
     }
     Ok(records)
+}
+
+/// Remove only boolean-true attributes from a checked flat record.
+/// Dropping an inline name shifts all later string references, including
+/// those in unrelated nested records. Re-intern in stream order as in
+/// FastDataOutput.writeInternedUTF, preserving opaque modified UTF-8.
+#[cfg(feature = "keystore")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "G6.7 atomic replica publication")
+)]
+pub(super) fn without_true_fields<'a>(
+    bytes: &'a [u8],
+    element: &[u8],
+    parent: &[u8],
+    name: &[u8],
+    keys: &[&[u8]],
+    should_write: impl FnOnce(&Records<'_>) -> io::Result<bool>,
+) -> io::Result<Option<Vec<u8>>> {
+    let mut span = 0..0;
+    let rows = read_records(bytes, element, Some(parent), Some((name, &mut span)), None)?;
+    if !should_write(&rows)? {
+        return Ok(None);
+    }
+    let fields = rows.get(name).ok_or(io::ErrorKind::NotFound)?;
+    if !keys
+        .iter()
+        .all(|key| matches!(fields.get(key), None | Some((12, _))))
+    {
+        return Err(INVALID.into());
+    }
+    drop(rows);
+    let mut input = Reader {
+        bytes: &bytes[4..],
+        strings: Vec::new(),
+    };
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(b"ABX\0");
+    let mut strings = BTreeMap::new();
+    let mut intern = |out: &mut Vec<u8>, text: &'a [u8]| {
+        if let Some(index) = strings.get(text) {
+            out.extend(u16::to_be_bytes(*index));
+        } else {
+            out.extend(u16::MAX.to_be_bytes());
+            out.extend((text.len() as u16).to_be_bytes());
+            out.extend_from_slice(text);
+            if strings.len() < usize::from(u16::MAX) {
+                strings.insert(text, strings.len() as u16);
+            }
+        }
+    };
+    while !input.bytes.is_empty() {
+        let at = bytes.len() - input.bytes.len();
+        let token = input.take(1)?[0];
+        if matches!(token, 0x10 | 0x11) {
+            out.push(token);
+            continue;
+        }
+        let key = input.intern()?;
+        if span.contains(&at) && token == 0xcf && keys.contains(&key) {
+            continue;
+        }
+        out.push(token);
+        intern(&mut out, key);
+        if token & 15 == 15 {
+            let kind = token >> 4;
+            let before = input.bytes;
+            let value = input.value(kind)?;
+            if kind == 3 {
+                intern(&mut out, value);
+            } else {
+                out.extend_from_slice(&before[..before.len() - input.bytes.len()]);
+            }
+        }
+    }
+    Ok(Some(out))
 }
 
 #[cfg(test)]

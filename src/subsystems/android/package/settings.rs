@@ -175,6 +175,23 @@ pub(crate) fn package_state(
     })
 }
 
+/// PMS.notifyComponentUsed clears the first-launch markers together.
+/// A subsequent use needs no write. The volume owner commits both replicas.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "G6.7 atomic replica publication")
+)]
+pub(crate) fn on_component_use(bytes: &[u8], package: &str) -> io::Result<Option<Vec<u8>>> {
+    super::super::binary_xml::without_true_fields(
+        bytes,
+        b"pkg",
+        b"package-restrictions",
+        package.as_bytes(),
+        &[b"stopped", b"nl"],
+        |users| user_state(users, package).map(|(_, stopped)| stopped),
+    )
+}
+
 fn time(fields: &Attributes<'_>, key: &[u8]) -> io::Result<i64> {
     let Some(&(9, value)) = fields.get(key) else {
         return Err(io::ErrorKind::InvalidData.into());
@@ -348,6 +365,68 @@ mod tests {
         let child = b"\x32\xff\xff\0\x13disabled-components\x33\0\x04";
         assert_eq!(parse(child).unwrap_err().kind(), io::ErrorKind::Unsupported);
         assert!(user_state(&restrictions(&[]), "dev.other").is_err());
+    }
+
+    #[test]
+    fn first_use_reindexes_shared_names_and_only_unstops_the_target() {
+        let mut flags = Vec::new();
+        field(&mut flags, 12, b"stopped", &[]);
+        for first in [false, true] {
+            if first {
+                field(&mut flags, 12, b"nl", &[]);
+            }
+            let mut bytes = restrictions(&flags);
+            // Another pkg reuses the first pkg's interned tag and keys.
+            let mut other = b"\x32\0\x01\x2f\0\x02".to_vec();
+            string(&mut other, b"dev.other");
+            other.extend(b"\x9f\0\x03");
+            other.extend(45i64.to_be_bytes());
+            other.extend(b"\xcf\0\x04");
+            if first {
+                other.extend(b"\xcf\0\x05");
+            }
+            other.extend(b"\x33\0\x01");
+            bytes.splice(bytes.len() - 4..bytes.len() - 4, other);
+            let changed = on_component_use(&bytes, "dev.test").unwrap().unwrap();
+            let users = named_records(&changed, b"pkg", Some(b"package-restrictions")).unwrap();
+            assert_eq!(user_state(&users, "dev.test").unwrap(), (31, false));
+            assert_eq!(user_state(&users, "dev.other").unwrap(), (45, true));
+            assert_eq!(
+                users[b"dev.other".as_slice()].contains_key(b"nl".as_slice()),
+                first
+            );
+            assert!(on_component_use(&changed, "dev.test").unwrap().is_none());
+            assert!(on_component_use(&bytes[..bytes.len() - 3], "dev.test").is_err());
+            assert!(on_component_use(&bytes, "dev.missing").is_err());
+        }
+    }
+
+    #[test]
+    fn first_use_preserves_unrelated_interned_values_and_opaque_bytes() {
+        let mut flags = Vec::new();
+        field(&mut flags, 12, b"stopped", &[]);
+        let mut bytes = restrictions(&flags);
+        // A nested pkg in another section has its own stopped marker. Its
+        // key and value use the string removed from the outer record.
+        let mut other = b"\x32\xff\xff\0\x05other\x32\0\x01\xcf\0\x04\x3f\0\x02\0\x04".to_vec();
+        field(&mut other, 2, b"opaque", b"\xc0\x80\xed\xa0\x80");
+        other.extend(b"\x33\0\x01\x33\0\x05");
+        bytes.splice(bytes.len() - 4..bytes.len() - 4, other);
+        let changed = on_component_use(&bytes, "dev.test").unwrap().unwrap();
+        let all = named_records(&changed, b"pkg", None).unwrap();
+        let nested = &all[b"stopped".as_slice()];
+        assert_eq!(nested[b"stopped".as_slice()].0, 12);
+        assert_eq!(nested[b"opaque".as_slice()].1, b"\xc0\x80\xed\xa0\x80");
+        assert!(!user_state(&all, "dev.test").unwrap().1);
+        for (kind, key) in [
+            (12, b"hidden".as_slice()),
+            (13, b"stopped"),
+            (12, b"stopped"),
+        ] {
+            let mut bad = flags.clone();
+            field(&mut bad, kind, key, &[]);
+            assert!(on_component_use(&restrictions(&bad), "dev.test").is_err());
+        }
     }
 
     #[test]
