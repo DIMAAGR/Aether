@@ -175,7 +175,17 @@ fn open(
     let client = dir.join(format!("{}.apk", app.stem()));
     let (entry, bytes) = resolve_locked(reservation, lease, app)?;
     if !regime.uses_system_server() {
-        return regime::quickcore(app, &bytes, logs, Some((lease, entry.owner)));
+        return regime::quickcore(
+            app,
+            &bytes,
+            logs,
+            Some(regime::Installed {
+                lease,
+                owner: entry.owner,
+                store: &store,
+                hold,
+            }),
+        );
     }
     drop(bytes);
     let marks = match start {

@@ -151,6 +151,15 @@ pub use visual::{
     launch_visual_with_logs, list_apps, resolve_visual,
 };
 
+fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {
+    let mut generation = [0; 16];
+    process::entropy(&mut generation)?;
+    Ok((
+        root.join(format!("activity-{:032x}", u128::from_ne_bytes(generation))),
+        generation,
+    ))
+}
+
 fn workspace() -> io::Result<std::path::PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target/differential")
@@ -317,9 +326,7 @@ fn session(
     lease: Option<&volume::Lease>,
 ) -> io::Result<bool> {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut generation = [0; 16];
-    process::entropy(&mut generation)?;
-    let logs = workspace.join(format!("activity-{:032x}", u128::from_ne_bytes(generation)));
+    let (logs, generation) = session_path(workspace)?;
     // Only the public visual launch uses the prebuilt host. The diagnostic
     // activity command retains its own instrumentation and negative cohort.
     let hosted = digest != APK && !matches!(phase, Phase::Preview(_, None));

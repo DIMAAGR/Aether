@@ -823,7 +823,11 @@ pub(crate) fn supervise(
         (Some(manager), Some(_)) => Some(manager.subscribe()),
         _ => None,
     };
-    let mut authority = Authority::new(policy, readiness)?;
+    let mut authority = if hosted.is_some() {
+        Authority::direct(policy, readiness)?
+    } else {
+        Authority::new(policy, readiness)?
+    };
     if let Some((channel, offers)) = activity_launch {
         authority.activity_launch = Some(channel);
         authority.package_offers = offers.map(super::offers::PackageOffers::new);

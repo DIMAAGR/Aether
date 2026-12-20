@@ -206,10 +206,23 @@ pub(super) struct Authority {
 
 impl Authority {
     pub(super) fn new(channel: UnixStream, readiness: Option<Readiness>) -> std::io::Result<Self> {
+        let mut broker = Self::direct(channel, readiness)?;
+        broker.first_use = FirstUse::enabled();
+        broker.transactions = TransactionCount::enabled();
+        broker.capture = ReferenceCapture::enabled();
+        Ok(broker)
+    }
+
+    // The hosted broker runs inside the caller. Never inherit laboratory
+    // parcel capture from its environment.
+    pub(super) fn direct(
+        channel: UnixStream,
+        readiness: Option<Readiness>,
+    ) -> std::io::Result<Self> {
         Ok(Self {
-            first_use: FirstUse::enabled(),
-            transactions: TransactionCount::enabled(),
-            capture: ReferenceCapture::enabled(),
+            first_use: None,
+            transactions: None,
+            capture: None,
             package_offers: None,
             hosted_windows: None,
             policy: Mutex::new(Policy::new(channel)?),

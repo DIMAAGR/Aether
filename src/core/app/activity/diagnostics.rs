@@ -207,6 +207,132 @@ impl Scratch {
     }
 }
 
+// Mirror the fatal classes from tests/support/batch.py for the private
+// child streams. A normal supervisor exit cannot certify an aborted worker.
+fn fatal(line: &[u8]) -> bool {
+    let line = String::from_utf8_lossy(line);
+    let mut fields = line.split_ascii_whitespace();
+    let android_fatal = fields
+        .next()
+        .is_some_and(|date| date.as_bytes().get(2) == Some(&b'-'))
+        && fields.next().is_some_and(|time| time.contains(':'))
+        && (0..2).all(|_| fields.next().is_some_and(|id| id.parse::<u32>().is_ok()))
+        && fields.next() == Some("F");
+    android_fatal
+        || [
+            "linux: SIGABRT thread=",
+            "linux: syscall pendente ",
+            "Exception in thread \"",
+        ]
+        .iter()
+        .any(|s| line.starts_with(s))
+        || [
+            "fora do perfil",
+            "JNI DETECTED ERROR",
+            "JNI FATAL",
+            "Runtime aborting",
+            "FATAL EXCEPTION",
+            "Fatal signal ",
+        ]
+        .iter()
+        .any(|s| line.contains(s))
+}
+
+fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
+    let mut line = Vec::new();
+    let mut last = 0u64;
+    let mut revoked = false;
+    loop {
+        line.clear();
+        if input.by_ref().take(1 << 20).read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        if line.len() == 1 << 20 || revoked {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if fatal(&line) {
+            return Err(io::Error::other("falha fatal no processo hospedado"));
+        }
+        if !preview {
+            continue;
+        }
+        if line.starts_with(b"presented=") {
+            let (number, time) = std::str::from_utf8(&line[10..])
+                .ok()
+                .and_then(|s| s.trim_end().split_once(" time="))
+                .ok_or(io::ErrorKind::InvalidData)?;
+            last = number
+                .parse::<u64>()
+                .ok()
+                .filter(|&n| n > last && n < 1 << 62)
+                .ok_or(io::ErrorKind::InvalidData)?;
+            if !time.parse::<f64>().is_ok_and(|t| t.is_finite() && t > 0.) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        revoked = line == b"revoked\n";
+    }
+    if preview && (!revoked || last == 0) {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(())
+}
+
+pub(super) fn check_direct(logs: &Path) -> io::Result<()> {
+    let check = |name: &str, preview| {
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(logs.join(name))?;
+        if !file.metadata()?.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        check_stream(BufReader::new(file), preview)
+            .map_err(|e| io::Error::new(e.kind(), format!("{name} · {e}")))
+    };
+    for entry in fs::read_dir(logs)? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name != "preview.stdout" && (name.ends_with(".stderr") || name.ends_with(".stdout")) {
+            check(name, false)?;
+        }
+    }
+    check("preview.stdout", true)
+}
+
+#[cfg(test)]
+#[test]
+fn direct_receipts_require_order_and_terminal_revocation() {
+    let check = |text: &str| check_stream(text.as_bytes(), true);
+    assert!(check("presented=1 time=2.5\npanel receipt=1\npresented=4 time=3\nrevoked\n").is_ok());
+    for bad in [
+        "revoked\n",
+        "presented=2 time=1\n",
+        "presented=2 time=1\npresented=2 time=3\nrevoked\n",
+        "presented=2 time=NaN\nrevoked\n",
+        "presented=1 time=1\nrevoked\nlate\n",
+    ] {
+        assert!(check(bad).is_err());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fatal_child_output_survives_a_clean_exit() {
+    for fatal in [
+        "linux: SIGABRT thread=x",
+        "12-20 12:12:12.123  1  2 F tag",
+        "JNI DETECTED ERROR",
+        "Exception in thread \"a\"",
+        "FATAL EXCEPTION",
+        "Runtime aborting",
+        "Fatal signal 6",
+    ] {
+        assert!(check_stream(fatal.as_bytes(), false).is_err());
+    }
+    assert!(check_stream(&b"12-20 12:12:12.123  1  2 I tag\n"[..], false).is_ok());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

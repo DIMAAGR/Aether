@@ -127,7 +127,6 @@ impl Session {
 
 // Called only after installd has confirmed this generation's CE layout.
 // The internal profile receives no media directory or adapter control.
-#[cfg_attr(not(test), expect(dead_code, reason = "G12 direct broker"))]
 pub(in super::super) fn internal_vold(
     store: &Path,
     binding: volume::Binding,

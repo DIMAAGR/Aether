@@ -12,7 +12,11 @@ use crate::android::{
     permissions::Permissions,
     settings::{SettingsAuthority, core_settings::BindingSettings},
 };
-use std::{fs, io, os::unix::fs::DirBuilderExt};
+use std::{
+    io::{self, Write},
+    path::Path,
+    time::Duration,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Regime {
@@ -68,7 +72,10 @@ impl Regime {
                     "quickcore",
                     &[],
                     &[],
-                    &["com.android.server.am.ActivityManagerService"],
+                    &[
+                        "com.android.server.pm.PackageManagerService",
+                        "com.android.server.display.DisplayManagerService",
+                    ],
                 ),
             };
         let list = |items: &[&str]| {
@@ -78,8 +85,17 @@ impl Regime {
                 .collect::<Vec<_>>()
                 .join(",")
         };
+        let partial = if self == Self::QuickCore {
+            list(&[
+                "com.android.server.am.ActivityManagerService",
+                "com.android.server.wm.ActivityTaskManagerService",
+                "com.android.server.wm.WindowManagerService",
+            ])
+        } else {
+            String::new()
+        };
         format!(
-            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[{}],\"eliminated\":[{}],\"unavailable\":[{}],\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
+            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[{}],\"eliminated\":[{}],\"unavailable\":[{}],\"partial\":[{partial}],\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
             self.name(),
             list(transferred),
             list(eliminated),
@@ -88,13 +104,20 @@ impl Regime {
     }
 }
 
+pub(super) struct Installed<'a> {
+    pub(super) lease: &'a volume::Lease,
+    pub(super) owner: [u8; 16],
+    pub(super) store: &'a Path,
+    pub(super) hold: u16,
+}
+
 /// Start with the admitted package and the platform registry. A reviewed
 /// launcher is not a grant to invent an app id or reuse SystemServer state.
 pub(super) fn quickcore(
     app: AdmittedApp,
     bytes: &[u8],
     logs: LaunchLogs,
-    installed: Option<(&volume::Lease, [u8; 16])>,
+    installed: Option<Installed<'_>>,
 ) -> io::Result<bool> {
     let apk = package::inspect(bytes)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?;
@@ -103,19 +126,19 @@ pub(super) fn quickcore(
     })?;
     let sdk = package::app_info::target_sdk(&apk.manifest)?;
     if logs == LaunchLogs::Full {
-        let mut generation = [0; 16];
-        process::entropy(&mut generation)?;
-        let dir = workspace()?.join(format!("activity-{:032x}", u128::from_ne_bytes(generation)));
-        fs::DirBuilder::new().mode(0o700).create(&dir)?;
-        fs::write(dir.join("regime.json"), Regime::QuickCore.manifest())?;
-        println!("evidência {}", dir.display());
         println!(
             "quickcore · pacote {} · launcher {} · target SDK {sdk}",
             app.package(),
             app.launcher()
         );
     }
-    let Some((lease, owner)) = installed else {
+    let Some(Installed {
+        lease,
+        owner,
+        store,
+        hold,
+    }) = installed
+    else {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "quickcore · instalação temporária aguarda o escritor de pacotes (G6.7). Nenhum processo Android foi iniciado.",
@@ -232,13 +255,40 @@ pub(super) fn quickcore(
     if logs == LaunchLogs::Full {
         launch.log_plan();
     }
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        format!(
-            "quickcore · {} · falta conectar o processo às autoridades da sessão (G12). Nenhum processo Android foi iniciado.",
-            app.package()
-        ),
-    ))
+    let (dest, _) = super::session_path(&workspace()?)?;
+    let trace = logs == LaunchLogs::Full;
+    let scratch = if trace {
+        println!("evidência {}", dest.display());
+        None
+    } else {
+        Some(super::diagnostics::Scratch::new(&dest)?)
+    };
+    let work = scratch
+        .as_ref()
+        .map_or(dest.as_path(), |(s, _)| s.work.as_path());
+    use super::binder_domain::direct::{Session, presenter};
+    let result = presenter::show(
+        launch,
+        Session {
+            store,
+            logs: work,
+            trace,
+            compositor_timeout: Duration::from_secs(12),
+            drain_timeout: Duration::from_secs(12),
+        },
+        hold,
+    )
+    .and_then(|()| {
+        lease.binding.checked(store)?;
+        super::verify_owner(store, &lease.root, &owner)
+    });
+    if let Some((scratch, mut host)) = scratch {
+        if let Err(e) = &result {
+            writeln!(host, "quickcore · {e}")?;
+        }
+        scratch.finish(&dest, logs, result.is_ok())?;
+    }
+    result.map(|()| true)
 }
 
 /// Prepared together so the process cannot receive another session's
@@ -348,7 +398,11 @@ mod tests {
                 .manifest()
                 .contains("network_time_update_service")
         );
-        assert!(!Regime::QuickCore.manifest().contains("system_server"));
+        let manifest = Regime::QuickCore.manifest();
+        assert!(!manifest.contains("system_server"));
+        assert!(manifest.contains(r#""partial":["com.android.server.am.ActivityManagerService""#));
+        assert!(manifest.contains(r#""transferred":[]"#));
+        assert!(manifest.contains(r#""unavailable":["com.android.server.pm.PackageManagerService","com.android.server.display.DisplayManagerService"]"#));
     }
 
     #[test]

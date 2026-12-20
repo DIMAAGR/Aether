@@ -50,6 +50,7 @@ fn run(
     };
     let logs = session.logs;
     let projection = stage(logs, session.trace)?;
+    log(logs, "regime.json")?.write_all(Regime::QuickCore.manifest().as_bytes())?;
     let (
         domain,
         Clients {

@@ -121,7 +121,6 @@ fn observe(
     }
 }
 
-#[expect(dead_code, reason = "G12 installed CLI")]
 pub(in super::super::super) fn show(
     launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
@@ -160,7 +159,8 @@ pub(in super::super::super) fn show(
                 .map_err(|_| io::Error::other("window supervisor"))??;
         }
         result
-    })
+    })?;
+    diagnostics::check_direct(logs)
 }
 
 #[cfg(test)]
