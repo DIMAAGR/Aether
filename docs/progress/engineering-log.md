@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Settings composition G12.1d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · The broker delivered the captured read through the hosted provider. The local policy stub checked both denial and permission for descriptor use. 614 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · First use by endpoint G10.3d (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · Shared supervisor PID and node numbers no longer merge observations across roles. Delegated window offers refer to the compositor. Removed a redundant borrow reported by both initial Clippy runs. 613 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

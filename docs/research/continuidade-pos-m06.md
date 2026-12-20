@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.1d** sobre `67794584`. [Entrega de geração ao leitor](../../tasks/evidencias/169/settings-g12.md), 614 aprovados e oito ignorados. G12.1 implementada no broker. AET-169 com 56/86 e Pós-M06 com 212/407 (52%). Seguir com o mapa de fontes no vínculo. A integração da sessão segue pendente.
+
 20/12 · **G10.3d** sobre `86917e8e`. [Primeiro uso por dono e consumidor](../../tasks/evidencias/169/operacoes-g10.md), 613 aprovados e oito ignorados. Provar a transferência da geração na G12.1d. As 89 responsabilidades seguem em análise.
 
 20/12 · **G12.1c** sobre `2c6751f5`. [Identidade e região no broker](../../tasks/evidencias/169/settings-g12.md), 612 aprovados e oito ignorados. Separar ofertas por endpoint na G10.3 e provar a entrega de geração no broker.

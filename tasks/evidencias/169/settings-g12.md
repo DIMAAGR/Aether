@@ -40,3 +40,9 @@ O modelo exporta o provedor de configurações por um nó anônimo entregue ao p
 O broker confere app admitido, GET_global síncrono e nó 9 para a região de geração hospedada. O supervisor vincula pacote e UID ao papel interno. Controles cobrem outro app, dois donos e referência no mesmo domínio. Mantidas as verificações de arquivos, status e política. Clippy parcial anterior também passou (000746.U9xEmPR3). Falta exercitar a resposta com arquivo no broker e ligar o supervisor.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (612 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 000837.QrGdwCax, 000838.2Mjytmsq, 000917.erdvEBvV e 000926.Dzp3Rwse. Saídas zero. Sem boot ou aceite.
+
+## Entrega de geração ao leitor (G12.1d)
+
+A primeira consulta GET_global capturada do Counter passa por SettingsAuthority e send_reply no broker local e entrega a região de 16 KiB somente leitura. O avaliador simulado recebeu exatamente duas consultas fd use, uma negada e uma permitida. Status, arquivos proibidos, ausência de settings_read e cancelamento não chegaram à política. A fila ficou vazia após as recusas e o cancelamento. G12.1 implementada na etapa C. Faltam a ativação no supervisor, a política real da sessão e a comparação com Android.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (614 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 001431.GEJOJUYr, 001431.aFFAiS2l, 001509.Zpp95D7E e 001519.PkeMglci. Saídas zero. Sem boot ou aceite.

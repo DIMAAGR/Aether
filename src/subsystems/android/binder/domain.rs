@@ -1583,6 +1583,101 @@ fn generation_access_requires_the_provider_read_contract() {
 }
 
 #[test]
+fn hosted_generation_reaches_only_the_live_reader_after_fd_policy() {
+    use super::host_service::{Call, NODE, Service};
+    use crate::android::{
+        activity::authority::SETTINGS_NODE, settings, visual_fixture::VisualFixture,
+    };
+    use std::io::Read;
+
+    let app = VisualFixture::Counter.app();
+    let provider = Endpoint::new(32, FixturePrincipal::HostedActivity(app), None);
+    let client = Endpoint::new(42, FixturePrincipal::VisualProbe(app), None);
+    let (channel, mut policy) = UnixStream::pair().unwrap();
+    channel
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let broker = Authority::new(channel, None).unwrap();
+    let mut service = settings::captured_provider();
+    let (bytes, objects, _) = settings::exchanges().remove(0);
+    let live = Arc::new(());
+    let caller = Caller {
+        endpoint: client.clone(),
+        tid: 1,
+        transaction: Arc::downgrade(&live),
+        settings_read: settings_request(
+            client.principal,
+            provider.principal,
+            SETTINGS_NODE,
+            21,
+            0,
+            &bytes,
+        ),
+        profile_request: false,
+        window_add: false,
+        allocate_graphics: false,
+        lookup: None,
+        capture: None,
+    };
+    assert!(caller.settings_read);
+    let mut deliver = |caller: &Caller, status, files| {
+        let reply = service.answer(&Call {
+            node: NODE,
+            code: 21,
+            pid: client.pid,
+            uid: 10009,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &bytes,
+            objects: &objects,
+        });
+        assert!(matches!(
+            reply.region,
+            Some(super::SharedRegion::Settings(_))
+        ));
+        broker.send_reply(&provider, 1, caller, status, reply, files)
+    };
+    let receive = || client.receive(false, None, |_| true).unwrap();
+    policy.write_all(&[0, 1]).unwrap();
+    for result in [
+        deliver(&caller, true, true),
+        deliver(&caller, false, false),
+        deliver(
+            &Caller {
+                settings_read: false,
+                ..caller.clone()
+            },
+            false,
+            true,
+        ),
+        deliver(&caller, false, true),
+    ] {
+        assert_eq!(
+            result.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+    }
+    assert!(receive().is_none());
+    deliver(&caller, false, true).unwrap();
+    let Some(Message::Reply { parcel, .. }) = receive() else {
+        panic!("expected generation reply")
+    };
+    assert!(
+        crate::platforms::memory::file::readonly_shm(parcel.file.as_deref().unwrap(), 16384)
+            .unwrap()
+    );
+    drop(live);
+    deliver(&caller, false, true).unwrap();
+    assert!(receive().is_none());
+    drop(broker);
+    let query = b"u:r:untrusted_app:s0:c9,c256,c512,c768 u:r:system_server:s0 fd use";
+    let mut frame = (query.len() as u16).to_le_bytes().to_vec();
+    frame.extend(query);
+    let mut queries = Vec::new();
+    policy.read_to_end(&mut queries).unwrap();
+    assert_eq!(queries, frame.repeat(2));
+}
+
+#[test]
 fn context_replacement_is_exclusive_and_requires_fresh_policy_after_revoke() {
     use std::{io::Read, sync::Barrier, thread};
     let (channel, mut fixture) = UnixStream::pair().unwrap();
