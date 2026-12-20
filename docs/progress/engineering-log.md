@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · G12.3 image provider model (19/12/2026)
+
+[The pinned SettingsProvider](../../tasks/evidencias/169/settings-g12.md) matched the complete G9 provider model using the captured creation time. The image test passed separately. Release library tests passed 571 with six ignored. Both Clippy profiles and targeted rustfmt passed. Session composition remains open.
+
 ### AET-169 · G10.3 consumer operations and application binding (19/12/2026)
 
 [Source and journal checks](../../tasks/evidencias/169/operacoes-g10.md) covered 43 edges, 59 lookups and six archived launches. The binding codec now derives the modern serial placeholder and rejects unsupported legacy binding before acquiring a death watch. Corrected Intent fixture offsets after the first failure. Release library tests passed 570 with five ignored and both Clippy configurations passed. Stage C only.

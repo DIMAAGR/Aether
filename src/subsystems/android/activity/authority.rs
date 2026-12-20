@@ -525,3 +525,5 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "keystore"))]
+pub(crate) use tests::captured_settings;

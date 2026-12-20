@@ -325,3 +325,8 @@ fn an_unavailable_legacy_serial_is_refused_before_watching_the_app() {
     assert!(app.sent.borrow().is_empty());
     assert_eq!(authority.state, State::Starting);
 }
+
+#[cfg(feature = "keystore")]
+pub(crate) fn captured_settings() -> ProviderInfo {
+    start(&conversation()).settings.unwrap().0
+}

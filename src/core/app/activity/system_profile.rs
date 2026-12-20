@@ -78,13 +78,42 @@ fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
     }
     Ok(value)
 }
+const MAX: u64 = 64 * 1024 * 1024;
+
 pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
-    const MAX: u64 = 64 * 1024 * 1024;
     if !sha256_matches(file, 0..=MAX, digest)? {
         return Err(BAD.into());
     }
     Ok(())
 }
+
+/// Read only when composing the settings authority, from the owned image.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "QuickCore composition AET-169 G12")
+)]
+pub(super) fn settings_provider(
+    system: &File,
+    timestamp: i64,
+) -> io::Result<crate::android::package::parcel_info::ProviderInfo> {
+    use crate::android::package::app_info::{self, SETTINGS_APK};
+    let mut pins = package_cache::PINS.lines().filter_map(|row| {
+        let mut fields = row.split_ascii_whitespace();
+        (fields.next()? == SETTINGS_APK.trim_start_matches('/')).then(|| fields.next())
+    });
+    let (Some(Some(pin)), None) = (pins.next(), pins.next()) else {
+        return Err(BAD.into());
+    };
+    let mut apk = Vec::new();
+    source(system, SETTINGS_APK)?
+        .take(MAX + 1)
+        .read_to_end(&mut apk)?;
+    if apk.len() as u64 > MAX {
+        return Err(BAD.into());
+    }
+    app_info::settings_provider(&apk, pin, timestamp)
+}
+
 pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
     let profiles = base.join("m05-aosp-profile");
@@ -198,6 +227,19 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires the pinned AOSP system image"]
+    fn settings_provider_matches_the_captured_holder() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/m05-aosp-profile")
+            .join(package_cache::SYSTEM);
+        let system = package_cache::directory(&root)?;
+        let expected = crate::android::activity::authority::captured_settings();
+        let timestamp = expected.component.application.create_timestamp;
+        assert_eq!(settings_provider(&system, timestamp)?, expected);
+        Ok(())
+    }
+
     #[test]
     fn unique_geometry() {
         let anchor = "/system/lib64/libbase.so";

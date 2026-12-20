@@ -139,7 +139,7 @@ pub struct ActivityDeclaration {
 }
 
 pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
-    parse_as(bytes, false)
+    parse_as(bytes, false, None)
 }
 
 /// The `framework-res.apk` manifest: the one package whose name, `android`,
@@ -153,7 +153,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
     )
 )]
 pub(super) fn parse_platform(bytes: &[u8]) -> Result<Manifest, String> {
-    let manifest = parse_as(bytes, true)?;
+    let manifest = parse_as(bytes, true, None)?;
     if manifest.package != "android" {
         return Err(format!(
             "`{}` is not the platform package",
@@ -163,7 +163,22 @@ pub(super) fn parse_platform(bytes: &[u8]) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
-fn parse_as(bytes: &[u8], platform: bool) -> Result<Manifest, String> {
+/// Capture the single provider only for the image package that needs it.
+pub(super) fn with_provider(bytes: &[u8]) -> Result<(Manifest, Vec<Attribute>), String> {
+    let mut provider = Vec::new();
+    let manifest = parse_as(bytes, false, Some(&mut provider))?;
+    if manifest.providers != 1 {
+        return Err("esperado um único provedor".into());
+    }
+    Ok((manifest, provider))
+}
+
+fn parse_as(
+    bytes: &[u8],
+    platform: bool,
+    mut provider: Option<&mut Vec<Attribute>>,
+) -> Result<Manifest, String> {
+    let capture_provider = provider.is_some();
     let events = axml::parse(bytes)?;
     let mut manifest = Manifest::default();
     let mut package = None;
@@ -247,9 +262,17 @@ fn parse_as(bytes: &[u8], platform: bool) -> Result<Manifest, String> {
                         manifest.processes.extend(string(attributes, PROCESS));
                         match name.as_str() {
                             "service" => manifest.services += 1,
-                            "provider" => manifest.providers += 1,
+                            "provider" => {
+                                manifest.providers += 1;
+                                if let Some(out) = provider.take() {
+                                    out.clone_from(attributes);
+                                }
+                            }
                             _ => manifest.receivers += 1,
                         }
+                    }
+                    (Some("provider"), _) if capture_provider && stack.len() == 3 => {
+                        return Err("filho de provider não suportado".into());
                     }
                     (None, other) => return Err(format!("raiz `{other}`; esperado `manifest`")),
                     (Some("manifest"), "uses-sdk") => {

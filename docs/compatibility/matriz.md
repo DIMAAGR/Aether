@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.3](../../tasks/evidencias/169/settings-g12.md) · Android 15 r1, macOS ARM64. ProviderInfo da imagem fixada igual ao modelo capturado na resposta 30. Teste unitário local com timestamp da referência. Integração com o handle, autorização e comparação em sessão pendentes.
+
 [AET-169 · G10.3](../../tasks/evidencias/169/operacoes-g10.md) · Etapa C, Android 15 r1, macOS ARM64. Vínculo local com Build.UNKNOWN desde P ou em app instantâneo. Recusa do legado sem autoridade e de Intent fora do perfil de concessões. Captura e testes unitários, sem prova integrada ou diferencial.
 
 [AET-170 · geometria](../../tasks/evidencias/170/geometria.md) · Etapa C, macOS ARM64. Preview avulso com stride alinhado, controles locais de Canvas em 1080×2400 e 1200×2667. A comparação com Android, os recibos nas duas escalas e a validação do OCR permanecem pendentes.

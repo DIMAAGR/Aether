@@ -108,13 +108,17 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
     reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
 )]
 pub(crate) fn platform_manifest(bytes: &[u8]) -> Result<Manifest, ApkError> {
+    manifest::parse_platform(&manifest_xml(bytes)?)
+        .map_err(|e| ApkError::new(ErrorKind::Manifest, e))
+}
+
+pub(super) fn manifest_xml(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, ApkError> {
     let archive = ZipArchive::parse(bytes)?;
     let mut budget = Budget(MAX_TOTAL_EXTRACTED);
     let entry = archive
         .find(MANIFEST)
         .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
-    let bytes = budget.read(&archive, entry, MAX_MANIFEST_SIZE)?;
-    manifest::parse_platform(&bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))
+    budget.read(&archive, entry, MAX_MANIFEST_SIZE)
 }
 
 /// Inventário estático dos bytes de um APK.

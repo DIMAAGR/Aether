@@ -381,12 +381,16 @@ struct Parsed {
 }
 
 fn parse(manifest: &Manifest) -> io::Result<Parsed> {
+    if manifest.shared_user_id.is_some() {
+        return Err(unsupported("sharedUserId is not modelled"));
+    }
+    parse_declarations(manifest)
+}
+
+fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
     let declared = &manifest.declared;
     if let Some(element) = declared.unmodelled.first() {
         return Err(unsupported(format!("{element} is not modelled")));
-    }
-    if manifest.shared_user_id.is_some() {
-        return Err(unsupported("sharedUserId is not modelled"));
     }
     let package = manifest.package.as_str();
     let root = Element {
@@ -742,7 +746,6 @@ fn application(
     state: &PackageState,
     create_timestamp: i64,
 ) -> io::Result<ApplicationInfo> {
-    let package = parsed.info.item.package_name.as_deref().unwrap_or_default();
     let code = state.code_path.as_str();
     if !code.starts_with("/data/app/~~") || code.ends_with('/') {
         return Err(invalid("code path outside /data/app"));
@@ -752,10 +755,24 @@ fn application(
     if state.stopped {
         info.flags |= FLAG_STOPPED;
     }
+    install(
+        &mut info,
+        code,
+        &format!("{code}/base.apk"),
+        state.app_id,
+        create_timestamp,
+    );
+    info.se_info = Some(state.se_info.clone());
+    info.primary_cpu_abi = state.primary_cpu_abi.clone();
+    Ok(info)
+}
+
+fn install(info: &mut ApplicationInfo, code: &str, apk: &str, uid: i32, create_timestamp: i64) {
+    let package = info.item.package_name.as_deref().unwrap_or_default();
     info.flags |= FLAG_INSTALLED;
     info.se_info_user = Some(":complete".into());
     // initForUser for USER_SYSTEM.
-    info.uid = state.app_id;
+    info.uid = uid;
     let credential = format!("/data/user/0/{package}");
     let device = format!("/data/user_de/0/{package}");
     info.data_dir = Some(
@@ -768,18 +785,19 @@ fn application(
     info.credential_protected_data_dir = Some(credential);
     info.device_protected_data_dir = Some(device);
     // The scan sets code and native library paths.
-    let apk = format!("{code}/base.apk");
     info.scan_source_dir = Some(code.to_owned());
     info.scan_public_source_dir = Some(code.to_owned());
-    info.source_dir = Some(apk.clone());
-    info.public_source_dir = Some(apk);
+    info.source_dir = Some(apk.to_owned());
+    info.public_source_dir = Some(apk.to_owned());
     info.native_library_root_dir = Some(format!("{code}/lib"));
     info.native_library_dir = Some(format!("{code}/lib/arm64"));
-    info.se_info = Some(state.se_info.clone());
-    info.primary_cpu_abi = state.primary_cpu_abi.clone();
     info.create_timestamp = create_timestamp;
-    Ok(info)
 }
+
+#[path = "settings_provider.rs"]
+mod settings_provider;
+#[cfg(feature = "keystore")]
+pub(crate) use settings_provider::{SETTINGS_APK, settings_provider};
 
 /// `IPackageManager.getApplicationInfo` for user 0.
 pub(crate) fn application_info(
