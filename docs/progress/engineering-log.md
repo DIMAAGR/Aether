@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.5x (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The maintainer trace and one isolated QuickCore diagnostic both failed before the click listener. LIST_config ran twice during input. Audio lookup was absent. The diagnostic exited 1 and is retained. 711 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No acceptance.
+
 ### AET-169 · Build 71 (20/12/2026)
 
 [Release 0.8.3+71](../../tasks/evidencias/043/cli.md) · CLI and dashboard built, versions and PTY checked. Library 711 passed, 12 ignored, CLI 7 and dashboard 29 passed, two offline Calculator tests passed. Scoped formatting and Clippy passed. No app launch.

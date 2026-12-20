@@ -313,6 +313,14 @@ enum Phase<'a> {
     Preview(Option<Window<'a>>, Option<Launch>),
 }
 
+#[cfg(feature = "counter-audit")]
+fn script_asset() -> (&'static Path, &'static [u8]) {
+    (
+        Path::new(concat!(env!("OUT_DIR"), "/app-script")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/app-script")).as_slice(),
+    )
+}
+
 fn window_asset() -> (&'static Path, &'static [u8]) {
     (
         Path::new(concat!(env!("OUT_DIR"), "/aether-window")),
@@ -390,10 +398,7 @@ fn session(
                 include_bytes!(concat!(env!("OUT_DIR"), "/counter-clicks")).as_slice(),
             )
         } else if script.is_some() {
-            (
-                Path::new(concat!(env!("OUT_DIR"), "/app-script")),
-                include_bytes!(concat!(env!("OUT_DIR"), "/app-script")).as_slice(),
-            )
+            script_asset()
         } else {
             asset
         };

@@ -357,8 +357,14 @@ pub(super) fn quickcore(
             drain_timeout: Duration::from_secs(12),
         },
         hold,
-    )
-    .and_then(|()| {
+    );
+    // show has joined the scoped broker and presenter and dropped all
+    // worker guards, including on error. Only now may the suite move logs.
+    if trace && work.is_dir() {
+        super::binder_domain::log(work, "activation.jsonl")?;
+        super::binder_domain::child_sample::mark(work, "session.core.collected")?;
+    }
+    let result = result.and_then(|()| {
         if let Some(r) = hold.record() {
             r.collect(work, "startup.txt")?;
         }

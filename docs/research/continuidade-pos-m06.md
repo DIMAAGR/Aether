@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5x** sobre `1feaaf71`. [Primeira falha causal no clique do Counter](../../tasks/evidencias/169/janelas-g12.md), 711 aprovados e doze ignorados. G10.3y para IAudioService. G12.5y para separar as recusas anteriores ao gesto.
+
 20/12 · **Build 71** sobre 1127a436. [CLI e dashboard](../../tasks/evidencias/043/cli.md), 711 passaram e 12 ignorados. Prioridade do mantenedor para o clique do Counter. Retomar G6.7 após o diagnóstico.
 
 20/12 · **G12.5w** sobre `35ab50f5`. [Extensão explícita no transporte interativo](../../tasks/evidencias/169/janelas-g12.md), 711 aprovados e doze ignorados. Empacotar o build 71 e conferir o consumidor da lista de pacotes em G6.7.

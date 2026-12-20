@@ -18,7 +18,20 @@ fn command(
     pid: u32,
     app: AdmittedApp,
     hold: Window<'_>,
+    #[cfg(feature = "counter-audit")] evidence: Option<&Path>,
 ) -> io::Result<Command> {
+    #[cfg(feature = "counter-audit")]
+    let script = evidence
+        .filter(|_| hold.record().is_none())
+        .and_then(|logs| std::env::var_os("AETHER_APP_SCRIPT").map(|path| (path, logs)))
+        .filter(|(path, logs)| Path::new(path).is_absolute() && logs.is_absolute());
+    #[cfg(feature = "counter-audit")]
+    let (binary, expected) = if script.is_some() {
+        script_asset()
+    } else {
+        window_asset()
+    };
+    #[cfg(not(feature = "counter-audit"))]
     let (binary, expected) = window_asset();
     if fs::read(binary)? != expected {
         return Err(io::ErrorKind::InvalidData.into());
@@ -29,6 +42,10 @@ fn command(
     cmd.arg(pid.to_string())
         .arg(title(app))
         .arg(hold.argument());
+    #[cfg(feature = "counter-audit")]
+    if let Some((path, logs)) = script {
+        cmd.arg(path).arg(logs);
+    }
     Ok(cmd)
 }
 
@@ -134,6 +151,8 @@ pub(in super::super::super) fn show(
     let app = launch.app();
     let logs = session.logs;
     let timeout = session.drain_timeout;
+    #[cfg(feature = "counter-audit")]
+    let evidence = session.trace.then_some(logs);
     let (frames, endpoint) = UnixStream::pair()?;
     let (events, control) = UnixStream::pair()?;
     std::thread::scope(|scope| {
@@ -145,7 +164,14 @@ pub(in super::super::super) fn show(
             |pid, mut finish, worker| {
                 presenter = Some(scope.spawn(move || -> io::Result<FinishRequest> {
                     let mut view = app_worker::start_service(
-                        command(frames, pid, app, hold)?,
+                        command(
+                            frames,
+                            pid,
+                            app,
+                            hold,
+                            #[cfg(feature = "counter-audit")]
+                            evidence,
+                        )?,
                         logs,
                         "preview",
                     )?;

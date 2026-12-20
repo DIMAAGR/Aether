@@ -267,6 +267,11 @@ impl SettingsAuthority {
                             .is_some_and(|(ns, _)| public(ns))
                 })
                 .collect();
+            #[cfg(feature = "counter-audit")]
+            eprintln!(
+                "settings-authority: code={} uid={} LIST_config prefix={prefix} tracking={tracking}",
+                call.code, call.uid
+            );
             return Ok(Self::reply(
                 Reply::StringMap(rows),
                 tracking
