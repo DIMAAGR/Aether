@@ -376,3 +376,9 @@ Leitura dos pedidos e respostas em authority.stderr, numerados a partir de 1 no 
 - 25–32 · IStorageManager 30 duas vezes, /sdcard, 256, stub_primary removido. 35 mkdirs em files do pacote negado. Resumed nova, destroy antiga finished=true, destroyed antiga, idle nova. IPM35 LOAD_EMOJI_FONT vazio. 33–37 · pausa final com finished=true e userLeaving=false, destruição.
 
 activity-probe.stdout contém a especialização ART antes dos quatro eventos esperados. session.py inclui a linha extra entre os eventos por prefixo. Separar o diagnóstico na origem e manter as comparações estritas.
+
+## Activity privada do próprio pacote (G12.4ae)
+
+IPM11 projeta uma Activity direta com nome e exported=false sem filhos no pacote do UID chamador. O inventário retém índices das declarações simples antes ou depois do launcher. A consulta exige classe única habilitada, mantém a afinidade e permissão da aplicação e não herda o tema do launcher. Teste sintético com duplicata, exportação, desativação e metadados. Teste isolado provider_query_from_installed_apk com o APK instalado de org.fossify.math, MainActivity, flags 0x100c0000 e 0x100c0280 e recusa de UID alheio (130735.FLScmyxy, passou). Falta lançar e comparar em D.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (706 passaram e onze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 130659.hmotNZ6T, 130659.gv12c9v0, 130725.NBau082n e 130731.90hFnybN. Saídas zero. Sem boot ou aceite.

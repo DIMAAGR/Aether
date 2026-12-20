@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4ae** sobre `bb663084`. [Activity privada do próprio pacote](../../tasks/evidencias/169/vinculo-g12.md), 706 aprovados e onze ignorados. Seguir com autorização de startActivity e identidade do segundo lançamento.
+
 20/12 · **Build 69** sobre 2821ae67. [Worker e CLI](../../tasks/evidencias/043/cli.md) com diagnóstico ART separado. Sem nova sessão. Seguir G12.4ae e manter a recusa de prioridade.
 
 20/12 · **G12.4ad** sobre c75278e5. [Referência Fossify](../../tasks/evidencias/169/vinculo-g12.md) falhou. Corrigir prefixo no worker AET-170, preservar restrição de prioridade, seguir G12.4ae.

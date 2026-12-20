@@ -2,7 +2,7 @@
 use super::*;
 use crate::android::package::parcel_info::{ActivityInfo, ComponentInfo};
 
-const EXPORTED: AndroidAttr = attr("exported", 0x0101_0010);
+use crate::android::package::manifest::EXPORTED;
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
 
 fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr]) -> io::Result<()> {
@@ -25,7 +25,7 @@ pub(crate) fn launcher_info(
     project(manifest, app, low_ram, None)
 }
 
-/// Only the launcher pair retains complete attributes. User 0 has CE access.
+/// Launcher pair or a private leaf with no overrides. User 0 has CE access.
 /// The supported activity attributes exclude directBootAware overrides.
 pub(crate) fn activity_info(
     manifest: &Manifest,
@@ -56,14 +56,15 @@ fn project(
         let mut matches = manifest
             .activity_declarations
             .iter()
-            .filter(|a| a.name == class);
+            .enumerate()
+            .filter(|(_, a)| a.name == class);
         let entry = matches.next().ok_or_else(|| invalid("missing activity"))?;
-        if matches.next().is_some() || !entry.enabled {
+        if matches.next().is_some() || !entry.1.enabled {
             return Err(invalid("ambiguous or disabled activity"));
         }
         Ok(entry)
     };
-    let launcher = unique(name)?;
+    let (_, launcher) = unique(name)?;
     let (attributes, target_activity, icon) = match (
         &manifest.declared.launcher,
         &manifest.declared.launcher_alias,
@@ -81,7 +82,7 @@ fn project(
             )?;
             let dest = class_name(&manifest.package, entry.string(TARGET_ACTIVITY)?)
                 .ok_or_else(|| invalid("missing alias target"))?;
-            if unique(&dest)?.is_alias
+            if unique(&dest)?.1.is_alias
                 || launcher.target_activity.as_ref() != Some(&dest)
                 || class_name(&manifest.package, entry.string(NAME)?).as_deref() != Some(name)
                 || !entry.bool(true, ENABLED)?
@@ -123,14 +124,25 @@ fn project(
     {
         return Err(invalid("unavailable launcher or mismatched application"));
     }
-    let (name, target_activity, icon, exported) = match requested {
-        Some(class) if class != name => {
-            if target_activity.as_deref() != Some(class) {
-                return Err(unsupported("activity outside launcher pair"));
+    let (name, target_activity, icon, exported, element) = match requested {
+        Some(class) if class != name && target_activity.as_deref() != Some(class) => {
+            let (index, entry) = unique(class)?;
+            if entry.is_alias || !manifest.declared.private_leaves.contains(&index) {
+                return Err(unsupported("activity attributes outside supported profile"));
             }
-            (class, None, 0, element.bool(false, EXPORTED)?)
+            (
+                class,
+                None,
+                0,
+                false,
+                Element {
+                    tag: "activity",
+                    attributes: &[],
+                },
+            )
         }
-        _ => (name, target_activity, icon, true),
+        Some(class) if class != name => (class, None, 0, element.bool(false, EXPORTED)?, element),
+        _ => (name, target_activity, icon, true, element),
     };
     let document_launch_mode = element.int(0, DOCUMENT_MODE)?;
     if !(0..=3).contains(&document_launch_mode) {

@@ -44,6 +44,10 @@ const SHARED_USER_ID: AndroidAttr = AndroidAttr {
     name: "sharedUserId",
     id: 0x0101_000b,
 };
+pub(super) const EXPORTED: AndroidAttr = AndroidAttr {
+    name: "exported",
+    id: 0x0101_0010,
+};
 const ENABLED: AndroidAttr = AndroidAttr {
     name: "enabled",
     id: 0x0101_000e,
@@ -101,6 +105,9 @@ pub(super) struct Declared {
     /// Export policy belongs to the alias, theme and launch policy to
     /// its earlier, direct target. Keep only the selected pair.
     pub(super) launcher_alias: Option<(Vec<Attribute>, Vec<Attribute>)>,
+    /// Indices into activity_declarations. Only name + exported=false,
+    /// without children, so all other policy comes from the application.
+    pub(super) private_leaves: Vec<usize>,
     /// The last `<supports-screens>`: r1 overwrites on each one.
     pub(super) supports_screens: Option<Vec<Attribute>>,
     /// Every `<profileable>` under `<application>`; r1 combines them.
@@ -422,12 +429,21 @@ fn parse_as(
                                     manifest.declared.launcher_alias = None;
                                 }
                             }
-                            if manifest.launcher_activity.is_none()
-                                && !declaration.is_alias
+                            if !declaration.is_alias
                                 && !seen_filter
                                 && let Some(attrs) = launcher_attrs
                             {
-                                targets.push(attrs);
+                                if attrs.len() == 2
+                                    && matches!(find(attrs, EXPORTED), Some(Value::Bool(false)))
+                                {
+                                    manifest
+                                        .declared
+                                        .private_leaves
+                                        .push(manifest.activity_declarations.len());
+                                }
+                                if manifest.launcher_activity.is_none() {
+                                    targets.push(attrs);
+                                }
                             }
                             manifest.activity_declarations.push(declaration);
                         }
@@ -942,6 +958,54 @@ mod tests {
             vec![complex, alias(true)],
         ] {
             assert!(project(entries).is_err());
+        }
+    }
+
+    #[test]
+    fn private_leaf_after_launcher_never_inherits_launcher_overrides() {
+        use crate::android::package::{app_info::activity_info, parcel_info::ApplicationInfo};
+        let mut app = ApplicationInfo {
+            enabled: true,
+            private_flags: 1 << 12,
+            permission: Some("dev.calc.PRIVATE".into()),
+            ..Default::default()
+        };
+        app.item.package_name = Some("dev.calc".into());
+        let project = |entries: Vec<E>| {
+            let mut children = vec![launcher(
+                "activity",
+                vec![
+                    ("name", V::S(".Home")),
+                    ("exported", V::B(true)),
+                    ("theme", V::R(42)),
+                ],
+            )];
+            children.extend(entries);
+            let root = E("manifest", vec![], vec![E("application", vec![], children)]);
+            let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+            activity_info(&manifest, &app, false, "dev.calc.Main", 0)
+        };
+        let leaf = || {
+            E(
+                "activity",
+                vec![("name", V::S(".Main")), ("exported", V::B(false))],
+                vec![],
+            )
+        };
+        let info = project(vec![leaf()]).unwrap().unwrap();
+        assert!(!info.component.exported);
+        assert_eq!(info.theme, 0);
+        assert_eq!(info.permission, app.permission);
+        assert!(info.target_activity.is_none());
+        assert!(project(vec![leaf(), leaf()]).is_err());
+        let mut disabled = leaf();
+        disabled.1.push(("enabled", V::B(false)));
+        let mut complex = leaf();
+        complex.2.push(E("meta-data", vec![], vec![]));
+        let mut public = leaf();
+        public.1[1].1 = V::B(true);
+        for entry in [disabled, complex, public] {
+            assert!(project(vec![entry]).is_err());
         }
     }
 

@@ -701,6 +701,34 @@ mod tests {
             ["androidx.room.MultiInstanceInvalidationService"]
         );
         owner.packages[0].manifest = manifest;
+        let main = "org.fossify.math.activities.MainActivity";
+        for flags in [0x100c0000, 0x100c0280] {
+            let mut query = Writer::default();
+            query
+                .interface(DESCRIPTOR)
+                .i32(1)
+                .string("org.fossify.math")
+                .string(main)
+                .i64(flags)
+                .i32(0);
+            let reply = owner.answer(&call(GET_ACTIVITY_INFO, UID, &query.bytes));
+            let mut reader = Reader::new(&reply.bytes);
+            assert_eq!(reader.i32().unwrap(), 0);
+            assert_eq!(reader.i32().unwrap(), 1);
+            let info = parcel_info::ActivityInfo::read_from(&mut reader).unwrap();
+            assert!(reader.is_empty());
+            assert_eq!(info.component.item.name.as_deref(), Some(main));
+            assert!(!info.component.exported);
+            assert_eq!(info.task_affinity, info.component.application.task_affinity);
+            assert_eq!(
+                exception(
+                    &owner
+                        .answer(&call(GET_ACTIVITY_INFO, UID + 1, &query.bytes))
+                        .bytes
+                ),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
         let mut find = Writer::default();
         find.interface(DESCRIPTOR).i32(1);
         crate::android::intent::Intent {

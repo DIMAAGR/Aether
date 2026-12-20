@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.4ae (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The package owner projects private Activity metadata with no overrides. The separate installed Calculator test passed both flag sets and refused another UID. 706 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-170 · Build 69 (20/12/2026)
 
 [0.8.1+69](../../tasks/evidencias/043/cli.md) · Rebuilt the pinned visual worker with ART output separate from lifecycle events. Both release builds, version checks, PTY, scoped formatting and Clippy passed. Library 705 passed and 11 ignored, CLI 7, dashboard 29 and Python 36 passed. No guest rerun.
