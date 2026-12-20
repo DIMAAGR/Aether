@@ -1,0 +1,300 @@
+//! Initial CoreSettingsObserver projection for the read-only session.
+//! The ordinary app never receives the underlying tables or a way to query
+//! additional keys. DeviceConfig is the effective view, after overrides.
+use super::{SettingsAuthority, Store};
+use crate::android::activity::bind::CoreSetting;
+use std::io;
+
+/// Values supplied by framework-res and the product's generated text flags.
+pub(crate) struct Defaults {
+    pub(crate) analog_clock_seconds_hand_fps: i32,
+    pub(crate) no_break_no_hyphenation_span: bool,
+    pub(crate) phrase_strict_fallback: bool,
+    pub(crate) use_bounds_for_width: bool,
+    pub(crate) fix_line_height_for_locale: bool,
+    pub(crate) icu_bidi_migration: bool,
+    pub(crate) fix_misaligned_context_menu: bool,
+}
+
+const SECURE_INTS: &[&str] = &[
+    "long_press_timeout",
+    "multi_press_timeout",
+    "key_repeat_timeout",
+    "key_repeat_delay",
+    "stylus_pointer_icon_enabled",
+];
+const GLOBAL_INTS: &[&str] = &[
+    "debug_view_attributes",
+    "angle_gl_driver_all_angle",
+    "enable_gpu_debug_layers",
+    "updatable_driver_all_apps",
+];
+const GLOBAL_STRINGS: &[&str] = &[
+    "debug_view_attributes_application_package",
+    "angle_debug_package",
+    "angle_gl_driver_selection_pkgs",
+    "angle_gl_driver_selection_values",
+    "angle_egl_features",
+    "show_angle_in_use_dialog_box",
+    "gpu_debug_app",
+    "gpu_debug_layers",
+    "gpu_debug_layers_gles",
+    "gpu_debug_layer_app",
+    "updatable_driver_production_opt_in_apps",
+    "updatable_driver_prerelease_opt_in_apps",
+    "updatable_driver_production_opt_out_apps",
+    "updatable_driver_production_denylist",
+    "updatable_driver_production_allowlist",
+    "updatable_driver_production_denylists",
+    "updatable_driver_sphal_libraries",
+];
+
+fn text(units: &[u16]) -> io::Result<String> {
+    String::from_utf16(units).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+enum Flag {
+    Boolean(bool),
+    Integer(i32),
+    Float(f32),
+}
+
+impl Flag {
+    fn resolve(self, raw: Option<&[u16]>) -> io::Result<CoreSetting> {
+        let value = raw.map(text).transpose()?;
+        let value = value.as_deref();
+        Ok(match self {
+            Self::Boolean(default) => CoreSetting::Integer(i32::from(
+                value.map_or(default, |s| s.eq_ignore_ascii_case("true")),
+            )),
+            Self::Integer(default) => {
+                // Java can accept non-ASCII decimal digits that Rust does not.
+                if value.is_some_and(|v| !v.is_ascii()) {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                CoreSetting::Integer(value.and_then(|s| s.parse().ok()).unwrap_or(default))
+            }
+            Self::Float(default) => {
+                // Admit finite decimal overrides. Hex floats and Java type
+                // suffixes need a broader parser before they can be projected.
+                let number = match value {
+                    None => default,
+                    Some(s) => s
+                        .trim_matches(|c: char| c <= ' ')
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .ok_or(io::ErrorKind::Unsupported)?,
+                };
+                CoreSetting::Float(number)
+            }
+        })
+    }
+}
+
+impl SettingsAuthority {
+    /// CoreSettingsObserver.populateSettings and populateSettingsFromDeviceConfig.
+    pub(crate) fn core_settings(
+        &self,
+        secure: &Store,
+        system: &Store,
+        device: &Store,
+        defaults: &Defaults,
+    ) -> io::Result<Vec<(String, CoreSetting)>> {
+        use Flag::{Boolean, Float, Integer};
+        let mut result = Vec::new();
+        for (table, keys) in [(secure, SECURE_INTS), (&self.global, GLOBAL_INTS)] {
+            for &key in keys {
+                if let Some(raw) = table.get(key) {
+                    let number = text(raw)?.parse().map_err(|_| io::ErrorKind::InvalidData)?;
+                    result.push((key.into(), CoreSetting::Integer(number)));
+                }
+            }
+        }
+        for (table, keys) in [
+            (system, ["time_12_24"].as_slice()),
+            (&self.global, GLOBAL_STRINGS),
+        ] {
+            for &key in keys {
+                if let Some(raw) = table.get(key) {
+                    result.push((key.into(), CoreSetting::String(raw.to_vec())));
+                }
+            }
+        }
+
+        // WidgetFlags uses a different name in DeviceConfig and in the bundle.
+        for (name, default) in [
+            ("enable_cursor_drag_from_anywhere", Boolean(true)),
+            ("min_angle_from_vertical_to_start_cursor_drag", Integer(45)),
+            ("finger_to_cursor_distance", Integer(-1)),
+            ("enable_insertion_handle_gestures", Boolean(false)),
+            ("insertion_handle_delta_height", Integer(25)),
+            ("insertion_handle_opacity", Integer(50)),
+            ("line_slop_ratio", Float(0.5)),
+            ("enable_new_magnifier", Boolean(false)),
+            ("magnifier_zoom_factor", Float(1.5)),
+            ("magnifier_aspect_ratio", Float(5.5)),
+        ] {
+            let value = device.get(&format!("widget/CursorControlFeature__{name}"));
+            result.push((format!("widget__{name}"), default.resolve(value)?));
+        }
+        result.push((
+            "widget__analog_clock_seconds_hand_fps".into(),
+            Integer(defaults.analog_clock_seconds_hand_fps)
+                .resolve(device.get("widget/AnalogClockFeature__analog_clock_seconds_hand_fps"))?,
+        ));
+        result.push((
+            "text__enable_new_context_menu".into(),
+            Boolean(true).resolve(device.get("text/TextEditing__enable_new_context_menu"))?,
+        ));
+        for (name, default) in [
+            (
+                "no_break_no_hyphenation_span",
+                defaults.no_break_no_hyphenation_span,
+            ),
+            ("phrase_strict_fallback", defaults.phrase_strict_fallback),
+            ("use_bounds_for_width", defaults.use_bounds_for_width),
+            (
+                "fix_line_height_for_locale",
+                defaults.fix_line_height_for_locale,
+            ),
+            ("icu_bidi_migration", defaults.icu_bidi_migration),
+            (
+                "fix_misaligned_context_menu",
+                defaults.fix_misaligned_context_menu,
+            ),
+        ] {
+            let key = format!("com.android.text.flags.{name}");
+            let value = device.get(&format!("text/{key}"));
+            result.push((format!("text__{key}"), Boolean(default).resolve(value)?));
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn captured_profile() -> Vec<(String, CoreSetting)> {
+    use super::{Generations, table::store};
+    let authority =
+        SettingsAuthority::new(store(&[]), Generations::unavailable(), Box::new(|_| None));
+    let secure = store(&[
+        ("long_press_timeout", Some("400")),
+        ("multi_press_timeout", Some("300")),
+    ]);
+    authority
+        .core_settings(&secure, &store(&[]), &store(&[]), &image_defaults())
+        .unwrap()
+}
+
+#[cfg(test)]
+fn image_defaults() -> Defaults {
+    // framework-res 0x010e004b and FeatureFlagsImpl in the pinned framework.jar.
+    Defaults {
+        analog_clock_seconds_hand_fps: 1,
+        no_break_no_hyphenation_span: true,
+        phrase_strict_fallback: true,
+        use_bounds_for_width: true,
+        fix_line_height_for_locale: true,
+        icu_bidi_migration: true,
+        fix_misaligned_context_menu: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Generations, table::store};
+    use super::*;
+    use CoreSetting::{Float, Integer};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn only_observed_keys_from_their_own_table_reach_the_app() {
+        let global = store(&[
+            ("long_press_timeout", Some("31")),
+            ("debug_view_attributes", Some("1")),
+            ("gpu_debug_app", Some("café")),
+            ("unrelated", Some("private")),
+        ]);
+        let authority =
+            SettingsAuthority::new(global, Generations::unavailable(), Box::new(|_| None));
+        let secure = store(&[
+            ("key_repeat_delay", Some("60")),
+            ("multi_press_timeout", None),
+        ]);
+        let system = store(&[("time_12_24", Some("24")), ("key_repeat_delay", Some("12"))]);
+        let device = store(&[
+            ("widget/CursorControlFeature__line_slop_ratio", Some("0.75")),
+            (
+                "widget/CursorControlFeature__insertion_handle_opacity",
+                Some("bad"),
+            ),
+            ("text/TextEditing__enable_new_context_menu", Some("false")),
+            (
+                "text/com.android.text.flags.icu_bidi_migration",
+                Some("TRUE"),
+            ),
+        ]);
+        let mut defaults = image_defaults();
+        defaults.analog_clock_seconds_hand_fps = 17;
+        defaults.icu_bidi_migration = false;
+        defaults.phrase_strict_fallback = false;
+        let rows = authority
+            .core_settings(&secure, &system, &device, &defaults)
+            .unwrap();
+        let count = rows.len();
+        let map: BTreeMap<_, _> = rows.into_iter().collect();
+        assert_eq!(map.len(), count);
+        assert_eq!(count, 22);
+        for missing in ["long_press_timeout", "multi_press_timeout", "unrelated"] {
+            assert!(!map.contains_key(missing));
+        }
+        assert_eq!(map["key_repeat_delay"], Integer(60));
+        assert_eq!(map["debug_view_attributes"], Integer(1));
+        assert_eq!(
+            map["time_12_24"],
+            CoreSetting::String("24".encode_utf16().collect())
+        );
+        assert_eq!(
+            map["gpu_debug_app"],
+            CoreSetting::String("café".encode_utf16().collect())
+        );
+        assert_eq!(map["widget__line_slop_ratio"], Float(0.75));
+        assert_eq!(map["widget__insertion_handle_opacity"], Integer(50));
+        assert_eq!(map["widget__analog_clock_seconds_hand_fps"], Integer(17));
+        assert_eq!(map["text__enable_new_context_menu"], Integer(0));
+        assert_eq!(
+            map["text__com.android.text.flags.icu_bidi_migration"],
+            Integer(1)
+        );
+        assert_eq!(
+            map["text__com.android.text.flags.phrase_strict_fallback"],
+            Integer(0)
+        );
+    }
+
+    #[test]
+    fn invalid_table_integer_or_unmodelled_float_prevents_partial_answers() {
+        let authority =
+            SettingsAuthority::new(store(&[]), Generations::unavailable(), Box::new(|_| None));
+        let empty = store(&[]);
+        let bad = store(&[("long_press_timeout", Some("2147483648"))]);
+        assert_eq!(
+            authority
+                .core_settings(&bad, &empty, &empty, &image_defaults())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        let hex = store(&[(
+            "widget/CursorControlFeature__line_slop_ratio",
+            Some("0x1.8p0"),
+        )]);
+        assert_eq!(
+            authority
+                .core_settings(&empty, &empty, &hex, &image_defaults())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
+}

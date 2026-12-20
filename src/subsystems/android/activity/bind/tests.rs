@@ -46,6 +46,7 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
             let value = match value {
                 Value::Integer(value) => CoreSetting::Integer(value),
                 Value::Float(value) => CoreSetting::Float(value),
+                Value::String(value) => CoreSetting::String(value.encode_utf16().collect()),
                 other => panic!("core setting {other:?}"),
             };
             (key, value)
@@ -162,4 +163,23 @@ fn fonts_require_a_bounded_readonly_view() {
     assert!(parcel.file_offset().unwrap().is_some());
     assert!(matches!(parcel.region, Some(SharedRegion::Fonts(4096))));
     assert!(Arc::ptr_eq(parcel.file.as_ref().unwrap(), &reader));
+}
+
+#[cfg(feature = "keystore")]
+#[test]
+fn the_settings_authority_rebuilds_the_initial_bundle() {
+    let requests = captured(DESCRIPTOR, BIND_APPLICATION);
+    let (request, offsets) = &requests[0];
+    let mut bind = read(request);
+    bind.core_settings = crate::android::settings::core_settings::captured_profile();
+    assert_eq!(bind.core_settings.len(), 20);
+    let (bytes, objects) = bind.write(true).unwrap();
+    assert_eq!(&objects, offsets);
+    assert_eq!(masked(&bytes, &objects), masked(request, offsets));
+
+    let key = "time_12_24".to_owned();
+    let value = CoreSetting::String("24".encode_utf16().collect());
+    bind.core_settings.push((key.clone(), value.clone()));
+    let (bytes, _) = bind.write(true).unwrap();
+    assert!(read(&bytes).core_settings.contains(&(key, value)));
 }

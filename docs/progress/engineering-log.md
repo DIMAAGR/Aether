@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · G12.4 initial settings (19/12/2026)
+
+[The initial settings projection](../../tasks/evidencias/169/vinculo-g12.md#configurações-iniciais) rebuilt the 20-entry G9 bundle with fixture inputs. Release library tests passed 577 with six ignored. Fixed a feature dependency identified by default Clippy. Both Clippy profiles and targeted rustfmt passed. Live image inputs remain open.
+
 ### AET-169 · G12.4 application binding inputs (19/12/2026)
 
 [Common services and font transfer](../../tasks/evidencias/169/vinculo-g12.md) passed the local capture and rejection checks. Release library tests passed 574 with six ignored. Clippy passed with and without keystore, as did targeted rustfmt. No broker or session validation.

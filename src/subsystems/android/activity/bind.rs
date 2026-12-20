@@ -47,11 +47,12 @@ const COMMON: &[&str] = &[
     "platform_compat",
 ];
 
-/// A `coreSettings` value: `CoreSettingsObserver` puts integers and floats.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Values carried by the r1 coreSettings bundle. Preserve Java string units.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CoreSetting {
     Integer(i32),
     Float(f32),
+    String(Vec<u16>),
 }
 
 /// The arguments of `bindApplication` that vary.
@@ -149,9 +150,10 @@ impl BindApplication {
             .core_settings
             .iter()
             .map(|(key, value)| {
-                let value = match *value {
-                    CoreSetting::Integer(value) => Reply::Integer(value),
-                    CoreSetting::Float(value) => Reply::Float(value),
+                let value = match value {
+                    CoreSetting::Integer(value) => Reply::Integer(*value),
+                    CoreSetting::Float(value) => Reply::Float(*value),
+                    CoreSetting::String(value) => Reply::String(Some(value)),
                 };
                 (key.as_str(), value)
             })

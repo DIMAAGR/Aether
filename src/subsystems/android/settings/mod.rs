@@ -15,6 +15,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+pub(crate) mod core_settings;
 mod generation;
 mod table;
 
