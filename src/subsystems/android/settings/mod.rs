@@ -1,12 +1,12 @@
 //! The QuickCore settings authority (AET-169 G8): the `settings` content
 //! provider as a host Binder service, read-only. It answers
-//! `IContentProvider.call` with `GET_global` the way r1 `SettingsProvider`
+//! `IContentProvider.call` with `GET_global` and public `LIST_config` the way r1 `SettingsProvider`
 //! does, from the image's tables, with generation tracking.
 //!
 //! What it cannot answer faithfully is refused with the
 //! `UnsupportedOperationException` `DatabaseUtils` writes, and logged as
 //! `unanswered` so the regime manifest and stage D count it: every write,
-//! the secure and system tables, the config table and the other provider
+//! the secure and system tables, private config namespaces and the other provider
 //! codes. Instant apps are not admitted, so their allowlist is not modelled.
 #![cfg_attr(
     not(any(test, feature = "keystore")),
@@ -72,6 +72,8 @@ pub(crate) struct Caller {
 
 pub(crate) struct SettingsAuthority {
     pub(crate) global: Store,
+    pub(crate) config: Store,
+    config_generations: Generations,
     generations: Option<Generations>,
     /// The admitted app with this uid, as `getCallingApplicationInfoOrThrow`
     /// would find it.
@@ -94,10 +96,51 @@ fn unanswered(reason: impl Into<String>) -> Refusal {
     Refusal::Database(DB_UNSUPPORTED_OPERATION, reason.into())
 }
 
+const OVERRIDES: &str = "device_config_overrides/";
+
+// DeviceConfig.PUBLIC_NAMESPACES in r1.
+fn public(namespace: &str) -> bool {
+    matches!(
+        namespace,
+        "autofill"
+            | "textclassifier"
+            | "runtime"
+            | "statsd_java"
+            | "statsd_java_boot"
+            | "selection_toolbar"
+            | "device_policy_manager"
+            | "content_capture"
+    )
+}
+
+fn config_request(extras: &[(String, bundle::Value)]) -> Option<(&str, bool)> {
+    let mut prefix = None;
+    let mut tracking = false;
+    for (key, value) in extras {
+        match (key.as_str(), value) {
+            ("_prefix", bundle::Value::String(p))
+                if prefix.is_none() && (p == OVERRIDES || public(p.strip_suffix('/')?)) =>
+            {
+                prefix = Some(p.as_str())
+            }
+            (TRACK_GENERATION, bundle::Value::Null) if !tracking => tracking = true,
+            _ => return None,
+        }
+    }
+    Some((prefix?, tracking))
+}
+
+pub(crate) fn tracked_config_request(mut input: Reader<'_>) -> bool {
+    matches!(input.nullable_string(), Ok(None))
+        && matches!(bundle::read(&mut input),Ok(Some(extras)) if input.is_empty() && matches!(config_request(&extras),Some((_,true))))
+}
+
 impl SettingsAuthority {
     pub(crate) fn new(global: Store, callers: Box<dyn Fn(u32) -> Option<Caller> + Send>) -> Self {
         Self {
             global,
+            config: Store::default(),
+            config_generations: Generations::default(),
             generations: Some(Generations::default()),
             callers,
             keys: Default::default(),
@@ -207,6 +250,30 @@ impl SettingsAuthority {
             return Err(unanswered(format!("user {}", call.uid / PER_USER_RANGE)));
         }
         let method = method.unwrap_or_default();
+        if method == "LIST_config" && name.is_none() && (self.callers)(call.uid).is_some() {
+            let (prefix, tracking) = extras
+                .as_deref()
+                .and_then(config_request)
+                .ok_or_else(|| unanswered("config prefix"))?;
+            // DeviceConfig applies overrides in the consumer. Never return
+            // overrides for a namespace the caller cannot read directly.
+            let rows = self
+                .config
+                .prefix(prefix)
+                .filter(|(key, _)| {
+                    prefix != OVERRIDES
+                        || key[OVERRIDES.len()..]
+                            .split_once(':')
+                            .is_some_and(|(ns, _)| public(ns))
+                })
+                .collect();
+            return Ok(Self::reply(
+                Reply::StringMap(rows),
+                tracking
+                    .then(|| self.config_generations.track(prefix))
+                    .flatten(),
+            ));
+        }
         if method != GET_GLOBAL {
             return Err(unanswered(format!("method {method}")));
         }
@@ -221,23 +288,28 @@ impl SettingsAuthority {
     /// `packageValueForCallResult` for the global table.
     fn global_reply(&mut self, name: &str, tracking: bool) -> Parcel {
         let value = self.global.get(name);
-        let mut entries = vec![(VALUE, Reply::String(value))];
+        let tracker = tracking
+            .then(|| {
+                let key =
+                    if value.is_some() || self.keys.get_or_init(Keys::global).get(name).is_some() {
+                        name
+                    } else {
+                        UNSET
+                    };
+                self.generations.as_mut()?.track(key)
+            })
+            .flatten();
+        Self::reply(Reply::String(value), tracker)
+    }
+
+    fn reply(value: Reply<'_>, tracker: Option<(usize, i32, generation::Region)>) -> Parcel {
+        let mut entries = vec![(VALUE, value)];
         let mut region = None;
-        if tracking {
-            let key = if value.is_some() || self.keys.get_or_init(Keys::global).get(name).is_some()
-            {
-                name
-            } else {
-                UNSET
-            };
-            if let Some((index, generation, exported)) =
-                self.generations.as_mut().and_then(|g| g.track(key))
-            {
-                entries.push((TRACK_GENERATION, Reply::IntArray));
-                entries.push((GENERATION_INDEX, Reply::Integer(index as i32)));
-                entries.push((GENERATION, Reply::Integer(generation)));
-                region = Some(exported);
-            }
+        if let Some((index, generation, exported)) = tracker {
+            entries.push((TRACK_GENERATION, Reply::IntArray));
+            entries.push((GENERATION_INDEX, Reply::Integer(index as i32)));
+            entries.push((GENERATION, Reply::Integer(generation)));
+            region = Some(exported);
         }
         let mut reply = Writer::default();
         reply.i32(0);

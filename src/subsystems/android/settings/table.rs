@@ -101,6 +101,17 @@ impl Store {
         Ok(Self(values))
     }
 
+    pub(super) fn prefix<'a>(
+        &'a self,
+        prefix: &'a str,
+    ) -> impl Iterator<Item = (&'a str, Option<&'a [u16]>)> {
+        use std::ops::Bound::{Included, Unbounded};
+        self.0
+            .range::<str, _>((Included(prefix), Unbounded))
+            .take_while(move |(key, _)| key.starts_with(prefix))
+            .map(|(key, value)| (key.as_str(), value.as_deref()))
+    }
+
     pub(in crate::subsystems::android) fn get(&self, name: &str) -> Option<&[u16]> {
         self.0.get(name)?.as_deref()
     }

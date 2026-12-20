@@ -348,13 +348,14 @@ impl SessionSettings {
         tables: volume::SettingsTables,
         info: &ApplicationInfo,
     ) -> io::Result<Self> {
-        let settings = SettingsAuthority::for_application(tables.global, info)?;
+        let mut settings = SettingsAuthority::for_application(tables.global, info)?;
         let binding = settings.binding_settings(
             &tables.secure,
             &tables.system,
             &tables.config,
             &system_profile::core_defaults()?,
         )?;
+        settings.config = tables.config;
         // This visual profile offers the pinned provider. No Binder call
         // opens its APK, and no generation region is needed to offer it.
         let provider = system_profile::settings_provider(uptime_millis()?)?;

@@ -1612,10 +1612,14 @@ fn settings_request(
     if hosted && node != crate::android::activity::authority::SETTINGS_NODE {
         return false;
     }
-    let Ok(method) = settings_method(bytes) else {
+    let Ok((method, tail)) = settings_method(bytes) else {
         return false;
     };
     method == "GET_global"
+        || (hosted
+            && matches!(client, FixturePrincipal::VisualProbe(_))
+            && method == "LIST_config"
+            && crate::android::settings::tracked_config_request(tail))
         || (!hosted
             && (matches!(method.as_str(), "GET_secure" | "GET_system")
                 || (matches!(client, FixturePrincipal::VisualProbe(_)) && method == "LIST_config")))
@@ -1624,7 +1628,7 @@ fn settings_request(
 // IContentProvider.call writes AttributionSourceState as a sized Parcelable
 // before the authority and method. Android still validates the attribution
 // and enforces access to the requested setting inside the original provider.
-fn settings_method(bytes: &[u8]) -> std::io::Result<String> {
+fn settings_method(bytes: &[u8]) -> std::io::Result<(String, super::wire::Reader<'_>)> {
     let mut input = super::wire::Reader::new(bytes);
     input.interface("android.content.IContentProvider")?;
     let size = input.i32()?;
@@ -1635,7 +1639,7 @@ fn settings_method(bytes: &[u8]) -> std::io::Result<String> {
     if input.string()? != "settings" {
         return Err(std::io::ErrorKind::InvalidData.into());
     }
-    input.string()
+    Ok((input.string()?, input))
 }
 
 #[test]
@@ -1669,6 +1673,26 @@ fn generation_access_requires_the_provider_read_contract() {
     let valid = request("settings", "GET_global", 8);
     let listing = request("settings", "LIST_config", 8);
     assert!(reference(&listing, true));
+    for (prefix, track, allowed) in [
+        ("autofill/", true, true),
+        ("runtime/", false, false),
+        ("private/", true, false),
+    ] {
+        let mut w = Writer::default();
+        w.bytes.extend_from_slice(&listing);
+        w.i32(-1);
+        let units = prefix.encode_utf16().collect::<Vec<_>>();
+        use super::bundle::{Reply, write};
+        let mut extras = vec![("_prefix", Reply::String(Some(&units)))];
+        if track {
+            extras.push(("_track_generation", Reply::String(None)));
+        }
+        write(&mut w, extras);
+        let granted = |bytes: &[u8]| settings_request(client, owner, SETTINGS_NODE, 21, 0, bytes);
+        assert_eq!(granted(&w.bytes), allowed);
+        w.i32(0);
+        assert!(!granted(&w.bytes));
+    }
     assert!(!reference(&listing, false));
     assert!(reference(&valid, false));
     for n in 0..valid.len() {

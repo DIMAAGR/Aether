@@ -19,6 +19,7 @@ use std::io::{self, ErrorKind};
 const MAGIC: i32 = 0x4C44_4E42;
 const VAL_NULL: i32 = -1;
 const VAL_STRING: i32 = 0;
+const VAL_MAP: i32 = 2;
 const VAL_INTEGER: i32 = 1;
 const VAL_PARCELABLE: i32 = 4;
 const VAL_LONG: i32 = 6;
@@ -85,6 +86,7 @@ pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Vec<(String, V
 pub(crate) enum Reply<'a> {
     /// A string as UTF-16 units, or null.
     String(Option<&'a [u16]>),
+    StringMap(Vec<(&'a str, Option<&'a [u16]>)>),
     Integer(i32),
     Float(f32),
     /// A `MemoryIntArray`: its `ParcelFileDescriptor`, without a comm fd.
@@ -129,6 +131,23 @@ pub(crate) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) ->
             Reply::String(Some(units)) => {
                 writer.i32(VAL_STRING);
                 string16(writer, units);
+            }
+            // Parcel.writeValue selects VAL_MAP before Serializable.
+            Reply::StringMap(rows) => {
+                writer.i32(VAL_MAP);
+                let at = writer.bytes.len();
+                writer.i32(0).i32(rows.len() as i32);
+                for (name, value) in rows {
+                    writer.i32(VAL_STRING).string(name);
+                    if let Some(units) = value {
+                        writer.i32(VAL_STRING);
+                        string16(writer, units);
+                    } else {
+                        writer.i32(VAL_NULL);
+                    }
+                }
+                let size = (writer.bytes.len() - at - 4) as i32;
+                writer.bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
             }
             Reply::Integer(value) => {
                 writer.i32(VAL_INTEGER).i32(value);

@@ -102,3 +102,7 @@ Não houve chamada IFontManager nas contagens G9 e G10. O ramo ui_start do worke
 ## G10.3n · Grupos de packages.list apenas no escritor
 
 Settings.java 3034–3037 pede os GIDs ao dono de permissões. PermissionService.kt 640–665 considera grupos globais e os de permissões concedidas para o UID, sem solicitar grupos exclusivos de um processo. SystemConfig.java 722–732, 847–884 e 1791–1805 não concede ALLOW_PERMISSIONS aos APEX. No perfil fixado, a ausência de mapeamentos basta para demonstrar o conjunto vazio. Sem avaliar grants adicionais, iniciar SystemServer ou mudar DAC, SELinux e sockets. [Controle G6.7g](pacotes-g6.md).
+
+## G10.3o · DeviceConfig no primeiro ponteiro
+
+Counter b66, activity-09ef4f6806e0b5f2cb639e080c1d937c e activity-40a4a27fbd99da22c98784b4b0d3c571. Em ambos, activity-probe.stderr 443–523 aponta ViewRootImpl.processPointerEvent → AutofillManager → AutofillFeatureFlags → DeviceConfig → LIST_config. O compositor morre depois. AOSP r1 Settings.java 3700–3825, DeviceConfig.java 758–761, 1115–1150 e SettingsProvider.java 1338–1405. A consulta não exige iniciar um serviço de preenchimento. Parcel.java 2525–2644 codifica o HashMap em VAL_MAP com tamanho, nomes completos e valores anuláveis. A projeção só cobre a tabela disponível da sessão. Não atribuir equivalência de ordem, defaults aconfig ou suporte a escrita.

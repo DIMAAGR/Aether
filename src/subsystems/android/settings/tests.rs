@@ -116,7 +116,7 @@ fn reply_entries(reply: &[u8]) -> BTreeMap<String, i32> {
                 reader.string().unwrap();
                 -2
             }
-            4 => {
+            2 | 4 => {
                 let size = reader.i32().unwrap();
                 reader.take(size as usize).unwrap();
                 -4
@@ -327,4 +327,79 @@ fn only_an_authorized_tracked_read_acquires_the_region() {
 
 pub(crate) fn captured_provider() -> SettingsAuthority {
     authority(&[], true)
+}
+
+#[test]
+fn config_reads_are_scoped_and_generation_is_optional() {
+    let mut service = authority(&[], true);
+    service.config = table::store(&[
+        ("autofill/a", Some("🙂")),
+        ("autofill/b", None),
+        ("private/x", Some("hidden")),
+        ("device_config_overrides/private:x", Some("hidden")),
+        ("device_config_overrides/autofill:a", Some("one")),
+    ]);
+    let mut list = |uid, prefix: &str, track| {
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR)
+            .i32(8)
+            .i32(0)
+            .string(AUTHORITY)
+            .string("LIST_config")
+            .i32(-1);
+        let units = prefix.encode_utf16().collect::<Vec<_>>();
+        let mut args = vec![("_prefix", Reply::String(Some(&units)))];
+        if track {
+            args.push((TRACK_GENERATION, Reply::String(None)));
+        }
+        bundle::write(&mut w, args);
+        service.answer(&call(CALL, uid, &w.bytes, &[]))
+    };
+    for prefix in ["", "/", "private/", "autofill", "autofill/a"] {
+        assert_ne!(status(&list(UID, prefix, true)), 0);
+    }
+    assert_ne!(status(&list(UID + 1, "autofill/", true)), 0);
+    for (prefix, expected) in [
+        (
+            "autofill/",
+            vec![("autofill/a", Some("🙂")), ("autofill/b", None)],
+        ),
+        (
+            OVERRIDES,
+            vec![("device_config_overrides/autofill:a", Some("one"))],
+        ),
+        ("runtime/", vec![]),
+    ] {
+        let reply = list(UID, prefix, false);
+        assert!(reply.file.is_none());
+        let mut r = Reader::new(&reply.bytes);
+        assert_eq!(r.i32().unwrap(), 0);
+        r.take(8).unwrap();
+        assert_eq!(r.i32().unwrap(), 1);
+        assert_eq!(r.string().unwrap(), VALUE);
+        assert_eq!(r.i32().unwrap(), 2);
+        let len = r.i32().unwrap() as usize;
+        let mut map = Reader::new(r.take(len).unwrap());
+        assert!(r.is_empty());
+        assert_eq!(map.i32().unwrap(), expected.len() as i32);
+        for (key, value) in expected {
+            assert_eq!(map.i32().unwrap(), 0);
+            assert_eq!(map.string().unwrap(), key);
+            assert_eq!(map.i32().unwrap(), if value.is_some() { 0 } else { -1 });
+            if let Some(text) = value {
+                assert_eq!(map.string().unwrap(), text);
+            }
+        }
+        assert!(map.is_empty());
+    }
+    let first = list(UID, "autofill/", true);
+    let second = list(UID, OVERRIDES, true);
+    assert!(
+        first.file.is_some()
+            && matches!((first.region,second.region),(Some(SharedRegion::Settings(a)),Some(SharedRegion::Settings(b))) if a==b)
+    );
+    assert_ne!(
+        reply_entries(&first.bytes)[GENERATION_INDEX],
+        reply_entries(&second.bytes)[GENERATION_INDEX]
+    );
 }

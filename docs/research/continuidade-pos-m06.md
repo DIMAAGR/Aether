@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2ad** sobre `e6c2f38f`. [Leitura pública de DeviceConfig](../../tasks/evidencias/169/vinculo-g12.md), 691 aprovados e nove ignorados. Seguir com a instrumentação de AET-043 nos três regimes e retomar G6.7h.
+
 20/12 · **G6.7g** sobre `4f86b50b`. [Grupos suplementares da lista por operação](../../tasks/evidencias/169/pacotes-g6.md), 690 aprovados e nove ignorados. Derivar registros de sistema do inventário verificado e comparar a lista completa de G10, sem instalação ou boot.
 
 20/12 · **G6.7f** sobre `505cd43f`. [Primeiro uso na liberação do worker](../../tasks/evidencias/169/pacotes-g6.md), 689 aprovados e nove ignorados. Revisar a origem dos GIDs de packages.list sem confundir os grupos de processo e os derivados de permissões. Execuções de apps continuam para D.

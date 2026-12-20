@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2ad](../../tasks/evidencias/169/vinculo-g12.md) · O provedor atende o prefixo público e filtra overrides pelo namespace do app autorizado.
+
 [AET-169 · G6.7g](../../tasks/evidencias/169/pacotes-g6.md) · A consulta para packages.list só declara grupos vazios quando o perfil não contém origem global ou por permissão.
 
 [AET-169 · G6.7f](../../tasks/evidencias/169/pacotes-g6.md) · A sessão direta só prepara uma transição quando a instalação está parada e a confirma antes do sinal RUN_ACTIVITY.
