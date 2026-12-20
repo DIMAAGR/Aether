@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4e](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) · Intent visual do Counter reproduzido no modelo. Quatro modos de documento no perfil standard e recusas de identidade antes do vínculo. Sem despacho real.
+
 [AET-169 · G12.4d](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) · ActivityInfo completo do Counter na captura G9 reproduzido em modelo local com o ApplicationInfo do vínculo. Abertura e perfis de manifesto mais amplos pendentes.
 
 [AET-169 · Build 58](../../tasks/evidencias/169/regimes.md#build-58) · Leitura local da instalação do Counter e das restrições do usuário 0 no perfil padrão. Escrita e efeitos no lançamento pendentes.

@@ -36,6 +36,55 @@ fn none(reader: &mut Reader<'_>, absent: i32) -> io::Result<()> {
 }
 
 impl Intent {
+    /// Delivered intent for the visual shell's explicit NEW_TASK | NEW_DOCUMENT
+    /// request. ActivityStarter applies document policy before scheduling.
+    pub(crate) fn launcher(
+        info: &crate::android::package::parcel_info::ActivityInfo,
+    ) -> io::Result<Self> {
+        use crate::android::package::{ACTION_MAIN, CATEGORY_LAUNCHER};
+        const NEW_TASK: i32 = 0x1000_0000;
+        const MULTIPLE_TASK: i32 = 0x0800_0000;
+        const NEW_DOCUMENT: i32 = 0x0008_0000;
+        let component = &info.component;
+        if info.launch_mode != 0
+            || info.target_activity.is_some()
+            || !component.enabled
+            || !component.exported
+        {
+            return Err(unsupported());
+        }
+        let package = component
+            .item
+            .package_name
+            .as_deref()
+            .ok_or(ErrorKind::InvalidData)?;
+        let class = component
+            .item
+            .name
+            .as_deref()
+            .ok_or(ErrorKind::InvalidData)?;
+        if package.is_empty()
+            || class.is_empty()
+            || component.application.item.package_name.as_deref() != Some(package)
+        {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let flags = match info.document_launch_mode {
+            0 | 1 => NEW_TASK | NEW_DOCUMENT,
+            2 => NEW_TASK | NEW_DOCUMENT | MULTIPLE_TASK,
+            3 => NEW_TASK,
+            _ => return Err(unsupported()),
+        };
+        Ok(Self {
+            action: Some(ACTION_MAIN.into()),
+            component: Some((package.into(), class.into())),
+            categories: vec![CATEGORY_LAUNCHER.into()],
+            flags,
+            content_user_hint: -2, // UserHandle.USER_CURRENT
+            ..Self::default()
+        })
+    }
+
     pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
         let action = string8(reader)?;
         none(reader, 0)?; // Uri.writeToParcel(null)

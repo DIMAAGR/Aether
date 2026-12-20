@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Visual intent (19/12/2026)
+
+[Counter intent](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) matched G9 request 22. Mismatched identities were rejected before watching the app thread. 587 library tests passed, six ignored.
+
 ### AET-169 · Initial activity metadata (19/12/2026)
 
 [Launcher model](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) matched the full G9 Counter ActivityInfo using the bound ApplicationInfo. Both Clippy profiles and 585 library tests passed, six ignored. No session launch.

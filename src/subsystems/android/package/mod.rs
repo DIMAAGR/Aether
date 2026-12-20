@@ -45,6 +45,7 @@ pub(crate) mod system_config;
 pub use inventory::{DexFile, Inventory, NativeLibrary};
 
 pub use dex::DexHeader;
+pub(crate) use manifest::{ACTION_MAIN, CATEGORY_LAUNCHER};
 pub use manifest::{ActivityDeclaration, Manifest};
 
 /// Maior APK lido.

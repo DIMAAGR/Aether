@@ -9,8 +9,8 @@ use super::axml::{self, Attribute, Event, Value};
 const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
 const MAX_DEPTH: usize = 64;
 
-const ACTION_MAIN: &str = "android.intent.action.MAIN";
-const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
+pub(crate) const ACTION_MAIN: &str = "android.intent.action.MAIN";
+pub(crate) const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
 
 /// Atributos `android:` usados aqui, com seus identificadores de recurso.
 #[derive(Clone, Copy)]

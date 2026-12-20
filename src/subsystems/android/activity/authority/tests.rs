@@ -406,3 +406,49 @@ fn launcher_matches_the_complete_captured_activity_info() {
         scoped.task_affinity
     );
 }
+
+#[test]
+fn visual_intent_applies_the_document_mode_before_delivery() {
+    use crate::android::activity::intent::Intent;
+    let plan = start(&conversation());
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    let mut info = launch_info(&manifest, &plan.bind.info, false).unwrap();
+    assert_eq!(Intent::launcher(&info).unwrap(), plan.launch.intent);
+    for (mode, flags) in [
+        (0, 0x1008_0000),
+        (1, 0x1008_0000),
+        (2, 0x1808_0000),
+        (3, 0x1000_0000),
+    ] {
+        info.document_launch_mode = mode;
+        assert_eq!(Intent::launcher(&info).unwrap().flags, flags);
+    }
+    info.document_launch_mode = 4;
+    assert!(Intent::launcher(&info).is_err());
+    info.document_launch_mode = 0;
+    info.launch_mode = 1;
+    assert!(Intent::launcher(&info).is_err());
+}
+
+#[test]
+fn launch_identity_cannot_redirect_the_bound_application() {
+    let messages = conversation();
+    let mut plan = start(&messages);
+    plan.launch.info.component.application.uid += 1;
+    refused_before_watch(&messages, plan, EX_SECURITY);
+    let mut plan = start(&messages);
+    plan.launch.info.component.item.package_name = Some("other.app".into());
+    refused_before_watch(&messages, plan, EX_SECURITY);
+    let mut plan = start(&messages);
+    plan.launch
+        .intent
+        .component
+        .as_mut()
+        .unwrap()
+        .1
+        .push_str("Other");
+    refused_before_watch(&messages, plan, EX_SECURITY);
+    let mut plan = start(&messages);
+    plan.launch.intent.component = None;
+    refused_before_watch(&messages, plan, EX_SECURITY);
+}

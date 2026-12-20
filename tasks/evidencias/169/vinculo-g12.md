@@ -39,3 +39,11 @@ Android 15 r1 em frameworks/base, SHA-256 abreviado. ParsedActivityUtils.java 12
 Primeira compilação 230510.LT4pV9eZ falhou por caminho de módulo. Após ajustar junto a settings_provider, comparação integral de ActivityInfo 230534.gPXm7qIL passou. Rustfmt dirigido 230612.m5wwXsZX. Biblioteca 230613.7EMjozlq com 585 aprovados e seis ignorados, incluindo alias, ambiguidade, filhos não modelados, atributos duplicados, exportação, memória reduzida e identidade divergente. Verificar em D a transação produzida no início real e a recusa sem processo em caso de identidade divergente.
 
 Clippy release em todos os alvos com e sem keystore passou, 230654.LbsrN0Ry e 230702.xLLm6sYd.
+
+## Intent visual
+
+G12.4e sobre 86084d54. InstallActivityProbe.java 254–255 e o cliente nativo em binder/host_service/launch enviam MAIN/LAUNCHER explícito com NEW_TASK e NEW_DOCUMENT. ActivityStarter.java r1 (3e064bfc370c826e) 1712, 2507–2517 e 3071–3111 ajusta os bits antes de entregar. No perfil standard, os modos none e intoExisting conservam o pedido, always acrescenta MULTIPLE_TASK e never retira NEW_DOCUMENT. O Intent entregue em #22 tem 0x18080000. A autorização de despacho continua separada. Nenhuma resolução implícita, consulta ou concessão de URI.
+
+Conferir antes do watch que a identidade da aplicação no lançamento e o componente explícito concordam com o vínculo. Na etapa D trocar UID, classe e pacote e verificar ausência de observação, serviço ou dados entregues à thread. Reversão local sem alteração do cliente de referência.
+
+Rustfmt dirigido 230834.Rb3UPDDK, biblioteca 230835.6OPljtrJ com 587 aprovados e seis ignorados, Clippy com e sem keystore 230925.gsaLukJ8 e 230939.Bm1NImp1. Comparação do Intent inteiro e controles unitários dos quatro modos e da identidade passaram.

@@ -208,9 +208,15 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         // This launch profile has no isolated or SDK sandbox process. Do
         // not deliver an ordinary app's cached services to another identity.
         let bind = &self.start.bind;
+        let launch = &self.start.launch;
+        let component = &launch.info.component;
         if !(10_000..=19_999).contains(&self.start.uid)
             || u32::try_from(bind.info.uid).ok() != Some(self.start.uid)
             || bind.info.item.package_name.as_deref() != Some(&bind.package_name)
+            || component.application.uid != bind.info.uid
+            || component.application.item.package_name != bind.info.item.package_name
+            || component.item.package_name != bind.info.item.package_name
+            || !matches!(&launch.intent.component, Some((pkg,class)) if pkg==&bind.package_name && !class.is_empty() && component.item.name.as_ref()==Some(class))
         {
             return Err(Refusal::Exception(
                 EX_SECURITY,
