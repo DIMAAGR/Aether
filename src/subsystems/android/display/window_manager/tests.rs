@@ -11,11 +11,17 @@ const TYPE_HANDLE: u32 = 0x7368_2a85;
 #[derive(Default)]
 struct Recorder {
     watched: RefCell<Vec<u32>>,
+    forgotten: RefCell<Vec<(u32, bool)>>,
 }
 
 impl App for Recorder {
     fn watch(&self, handle: u32) -> io::Result<()> {
         self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        self.forgotten.borrow_mut().push((handle, died));
         Ok(())
     }
 
@@ -167,14 +173,25 @@ fn sessions_belong_to_started_processes_until_they_go() {
     assert_eq!(reader.string().unwrap(), SESSION);
 
     // Released, the node is gone; when the process dies, all of its sessions.
+    assert_eq!(*app.watched.borrow(), [CALLBACK]);
     manager.released(FIRST_SESSION);
+    assert!(app.forgotten.borrow().is_empty());
     assert_eq!(manager.reply_flags(FIRST_SESSION, PING), STATUS_CODE);
     manager.died(u64::from(CALLBACK));
     assert!(manager.sessions.is_empty());
+    manager.died(u64::from(CALLBACK));
+    assert_eq!(*app.forgotten.borrow(), [(CALLBACK, true)]);
     // Nodes are not reused.
     let reply = manager.answer(&call(NODE, OPEN_SESSION, PID, &parcel, &open.objects));
     assert_eq!(exception(&reply), 0);
     assert_eq!(manager.sessions[0].node, FIRST_SESSION + 2);
+
+    manager.released(FIRST_SESSION + 2);
+    manager.released(FIRST_SESSION + 2);
+    assert_eq!(
+        *app.forgotten.borrow(),
+        [(CALLBACK, true), (CALLBACK, false)]
+    );
 
     // Codes outside the facade are unknown transactions.
     let reply = manager.answer(&call(NODE, 5, PID, &parcel, &[]));

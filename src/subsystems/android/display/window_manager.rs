@@ -123,7 +123,14 @@ impl<'a, A: App> WindowManager<'a, A> {
         if self.sessions.len() == MAX_SESSIONS {
             return Err(unanswered("too many window sessions"));
         }
-        if let Err(error) = self.app.watch(callback) {
+        if let Some(existing) = self.sessions.iter().find(|s| s.callback == callback) {
+            if (existing.uid, existing.pid) != (call.uid, call.pid) {
+                return Err(Refusal::Exception(
+                    EX_SECURITY,
+                    "callback belongs to another process".into(),
+                ));
+            }
+        } else if let Err(error) = self.app.watch(callback) {
             eprintln!("window-manager: session callback watch failed: {error}");
             return Err(unanswered("callback not watched"));
         }
@@ -204,12 +211,28 @@ impl<A: App> Service for WindowManager<'_, A> {
     }
 
     fn released(&mut self, node: u64) {
-        self.sessions.retain(|session| session.node != node);
+        let Some(index) = self.sessions.iter().position(|s| s.node == node) else {
+            return;
+        };
+        let callback = self.sessions.swap_remove(index).callback;
+        if !self.sessions.iter().any(|s| s.callback == callback)
+            && let Err(error) = self.app.forget(callback, false)
+        {
+            eprintln!("window-manager: release callback failed: {error}");
+        }
     }
 
     fn died(&mut self, cookie: u64) {
-        self.sessions
-            .retain(|session| u64::from(session.callback) != cookie);
+        let Ok(callback) = u32::try_from(cookie) else {
+            return;
+        };
+        let count = self.sessions.len();
+        self.sessions.retain(|session| session.callback != callback);
+        if count != self.sessions.len()
+            && let Err(error) = self.app.forget(callback, true)
+        {
+            eprintln!("window-manager: callback death acknowledgment failed: {error}");
+        }
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {

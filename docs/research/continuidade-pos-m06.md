@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.5b** sobre `eb024c99`. [Liberação de referências](../../tasks/evidencias/169/janelas-g12.md), 595 aprovados e oito ignorados. Seguir com o roteamento por sessão e o contador do compositor.
+
 19/12 · **G12.5a** sobre `cfeee997`. [Identidade](../../tasks/evidencias/169/janelas-g12.md#identidade-da-sessão) conferida no modelo, 595 aprovados e oito ignorados. Próximo passo equilibrar watch e forget dos callbacks e janelas. Depois compartilhar o contador do compositor, rotear sessões e resolver o token da atividade no domínio receptor.
 
 19/12 · **G12.4i** sobre `12287a84`. [Densidades](../../tasks/evidencias/169/vinculo-g12.md#densidade-do-dispositivo) do dispositivo e display separadas. 594 aprovados, oito ignorados. G12.4 aberto para composição de sessão. Avançar na fronteira entre janela e compositor G12.5, UID/PID nas chamadas síncronas e contador de nós compartilhado.

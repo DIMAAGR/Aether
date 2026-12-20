@@ -314,7 +314,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .position(|window| (window.session, window.client) == (session, client))
                 {
                     let window = self.windows.swap_remove(at);
-                    Self::close(window, compositor.windows);
+                    self.close(window, compositor.windows, false);
                 }
                 Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new())
             }
@@ -566,11 +566,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
         Ok(Some(window.pid))
     }
 
-    fn close(window: Window, windows: &mut WindowAuthority<'_>) {
+    fn close(&self, window: Window, windows: &mut WindowAuthority<'_>, died: bool) {
         windows.close_app_window(window.app);
         windows.disconnect(window.composer);
         // Dropping the connection closes the server end of the channel.
         drop(window.connection);
+        if let Err(error) = self.app.forget(window.client, died) {
+            eprintln!("window-session: release client failed: {error}");
+        }
     }
 
     /// The session node was released: its windows go, as r1 `Session.binderDied`.
@@ -580,7 +583,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .partition(|window| window.session == session);
         self.windows = kept;
         for window in gone {
-            Self::close(window, windows);
+            self.close(window, windows, false);
         }
     }
 
@@ -593,7 +596,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         for window in gone {
             self.processes
                 .retain(|process| (process.uid, process.pid) != (window.uid, window.pid));
-            Self::close(window, windows);
+            self.close(window, windows, true);
         }
     }
 }

@@ -82,6 +82,8 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 pub(crate) trait App {
     /// Keep its `IApplicationThread` past the call and learn of its death.
     fn watch(&self, handle: u32) -> io::Result<()>;
+    /// Release a watched binder. Acknowledge death only on its notification.
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()>;
     /// Call it without waiting.
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()>;
 }
@@ -89,6 +91,10 @@ pub(crate) trait App {
 impl App for HostService {
     fn watch(&self, handle: u32) -> io::Result<()> {
         HostService::watch(self, handle, handle.into())
+    }
+
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        HostService::forget(self, handle, handle.into(), died)
     }
 
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {

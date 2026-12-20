@@ -20,11 +20,17 @@ const FIRST_NODE: u64 = 5;
 #[derive(Default)]
 struct Recorder {
     watched: RefCell<Vec<u32>>,
+    forgotten: RefCell<Vec<(u32, bool)>>,
 }
 
 impl App for Recorder {
     fn watch(&self, handle: u32) -> io::Result<()> {
         self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        self.forgotten.borrow_mut().push((handle, died));
         Ok(())
     }
 
@@ -282,6 +288,7 @@ fn the_counter_adds_lays_out_draws_and_removes_its_window() {
     bench.call(SET_ON_BACK_INVOKED_CALLBACK_INFO, &received("79"));
     assert_eq!(bench.sessions.windows[0].back, None);
     let removed = bench.call(REMOVE, &received("80"));
+    assert_eq!(*app.forgotten.borrow(), [(WINDOW, false)]);
     assert_eq!(removed.parcel.bytes, 0i32.to_le_bytes());
     assert!(bench.sessions.windows.is_empty());
     assert!(bench.windows.scene().windows.is_empty());
@@ -387,6 +394,8 @@ fn the_window_goes_with_its_client_or_its_session() {
         .released(SESSION_NODE + 1, &mut bench.windows);
     assert_eq!(bench.sessions.windows.len(), 1, "another session");
     bench.sessions.released(SESSION_NODE, &mut bench.windows);
+    bench.sessions.released(SESSION_NODE, &mut bench.windows);
+    assert_eq!(*app.forgotten.borrow(), [(WINDOW, true), (WINDOW, false)]);
     assert!(bench.sessions.windows.is_empty());
 }
 

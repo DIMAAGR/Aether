@@ -20,6 +20,10 @@ impl App for Recorder {
         Ok(())
     }
 
+    fn forget(&self, _handle: u32, _died: bool) -> io::Result<()> {
+        unreachable!("no binder release expected")
+    }
+
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
         self.sent.borrow_mut().push((handle, code, parcel));
         Ok(())
