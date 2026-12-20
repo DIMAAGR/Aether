@@ -312,23 +312,24 @@ mod tests {
 
     #[test]
     fn broker_reaps_services_before_the_authority() -> io::Result<()> {
-        // Each child alone holds the write end of one pipe, so its reap closes
-        // that pipe. The kqueue reports the hangups in the order they happened.
+        // Observe NOTE_EXIT directly. Concurrent forks can hold inherited
+        // pipe writers past the exit of either child and delay or reorder EOF.
         let queue = fd_events::ReadQueue::new()?;
-        let mut children = Vec::new();
-        let mut readers = Vec::new();
-        for token in [1, 2] {
-            let (reader, writer) = io::pipe()?;
-            queue.change(reader.as_fd(), Some(token))?;
-            readers.push(reader);
-            children.push(Running(
-                Command::new("/bin/sleep")
-                    .arg("30")
-                    .stdout(writer)
-                    .spawn()?,
-            ));
-        }
-        let authority = children.pop().unwrap();
+        let watched_child = || -> io::Result<Running> {
+            let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+            let early = process::watch_child(
+                &queue,
+                &mut child.0,
+                std::time::Instant::now(),
+                Duration::from_secs(2),
+            )?;
+            assert!(early.is_none(), "child exited before broker teardown");
+            Ok(child)
+        };
+        // Register in the opposite order from the required teardown.
+        let authority = watched_child()?;
+        let service = watched_child()?;
+        let expected = [Some(service.0.id()), Some(authority.0.id())];
         let (control, _peer) = UnixStream::pair()?;
         let (service_control, _service_peer) = UnixStream::pair()?;
         drop(Broker {
@@ -339,7 +340,7 @@ mod tests {
             control,
             services: vec![Service {
                 control: service_control,
-                state: State::Active(children.pop().unwrap(), None),
+                state: State::Active(service, None),
                 stop_sample: None,
             }],
             grants: grants::Session::default(),
@@ -347,9 +348,9 @@ mod tests {
         let order = queue
             .wait(2, Some(Duration::from_secs(2)))?
             .into_iter()
-            .map(|event| (event.token, event.hangup))
+            .map(|event| event.exit_pid)
             .collect::<Vec<_>>();
-        assert_eq!(order, [(1, true), (2, true)], "service, then authority");
+        assert_eq!(order, expected, "service, then authority");
         Ok(())
     }
 

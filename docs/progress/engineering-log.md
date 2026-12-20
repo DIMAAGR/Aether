@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-149 · Broker teardown observation (19/12/2026)
+
+[The broker test](../../tasks/149-confinamento-hospedado.md) received just one pipe EOF during the parallel run (`221456.1l51CtkW`, 568 passed, two failed including the G10 Intent fixture, five ignored). Direct NOTE_EXIT observation passed with both registration orders. Default Clippy detected a test field unused without keystore (`221901.PVelv01g`). After matching the feature gate, release Clippy passed with default features and keystore (`221924.oWhADMwl`, `221930.dzk20UOi`). Release library tests with keystore passed 570 with five ignored (`221937.Ufzx56ez`, including G10 changes). Targeted rustfmt passed (`222018.AIRPL3hA`).
+
 ### AET-131 · Dashboard build 55 (19/12/2026)
 
 [Dashboard checks](../../tasks/131-dashboard.md#sincronização-com-o-build-55) caught stale build metadata. After alignment, 29 tests, Clippy and PTY checks passed. Both entry points report build 55. The Tests view follows suite journals. Local stage C checks do not create suite events.
