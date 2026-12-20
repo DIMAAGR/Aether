@@ -842,6 +842,11 @@ pub(crate) fn supervise(
         )?;
     }
     // Take the weak revocation before the owner consumes the grant.
+    // A failed local compositor cannot leave the activity blocked on a
+    // display whose input and presentation owner has already returned.
+    let compositor_display = hosted
+        .zip(display.as_ref())
+        .map(|(_, (_, grant))| RevokeDisplay(grant.revocation()));
     let mut manager_display = hosted
         .zip(display.as_ref())
         .map(|(_, (_, grant))| RevokeDisplay(grant.revocation()));
@@ -887,6 +892,7 @@ pub(crate) fn supervise(
                 )
             });
             let compositor = scope.spawn(move || {
+                let _display_owner = compositor_display;
                 if let Some(ready) = compositor_ready {
                     ready.recv().map_err(|_| io::ErrorKind::NotConnected)?;
                     if display.configuration().is_none() || !authority.manager_is_listening() {

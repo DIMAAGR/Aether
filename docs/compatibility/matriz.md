@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5q](../../tasks/evidencias/169/janelas-g12.md) · A espera Binder do compositor observa o canal da janela exibida e o prazo do evento mais antigo junto do display e da apresentação.
+
 [AET-169 · G12.5p](../../tasks/evidencias/169/janelas-g12.md) · O primeiro finishDrawing entrega o evento de foco pelo canal da janela local elegível antes de autorizar sua entrada.
 
 [AET-169 · G12.2u](../../tasks/evidencias/169/vinculo-g12.md) · A sessão direta prepara o snapshot privado, APEX verificados, identidade de boot, propriedades de build, inventário de montagem e somente a declaração VINTF do produtor gráfico.

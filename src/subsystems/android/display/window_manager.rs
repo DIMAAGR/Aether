@@ -186,6 +186,12 @@ impl<'a, A: App> WindowManager<'a, A> {
         self.windows.admit(process)
     }
 
+    pub(super) fn shown_connection(
+        &mut self,
+    ) -> io::Result<Option<&mut super::input_dispatcher::Connection>> {
+        self.windows.shown_connection()
+    }
+
     pub(super) fn owns(&self, node: u64) -> bool {
         node == self.root || self.session(node).is_some()
     }

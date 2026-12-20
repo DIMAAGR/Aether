@@ -17,7 +17,12 @@ use std::{
 /// A hangup revokes a display but is a fault on a notification stream.
 #[derive(Clone, Copy)]
 pub(crate) enum HostEvent<'a> {
-    Display(std::os::fd::BorrowedFd<'a>, std::os::fd::BorrowedFd<'a>),
+    Display {
+        display: std::os::fd::BorrowedFd<'a>,
+        preview: Option<std::os::fd::BorrowedFd<'a>>,
+        input: Option<std::os::fd::BorrowedFd<'a>>,
+        deadline: Option<Instant>,
+    },
     Activity {
         display: std::os::fd::BorrowedFd<'a>,
         finish: std::os::fd::BorrowedFd<'a>,

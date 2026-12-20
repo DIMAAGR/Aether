@@ -279,6 +279,16 @@ impl<'a, A: App> WindowSessions<'a, A> {
         Ok(())
     }
 
+    /// The direct product has one base window for its sole admitted app.
+    pub(super) fn shown_connection(&mut self) -> io::Result<Option<&mut Connection>> {
+        let mut shown = self.windows.iter_mut().filter(|w| w.shown);
+        let current = shown.next();
+        if shown.next().is_some() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(current.map(|window| &mut window.connection))
+    }
+
     pub(super) fn owns_handle(&self, handle: u32) -> bool {
         self.processes
             .iter()

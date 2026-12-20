@@ -130,3 +130,42 @@ fn a_timeline_reports_the_frame_of_an_event() {
         })
     );
 }
+
+#[test]
+fn compositor_wait_tracks_the_oldest_event_and_withdrawal() -> io::Result<()> {
+    let (mut connection, app) = connected();
+    let start = Instant::now();
+    let later = start + Duration::from_millis(1);
+    let first = connection.publish(&focus(1), start)?;
+    let second = connection.publish(&focus(2), later)?;
+    read(&app);
+    read(&app);
+    app.send(&finished(second))?;
+    assert_eq!(
+        connection.monitor(later)?.unwrap().1,
+        Some(start + DISPATCHING_TIMEOUT)
+    );
+    app.send(&finished(first))?;
+    assert_eq!(connection.monitor(later)?.unwrap().1, None);
+    app.shutdown(std::net::Shutdown::Both)?;
+    assert!(connection.monitor(later)?.is_none());
+    assert!(connection.monitor(later)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn unknown_response_does_not_extend_the_deadline() -> io::Result<()> {
+    let (mut connection, app) = connected();
+    let start = Instant::now();
+    connection.publish(&focus(1), start)?;
+    read(&app);
+    app.send(&finished(2))?;
+    assert_eq!(
+        connection
+            .monitor(start + DISPATCHING_TIMEOUT + Duration::from_nanos(1))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    Ok(())
+}

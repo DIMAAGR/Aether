@@ -369,19 +369,40 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
-        Ok(self.disconnect.as_ref().map(|fd| match &self.preview {
-            Some((_, socket, Some(_))) if self.offered.is_some() => {
-                // While one input awaits Binder, watching the socket would
-                // spin on the next queued event. Preserve disconnect and expiry.
-                match self
-                    .offered
-                    .and_then(|id| self.pending.get(&id)?.input_deadline())
-                {
-                    Some(until) => HostEvent::DisconnectUntil(fd.as_fd(), until),
-                    None => HostEvent::Display(fd.as_fd(), socket.as_fd()),
-                }
+        let Some(fd) = self.disconnect.as_ref() else {
+            return Ok(None);
+        };
+        let mut deadline = self
+            .offered
+            .and_then(|id| self.pending.get(&id)?.input_deadline());
+        // While a listener acknowledgement is pending leave the next host
+        // event queued. The local input channel remains independently armed.
+        let preview = match &self.preview {
+            Some((_, socket, Some(_))) if self.offered.is_some() && deadline.is_none() => {
+                Some(socket.as_fd())
             }
-            _ => HostEvent::Disconnect(fd.as_fd()),
+            _ => None,
+        };
+        let mut input = None;
+        if let Some(WindowSlot::Ready(manager)) = &mut self.managed
+            && let Some(connection) = manager.shown_connection()?
+        {
+            match connection.monitor(std::time::Instant::now())? {
+                Some((channel, limit)) => {
+                    input = Some(channel);
+                    deadline = deadline.into_iter().chain(limit).min();
+                }
+                None => self.windows.cancel_focus(),
+            }
+        }
+        if preview.is_none() && input.is_none() && deadline.is_none() {
+            return Ok(Some(HostEvent::Disconnect(fd.as_fd())));
+        }
+        Ok(Some(HostEvent::Display {
+            display: fd.as_fd(),
+            preview,
+            input,
+            deadline,
         }))
     }
 

@@ -12,13 +12,6 @@
 //!   carries.
 //! - The channel is a [`PacketStream`]: Darwin has no `SOCK_SEQPACKET`, and
 //!   the guest sees the other end as one through `publish_input_channel`.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
-    )
-)]
 use super::input_message::{MAX_MESSAGE, Outgoing, Response};
 use crate::platforms::packet_stream::PacketStream;
 use std::{
@@ -175,8 +168,46 @@ impl Connection {
             .is_some_and(|waited| waited > DISPATCHING_TIMEOUT)
     }
 
+    #[cfg(test)]
     pub(crate) fn waiting(&self) -> usize {
         self.waiting.len()
+    }
+
+    /// One response per compositor turn. Keep the channel armed even when
+    /// the last finished arrived, as a timeline can follow independently.
+    pub(super) fn monitor(
+        &mut self,
+        now: Instant,
+    ) -> io::Result<Option<(std::os::fd::BorrowedFd<'_>, Option<Instant>)>> {
+        use crate::platforms::fd_events::{Interest, poll};
+        use std::os::fd::AsFd;
+        if self.broken() {
+            return Ok(None);
+        }
+        let ready = &poll(
+            &[Interest {
+                fd: self.channel.as_fd(),
+                read: true,
+                write: false,
+            }],
+            Some(Duration::ZERO),
+        )?[0];
+        if ready.error || ready.invalid {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        // Only complete records from the exported packet channel are
+        // accepted. A partial readable record must never spin on poll.
+        if (ready.read || ready.hangup) && self.receive(now)?.is_none() {
+            return Ok(None);
+        }
+        if self.unresponsive(now) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let deadline = self
+            .waiting
+            .front()
+            .map(|event| event.sent + DISPATCHING_TIMEOUT);
+        Ok(Some((self.channel.as_fd(), deadline)))
     }
 
     pub(crate) fn broken(&self) -> bool {
