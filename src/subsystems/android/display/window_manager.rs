@@ -51,6 +51,31 @@ pub(crate) fn publish(publisher: &HostService) -> io::Result<HeldHandle<'_>> {
     )
 }
 
+/// Minimal launch projection for the dedicated compositor thread.
+/// The activity owner can move on to bind while this waits for the token.
+pub(crate) struct HostedWindows {
+    pub(super) animator_scale: f32,
+    publisher_pid: u32,
+    process: Process,
+}
+
+impl HostedWindows {
+    pub(crate) fn prepare(
+        start: &crate::android::activity::authority::Start,
+        display: super::DisplayConfiguration,
+        animator_scale: f32,
+    ) -> io::Result<Self> {
+        if !animator_scale.is_finite() || animator_scale < 0. {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Self {
+            animator_scale,
+            publisher_pid: std::process::id(),
+            process: Process::from_start(start, display)?,
+        })
+    }
+}
+
 pub(crate) const DESCRIPTOR: &str = "android.view.IWindowManager";
 
 const OPEN_SESSION: u32 = 4;
@@ -121,12 +146,13 @@ impl<'a, A: App> WindowManager<'a, A> {
     pub(super) fn offer(
         &mut self,
         call: &Call<'_>,
-        publisher_pid: u32,
-        start: &crate::android::activity::authority::Start,
+        pending: &mut Option<HostedWindows>,
         display: super::DisplayConfiguration,
     ) -> io::Result<Parcel> {
+        let plan = pending.as_ref().ok_or(io::ErrorKind::NotConnected)?;
         if call.pid == 0
-            || call.pid != publisher_pid
+            || call.pid != plan.publisher_pid
+            || !plan.process.layout.matches(display)
             || call.uid != 1000
             || call.security_context != b"u:r:system_server:s0\0"
             || call.objects.len() != 1
@@ -136,10 +162,12 @@ impl<'a, A: App> WindowManager<'a, A> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         request.interface(OFFER_DESCRIPTOR)?;
         let token = request.handle()?;
-        if !request.is_empty() {
+        if token == 0 || !request.is_empty() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        self.admit(Process::from_start(start, display, token)?)?;
+        let mut process = pending.take().ok_or(io::ErrorKind::NotConnected)?.process;
+        process.activity_token = crate::android::binder::wire::Binder::Handle(token);
+        self.admit(process)?;
         let mut reply = Writer::default();
         let mut offsets = Vec::new();
         reply.i32(0);

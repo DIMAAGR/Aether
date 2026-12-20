@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5j](../../tasks/evidencias/169/janelas-g12.md) · A preparação entrega ao compositor apenas a identidade do publicador e do processo, a escala do animador, o fator de compatibilidade e a geometria.
+
 [AET-169 · G12.5i](../../tasks/evidencias/169/janelas-g12.md) · O gerente usa o handle retido do token da atividade para um único aviso Binder oneway após mostrar a janela.
 
 [AET-169 · G12.5h](../../tasks/evidencias/169/janelas-g12.md) · A autoridade pode publicar a referência de janela e retê-la até o envio de bindApplication.

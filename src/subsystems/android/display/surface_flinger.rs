@@ -1,10 +1,10 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
 mod presentation;
+use super::window_manager::HostedWindows;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
 use super::{
     window_authority::WindowAuthority, window_manager::WindowManager, window_session::Compositor,
 };
-use crate::android::activity::authority::Start;
 use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 use crate::{
     platforms::process::{Clock, clock_time},
@@ -70,17 +70,8 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 const EX_SERVICE_SPECIFIC: i32 = -8;
 const NAME_NOT_FOUND: i32 = -2;
 
-/// Supplied only for a hosted window session. The broker translates the
-/// activity token into this service's handle space before it can be watched.
-pub(crate) struct HostedWindows<'a> {
-    pub(crate) start: &'a Start,
-    pub(crate) animator_scale: f32,
-    pub(crate) publisher_pid: u32,
-}
-
 struct ManagedWindows<'a> {
-    pending: Option<&'a Start>,
-    publisher_pid: u32,
+    pending: Option<HostedWindows>,
     manager: WindowManager<'a, HostService>,
 }
 
@@ -88,7 +79,7 @@ pub(crate) fn serve(
     channel: UnixStream,
     display: DisplayView,
     preview: Option<(AdmittedApp, UnixStream, Option<UnixStream>)>,
-    hosted: Option<HostedWindows<'_>>,
+    hosted: Option<HostedWindows>,
 ) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
@@ -99,8 +90,7 @@ pub(crate) fn serve(
         next_connection += 1;
         Some(Box::new(ManagedWindows {
             manager: WindowManager::new(&binder, root, hosted.animator_scale),
-            pending: Some(hosted.start),
-            publisher_pid: hosted.publisher_pid,
+            pending: Some(hosted),
         }))
     } else {
         None
@@ -802,13 +792,10 @@ impl SurfaceFlinger<'_> {
             && let Some(hosted) = &mut self.managed
         {
             let screen = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
-            let start = hosted.pending.ok_or(EX_ILLEGAL_STATE)?;
-            let reply = hosted
+            return hosted
                 .manager
-                .offer(call, hosted.publisher_pid, start, screen)
-                .map_err(|_| EX_SECURITY)?;
-            hosted.pending = None;
-            return Ok(reply);
+                .offer(call, &mut hosted.pending, screen)
+                .map_err(|_| EX_SECURITY);
         }
         let home = call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0";
         let server = call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0";

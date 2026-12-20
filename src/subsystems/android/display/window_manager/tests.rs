@@ -326,9 +326,9 @@ fn withdrawing_the_display_releases_shared_callbacks_and_the_remote_token_once()
     let app = Recorder::default();
     let mut manager = WindowManager::new(&app, NODE, 1.);
     let start = crate::android::activity::authority::captured_start();
-    manager
-        .admit(Process::from_start(&start, display(), 17).unwrap())
-        .unwrap();
+    let mut process = Process::from_start(&start, display()).unwrap();
+    process.activity_token = crate::android::binder::wire::Binder::Handle(17);
+    manager.admit(process).unwrap();
     let mut windows = WindowAuthority::default();
     let mut next = FIRST_SESSION;
     let conversation = conversation();
@@ -368,17 +368,20 @@ fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     let mut w = Writer::default();
     let mut offsets = Vec::new();
     w.interface(OFFER_DESCRIPTOR).handle(&mut offsets, 17);
-    let mut request = call(1, OFFER_WINDOW, 33, &w.bytes, &offsets);
-    let mut offer = |request: &Call<'_>| manager.offer(request, 33, &start, display());
+    let publisher = std::process::id();
+    let mut pending = Some(HostedWindows::prepare(&start, display(), 1.).unwrap());
+    drop(start);
+    let mut request = call(1, OFFER_WINDOW, publisher, &w.bytes, &offsets);
+    let mut offer = |request: &Call<'_>| manager.offer(request, &mut pending, display());
     assert!(offer(&request).is_err());
     request.uid = 1000;
     assert!(offer(&request).is_err());
     request.security_context = b"u:r:system_server:s0\0";
-    for pid in [0, 32] {
+    for pid in [0, publisher + 1] {
         request.pid = pid;
         assert!(offer(&request).is_err());
     }
-    request.pid = 33;
+    request.pid = publisher;
     request.objects = &[];
     assert!(offer(&request).is_err());
     request.objects = &offsets;
@@ -397,9 +400,9 @@ fn the_first_draw_goes_to_the_retained_activity_handle_once() {
     let app = Recorder::default();
     let mut manager = WindowManager::new(&app, NODE, 1.);
     let start = crate::android::activity::authority::captured_start();
-    manager
-        .admit(Process::from_start(&start, display(), 17).unwrap())
-        .unwrap();
+    let mut process = Process::from_start(&start, display()).unwrap();
+    process.activity_token = crate::android::binder::wire::Binder::Handle(17);
+    manager.admit(process).unwrap();
     let mut windows = WindowAuthority::default();
     let mut next = FIRST_SESSION;
     let mut compositor = Compositor {

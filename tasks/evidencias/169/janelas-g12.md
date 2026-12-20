@@ -67,3 +67,9 @@ Inspeção local complementar 234835.hvV8AYcy, mesmo evaluator e hashes. A polí
 O gerente usa o handle retido do token da atividade para um único aviso Binder oneway após mostrar a janela. Sem thread adicional. A autoridade confere o nó, a origem do compositor, PID zero do transporte e PID do app na mensagem antes de emitir os dois callbacks da captura G9. O teste cobre SID, UID, PID, forma e duplicação. Integração de processos pendente.
 
 19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (604 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235029.L8CkmQ2H, 235029.bsroDRan, 235106.ZkPB6Gnm e 235113.lAByQI7v. Saídas zero. Sem boot ou aceite.
+
+## Posse do plano de janela (G12.5j)
+
+A preparação entrega ao compositor apenas a identidade do publicador e do processo, a escala do animador, o fator de compatibilidade e a geometria. A janela pendente ainda não tem token. A referência vem da oferta Binder autenticada antes da admissão. O controle exige dados transferíveis entre threads sem empréstimo de Start e recusa escala não finita. A composição do supervisor segue pendente.
+
+19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (604 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235226.grIDbR8t, 235226.0mmAspgP, 235305.6zWnAqtB e 235315.Vd3XX5gu. Saídas zero. Sem boot ou aceite.

@@ -547,6 +547,15 @@ mod publication_tests {
             ErrorKind::AlreadyExists
         );
         start.bind.services.retain(|(name, _)| name != "window");
+        let screen = crate::android::display::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut clean = captured_start();
+        clean.bind.services.retain(|(name, _)| name != "window");
+        let ready = ActivityAuthority::new(&publisher, clean, Box::new(|_, _, _| -1));
+        assert!(ready.prepare_windows(screen, f32::NAN).is_err());
+        let plan = ready.prepare_windows(screen, 1.).unwrap();
+        drop(ready);
+        fn sendable<T: Send + 'static>(_: T) {}
+        sendable(plan);
         start.uid += 1;
         let mut invalid = ActivityAuthority::new(&publisher, start, Box::new(|_, _, _| -1));
         assert_eq!(

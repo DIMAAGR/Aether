@@ -94,14 +94,13 @@ pub(crate) struct Process {
 }
 
 impl Process {
-    /// The activity endpoint supplies the translated handle. Never infer it
-    /// from the activity node number or from a window request.
+    /// A pending process cannot be admitted until the activity endpoint
+    /// supplies its translated handle. Keep no references to the launch plan.
     pub(super) fn from_start(
         start: &crate::android::activity::authority::Start,
         display: DisplayConfiguration,
-        handle: u32,
     ) -> io::Result<Self> {
-        if handle == 0 || !start.valid_target() {
+        if !start.valid_target() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let bind = &start.bind;
@@ -122,7 +121,7 @@ impl Process {
         Ok(Self {
             uid: start.uid,
             pid: start.pid,
-            activity_token: Binder::Handle(handle),
+            activity_token: Binder::Null,
             factor: compat.application_scale,
             layout,
         })

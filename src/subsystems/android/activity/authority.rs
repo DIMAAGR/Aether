@@ -195,7 +195,7 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
 }
 
 impl ActivityAuthority<'_, HostService> {
-    pub(crate) fn publish_window(&mut self) -> io::Result<()> {
+    fn check_window_start(&self) -> io::Result<()> {
         if self.state != State::Starting || !self.start.valid_target() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -208,6 +208,24 @@ impl ActivityAuthority<'_, HostService> {
         {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
+        Ok(())
+    }
+
+    pub(crate) fn prepare_windows(
+        &self,
+        display: crate::android::display::DisplayConfiguration,
+        animator_scale: f32,
+    ) -> io::Result<crate::android::display::window_manager::HostedWindows> {
+        self.check_window_start()?;
+        crate::android::display::window_manager::HostedWindows::prepare(
+            &self.start,
+            display,
+            animator_scale,
+        )
+    }
+
+    pub(crate) fn publish_window(&mut self) -> io::Result<()> {
+        self.check_window_start()?;
         let window = crate::android::display::window_manager::publish(self.app)?;
         self.start
             .bind

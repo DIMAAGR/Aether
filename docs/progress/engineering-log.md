@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Window composition G12.5j (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The compositor receives an owned window projection without borrowing the activity launch plan. Its token is filled only by the authenticated offer. 604 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Window composition G12.5i (19/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The first draw uses the retained activity binder. The r1 conversation still matches with wrong sender, malformed and repeated notifications rejected or ignored. 604 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
