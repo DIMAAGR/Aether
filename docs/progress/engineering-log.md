@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Serve the empty tethering inventory to the authenticated managed domain (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed reference reached phase 600 after the authenticated empty INetd 14 result. All 17 netd tests and both Clippy profiles passed. The reference still failed before input on missing fstatfs metadata.
+
 ### AET-169 · Experimental build 78 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.1 build 78. This patch includes modal admission after an interactive receipt and managed changes for device events, accounting and AppSearch. CLI and dashboard checks passed. Android sessions await stage D.
