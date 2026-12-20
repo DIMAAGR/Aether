@@ -824,6 +824,52 @@ fn settings_generation_is_scoped_to_the_attached_activity_process() {
             );
             owner.thread = Some(THREAD);
             owner.state = State::Attached;
+            // Knowing the node and completing attach do not acquire a holder.
+            let before = owner.answer(&query);
+            assert_eq!(
+                i32::from_le_bytes(before.bytes[..4].try_into().unwrap()),
+                EX_SECURITY
+            );
+            assert!(before.region.is_none() && before.file.is_none());
+            let package = owner.start.bind.package_name.clone();
+            let mut acquire = |pid, thread, caller: &str, name: &str, user, expected| {
+                let mut request = Writer::default();
+                let mut objects = Vec::new();
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .handle(&mut objects, thread);
+                request.string(caller).string(name).i32(user).i32(1);
+                let reply = owner.answer(&Call {
+                    node: ACTIVITY_MANAGER_NODE,
+                    code: GET_CONTENT_PROVIDER,
+                    uid: UID,
+                    pid,
+                    security_context: query.security_context,
+                    parcel: &request.bytes,
+                    objects: &objects,
+                });
+                assert_eq!(
+                    i32::from_le_bytes(reply.bytes[..4].try_into().unwrap()),
+                    expected
+                );
+                assert_eq!(reply.offsets.len(), if expected == 0 { 2 } else { 0 });
+                assert_eq!(owner.settings_issued, expected == 0);
+            };
+            acquire(PID + 1, THREAD, &package, "settings", 0, EX_SECURITY);
+            acquire(PID, THREAD + 1, &package, "settings", 0, EX_SECURITY);
+            acquire(PID, THREAD, "dev.other", "settings", 0, EX_SECURITY);
+            acquire(PID, THREAD, &package, "other", 0, EX_UNSUPPORTED_OPERATION);
+            acquire(
+                PID,
+                THREAD,
+                &package,
+                "settings",
+                1,
+                EX_UNSUPPORTED_OPERATION,
+            );
+            for _ in 0..2 {
+                acquire(PID, THREAD, &package, "settings", 0, 0);
+            }
         }
         for (uid, pid) in [(UID, PID + 1), (UID + 1, PID), (UID, 0)] {
             query.uid = uid;

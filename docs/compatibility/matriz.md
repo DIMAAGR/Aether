@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.3b](../../tasks/evidencias/169/settings-g12.md) · O nó anônimo de Settings só atende o processo ligado após a emissão autorizada do holder na operação 30 da autoridade de atividades.
+
 [AET-169 · G12.4r](../../tasks/evidencias/169/vinculo-g12.md) · O perfil de vínculo obtém escala e peso de fonte das mesmas tabelas da sessão que produzem o Bundle, sem adicionar essas chaves ao Bundle.
 
 [AET-169 · G10.3f](../../tasks/evidencias/169/operacoes-g10.md) · O vínculo e o lançamento recebem a mesma projeção do gênero gramatical do aplicativo, sem herdar diretamente o valor privado do usuário.

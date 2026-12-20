@@ -344,6 +344,8 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     state: State,
     thread: Option<u32>,
     window_drawn: bool,
+    // Only the attached process can acquire this noReleaseNeeded holder.
+    settings_issued: bool,
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
     window: Option<HeldHandle<'a>>,
@@ -411,6 +413,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             state: State::Starting,
             thread: None,
             window_drawn: false,
+            settings_issued: false,
             drain: None,
             window: None,
             check_permission,
@@ -606,7 +609,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 
     /// `getContentProvider` for the one provider this regime serves.
     fn content_provider(
-        &self,
+        &mut self,
         request: &mut Reader<'_>,
         reply: &mut Writer,
         offsets: &mut Vec<u64>,
@@ -632,6 +635,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         push_binder(reply, offsets, CONNECTION_NODE);
         // noReleaseNeeded: the provider lives as long as the environment.
         reply.i32(1).i32(0);
+        self.settings_issued = true;
         Ok(())
     }
 
@@ -794,6 +798,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         if call.node == SETTINGS_NODE {
             if self.active()
                 && self.thread.is_some()
+                && self.settings_issued
                 && call.uid == self.start.uid
                 && call.pid == self.start.pid
                 && let Some((_, provider)) = &mut self.start.settings
@@ -807,7 +812,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             let mut reply = Writer::default();
             reply
                 .i32(EX_SECURITY)
-                .string("not the attached process")
+                .string("settings not acquired by the attached process")
                 .i32(0);
             return Parcel::new(reply.bytes, Vec::new());
         }
