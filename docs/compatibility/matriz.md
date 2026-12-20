@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2s](../../tasks/evidencias/169/vinculo-g12.md) · A abertura direta inicia o alocador do produtor visual depois da inspeção de armazenamento e exige confirmação privada após registro VINTF.
+
 [AET-169 · G12.2r](../../tasks/evidencias/169/vinculo-g12.md) · A operação recebe os canais da própria reserva após publicação autorizada do registro e confirmação de que o filho continua vivo.
 
 [AET-169 · G12.2q](../../tasks/evidencias/169/vinculo-g12.md) · A reserva ativa determina a identidade de atividade e app nos seis canais privados, com notificação e propriedades exclusivas do servicemanager.

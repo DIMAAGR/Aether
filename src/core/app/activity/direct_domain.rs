@@ -18,8 +18,6 @@ struct Direct {
 
 struct Clients {
     opening: app_worker::OpeningChannels,
-    worker: UnixStream,
-    allocator: UnixStream,
     ready: Receiver<()>,
     manager: Command,
 }
@@ -31,7 +29,7 @@ struct Clients {
 pub(in super::super) unsafe fn run(
     display: PrivateDisplay,
     logs: &Path,
-    open: impl FnOnce(app_worker::OpeningChannels, UnixStream, UnixStream) -> io::Result<()>,
+    open: impl FnOnce(app_worker::OpeningChannels) -> io::Result<()>,
 ) -> io::Result<()> {
     let (
         domain,
@@ -39,19 +37,47 @@ pub(in super::super) unsafe fn run(
             manager,
             ready,
             opening,
-            worker,
-            allocator,
         },
     ) = Direct::prepare(display, logs)?;
     // SAFETY: the owning session retains its clones until the broker joins.
     unsafe {
         domain.supervise(logs, move || {
             let child = app_worker::start_service(manager, logs, "servicemanager")?;
-            with_manager(child, ready, Duration::from_secs(12), move || {
-                open(opening, worker, allocator)
-            })
+            with_manager(child, ready, Duration::from_secs(12), move || open(opening))
         })
     }
+}
+
+pub(in super::super) fn start_allocator(logs: &Path, client: UnixStream) -> io::Result<Running> {
+    let profile =
+        Service::profile("hal_graphics_allocator_default").ok_or(io::ErrorKind::InvalidInput)?;
+    let mut command = Service::command(&profile, None, logs, client)?;
+    let (signal, owner) = registration_pair()?;
+    command.arg("--registered").stdin(Stdio::null());
+    process::inherit_adapter_endpoint(&mut command, owner);
+    let mut child = app_worker::start_service(command, logs, "graphics-allocator")?;
+    registration(signal)?;
+    if child.0.try_wait()?.is_some() {
+        return Err(io::ErrorKind::NotConnected.into());
+    }
+    Ok(child)
+}
+
+fn registration_pair() -> io::Result<(UnixStream, UnixStream)> {
+    let (signal, owner) = UnixStream::pair()?;
+    // Configure while still connected. A fast publisher can already have
+    // closed its end by the time spawn returns.
+    signal.set_read_timeout(Some(Duration::from_secs(12)))?;
+    Ok((signal, owner))
+}
+
+fn registration(mut signal: UnixStream) -> io::Result<()> {
+    let mut marker = [0; 1];
+    signal.read_exact(&mut marker)?;
+    if marker != *b"G" || signal.read(&mut marker)? != 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
 }
 
 fn with_manager(
@@ -128,9 +154,9 @@ impl Direct {
                     activity,
                     installd,
                     vold,
+                    worker,
+                    allocator,
                 },
-                worker,
-                allocator,
                 manager: command,
                 ready,
             },
@@ -210,9 +236,14 @@ mod tests {
         let Clients {
             manager: command,
             ready,
-            opening,
-            worker,
-            allocator,
+            opening:
+                app_worker::OpeningChannels {
+                    activity,
+                    installd,
+                    vold,
+                    worker,
+                    allocator,
+                },
         } = clients;
         let args = command
             .get_args()
@@ -246,10 +277,10 @@ mod tests {
         assert!(matches!(storage.1, Principal::Vold));
         assert!(matches!(graphics.1, Principal::GraphicsAllocator));
         for (mut client, server) in [
-            (opening.activity, host),
+            (activity, host),
             (worker, visual),
-            (opening.installd, install),
-            (opening.vold, storage),
+            (installd, install),
+            (vold, storage),
             (allocator, graphics),
         ] {
             server.0.set_read_timeout(Some(Duration::from_secs(1)))?;
@@ -267,6 +298,22 @@ mod tests {
         })?;
         assert!(windows.configuration().is_err());
         assert!(ready.recv().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn registration_requires_exactly_one_marker() -> io::Result<()> {
+        for bytes in [b"G".as_slice(), b"", b"V", b"GG"] {
+            let (receiver, mut sender) = registration_pair()?;
+            sender.write_all(bytes)?;
+            drop(sender);
+            let result = registration(receiver);
+            if bytes == b"G" {
+                result?;
+            } else {
+                assert!(result.is_err());
+            }
+        }
         Ok(())
     }
 

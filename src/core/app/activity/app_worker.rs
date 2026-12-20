@@ -89,10 +89,10 @@ struct WorkerSpec<'a> {
 }
 
 impl WorkerSpec<'_> {
-    fn command(
+    fn command<T>(
         self,
-        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
-    ) -> io::Result<PreparedWorker> {
+        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream, T)>,
+    ) -> io::Result<(PreparedWorker, T)> {
         let Self {
             logs,
             store,
@@ -122,7 +122,7 @@ impl WorkerSpec<'_> {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let profile = profile(root, logs, store, app.package())?;
-        let (binder, egl) = endpoints()?;
+        let (binder, egl, owner) = endpoints()?;
         let mut command = Command::new(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, binder.into());
         let gpu = process::inherit_private_fd(&mut command, egl.into());
@@ -169,11 +169,14 @@ impl WorkerSpec<'_> {
         if trace {
             command.env("AETHER_TEST_ARTIFACT_IO", "1");
         }
-        Ok(PreparedWorker {
-            command,
-            app,
-            sequence,
-        })
+        Ok((
+            PreparedWorker {
+                command,
+                app,
+                sequence,
+            },
+            owner,
+        ))
     }
 }
 
@@ -465,8 +468,10 @@ pub(super) struct ReservedLaunch<'a> {
     receipt: install_receipt::Grant,
 }
 
-/// Host endpoints of the direct session, never passed to the app.
+/// Direct session endpoints. Only the worker channel goes to the app.
 pub(super) struct OpeningChannels {
+    pub(super) worker: UnixStream,
+    pub(super) allocator: UnixStream,
     pub(super) activity: UnixStream,
     pub(super) installd: UnixStream,
     pub(super) vold: UnixStream,
@@ -489,7 +494,7 @@ impl ReservedLaunch<'_> {
         projection: &app_snapshot::Projection,
         channels: OpeningChannels,
         trace: bool,
-        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
+        egl: impl FnOnce() -> io::Result<UnixStream>,
     ) -> io::Result<RunningActivity> {
         let binding = self.launch.lease.binding;
         let mut installer =
@@ -509,7 +514,8 @@ impl ReservedLaunch<'_> {
                 // The last storage inspection has completed, including EOF.
                 // No installer authority follows the guest into its session.
                 installer.stop("installd")?;
-                endpoints()
+                let allocator = binder_domain::direct::start_allocator(logs, channels.allocator)?;
+                Ok((channels.worker, egl()?, allocator))
             },
         )
     }
@@ -550,7 +556,7 @@ impl ReservedLaunch<'_> {
         projection: &app_snapshot::Projection,
         storage_channels: impl FnOnce() -> io::Result<(UnixStream, UnixStream, Running)>,
         trace: bool,
-        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
+        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream, Running)>,
     ) -> io::Result<RunningActivity> {
         let Self {
             launch,
@@ -570,7 +576,7 @@ impl ReservedLaunch<'_> {
         let host = VisualHost::prepare(app, activity, storage)?;
         windows.configuration()?;
         launch.lease.binding.checked(store)?;
-        let command = launch.code.admit_direct(
+        let (command, allocator) = launch.code.admit_direct(
             store,
             &launch.lease.root,
             &launch.owner,
@@ -610,6 +616,7 @@ impl ReservedLaunch<'_> {
             app,
             host,
             vold,
+            allocator,
         })
     }
 }
@@ -622,6 +629,7 @@ pub(super) struct RunningActivity {
     app: AdmittedApp,
     host: VisualHost,
     vold: Running,
+    allocator: Running,
 }
 
 impl RunningActivity {
@@ -641,7 +649,8 @@ impl RunningActivity {
             drain_timeout,
             ready,
         )?;
-        vold.stop("vold")
+        let mut allocator = self.allocator;
+        allocator.stop("graphics-allocator").and(vold.stop("vold"))
     }
 }
 
@@ -685,7 +694,7 @@ impl ManagedWorker {
         sequence: u64,
         interactive: bool,
     ) -> io::Result<Self> {
-        let command = WorkerSpec {
+        let (command, ()) = WorkerSpec {
             logs: host.logs,
             store,
             installed,
@@ -694,7 +703,7 @@ impl ManagedWorker {
             counter_text: host.counter_text,
             trace: host.decisions.trace,
         }
-        .command(|| Ok((stream(channel)?, stream(channel)?)))?;
+        .command(|| Ok((stream(channel)?, stream(channel)?, ())))?;
         let (mut control, client) = UnixStream::pair()?;
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
         let worker = command.spawn()?;

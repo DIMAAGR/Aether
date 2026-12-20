@@ -442,7 +442,7 @@ pub(super) fn vold(args: &[String]) -> ExitCode {
                             .with_launch_storage(inherited_policy_stream(channel)?)
                             .with_media_directory(fs::File::from(inherited_binder_fd(media)?))?
                     }
-                    [state, channel] if matches!(state.as_str(),"verified-ce"|"internal-ce") => {
+                    [state, channel] if matches!(state.as_str(), "verified-ce" | "internal-ce") => {
                         if channel.parse::<i32>()? == fd.parse::<i32>()? {
                             return Err("duplicate storage descriptor".into());
                         }
@@ -607,12 +607,23 @@ pub(super) fn installd_observer(args: &[String]) -> ExitCode {
 
 pub(super) fn graphics_allocator(args: &[String]) -> ExitCode {
     let run = || -> Result<(), Box<dyn std::error::Error>> {
-        let [channel] = args else {
-            return Err("uso: graphics-allocator CANAL".into());
-        };
-        Ok(aether::android::graphics_allocator::serve(
-            inherited_policy_stream(channel)?,
-        )?)
+        use aether::android::graphics_allocator;
+        use std::io::Write;
+        match args {
+            [channel] => graphics_allocator::serve(inherited_policy_stream(channel)?)?,
+            [channel, flag, signal] if flag == "--registered" => {
+                if channel.parse::<i32>()? == signal.parse::<i32>()? {
+                    return Err("duplicate allocator descriptor".into());
+                }
+                let mut owner = inherited_policy_stream(signal)?;
+                graphics_allocator::serve_with_registration(
+                    inherited_policy_stream(channel)?,
+                    move || owner.write_all(b"G"),
+                )?;
+            }
+            _ => return Err("uso: graphics-allocator CANAL [--registered CANAL]".into()),
+        }
+        Ok(())
     };
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -2997,7 +3008,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         // The installer receives its asynchronous result on this pool.
                         // SystemServer with the Binder thread pool Zygote starts (until I2b).
                         (
-                            artifacts.join("framework-probe/libaether_system_server_binder_pool.so"),
+                            artifacts
+                                .join("framework-probe/libaether_system_server_binder_pool.so"),
                             "08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15",
                         )
                     } else if server_art_service {
