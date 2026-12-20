@@ -9,7 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 
-// Public SDK calls only. The request is made by HandlerThread itself,
+// Public SDK and NDK calls only. The request is made by HandlerThread itself,
 // just as it is in QueuedWork.getHandler on Android 15.
 public final class PriorityProbe extends Instrumentation {
     private static String sample() {
@@ -24,6 +24,12 @@ public final class PriorityProbe extends Instrumentation {
         return Process.myUid() + "," + tid + "," + Process.getThreadPriority(tid)
                 + "," + Thread.currentThread().getPriority() + "," + groups;
     }
+
+    static {
+        System.loadLibrary("priority_child");
+    }
+
+    private static native String nativeChild();
 
     private static final class Worker extends HandlerThread {
         final Bundle states = new Bundle();
@@ -51,6 +57,7 @@ public final class PriorityProbe extends Instrumentation {
 
         @Override protected void onLooperPrepared() {
             states.putString("foreground", sample());
+            states.putString("nativeForeground", nativeChild());
             observeChild("child");
             Process.setThreadPriority(original);
             states.putString("restored", sample());
@@ -58,11 +65,13 @@ public final class PriorityProbe extends Instrumentation {
             try {
                 setPriority(Thread.NORM_PRIORITY + 1);
                 states.putString("managed", sample());
+                states.putString("nativeManaged", nativeChild());
                 observeChild("managedChild");
             } finally {
                 setPriority(initial);
             }
             states.putString("managedRestored", sample());
+            states.putString("nativeRestored", nativeChild());
             quit();
         }
     }

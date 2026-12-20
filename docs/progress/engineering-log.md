@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Observe native and managed priority inheritance in one Android app (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Four reader tests passed. A first AVD session ended before APK installation. A fresh supervised run confirmed different Bionic and Java child priorities under the same creator. Guest scheduling remains restricted.
+
 ### AET-169 · Tie direct activity traces to the supervised process through retirement (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/encerramento-g9.md). The direct supervisor records the worker PID before release and after drain and wait. 104 composition and 16 lab tests passed, nine ignored. Both Clippy profiles passed. Real retirement still needs stage D.

@@ -34,6 +34,16 @@ def build(run, tmp):
         "--output", dex, *sorted(classes.rglob("*.class")))
     os.utime(dex / "classes.dex", (315619200, 315619200))
     run("archive", "zip", "-X", "-j", base, dex / "classes.dex", env=dict(os.environ, TZ="UTC"))
+    lib = tmp / "lib/arm64-v8a/libpriority_child.so"
+    lib.parent.mkdir(parents=True)
+    run("native", "sh", "-ec", """
+. tests/fixtures/ndk.sh
+"$ndk_bin/clang" --target=aarch64-linux-android35 -O2 -Wall -Wextra -Werror -fPIC -shared \
+    -Wl,-z,now,-z,max-page-size=16384,-soname,libpriority_child.so "$1" -o "$2"
+""", "priority", SOURCE / "child.c", lib)
+    os.utime(lib, (315619200, 315619200))
+    run("library", "sh", "-ec", 'cd "$1"; exec zip -0 -X base.apk lib/arm64-v8a/libpriority_child.so',
+        "priority", tmp, env=dict(os.environ, TZ="UTC"))
     aligned = tmp / "aligned.apk"
     run("align", TOOLS / "zipalign", "-P", "16", "4", base, aligned)
     run("identity", "shasum", "-a", "256", aligned)
@@ -50,19 +60,29 @@ def build(run, tmp):
 def validate(output):
     if output.splitlines().count("INSTRUMENTATION_CODE: -1") != 1:
         raise ValueError("incomplete instrumentation")
-    states = {}
+    states, native = {}, {}
     for line in output.splitlines():
         if not line.startswith("INSTRUMENTATION_RESULT: "):
             continue
         key, data = line.removeprefix("INSTRUMENTATION_RESULT: ").split("=", 1)
-        if key in states:
+        if key in states or key in native:
             raise ValueError("duplicate observation")
+        if key.startswith("native"):
+            native[key] = tuple(map(int, data.split(",")))
+            continue
         uid, tid, nice, java, groups = data.split(",", 4)
         states[key] = int(uid), int(tid), int(nice), int(java), groups
     if set(states) != {"creator", "before", "foreground", "child", "restored", "after",
                        "managed", "managedChild", "managedRestored"}:
         raise ValueError("incomplete thread inventory")
     uid, worker, _, _, _ = states["before"]
+    expected = {"nativeForeground": -2, "nativeManaged": -2, "nativeRestored": 0}
+    if native.keys() != expected.keys():
+        raise ValueError("incomplete native samples")
+    for key, (child_uid, tid, nice, policy) in native.items():
+        if (child_uid != uid or tid <= 0 or tid in (worker, states["creator"][1])
+                or nice != expected[key] or policy != 0):
+            raise ValueError("unexpected native child priority or identity")
     tids = {states[key][1] for key in ("creator", "before", "child")}
     if (not 10000 <= uid < 20000 or len(tids) != 3 or min(tids) <= 0
             or any(value[0] != uid or not value[4] or not 1 <= value[3] <= 10 for value in states.values())
@@ -79,7 +99,7 @@ def collect(path):
     path.mkdir(mode=0o700)
     def run(label, *command, env=None):
         with (path / (label + ".stdout")).open("xb") as out, (path / (label + ".stderr")).open("xb") as err:
-            result = subprocess.run(command, env=env, stdout=out, stderr=err, timeout=90)
+            result = subprocess.run(command, cwd=ROOT, env=env, stdout=out, stderr=err, timeout=90)
         (path / (label + ".exit")).write_text(f"{result.returncode}\n")
         result.check_returncode()
         return (path / (label + ".stdout")).read_text()

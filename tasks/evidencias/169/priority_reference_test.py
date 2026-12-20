@@ -14,6 +14,9 @@ INSTRUMENTATION_RESULT: child=10012,12,0,5,0::/top-app
 INSTRUMENTATION_RESULT: managed=10012,11,-2,6,0::/top-app
 INSTRUMENTATION_RESULT: managedChild=10012,13,-2,6,0::/top-app
 INSTRUMENTATION_RESULT: managedRestored=10012,11,0,5,0::/top-app
+INSTRUMENTATION_RESULT: nativeForeground=10012,14,-2,0
+INSTRUMENTATION_RESULT: nativeManaged=10012,15,-2,0
+INSTRUMENTATION_RESULT: nativeRestored=10012,16,0,0
 INSTRUMENTATION_CODE: -1
 """
 
@@ -23,6 +26,13 @@ INSTRUMENTATION_CODE: -1
                        self.valid.replace(",13,-2,6", ",13,0,5")):
             with self.assertRaises(ValueError):
                 validate(sample)
+
+    def test_native_children(self):
+        for bad in ["10012,14,0,0", "10012,11,-2,0", "10011,14,-2,0", "10012,14,-2,1"]:
+            with self.assertRaises(ValueError):
+                validate(self.valid.replace("10012,14,-2,0", bad))
+        with self.assertRaises(ValueError):
+            validate(self.valid.replace("nativeRestored", "nativeMissing"))
 
     def test_incomplete_or_different_process(self):
         for sample in (self.valid.split("INSTRUMENTATION_CODE")[0],
