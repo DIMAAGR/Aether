@@ -8,7 +8,7 @@ use super::binder::{
 };
 use std::{
     fs::File,
-    io,
+    io::{self, Read, Write},
     os::unix::{fs::MetadataExt, net::UnixStream},
 };
 
@@ -84,6 +84,15 @@ impl DirectoryBoot {
         self
     }
 
+    /// Signal registration before the one-shot CE preparation. No media grant.
+    pub fn with_internal_storage(mut self, channel: UnixStream) -> io::Result<Self> {
+        if !self.prepared_ce || self.launch.is_some() || self.media.is_some() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.launch = Some(LaunchStorage::Registering(channel));
+        Ok(self)
+    }
+
     pub fn admit(
         slot_successful: Option<bool>,
         checkpoint_marker: Option<&[u8]>,
@@ -111,6 +120,7 @@ impl DirectoryBoot {
 // reset cannot reuse a prior admission. EOF revokes the consumer even if
 // the service crashes. No path, identity or secret travels on this channel.
 enum LaunchStorage {
+    Registering(UnixStream),
     Pending(UnixStream),
     Reset(UnixStream),
     Prepared(UnixStream),
@@ -119,6 +129,17 @@ enum LaunchStorage {
 }
 
 impl LaunchStorage {
+    fn registered(&mut self) -> io::Result<()> {
+        if matches!(self, Self::Registering(_)) {
+            let Self::Registering(mut channel) = std::mem::replace(self, Self::Revoked) else {
+                unreachable!()
+            };
+            channel.write_all(b"V")?;
+            *self = Self::Pending(channel);
+        }
+        Ok(())
+    }
+
     fn reset(&mut self) -> Result<(), i32> {
         match std::mem::replace(self, Self::Revoked) {
             Self::Pending(channel) => {
@@ -130,7 +151,6 @@ impl LaunchStorage {
     }
 
     fn prepare(&mut self, serial: Option<i32>) -> Result<(), i32> {
-        use std::io::Write;
         match std::mem::replace(self, Self::Revoked) {
             Self::Reset(mut channel) if serial == Some(0) => {
                 channel.write_all(&[1]).map_err(|_| ILLEGAL_STATE)?;
@@ -159,9 +179,12 @@ struct Vold<'a> {
 }
 
 #[doc(hidden)]
-pub fn serve(channel: UnixStream, boot: DirectoryBoot) -> io::Result<()> {
+pub fn serve(channel: UnixStream, mut boot: DirectoryBoot) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::Vold)?;
     let service = HostService::register_with_security_context(domain, "vold", Stability::System)?;
+    if let Some(launch) = &mut boot.launch {
+        launch.registered()?;
+    }
     println!("vold: registered");
     service.run(&mut Vold {
         user_zero_serial: None,
@@ -209,6 +232,58 @@ pub(crate) fn storage_request(code: u32) -> Option<Parcel> {
     let mut request = Parcel::new(out.bytes, offsets);
     request.clear = true;
     Some(request)
+}
+
+/// EOF or a duplicate marker permanently invalidates this opening.
+pub(crate) struct InternalStorage(UnixStream);
+
+impl InternalStorage {
+    #[expect(dead_code, reason = "G12 direct activity composition")]
+    pub(crate) fn prepare(host: &HostService, channel: UnixStream) -> io::Result<Self> {
+        Self::acquire(channel, || {
+            let service = host.lookup("vold")?;
+            for code in OPEN_STORAGE {
+                let request = storage_request(code).ok_or(io::ErrorKind::InvalidInput)?;
+                host.call_void(&service, code, &request)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn acquire(
+        mut channel: UnixStream,
+        prepare: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<Self> {
+        channel.set_read_timeout(Some(std::time::Duration::from_secs(12)))?;
+        let mut marker = [0];
+        channel.read_exact(&mut marker)?;
+        if marker != *b"V" {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        channel.set_nonblocking(true)?;
+        let storage = Self(channel);
+        storage.check()?;
+        prepare()?;
+        // The local owner writes before replying to prepareUserStorage.
+        (&storage.0).read_exact(&mut marker)?;
+        if marker != [1] {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        storage.check()?;
+        Ok(storage)
+    }
+
+    pub(crate) fn check(&self) -> io::Result<()> {
+        loop {
+            match (&self.0).read(&mut [0]) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+                Ok(0) => return Err(io::ErrorKind::NotConnected.into()),
+                Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+            }
+        }
+    }
 }
 
 // Before object translation, only the original local listener is valid.
@@ -517,6 +592,38 @@ mod tests {
         ] {
             assert!(storage_request(code).is_none());
         }
+    }
+
+    #[test]
+    fn internal_storage_requires_registration_and_one_live_preparation() -> io::Result<()> {
+        for bad in [&b"X"[..], b"V\x01"] {
+            let (mut owner, client) = UnixStream::pair()?;
+            owner.write_all(bad)?;
+            assert!(InternalStorage::acquire(client, || panic!("premature preparation")).is_err());
+        }
+        for bad in [&b""[..], b"X", b"\x01\x01"] {
+            let (mut owner, client) = UnixStream::pair()?;
+            owner.write_all(b"V")?;
+            assert!(InternalStorage::acquire(client, || owner.write_all(bad)).is_err());
+        }
+        let (owner, client) = UnixStream::pair()?;
+        let mut boot = DirectoryBoot::admit(None, None, 0, vec![])?
+            .with_prepared_ce()
+            .with_internal_storage(owner)?;
+        let launch = boot.launch.as_mut().unwrap();
+        launch.registered()?;
+        let live = InternalStorage::acquire(client, || {
+            launch.reset().unwrap();
+            launch.prepare(Some(0)).unwrap();
+            Ok(())
+        })?;
+        live.check()?;
+        launch.revoke();
+        assert_eq!(
+            live.check().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        Ok(())
     }
 
     #[test]

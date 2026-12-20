@@ -442,12 +442,17 @@ pub(super) fn vold(args: &[String]) -> ExitCode {
                             .with_launch_storage(inherited_policy_stream(channel)?)
                             .with_media_directory(fs::File::from(inherited_binder_fd(media)?))?
                     }
-                    [state, channel] if state == "verified-ce" => {
+                    [state, channel] if matches!(state.as_str(),"verified-ce"|"internal-ce") => {
                         if channel.parse::<i32>()? == fd.parse::<i32>()? {
                             return Err("duplicate storage descriptor".into());
                         }
-                        boot.with_prepared_ce()
-                            .with_launch_storage(inherited_policy_stream(channel)?)
+                        let channel = inherited_policy_stream(channel)?;
+                        let boot = boot.with_prepared_ce();
+                        if state == "internal-ce" {
+                            boot.with_internal_storage(channel)?
+                        } else {
+                            boot.with_launch_storage(channel)
+                        }
                     }
                     _ => return Err("unverified storage layout".into()),
                 };

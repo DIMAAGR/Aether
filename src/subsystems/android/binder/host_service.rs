@@ -153,8 +153,13 @@ impl HostClient {
         code: u32,
         parcel: &Parcel,
     ) -> io::Result<Parcel> {
+        let flags = if parcel.clear {
+            ACCEPT_FDS | super::CLEAR_BUF
+        } else {
+            ACCEPT_FDS
+        };
         self.domain
-            .submit_parcel(self.tid, false, handle, code, ACCEPT_FDS, parcel)?;
+            .submit_parcel(self.tid, false, handle, code, flags, parcel)?;
         loop {
             match self.next(slot, false, None)? {
                 Some(Delivery::Parcel(reply)) if reply.reply => return Ok(reply.parcel),
@@ -269,6 +274,17 @@ impl Drop for HeldHandle<'_> {
     }
 }
 
+#[test]
+fn void_calls_require_exact_success_without_objects() {
+    let mut reply = Parcel::new(vec![0; 4], vec![]);
+    HostService::void_status(&reply).unwrap();
+    reply.offsets.push(0);
+    assert!(HostService::void_status(&reply).is_err());
+    for bytes in [vec![], vec![0; 3], vec![0; 5], vec![255; 4]] {
+        assert!(HostService::void_status(&Parcel::new(bytes, vec![])).is_err());
+    }
+}
+
 impl HostService {
     pub(crate) fn register(domain: Domain, name: &str, stability: Stability) -> io::Result<Self> {
         Self::register_with_flags(domain, name, stability, 0)
@@ -288,11 +304,51 @@ impl HostService {
         stability: Stability,
         flags: i32,
     ) -> io::Result<Self> {
-        let client = HostClient::new(domain);
-        client.domain.transport_looper_entered()?;
-        let service = Self(client);
+        let service = Self::connect(domain)?;
         service.add_service(name, NODE, stability, flags)?;
         Ok(service)
+    }
+
+    /// A session can acquire its prerequisites before publishing any name.
+    pub(crate) fn connect(domain: Domain) -> io::Result<Self> {
+        let client = HostClient::new(domain);
+        client.domain.transport_looper_entered()?;
+        Ok(Self(client))
+    }
+
+    /// Synchronous void method with an AIDL status and no return objects.
+    pub(crate) fn call_void(
+        &self,
+        target: &HeldHandle<'_>,
+        code: u32,
+        request: &Parcel,
+    ) -> io::Result<()> {
+        if !std::ptr::eq(target.0, self.domain()) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let reply = self
+            .0
+            .transact_parcel(HELD_SLOT, target.handle(), code, request)?;
+        self.domain().free_buffer(HELD_SLOT)?;
+        Self::void_status(&reply)
+    }
+
+    fn void_status(reply: &Parcel) -> io::Result<()> {
+        if !reply.offsets.is_empty()
+            || reply.file.is_some()
+            || reply.region.is_some()
+            || reply.tube.is_some()
+        {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let mut reader = Reader::new(&reply.bytes);
+        if reader.i32()? != 0 {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        if !reader.is_empty() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(())
     }
 
     pub(crate) fn add_service(
