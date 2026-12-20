@@ -1,9 +1,12 @@
-//! r1 WindowLayout and Gravity, for a centered application window within
+//! r1 WindowLayout and Gravity for a dialog or attached dropdown within
 //! the full display. This calculation alone does not admit a second window.
 use super::super::window_parcels::scaled;
 use super::{DisplayConfiguration, LayoutParams, Rect, scene};
 
 pub(super) const TYPE_APPLICATION: i32 = 2;
+pub(super) const TYPE_APPLICATION_SUB_PANEL: i32 = 1002;
+// Gravity.START | TOP | DISPLAY_CLIP_VERTICAL in the hosted LTR profile.
+const DROPDOWN: i32 = 0x0080_0003 | 0x30 | 0x1000_0000;
 const CENTER: i32 = 0x11;
 const FLAG_DIM_BEHIND: i32 = 2;
 const FLAG_LAYOUT_NO_LIMITS: i32 = 0x200;
@@ -29,9 +32,22 @@ fn axis(
     offset: i32,
     margin: f32,
     factor: f32,
+    anchored: bool,
 ) -> Option<(i32, i32)> {
     if attr < WRAP_CONTENT || !margin.is_finite() {
         return None;
+    }
+    if anchored {
+        // PopupWindow can add with zero height before the first measure.
+        // NO_LIMITS is only admitted for a frame wholly inside its parent.
+        let size = measured.unwrap_or(attr);
+        if size < 0 || (size == 0 && measured.is_some()) || margin != 0. || offset < 0 {
+            return None;
+        }
+        let start = (offset as f32 * factor) as i32;
+        let length = (size as f32 * factor + 0.5) as i32;
+        let end = start.checked_add(length)?;
+        return (end <= parent && (length > 0 || measured.is_none())).then_some((start, end));
     }
     let requested = measured.unwrap_or(if attr < 0 { parent } else { attr });
     let size = if attr == MATCH_PARENT {
@@ -55,9 +71,19 @@ pub(super) fn geometry(
     measured: Option<[i32; 2]>,
 ) -> Option<Geometry> {
     let inverse = 1. / factor;
-    if attrs.kind != TYPE_APPLICATION
-        || attrs.gravity != CENTER
-        || attrs.flags & (FLAG_SCALED | FLAG_LAYOUT_NO_LIMITS) != 0
+    let anchored = attrs.kind == TYPE_APPLICATION_SUB_PANEL;
+    let placement = match attrs.kind {
+        TYPE_APPLICATION => attrs.gravity == CENTER && attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0,
+        TYPE_APPLICATION_SUB_PANEL => {
+            attrs.gravity == DROPDOWN
+                && attrs.flags & FLAG_LAYOUT_NO_LIMITS != 0
+                && attrs.width > 0
+                && attrs.height >= 0
+        }
+        _ => false,
+    };
+    if !placement
+        || attrs.flags & FLAG_SCALED != 0
         || scene::compat_factor(inverse) != Some(factor)
         || !(0.0..=1.0).contains(&attrs.alpha)
     {
@@ -78,6 +104,7 @@ pub(super) fn geometry(
         attrs.x,
         attrs.horizontal_margin,
         factor,
+        anchored,
     )?;
     let (top, bottom) = axis(
         display.height as i32,
@@ -86,6 +113,7 @@ pub(super) fn geometry(
         attrs.y,
         attrs.vertical_margin,
         factor,
+        anchored,
     )?;
     let frame = Rect {
         left,
@@ -127,9 +155,25 @@ pub(super) fn geometry(
 /// blur or input policy overrides for this channel.
 pub(super) fn supported(attrs: &LayoutParams) -> bool {
     const UNSUPPORTED: i32 = 0x4 | 0x8 | 0x10 | 0x20 | 0x2000 | 0x40000;
-    attrs.kind == TYPE_APPLICATION
+    // WATCH_OUTSIDE_TOUCH is meaningful with NOT_TOUCH_MODAL (r1
+    // WindowManager.LayoutParams). Here the popup owns the whole gesture.
+    const ALT_FOCUSABLE_IM: i32 = 0x0002_0000;
+    const WATCH_OUTSIDE_TOUCH: i32 = 0x0004_0000;
+    const SPLIT_TOUCH: i32 = 0x0080_0000;
+    const LAYOUT_ATTACHED_IN_DECOR: i32 = 0x4000_0000;
+    const POPUP_FLAGS: i32 = FLAG_LAYOUT_NO_LIMITS
+        | ALT_FOCUSABLE_IM
+        | WATCH_OUTSIDE_TOUCH
+        | SPLIT_TOUCH
+        | super::FLAG_HARDWARE_ACCELERATED
+        | LAYOUT_ATTACHED_IN_DECOR;
+    let allowed = match attrs.kind {
+        TYPE_APPLICATION => attrs.flags & UNSUPPORTED == 0,
+        TYPE_APPLICATION_SUB_PANEL => attrs.flags & !POPUP_FLAGS == 0,
+        _ => false,
+    };
+    allowed
         && attrs.alpha == 1.
-        && attrs.flags & UNSUPPORTED == 0
         && attrs.input_features == 0
         && attrs.blur_behind_radius == 0
         && matches!(attrs.format, super::TRANSLUCENT | 1)

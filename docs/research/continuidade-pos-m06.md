@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4am–an · Menu da Calculator e destino do conversor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Menu em modelo, falta apresentação e interação em D. Usar 5f85033f 37/42 para a próxima transição. Manter a falha de android.anim e ausência de parada no diagnóstico.
+
 20/12 · **G12.4al · Retorno à instância já desenhada**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Referência de ciclo de vida independente confirmada. Separar retorno da Activity do desmonte da sessão e da troca inicial que destrói Splash.
 
 20/12 · **G11.8a · Origem dos callbacks de tethering**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Manter falha de resolução de G11.8 visível. Duas operações identificadas no r1. G12.4al independe da captura interativa.

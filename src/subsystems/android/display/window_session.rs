@@ -41,7 +41,7 @@ use super::{
     window_authority::{AppWindow, WindowAuthority},
     window_parcels::{
         BackCallback, ClientWindowFrames, InputChannel, InsetsState, LayoutParams, Relayout,
-        SESSION, SurfaceControl, add_to_display_reply, post_draw_transaction,
+        SESSION, SurfaceControl, add_to_display_reply, post_draw_transaction, scaled,
     },
 };
 use crate::{
@@ -628,7 +628,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if display != 0 || user as u32 != uid / PER_USER_RANGE || scales != 1 {
             return Err(refused(EX_ILLEGAL_ARGUMENT, "display, user or out array"));
         }
-        if params.token != process.activity_token
+        let attached = params.kind == dialog::TYPE_APPLICATION_SUB_PANEL;
+        if (!attached && params.token != process.activity_token)
             || self
                 .processes
                 .iter()
@@ -652,6 +653,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     })
             })
             .and_then(|base| {
+                if attached
+                    && (params.token != Binder::Handle(base.client)
+                        || base.layout?.frame
+                            != whole(scene::app_extent(compositor.display, 1. / process.factor)?))
+                {
+                    return None;
+                }
                 if !dialog::supported(&params) {
                     return None;
                 }
@@ -762,6 +770,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 },
             &channel,
             &insets,
+            attached.then(|| scaled(whole([screen.width as i32, screen.height as i32]), inverse)),
             1.0,
         );
         self.windows.push(window);
@@ -800,12 +809,18 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
+        let attached = window
+            .dialog_params
+            .as_ref()
+            .is_some_and(|a| a.kind == dialog::TYPE_APPLICATION_SUB_PANEL);
         if let Some(attrs) = &params {
-            if attrs.token != process.activity_token {
+            if !attached && attrs.token != process.activity_token {
                 return Err(refused(EX_ILLEGAL_ARGUMENT, "changed activity token"));
             }
             if let Some(initial) = &window.dialog_params {
                 if !dialog::supported(attrs)
+                    || attrs.kind != initial.kind
+                    || attrs.token != initial.token
                     || attrs.package_name != initial.package_name
                     || attrs.flags != initial.flags
                     || attrs.format != initial.format
@@ -892,7 +907,22 @@ impl<'a, A: App> WindowSessions<'a, A> {
             result,
             frames: ClientWindowFrames {
                 frame,
-                display_frame: whole(full),
+                // WindowLayout.MIN_X/Y and MAX_X/Y are protocol bounds
+                // for FLAG_LAYOUT_NO_LIMITS, independent of panel dimensions.
+                display_frame: if attached {
+                    scaled(
+                        Rect {
+                            left: -100_000,
+                            top: -100_000,
+                            right: 100_000,
+                            bottom: 100_000,
+                        },
+                        inverse,
+                    )
+                } else {
+                    whole(full)
+                },
+                attached_frame: attached.then(|| whole(full)),
                 parent_frame: Rect::default(),
                 compat_scale: 1.0,
             },

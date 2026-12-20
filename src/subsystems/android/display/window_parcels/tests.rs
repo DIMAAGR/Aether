@@ -139,7 +139,7 @@ fn channel() -> InputChannel {
 fn the_captured_add_to_display_reply_is_written() {
     let (expected, expected_objects) = line("54", "reply");
     let insets = InsetsState::for_display(1080, 2400, INVERSE_SCALE);
-    let (bytes, offsets) = add_to_display_reply(3, &channel(), &insets, 1.0);
+    let (bytes, offsets) = add_to_display_reply(3, &channel(), &insets, None, 1.0);
     assert_eq!(offsets, expected_objects);
     same(&bytes, &expected, &offsets, "addToDisplayAsUser");
 }
@@ -202,6 +202,7 @@ fn the_captured_relayout_replies_are_written() {
                 frame: display,
                 display_frame: display,
                 parent_frame: Rect::default(),
+                attached_frame: None,
                 compat_scale: 1.0,
             },
             configurations: [&configurations[0], &configurations[1], &configurations[2]],

@@ -96,21 +96,28 @@ def launches(lines, *, picker=False):
     return found
 
 
-def collect(path, picker=False):
+def collect(path, picker=False, menu=False):
     path.mkdir(mode=0o700)
-    binary = "target/audit-169/release/aether" if picker else "target/release/aether"
+    interactive = picker or menu
+    binary = "target/audit-169/release/aether" if interactive else "target/release/aether"
     command = [ROOT / binary, "run", "org.fossify.math",
-               "--regime", "systemserver", "-l", "--hold", "25" if picker else "3"]
+               "--regime", "systemserver", "-l", "--hold", "25" if interactive else "3"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
     callbacks = "1,2,4,5,6,7,15,21" if picker else "1,2,4,5,7,15,21"
     env["AETHER_BINDER_CAPTURE"] = f"{SPEC};{CONTROLLER}:{callbacks}"
-    if picker:
+    if interactive:
         # 20261219-220302-calculator-snapshot / c3c3fa0d, 1080x2400. The
         # reference bitmap is required before sending any local event.
-        script = path / "picker.txt"
-        script.write_text("wait 800\nmatch 867 40 80 80 "
-                          "07f808f10692fe1fd15d0314edbf507ebcfb75d6ffa5e674ee6d0ca10f54655e\n"
-                          "tap 907 80\nwait 2000\nclose\n")
+        if menu:
+            script = path / "menu.txt"
+            script.write_text("wait 800\nmatch 982 40 80 80 "
+                              "d6f4bd1971a83645fdfcdb6d855e40ce667e2a6f07daa21b728dc3c37c0a5e5c\n"
+                              "tap 1022 80\nwait 2000\nsnapshot menu\nclose\n")
+        else:
+            script = path / "picker.txt"
+            script.write_text("wait 800\nmatch 867 40 80 80 "
+                              "07f808f10692fe1fd15d0314edbf507ebcfb75d6ffa5e674ee6d0ca10f54655e\n"
+                              "tap 907 80\nwait 2000\nclose\n")
         env["AETHER_APP_SCRIPT"] = str(script.resolve())
         env["AETHER_BINDER_CAPTURE"] += ";android.view.IWindowSession:2,4,6,10"
     with (path / "stdout.log").open("wb") as out, (path / "stderr.log").open("wb") as err:
@@ -122,6 +129,11 @@ def collect(path, picker=False):
         raise RuntimeError("missing reference session")
     with (sessions[1] / "authority.stderr").open(errors="replace") as stream:
         calls = launches(stream, picker=picker)
+    if menu:
+        output = (sessions[1] / "preview.stdout").read_text()
+        if (output.count(" tap x=") != 1 or "script complete steps=6" not in output
+                or "match=d6f4bd1971a83645" not in output or "snapshot=menu" not in output):
+            raise RuntimeError("incomplete menu input")
     expected = ["MainActivity"]
     if picker:
         output = (sessions[1] / "preview.stdout").read_text()
@@ -133,20 +145,23 @@ def collect(path, picker=False):
             ("org.fossify.math.activities." + name).encode("utf-16le") not in data
             for name, data in zip(expected, calls)):
         raise RuntimeError("unexpected startActivity sequence")
-    label = "G12.4ai" if picker else "G12.4ad"
+    label = "G12.4am" if menu else "G12.4ai" if picker else "G12.4ad"
     (path.parent / ".keep").write_text(f"AET-169 {label} · referência local da transição de Activity\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--picker", action="store_true")
-    picker = parser.parse_args().picker
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--picker", action="store_true")
+    modes.add_argument("--menu", action="store_true")
+    args = parser.parse_args()
+    picker, menu = args.picker, args.menu
     if idle() < 60:
         print("aguardando ociosidade para coletar a referência")
         return 3
     run = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
-    title = "Referência Binder de Activity" + (" após toque" if picker else "")
-    case = batch.Case("handoff", "AET-169", title, lambda path: collect(path, picker))
+    title = "Referência Binder de Activity" + (" menu" if menu else " após toque" if picker else "")
+    case = batch.Case("handoff", "AET-169", title, lambda path: collect(path, picker, menu))
     return batch.run([[case]], run, workers=1)
 
 

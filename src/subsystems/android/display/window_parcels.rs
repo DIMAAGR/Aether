@@ -368,12 +368,13 @@ impl InputChannel {
     }
 }
 
-/// r1 `ClientWindowFrames`, without an attached frame.
+/// r1 ClientWindowFrames, including the parent bounds of an attached subwindow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ClientWindowFrames {
     pub(crate) frame: Rect,
     pub(crate) display_frame: Rect,
     pub(crate) parent_frame: Rect,
+    pub(crate) attached_frame: Option<Rect>,
     pub(crate) compat_scale: f32,
 }
 
@@ -382,7 +383,11 @@ impl ClientWindowFrames {
         self.frame.write(writer);
         self.display_frame.write(writer);
         self.parent_frame.write(writer);
-        writer.i32(0).i32(0).f32(self.compat_scale);
+        writer.i32(i32::from(self.attached_frame.is_some()));
+        if let Some(frame) = self.attached_frame {
+            frame.write(writer);
+        }
+        writer.i32(0).f32(self.compat_scale);
     }
 }
 
@@ -501,11 +506,12 @@ impl BackCallback {
 }
 
 /// The `addToDisplayAsUser` reply: result, channel, insets, no active
-/// controls, no attached frame and the size compat scale.
+/// controls, optional attached frame and the size compat scale.
 pub(crate) fn add_to_display_reply(
     result: i32,
     channel: &InputChannel,
     insets: &InsetsState,
+    attached: Option<Rect>,
     size_compat_scale: f32,
 ) -> (Vec<u8>, Vec<u64>) {
     let mut writer = Writer::default();
@@ -515,7 +521,16 @@ pub(crate) fn add_to_display_reply(
     writer.i32(1);
     insets.write(&mut writer);
     writer.i32(1).i32(-1); // no controls
-    writer.i32(1).i32(0).i32(0).i32(-1).i32(-1); // no attached frame
+    writer.i32(1);
+    // WMS uses an invalid Rect for a missing out parameter.
+    attached
+        .unwrap_or(Rect {
+            left: 0,
+            top: 0,
+            right: -1,
+            bottom: -1,
+        })
+        .write(&mut writer);
     writer.i32(1).f32(size_compat_scale);
     (writer.bytes, offsets)
 }

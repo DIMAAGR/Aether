@@ -41,7 +41,11 @@ pub(in crate::subsystems::android::display) fn display() -> DisplayConfiguration
 }
 
 fn line(id: &str, dir: &str) -> (Vec<u8>, Vec<u64>) {
-    let line = CAPTURES
+    capture(CAPTURES, id, dir)
+}
+
+fn capture(log: &str, id: &str, dir: &str) -> (Vec<u8>, Vec<u64>) {
+    let line = log
         .lines()
         .find(|l| field(l, "id") == Some(id) && field(l, "dir") == Some(dir))
         .unwrap();
@@ -62,7 +66,14 @@ pub(in crate::subsystems::android::display) fn translated(
     id: &str,
     remote: Option<u32>,
 ) -> (Vec<u8>, Vec<u64>) {
-    let (mut bytes, objects) = line(id, "request");
+    translate(line(id, "request"), remote, |_| WINDOW)
+}
+
+fn translate(
+    (mut bytes, objects): (Vec<u8>, Vec<u64>),
+    remote: Option<u32>,
+    client: impl Fn(&[u8]) -> u32,
+) -> (Vec<u8>, Vec<u64>) {
     for &offset in &objects {
         let at = offset as usize;
         let kind = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
@@ -71,7 +82,7 @@ pub(in crate::subsystems::android::display) fn translated(
             TYPE_BINDER => object
                 .i32(TYPE_HANDLE as i32)
                 .i32(0)
-                .i32(WINDOW as i32)
+                .i32(client(&bytes[at..at + 24]) as i32)
                 .i32(0)
                 .i64(0),
             TYPE_HANDLE if remote.is_some() => object
@@ -850,6 +861,173 @@ fn modal_request(id: &str) -> (Vec<u8>, Vec<u64>) {
         }
     }
     (bytes, offsets)
+}
+
+// G12.4am, reference 7a8b03b9 requests 37/38. Reuse the owned
+// IWindow requests with translated handles and numeric layout fields.
+fn dropdown(id: &str, parent: u32) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, offsets) = translated(id, Some(parent));
+    let client = offsets[0] as usize + 8;
+    bytes[client..client + 4].copy_from_slice(&(WINDOW + 100).to_le_bytes());
+    let start = offsets[1] as usize - 76;
+    let height = if id == "54" { 0 } else { 294 };
+    for (delta, value) in [
+        (0, 515i32),
+        (4, height),
+        (8, 539),
+        (12, 125),
+        (16, 1002),
+        (20, 0x41860200),
+        (36, 0x10800033),
+        (48, TRANSLUCENT),
+    ] {
+        bytes[start + delta..start + delta + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    if id == "61" {
+        let end = bytes.len() - 24;
+        bytes[end..end + 4].copy_from_slice(&515i32.to_le_bytes());
+        bytes[end + 4..end + 8].copy_from_slice(&height.to_le_bytes());
+    }
+    (bytes, offsets)
+}
+
+#[test]
+fn attached_dropdown_uses_its_parent_window_not_the_activity_token() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    b.call(RELAYOUT, &received("61"));
+    b.call(FINISH_DRAWING, &received("64"));
+    let base = b.sessions.windows[0].app.surface;
+    let add = dropdown("54", WINDOW);
+    assert_ne!(exception(&b.call(ADD_TO_DISPLAY_AS_USER, &add)), 0);
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    assert_ne!(
+        exception(&b.call(ADD_TO_DISPLAY_AS_USER, &dropdown("54", WINDOW + 1))),
+        0
+    );
+    let menu = b.call(ADD_TO_DISPLAY_AS_USER, &add);
+    assert_eq!(exception(&menu), 0, "{:?}", menu.parcel.bytes);
+    let bytes = &menu.parcel.bytes;
+    assert_eq!(
+        bytes[bytes.len() - 24..bytes.len() - 8],
+        [0i32, 0, 1080, 2400].map(i32::to_le_bytes).concat()
+    );
+    assert_ne!(exception(&b.call(RELAYOUT, &dropdown("61", WINDOW + 1))), 0);
+    assert_ne!(exception(&b.call(RELAYOUT, &modal_request("61"))), 0);
+    let layout = b.call(RELAYOUT, &dropdown("61", WINDOW));
+    assert_eq!(exception(&layout), 0);
+    assert_eq!(
+        layout.parcel.bytes[12..80],
+        [
+            539i32, 125, 1054, 419, -100000, -100000, 100000, 100000, 0, 0, 0, 0, 1, 0, 0, 1080,
+            2400
+        ]
+        .map(i32::to_le_bytes)
+        .concat()
+    );
+    b.call(FINISH_DRAWING, &modal_request("64"));
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    assert!(!b.windows.permits_input(&b.windows.scene().windows[1]));
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+}
+
+#[test]
+#[ignore = "requires the local G12.4am Calculator window reference"]
+fn calculator_menu_uses_the_base_client_as_its_attachment() {
+    let path = std::env::var_os("AETHER_MENU_REFERENCE").expect("menu capture");
+    let raw = std::fs::read(path).unwrap();
+    let log = String::from_utf8_lossy(&raw);
+    let object = |id| {
+        let (bytes, offsets) = capture(&log, id, "request");
+        let at = offsets[0] as usize;
+        bytes[at..at + 24].to_vec()
+    };
+    let base = object("28");
+    let menu = object("37");
+    assert_ne!(base, menu);
+    let request = |id| {
+        translate(capture(&log, id, "request"), None, |obj| {
+            if obj == base {
+                WINDOW
+            } else {
+                assert!(obj == menu);
+                WINDOW + 100
+            }
+        })
+    };
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let first = b.call(ADD_TO_DISPLAY_AS_USER, &request("28"));
+    assert_eq!(exception(&first), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &request("30"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &request("31")).drawn, Some(PID));
+    let layer = b.sessions.windows[0].app.surface;
+    b.windows.latch(layer, display()).unwrap();
+    b.presented = true;
+    assert_eq!(exception(&b.call(RELAYOUT, &request("36"))), 0);
+    let popup = b.call(ADD_TO_DISPLAY_AS_USER, &request("37"));
+    assert_eq!(exception(&popup), 0);
+    fn tail(bytes: &[u8]) -> &[u8] {
+        &bytes[bytes.len() - 28..]
+    }
+    assert_eq!(
+        tail(&popup.parcel.bytes),
+        tail(&capture(&log, "37", "reply").0)
+    );
+    let layout = b.call(RELAYOUT, &request("38"));
+    assert_eq!(exception(&layout), 0);
+    assert_eq!(
+        layout.parcel.bytes[..88],
+        capture(&log, "38", "reply").0[..88]
+    );
+    assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [557, 336]);
+    for id in ["40", "41"] {
+        assert!(
+            b.call(FINISH_DRAWING, &request(id)).parcel.bytes.is_empty(),
+            "finishDrawing {id}"
+        );
+    }
+    let scene = b.windows.scene();
+    let (top, dialog) = scene.dialog(&scene.windows[1]).unwrap();
+    assert!(b.windows.permits_input(top));
+    assert_eq!(dialog.origin, [518, 104]);
+}
+
+#[test]
+fn anchored_geometry_limits_the_frame_and_offsets_the_shadow() {
+    let mut a = centered_dialog();
+    a.kind = 1002;
+    a.gravity = 0x10800033;
+    a.width = 515;
+    a.height = 294;
+    a.x = 539;
+    a.y = 125;
+    a.flags = 0x41860200;
+    a.surface_insets = Rect {
+        left: 21,
+        top: 21,
+        right: 21,
+        bottom: 21,
+    };
+    let geometry = |a: &LayoutParams| dialog::geometry(a, display(), 1., Some([515, 294]));
+    let g = geometry(&a).unwrap();
+    assert_eq!(g.buffer_size, [557, 336]);
+    assert_eq!(g.surface_origin, [518, 104]);
+    assert_eq!(g.dim, 0.);
+    for flag in [0x8, 0x10, 0x20, 0x2000, 0x4000] {
+        a.flags |= flag;
+        assert!(!dialog::supported(&a));
+        a.flags &= !flag;
+    }
+    a.x = i32::MAX;
+    assert!(geometry(&a).is_none());
+    a.x = -1;
+    assert!(geometry(&a).is_none());
 }
 
 #[test]
