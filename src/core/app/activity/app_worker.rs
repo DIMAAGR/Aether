@@ -459,6 +459,7 @@ impl<'a> DirectLaunch<'a> {
             ReservedLaunch {
                 launch: self,
                 windows,
+                receipt: install_receipt::Grant::default(),
             },
             display,
         ))
@@ -468,22 +469,59 @@ impl<'a> DirectLaunch<'a> {
 pub(super) struct ReservedLaunch<'a> {
     launch: DirectLaunch<'a>,
     windows: WindowReservation,
+    receipt: install_receipt::Grant,
 }
 
 impl ReservedLaunch<'_> {
+    /// Only the worker of this opening receives the producer. The app
+    /// never inherits the volume root or the witness channel.
+    #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
+    pub(super) fn installd(&self, store: &Path, client: UnixStream) -> io::Result<Command> {
+        self.windows.configuration()?;
+        let launch = &self.launch;
+        let data = launch.lease.data(store)?;
+        launch
+            .code
+            .verify_dispatch_target(store, &launch.lease.root, &launch.owner)?;
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .env_clear()
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["__hosted", "installd"])
+            .stdin(Stdio::null());
+        process::inherit_adapter_endpoint(&mut command, client);
+        let fd = process::inherit_private_fd(&mut command, data.into());
+        command.arg(fd.to_string()).args([
+            crate::android::installd::SESSION_CONTEXTS,
+            "--reopen",
+            "--installed-receipt",
+        ]);
+        process::inherit_adapter_endpoint(&mut command, self.receipt.issue()?);
+        command.arg(launch.code.app().digest());
+        Ok(command)
+    }
+
     #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
     pub(super) fn start(
         self,
         store: &Path,
         logs: &Path,
         projection: &app_snapshot::Projection,
-        witness: install_receipt::Registered,
+        prepare_storage: impl FnOnce() -> io::Result<()>,
         trace: bool,
         endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
     ) -> io::Result<RunningActivity> {
-        let Self { launch, windows } = self;
+        let Self {
+            launch,
+            windows,
+            receipt,
+        } = self;
         windows.configuration()?;
         let app = launch.code.app();
+        launch.lease.binding.checked(store)?;
+        let witness = receipt.register(&launch.lease.root)?;
+        prepare_storage()?;
+        windows.configuration()?;
         launch.lease.binding.checked(store)?;
         let command = launch.code.admit_direct(
             store,
@@ -748,6 +786,31 @@ mod tests {
                 matches!(invalid.spawn(command), Err(e) if e.kind() == io::ErrorKind::PermissionDenied)
             );
         }
+        visual_request::with_installed_code(|store, lease, code| {
+            let owner = [7; 16];
+            private_files::publish(&lease.root, b"identity", &owner, false)?;
+            let (launch, display) =
+                DirectLaunch::new(prepare(original)?, code, lease, owner)?.reserve()?;
+            let (client, _peer) = UnixStream::pair()?;
+            assert!(launch.installd(&store.join("data"), client).is_err());
+            let (client, _peer) = UnixStream::pair()?;
+            let command = launch.installd(store, client)?;
+            let args = command
+                .get_args()
+                .map(|s| s.to_str().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(&args[..2], &["__hosted", "installd"]);
+            assert_eq!(&args[5..7], &["--reopen", "--installed-receipt"]);
+            assert_eq!(args[8], app.digest());
+            let [binder, data, proof] = [2, 3, 7].map(|i| args[i].parse::<i32>().unwrap());
+            assert!(binder != data && binder != proof && data != proof);
+            let (client, _peer) = UnixStream::pair()?;
+            assert!(launch.installd(store, client).is_err());
+            drop(command);
+            assert!(launch.receipt.register(&lease.root).is_err());
+            drop(display);
+            Ok(())
+        })?;
         for revoke in [false, true] {
             visual_request::with_installed_code(|store, lease, code| {
                 let owner = [7; 16];
@@ -761,13 +824,12 @@ mod tests {
                     display.revocation().revoke();
                 }
                 let data = store.join("data").metadata()?;
-                let grant = install_receipt::Grant::default();
-                let mut sender = grant.issue()?;
+                let mut sender = launch.receipt.issue()?;
                 sender.write_all(b"ICE1")?;
                 sender.write_all(&data.dev().to_le_bytes())?;
                 sender.write_all(&data.ino().to_le_bytes())?;
                 drop(sender);
-                let witness = grant.register(&lease.root)?;
+                let mut prepared = false;
                 // Only the installed code exists. No CE/DE directories,
                 // projection files or channels may be created by this attempt.
                 let paths = include_str!(
@@ -790,10 +852,19 @@ mod tests {
                 } else {
                     io::ErrorKind::NotFound
                 };
-                let outcome = launch.start(store, &logs, &projection, witness, false, || {
-                    panic!("premature endpoints")
-                });
+                let outcome = launch.start(
+                    store,
+                    &logs,
+                    &projection,
+                    || {
+                        prepared = true;
+                        Ok(())
+                    },
+                    false,
+                    || panic!("premature endpoints"),
+                );
                 assert!(matches!(outcome,Err(e) if e.kind()==expected));
+                assert_eq!(prepared, !revoke);
                 assert!(matches!(
                     publication.plan.try_recv(),
                     Err(std::sync::mpsc::TryRecvError::Disconnected)

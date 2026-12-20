@@ -23,6 +23,21 @@ use std::{
 };
 use std::{io::Read, os::fd::AsFd};
 
+#[cfg(feature = "keystore")]
+pub(crate) const SESSION_CONTEXTS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/installd/plat_seapp_contexts"
+);
+
+pub(crate) fn verify_contexts(bytes: &[u8]) -> io::Result<()> {
+    if crate::shared::algorithms::digest::sha256_hex(bytes)
+        != "1c11a3948878598e79a798fb2dec66e610fccb8e3d53082c40535ca2a97fefbf"
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
 const DESCRIPTOR: &str = "android.os.IInstalld";
 
 /// Transaction codes follow this order from 1, as in the pinned services.jar.
@@ -248,6 +263,9 @@ pub fn serve_with_receipt(
     } else {
         None
     };
+    if matches!(proof, Some((Receipt::Installed(_), _))) {
+        verify_contexts(seapp_contexts.as_bytes())?;
+    }
     let contexts = SeappContexts::parse(seapp_contexts)?;
     let data = if reopen {
         layout::reopen(storage)?
@@ -569,6 +587,8 @@ mod tests {
     #[test]
     fn installed_receipt_waits_for_private_demand_and_closes_once() -> io::Result<()> {
         use crate::android::{package::app_info::default_se_info, visual_fixture::VisualFixture};
+        verify_contexts(seapp::tests::REFERENCE.as_bytes())?;
+        assert!(verify_contexts(b"").is_err());
         let app = VisualFixture::Counter.app();
         let sdk = i32::from(app.target_sdk());
         let uid = FixturePrincipal::VisualProbe(app).uid();

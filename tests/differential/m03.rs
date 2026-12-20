@@ -474,6 +474,7 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
         let [channel, storage, seapp_contexts, mode @ ..] = args else {
             return Err("uso: installd CANAL DIRETORIO SEAPP_CONTEXTS".into());
         };
+        let mut pinned = None;
         let (mode, proof) = match mode {
             [flag, option, fd, target]
                 if flag == "--reopen"
@@ -481,6 +482,12 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
             {
                 use aether::android::{admission::AdmittedApp, installd::Receipt};
                 let receipt = if option == "--installed-receipt" {
+                    // Reject every alias before taking ownership of any descriptor.
+                    let data = storage.parse::<i32>()?;
+                    if data == fd.parse::<i32>()? || data == channel.parse::<i32>()? {
+                        return Err("descritor de dados duplicado".into());
+                    }
+                    pinned = Some(fs::File::from(inherited_binder_fd(storage)?));
                     Receipt::Installed(
                         AdmittedApp::from_digest(target).ok_or("aplicativo ausente do catálogo")?,
                     )
@@ -496,10 +503,13 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
         };
         Ok(aether::android::installd::serve_with_receipt(
             inherited_policy_stream(channel)?,
-            fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-                .open(storage)?,
+            match pinned {
+                Some(data) => data,
+                None => fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .open(storage)?,
+            },
             &fs::read_to_string(seapp_contexts)?,
             match mode {
                 [] => false,

@@ -82,13 +82,8 @@ impl Session {
                 command.arg(if self.reopen { "reopen" } else { "create" });
             }
             "installd" => {
-                let contexts = Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("tests/fixtures/installd/plat_seapp_contexts");
-                if sha256_hex(&fs::read(&contexts)?)
-                    != "1c11a3948878598e79a798fb2dec66e610fccb8e3d53082c40535ca2a97fefbf"
-                {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
+                let contexts = crate::android::installd::SESSION_CONTEXTS;
+                crate::android::installd::verify_contexts(&fs::read(contexts)?)?;
                 private(private_files::open_directory(&self.volume()?, b"data")?)?;
                 command.arg(self.store.join("data")).arg(contexts);
                 if self.reopen {

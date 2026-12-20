@@ -38,7 +38,7 @@ impl Binding {
 pub(super) struct Lease {
     pub(super) root: File,
     // Pin data as well so its inode cannot be recycled during this session.
-    _data: File,
+    data: File,
     pub(super) binding: Binding,
 }
 
@@ -50,6 +50,14 @@ pub(super) struct SettingsTables {
 }
 
 impl Lease {
+    pub(super) fn data(&self, store: &Path) -> io::Result<File> {
+        self.binding.checked(store)?;
+        if key(&self.data)? != self.binding.data {
+            return Err(DENIED.into());
+        }
+        self.data.try_clone()
+    }
+
     /// Only the admitted session reads this projection, before the worker
     /// starts. Refuse pending AtomicFile recovery without mutating the volume.
     pub(super) fn settings(&self) -> io::Result<SettingsTables> {
@@ -119,7 +127,7 @@ impl Lease {
         };
         Ok(Self {
             root,
-            _data: data,
+            data,
             binding,
         })
     }

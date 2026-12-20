@@ -197,7 +197,7 @@ impl InstalledCode {
         self.app
     }
 
-    fn verify_dispatch_target(
+    pub(super) fn verify_dispatch_target(
         &self,
         root: &Path,
         volume: &File,
