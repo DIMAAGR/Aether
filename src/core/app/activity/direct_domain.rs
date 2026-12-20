@@ -157,13 +157,10 @@ fn with_manager(
 ) -> io::Result<()> {
     use std::sync::mpsc::RecvTimeoutError;
     ready.recv_timeout(timeout).map_err(|err| {
-        io::Error::new(
-            match err {
-                RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
-                RecvTimeoutError::Disconnected => io::ErrorKind::NotConnected,
-            },
-            "servicemanager.ready",
-        )
+        match err {
+            RecvTimeoutError::Timeout => io::Error::new(io::ErrorKind::TimedOut, "servicemanager.ready: tempo esgotado"),
+            RecvTimeoutError::Disconnected => io::Error::new(io::ErrorKind::NotConnected, "servicemanager.ready: canal encerrado antes da prontidão (consulte servicemanager.stderr com -l)"),
+        }
     })?;
     if let Some(status) = child.0.try_wait()? {
         return Err(io::Error::new(
@@ -396,6 +393,30 @@ mod tests {
             ] {
                 assert!(!base.join(path).try_exists()?);
             }
+            assert!(fs::read_dir(base.join("data/system"))?.next().is_none());
+            let manifest = fs::read_to_string(base.join("manifest.txt"))?;
+            let mut published = std::collections::HashSet::new();
+            let mut system_stats = 0;
+            for row in manifest.lines() {
+                let mut fields = row.split_ascii_whitespace();
+                let kind = fields.next().unwrap();
+                let name = fields.next().unwrap();
+                match kind {
+                    "dir" | "file" | "alias" => {
+                        if name == "/data/system" {
+                            assert_eq!(row, "dir /data/system 1000 1000");
+                            assert!(!published.contains(name));
+                        }
+                        published.insert(name);
+                    }
+                    "fs" => {
+                        assert!(published.contains(name), "statfs before export: {name}");
+                        system_stats += usize::from(name == "/data/system");
+                    }
+                    _ => panic!("unexpected snapshot row {kind}"),
+                }
+            }
+            assert_eq!(system_stats, 1);
             let framework = fs::read_to_string(base.join("system/etc/vintf/manifest.xml"))?;
             assert!(!framework.contains("<hal"));
             let device = fs::read_to_string(base.join("vendor/etc/vintf/manifest.xml"))?;
@@ -448,11 +469,13 @@ mod tests {
         let (tx, rx) = channel();
         let err = with_manager(child()?, rx, Duration::ZERO, || panic!()).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert!(err.to_string().contains("tempo esgotado"));
         drop(tx);
         let (tx, rx) = channel();
         drop(tx);
         let err = with_manager(child()?, rx, Duration::from_secs(1), || panic!()).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotConnected);
+        assert!(err.to_string().contains("canal encerrado"));
         let mut dead = Running(Command::new("/usr/bin/true").spawn()?);
         dead.0.wait()?;
         let published = || {

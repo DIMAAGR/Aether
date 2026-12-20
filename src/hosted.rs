@@ -221,6 +221,27 @@ mod tests {
     }
 
     #[test]
+    fn native_statfs_requires_a_previously_exported_directory() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("native-statfs-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        let guest = "/data/system";
+        std::fs::create_dir_all(dir.join("data/system"))?;
+        let manifest = dir.join("manifest.txt");
+        let stat =
+            include_str!("../tests/fixtures/system-server/data-system-statfs.android15").trim();
+        let geometry = format!("fs {guest} {stat}\n");
+        std::fs::write(&manifest, &geometry)?;
+        let error = publish_native_snapshot(&dir, &[]).unwrap_err().to_string();
+        assert!(
+            error.contains("/data/system: filesystem sem recurso publicado"),
+            "{error}"
+        );
+        std::fs::write(&manifest, format!("dir {guest} 1000 1000\n{geometry}"))?;
+        publish_native_snapshot(&dir, &[]).unwrap();
+        std::fs::remove_dir_all(dir)
+    }
+
+    #[test]
     fn native_projection_never_opens_omitted_files_or_trusts_bad_dependencies()
     -> std::io::Result<()> {
         let dir = std::env::temp_dir().join(format!("native-projection-{}", std::process::id()));

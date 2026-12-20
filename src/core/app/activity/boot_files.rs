@@ -155,6 +155,14 @@ fn mounts(text: &str) -> io::Result<String> {
 }
 
 const GRAPHICS: &str = include_str!("../../../../tests/fixtures/graphics-buffer/manifest.xml");
+// statfs attaches to an already exported node. In the direct profile
+// the node is just an empty directory in the private snapshot.
+fn data_system(root: &File, manifest: &mut File) -> io::Result<()> {
+    let data = files::open_directory(root, b"data")?;
+    files::make_directory(&data, b"system")?;
+    writeln!(manifest, "dir /data/system 1000 1000")
+}
+
 fn data_geometry(manifest: &mut File) -> io::Result<()> {
     let capture =
         include_str!("../../../../tests/fixtures/system-server/data-system-statfs.android15");
@@ -200,6 +208,7 @@ pub(super) fn direct(logs: &Path) -> io::Result<()> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
     build_properties(&root, &mut manifest)?;
+    data_system(&root, &mut manifest)?;
     data_geometry(&mut manifest)?;
     publish_inventory(
         &root,
@@ -231,9 +240,7 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
     let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
     properties(&root, &mut manifest, !matches!(phase, Phase::Install))?;
-    let data = files::open_directory(&root, b"data")?;
-    files::make_directory(&data, b"system")?;
-    writeln!(manifest, "dir /data/system 1000 1000")?;
+    data_system(&root, &mut manifest)?;
     create(
         &root,
         "/data/system/ifw/aether.xml",

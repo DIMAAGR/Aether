@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2ac** sobre `bf79d73e`. [Build 66 e evidências manuais do build 65](../../tasks/evidencias/169/regimes.md#build-66). Falha comum anterior ao handshake por statfs sem exportação. Preservar os diretórios e conferir a prontidão no lote D. Seguir em C pelo ABX do usuário 0 no G6.7. Nenhum serviço adicional ou alteração nos regimes de referência.
+
 20/12 · **G6.7c** sobre `163ac1b3`. [Registro da instalação comum](../../tasks/evidencias/169/pacotes-g6.md), 684 aprovados e nove ignorados. Seguir a transição de stopped e nl no ABX do usuário, com preservação de outros registros, antes de publicar réplicas.
 
 20/12 · **G12.4ab / G10.3m** sobre `5fb9dc4d`. [Fontes do worker](../../tasks/evidencias/169/vinculo-g12.md) inspecionadas sem nova dependência de início. Prosseguir G6.7 pelo escritor e pela propriedade da vista privada. Sem boot em C.

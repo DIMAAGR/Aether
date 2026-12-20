@@ -167,7 +167,10 @@ pub(super) fn publish_selected(
             }
             ["alias", name, target] => publish_file_alias(name.as_bytes(), target.as_bytes())?,
             ["fs", name, bytes] => {
-                aether::linux::publish_filesystem(name.as_bytes(), decode_filesystem(bytes)?)?;
+                aether::linux::publish_filesystem(name.as_bytes(), decode_filesystem(bytes)?)
+                    .map_err(|error| {
+                        std::io::Error::new(error.kind(), format!("{name}: {error}"))
+                    })?;
             }
             _ => return Err("linha inválida no snapshot Bionic".into()),
         }

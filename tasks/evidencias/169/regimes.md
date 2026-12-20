@@ -105,3 +105,22 @@ AETHER_BINDER_COUNT=1 ./target/release/aether run counter --regime quickcore -l
 Conferir o término da contagem em `authority.stderr` antes de comparar. SystemServer segue padrão, Hybrid conserva a composição anterior e QuickCore pode falhar sem recorrer ao original. Nenhum lançamento Android nesta entrega.
 
 Evidência local `run-20261220-`, release em macOS ARM64. Builds do painel e CLI com keystore em 095142.L5L6MuzH e 095147.w3vmvV8G, versões em 095223.Po0Bs51t e 095223.L6LgQpiz, PTY sobre d7801eed0a em 095223.AEh4S2Ow. Biblioteca 680 aprovados e nove ignorados em 095231.d6lY1Rvk. Dois controles ignorados executados separadamente sobre arquivos diretos e permissões em 095311.ows8n8Hv e 095311.QWDIvXAC. Seleção de regime em 095312.O8VVW4fB. Clippy com e sem keystore em 095314.G8Tb9O1O e 095326.7pn5K21I. Painel com 29 testes e Clippy em 095333.Swbkum09 e 095336.xseXFvwA. Todos os comandos saíram com zero.
+
+## Build 66
+
+20/12/2026, G12.2ac sobre `bf79d73e`. Bloqueio observado pelo mantenedor em duas execuções manuais do build 65 em macOS ARM64. Tempos totais do shell até a falha, sem valor de benchmark. Nenhum dos comandos chegou à apresentação.
+
+| Comando após `./aether run` | Duração | Diretório em target/differential |
+|---|---|---|
+| `counter --regime quickcore -l` | 704 ms | `activity-e28fd1bcb67cfcecedd2a91c4ca829d2` |
+| `org.fossify.math --regime quickcore -l` | 856 ms | `activity-aae48fb8df682bca0bd03ee993cb2622` |
+
+**Inspeção preservada** em `run-20261220-100511.kLScIGFb`. Em ambos, regime QuickCore, aplicação do isolamento registrada, `erro: entrada M03: filesystem sem recurso publicado` em servicemanager.stderr. Vazios authority.stderr, policy.stderr e servicemanager.stdout. A linha 349 de session/manifest.txt é o único fs sem exportação anterior. Falta também o diretório físico em session/data/system.
+
+**Causa.** boot_files::direct emitia a geometria necessária à construção de /proc/mounts sem o diretório de destino. O processo de servicemanager usa publish_session_with e publish_native_snapshot. O leitor de bionic_resources entrega fs a Descriptors::publish_filesystem, que exige um recurso anterior. O processo sai antes de SETPROP2. Quando ManagerChannel encerra sem publicar, with_manager observa a desconexão e o build 65 mostra apenas servicemanager.ready. O prazo de 12 s não foi alcançado.
+
+**Correção.** Reuso de data_system com diretório vazio e privado, UID e GID Android 1000, antes de statfs. Preservada a ordem da sessão gerenciada. Sem exposição do /data/system persistente, sem regras IFW ou autorização adicional, sem iniciar SystemServer. O erro de publicação identifica o caminho. A espera distingue desconexão e tempo esgotado. O controle do leitor nativo reproduz a recusa mesmo com diretório físico, depois aceita a declaração anterior. O controle do produtor verifica diretório vazio, proprietário, unicidade, ordem dos recursos e ausência dos insumos exclusivos do regime original.
+
+**Pendente em D.** Repetir os dois comandos nas mesmas instalações, exigir publicação autêntica de prontidão, conferir o primeiro uso dos serviços, vínculo e lançamento, foco, recibos de apresentação, saída e ausência de falhas fatais. Registrar bloqueios posteriores separadamente. Uma correção de manifesto não comprova inicialização, abertura ou equivalência.
+
+Etapa C, evidence-run de 20/12. Formatação do recorte 100627.7pwekkDR, leitor nativo 100627.STyjDYbS, imagem privada 100707.QMAelauu. Builds release locked do painel e CLI em 100752.dsB8JI8j e 100758.9SQhqUwr. Versões 100804.TaUSeaKn e 100804.bLD1YQp6, PTY 100804.xcDSP1Ml, biblioteca 684 aprovados e nove ignorados 100812.vfQV42c4, permissões 100814.pyrpGI79, seleção de regime 100815.DgZGKdDX, Clippy com e sem keystore 100815.G7W4CAkW e 100830.LVGjqYcc, painel 29 testes 100837.nE1ii6Z6 e Clippy 100842.IHkPOTD0. Saídas zero dos comandos de verificação, sem relançar os apps.
