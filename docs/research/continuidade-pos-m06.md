@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 75](../../tasks/evidencias/043/cli.md) disponível sobre 2e48643b. CLI e dashboard 0.9.2. Etapa C, 66/86. Próximo contrato de entrada é a identidade do teclado virtual emitida no despachante local. Confrontar 3 e 2 com o mapa AOSP e a captura isolada. Preservar as restrições de janelas, Activity e prioridade.
+
 20/12 · **G10.3ac · Consulta do rastreador de IME**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Consulta 36 implementada, diferença de telemetria registrada para D. Continuam pendentes o diálogo, a transição posterior e o encerramento integrado.
 
 20/12 · **G10.3ab · Observadores de DeviceConfig**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Após o build 74, content 1 e 2 implementados para o snapshot. Seguir com input_method 36, janela de diálogo e transição após desenho. Restrições de prioridade mantidas. Sem aceite funcional.

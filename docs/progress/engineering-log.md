@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 75 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.2 build 75. Passed 739 library tests with 17 ignored, one separately selected offline check, 7 CLI and 29 dashboard tests, PTY updates, formatting and Clippy. Guest behavior awaits stage D.
+
 ### AET-169 · Report IME tracker absence in the QuickCore no-IME profile (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The no-IME session explicitly reports no tracking endpoint. Android r1 handles this case but its full service supplies a tracker. 739 release library tests passed, 17 ignored. Formatting and both Clippy configurations passed.

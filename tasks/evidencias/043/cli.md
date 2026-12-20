@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 75
+
+20/12/2026 · 0.9.2+75, correção compatível pelo ADR 078. [Fachadas](../169/operacoes-g10.md) de input 24, content 1 e 2 e input_method 36. Permanecem em aberto o dispositivo virtual, a segunda janela e a transição após o desenho.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 173258.uEj4S5GV (rustfmt), 173258.w2zOFMjq (7 CLI), 173318.BIkbq2Xv e 173321.Ui6oepNk (dashboard e CLI), 173324.5mze1vtb e 173324.sONp6nsr (versões 0.9.2 build 75), 173324.RWW94KYq (PTY e atualizações), 173331.6boYo30D (739 aprovados e 17 ignorados), 173401.w3VEzzMI (perfil de permissões offline entre os ignorados), 173402.6xjMTruZ e 173412.61Bo2FxT (Clippy nos dois perfis), 173417.Qq3W1e16 (dashboard 13 + 16), 173420.nlD0cYVI (Clippy dashboard). Sem boot ou medida de desempenho.
+
 ## Build 74
 
 20/12/2026 · 0.9.1+74 (ADR 078, correção compatível). [Consulta de estratégia do primeiro toque](../169/operacoes-g10.md) incluída no QuickCore. O controle da CLI não testa o gesto. Em D conferir Fossify e Counter nos três regimes.

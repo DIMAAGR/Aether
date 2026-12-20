@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 75
+
+[CLI e dashboard](../043/cli.md) em 0.9.2. Registro do listener de dispositivos, observação do snapshot público de Settings e consulta de rastreamento sem IME no QuickCore. Verificar em D a abertura do menu do Fossify, a entrega de entrada e a limpeza nos três regimes.
+
 ## Build 74
 
 [CLI e dashboard](../043/cli.md) em 0.9.1. Consulta de input 1 na sessão QuickCore e plano de doze componentes nos regimes gerenciados. A estratégia é independente da enumeração de dispositivos. Em D distinguir toque, tecla e rolagem. Sem aceite.
