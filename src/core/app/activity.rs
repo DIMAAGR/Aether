@@ -695,7 +695,11 @@ fn session(
         Ok(visual_request::VisualOutcome::Complete)
     };
     if hosted {
-        fs::write(session_logs.join("regime.json"), regime.manifest())?;
+        let manifest = match phase {
+            Phase::Preview(_, Some(launch)) => regime.visual_manifest(launch.entry.app),
+            _ => regime.manifest(),
+        };
+        fs::write(session_logs.join("regime.json"), manifest)?;
     }
     let result = worker.wait()?;
     let mut observed = Ok(());

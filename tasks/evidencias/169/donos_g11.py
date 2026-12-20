@@ -1,0 +1,87 @@
+"""Compare visual product intent with Binder offer attempts, without starting a guest."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests/differential"))
+from service_inventory import binder
+from matriz_b2 import read
+
+# Principal Binder names in the G11.1 subset. The component IDs come from B2.
+NAMES = ("activity", "activity_task", "display", "package", "user", "window",
+         "time_detector", "time_zone_detector", "network_time_update_service",
+         "textclassification", "media.camera.proxy")
+
+
+def components():
+    result = {}
+    for row in read("matriz-b2.tsv"):
+        for name in row["nomes_binder"].split(";"):
+            if name == "CAMERA_SERVICE_PROXY_BINDER_NAME":
+                name = "media.camera.proxy"  # r1 CameraServiceProxy.java:126,1052
+            if name in NAMES:
+                if name in result:
+                    raise ValueError(f"ambiguous matrix name {name}")
+                result[name] = row["component"]
+    if set(result) != set(NAMES) or len(set(result.values())) != len(NAMES):
+        raise ValueError("incomplete G11 owner mapping")
+    return result
+
+
+def observed(session):
+    events = [json.loads(line) for line in (session / "activation.jsonl").read_text().splitlines()]
+    def pid(role):
+        value, = [e["pid"] for e in events if e["event"] == role + ".spawn"]
+        if type(value) is not int or value <= 0:
+            raise ValueError(f"invalid {role} pid")
+        return value
+
+    managed, app = pid("managed"), pid("activity")
+    if managed == app:
+        raise ValueError("shared process identity")
+    with (session / "authority.stderr").open(errors="replace") as stream:
+        offers = binder((line.rstrip("\n") for line in stream), app)
+    return managed, offers
+
+
+def check(plan, managed, offers):
+    if (plan["regime"] not in ("hybrid", "systemserver") or plan["default_owner"] != "system_server"
+            or plan["transferred"] != [] or plan["partial"] != []):
+        raise ValueError("unexpected G11.1 regime")
+    mapping = components()
+    if "planned_default_owner" not in plan:
+        raise ValueError("missing G11.1 owner plan")
+    active = set(plan["planned_default_owner"])
+    if (plan["eliminated"] != [mapping["network_time_update_service"]]
+            or set(plan["unavailable"]) not in ({mapping["media.camera.proxy"]},
+                {mapping["media.camera.proxy"], mapping["textclassification"]})):
+        raise ValueError("unexpected G11.1 omission")
+    inactive = plan["unavailable"] + plan["eliminated"]
+    scope = plan["planned_default_owner"] + inactive
+    if (set(scope) != set(mapping.values()) or len(scope) != len(mapping)
+            or set(plan["reasons"]) != set(inactive)):
+        raise ValueError("incomplete or overlapping plan")
+    for name, component in mapping.items():
+        owners = [entry["owner_pid"] for entry in offers if entry["name"] == name]
+        if owners != ([managed] if component in active else []):
+            raise ValueError(f"{name}: inconsistent offer PIDs {owners}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sessions", nargs="+", type=Path)
+    parser.add_argument("--observe-only", action="store_true", help="inspect older logs without comparison")
+    args = parser.parse_args()
+    for session in args.sessions:
+        plan = json.loads((session / "regime.json").read_text())
+        managed, offers = observed(session)
+        if not args.observe_only:
+            check(plan, managed, offers)
+        print(session.name, plan["regime"], "managed", managed, "compared", not args.observe_only)
+        for name in NAMES:
+            print(name, [o["owner_pid"] for o in offers if o["name"] == name])
+
+
+if __name__ == "__main__":
+    main()

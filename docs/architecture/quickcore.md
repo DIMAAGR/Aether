@@ -145,6 +145,8 @@ A **baseline histórica** `baseline/b55` (A0) fica separada dos três.
 - **eliminadas:** com o motivo e a linha da matriz;
 - **indisponíveis:** marcadas como legítimas ou como contrato não implementado (seção 8).
 
+A [projeção G11.1](../../tasks/evidencias/169/hibrido-g11.md) usa planned_default_owner para o subconjunto visual atribuído ao default_owner e reasons para distinguir as omissões compartilhadas. Conferir as tentativas de oferta pelo PID em separado. A publicação efetiva e a aquisição exigem evidências próprias.
+
 A comparação da etapa G lê o manifesto e separa **redução legítima de trabalho** de **ausência de funcionalidade**. O ganho de uma responsabilidade que ficou sem dono não conta como ganho.
 
 **Limite do Híbrido.** Um serviço só sai do SystemServer original se o r1 permitir desligá-lo de forma limpa: por `config.disable_*`, por ausência de recurso ou por não ser iniciado pelo `SystemServiceManager`. O núcleo (AMS, ATMS, PMS, WMS e UserManager) não sai do SystemServer em execução sem reescrevê-lo. **O núcleo só muda de dono no QuickCore**, por operação inteira, com a referência em sessão separada. O Híbrido transfere a periferia, e o manifesto diz qual.

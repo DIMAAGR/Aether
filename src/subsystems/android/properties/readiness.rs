@@ -155,7 +155,7 @@ pub(crate) fn serve_readiness(
 // Only reviewed, non-selectable labels and a button. Never infer demand
 // from the UID, an empty Binder trace or the absence of an IME. Any other
 // admitted app keeps the TextClassifier, as on Android.
-fn omit_text_classifier(app: AdmittedApp) -> bool {
+pub(crate) fn omit_text_classifier(app: AdmittedApp) -> bool {
     matches!(
         app.fixture(),
         Some(

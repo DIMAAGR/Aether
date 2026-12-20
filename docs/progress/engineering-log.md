@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G11.1 (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/hibrido-g11.md) · The managed visual manifest now records eleven planned responsibilities. The original count assertion missed one entry. Corrected it against B2. Three offline comparator tests passed. Two archived Calculator logs were inspected for offer attempts only. 710 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G3.1 (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/transporte-g3.md) · Nested synchronous callbacks now receive INVALID_OPERATION on the original thread while the client retains the outer buffer. A scripted transport peer checked two reentries before a reply and before peer death. 709 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

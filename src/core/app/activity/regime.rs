@@ -60,20 +60,32 @@ impl Regime {
         self.manifest_with_offers(&[])
     }
 
+    pub(super) fn visual_manifest(self, app: AdmittedApp) -> String {
+        self.describe(Some(app), &[])
+    }
+
     pub(super) fn manifest_with_offers(self, offers: &[&str]) -> String {
-        let (owner, transferred, eliminated, unavailable): (_, &[&str], &[&str], &[&str]) =
-            match self {
-                Self::SystemServer => ("system_server", &[], &[], &[]),
-                // These are existing visual product decisions. No new
-                // transfer is claimed before the G11 handoff.
-                Self::Hybrid => (
-                    "system_server",
-                    &[],
-                    &["SystemServer.java:network_time_update_service"],
-                    &["com.android.server.camera.CameraServiceProxy"],
-                ),
-                Self::QuickCore => ("quickcore", &[], &[], &[]),
-            };
+        self.describe(None, offers)
+    }
+
+    fn describe(self, visual: Option<AdmittedApp>, offers: &[&str]) -> String {
+        const CORE: &[&str] = &[
+            "com.android.server.am.ActivityManagerService",
+            "com.android.server.wm.ActivityTaskManagerService",
+            "com.android.server.wm.WindowManagerService",
+            "com.android.server.display.DisplayManagerService",
+            "com.android.server.pm.PackageManagerService",
+            "com.android.server.pm.UserManagerService",
+        ];
+        const NETWORK_TIME: &str = "SystemServer.java:network_time_update_service";
+        const CAMERA: &str = "com.android.server.camera.CameraServiceProxy";
+        const CLASSIFIER: &str =
+            "com.android.server.textclassifier.TextClassificationManagerService";
+        let owner = if self.uses_system_server() {
+            "system_server"
+        } else {
+            "quickcore"
+        };
         let list = |items: &[&str]| {
             items
                 .iter()
@@ -81,25 +93,42 @@ impl Regime {
                 .collect::<Vec<_>>()
                 .join(",")
         };
+        let mut active = Vec::new();
+        let mut unavailable = Vec::new();
+        let mut eliminated = Vec::new();
+        let mut reasons = Vec::new();
+        // These are product choices shared with the reference, not new
+        // transfers. Runtime publication is measured separately by the broker.
+        if let Some(app) = visual.filter(|_| self.uses_system_server()) {
+            active.extend_from_slice(CORE);
+            active.extend([
+                "com.android.server.timedetector.TimeDetectorService",
+                "com.android.server.timezonedetector.TimeZoneDetectorService",
+            ]);
+            eliminated.push(NETWORK_TIME);
+            reasons.push(format!(r#""{NETWORK_TIME}":"macos_clock_discipline""#));
+            unavailable.push(CAMERA);
+            reasons.push(format!(r#""{CAMERA}":"no_camera_provider""#));
+            if crate::android::properties::omit_text_classifier(app) {
+                unavailable.push(CLASSIFIER);
+                reasons.push(format!(r#""{CLASSIFIER}":"disabled_by_visual_profile""#));
+            } else {
+                active.push(CLASSIFIER);
+            }
+        }
         let partial = if self == Self::QuickCore {
-            list(&[
-                "com.android.server.am.ActivityManagerService",
-                "com.android.server.wm.ActivityTaskManagerService",
-                "com.android.server.wm.WindowManagerService",
-                "com.android.server.display.DisplayManagerService",
-                "com.android.server.pm.PackageManagerService",
-                "com.android.server.pm.UserManagerService",
-            ])
+            list(CORE)
         } else {
             String::new()
         };
         format!(
-            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[{}],\"eliminated\":[{}],\"unavailable\":[{}],\"partial\":[{partial}],\"facade_offers\":[{}],\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
+            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[],\"eliminated\":[{}],\"unavailable\":[{}],\"partial\":[{partial}],\"facade_offers\":[{}],\"planned_default_owner\":[{}],\"reasons\":{{{}}},\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
             self.name(),
-            list(transferred),
-            list(eliminated),
-            list(unavailable),
-            list(offers)
+            list(&eliminated),
+            list(&unavailable),
+            list(offers),
+            list(&active),
+            reasons.join(",")
         )
     }
 }
@@ -456,7 +485,7 @@ mod tests {
         assert!(!Regime::QuickCore.uses_system_server());
         assert!(
             Regime::Hybrid
-                .manifest()
+                .visual_manifest(crate::android::visual_fixture::VisualFixture::Counter.app())
                 .contains("network_time_update_service")
         );
         let manifest = Regime::QuickCore.manifest();
@@ -464,6 +493,53 @@ mod tests {
         assert!(manifest.contains(r#""partial":["com.android.server.am.ActivityManagerService""#));
         assert!(manifest.contains(r#""transferred":[]"#));
         assert!(manifest.contains(r#""unavailable":[]"#));
+    }
+
+    #[test]
+    fn managed_visual_owners_follow_product_and_match_b2() {
+        use crate::android::visual_fixture::VisualFixture;
+        let matrix = include_str!("../../../../tasks/evidencias/169/matriz-b2.tsv");
+        let names: std::collections::BTreeSet<_> = matrix
+            .lines()
+            .filter_map(|line| line.split_once('\t').map(|(name, _)| name))
+            .collect();
+        for app in AdmittedApp::all() {
+            let hybrid = Regime::Hybrid.visual_manifest(app);
+            let reference = Regime::SystemServer.visual_manifest(app);
+            assert_eq!(hybrid.replacen("hybrid", "systemserver", 1), reference);
+            let mut seen = std::collections::BTreeSet::new();
+            let entries = |key: &str| {
+                hybrid
+                    .split_once(&format!(r#""{key}":["#))
+                    .unwrap()
+                    .1
+                    .split_once(']')
+                    .unwrap()
+                    .0
+            };
+            for key in ["planned_default_owner", "unavailable", "eliminated"] {
+                for name in entries(key).split(',').map(|s| s.trim_matches('"')) {
+                    assert!(names.contains(name) && seen.insert(name), "{name}");
+                }
+            }
+            assert_eq!(seen.len(), 11);
+            assert!(entries("planned_default_owner").contains("TimeDetectorService"));
+            assert!(entries("eliminated").contains("network_time_update_service"));
+            assert!(entries("unavailable").contains("CameraServiceProxy"));
+            assert!(entries("transferred").is_empty());
+            let omitted = entries("unavailable").contains("TextClassificationManagerService");
+            if app.fixture() == Some(VisualFixture::Counter) {
+                assert!(omitted);
+            }
+            if app.fixture().is_none() || app.fixture() == Some(VisualFixture::Input) {
+                assert!(!omitted);
+            }
+        }
+        assert!(
+            !Regime::SystemServer
+                .manifest()
+                .contains("TextClassificationManagerService")
+        );
     }
 
     #[test]
