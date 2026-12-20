@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5d](../../tasks/evidencias/169/janelas-g12.md) · O modelo distingue handle remoto de nó local e verifica o token em add e relayout. Transporte da admissão pendente.
+
 [AET-169 · G12.5c](../../tasks/evidencias/169/janelas-g12.md) · Sessão e cena com contador de nós compartilhado. Primeiro desenho sinalizado no modelo, sem apresentação em sessão.
 
 [AET-169 · G12.5b](../../tasks/evidencias/169/janelas-g12.md) · Testes de liberação de janelas e callback compartilhado. Saldo real do broker pendente.

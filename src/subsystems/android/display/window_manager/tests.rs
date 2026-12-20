@@ -35,7 +35,7 @@ impl App for Recorder {
 
 fn manager(app: &Recorder) -> WindowManager<'_, Recorder> {
     let mut manager = WindowManager::new(app, NODE, 1.0);
-    manager.admit(counter());
+    manager.admit(counter()).unwrap();
     manager
 }
 
@@ -232,7 +232,7 @@ fn sessions_belong_to_started_processes_until_they_go() {
         )
         .parcel;
     assert_eq!(exception(&reply), EX_ILLEGAL_STATE);
-    manager.admit(counter());
+    manager.admit(counter()).unwrap();
     let reply = manager
         .answer(
             &call(NODE, OPEN_SESSION, PID, &parcel, &open.objects),

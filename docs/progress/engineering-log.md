@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Window composition G12.5d (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The translated activity token survives add and relayout and its death closes the window in the model. 597 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Window composition G12.5c (19/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The manager and compositor model now route one session through first draw and callback death. Both Clippy profiles and 596 unit tests passed, eight ignored.

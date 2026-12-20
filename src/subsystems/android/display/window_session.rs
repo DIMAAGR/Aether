@@ -89,13 +89,13 @@ const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 /// A process the composition started, with what its windows need: the
-/// activity token (a node of the activity authority), the compat factor of
+/// activity token as seen by this endpoint, the compat factor of
 /// its `CompatibilityInfo`, its configurations (global, override and
 /// merged) and the activity's window info.
 pub(crate) struct Process {
     pub(crate) uid: u32,
     pub(crate) pid: u32,
-    pub(crate) activity_token: u64,
+    pub(crate) activity_token: Binder,
     pub(crate) factor: f32,
     pub(crate) layout: Fullscreen,
 }
@@ -223,15 +223,54 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
     }
 
-    /// The composition admits a process it started.
-    pub(super) fn admit(&mut self, process: Process) {
-        self.processes
-            .retain(|known| (known.uid, known.pid) != (process.uid, process.pid));
+    /// Only the composition admits a process. A handle belongs to this
+    /// endpoint and must be kept alive independently of the request parcel.
+    pub(super) fn admit(&mut self, process: Process) -> io::Result<()> {
+        if process.pid == 0
+            || matches!(
+                process.activity_token,
+                Binder::Null | Binder::Local(0) | Binder::Handle(0)
+            )
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if self
+            .processes
+            .iter()
+            .any(|p| p.pid == process.pid || p.activity_token == process.activity_token)
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        if let Binder::Handle(handle) = process.activity_token {
+            if self.windows.iter().any(|w| w.client == handle) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            self.app.watch(handle)?;
+        }
         self.processes.push(process);
+        Ok(())
     }
 
-    pub(super) fn revoke_process(&mut self, uid: u32, pid: u32) {
-        self.processes.retain(|p| (p.uid, p.pid) != (uid, pid));
+    pub(super) fn owns_handle(&self, handle: u32) -> bool {
+        self.processes
+            .iter()
+            .any(|p| p.activity_token == Binder::Handle(handle))
+            || self.windows.iter().any(|w| w.client == handle)
+    }
+
+    pub(super) fn revoke_process(&mut self, uid: u32, pid: u32, cookie: u64) {
+        let Some(index) = self
+            .processes
+            .iter()
+            .position(|p| (p.uid, p.pid) == (uid, pid))
+        else {
+            return;
+        };
+        if let Binder::Handle(handle) = self.processes.swap_remove(index).activity_token
+            && let Err(error) = self.app.forget(handle, u64::from(handle) == cookie)
+        {
+            eprintln!("window-session: release activity token failed: {error}");
+        }
     }
 
     pub(super) fn process(&self, uid: u32, pid: u32) -> Option<&Process> {
@@ -354,7 +393,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if params.kind != TYPE_BASE_APPLICATION {
             return Err(refused(EX_UNSUPPORTED_OPERATION, "window type"));
         }
-        if params.token != Binder::Local(process.activity_token) {
+        if params.token != process.activity_token
+            || self
+                .processes
+                .iter()
+                .any(|p| p.activity_token == Binder::Handle(client))
+        {
             return Err(refused(EX_ILLEGAL_ARGUMENT, "bad app token"));
         }
         if self
@@ -493,6 +537,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .find(|process| (process.uid, process.pid) == (uid, pid))
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
+        if params
+            .as_ref()
+            .is_some_and(|attrs| attrs.token != process.activity_token)
+        {
+            return Err(refused(EX_ILLEGAL_ARGUMENT, "changed activity token"));
+        }
         let layout = &process.layout;
         if !layout.matches(screen) {
             return Err(refused(EX_ILLEGAL_STATE, "display changed before relayout"));
@@ -591,15 +641,35 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
     }
 
-    /// A watched `IWindow` died (its handle is the cookie): its window goes.
+    /// A client or the remote activity token died. Close the window even
+    /// if the other binder and the session callback are still alive.
     pub(super) fn died(&mut self, cookie: u64, windows: &mut WindowAuthority<'_>) {
-        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.windows)
-            .into_iter()
-            .partition(|window| u64::from(window.client) == cookie);
-        self.windows = kept;
-        for window in gone {
-            self.revoke_process(window.uid, window.pid);
-            self.close(window, windows, true);
+        let Ok(handle) = u32::try_from(cookie) else {
+            return;
+        };
+        let owner = self
+            .processes
+            .iter()
+            .find(|p| p.activity_token == Binder::Handle(handle))
+            .map(|p| (p.uid, p.pid))
+            .or_else(|| {
+                self.windows
+                    .iter()
+                    .find(|w| w.client == handle)
+                    .map(|w| (w.uid, w.pid))
+            });
+        let Some((uid, pid)) = owner else {
+            return;
+        };
+        self.revoke_process(uid, pid, cookie);
+        if let Some(index) = self
+            .windows
+            .iter()
+            .position(|w| (w.uid, w.pid) == (uid, pid))
+        {
+            let window = self.windows.swap_remove(index);
+            let died = window.client == handle;
+            self.close(window, windows, died);
         }
     }
 }

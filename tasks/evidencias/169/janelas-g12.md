@@ -19,3 +19,9 @@ Rustfmt 232920.SIssfdru, biblioteca 232920.rd7v3Q31 com 595 aprovados e oito ign
 G12.5c sobre 6b51aa39. WindowManager deixa de simular um host Binder separado. A raiz é atribuída pelo hospedeiro e as sessões usam o contador do compositor, inclusive com alocação intercalada. WindowSessions é o único inventário de processos. Os cinco códigos de sessão chegam ao dono da janela com a cena emprestada. A morte de callback ou cliente retira as sessões do processo e exige nova admissão.
 
 A reprodução de openSession e das mensagens 54, 61 e 64 com o callback de voltar 59 conferiu o nó da sessão, a camada, drawn único e retirada após morte. Mantida a comparação das três respostas da raiz e a recusa de código desconhecido. O controle do código 2 agora exige o roteamento na sessão viva. Rustfmt 233114.RnPIddNj, biblioteca 233114.yatyDFX1 com 596 aprovados e oito ignorados, Clippy com e sem keystore 233157.7mls3o5t e 233206.mCDvJi70. Não há registro de window no compositor em execução ainda. Em D confrontar a sequência com a sessão e a entrega de drawn até a atividade.
+
+## Identidade do token da atividade (G12.5d)
+
+Na admissão pelo compositor, conservar a referência Binder traduzida no endpoint. Nó local e handle remoto com o mesmo número são distintos. O modelo retém o remoto, recusa duplicação de PID ou token, confere add e relayout e encerra a janela na morte. A conversa G9 com tradução simulada cobre colisão, troca e limpeza. Falta a transferência pelo canal autenticado da autoridade de atividades.
+
+19/12/2026 · evidence-run run-20261219-233340.9bPmsmxG (rustfmt local), 233340.GeTriqdv (cargo test --release --features keystore --lib, 597 passaram, oito ignorados), 233430.0Awycmtj e 233441.SGSSLvdT (Clippy release all-targets com e sem keystore, -D warnings). Saídas zero. Sem boot ou aceite.

@@ -99,8 +99,13 @@ impl<'a, A: App> WindowManager<'a, A> {
         }
     }
 
-    pub(super) fn admit(&mut self, process: Process) {
-        self.windows.admit(process);
+    pub(super) fn admit(&mut self, process: Process) -> io::Result<()> {
+        if let crate::android::binder::wire::Binder::Handle(handle) = process.activity_token
+            && self.sessions.iter().any(|s| s.callback == handle)
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        self.windows.admit(process)
     }
 
     pub(super) fn owns(&self, node: u64) -> bool {
@@ -125,6 +130,12 @@ impl<'a, A: App> WindowManager<'a, A> {
             return Err(Refusal::Exception(
                 EX_ILLEGAL_STATE,
                 format!("Unknown pid={} uid={}", call.pid, call.uid),
+            ));
+        }
+        if self.windows.owns_handle(callback) {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "callback aliases a window binder".into(),
             ));
         }
         if self.sessions.len() == MAX_SESSIONS {
@@ -259,7 +270,7 @@ impl<'a, A: App> WindowManager<'a, A> {
             .iter()
             .find(|s| u64::from(s.callback) == cookie)
         {
-            self.windows.revoke_process(s.uid, s.pid);
+            self.windows.revoke_process(s.uid, s.pid, cookie);
         }
         // A dead window or callback retires every session of the process.
         // Release each distinct callback once, acknowledging only its own death.

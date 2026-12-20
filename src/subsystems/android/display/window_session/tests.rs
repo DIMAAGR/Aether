@@ -58,6 +58,10 @@ fn line(id: &str, dir: &str) -> (Vec<u8>, Vec<u64>) {
 /// The request as the broker hands it over: the app's binders become
 /// handles, and its handle to the activity token becomes the node.
 pub(in crate::subsystems::android::display) fn received(id: &str) -> (Vec<u8>, Vec<u64>) {
+    translated(id, None)
+}
+
+fn translated(id: &str, remote: Option<u32>) -> (Vec<u8>, Vec<u64>) {
     let (mut bytes, objects) = line(id, "request");
     for &offset in &objects {
         let at = offset as usize;
@@ -68,6 +72,12 @@ pub(in crate::subsystems::android::display) fn received(id: &str) -> (Vec<u8>, V
                 .i32(TYPE_HANDLE as i32)
                 .i32(0)
                 .i32(WINDOW as i32)
+                .i32(0)
+                .i64(0),
+            TYPE_HANDLE if remote.is_some() => object
+                .i32(TYPE_HANDLE as i32)
+                .i32(0)
+                .i32(remote.unwrap() as i32)
                 .i32(0)
                 .i64(0),
             TYPE_HANDLE => object
@@ -104,7 +114,7 @@ pub(in crate::subsystems::android::display) fn counter() -> Process {
     Process {
         uid: UID,
         pid: PID,
-        activity_token: ACTIVITY_TOKEN,
+        activity_token: Binder::Local(ACTIVITY_TOKEN),
         factor: 0.9,
         layout: display().fullscreen(base, 2).unwrap(),
     }
@@ -119,7 +129,7 @@ struct Bench<'r> {
 impl<'r> Bench<'r> {
     fn new(app: &'r Recorder) -> Self {
         let mut sessions = WindowSessions::new(app);
-        sessions.admit(counter());
+        sessions.admit(counter()).unwrap();
         Self {
             sessions,
             windows: WindowAuthority::default(),
@@ -314,8 +324,9 @@ fn only_the_activity_of_a_started_process_adds_one_window() {
     );
     // A token that is not the activity's.
     let mut process = counter();
-    process.activity_token = ACTIVITY_TOKEN + 1;
-    bench.sessions.admit(process);
+    process.activity_token = Binder::Local(ACTIVITY_TOKEN + 1);
+    bench.sessions.processes.clear();
+    bench.sessions.admit(process).unwrap();
     assert_eq!(
         exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
         EX_ILLEGAL_ARGUMENT
@@ -325,7 +336,8 @@ fn only_the_activity_of_a_started_process_adds_one_window() {
         .unwrap()
         .fullscreen(stale.layout.global, 3)
         .unwrap();
-    bench.sessions.admit(stale);
+    bench.sessions.processes.clear();
+    bench.sessions.admit(stale).unwrap();
     assert_eq!(
         exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
         EX_ILLEGAL_STATE
@@ -339,7 +351,7 @@ fn only_the_activity_of_a_started_process_adds_one_window() {
     assert!(bench.windows.scene().windows.is_empty());
     assert_eq!(bench.next_node, FIRST_NODE, "no node spent on a refusal");
 
-    bench.sessions.admit(counter());
+    bench.sessions.admit(counter()).unwrap();
     assert_eq!(
         exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
         0
@@ -434,4 +446,41 @@ fn delivery_mode_and_session_owner_are_checked_before_mutation() {
     assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
     bench.call(REMOVE, &received("80"));
     assert!(bench.sessions.windows.is_empty());
+}
+
+#[test]
+fn a_remote_activity_token_is_not_the_same_numbered_local_node() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    bench.sessions.processes.clear();
+    let handle = ACTIVITY_TOKEN as u32;
+    for invalid in [Binder::Handle(0), Binder::Null, Binder::Local(0)] {
+        let mut process = counter();
+        process.activity_token = invalid;
+        assert!(bench.sessions.admit(process).is_err());
+    }
+    let mut remote = counter();
+    remote.activity_token = Binder::Handle(handle);
+    bench.sessions.admit(remote).unwrap();
+    assert!(bench.sessions.admit(counter()).is_err());
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_ARGUMENT
+    );
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &translated("54", Some(handle)))),
+        0
+    );
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &received("61"))),
+        EX_ILLEGAL_ARGUMENT
+    );
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &translated("61", Some(handle)))),
+        0
+    );
+    assert_eq!(*app.watched.borrow(), [handle, WINDOW]);
+    bench.sessions.died(handle.into(), &mut bench.windows);
+    assert!(bench.sessions.processes.is_empty() && bench.sessions.windows.is_empty());
+    assert_eq!(*app.forgotten.borrow(), [(handle, true), (WINDOW, false)]);
 }
