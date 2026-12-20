@@ -89,7 +89,7 @@ O descarte usa Scratch nos dois caminhos de execução e também no provisioname
 
 evidence-run, prefixo run-20261220-, saída zero. Rustfmt do recorte 114024.pKk6skYL, sete unitários de CLI 114025.zU9BUJYh, py_compile 114043.UFSMFZKF, builds release dashboard e CLI 114043.WN8x8QxP e 114046.EeEpFGiL, versões 114048.rERyBFft e 114049.IxJn19c3, terminal PTY 114049.w9YQtaCK. Biblioteca com keystore 114057.SjqoXnC1 (693 passaram, nove ignorados), Clippy -D warnings com e sem keystore 114120.LDBLBD7d e 114128.2sR4V9Hp, 29 testes do dashboard e Clippy 114132.sMOQZkAk e 114135.yxxlGWhZ. Sem abertura Android pelo agente.
 
-## G12.2af · Memória do processo e da sessão
+## G12.2ah · Memória do processo e da sessão
 
 20/12 · AET-043 e AET-169. A mesma janela inicia a espera de dez segundos após o primeiro recibo. A composição confere o fechamento do produtor no canal existente antes de autorizar finish. No caminho gerenciado usa a geração e o PID do pedido F. No direto usa o pedido Close verificado pelo compositor. Repouso inclui o trânsito do pedido, depois há uma inspeção separada e só então a retirada supervisionada. Uma perda, encerramento prematuro ou ausência do app invalida a amostra. Manter o aparelho sem interação. Os marcos iniciais, logs transitórios, verificações obrigatórias e o código de saída mantêm seus contratos.
 
@@ -98,3 +98,9 @@ A árvore parte da CLI daquela execução, exclui o agregador externo e inclui o
 Darwin SDK local e [proc_info.h do XNU](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info.h). No repouso, estimativa dos objetos compartilhados residentes. Para cada objeto, offset e extensão coincidentes, elimina aliases por processo e toma a segunda maior quantidade de páginas compartilhadas entre processos distintos. Conta no máximo uma vez cada ID, sem adicionar ao footprint. O kernel não identifica página por página nessa interface. Visões parciais e páginas diferentes no mesmo intervalo limitam a estimativa. Falta de acesso, perda do processo ou orçamento de dois segundos excedido produz n/d, nunca zero artificial. Em repeat a estatística de cada métrica explicita seu denominador.
 
 Mac ARM64, run-20261220-182334.Q8BjJmQn e 182334.CQ7li6xq, sonda local com um mapeamento anônimo compartilhado por pai e filho. Mesmo ID e uma página residente compartilhada em cada vista. 182659.6Td1c9Sn, árvore real com filho e recusa de geração adulterada. Controles finais 182921.dymyepkI, 182921.39BwPn4Y (756 passaram e 18 ignorados), 182948.xNgz8IBu, 182954.ZTUkcaip (8 CLI), 183009.Mga69HGp e 183005.TQJc3XAI. Formatação, Clippy nos dois perfis e sintaxe do adaptador limpos. Em D, cruzar cada árvore com os PIDs observados de Counter e APK independente nos três regimes. Verificar ausência de órfãos, 10 s, contagem e pressão, repetição e sem evidência. Nenhum número de desempenho do app nesta etapa.
+
+## G12.2ai · Concorrência por sessão
+
+20/12 · Mesma árvore de G12.2ah nos três regimes, incluindo o observador da CLI. O maior número de processos simultâneos e o maior número de threads simultâneas têm séries próprias em --repeat. Threads por PID e criação no pico físico e em repouso, traço para processo ausente. Linha bench maxima antes das duas linhas finais preservadas. Mantida a identidade de libproc, sem solicitar ofertas opcionais de Binder nem ler argumentos. Corrigida a numeração da extensão de memória, pois G12.2af identifica o provedor privado.
+
+Mac ARM64 release keystore em ~/.local/share/aether-context-tools/logs/run-20261220-193452.AsBqos7U (startup 4/4, pico com dois processos e quatro threads, máximos 3 e 8 em instantes distintos), 193517.JWR2K0Nx (CLI 8/8, extremos inferiores ao observado recusados, estimativa ausente distinta de zero). Matriz real dos três regimes em D.

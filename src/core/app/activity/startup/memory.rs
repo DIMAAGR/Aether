@@ -26,6 +26,8 @@ impl Snapshot {
 #[derive(Debug, PartialEq)]
 pub struct Memory {
     pub peak: Snapshot,
+    pub max_processes: usize,
+    pub max_threads: u64,
     pub individual: Vec<Process>,
     pub idle: Snapshot,
     pub shared_bytes: Option<u64>,
@@ -71,12 +73,16 @@ impl Record {
 #[derive(Default)]
 pub(super) struct Observer {
     peak: Option<Snapshot>,
+    max_processes: usize,
+    max_threads: u64,
     individual: std::collections::BTreeMap<(u32, u64), Process>,
     samples: usize,
 }
 
 impl Observer {
     fn add(&mut self, snapshot: Snapshot) {
+        self.max_processes = self.max_processes.max(snapshot.processes.len());
+        self.max_threads = self.max_threads.max(snapshot.threads);
         for p in &snapshot.processes {
             self.individual
                 .entry((p.pid, p.start))
@@ -141,6 +147,8 @@ impl Observer {
         self.add(Snapshot::new(idle.snapshot.processes.clone()));
         Ok(Memory {
             peak: self.peak.take().ok_or_else(invalid)?,
+            max_processes: self.max_processes,
+            max_threads: self.max_threads,
             individual: self.individual.into_values().collect(),
             idle: idle.snapshot,
             shared_bytes: idle.shared,
@@ -191,4 +199,26 @@ fn concurrent_peak_is_not_the_sum_of_process_peaks() {
         let (observer, idle) = fixture(7);
         assert!(observer.finish(idle, presented, pid).is_err());
     }
+}
+
+#[test]
+fn concurrent_counts_can_peak_separately_from_memory_and_each_other() {
+    let (mut observer, mut idle) = fixture(7);
+    let app = &mut idle.snapshot.processes[0];
+    let mut small = app.clone();
+    small.footprint = 1;
+    small.threads = 1;
+    observer.add(Snapshot::new(
+        (7..10)
+            .map(|pid| Process {
+                pid,
+                ..small.clone()
+            })
+            .collect(),
+    ));
+    app.threads = 8;
+    idle.snapshot = Snapshot::new(idle.snapshot.processes);
+    let m = observer.finish(idle, 100, 7).unwrap();
+    assert_eq!((m.peak.processes.len(), m.peak.threads), (2, 4));
+    assert_eq!((m.max_processes, m.max_threads), (3, 8));
 }

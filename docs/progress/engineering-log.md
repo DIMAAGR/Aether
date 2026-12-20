@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Report independent process and thread maxima across session samples (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Release unit checks passed for startup (4) and CLI (8). The peak footprint, largest process count and largest thread count can occur at different times. No application comparison yet.
+
 ### AET-169 · Distinguish Java thread inheritance from a caller-only priority request (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The Android app-UID control distinguished Java inheritance from native caller priority. Six Darwin policy tests and the negative app authorization control passed. The new child requested its own QoS and restored it without changing its parent.

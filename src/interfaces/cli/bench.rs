@@ -66,9 +66,13 @@ pub(super) fn single(
             snapshot.threads
         );
     }
+    println!(
+        "máximos observados separadamente · {} processos · {} threads",
+        m.max_processes, m.max_threads
+    );
     println!("MiB por processo · picos individuais em instantes independentes");
     println!(
-        "     PID      pico   no pico geral    repouso   RSS repouso  threads em repouso  processo"
+        "     PID      pico   no pico geral    repouso   RSS repouso  threads pico/repouso  processo"
     );
     for p in &m.individual {
         let peak = m.peak.processes.iter().find(|q| p.same_instance(q));
@@ -85,12 +89,14 @@ pub(super) fn single(
             ""
         };
         println!(
-            "{:8} {:9.2} {:15} {:10} {:13} {:19}  {}{role}",
+            "{:8} {:9.2} {:15} {:10} {:13} {:12}/{:7}  {}{role}",
             p.pid,
             mib(p.footprint),
             show(peak.map(|p| p.footprint)),
             show(idle.map(|p| p.footprint)),
             show(idle.map(|p| p.resident)),
+            peak.map(|p| p.threads.to_string())
+                .unwrap_or_else(|| "–".into()),
             idle.map(|p| p.threads.to_string())
                 .unwrap_or_else(|| "–".into()),
             p.name
@@ -101,6 +107,7 @@ pub(super) fn single(
         .map(|n| format!("{:.2} MiB", mib(n)))
         .unwrap_or_else(|| "n/d".into());
     println!("compartilhada estimada em repouso · {shared} · separada do total físico");
+    println!("bench maxima {} {}", m.max_processes, m.max_threads);
     println!(
         "bench memory {} {} {} {} {} {} {}",
         m.peak.bytes,
@@ -129,11 +136,19 @@ fn result(stdout: &[u8]) -> Option<(i64, i64)> {
     (pair.0 > 0 && pair.1 >= 0).then_some(pair)
 }
 
-fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 7]> {
-    let line = std::str::from_utf8(stdout).ok()?.lines().rev().nth(1)?;
+fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 9]> {
+    let mut lines = std::str::from_utf8(stdout).ok()?.lines().rev();
+    lines.next()?;
+    let line = lines.next()?;
+    let (processes, threads) = lines
+        .next()?
+        .strip_prefix("bench maxima ")?
+        .split_once(' ')?;
     let mut fields = line.strip_prefix("bench memory ")?.split_ascii_whitespace();
-    let mut data = [None; 7];
-    for (index, value) in data.iter_mut().enumerate() {
+    let mut data = [None; 9];
+    data[7] = Some(processes.parse().ok()?);
+    data[8] = Some(threads.parse().ok()?);
+    for (index, value) in data[..7].iter_mut().enumerate() {
         let field = fields.next()?;
         if index == 2 && field == "na" {
             continue;
@@ -144,8 +159,13 @@ fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 7]> {
         }
         *value = Some(n);
     }
-    (fields.next().is_none() && data[0] >= data[1] && data[4] >= data[3] && data[6] >= data[5])
-        .then_some(data)
+    (fields.next().is_none()
+        && data[0] >= data[1]
+        && data[4] >= data[3]
+        && data[6] >= data[5]
+        && data[7] >= data[3].max(data[5])
+        && data[8] >= data[4].max(data[6]).max(data[7]))
+    .then_some(data)
 }
 
 pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
@@ -160,7 +180,7 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
         .stderr(Stdio::inherit())
         .stdin(Stdio::inherit());
     let (mut launches, mut shutdowns) = (Vec::new(), Vec::new());
-    let mut memory: [Vec<i64>; 7] = Default::default();
+    let mut memory: [Vec<i64>; 9] = Default::default();
     for i in 1..=n {
         println!("execução {i}/{n}");
         io::stdout().flush()?;
@@ -201,6 +221,8 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
         "threads no pico",
         "processos em repouso",
         "threads em repouso",
+        "máximo de processos simultâneos",
+        "máximo de threads simultâneas",
     ]
     .into_iter()
     .zip(memory)
@@ -260,12 +282,17 @@ mod tests {
     fn resource_series_does_not_coerce_missing_shared_pages_to_zero() {
         let sample = |line: &str| {
             memory_result(
-                format!("bench memory {line}\nbench startup_ns=2 shutdown_ns=1\n").as_bytes(),
+                format!(
+                    "bench maxima 3 5\nbench memory {line}\nbench startup_ns=2 shutdown_ns=1\n"
+                )
+                .as_bytes(),
             )
         };
         assert_eq!(sample("300 100 na 2 3 1 1").unwrap()[2], None);
         assert_eq!(sample("300 100 0 2 3 1 1").unwrap()[2], Some(0));
         for bad in [
+            "300 100 0 4 4 1 1",
+            "300 100 0 2 3 1 6",
             "300 100 -1 2 3 1 1",
             "300 100 8 2 3 1",
             "300 100 8 2 3 1 1 9",
