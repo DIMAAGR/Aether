@@ -242,10 +242,127 @@ struct Stamp {
     updated_ms: i64,
 }
 
-struct Application<'a> {
+pub(crate) struct Application<'a> {
     inventory: &'a crate::android::package::Inventory,
     apk: &'a [u8],
     code: String,
+}
+
+pub(crate) struct PackageFiles {
+    pub(crate) packages: Vec<u8>,
+    pub(crate) list: String,
+    pub(crate) restrictions: Vec<u8>,
+}
+
+/// Single fresh user. Code must be staged under code_path before sealing.
+/// The caller supplies the mtime of that file and holds the volume lease.
+impl<'a> Application<'a> {
+    pub(crate) fn new(
+        inventory: &'a crate::android::package::Inventory,
+        apk: &'a [u8],
+    ) -> io::Result<Self> {
+        use crate::platforms::process::entropy;
+        let mut first = [0; 16];
+        let mut second = [0; 16];
+        entropy(&mut first)?;
+        entropy(&mut second)?;
+        let code = app_info::code_path(&inventory.manifest.package, &first, &second);
+        Ok(Self {
+            inventory,
+            apk,
+            code,
+        })
+    }
+    pub(crate) fn code_path(&self) -> &str {
+        &self.code
+    }
+}
+
+pub(crate) struct Product<'a> {
+    pub(crate) system: &'a [ImageApk],
+    pub(crate) profile: crate::android::package::authority::SystemPackages,
+    pub(crate) rules: crate::android::package::system_config::Collector,
+}
+
+impl Product<'_> {
+    pub(crate) fn files(
+        mut self,
+        app: Application<'_>,
+        modified_ms: i64,
+        installed_ms: i64,
+        modules: impl Iterator<Item = &'static str> + Clone,
+        read: impl FnMut(&str) -> io::Result<Option<String>>,
+        mut inodes: impl FnMut(&str, u32) -> io::Result<[u64; 2]>,
+    ) -> io::Result<PackageFiles> {
+        let bad = io::ErrorKind::InvalidData;
+        let manifest = &app.inventory.manifest;
+        let admitted = AdmittedApp::from_digest(&app.inventory.sha256).ok_or(bad)?;
+        let name = admitted.package();
+        let scan = scan(self.system, manifest, || Ok(self.rules.take_splits()))?;
+        let packages = scan.fresh_document(read, self.system, app, modules.clone(), |package| {
+            let modified_ms = if package == name {
+                modified_ms
+            } else {
+                self.system
+                    .iter()
+                    .find(|apk| apk.name() == package)
+                    .ok_or(bad)?
+                    .modified_ms
+            };
+            Ok(Stamp {
+                modified_ms,
+                updated_ms: installed_ms,
+            })
+        })?;
+        let mut system = Vec::with_capacity(self.system.len() + modules.size_hint().0);
+        for (apk, &uid) in self.system.iter().zip(&scan.ids.system) {
+            let name = apk.name();
+            let data = if name == self.profile.sdk_sandbox {
+                None
+            } else {
+                Some(inodes(name, uid)?)
+            };
+            system.push(Installed {
+                name,
+                first_install_ms: installed_ms,
+                data,
+            });
+        }
+        system.extend(modules.map(|name| Installed {
+            name,
+            first_install_ms: installed_ms,
+            data: None,
+        }));
+        let app = Installed {
+            name,
+            first_install_ms: installed_ms,
+            data: Some(inodes(name, scan.ids.app)?),
+        };
+        let restrictions = restrictions(&system, &app)?;
+        // Reopen through the same parser used at launch before publication.
+        let launch = super::package_state(
+            &packages,
+            &restrictions,
+            name,
+            admitted.version(),
+            admitted.target_sdk(),
+        )?;
+        if launch.data != app.data
+            || !launch.package.stopped
+            || launch.package.app_id as u32 != scan.ids.app
+            || launch.package.first_install_time != installed_ms
+            || launch.package.last_update_time != installed_ms
+        {
+            return Err(bad.into());
+        }
+        let info = app_info::application_info(manifest, &launch.package, 0, 0)?;
+        let list = super::package_list(&packages, &info, self.profile, &self.rules)?;
+        Ok(PackageFiles {
+            packages,
+            list,
+            restrictions,
+        })
+    }
 }
 
 impl Scan<'_> {
@@ -272,10 +389,9 @@ impl Scan<'_> {
         mut stamp: impl FnMut(&str) -> io::Result<Stamp>,
         mut domain_id: impl FnMut(&str) -> io::Result<[u8; 16]>,
     ) -> io::Result<Vec<u8>> {
-        use crate::shared::algorithms::digest::sha256_hex;
         let bad = io::ErrorKind::InvalidData;
         let m = &app.inventory.manifest;
-        let admitted = AdmittedApp::from_digest(&sha256_hex(app.apk)).ok_or(bad)?;
+        let admitted = AdmittedApp::from_digest(&app.inventory.sha256).ok_or(bad)?;
         if admitted.package() != m.package
             || m.declared.auto_verify
             || system.len() != self.entries.len()
@@ -386,6 +502,11 @@ pub(crate) fn compare_installation(
     for ((apk, uid), entry) in system.iter().zip(&ids.system).zip(entries) {
         let name = apk.name();
         let row = records.get(name.as_bytes()).ok_or(bad)?;
+        assert_eq!(
+            row[b"ft".as_slice()],
+            (9, apk.modified_ms.to_be_bytes().as_slice()),
+            "{name}"
+        );
         assert_eq!(
             row[b"codePath".as_slice()],
             (2, entry.code.as_bytes()),

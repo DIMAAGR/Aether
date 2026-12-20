@@ -2,7 +2,7 @@
 //! modified UTF-8 or treating an unrelated nested package as the platform.
 mod domains;
 mod entry;
-mod initial;
+pub(crate) mod initial;
 pub(crate) use initial::ImageApk;
 mod signing;
 mod version;

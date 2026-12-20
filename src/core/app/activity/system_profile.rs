@@ -581,7 +581,97 @@ mod tests {
             role_apex::active_names(),
             |key| properties.checked_value(key),
             || Ok(platform_rules(false)?.take_splits()),
-        )
+        )?;
+        use crate::android::package::{
+            self,
+            settings::{
+                self,
+                initial::{Application, Product},
+            },
+        };
+        let inventory = package::inspect(&apk).map_err(io::Error::other)?;
+        let admitted = AdmittedApp::from_digest(&inventory.sha256).ok_or(BAD)?;
+        catalog::admit(admitted, &inventory).map_err(io::Error::other)?;
+        let product = || -> io::Result<Product<'_>> {
+            Ok(Product {
+                system: &ordered,
+                profile: packages().ok_or(BAD)?,
+                rules: platform_rules(false)?,
+            })
+        };
+        let app = Application::new(&inventory, &apk)?;
+        assert_ne!(
+            app.code_path(),
+            Application::new(&inventory, &apk)?.code_path()
+        );
+        let code = app.code_path().to_owned();
+        let (s, ns) = process::clock_time(process::Clock::Realtime)?;
+        let now = regime::clock_millis(s, ns)?;
+        let m = fs::metadata(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
+        let modified = regime::clock_millis(m.mtime(), m.mtime_nsec())?;
+        let mut requested = std::collections::BTreeMap::new();
+        let files = product()?.files(
+            app,
+            modified,
+            now,
+            role_apex::active_names(),
+            |key| properties.checked_value(key),
+            |name, uid| {
+                let inode = 2 * requested.len() as u64 + 1;
+                assert!(requested.insert(name.to_owned(), uid).is_none());
+                Ok([inode, inode + 1])
+            },
+        )?;
+        assert_eq!(requested.len(), 13);
+        assert!(!requested.contains_key(packages().unwrap().sdk_sandbox));
+        assert_eq!(files.list, fs::read_to_string(dir.join("packages.list"))?);
+        let state = |r: &[u8]| {
+            settings::package_state(
+                &files.packages,
+                r,
+                admitted.package(),
+                admitted.version(),
+                admitted.target_sdk(),
+            )
+        };
+        let before = state(&files.restrictions)?;
+        assert!(before.package.stopped);
+        assert_eq!(before.package.code_path, code);
+        assert_eq!(before.package.app_id as u32, requested[admitted.package()]);
+        assert_eq!(before.package.first_install_time, now);
+        let after =
+            settings::on_component_use(&files.restrictions, admitted.package())?.ok_or(BAD)?;
+        assert!(!state(&after)?.package.stopped);
+        assert!(settings::on_component_use(&after, admitted.package())?.is_none());
+        assert!(
+            product()?
+                .files(
+                    Application::new(&inventory, &apk)?,
+                    modified,
+                    now,
+                    role_apex::active_names(),
+                    |key| properties.checked_value(key),
+                    |_, _| Ok([1, 2])
+                )
+                .is_err()
+        );
+        let missing = product()?.files(
+            Application::new(&inventory, &apk)?,
+            modified,
+            now,
+            role_apex::active_names(),
+            |key| properties.checked_value(key),
+            |_, _| Err(io::ErrorKind::NotFound.into()),
+        );
+        assert!(matches!(missing,Err(e) if e.kind()==io::ErrorKind::NotFound));
+        println!(
+            "fresh package files {} {} {}, {} data pairs",
+            files.packages.len(),
+            files.list.len(),
+            files.restrictions.len(),
+            requested.len()
+        );
+        Ok(())
     }
 
     #[test]
