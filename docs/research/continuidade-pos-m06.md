@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.2a · Despacho de áudio durante interação**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Capturar os Parcels 182 e 51 quando o host estiver disponível. Não usar os digests antigos como aceite de estabilidade.
+
 20/12 · **G12.2aj · Séries intercaladas do laboratório**. [Evidência](../../tasks/evidencias/043/cli.md). O instrumento de G está pronto para a matriz posterior. Sem medição da série. Retomar C sem mudar a contagem.
 
 20/12 · [Build 81](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.4. Etapa C, 66/86. G9.8g e G11.13e na entrega. Comparação intercalada da CLI em preparação, apenas com dados sintéticos em C.
