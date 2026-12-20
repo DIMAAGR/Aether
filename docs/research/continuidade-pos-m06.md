@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3s** sobre d3c95521. [QoS nativa](../../tasks/evidencias/169/operacoes-g10.md) restaurada em pthread descartável. Precedência Mach perdeu a classe. Escalonamento do app continua restrito por decisão do mantenedor. Prosseguir G12.2af.
+
 20/12 · **Build 68** sobre 6b52271c. [Retenção da CLI](../../tasks/evidencias/043/cli.md) nos três regimes. 697 testes de biblioteca passaram, onze ignorados. Mantenedor confirmou preservar a restrição de escalonamento. Investigar precedência e QoS na thread isolada, prosseguir com G12.2af. Sem aceite integrado.
 
 20/12 · **G6.5b** sobre `d603186a`. [Consulta de provedor privado](../../tasks/evidencias/169/pacotes-g6.md), 696 aprovados e onze ignorados. G12.2af com AMS 31 antes da lista. Manter a restrição de nice até decisão do mantenedor sobre ADR 021 e AET-030.

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Host scheduler G10.3s (20/12/2026)
+
+[Local pthread observations](../../tasks/evidencias/169/operacoes-g10.md) · Mach precedence reset left QoS unspecified. Self QoS restored the original requested class. Peer and process nice stayed unchanged. 699 library tests passed, eleven ignored. Scoped formatting and both Clippy configurations passed after documenting the test FFI. No production policy change.
+
 ### AET-043 · Terminal diagnostics (20/12/2026)
 
 [Build 68](../../tasks/evidencias/043/cli.md) · CLI and dashboard 0.8.0+68. Terminal-only diagnostics share the existing private session and cleanup. Scoped formatting, 697 library tests (eleven ignored), seven CLI tests, 29 dashboard tests, PTY and Clippy passed. No Android run.

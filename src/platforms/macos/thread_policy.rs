@@ -313,6 +313,65 @@ mod tests {
         unsafe { set(process::thread_key(), policy) }.unwrap();
     }
 
+    /// Use a disposable pthread. Changing precedence can permanently
+    /// opt the calling thread out of QoS, including a reusable test thread.
+    fn round_trip(change: impl Fn(Option<Native>) + Send + 'static) -> (Native, Native, Native) {
+        let peer = own();
+        let nice = process::process_nice().unwrap();
+        let (ready, observed) = std::sync::mpsc::channel();
+        let (resume, wait) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let before = own();
+            change(None);
+            let applied = own();
+            ready.send(()).unwrap();
+            wait.recv().unwrap();
+            change(Some(before));
+            (before, applied, own())
+        });
+        observed.recv().unwrap();
+        let during = (own(), process::process_nice().unwrap());
+        resume.send(()).unwrap();
+        let states = worker.join().unwrap();
+        assert_eq!(during, (peer, nice));
+        assert_eq!((own(), process::process_nice().unwrap()), (peer, nice));
+        states
+    }
+
+    #[test]
+    fn precedence_round_trip_observes_qos_and_preserves_peer() {
+        let (before, applied, restored) = round_trip(|original| {
+            let value = original.map_or(2, |s| s.importance);
+            // SAFETY: only the live caller updates its own disposable pthread.
+            unsafe { set_importance(process::thread_key(), value) }.unwrap();
+        });
+        eprintln!("precedence before={before:?} applied={applied:?} restored={restored:?}");
+        assert_eq!(applied.importance, 2);
+        assert_eq!(restored.importance, before.importance);
+        for state in [applied, restored] {
+            assert_eq!(state.io, before.io);
+            assert_eq!(state.latency, before.latency);
+        }
+    }
+
+    #[test]
+    fn self_qos_round_trip_on_a_fresh_thread() {
+        const USER_INITIATED: u32 = 0x19; // sys/qos.h
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
+        }
+        let (before, applied, restored) = round_trip(|original| {
+            let (class, relative) = original.map_or((USER_INITIATED, 0), |s| (s.qos, s.relative));
+            // SAFETY: pthread/qos.h takes an unsigned class and signed offset,
+            // both by value. Only this disposable pthread can be affected.
+            let status = unsafe { pthread_set_qos_class_self_np(class, relative) };
+            assert_eq!(status, 0);
+        });
+        eprintln!("self qos before={before:?} applied={applied:?} restored={restored:?}");
+        assert_eq!((applied.qos, applied.relative), (USER_INITIATED, 0));
+        assert_eq!(restored, before);
+    }
+
     #[test]
     fn native_policy_moves_cpu_io_and_latency_without_changing_a_peer() {
         let (ready, observed) = std::sync::mpsc::channel();

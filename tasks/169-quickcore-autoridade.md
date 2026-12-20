@@ -258,6 +258,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G10.3p por consumidor](evidencias/169/operacoes-g10.md). Estado do usuário na aquisição de SharedPreferences.
     - [G10.3q por consumidor](evidencias/169/operacoes-g10.md). Identidade da Activity do próprio aplicativo.
     - [G10.3r por consumidor](evidencias/169/operacoes-g10.md). Consulta ao provedor privado e publicação pelo processo.
+    - [G10.3s por consumidor](evidencias/169/operacoes-g10.md). Preservar ADR 021, recusa de elevação do app e negativo AET-030. Comparar precedência Mach, classe QoS e prioridade relativa, disco, latência, nice do processo e thread vizinha antes, durante e após restauração em pthread descartável. Nenhuma concessão nova.
     - [Resultados G10.3b–c](evidencias/169/operacoes-g10.md). Revisão das 43 relações e controles locais do vínculo implementados. Composição das ofertas e validação pendentes.
 - [ ] G11. Regime Híbrido.
 - [ ] G12. Regime QuickCore completo.
