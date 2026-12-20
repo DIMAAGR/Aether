@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.13e · Escrita no final do volume**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). 195051.ykd5ixhr no Android e 194827.ADfimC1U local. Conferir no próximo build.
+
 20/12 · **G11.13d · Crescimento e reabertura do índice**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). O Icing usa SEEK_END explícito. Investigar separadamente o limite do volume para descritores O_APPEND.
 
 20/12 · **G9.8g · Identidade na retirada**. [Evidência](../../tasks/evidencias/169/encerramento-g9.md). G9.8 em C. Confirmação após revogação já não vale. Alteração posterior ao build 80, sem aceite de saída real.

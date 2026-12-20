@@ -1,5 +1,7 @@
 # Suíte diferencial contra o Android de referência
 
+[AET-169 G11.13e](../../tasks/evidencias/169/hibrido-g11.md) · Com o AVD dedicado conferido, `python3 -B tasks/evidencias/169/append_reference.py` registra o efeito de pwrite e write com O_APPEND em arquivo temporário, sem exigir root. O controle local é `cargo test --release --features keystore --lib volume_append_tracks_file_end`. Comparar conteúdo e posição após cada operação. O limite de tamanho pertence ao host. A correspondência do modelo com a referência não substitui a execução da aplicação em D.
+
 [M06](../../tasks/evidencias/118/lote-m06.md) · Preparar o observador gráfico com `sh tests/fixtures/binder-uapi/build.sh --visual-reader` e o DEX com `sh tests/fixtures/framework-probe/build-direct.sh visual`. `aether test m06 --list` descobre os casos. `aether test m06` usa as instalações e referências locais. `--only v6-counter` seleciona o ramo e as dependências. `--failed` seleciona falhas e bloqueios do último lote concluído que contém casos v6. Sem ocorrências, informa a ausência e sai sem abrir Android. `--list` combina com ambas as opções. Depois do aceite específico repetir o M06 integral, M05 e M00. Consulte `aether dashboard --tab Tests`.
 
 As referências locais do Activity Probe ficam em `target/differential/references/m05/`. O README local identifica o volume CE, a instalação anterior e a captura inicial no Android. Preserve cada árvore privada com seus metadados. Os dois diretórios `activity-installer-{unlock,qgk}-030` continuam na raiz por serem entradas dos scripts.

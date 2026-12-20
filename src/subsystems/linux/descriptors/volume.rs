@@ -1463,14 +1463,26 @@ impl Descriptors {
         };
         let write = || {
             let mut file = &*resource.file;
-            let at = match offset {
-                Some(offset) => offset,
-                None => file.stream_position().map_err(host)?,
+            let append = self.opened[&fd].status_flags & O_APPEND != 0;
+            let at = match (append, offset) {
+                (true, _) => file.metadata().map_err(host)?.len(),
+                (false, Some(offset)) => offset,
+                (false, None) => file.stream_position().map_err(host)?,
             };
             if at.saturating_add(bytes.len() as u64) > MAX_FILE_SIZE {
                 return Err(EFBIG);
             }
             let written = match offset {
+                // Linux pwrite64 on O_APPEND appends without moving the
+                // shared cursor. Darwin pwrite honors its explicit offset.
+                // Keep the host append atomic. FILES excludes concurrent use
+                // of this private open description, including guest dup aliases.
+                Some(_) if append => {
+                    let saved = file.stream_position().map_err(host)?;
+                    let n = file.write(bytes).map_err(host)?;
+                    file.seek(io::SeekFrom::Start(saved)).map_err(host)?;
+                    Ok(n)
+                }
                 Some(offset) => file.write_at(bytes, offset),
                 None => file.write(bytes),
             };

@@ -1647,6 +1647,35 @@ mod module_state_tests {
     }
 
     #[test]
+    fn volume_append_tracks_file_end_independently_of_the_cursor() {
+        let (root, mut table, _) = recovery_volume();
+        let name = b"/data/system/append-test";
+        let fd = table.volume_open(name, 0x442, 0o600).unwrap().unwrap() as i32;
+        let other = table.volume_open(name, 2, 0).unwrap().unwrap() as i32;
+        assert!(fd >= 3 && other >= 3);
+        assert_eq!(table.volume_write(other, b"ab", None), Some(2));
+        assert_eq!(table.seek(fd, 0, 1), Ok(0));
+        assert_eq!(table.volume_write(fd, b"c", Some(0)), Some(1));
+        assert_eq!(table.seek(fd, 0, 1), Ok(0));
+        let path = root.join("system/append-test");
+        assert_eq!(fs::read(&path).unwrap(), b"abc");
+        // Seeking past the limit does not grow a file. O_APPEND still
+        // targets EOF while a regular write must fail at this offset.
+        let beyond = (1 << 30) + 1;
+        for descriptor in [fd, other] {
+            assert_eq!(table.seek(descriptor, beyond, 0), Ok(beyond));
+        }
+        assert_eq!(table.volume_write(other, b"x", None), Some(-27));
+        assert_eq!(table.private_write(fd, b"d"), 1);
+        assert_eq!(table.seek(fd, 0, 1), Ok(4));
+        assert_eq!(table.volume_write(other, b"z", Some(0)), Some(1));
+        assert_eq!(table.seek(other, 0, 1), Ok(beyond));
+        assert_eq!(fs::metadata(&path).unwrap().len(), 4);
+        assert_eq!(fs::read(path).unwrap(), b"zbcd");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn search_index_grows_from_the_end_and_reopens_both_views() {
         use crate::platforms::memory::copy;
         use crate::subsystems::linux::memory::AddressSpace;

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Honor append semantics and bound writes at the effective file end (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The prior volume test failed with EFBIG. The focused replay and all 42 descriptor tests passed after correction, as did both Clippy profiles. A dedicated Android 15 probe confirmed append bytes and cursor positions. No integrated APK verdict.
+
 ### AET-169 · Replay Icing growth and reopen both URI index mappings (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Three search index tests and Clippy passed. Both mappings retained their test markers across a new volume generation. Actual AppSearch pruning remains unverified.
