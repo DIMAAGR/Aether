@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5ad.2 · Foco e entrada da camada apresentada**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Foco e tradução com cancelamento exercitados isoladamente. Próxima demanda do mantenedor inclui memória no bench. Retomar ad.3, admissão e retirada de diálogo, depois.
+
 20/12 · **G12.5ad.1 · Confirmações de dois canais**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Dois canais no poll. Prosseguir foco, cancelamento de gesto, transformação local e ciclo de vida.
 
 20/12 · **G12.5ac.2 · Envio e posse do quadro**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Emissor protegido por identidade, camada e última apresentação. Prosseguir ad com dois canais monitorados no mesmo poll, transferência de foco, entrada e ciclo de vida antes de admitir a segunda janela.

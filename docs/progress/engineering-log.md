@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Scope modal focus and gesture delivery to a confirmed local layer (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Local focus, cancellation, receipt gating and translated coordinates passed isolated tests. Release tests passed 753 with 18 ignored. Both Clippy profiles passed. Dialog creation and removal remain gated.
+
 ### AET-169 · Monitor base and dialog input acknowledgements in the same host poll (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The existing poll monitors both channels and the earliest deadline. Simultaneous Binder and second-channel readiness and the Binder-only negative control passed. Release tests passed 750 with 18 ignored and Clippy passed in both profiles.

@@ -221,3 +221,9 @@ Mac ARM64, run-20261220-181705.6YyVTO4A e 181705.ZhOUV74T, formatação e 750 ap
 20/12 · O HostEvent de display agrega até dois canais locais junto do socket de apresentação, do display e do sinal Binder. O poll inclui só descritores vivos sem criar outro laço ou thread. Preservados o prazo mais próximo e o índice da revogação de storage na atividade. A perda de foco não dispensa respostas finished e timeline. Observar o canal não autoriza despacho.
 
 Mac ARM64, run-20261220-181931.KoDkFXMj, 181932.7DN26BOJ, 182006.Y96nDWQ3 e 182013.uPj76oiy. Formatação, 750 aprovados, 18 ignorados e Clippy release nos dois perfis. Controle com Binder simultaneamente legível e segundo canal ativo, com e sem preview e primeiro canal. Controle negativo com Binder isolado. Admissão de diálogo ainda fechada.
+
+## G12.5ad.2 · Foco e entrada da camada apresentada
+
+20/12 · O foco local identifica a camada da base e a do diálogo, mesmo com handles locais zerados. Exige pai ativo e primeira camada do mesmo dono e conserva o alvo se a publicação falha. Input continua sem foco. A primeira apresentação do diálogo e a retirada precisam de recibo antes de autorizar o destino. Repinturas do mesmo alvo preservam o despacho. Touch externo permanece no modal, com transformação pela origem do quadro sem sombra e coordenadas brutas do display. A conexão preserva o último Motion e envia ACTION_CANCEL antes da perda de foco. Troca de camada limpa gesto e teclas do produtor.
+
+Mac ARM64, 182131.GQzBRrWA corrigido o padrão de array de PacketStream na fixture. run-20261220-182204.TcU2zecI e 182204.uQOpW7g0, formatação e 753 unitários aprovados, 18 ignorados. Clippy nos dois perfis 182231.km2bb2Su e 182236.mz6t7xcy. Casos de alvo estranho, falha de envio, remoção do pai, gesto em curso, recibos de abertura, atualização e retirada. Falta integrar a troca em finishDrawing, add, relayout e remove.

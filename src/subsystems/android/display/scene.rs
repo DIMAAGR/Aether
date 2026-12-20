@@ -68,6 +68,7 @@ pub(super) enum Error {
 pub(super) struct Dialog {
     pub(super) base: LayerId,
     pub(super) origin: [i32; 2],
+    pub(super) frame_origin: [i32; 2],
     pub(super) dim: f32,
 }
 

@@ -437,6 +437,7 @@ mod tests {
                 c.dialog = Some(scene::Dialog {
                     base: layer,
                     origin: [5, 7],
+                    frame_origin: [0; 2],
                     dim: 0.4,
                 });
             }

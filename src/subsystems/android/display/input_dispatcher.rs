@@ -12,7 +12,7 @@
 //!   carries.
 //! - The channel is a [`PacketStream`]: Darwin has no `SOCK_SEQPACKET`, and
 //!   the guest sees the other end as one through `publish_input_channel`.
-use super::input_message::{MAX_MESSAGE, Outgoing, Response};
+use super::input_message::{MAX_MESSAGE, Motion, Outgoing, Response};
 use crate::platforms::packet_stream::PacketStream;
 use std::{
     collections::VecDeque,
@@ -56,6 +56,7 @@ pub(crate) struct Connection {
     next_seq: u32,
     waiting: VecDeque<Waiting>,
     broken: bool,
+    active_motion: Option<Motion>,
 }
 
 impl Connection {
@@ -65,6 +66,7 @@ impl Connection {
             next_seq: 1,
             waiting: VecDeque::new(),
             broken: false,
+            active_motion: None,
         }
     }
 
@@ -77,10 +79,33 @@ impl Connection {
             Ok(Some(_)) => return Err(io::ErrorKind::InvalidData.into()),
             Err(e) => return Err(e),
         }
+        self.focus(true)
+    }
+
+    pub(super) fn publish_local(&mut self, event: Outgoing) -> io::Result<()> {
+        self.publish(&event, Instant::now())?;
+        if let Outgoing::Motion(motion) = event {
+            self.active_motion = matches!(motion.action, 0 | 2).then_some(motion);
+        }
+        Ok(())
+    }
+
+    pub(super) fn focus(&mut self, has_focus: bool) -> io::Result<()> {
+        // A continued drag must not reach a different input channel.
+        if !has_focus && let Some(motion) = self.active_motion.as_mut() {
+            use crate::platforms::process::{Clock, clock_time};
+            let (sec, ns) = clock_time(Clock::Monotonic)?;
+            motion.origin.event_time = sec * 1_000_000_000 + ns;
+            motion.origin.event_id = Self::dispatcher_id()?;
+            motion.action = 3; // ACTION_CANCEL
+            let cancel = Outgoing::Motion(motion.clone());
+            self.publish(&cancel, Instant::now())?;
+            self.active_motion = None;
+        }
         self.publish(
             &Outgoing::Focus {
                 event_id: Self::dispatcher_id()?,
-                has_focus: true,
+                has_focus,
             },
             Instant::now(),
         )?;

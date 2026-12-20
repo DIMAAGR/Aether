@@ -480,7 +480,17 @@ impl SurfaceFlinger<'_> {
                     self.retry_update = true;
                     return Ok(());
                 }
-                let focused = self.windows.permits_input(window);
+                let dialog = if self.managed.is_some() {
+                    scene.dialog(window)
+                } else {
+                    None
+                };
+                if !self.panel.accepts_input(dialog.map(|(w, _)| w.layer)) {
+                    eprintln!("surfaceflinger: input refused during modal transition");
+                    return Ok(());
+                }
+                let target = dialog.map_or(window, |(w, _)| w);
+                let focused = self.windows.permits_input(target);
                 let expired = waiting.is_some_and(|event| std::time::Instant::now() >= event.until);
                 if !focused || queue.previous.is_none() || expired {
                     eprintln!("surfaceflinger: input refused focus={focused} expired={expired}");
@@ -488,7 +498,7 @@ impl SurfaceFlinger<'_> {
                 }
                 let local = match &mut self.managed {
                     Some(WindowSlot::Ready(manager)) if waiting.is_none() => {
-                        Some(manager.target_connection(window)?)
+                        Some(manager.target_connection(target)?)
                     }
                     Some(_) => return Err(io::ErrorKind::PermissionDenied.into()),
                     None => None,
@@ -529,7 +539,8 @@ impl SurfaceFlinger<'_> {
                     }
                 }
                 if let Some((extent, packet)) = resize(message, producer, full) {
-                    if queue.gesture.is_none()
+                    if dialog.is_none()
+                        && queue.gesture.is_none()
                         && queue.requested.is_none()
                         && queue.displayed != extent
                     {
@@ -544,7 +555,7 @@ impl SurfaceFlinger<'_> {
                     4 | 5 => keyboard(message, producer, &mut queue.keys, time),
                     _ if queue.requested.is_none()
                         && (local.is_none()
-                            || window
+                            || target
                                 .sink
                                 .endpoint
                                 .channel()
@@ -569,10 +580,10 @@ impl SurfaceFlinger<'_> {
                     return Ok(());
                 };
                 if let Some(channel) = local {
-                    channel.publish(
-                        &event.local(window.inverse_scale)?,
-                        std::time::Instant::now(),
-                    )?;
+                    // Modal windows own outside taps as well. Preserve raw display
+                    // coordinates and translate by the frame, not the shadow.
+                    let offset = dialog.map_or([0; 2], |(_, d)| d.frame_origin);
+                    channel.publish_local(event.local(target.inverse_scale, offset)?)?;
                 } else {
                     input.write_all(&event.packet(producer))?;
                 }

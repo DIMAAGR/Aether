@@ -42,11 +42,19 @@ pub(in crate::subsystems::android::display::surface_flinger) struct Panel {
     active: Option<Geometry>,
     flight: Option<(i64, Option<scene::LayerId>)>,
     modal: bool,
+    displayed_dialog: Option<scene::LayerId>,
 }
 
 impl Panel {
     pub(super) fn modal(&self) -> bool {
         self.modal
+    }
+
+    pub(super) fn accepts_input(&self, target: Option<scene::LayerId>) -> bool {
+        if !self.modal {
+            return target.is_none() && !self.flight.is_some_and(|(wire, _)| wire & MODAL_BIT != 0);
+        }
+        target.is_some() && self.active.map(|g| g.0) == target && self.displayed_dialog == target
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -58,6 +66,9 @@ impl Panel {
             .flight
             .filter(|(wire, _)| *wire == receipt)
             .ok_or(io::ErrorKind::InvalidData)?;
+        if receipt & MODAL_BIT != 0 {
+            self.displayed_dialog = change;
+        }
         self.flight = None;
         Ok(change)
     }
@@ -191,6 +202,15 @@ impl Panel {
             endpoint.write_all(&dim.to_le_bytes())?;
             endpoint.write_all(&0u32.to_le_bytes())?;
         }
+        if let Some((base, _)) = modal
+            && self.modal != geometry.is_some()
+        {
+            let q = queues.get_mut(&base).ok_or(io::ErrorKind::NotFound)?;
+            q.gesture = None;
+            if let Keys::Local(held) = &mut q.keys {
+                held.clear();
+            }
+        }
         self.active = geometry;
         self.modal = modal.is_some() && geometry.is_some();
         self.flight = Some((wire, submitted));
@@ -240,4 +260,30 @@ fn modal_receipts_require_the_exact_family_and_sequence_once() {
     assert_eq!(panel.take_receipt(wire).unwrap(), None);
     assert!(!panel.busy());
     assert!(panel.take_receipt(wire).is_err());
+}
+
+#[test]
+fn modal_input_waits_for_opening_and_removal_but_not_repaints() {
+    let id = scene::LayerId::from_binder((1 << 32) + 2).unwrap();
+    let wire = TAG | MODAL_BIT | 1;
+    let mut p = Panel {
+        active: Some((id, [0., 0., 1., 1.])),
+        modal: true,
+        flight: Some((wire, Some(id))),
+        ..Default::default()
+    };
+    assert!(!p.accepts_input(Some(id)));
+    assert!(!p.accepts_input(None));
+    p.take_receipt(wire).unwrap();
+    assert!(p.accepts_input(Some(id)));
+    p.flight = Some((wire + 1, Some(id)));
+    assert!(p.accepts_input(Some(id)));
+    p.take_receipt(wire + 1).unwrap();
+    p.flight = Some((wire + 2, None));
+    p.modal = false;
+    p.active = None;
+    assert!(!p.accepts_input(None));
+    p.take_receipt(wire + 2).unwrap();
+    assert!(p.accepts_input(None));
+    assert!(!p.accepts_input(Some(id)));
 }

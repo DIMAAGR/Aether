@@ -48,7 +48,7 @@ impl Event {
         packet
     }
 
-    pub(super) fn local(&self, inverse: f32) -> io::Result<Outgoing> {
+    pub(super) fn local(&self, inverse: f32, [left, top]: [i32; 2]) -> io::Result<Outgoing> {
         // InputEvent::nextId (OTHER), as for the framework's injected
         // MotionEvent.obtain and KeyEvent. The dispatcher assigns device -1.
         let mut bytes = [0; 4];
@@ -93,7 +93,14 @@ impl Event {
             classification: 0,
             edge_flags: 0,
             down_time: self.down_time,
-            transform: [inverse, 0., 0., inverse, 0., 0.],
+            transform: [
+                inverse,
+                0.,
+                0.,
+                inverse,
+                -(left as f32) * inverse,
+                -(top as f32) * inverse,
+            ],
             precision: (1., 1.),
             cursor: (f32::NAN, f32::NAN),
             raw_transform: [1., 0., 0., 1., 0., 0.],
@@ -124,7 +131,7 @@ mod tests {
                 time,
             )
             .unwrap();
-            let Outgoing::Motion(motion) = event.local(1. / 0.9)? else {
+            let Outgoing::Motion(motion) = event.local(1. / 0.9, [0; 2])? else {
                 panic!()
             };
             assert_eq!((motion.down_time, motion.origin.event_time), (12, time));
@@ -137,6 +144,40 @@ mod tests {
             assert_eq!((coords.get(0), coords.get(1)), (Some(680.), Some(384.)));
         }
         assert!(active.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn dialog_translation_keeps_raw_display_pixels_and_cancels_on_focus_loss() -> io::Result<()> {
+        use crate::android::display::{input_dispatcher::Connection, input_message::MAX_MESSAGE};
+        use crate::platforms::packet_stream::PacketStream;
+        let [channel, client] = PacketStream::pair()?;
+        let mut connection = Connection::new(channel);
+        let event = Event {
+            action: 0,
+            x: 20,
+            y: 60,
+            down_time: 17,
+            time: 17,
+        };
+        let down = event.local(1.25, [40, 50])?;
+        let Outgoing::Motion(motion) = &down else {
+            unreachable!()
+        };
+        assert_eq!(motion.transform, [1.25, 0., 0., 1.25, -50., -62.5]);
+        assert_eq!(motion.raw_transform, [1., 0., 0., 1., 0., 0.]);
+        let expected = down.encode(1)?;
+        connection.publish_local(down)?;
+        connection.focus(false)?;
+        let mut bytes = [0; MAX_MESSAGE];
+        let count = client.receive(&mut bytes, false)?.unwrap().count;
+        assert_eq!(&bytes[..count], expected);
+        let count = client.receive(&mut bytes, false)?.unwrap().count;
+        assert_eq!(count, expected.len());
+        assert_eq!(i32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
+        assert_eq!(i32::from_le_bytes(bytes[68..72].try_into().unwrap()), 3);
+        assert_eq!(client.receive(&mut bytes, false)?.unwrap().count, 16);
+        assert_eq!(connection.waiting(), 3);
         Ok(())
     }
 
@@ -156,7 +197,7 @@ mod tests {
                 time,
             )
             .unwrap();
-            let Outgoing::Key(key) = event.local(1.)? else {
+            let Outgoing::Key(key) = event.local(1., [0; 2])? else {
                 panic!()
             };
             assert_eq!(key.down_time, down);

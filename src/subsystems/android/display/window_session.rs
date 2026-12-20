@@ -432,10 +432,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .endpoint
             .channel()
             .ok_or(io::ErrorKind::PermissionDenied)?;
-        let mut shown = self.windows.iter_mut().filter(|window| window.shown);
-        let window = shown.next().ok_or(io::ErrorKind::NotConnected)?;
-        if shown.next().is_some()
-            || window.app.surface != target.layer
+        let window = self
+            .windows
+            .iter_mut()
+            .find(|w| w.shown && w.app.surface == target.layer)
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        if window.dialog != channel.dialog
             || window.app.container != channel.crop
             || window
                 .layout
@@ -444,7 +446,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             || window.uid != sink.uid
             || window.package != channel.package
             || channel.handles != [0; 3]
-            || channel.panel
+            || channel.panel != window.dialog.is_some()
             || window.connection.broken()
         {
             return Err(io::ErrorKind::PermissionDenied.into());
