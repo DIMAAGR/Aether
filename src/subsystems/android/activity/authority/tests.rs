@@ -478,7 +478,7 @@ fn the_captured_conversation_is_reproduced() {
         let parcel = received(&captured.bytes, &captured.objects);
         let call = Call {
             node,
-            pid: PID,
+            pid: if captured.reply.is_some() { PID } else { 0 },
             security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
             code: captured.code,
             uid: UID,
@@ -971,7 +971,7 @@ pub(crate) fn captured_drain(pid: u32) -> DrainedActivity {
         node: CONTROLLER_NODE,
         pid: 0,
         uid: UID,
-        security_context: b"",
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
         code: ACTIVITY_DESTROYED,
         parcel: &received(&destroyed.bytes, &destroyed.objects),
         objects: &destroyed.objects,
@@ -1585,6 +1585,82 @@ fn removed_primary_storage_is_not_a_path_grant() -> io::Result<()> {
     assert_eq!(status(&mut owner, &call), EX_ILLEGAL_STATE);
     assert_eq!(status(&mut owner, &mkdir), EX_ILLEGAL_STATE);
     Ok(())
+}
+
+#[test]
+fn only_the_live_visual_session_can_confirm_pause_and_destruction() {
+    use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
+    let mut start = captured_start();
+    start.bind.services.clear();
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let mut display = crate::display::private_display(screen).unwrap();
+    start
+        .prepare_windows(VisualFixture::Counter.app(), &mut display, false)
+        .unwrap();
+    let app = Recorder::default();
+    let mut owner = ActivityAuthority::new(&app, start);
+    owner.thread = Some(THREAD);
+    owner.state = State::Pausing;
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface(CLIENT_CONTROLLER);
+    push_binder(&mut w, &mut offsets, ACTIVITY_TOKEN);
+    let pause = Call {
+        node: CONTROLLER_NODE,
+        code: ACTIVITY_PAUSED,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &offsets,
+    };
+    for invalid in [
+        Call {
+            security_context: b"",
+            ..pause
+        },
+        Call {
+            objects: &[0, offsets[0]],
+            ..pause
+        },
+        Call { pid: 0, ..pause },
+    ] {
+        assert_ne!(owner.answer(&invalid).bytes, [0; 4]);
+        assert_eq!(owner.state, State::Pausing);
+        assert!(app.sent.borrow().is_empty());
+    }
+    assert_eq!(owner.answer(&pause).bytes, [0; 4]);
+    let destroyed = Call {
+        pid: 0,
+        code: ACTIVITY_DESTROYED,
+        ..pause
+    };
+    for invalid in [
+        Call {
+            security_context: b"",
+            ..destroyed
+        },
+        Call {
+            security_context: b"u:r:system_server:s0\0",
+            ..destroyed
+        },
+        Call {
+            pid: PID,
+            ..destroyed
+        },
+        Call {
+            uid: UID + 1,
+            ..destroyed
+        },
+    ] {
+        owner.oneway(&invalid);
+        assert_eq!(owner.state, State::Destroying);
+        assert_eq!(owner.thread, Some(THREAD));
+    }
+    display.revocation().revoke();
+    owner.oneway(&destroyed);
+    assert_eq!(owner.state, State::Destroying);
+    assert!(owner.drained().is_err());
 }
 
 #[test]

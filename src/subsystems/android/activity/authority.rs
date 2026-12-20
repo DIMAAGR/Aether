@@ -1120,6 +1120,14 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 push_binder(&mut reply, &mut offsets, CONTROLLER_NODE);
             }
             (CONTROLLER_NODE, code) => {
+                if !FixturePrincipal::matches_visual_context(call.security_context)
+                    || self.start.check_display().is_err()
+                {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "inactive Activity controller".into(),
+                    ));
+                }
                 request
                     .interface(CLIENT_CONTROLLER)
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
@@ -1138,9 +1146,15 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     SET_TASK_DESCRIPTION => self.activity(&mut request)?,
                     ACTIVITY_TOP_RESUMED_STATE_LOST => finish(&request)?,
                     ACTIVITY_PAUSED => {
+                        if call.objects != [request.position()] {
+                            return Err(Refusal::Exception(
+                                EX_SECURITY,
+                                "invalid pause token".into(),
+                            ));
+                        }
                         self.activity(&mut request)?;
                         finish(&request)?;
-                        self.paused(call)?;
+                        self.paused()?;
                     }
                     code => return Err(unanswered(format!("controller code {code}"))),
                 }
@@ -1352,7 +1366,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let accepted = call.node == CONTROLLER_NODE
-            && call.uid == self.start.uid
+            && self.session_notification(call)
             && request.interface(CLIENT_CONTROLLER).is_ok()
             && match call.code {
                 ACTIVITY_IDLE | REPORT_SIZE_CONFIGURATIONS => self.activity(&mut request).is_ok(),

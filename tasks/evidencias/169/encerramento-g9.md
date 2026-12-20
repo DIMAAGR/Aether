@@ -39,3 +39,9 @@ A saída do único cliente visual do domínio hospedado revoga o display mesmo a
 O supervisor associa o PID ao recibo inicial, encaminha apresentação e resize pelo canal privado do worker e pede finish após o último quadro. Mantém a ponta de controle durante a retirada da atividade. A perda da janela interrompe a sessão. Controles com pipes e processo local, sem executar Swift.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (673 passaram e nove ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 092146.30xJd08p, 092146.vqCmlyHS, 092225.I8I9M39s e 092234.TkKWMCpq. Saídas zero. Sem boot ou aceite.
+
+## G9.8g · Identidade na retirada
+
+20/12 · push_binder exporta o controlador com contexto de segurança. context_transport.rs 1560 zera o PID de oneway. Assim como nos demais nós visuais, a autoridade confere sessão ativa, UID, contexto visual e vigência do display antes dos callbacks. Pausa síncrona continua com PID, exige apenas o objeto correspondente ao token. Retirada anterior e corrente usam a mesma fronteira. Sem PID de processo em argumentos ou tolerância a contexto ausente. As fixtures de transporte agora representam PID zero apenas em notificações e SID visual inclusive no comprovante de retirada.
+
+Mac ARM64 release em ~/.local/share/aether-context-tools/logs/run-20261220-194052.b93V8PYb, activity::authority 28 aprovados, um ignorado. 194116.OmFwfCRe falhou por omissão de AETHER_HANDOFF_REFERENCE no comando. Repetição com os dois insumos de G12.4ah em 194153.izyO5tPD passou (Calculator, captura 160123), transporte de notificações em 194154.wtU3u1R7 passou. Clippy com e sem keystore 194116.jijBjTtm e 194154.3OrBKgCh passaram. Testes locais, não demonstram a retirada real de D.

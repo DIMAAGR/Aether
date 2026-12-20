@@ -116,9 +116,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         call: &Call<'_>,
         request: &mut Reader<'_>,
     ) -> Result<(), Refusal> {
-        if !FixturePrincipal::matches_visual_context(call.security_context)
-            || call.objects != [request.position()]
-        {
+        if call.objects != [request.position()] {
             return Err(denied());
         }
         self.activity(request)?;
@@ -139,16 +137,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(())
     }
 
-    pub(super) fn paused(&mut self, call: &Call<'_>) -> Result<(), Refusal> {
+    pub(super) fn paused(&mut self) -> Result<(), Refusal> {
         if self.state != State::Pausing {
             return Err(out_of_order(self.state));
         }
         if matches!(self.handoff, Handoff::Requested { .. }) {
-            if !FixturePrincipal::matches_visual_context(call.security_context)
-                || call.objects.len() != 1
-            {
-                return Err(denied());
-            }
             let Handoff::Requested {
                 launch,
                 finishing: true,
@@ -182,9 +175,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             return false;
         }
         if matches!(self.handoff, Handoff::AwaitingResume) {
-            if !FixturePrincipal::matches_visual_context(call.security_context) {
-                return false;
-            }
             self.handoff = Handoff::Retiring;
             return self
                 .schedule(&[Item::Destroy {
@@ -206,10 +196,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !request.is_empty() {
             return false;
         }
-        if matches!(self.handoff, Handoff::Retiring)
-            && node == ACTIVITY_TOKEN
-            && FixturePrincipal::matches_visual_context(call.security_context)
-        {
+        if matches!(self.handoff, Handoff::Retiring) && node == ACTIVITY_TOKEN {
             self.handoff = Handoff::Complete;
             return true;
         }

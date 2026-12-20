@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Require a live visual session for Activity lifecycle acknowledgments (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/encerramento-g9.md). 28 authority tests passed. The separate Calculator replay initially lacked the reference environment, then passed with the original capture and APK. The transport test and both Clippy configurations passed. Live shutdown remains pending.
+
 ### AET-169 · Correlate the picker caller with its pause and asynchronous stop (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Offline capture (8) and storage (2) tests passed. Replaying 220708 confirms only one launch. The new collector requires the second caller's pause and stop, without reading saved state. No real picker sequence yet.
