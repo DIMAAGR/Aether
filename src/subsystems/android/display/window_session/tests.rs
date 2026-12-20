@@ -163,7 +163,7 @@ impl<'r> Bench<'r> {
 
     fn call(&mut self, code: u32, request: &(Vec<u8>, Vec<u64>)) -> Answer {
         let pid = match code {
-            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO => 0,
+            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO | RELAYOUT_ASYNC => 0,
             _ => PID,
         };
         self.call_as(UID, pid, code, request)
@@ -392,7 +392,7 @@ fn drawing_waits_for_the_surface_and_hiding_is_refused() {
             exception(&bench.call(RELAYOUT, &(bytes, objects))),
             EX_BAD_PARCELABLE
         );
-        assert!(!bench.sessions.windows[0].laid_out);
+        assert!(bench.sessions.windows[0].layout.is_none());
     }
     // A relayout that hides the window comes with the stop path.
     let (mut bytes, objects) = received("61");
@@ -402,7 +402,7 @@ fn drawing_waits_for_the_surface_and_hiding_is_refused() {
         exception(&bench.call(RELAYOUT, &(bytes, objects))),
         EX_UNSUPPORTED_OPERATION
     );
-    assert!(!bench.sessions.windows[0].laid_out);
+    assert!(bench.sessions.windows[0].layout.is_none());
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn delivery_mode_and_session_owner_are_checked_before_mutation() {
         EX_SECURITY
     );
     assert_eq!(bench.sessions.windows.len(), 1);
-    assert!(!bench.sessions.windows[0].laid_out);
+    assert!(bench.sessions.windows[0].layout.is_none());
     bench.call(RELAYOUT, &received("61"));
     assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
     bench.call(REMOVE, &received("80"));
@@ -618,4 +618,85 @@ fn only_focus_can_change_the_display_mode_and_the_next_add_inherits_it() {
     let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
     assert_eq!(exception(&added), 0);
     assert_eq!(added.parcel.bytes[4..8], ADD_FLAG_APP_VISIBLE.to_le_bytes());
+}
+
+#[test]
+fn async_and_sync_layout_share_the_window_but_not_the_display_bounds() {
+    // Derive synthetic resize requests from the captured base window. The
+    // reference for the original layout and all its bytes remains unmodified.
+    let resize = |width: i32, height: i32, seq: i32| {
+        let (mut bytes, objects) = received("70");
+        let attrs = objects[0] as usize + 28 + 4;
+        let tail = bytes.len() - 24;
+        for (at, value) in [
+            (attrs, width),
+            (attrs + 4, height),
+            (attrs + 36, 0x33),
+            (tail, width),
+            (tail + 4, height),
+            (tail + 16, seq),
+        ] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        (bytes, objects)
+    };
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let square = resize(1200, 1200, 3);
+    assert_eq!(
+        exception(&bench.call(RELAYOUT_ASYNC, &square)),
+        EX_ILLEGAL_STATE
+    );
+    let first = bench.call(RELAYOUT, &received("61"));
+    assert_eq!(exception(&first), 0);
+    assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+    let surface = bench.sessions.windows[0].app.surface;
+    bench.windows.latch(surface, display()).unwrap();
+    let original = bench.windows.scene().windows[0].clone();
+    assert_eq!(original.region, [0, 0, 1080, 2400]);
+    for (uid, pid) in [(UID, PID), (UID + 1, 0)] {
+        assert_eq!(
+            exception(&bench.call_as(uid, pid, RELAYOUT_ASYNC, &square)),
+            EX_SECURITY
+        );
+    }
+    assert!(bench.call(RELAYOUT_ASYNC, &square).parcel.bytes.is_empty());
+    for denied in [
+        resize(0, 1200, 4),
+        resize(1201, 1200, 4),
+        resize(1200, 2668, 4),
+    ] {
+        assert_eq!(
+            exception(&bench.call(RELAYOUT_ASYNC, &denied)),
+            EX_UNSUPPORTED_OPERATION
+        );
+    }
+    assert!(
+        bench
+            .call(RELAYOUT_ASYNC, &received("70"))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    let current = &bench.windows.scene().windows[0];
+    assert_eq!(current.region, [0, 0, 1080, 1080]);
+    assert_eq!(current.layer, surface);
+    assert!(bench.windows.permits_input(current));
+    assert!(bench.sessions.target_connection(current).is_ok());
+    assert!(bench.sessions.target_connection(&original).is_err());
+    let landscape = bench.call(RELAYOUT, &resize(1200, 750, 4));
+    let mut r = Reader::new(&landscape.parcel.bytes);
+    let words: Vec<_> = (0..11).map(|_| r.i32().unwrap()).collect();
+    assert_eq!(words, [0, 0, 1, 0, 0, 1200, 750, 0, 0, 1200, 2667]);
+    assert_eq!(bench.windows.scene().windows[0].region, [0, 0, 1080, 675]);
+    assert!(
+        bench
+            .call(RELAYOUT_ASYNC, &resize(1200, 2667, 5))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    assert_eq!(bench.windows.scene().windows[0], original);
+    assert_eq!(bench.sessions.windows[0].connection.waiting(), 1);
 }

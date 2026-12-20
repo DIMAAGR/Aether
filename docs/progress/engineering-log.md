@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.5v (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The window session accepts bounded top-left changes through either layout operation. A stale input extent is rejected. Local parcel tests only. 711 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.5u (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Panel crops follow the latched display and truncated relayout tails are rejected. A package replica test returned WouldBlock on the first run and passed in isolation and in the unchanged library rerun. 710 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

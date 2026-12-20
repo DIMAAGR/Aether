@@ -14,6 +14,7 @@
 //!   window (hidden, with the app's compat factor), makes the input channel
 //!   pair, keeps the server end and answers the client end with r1
 //!   `ADD_FLAG_APP_VISIBLE` and the current display touch mode.
+//! - `relayoutAsync` (7) updates an existing layout without returning a surface.
 //! - `relayout` (6): visible only. The first one reports
 //!   `RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED`; every one
 //!   answers the frames seen through the app's inverse scale, the
@@ -56,6 +57,7 @@ use std::{io, sync::Arc};
 pub(super) const ADD_TO_DISPLAY_AS_USER: u32 = 2;
 pub(super) const REMOVE: u32 = 4;
 pub(super) const RELAYOUT: u32 = 6;
+pub(super) const RELAYOUT_ASYNC: u32 = 7;
 pub(super) const FINISH_DRAWING: u32 = 10;
 pub(super) const SET_ON_BACK_INVOKED_CALLBACK_INFO: u32 = 40;
 
@@ -172,12 +174,82 @@ struct Window {
     token: u64,
     /// The app's composer client, given with the surface.
     composer: u64,
-    laid_out: bool,
+    layout: Option<Layout>,
     shown: bool,
     back: Option<BackCallback>,
 }
 
+#[derive(Clone, Copy)]
+struct Layout {
+    seq: i32,
+    extent: [i32; 2],
+}
+
 impl Window {
+    fn show(&self, extent: [i32; 2], compositor: &mut Compositor<'_, '_>) -> Result<(), Refusal> {
+        let sink = scene::InputSink {
+            uid: self.uid,
+            pid: self.pid,
+            name: self.name(),
+            config: 0,
+            scale: 1. / self.factor,
+            endpoint: scene::Endpoint::Channel(scene::Channel {
+                flags: self.flags,
+                extent,
+                panel: false,
+                package: self.package.clone(),
+                occlusion: 0,
+                // No WindowInfo listener holds handles in this regime: the
+                // dispatcher is in the same host service.
+                handles: [0; 3],
+                application: self.title.clone(),
+                crop: self.app.container,
+            }),
+        };
+        compositor
+            .windows
+            .show_app_window(self.app, sink, compositor.display)
+            .map_err(|error| refused(EX_ILLEGAL_STATE, format!("show: {error:?}")))?;
+        Ok(())
+    }
+
+    // The presenter requests top-left Canvas sizes inside the original
+    // app bounds. No change of origin, display, compatibility scale or focus.
+    fn frame_extent(
+        &self,
+        params: Option<&LayoutParams>,
+        requested: [i32; 2],
+        full: [i32; 2],
+    ) -> Result<[i32; 2], Refusal> {
+        let Some(attrs) = params else {
+            return Ok(self.layout.map_or(full, |layout| layout.extent));
+        };
+        if [attrs.width, attrs.height] == [-1, -1] {
+            return Ok(full);
+        }
+        const TOP_LEFT: i32 = 0x30 | 0x03;
+        const FLAG_SCALED: i32 = 0x4000;
+        if self.layout.is_none()
+            || attrs.gravity != TOP_LEFT
+            || attrs.x != 0
+            || attrs.y != 0
+            || attrs.horizontal_margin != 0.
+            || attrs.vertical_margin != 0.
+            || attrs.flags & FLAG_SCALED != 0
+            || [attrs.width, attrs.height] != requested
+            || !requested
+                .into_iter()
+                .zip(full)
+                .all(|(length, limit)| (1..=limit).contains(&length))
+        {
+            return Err(refused(
+                EX_UNSUPPORTED_OPERATION,
+                "unsupported window bounds",
+            ));
+        }
+        Ok(requested)
+    }
+
     /// r1 `WindowState` names: the identity hash, then the title.
     fn name(&self) -> String {
         format!("{:x} {}", self.token, self.title)
@@ -362,6 +434,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if shown.next().is_some()
             || window.app.surface != target.layer
             || window.app.container != channel.crop
+            || window
+                .layout
+                .is_none_or(|layout| layout.extent != channel.extent)
             || window.pid != sink.pid
             || window.uid != sink.uid
             || window.package != channel.package
@@ -420,7 +495,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let session = call.node;
         let one_way = matches!(
             call.code,
-            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO
+            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO | RELAYOUT_ASYNC
         );
         let expected_pid = if one_way { 0 } else { owner.1 };
         let result = if owner.1 == 0 || call.uid != owner.0 || call.pid != expected_pid {
@@ -456,7 +531,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let mut drawn = None;
         let parcel = match call.code {
             ADD_TO_DISPLAY_AS_USER => self.add(session, owner, &mut request, compositor)?,
-            RELAYOUT => self.relayout(session, &mut request, compositor)?,
+            RELAYOUT | RELAYOUT_ASYNC => self.relayout(
+                session,
+                &mut request,
+                compositor,
+                call.code == RELAYOUT_ASYNC,
+            )?,
             FINISH_DRAWING => {
                 drawn = self.finish_drawing(session, &mut request, compositor)?;
                 Parcel::new(Vec::new(), Vec::new())
@@ -588,7 +668,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             connection,
             token,
             composer,
-            laid_out: false,
+            layout: None,
             shown: false,
             back: None,
         };
@@ -620,38 +700,71 @@ impl<'a, A: App> WindowSessions<'a, A> {
         session: u64,
         request: &mut Reader<'_>,
         compositor: &mut Compositor<'_, '_>,
+        asynchronous: bool,
     ) -> Result<Parcel, Refusal> {
         let client = client(request)?;
         let params = layout_params(request)?;
-        let _width = request.i32().map_err(malformed)?;
-        let _height = request.i32().map_err(malformed)?;
+        let requested = [
+            request.i32().map_err(malformed)?,
+            request.i32().map_err(malformed)?,
+        ];
         let visibility = request.i32().map_err(malformed)?;
         let _flags = request.i32().map_err(malformed)?;
-        let _seq = request.i32().map_err(malformed)?;
+        let seq = request.i32().map_err(malformed)?;
         let _last_sync = request.i32().map_err(malformed)?;
         finish(request)?;
         let screen = compositor.display;
         let window = self
-            .window(session, client)
+            .windows
+            .iter_mut()
+            .find(|w| w.session == session && w.client == client)
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
-        if let Some(params) = &params
-            && params.kind != TYPE_BASE_APPLICATION
-        {
-            return Err(refused(EX_UNSUPPORTED_OPERATION, "window type change"));
+        let process = self
+            .processes
+            .iter()
+            .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
+        if let Some(attrs) = &params {
+            if attrs.token != process.activity_token {
+                return Err(refused(EX_ILLEGAL_ARGUMENT, "changed activity token"));
+            }
+            if attrs.kind != TYPE_BASE_APPLICATION {
+                return Err(refused(EX_UNSUPPORTED_OPERATION, "window type change"));
+            }
         }
-        if visibility != VISIBLE {
-            // Hiding comes with the stop path (G9.8).
+        let layout = &process.layout;
+        if !layout.matches(screen) {
+            return Err(refused(EX_ILLEGAL_STATE, "display changed before relayout"));
+        }
+        if asynchronous && window.layout.is_none() {
+            return Err(refused(EX_ILLEGAL_STATE, "async before first layout"));
+        }
+        let stale = window.layout.is_some_and(|previous| previous.seq > seq);
+        if !stale && visibility != VISIBLE {
             return Err(refused(EX_UNSUPPORTED_OPERATION, "hidden window"));
         }
         let inverse = 1. / window.factor;
-        let extent = scene::app_extent(screen, inverse)
+        let full = scene::app_extent(screen, inverse)
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "compat factor"))?;
-        let result = if window.laid_out {
+        let result = if window.layout.is_some() {
             0
         } else {
             RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED
         };
-        let frame = whole(extent);
+        let extent = match window.layout {
+            Some(previous) if stale => previous.extent,
+            previous => {
+                let extent = window.frame_extent(params.as_ref(), requested, full)?;
+                if window.shown && previous.is_some_and(|old| old.extent != extent) {
+                    window.show(extent, compositor)?;
+                }
+                window.layout = Some(Layout { seq, extent });
+                extent
+            }
+        };
+        if asynchronous {
+            return Ok(Parcel::new(Vec::new(), Vec::new()));
+        }
         let surface = SurfaceControl {
             client: window.composer,
             layer: window.app.surface.binder(),
@@ -662,31 +775,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
             height: 0,
             format: window.format,
         };
-        let (pid, uid) = (window.pid, window.uid);
-        let process = self
-            .processes
-            .iter()
-            .find(|process| (process.uid, process.pid) == (uid, pid))
-            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
-        if params
-            .as_ref()
-            .is_some_and(|attrs| attrs.token != process.activity_token)
-        {
-            return Err(refused(EX_ILLEGAL_ARGUMENT, "changed activity token"));
-        }
-        let layout = &process.layout;
-        if !layout.matches(screen) {
-            return Err(refused(EX_ILLEGAL_STATE, "display changed before relayout"));
-        }
         let (bytes, offsets) = Relayout {
             result,
             frames: ClientWindowFrames {
-                frame,
-                display_frame: frame,
+                frame: whole(extent),
+                display_frame: whole(full),
                 parent_frame: Rect::default(),
                 compat_scale: 1.0,
             },
-            // The fullscreen override is complete in this profile.
             configurations: [&layout.global, &layout.activity, &layout.activity],
             surface: &surface,
             insets: InsetsState::for_display(screen.width as i32, screen.height as i32, inverse),
@@ -694,9 +790,6 @@ impl<'a, A: App> WindowSessions<'a, A> {
             window: &layout.window_info(),
         }
         .write();
-        if let Some(window) = self.window(session, client) {
-            window.laid_out = true;
-        }
         Ok(Parcel::new(bytes, offsets))
     }
 
@@ -711,45 +804,19 @@ impl<'a, A: App> WindowSessions<'a, A> {
         post_draw_transaction(request).map_err(malformed)?;
         let _seq = request.i32().map_err(malformed)?;
         finish(request)?;
-        let screen = compositor.display;
         let index = self
             .windows
             .iter()
             .position(|w| (w.session, w.client) == (session, client))
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
         let window = &mut self.windows[index];
-        if !window.laid_out {
-            return Err(refused(EX_ILLEGAL_STATE, "drawn before its surface"));
-        }
+        let layout = window
+            .layout
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "drawn before its surface"))?;
         if window.shown {
             return Ok(None);
         }
-        let inverse = 1. / window.factor;
-        let extent = scene::app_extent(screen, inverse)
-            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "compat factor"))?;
-        let sink = scene::InputSink {
-            uid: window.uid,
-            pid: window.pid,
-            name: window.name(),
-            config: 0,
-            scale: inverse,
-            endpoint: scene::Endpoint::Channel(scene::Channel {
-                flags: window.flags,
-                extent,
-                panel: false,
-                package: window.package.clone(),
-                occlusion: 0,
-                // No WindowInfo listener holds handles in this regime: the
-                // dispatcher is in the same host service.
-                handles: [0; 3],
-                application: window.title.clone(),
-                crop: window.app.container,
-            }),
-        };
-        compositor
-            .windows
-            .show_app_window(window.app, sink, screen)
-            .map_err(|error| refused(EX_ILLEGAL_STATE, format!("show: {error:?}")))?;
+        window.show(layout.extent, compositor)?;
         if let Err(error) = compositor
             .windows
             .focus_app_window(window.app, || window.connection.initial_focus())

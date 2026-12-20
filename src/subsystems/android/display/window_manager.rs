@@ -476,6 +476,7 @@ impl<'a, A: App> WindowManager<'a, A> {
                         | window_session::ADD_TO_DISPLAY_AS_USER
                         | window_session::REMOVE
                         | window_session::RELAYOUT
+                        | window_session::RELAYOUT_ASYNC
                         | window_session::FINISH_DRAWING
                         | window_session::SET_ON_BACK_INVOKED_CALLBACK_INFO
                 )

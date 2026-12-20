@@ -139,3 +139,13 @@ A janela com foco pode mudar o modo de toque no display admitido e a próxima ja
 O painel de entrada compara o recorte de tela inteira com a geometria vinculada ao latch. Preserva as sentinelas sem recorte e recusa o recorte da tela anterior no controle quadrado. IWindowSession 6 lê as seis palavras finais antes de aceitar o relayout. A falta de uma a seis palavras mantém a janela inalterada. Na primeira passagem 132619.F1DG9MDV o teste de réplicas de pacote falhou com WouldBlock. O controle isolado 132656.edUtMEqW e a repetição integral unitária sem alterações passaram. Hipótese de descritor herdado antes de exec como na AET-149, sem atribuição definitiva ou relaxamento do lock.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (710 passaram e doze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 132619.YqJ6Whfr, 132656.uvjAsFVo, 132643.7TihKH92 e 132648.Yp1neqLP. Saídas zero. Sem boot ou aceite.
+
+## Geometria da janela em relayout assíncrono (G12.5v)
+
+No modelo local, os pedidos síncronos e assíncronos atualizam a região de entrada da mesma superfície sem reduzir o display lógico ou reenviar o foco. Um destino com a extensão anterior é recusado.
+
+Android 15 r1 · IWindowSession.aidl:115–133, ViewRootImpl.java:9199–9268, WindowManagerService.java:2332–2349 e WindowLayout.java:178–265. A via 7 é unidirecional. Exige identidade da sessão, UID, PID Binder zero e layout anterior. Preserva o token, tipo, escala e origem. Ignora sequência antiga. Recorte explícito limitado ao pedido de FrameworkProbe.java:61–63, TOP LEFT dentro da área integral. O pacote 8 de android_window.swift passa pelo apresentador e pela fila do produtor. A fila distinguiu o pedido do recibo antes desta alteração e continua bloqueando o gesto até a resposta.
+
+Parcelas r1 do Counter 54, 61, 64 e 70, com tamanhos e sequência sintéticos. Área 1200×2667 → quadrada → 1200×750 → integral sobre display 1080×2400. Controles para sessão, tamanho, sequência e destino antigo. Pendente na etapa D verificar pixels, gesto e recibo em ambas as escalas. Sem atribuir à mudança de tamanho o encerramento relatado no build 66.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (711 passaram e doze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 133116.VytKXrFh, 133116.1luP8qwd, 133140.jrSOdHQS e 133146.dXmofSyR. Saídas zero. Sem boot ou aceite.

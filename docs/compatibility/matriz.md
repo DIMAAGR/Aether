@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5v](../../tasks/evidencias/169/janelas-g12.md) · No modelo local, os pedidos síncronos e assíncronos atualizam a região de entrada da mesma superfície sem reduzir o display lógico ou reenviar o foco.
+
 [AET-169 · G12.5u](../../tasks/evidencias/169/janelas-g12.md) · O painel de entrada compara o recorte de tela inteira com a geometria vinculada ao latch.
 
 [AET-169 · G11.1](../../tasks/evidencias/169/hibrido-g11.md) · Hybrid e SystemServer compartilham a política de produto nas onze linhas B2 revistas.
