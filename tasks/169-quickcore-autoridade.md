@@ -257,7 +257,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - ativar o registro com a autorização da composição no supervisor;
     - rotear os códigos de sessão para `WindowSessions`, com o contador de nós do compositor;
     - [G12.5f no modelo](evidencias/169/janelas-g12.md). Derivar a admissão remota do Start, conferir a mesma identidade do attach, escala e geometria de bind e launch. Recusar troca de PID no aviso de primeiro desenho e duplicata. Usar captura G9 e controles de plano divergente.
-    - levar o `drawn` ao `window_drawn` da autoridade de atividades;
+    - [G12.5i no modelo](evidencias/169/janelas-g12.md). Levar o primeiro desenho ao dono da atividade pelo token retido, sem outra fila. Conferir nó, SID, UID, entrega oneway e PID do processo da janela. Recusar outro emissor, forma inválida ou repetição sem alterar a sequência G9.
     - admitir os processos iniciados com o fator do `CompatibilityInfo`;
     - [G12.5e no modelo](evidencias/169/janelas-g12.md). Restringir a resposta com `input_channel` (G9.9.3b.3) ao par de principais da composição. Validar chamada e resposta, app distinto, sentido, oneway, código e interface. Manter o padrão do domínio original e as verificações de descritores. Ligar a seleção somente com a admissão real.
 

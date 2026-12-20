@@ -59,3 +59,11 @@ Na verificação de G12.5h, 234732.IUQs7qgn apontou a ausência de uso no alvo d
 A autoridade pode publicar a referência de janela e retê-la até o envio de bindApplication. O proprietário continua sendo o compositor. O teste de transferência confere o retorno ao nó original após passar pelo publicador e pelo manager, a negativa de transferência e a expiração após release. A composição real ainda deve chamar publish_window antes de attach e cancelar a sessão em falha.
 
 19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (603 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 234805.mlVNmBoT, 234805.Aosjk4Px, 234842.JdTkUpxY e 234850.rYgUenNj. Saídas zero. Sem boot ou aceite.
+
+Inspeção local complementar 234835.hvV8AYcy, mesmo evaluator e hashes. A política permite binder call do compositor ao SID de sistema e binder transfer desse SID ao app 10009. No primeiro ensaio local de G12.5i, rustfmt 235000.RSaXTGbu passou. O gravador de testes tentou mover bytes de um Parcel que implementa Drop (235001.0kuxa2FA, 235008.8tFniVej, 235016.ywLZdIRD, código 101). O controle passou a ler o PID por empréstimo.
+
+## Primeiro desenho pelo token (G12.5i)
+
+O gerente usa o handle retido do token da atividade para um único aviso Binder oneway após mostrar a janela. Sem thread adicional. A autoridade confere o nó, a origem do compositor, PID zero do transporte e PID do app na mensagem antes de emitir os dois callbacks da captura G9. O teste cobre SID, UID, PID, forma e duplicação. Integração de processos pendente.
+
+19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (604 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235029.L8CkmQ2H, 235029.bsroDRan, 235106.ZkPB6Gnm e 235113.lAByQI7v. Saídas zero. Sem boot ou aceite.

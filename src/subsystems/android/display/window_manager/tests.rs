@@ -13,6 +13,7 @@ const TYPE_HANDLE: u32 = 0x7368_2a85;
 
 #[derive(Default)]
 struct Recorder {
+    sent: RefCell<Vec<(u32, u32, u32)>>,
     watched: RefCell<Vec<u32>>,
     forgotten: RefCell<Vec<(u32, bool)>>,
 }
@@ -28,8 +29,14 @@ impl App for Recorder {
         Ok(())
     }
 
-    fn send(&self, _handle: u32, _code: u32, _parcel: Parcel) -> io::Result<()> {
-        unreachable!("the window manager sends nothing yet")
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        assert!(parcel.offsets.is_empty());
+        self.sent.borrow_mut().push((
+            handle,
+            code,
+            u32::from_le_bytes(parcel.bytes.as_slice().try_into().unwrap()),
+        ));
+        Ok(())
     }
 }
 
@@ -383,4 +390,43 @@ fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     assert!(read.is_empty());
     assert!(offer(&request).is_err());
     assert_eq!(*app.watched.borrow(), [17]);
+}
+
+#[test]
+fn the_first_draw_goes_to_the_retained_activity_handle_once() {
+    let app = Recorder::default();
+    let mut manager = WindowManager::new(&app, NODE, 1.);
+    let start = crate::android::activity::authority::captured_start();
+    manager
+        .admit(Process::from_start(&start, display(), 17).unwrap())
+        .unwrap();
+    let mut windows = WindowAuthority::default();
+    let mut next = FIRST_SESSION;
+    let mut compositor = Compositor {
+        windows: &mut windows,
+        display: display(),
+        next_node: &mut next,
+    };
+    let conversation = conversation();
+    let open = conversation
+        .iter()
+        .find(|c| c.code == OPEN_SESSION)
+        .unwrap();
+    let parcel = received(&open.bytes, &open.objects);
+    let request = call(NODE, OPEN_SESSION, PID, &parcel, &open.objects);
+    assert_eq!(
+        exception(&manager.answer(&request, &mut compositor).parcel),
+        0
+    );
+    for (code, id, pid) in [(2, "54", PID), (6, "61", PID), (10, "64", 0), (10, "64", 0)] {
+        let (body, objects) = window_session::tests::translated(id, Some(17));
+        manager.answer(
+            &call(FIRST_SESSION, code, pid, &body, &objects),
+            &mut compositor,
+        );
+    }
+    assert_eq!(
+        *app.sent.borrow(),
+        [(17, crate::android::activity::authority::WINDOW_DRAWN, PID)]
+    );
 }

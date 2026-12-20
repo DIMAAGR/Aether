@@ -213,9 +213,32 @@ fn the_captured_conversation_is_reproduced() {
             // The first draw, as the session authority will report it.
             if captured.code == SCHEDULE_ENTER_ANIMATION_COMPLETE {
                 let before = app.sent.borrow().len();
-                authority.window_drawn(PID + 1);
+                let mut draw = Call {
+                    node: ACTIVITY_TOKEN,
+                    code: WINDOW_DRAWN,
+                    uid: UID,
+                    pid: 0,
+                    security_context: b"u:r:surfaceflinger:s0\0",
+                    parcel: &PID.to_le_bytes(),
+                    objects: &[],
+                };
+                authority.oneway(&draw);
+                draw.uid = 1000;
+                draw.security_context = b"u:r:system_server:s0\0";
+                authority.oneway(&draw);
+                draw.security_context = b"u:r:surfaceflinger:s0\0";
+                draw.pid = PID;
+                authority.oneway(&draw);
+                draw.pid = 0;
+                draw.parcel = &[];
+                authority.oneway(&draw);
+                let wrong = (PID + 1).to_le_bytes();
+                draw.parcel = &wrong;
+                authority.oneway(&draw);
                 assert_eq!(app.sent.borrow().len(), before);
-                authority.window_drawn(PID);
+                let expected = PID.to_le_bytes();
+                draw.parcel = &expected;
+                authority.oneway(&draw);
             }
             continue;
         }

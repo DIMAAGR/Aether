@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.5i** sobre `fd33fcf2`. [Primeiro desenho pelo token](../../tasks/evidencias/169/janelas-g12.md), 604 aprovados e oito ignorados. Retirar o empréstimo prolongado de Start no compositor. Manter somente os dados da janela enquanto a autoridade de atividades consome o plano.
+
 19/12 · **G12.5h** sobre `99555d6a`. [Publicação da referência remota](../../tasks/evidencias/169/janelas-g12.md), 603 aprovados e oito ignorados. Usar o próprio token como destino da notificação de desenho, com identidade do compositor e sem fila paralela.
 
 19/12 · **G12.5g** sobre `c97706b3`. [Roteamento no compositor](../../tasks/evidencias/169/janelas-g12.md), 601 aprovados e oito ignorados. Implementar a ponta de publicação e a retenção de window no vínculo, sem depender de consulta pelo app.

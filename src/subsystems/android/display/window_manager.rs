@@ -252,9 +252,21 @@ impl<'a, A: App> WindowManager<'a, A> {
             && !matches!(call.code, PING | INTERFACE)
             && self.reply_flags(call.node, call.code) == 0
         {
-            return self
+            let answer = self
                 .windows
                 .answer((session.uid, session.pid), call, compositor);
+            if let Some(pid) = answer.drawn
+                && let Some(process) = self.windows.process(session.uid, pid)
+                && let crate::android::binder::wire::Binder::Handle(token) = process.activity_token
+                && let Err(error) = self.app.send(
+                    token,
+                    crate::android::activity::authority::WINDOW_DRAWN,
+                    Parcel::new(pid.to_le_bytes().to_vec(), Vec::new()),
+                )
+            {
+                eprintln!("window-manager: first draw notification failed: {error}");
+            }
+            return answer;
         }
         Answer {
             parcel: self.control(call, compositor),

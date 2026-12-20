@@ -61,7 +61,10 @@ pub(in crate::subsystems::android::display) fn received(id: &str) -> (Vec<u8>, V
     translated(id, None)
 }
 
-fn translated(id: &str, remote: Option<u32>) -> (Vec<u8>, Vec<u64>) {
+pub(in crate::subsystems::android::display) fn translated(
+    id: &str,
+    remote: Option<u32>,
+) -> (Vec<u8>, Vec<u64>) {
     let (mut bytes, objects) = line(id, "request");
     for &offset in &objects {
         let at = offset as usize;

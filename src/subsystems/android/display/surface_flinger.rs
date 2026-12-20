@@ -76,14 +76,12 @@ pub(crate) struct HostedWindows<'a> {
     pub(crate) start: &'a Start,
     pub(crate) animator_scale: f32,
     pub(crate) publisher_pid: u32,
-    pub(crate) drawn: &'a mut dyn FnMut(u32),
 }
 
 struct ManagedWindows<'a> {
     pending: Option<&'a Start>,
     publisher_pid: u32,
     manager: WindowManager<'a, HostService>,
-    drawn: &'a mut dyn FnMut(u32),
 }
 
 pub(crate) fn serve(
@@ -103,7 +101,6 @@ pub(crate) fn serve(
             manager: WindowManager::new(&binder, root, hosted.animator_scale),
             pending: Some(hosted.start),
             publisher_pid: hosted.publisher_pid,
-            drawn: hosted.drawn,
         }))
     } else {
         None
@@ -284,9 +281,6 @@ impl Service for SurfaceFlinger<'_> {
                     next_node: &mut self.next_connection,
                 },
             );
-            if let Some(pid) = answer.drawn {
-                (hosted.drawn)(pid);
-            }
             return answer.parcel;
         }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {

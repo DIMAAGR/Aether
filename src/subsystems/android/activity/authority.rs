@@ -40,6 +40,8 @@ pub(crate) const ACTIVITY_MANAGER_NODE: u64 = NODE;
 pub(crate) const ACTIVITY_TASK_MANAGER_NODE: u64 = 2;
 pub(crate) const CONTROLLER_NODE: u64 = 3;
 pub(crate) const ACTIVITY_TOKEN: u64 = 4;
+// Private notification on the activity token, never on IActivityManager.
+pub(crate) const WINDOW_DRAWN: u32 = u32::from_be_bytes(*b"_AWD");
 const ASSIST_TOKEN: u64 = 5;
 const SHAREABLE_TOKEN: u64 = 6;
 const CALLER_INFO_TOKEN: u64 = 7;
@@ -537,6 +539,19 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn oneway(&mut self, call: &Call<'_>) {
+        if call.node == ACTIVITY_TOKEN && call.code == WINDOW_DRAWN {
+            if call.uid == 1000
+                && call.pid == 0
+                && call.security_context == b"u:r:surfaceflinger:s0\0"
+                && call.objects.is_empty()
+                && let Ok(bytes) = call.parcel.try_into()
+            {
+                self.window_drawn(u32::from_le_bytes(bytes));
+            } else {
+                eprintln!("activity-authority: rejected window draw notification");
+            }
+            return;
+        }
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let accepted = call.node == CONTROLLER_NODE
             && call.uid == self.start.uid
