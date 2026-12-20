@@ -18,7 +18,7 @@ use crate::android::{
         parcel_info::{ApplicationInfo, ProviderInfo},
         system_config::CompatChanges,
     },
-    settings::{SettingsAuthority, core_settings::BindingSettings},
+    settings::SettingsAuthority,
 };
 use crate::platforms::{confinement, unix_rights};
 use std::os::{
@@ -201,9 +201,12 @@ impl InitialActivity {
         manifest: &Manifest,
         info: ApplicationInfo,
         changes: CompatChanges,
-        binding: BindingSettings,
-        settings: (ProviderInfo, SettingsAuthority),
+        session: regime::SessionSettings,
     ) -> io::Result<Self> {
+        let regime::SessionSettings {
+            binding,
+            provider: settings,
+        } = session;
         profile.configuration.font_scale = binding.font_scale;
         profile.configuration.font_weight_adjustment = binding.font_weight_adjustment;
         profile.configuration.grammatical_gender =
@@ -467,8 +470,10 @@ mod tests {
                 &manifest,
                 plan.bind.info,
                 plan.bind.changes,
-                crate::android::settings::core_settings::captured_binding(),
-                plan.settings.unwrap(),
+                regime::SessionSettings {
+                    binding: crate::android::settings::core_settings::captured_binding(),
+                    provider: plan.settings.unwrap(),
+                },
             )
         };
         let now = |clock| -> io::Result<i64> {

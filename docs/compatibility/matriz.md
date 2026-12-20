@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.3c](../../tasks/evidencias/169/settings-g12.md) · A preparação da sessão visual instalada reúne a projeção do vínculo, a autoridade da tabela Global e os metadados do provedor fixado na imagem antes de compor a atividade.
+
 [AET-169 · G12.3b](../../tasks/evidencias/169/settings-g12.md) · O nó anônimo de Settings só atende o processo ligado após a emissão autorizada do holder na operação 30 da autoridade de atividades.
 
 [AET-169 · G12.4r](../../tasks/evidencias/169/vinculo-g12.md) · O perfil de vínculo obtém escala e peso de fonte das mesmas tabelas da sessão que produzem o Bundle, sem adicionar essas chaves ao Bundle.

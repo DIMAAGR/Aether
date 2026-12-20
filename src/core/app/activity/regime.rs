@@ -4,7 +4,14 @@ use super::{
     AdmittedApp, LaunchLogs, app_snapshot, catalog, package_cache, process, system_profile,
     visual_request, volume, workspace,
 };
-use crate::android::{package, permissions::Permissions};
+use crate::android::{
+    package::{
+        self,
+        parcel_info::{ApplicationInfo, ProviderInfo},
+    },
+    permissions::Permissions,
+    settings::{SettingsAuthority, core_settings::BindingSettings},
+};
 use std::{fs, io, os::unix::fs::DirBuilderExt};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -125,14 +132,8 @@ pub(super) fn quickcore(
     }
     // Same source as guest CLOCK_MONOTONIC in linux::clock. A host
     // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
-    let (seconds, nanos) = process::clock_time(process::Clock::Monotonic)?;
-    let info = package::app_info::application_info(
-        &apk.manifest,
-        &state,
-        0,
-        clock_millis(seconds, nanos)?,
-    )
-    .map_err(|e| io::Error::new(e.kind(), format!("quickcore · ApplicationInfo: {e}")))?;
+    let info = package::app_info::application_info(&apk.manifest, &state, 0, uptime_millis()?)
+        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · ApplicationInfo: {e}")))?;
     let changes = system_profile::compat_changes(info.target_sdk_version)
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · compatibilidade: {e}")))?;
     if logs == LaunchLogs::Full {
@@ -176,25 +177,22 @@ pub(super) fn quickcore(
             format!("quickcore · tabelas de configurações: {e}"),
         )
     })?;
-    let settings =
-        crate::android::settings::SettingsAuthority::for_application(tables.global, &info)?;
-    let binding = settings
-        .binding_settings(
-            &tables.secure,
-            &tables.system,
-            &tables.config,
-            &system_profile::core_defaults()?,
+    let session = SessionSettings::prepare(tables, &info).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("quickcore · configurações de vínculo: {e}"),
         )
-        .map_err(|e| {
-            io::Error::new(
-                e.kind(),
-                format!("quickcore · configurações de vínculo: {e}"),
-            )
-        })?;
+    })?;
     if logs == LaunchLogs::Full {
         println!(
-            "quickcore · coreSettings · {} entradas para o vínculo",
-            binding.core.len()
+            "quickcore · coreSettings · {} entradas para o vínculo · provedor {}",
+            session.binding.core.len(),
+            session
+                .provider
+                .0
+                .authority
+                .as_deref()
+                .ok_or(io::ErrorKind::InvalidData)?
         );
     }
     Err(io::Error::new(
@@ -204,6 +202,40 @@ pub(super) fn quickcore(
             app.package()
         ),
     ))
+}
+
+/// Prepared together so the process cannot receive another session's
+/// table in place of the one used to project its binding.
+pub(super) struct SessionSettings {
+    pub(super) binding: BindingSettings,
+    pub(super) provider: (ProviderInfo, SettingsAuthority),
+}
+
+impl SessionSettings {
+    pub(super) fn prepare(
+        tables: volume::SettingsTables,
+        info: &ApplicationInfo,
+    ) -> io::Result<Self> {
+        let settings = SettingsAuthority::for_application(tables.global, info)?;
+        let binding = settings.binding_settings(
+            &tables.secure,
+            &tables.system,
+            &tables.config,
+            &system_profile::core_defaults()?,
+        )?;
+        // This visual profile offers the pinned provider. No Binder call
+        // opens its APK, and no generation region is needed to offer it.
+        let provider = system_profile::settings_provider(uptime_millis()?)?;
+        Ok(Self {
+            binding,
+            provider: (provider, settings),
+        })
+    }
+}
+
+pub(super) fn uptime_millis() -> io::Result<i64> {
+    let (seconds, nanos) = process::clock_time(process::Clock::Monotonic)?;
+    clock_millis(seconds, nanos)
 }
 
 pub(super) fn clock_millis(seconds: i64, nanos: i64) -> io::Result<i64> {
@@ -234,6 +266,27 @@ fn installed_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_refuse_a_system_identity_before_reading_the_profile() {
+        let tables = volume::SettingsTables {
+            global: Default::default(),
+            system: Default::default(),
+            secure: Default::default(),
+            config: Default::default(),
+        };
+        let mut info = crate::android::activity::authority::captured_start()
+            .bind
+            .info;
+        info.uid = 1000;
+        assert_eq!(
+            SessionSettings::prepare(tables, &info)
+                .err()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
 
     #[test]
     fn application_timestamp_truncates_to_guest_uptime_millis() {

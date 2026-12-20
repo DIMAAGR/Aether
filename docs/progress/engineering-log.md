@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Settings composition G12.3c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · The installed visual profile prepares one provider and binding projection. One separate pinned image control passed (050435.hlgXOJlJ), including uptime bounds and structural equality. 630 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Settings composition G12.3b (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/settings-g12.md) · Both checks passed 629 tests. Replaced byte mutations with typed requests asserting each refusal before replaying the three settings reads. 629 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

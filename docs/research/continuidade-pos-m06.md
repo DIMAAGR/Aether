@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.3c** sobre `574fde27`. [Oferta de Settings na sessão visual](../../tasks/evidencias/169/settings-g12.md), 630 aprovados e oito ignorados. G12.2 · conectar a autoridade de permissões à operação 257 com identidade autenticada e recusas explícitas.
+
 20/12 · **G12.3b** sobre `245f850f`. [Aquisição explícita do provedor](../../tasks/evidencias/169/settings-g12.md), 629 aprovados e oito ignorados. G12.3c · compor a oferta da imagem antes do atendimento, mantendo a aquisição no pedido 30.
 
 20/12 · **G12.4r** sobre `a079c934`. [Preferências de fonte da sessão](../../tasks/evidencias/169/vinculo-g12.md), 629 aprovados e oito ignorados. Encaminhamento corrigido na G12.3b. O pedido Binder não abre arquivos.

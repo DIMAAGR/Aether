@@ -101,6 +101,14 @@ pub(super) fn compat_changes(
     )
 }
 
+fn system_image() -> io::Result<File> {
+    package_cache::directory(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/m05-aosp-profile")
+            .join(package_cache::SYSTEM),
+    )
+}
+
 /// Only platform partitions may supply split permissions. This product
 /// publishes one system XML from the image and the rest from the Store.
 /// Feature discovery is a separate operation and needs the device state.
@@ -108,8 +116,7 @@ pub(super) fn split_permissions()
 -> io::Result<Vec<crate::android::package::system_config::SplitPermission>> {
     use crate::android::package::system_config::{Collector, Partition};
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-    let system =
-        package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::SYSTEM))?;
+    let system = system_image()?;
     let store = package_cache::directory(&base.join("store/sha256"))?;
     let mut collector = Collector::default();
     collector.read(
@@ -179,12 +186,7 @@ pub(super) fn core_defaults() -> io::Result<crate::android::settings::core_setti
 }
 
 /// Read only when composing the settings authority, from the owned image.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "QuickCore composition AET-169 G12")
-)]
 pub(super) fn settings_provider(
-    system: &File,
     timestamp: i64,
 ) -> io::Result<crate::android::package::parcel_info::ProviderInfo> {
     use crate::android::package::app_info::{self, SETTINGS_APK};
@@ -196,7 +198,7 @@ pub(super) fn settings_provider(
         return Err(BAD.into());
     };
     let mut apk = Vec::new();
-    source(system, SETTINGS_APK)?
+    source(&system_image()?, SETTINGS_APK)?
         .take(MAX + 1)
         .read_to_end(&mut apk)?;
     if apk.len() as u64 > MAX {
@@ -316,13 +318,29 @@ mod tests {
     #[test]
     #[ignore = "requires the pinned AOSP system image"]
     fn settings_provider_matches_the_captured_holder() -> io::Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target/m05-aosp-profile")
-            .join(package_cache::SYSTEM);
-        let system = package_cache::directory(&root)?;
         let expected = crate::android::activity::authority::captured_settings();
         let timestamp = expected.component.application.create_timestamp;
-        assert_eq!(settings_provider(&system, timestamp)?, expected);
+        assert_eq!(settings_provider(timestamp)?, expected);
+        let tables = volume::SettingsTables {
+            global: Default::default(),
+            system: Default::default(),
+            secure: Default::default(),
+            config: Default::default(),
+        };
+        let app = crate::android::activity::authority::captured_start()
+            .bind
+            .info;
+        let before = regime::uptime_millis()?;
+        let session = regime::SessionSettings::prepare(tables, &app)?;
+        let (mut actual, authority) = session.provider;
+        assert!(
+            (before..=regime::uptime_millis()?)
+                .contains(&actual.component.application.create_timestamp)
+        );
+        actual.component.application.create_timestamp = timestamp;
+        assert_eq!(actual, expected);
+        assert_eq!(authority.animator_duration_scale()?, 1.);
+        assert!(session.binding.system_terms_enabled);
         Ok(())
     }
 
