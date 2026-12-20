@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Observe same-task stop and return with a two-Activity Android probe (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). An owned API 35 instrumentation APK confirmed stop, save and same-instance restart before the second Activity was destroyed. Five local reader tests passed. This is a reference, not QuickCore validation.
+
 ### AET-169 · Track managed tethering consumers without requiring them at direct startup (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Three archived sessions showed 41, 42 and 313 unanswered managed lookups. Five Rust and 16 offline tests passed along with both Clippy profiles. No network capability was added.
