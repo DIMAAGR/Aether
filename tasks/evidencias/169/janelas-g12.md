@@ -51,3 +51,11 @@ O processo da janela usa a identidade validada também por attach, a escala de C
 O compositor pode atender a raiz e as sessões de janela com a mesma cena e contador mediante composição explícita. O modelo confere o publicador e a referência traduzida. A retirada do display libera sessões, callbacks e token uma vez. Cookies de listener separados. O supervisor ainda passa None. Nenhum registro novo ativo.
 
 19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (601 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 234505.KpKY8T9j, 234505.zm7JoR3a, 234544.DgeFiiZW e 234553.N2mDJOz6. Saídas zero. Sem boot ou aceite.
+
+Na verificação de G12.5h, 234732.IUQs7qgn apontou a ausência de uso no alvo de testes. Clippy da biblioteca 234753.FWF6kPcL passou. Acrescentados controles na fronteira Binder, inclusive recusa de publicação duplicada ou identidade alterada antes de consultar o compositor. O teste de transferência usa endpoints em memória e a identidade de sistema como controle de representação. Não executa o Service Manager nem concede SID ao QuickCore.
+
+## Publicação da referência remota (G12.5h)
+
+A autoridade pode publicar a referência de janela e retê-la até o envio de bindApplication. O proprietário continua sendo o compositor. O teste de transferência confere o retorno ao nó original após passar pelo publicador e pelo manager, a negativa de transferência e a expiração após release. A composição real ainda deve chamar publish_window antes de attach e cancelar a sessão em falha.
+
+19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (603 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 234805.mlVNmBoT, 234805.Aosjk4Px, 234842.JdTkUpxY e 234850.rYgUenNj. Saídas zero. Sem boot ou aceite.

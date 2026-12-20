@@ -21,7 +21,7 @@ use crate::subsystems::android::{
     activity::authority::App,
     binder::{
         Parcel, STATUS_CODE,
-        host_service::{Call, push_binder},
+        host_service::{Call, HeldHandle, HostService, push_binder},
         wire::{Reader, Writer},
     },
 };
@@ -31,6 +31,25 @@ use std::io;
 // original Service Manager authorizes the publisher of the returned node.
 pub(super) const OFFER_WINDOW: u32 = u32::from_be_bytes(*b"_AWW");
 pub(super) const OFFER_DESCRIPTOR: &str = "aether.private.WindowOffer";
+
+/// Called once by the authorized activity endpoint before attachment.
+/// Neither endpoint assumes the other endpoint's handle numbers.
+pub(crate) fn publish(publisher: &HostService) -> io::Result<HeldHandle<'_>> {
+    let mut request = Writer::default();
+    let mut objects = Vec::new();
+    request.interface(OFFER_DESCRIPTOR);
+    push_binder(
+        &mut request,
+        &mut objects,
+        crate::android::activity::authority::ACTIVITY_TOKEN,
+    );
+    publisher.publish_child(
+        super::surface_flinger::NAME,
+        OFFER_WINDOW,
+        &Parcel::new(request.bytes, objects),
+        "window",
+    )
+}
 
 pub(crate) const DESCRIPTOR: &str = "android.view.IWindowManager";
 

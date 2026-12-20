@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5h](../../tasks/evidencias/169/janelas-g12.md) · A autoridade pode publicar a referência de janela e retê-la até o envio de bindApplication.
+
 [AET-169 · G12.5g](../../tasks/evidencias/169/janelas-g12.md) · O compositor pode atender a raiz e as sessões de janela com a mesma cena e contador mediante composição explícita.
 
 [AET-169 · G12.5f](../../tasks/evidencias/169/janelas-g12.md) · O processo da janela usa a identidade validada também por attach, a escala de CompatibilityInfo e a configuração do lançamento.

@@ -22,7 +22,7 @@ use super::{
 use crate::subsystems::android::{
     binder::{
         Parcel, STATUS_CODE,
-        host_service::{Call, HostService, NODE, Service, push_binder},
+        host_service::{Call, HeldHandle, HostService, NODE, Service, push_binder},
         wire::{Reader, Writer},
     },
     package::{
@@ -163,6 +163,8 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     state: State,
     thread: Option<u32>,
     window_drawn: bool,
+    // The app receives the translated node in bindApplication.
+    window: Option<HeldHandle<'a>>,
     check_permission: CheckPermission<'a>,
 }
 
@@ -190,6 +192,30 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
     }
 }
 
+impl ActivityAuthority<'_, HostService> {
+    pub(crate) fn publish_window(&mut self) -> io::Result<()> {
+        if self.state != State::Starting || !self.start.valid_target() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if self
+            .start
+            .bind
+            .services
+            .iter()
+            .any(|(name, _)| name == "window")
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let window = crate::android::display::window_manager::publish(self.app)?;
+        self.start
+            .bind
+            .services
+            .push(("window".into(), window.handle()));
+        self.window = Some(window);
+        Ok(())
+    }
+}
+
 impl<'a, A: App> ActivityAuthority<'a, A> {
     pub(crate) fn new(app: &'a A, start: Start, check_permission: CheckPermission<'a>) -> Self {
         Self {
@@ -198,6 +224,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             state: State::Starting,
             thread: None,
             window_drawn: false,
+            window: None,
             check_permission,
         }
     }
@@ -258,6 +285,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         // The outbound parcel now owns the reference through delivery.
         self.start.font_map = None;
         self.send(bind::BIND_APPLICATION, parcel);
+        if self.window.take().is_some() {
+            self.start
+                .bind
+                .services
+                .retain(|(name, _)| name != "window");
+        }
         self.set_process_state(PROCESS_STATE_CACHED_EMPTY);
         Ok(())
     }

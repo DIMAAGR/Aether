@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.5h** sobre `99555d6a`. [Publicação da referência remota](../../tasks/evidencias/169/janelas-g12.md), 603 aprovados e oito ignorados. Usar o próprio token como destino da notificação de desenho, com identidade do compositor e sem fila paralela.
+
 19/12 · **G12.5g** sobre `c97706b3`. [Roteamento no compositor](../../tasks/evidencias/169/janelas-g12.md), 601 aprovados e oito ignorados. Implementar a ponta de publicação e a retenção de window no vínculo, sem depender de consulta pelo app.
 
 19/12 · **G12.5f** sobre `14d634fb`. [Janela derivada do lançamento](../../tasks/evidencias/169/janelas-g12.md), 599 aprovados e oito ignorados. Compor window no serviço do compositor somente com admissão explícita e separar os cookies de morte.

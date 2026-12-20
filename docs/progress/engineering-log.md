@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Window composition G12.5h (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The publisher pins the remote window handle before freeing the reply slot. In-memory Binder controls covered ownership, denied transfer, expiration, invalid start and duplicate publication. 603 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Window composition G12.5g (19/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The pinned policy denies window registration to SurfaceFlinger and direct lookup to the visual app. The optional receiver now exports its node to the admitted publisher, with separate death cookies and display withdrawal. Supervisor activation remains pending. 601 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

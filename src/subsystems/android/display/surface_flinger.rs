@@ -17,7 +17,7 @@ use crate::{
 use presentation::Queue;
 use std::{collections::BTreeMap, io, os::fd::AsFd, os::unix::net::UnixStream};
 
-const NAME: &str = "SurfaceFlingerAIDL";
+pub(super) const NAME: &str = "SurfaceFlingerAIDL";
 const COMPOSER: &str = "android.gui.ISurfaceComposer";
 const LEGACY: &str = "android.ui.ISurfaceComposer";
 const CONNECTION: &str = "android.gui.ISurfaceComposerClient";

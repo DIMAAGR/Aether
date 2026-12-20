@@ -306,10 +306,42 @@ impl HostService {
             .i32(flags)
             .i64(node as i64)
             .i64(node as i64)
-            .i32(stability as i32)
+            .i32(stability as i32);
+        self.register_object(request, vec![offset])
+    }
+
+    // The publisher and the owner are distinct Binder endpoints. Keep the
+    // original caller for addService and pass the translated child unchanged.
+    pub(crate) fn publish_child(
+        &self,
+        owner: &str,
+        code: u32,
+        request: &Parcel,
+        name: &str,
+    ) -> io::Result<HeldHandle<'_>> {
+        let service = self.lookup(owner)?;
+        let child = self.request_handle(service.handle(), code, request)?;
+        if child.handle() == service.handle() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let (request, offsets) = Self::remote_registration(name, child.handle());
+        self.register_object(request, offsets)?;
+        Ok(child)
+    }
+
+    fn remote_registration(name: &str, handle: u32) -> (Writer, Vec<u64>) {
+        let mut request = Writer::default();
+        let mut offsets = Vec::new();
+        request.interface("android.os.IServiceManager").string(name);
+        request.handle(&mut offsets, handle);
+        (request, offsets)
+    }
+
+    fn register_object(&self, mut request: Writer, offsets: Vec<u64>) -> io::Result<()> {
+        request
             .i32(0) // allowIsolated
             .i32(DUMP_PRIORITY_DEFAULT);
-        let parcel = Parcel::new(request.bytes, vec![offset]);
+        let parcel = Parcel::new(request.bytes, offsets);
         let reply = self
             .0
             .transact(SLOT, SERVICE_MANAGER, ADD_SERVICE, &parcel)?;
@@ -333,12 +365,20 @@ impl HostService {
     fn lookup_with(&self, name: &str, code: u32) -> io::Result<HeldHandle<'_>> {
         let mut request = Writer::default();
         request.interface("android.os.IServiceManager").string(name);
-        let result = self.0.transact_parcel(
-            HELD_SLOT,
+        self.request_handle(
             SERVICE_MANAGER,
             code,
             &Parcel::new(request.bytes, Vec::new()),
-        )?;
+        )
+    }
+
+    fn request_handle(
+        &self,
+        target: u32,
+        code: u32,
+        request: &Parcel,
+    ) -> io::Result<HeldHandle<'_>> {
+        let result = self.0.transact_parcel(HELD_SLOT, target, code, request)?;
         let held = Self::service_handle(&result).and_then(|handle| self.retain(handle));
         self.domain().free_buffer(HELD_SLOT)?;
         held
@@ -484,5 +524,75 @@ impl HostService {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+    use crate::android::binder::{FixturePrincipal, parcel::Endpoint};
+
+    #[test]
+    fn publication_refuses_existing_window_or_invalid_start_before_lookup() {
+        use crate::android::activity::authority::{ActivityAuthority, captured_start};
+        let (socket, peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let domain = Domain::remote(socket, FixturePrincipal::SystemServer).unwrap();
+        drop(peer);
+        let publisher = HostService(HostClient::new(domain));
+        let mut start = captured_start();
+        let mut duplicate =
+            ActivityAuthority::new(&publisher, captured_start(), Box::new(|_, _, _| -1));
+        assert_eq!(
+            duplicate.publish_window().unwrap_err().kind(),
+            ErrorKind::AlreadyExists
+        );
+        start.bind.services.retain(|(name, _)| name != "window");
+        start.uid += 1;
+        let mut invalid = ActivityAuthority::new(&publisher, start, Box::new(|_, _, _| -1));
+        assert_eq!(
+            invalid.publish_window().unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        );
+    }
+
+    #[test]
+    fn the_manager_receives_the_compositor_node_through_the_publisher() {
+        let owner = Endpoint::new(32, FixturePrincipal::SurfaceFlinger, None);
+        let publisher = Endpoint::new(33, FixturePrincipal::SystemServer, None);
+        let manager = Endpoint::new(34, FixturePrincipal::ServiceManager, None);
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.i32(0);
+        push_binder(&mut w, &mut objects, 5);
+        let mut reply = Parcel::new(w.bytes, objects);
+        assert!(HostService::service_handle(&reply).is_err());
+        reply
+            .transfer(&owner, 32, &publisher, |_| Ok(true))
+            .unwrap();
+        let handle = HostService::service_handle(&reply).unwrap();
+        publisher.change_reference(handle, RETAIN).unwrap();
+        drop(reply);
+        let (w, offsets) = HostService::remote_registration("window", handle);
+        let mut call = Parcel::new(w.bytes, offsets);
+        assert!(
+            call.transfer(&publisher, 33, &manager, |_| Ok(false))
+                .is_err()
+        );
+        call.transfer(&publisher, 33, &manager, |_| Ok(true))
+            .unwrap();
+        call.transfer(&manager, 34, &owner, |_| Ok(true)).unwrap();
+        let mut read = Reader::with_objects(&call.bytes, &call.offsets);
+        read.interface("android.os.IServiceManager").unwrap();
+        assert_eq!(read.string().unwrap(), "window");
+        assert_eq!(read.nullable_local_binder().unwrap(), Some(5));
+        assert!(read.is_empty());
+        publisher.change_reference(handle, RELEASE).unwrap();
+        let (w, offsets) = HostService::remote_registration("window", handle);
+        let mut expired = Parcel::new(w.bytes, offsets);
+        assert!(
+            expired
+                .transfer(&publisher, 33, &manager, |_| Ok(true))
+                .is_err()
+        );
     }
 }
