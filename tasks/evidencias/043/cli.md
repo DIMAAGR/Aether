@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Canal de eventos no build 69
+
+20/12/2026 · 0.8.1+69, macOS ARM64. A especialização da AET-170 agora imprime `art: visual target=` no worker de referência. Os consumidores continuam exigindo os quatro eventos e a confirmação de cada redimensionamento. O DEX visual 01af4a4d e a CLI devem ser atualizados juntos. [Coleta original](../169/vinculo-g12.md) reprovada. Em D repetir com e sem --bench, conferir falhas fatais mesmo com --no-evidence e investigar a resposta incompleta separadamente.
+
+evidence-run · javac 25 e d8 36.1.0 130518.3ZWMhKGv, build-direct visual com hashes fixos 130528.IYkSKNrp, rustfmt recorte 130531.286au848, CLI 7 testes 130531.mH0kxubN, builds dashboard e CLI 130552.PraZLF9O e 130554.RJizSolu, versões 130557.vE6TKGZl e 130557.yzg86mgi, PTY 130557.qc7J3zo9. Python visual_layout, visual_ownership, hosted_launch, counter_clicks (36) 130604.sYMpcsKg, 130604.6UK9pRDf, 130604.0ZElraW2, 130605.ucj1MTzt. Biblioteca 705 passaram, 11 ignorados 130605.lrFU1qeF. Clippy com e sem keystore 130629.kiqPL2co e 130637.U0UgSums. Dashboard 29 testes e Clippy 130641.CGTFR6ti e 130644.PU1LDRVG. Saídas zero, sem boot.
+
 ## Retenção da CLI no build 68
 
 20/12/2026, macOS ARM64, versão 0.8.0+68 (ADR 078). Evidências locais por evidence-run, na ordem rustfmt do recorte, sete testes da CLI, builds dashboard e CLI, versões de ambos (CLI primeiro), PTY do dashboard, biblioteca release keystore (697 aprovados, onze ignorados), Clippy release com e sem keystore, testes do dashboard (29) e Clippy do dashboard. Saídas zero. Identificadores 124213.u49MDtxH, 124213.OWW6pCGQ, 124246.jUJd83kJ, 124250.RJtnEIoh, 124255.9zmasdwS, 124255.aXxjL39L, 124256.okzJ70TF, 124303.FohjeiCM, 124345.4PjdSl6R, 124358.lUWjMNGZ, 124405.Kf96AdW8 e 124409.srAiiCy8. Sem execução Android.

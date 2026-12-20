@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Build 69 (20/12/2026)
+
+[0.8.1+69](../../tasks/evidencias/043/cli.md) · Rebuilt the pinned visual worker with ART output separate from lifecycle events. Both release builds, version checks, PTY, scoped formatting and Clippy passed. Library 705 passed and 11 ignored, CLI 7, dashboard 29 and Python 36 passed. No guest rerun.
+
 ### AET-169 · G12.4ad (20/12/2026)
 
 [SystemServer reference](../../tasks/evidencias/169/vinculo-g12.md) · Build 68 Fossify handoff failed (CLI 3, collector 1). ART diagnostics entered the strict lifecycle stream. Binder reply incomplete and worker priority denied. Recovered the second start request before the initial resume acknowledgement. No acceptance.

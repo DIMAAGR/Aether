@@ -126,7 +126,7 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
         Object runtime = type.getMethod("getRuntime").invoke(null);
         type.getMethod("setTargetSdkVersion", int.class).invoke(runtime, target);
         type.getMethod("setDisabledCompatChanges", long[].class).invoke(runtime, (Object) changes);
-        System.out.println("visual: art target=" + type.getMethod("getTargetSdkVersion").invoke(runtime)
+        System.out.println("art: visual target=" + type.getMethod("getTargetSdkVersion").invoke(runtime)
                 + " disabled=" + java.util.Arrays.toString(changes));
     }
 
