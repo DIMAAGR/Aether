@@ -37,7 +37,6 @@ pub(crate) struct BindApplication {
     /// order the authority found them. Written in `ArrayMap` order.
     pub(crate) services: Vec<(String, u32)>,
     pub(crate) core_settings: Vec<(String, CoreSetting)>,
-    pub(crate) build_serial: String,
     pub(crate) disabled_compat_changes: Vec<i64>,
     pub(crate) loggable_compat_changes: Vec<i64>,
     /// Whether the serialized system font map follows as a file object.
@@ -59,7 +58,12 @@ fn null_binder(writer: &mut Writer) {
 
 impl BindApplication {
     /// The request body and the offsets of its objects.
-    pub(crate) fn write(&self) -> (Vec<u8>, Vec<u64>) {
+    pub(crate) fn write(&self) -> std::io::Result<(Vec<u8>, Vec<u64>)> {
+        // No admitted app needs a legacy serial. Never read a host identifier
+        // or silently substitute UNKNOWN if a future app needs that contract.
+        if self.info.needs_legacy_build_serial() {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
         let mut writer = Writer::default();
         let mut offsets = Vec::new();
         writer
@@ -100,7 +104,7 @@ impl BindApplication {
             })
             .collect();
         bundle::write(&mut writer, settings);
-        writer.string(&self.build_serial);
+        writer.string("unknown"); // android.os.Build.UNKNOWN
         // autofillOptions, contentCaptureOptions.
         writer.i32(0).i32(0);
         long_array(&mut writer, &self.disabled_compat_changes);
@@ -115,7 +119,7 @@ impl BindApplication {
         writer
             .i64(self.start_elapsed_millis)
             .i64(self.start_uptime_millis);
-        (writer.bytes, offsets)
+        Ok((writer.bytes, offsets))
     }
 }
 

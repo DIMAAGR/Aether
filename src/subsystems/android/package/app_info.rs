@@ -153,6 +153,7 @@ const FLAG_MULTIARCH: i32 = 1 << 31;
 const PRIVATE_FLAG_CANT_SAVE_STATE: i32 = 1 << 1;
 const PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE: i32 = 1 << 5;
 const PRIVATE_FLAG_DIRECT_BOOT_AWARE: i32 = 1 << 6;
+const PRIVATE_FLAG_INSTANT: i32 = 1 << 7;
 const PRIVATE_FLAG_RESIZEABLE: i32 = 1 << 10;
 const PRIVATE_FLAG_UNRESIZEABLE: i32 = 1 << 11;
 const PRIVATE_FLAG_RESIZEABLE_VIA_SDK_VERSION: i32 = 1 << 12;
@@ -165,6 +166,15 @@ const PRIVATE_FLAG_CLEAR_ON_FAILED_RESTORE: i32 = 1 << 26;
 const PRIVATE_FLAG_AUDIO_PLAYBACK_CAPTURE: i32 = 1 << 27;
 const PRIVATE_FLAG_LEGACY_EXTERNAL_STORAGE: i32 = 1 << 29;
 const PRIVATE_FLAG_NATIVE_HEAP_POINTER_TAGGING: i32 = 1 << 31;
+
+impl ApplicationInfo {
+    /// r1 ActivityManagerService.attachApplicationLocked uses the legacy
+    /// Build.SERIAL only for non-instant apps targeting an API before P.
+    pub(crate) fn needs_legacy_build_serial(&self) -> bool {
+        self.target_sdk_version < P && self.private_flags & PRIVATE_FLAG_INSTANT == 0
+    }
+}
+
 // ApplicationInfo.privateFlagsExt
 const PRIVATE_FLAG_EXT_PROFILEABLE: i32 = 1 << 0;
 const PRIVATE_FLAG_EXT_ATTRIBUTIONS_USER_VISIBLE: i32 = 1 << 2;

@@ -296,3 +296,32 @@ fn calls_from_elsewhere_or_out_of_order_are_refused() {
     assert_eq!(status(answer(UID, 99, &[], &[])), UNKNOWN_TRANSACTION);
     assert_eq!(app.sent.borrow().len(), 2);
 }
+
+#[test]
+fn an_unavailable_legacy_serial_is_refused_before_watching_the_app() {
+    let conversation = conversation();
+    let mut plan = start(&conversation);
+    plan.bind.info.target_sdk_version = 27;
+    let app = Recorder::default();
+    let mut authority = ActivityAuthority::new(&app, plan, Box::new(|_, _, _| -1));
+    let attach = conversation
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
+        .unwrap();
+    let reply = authority.answer(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        pid: PID,
+        security_context: b"",
+        code: ATTACH_APPLICATION,
+        uid: UID,
+        parcel: &received(&attach.bytes, &attach.objects),
+        objects: &attach.objects,
+    });
+    assert_eq!(
+        i32::from_le_bytes(reply.bytes[..4].try_into().unwrap()),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(app.watched.borrow().is_empty());
+    assert!(app.sent.borrow().is_empty());
+    assert_eq!(authority.state, State::Starting);
+}

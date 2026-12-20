@@ -51,7 +51,7 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
             (key, value)
         })
         .collect();
-    let build_serial = r.string().unwrap();
+    assert_eq!(r.string().unwrap(), "unknown");
     assert_eq!([word(&mut r), word(&mut r)], [0, 0]);
     let longs = |r: &mut Reader<'_>| (0..word(r)).map(|_| r.i64().unwrap()).collect::<Vec<_>>();
     let disabled_compat_changes = longs(&mut r);
@@ -68,7 +68,6 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
         compat,
         services,
         core_settings,
-        build_serial,
         disabled_compat_changes,
         loggable_compat_changes,
         font_map: true,
@@ -87,7 +86,7 @@ fn the_captured_bind_application_is_rewritten_byte_for_byte() {
     assert_eq!(bind.package_name, "dev.aether.probes.counter");
     assert_eq!(bind.services.len(), 20);
     assert_eq!(bind.config.locales, "en-US");
-    let (bytes, offsets) = bind.write();
+    let (bytes, offsets) = bind.write().unwrap();
     assert_eq!(&offsets, objects);
     assert_eq!(masked(&bytes, &offsets), masked(request, objects));
 }
@@ -99,8 +98,25 @@ fn services_and_settings_follow_the_array_map_order() {
         panic!("one bindApplication");
     };
     let mut bind = read(request);
-    let original = bind.write();
+    let original = bind.write().unwrap();
     bind.services.reverse();
     bind.core_settings.reverse();
-    assert_eq!(bind.write(), original);
+    assert_eq!(bind.write().unwrap(), original);
+}
+
+#[test]
+fn only_legacy_non_instant_apps_need_a_serial() {
+    let requests = captured(DESCRIPTOR, BIND_APPLICATION);
+    let mut bind = read(&requests[0].0);
+    bind.info.target_sdk_version = 28;
+    let (bytes, _) = bind.write().unwrap();
+    assert_eq!(read(&bytes).info.target_sdk_version, 28);
+    bind.info.target_sdk_version = 27;
+    assert_eq!(
+        bind.write().unwrap_err().kind(),
+        std::io::ErrorKind::Unsupported
+    );
+    bind.info.private_flags |= 1 << 7; // r1 ApplicationInfo.PRIVATE_FLAG_INSTANT
+    let (bytes, _) = bind.write().unwrap();
+    assert_eq!(read(&bytes).info.target_sdk_version, 27);
 }

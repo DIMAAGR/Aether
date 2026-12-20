@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · G10.3 consumer operations and application binding (19/12/2026)
+
+[Source and journal checks](../../tasks/evidencias/169/operacoes-g10.md) covered 43 edges, 59 lookups and six archived launches. The binding codec now derives the modern serial placeholder and rejects unsupported legacy binding before acquiring a death watch. Corrected Intent fixture offsets after the first failure. Release library tests passed 570 with five ignored and both Clippy configurations passed. Stage C only.
+
 ### AET-149 · Broker teardown observation (19/12/2026)
 
 [The broker test](../../tasks/149-confinamento-hospedado.md) received just one pipe EOF during the parallel run (`221456.1l51CtkW`, 568 passed, two failed including the G10 Intent fixture, five ignored). Direct NOTE_EXIT observation passed with both registration orders. Default Clippy detected a test field unused without keystore (`221901.PVelv01g`). After matching the feature gate, release Clippy passed with default features and keystore (`221924.oWhADMwl`, `221930.dzk20UOi`). Release library tests with keystore passed 570 with five ignored (`221937.Ufzx56ez`, including G10 changes). Targeted rustfmt passed (`222018.AIRPL3hA`).

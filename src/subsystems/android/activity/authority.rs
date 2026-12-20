@@ -202,12 +202,16 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if seq != self.start.start_seq {
             return Err(Refusal::Exception(EX_SECURITY, "unknown start".into()));
         }
+        let (bytes, offsets) = self
+            .start
+            .bind
+            .write()
+            .map_err(|_| unanswered("legacy Build.SERIAL"))?;
         self.app
             .watch(thread)
             .map_err(|_| Refusal::Exception(EX_ILLEGAL_STATE, "thread unavailable".into()))?;
         self.thread = Some(thread);
         self.state = State::Attached;
-        let (bytes, offsets) = self.start.bind.write();
         let mut parcel = Parcel::new(bytes, offsets);
         if let Some((file, size)) = &self.start.font_map {
             parcel.file = Some(file.clone());

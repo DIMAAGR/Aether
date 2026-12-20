@@ -1,0 +1,35 @@
+# G10.3b–c · Dependências por operação
+
+19/12/2026, etapa C sobre `b78ed680`, macOS 27 ARM64, Android 15 r1. [Ofertas](ofertas-g10.md) e [revisão por consumidor](operacoes-g10.tsv). As 43 relações estáticas de A4 correspondem a 59 consultas identificadas em 21 proprietários. A coluna final registra exemplos de uso verificados no código. Uma classe pode publicar várias interfaces. O levantamento não mede frequência nem cobre reflexão, todos os usos transitivos ou os 23 casos fora de A4. Nenhum TSV é lido pelo runtime.
+
+## Atividades
+
+- `deviceidle` · ActivityManagerService (AMS) guarda a interface em 9041. Na exceção temporária de UID (17680–17762) consulta o tipo e encaminha a solicitação. Não exigir no vínculo. Não conceder exceções implícitas a PendingIntent. Alarmes e jobs têm operações próprias e também usam AppStateTracker.
+- `jobscheduler` · AMS precisa coordenar a limpeza de dados (3710) e o backup (14451–14578). Não começar nenhum desses trabalhos no lançamento. Preservar a dependência no momento de cancelar jobs ou mudar o estado de backup. Recusar antes de uma mutação parcial se a coordenação necessária estiver ausente.
+- `device_identifiers` · AMS lê o serial em 9054–9055. Em 4767–4769, só o transmite ao aplicativo não instantâneo anterior a P. O [codec](../../../src/subsystems/android/activity/bind.rs) usa a regra de ApplicationInfo (flag privada 7 e target), sem receber o serial como entrada. Para o catálogo atual grava Build.UNKNOWN. Antes de P sem a exceção instantânea, recusa antes de observar o Binder ou enviar. Não deriva identidade do Mac. O contrato explícito getSerialForPackage e sua autorização continuam separados.
+- `uri_grants` · separar restauração de concessões persistidas (AMS 9112) de coleta no lançamento (ActivityTaskManagerService 2191). UriGrantsManagerService 614–650 examina EXTRA_STREAM, dados e ClipData. Sem conteúdo concedível a flag isolada não cria concessão. O codec atual recusa URI, ClipData e extras. Os demais consumidores conservam suas obrigações de verificação, revogação e liberação por proprietário. Não descartar conteúdo ou restaurar permissões fictícias.
+- A leitura de configuração pode consumir gênero gramatical e estado do display. Acesso à conta para sincronização em ContentService não torna a leitura do provedor de configurações dependente da sincronização. Conferir configuração, imagem e identidade por consumidor em G12.
+
+## Cinco ausências no Counter
+
+[Contagens e hashes](ausencias-g10.tsv) dos seis managed.stderr das mesmas sessões do build 55, em `221940.jlWkU5NR`. São ocorrências literais, inclusive possíveis repetições da mesma exceção.
+
+- Nenhum marcador de início para `consumer_ir`, `textclassification` e `network_time_update_service`. SystemServer 1596 exige FEATURE_CONSUMER_IR. Ausência de trace não prova o valor da feature. Em 2023 e 2427 há condições por propriedades. O produto direto desativa hora de rede e o visual do Counter desativa classificação em [readiness](../../../src/subsystems/android/properties/readiness.rs) e [service](../../../src/subsystems/android/properties/service.rs). Não generalizar essa seleção a outros perfis.
+- `hardware_properties` · uma falha de partida por sessão e duas menções à ausência de nativeInit. O construtor antecede a publicação (2342–2348).
+- `tethering` · uma falha de partida por sessão e seis menções ao erro de resolução do módulo de rede. A publicação depende do callback de ITetheringConnector (3198–3209). Não atribuir todas as menções ao tethering. Preservar a investigação da AET-170.
+
+Não converter falha em ausência legítima nem classificar esses boots como novos positivos. Na etapa D verificar a superfície, os erros e os efeitos por operação em cada regime, inclusive tentativas sem autorização, alvo legado, morte e nova aquisição. Aplicar ADR 084.
+
+## Reprodução
+
+Usar o tag android-15.0.0_r1 de frameworks/base, arquivos de produção de services e apex (inclusive jobscheduler/service), Build e ApplicationInfo de core/java. Reunir por basename os arquivos da [lista SHA-256](operacoes-g10.sha256) em uma pasta. Os tar.gz locais de services e apex diferem nos hashes dos arquivos compactados da coleta A4. A verificação é por arquivo utilizado, sem afirmar igualdade global. SystemServer coincide com SOURCE_SHA de service_inventory.
+
+Com JDK 25, a inspeção inicial por JavacTask.parse e TreeScanner de MethodInvocationTree registrou método, primeira expressão, seletor e linha (`221007.9wRmI5Rs`). Revisão manual do uso. O verificador confere relação A2/A4, fonte, linha, chamada e argumento. Nomes de métodos e interpretações continuam revisão humana. O primeiro verificador não reconhecia o seletor quebrado entre linhas (`222057.IA0bNld8`). Corrigido, 33 hashes, 43 relações e 59 consultas em `222108.uJaVYwER`.
+
+```sh
+python3 tasks/evidencias/169/operacoes_g10.py "$fontes"
+python3 tasks/evidencias/169/ausencias_g10.py target/differential/suites/aet-169/20261219-084249-baseline-b55
+cargo test --release --features keystore --lib
+```
+
+A primeira execução unitária usava palavras incorretas na fixture de Intent (selector e contentUserHint). Corrigida para 1, 11 e 13 em um Intent vazio. A mesma execução detectou a intermitência da [AET-149](../../149-confinamento-hospedado.md). Em `221937.Ufzx56ez`, 570 aprovados, cinco ignorados. Inclui captura G9, targets 27, 28 e 35, instantâneo e recusa sem observador. Sem integração ou equivalência demonstrada.

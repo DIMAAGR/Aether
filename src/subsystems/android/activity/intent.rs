@@ -104,3 +104,33 @@ impl Intent {
             .i32(0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_launcher_profile_never_silently_discards_uri_grant_inputs() {
+        // r1 Intent.writeToParcel with no variable-length fields. Even with
+        // FLAG_GRANT_READ_URI_PERMISSION, an empty intent has nothing to grant.
+        let intent = Intent {
+            flags: 1,
+            ..Default::default()
+        };
+        let mut writer = Writer::default();
+        intent.write(&mut writer);
+        assert_eq!(
+            Intent::read(&mut Reader::new(&writer.bytes)).unwrap(),
+            intent
+        );
+        // Data URI type, ClipData presence, extras length (including EXTRA_STREAM).
+        for (word, value) in [(1, 1_i32), (11, 1), (13, 4)] {
+            let mut bytes = writer.bytes.clone();
+            bytes[word * 4..word * 4 + 4].copy_from_slice(&value.to_le_bytes());
+            assert_eq!(
+                Intent::read(&mut Reader::new(&bytes)).unwrap_err().kind(),
+                ErrorKind::Unsupported
+            );
+        }
+    }
+}

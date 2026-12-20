@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **AET-169 C, G10.3b–c** sobre `b78ed680`. [43 relações, 59 consultas, cinco ausências e vínculo](../../tasks/evidencias/169/operacoes-g10.md). Testes locais 570 aprovados, cinco ignorados. G10.3 segue aberta para composição sob demanda. Próximo recorte independente de tela é G12.3, comparar a imagem e a captura do SettingsProvider antes de admitir metadados privilegiados. Não ampliar a admissão de APK de usuário. G9.8 depende de G12 e G10.2 exige referências. O painel acompanha eventos de suítes, sem eventos artificiais para a etapa C.
+
 19/12 · **AET-169 etapa C, G10.3a** sobre `30632fe8`. [Inspeção e reprodução](../../tasks/evidencias/169/ofertas-g10.md). As 89 responsabilidades têm 92 nomes identificados. Nas seis aberturas do build 55 houve 87 ofertas por sessão para esse grupo e nenhum primeiro despacho observado. A2 preserva nomes com ponto. G10.3 segue aberta. O cruzamento com A4 em seguida a `6d0930c7` vinculou 43 arestas a 21 classes. Próximo recorte independente de janela é conferir as condições dos cinco ausentes e revisar `deviceidle`, `jobscheduler`, `device_identifiers` e `uri_grants` no fluxo de atividades antes de compor as ofertas. Não confundir tentativa de publicação com autorização ou prontidão.
 
 AET-170 em `b9f4fc45` e `30632fe8`. Parâmetros de largura e altura preservados no broker, 16/16 unitários de identidade visual. Geometrias calibradas do Counter restritas à instrumentação. G10.2 aguarda chamadas observadas. Permanecem as pendências da retomada abaixo.
