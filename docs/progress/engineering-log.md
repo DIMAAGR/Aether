@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder diagnostics in build 65 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/regimes.md#build-65) · Both release builds, version checks, PTY, 680 library tests (nine ignored), two separate private controls, CLI regime selection, 29 dashboard tests and all three Clippy checks passed. Android integration remains pending.
+
 ### AET-169 · Direct Binder domain G12.2ab (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The direct broker now writes first-use and optional totals to the session file. Truncation cannot publish a complete count marker. The original formatting of two unrelated Linux assertions was preserved. 680 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

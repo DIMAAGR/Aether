@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **Etapa C** sobre `5f4f878d`. [Build 65](../../tasks/evidencias/169/regimes.md#build-65) com 680 testes de biblioteca aprovados, nove ignorados, dois controles privados avulsos e 29 testes do painel. Seguir G12.5 com o produtor de modo de toque e G10.3 por consumidor. Sem execução Android.
+
 20/12 · **G12.2ab** sobre `c40f1135`. [Observação privada do Binder direto](../../tasks/evidencias/169/vinculo-g12.md), 680 aprovados e nove ignorados. Reunir a composição posterior ao build 64 no próximo executável experimental. Sem lançamento Android na etapa C.
 
 20/12 · **G12.2aa** sobre `f7cb4cc6`. [Leitores diferenciais fora do executável](../../tasks/evidencias/169/vinculo-g12.md), 679 aprovados e nove ignorados. A8 · manter contagem explícita e primeiro uso no domínio direto. Conferir término e privacidade do relatório.

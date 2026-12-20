@@ -11,7 +11,7 @@
 *Between worlds. Beyond platforms.*
 
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
-![Version](https://img.shields.io/badge/0.6.4-build%2064-2a1e5c?style=flat-square)
+![Version](https://img.shields.io/badge/0.6.4-build%2065-2a1e5c?style=flat-square)
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3321d6?style=flat-square)](LICENSE)
@@ -210,7 +210,7 @@ cargo build --release --locked --features keystore
 ./target/release/aether list apps                  # admitted apps and their state
 ```
 
-On the QuickCore branch, `run` accepts `--regime systemserver` (default), `--regime hybrid` (the original core with existing host services), or `--regime quickcore` (experimental direct launch for admitted, installed apps). QuickCore can fail during startup or presentation. It never starts SystemServer, and standalone APK provisioning is still unavailable in this regime. Add `-l` for the session manifest and diagnostics.
+On the QuickCore branch, `run` accepts `--regime systemserver` (default), `--regime hybrid` (the original core with existing host services), or `--regime quickcore` (experimental direct launch for admitted, installed apps). QuickCore can fail during startup or presentation. It never starts SystemServer, and standalone APK provisioning is still unavailable in this regime. Add `-l` for the session manifest and diagnostics. With full logs, set `AETHER_BINDER_COUNT=1` to record Binder counts in `authority.stderr`.
 
 **Run the tests.**
 

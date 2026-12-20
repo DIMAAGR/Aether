@@ -93,3 +93,15 @@ Mesmos comandos do build 62. Counter 074616.K8UUJQKy e org.fossify.math 074617.g
 O identificador aleatório continua vinculado à autorização gerenciada. No direto, manifestar o recorte parcial no regime.json da área privada após preparar a imagem. Sem -l, retirar a área após conferir os fluxos dos filhos e publicar apenas as categorias pedidas. O supervisor exige apresentação positiva em ordem estritamente crescente abaixo da faixa de painel e revogação final (android_window.swift, presented e finish, tools/android_session/session.py, present_visual). Rejeitar linhas de 1 MiB ou maiores e classes fatais de tests/support/batch.py. Revalidar vínculo e proprietário do volume. O broker no processo da CLI ignora variáveis privadas de captura do laboratório. Falta encaminhar observação explícita da A8 no direto e demonstrar o ciclo real.
 
 Evidence-run local. A primeira extração da geração quebrou a compilação do caminho gerenciado (092642.SPWmQy2M e 092650.fQXYzglr). Restaurada a passagem da geração, removida a expectativa obsoleta de código morto de internal_vold apontada em 092721.DgSLj6KW. Inventário com --force-warn dead-code 092909.8QinmGap revelou que display e package ainda não estão publicados. Ambos aparecem como indisponíveis no manifesto deste build. Rustfmt do recorte 093001.zJvJpNjQ, biblioteca release keystore 675 aprovados e nove ignorados 093001.WENbH0rN, projeção privada da imagem 092833.BoPvjKXr. Clippy all-targets -D warnings com e sem keystore 093039.BuZv42Lz e 093047.jrAW53C2. CLI locked release keystore 093047.VbFjCj84, versão 093113.qKwS7TvX. Painel release locked 092716.4qLpMW2Z, 29 testes 092944.QgSExXvD, Clippy 092949.r0cJYtG9 e PTY 092902.feYpvFkm. Saídas zero. Sem boot, equivalência ou aceite.
+
+## Build 65
+
+20/12/2026 sobre `5f4f878d`. O executável incorpora [G12.2w–ab](vinculo-g12.md) para a instalação admitida. Exemplo experimental com diagnóstico e contagens por operação e consumidor, sem argumentos no relatório.
+
+```sh
+AETHER_BINDER_COUNT=1 ./target/release/aether run counter --regime quickcore -l
+```
+
+Conferir o término da contagem em `authority.stderr` antes de comparar. SystemServer segue padrão, Hybrid conserva a composição anterior e QuickCore pode falhar sem recorrer ao original. Nenhum lançamento Android nesta entrega.
+
+Evidência local `run-20261220-`, release em macOS ARM64. Builds do painel e CLI com keystore em 095142.L5L6MuzH e 095147.w3vmvV8G, versões em 095223.Po0Bs51t e 095223.L6LgQpiz, PTY sobre d7801eed0a em 095223.AEh4S2Ow. Biblioteca 680 aprovados e nove ignorados em 095231.d6lY1Rvk. Dois controles ignorados executados separadamente sobre arquivos diretos e permissões em 095311.ows8n8Hv e 095311.QWDIvXAC. Seleção de regime em 095312.O8VVW4fB. Clippy com e sem keystore em 095314.G8Tb9O1O e 095326.7pn5K21I. Painel com 29 testes e Clippy em 095333.Swbkum09 e 095336.xseXFvwA. Todos os comandos saíram com zero.

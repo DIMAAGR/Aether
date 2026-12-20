@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · build 65](../../tasks/evidencias/169/regimes.md#build-65) · Composição direta com display, pacotes, fachadas e contagem Binder opcional. Evidência local, sem equivalência funcional demonstrada.
+
 [AET-169 · G12.2ab](../../tasks/evidencias/169/vinculo-g12.md) · O domínio visual grava oferta, consulta e primeiro uso em authority.stderr somente com -l completo.
 
 [AET-169 · G12.2aa](../../tasks/evidencias/169/vinculo-g12.md) · Os codecs de configuração, Intent, transações, PackageInfo e seus tipos aninhados agora compilam seus leitores exclusivos de comparação apenas nos testes.
