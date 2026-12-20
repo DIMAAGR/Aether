@@ -19,6 +19,57 @@ const MODULES: [&str; 4] = [
 fn pinned(root: &File, path: &str, expected: &str) -> io::Result<()> {
     system_profile::verify(&source(root, path)?, expected)
 }
+fn verified_inventory(dir: &File, hash: &str) -> io::Result<Vec<u8>> {
+    let mut list = Vec::new();
+    source(dir, "/entries.tsv")?
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut list)?;
+    if sha256_hex(&list) != hash {
+        return Err(BAD.into());
+    }
+    Ok(list)
+}
+
+/// Read the active role payloads' compatibility declarations without staging
+/// trees or opening unrelated files. The pinned inventory authenticates the
+/// list of names as well as the digest for each document.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "QuickCore composition AET-169 G12")
+)]
+pub(super) fn compat_documents(base: &Path) -> io::Result<Vec<String>> {
+    let store = package_cache::directory(&base.join("apex"))?;
+    let mut rows = LOCK.lines().skip(2);
+    let mut docs = Vec::new();
+    for module in MODULES {
+        let fields: Vec<_> = rows.next().ok_or(BAD)?.split_ascii_whitespace().collect();
+        let [name, id, _, hash, _, _] = fields[..] else {
+            return Err(BAD.into());
+        };
+        if name != module {
+            return Err(BAD.into());
+        }
+        let dir = files::open_directory(&store, id.as_bytes())?;
+        let list = verified_inventory(&dir, hash)?;
+        for line in std::str::from_utf8(&list).map_err(|_| BAD)?.lines() {
+            let mut fields = line.split('\t');
+            if fields.next() != Some("file") {
+                continue;
+            }
+            let path = fields.next().ok_or(BAD)?;
+            if path.starts_with("/etc/compatconfig/") {
+                let digest = fields.nth(4).ok_or(BAD)?;
+                let tree = files::open_directory(&dir, b"tree")?;
+                docs.push(system_profile::compat_document(&tree, path, digest)?);
+            }
+        }
+    }
+    if rows.next().is_some() {
+        return Err(BAD.into());
+    }
+    Ok(docs)
+}
+
 fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<String> {
     // Open only named directories from the pinned inventory. Compare complete
     // child lists as well, so additional unlisted files and links are rejected.
@@ -170,13 +221,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
         let dir = files::open_directory(&store, id.as_bytes())?;
         pinned(&dir, "/record.json", record)?;
         pinned(&dir, "/container.apex", container)?;
-        let mut list = Vec::new();
-        source(&dir, "/entries.tsv")?
-            .take(1024 * 1024 + 1)
-            .read_to_end(&mut list)?;
-        if sha256_hex(&list) != hash {
-            return Err(BAD.into());
-        }
+        let list = verified_inventory(&dir, hash)?;
         // The base contains empty lib64 stubs only. Refuse unexpected contents.
         if module != MODULES[0] {
             let stub = files::open_directory(&apex, module.as_bytes())?;

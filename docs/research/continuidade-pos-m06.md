@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G12.4g** sobre `c48804c0`. [Compatibilidade](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) calculada no modelo, 590 aprovados, sete ignorados, controle da imagem aprovado separadamente. Seguir com o ApplicationInfo do vínculo e o relógio de createTimestamp. Conferir a preparação no caminho local antes de abrir o processo.
+
 19/12 · **G12.4f** sobre `6b0ae00c`. [Transação inicial](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) derivada no modelo. 588 aprovados, seis ignorados. Seguir com os conjuntos disabled e loggable de bindApplication a partir dos XML efetivos de AET-170.
 
 19/12 · **G12.4e** sobre `86084d54`. [Intent visual](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) conferido com #22 e controles locais. 587 aprovados, seis ignorados. Compor LaunchActivityItem usando o vínculo, a geometria e o referrer filtrado. Identidade dinâmica vem da sessão.

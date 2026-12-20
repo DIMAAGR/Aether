@@ -69,8 +69,10 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
         compat,
         services,
         core_settings,
-        disabled_compat_changes,
-        loggable_compat_changes,
+        changes: CompatChanges {
+            disabled: disabled_compat_changes,
+            loggable: loggable_compat_changes,
+        },
         start_elapsed_millis,
         start_uptime_millis,
     }

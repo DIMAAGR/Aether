@@ -66,6 +66,45 @@ fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
         .collect()
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "QuickCore composition AET-169 G12")
+)]
+pub(super) fn compat_document(root: &File, path: &str, digest: &str) -> io::Result<String> {
+    const LIMIT: u64 = 1 << 20;
+    let mut xml = String::new();
+    source(root, path)?
+        .take(LIMIT + 1)
+        .read_to_string(&mut xml)?;
+    if xml.len() as u64 > LIMIT || sha256_hex(xml.as_bytes()) != digest {
+        return Err(BAD.into());
+    }
+    Ok(xml)
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "QuickCore composition AET-169 G12")
+)]
+pub(super) fn compat_changes(
+    target_sdk: i32,
+) -> io::Result<crate::android::package::system_config::CompatChanges> {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store");
+    let store = package_cache::directory(&base.join("sha256"))?;
+    let mut docs = role_apex::compat_documents(&base)?;
+    for (_, digest) in compat_config()? {
+        docs.push(compat_document(
+            &store,
+            &format!("/{}/{digest}", &digest[..2]),
+            digest,
+        )?);
+    }
+    crate::android::package::system_config::CompatChanges::for_target(
+        target_sdk,
+        docs.iter().map(String::as_str),
+    )
+}
+
 fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
     let prefix = format!("fs {anchor} ");
     let mut rows = text
@@ -273,6 +312,42 @@ mod tests {
             assert!(geometry(&bad, anchor).is_err());
         }
     }
+    #[test]
+    #[ignore = "requires the pinned AOSP compatibility documents and role inventories"]
+    fn compatibility_matches_the_pinned_profile() -> io::Result<()> {
+        let digest = |ids: &[i64]| {
+            sha256_hex(
+                ids.iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+                    .as_bytes(),
+            )
+        };
+        let changes = compat_changes(35)?;
+        assert_eq!(changes.disabled.len(), 68);
+        assert_eq!(changes.loggable.len(), 44);
+        assert_eq!(
+            digest(&changes.disabled),
+            "97d936cd3cce5279adf599a57eb1388f58c9db352ec649058e68bc1f53c0a9d9"
+        );
+        assert_eq!(
+            digest(&changes.loggable),
+            "3253d086f0d3051c82e0e28e98da57eedaf2dd30826d7261dcc57af55b480beb"
+        );
+        // Historical zygote request before the ART XML was published.
+        let mut original = changes.disabled.clone();
+        original.remove(original.binary_search(&166_236_554).unwrap());
+        assert_eq!(
+            digest(&original),
+            "c5383001f5251532220b34a5e5b15b4304db605203a33fa41deb6cb14702dcbd"
+        );
+        let newer = compat_changes(36)?;
+        assert_eq!(newer.disabled, changes.disabled);
+        assert!(newer.loggable.is_empty());
+        Ok(())
+    }
+
     #[test]
     fn the_platform_compat_config_is_pinned() -> io::Result<()> {
         let rows = compat_config()?;

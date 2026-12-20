@@ -9,7 +9,7 @@ use crate::subsystems::android::{
         bundle::{self, Reply},
         wire::Writer,
     },
-    package::parcel_info::ApplicationInfo,
+    package::{parcel_info::ApplicationInfo, system_config::CompatChanges},
 };
 
 use std::{fs::File, io, sync::Arc};
@@ -66,8 +66,7 @@ pub(crate) struct BindApplication {
     /// composition. Omitted services incur no lookup or acquisition.
     pub(crate) services: Vec<(String, u32)>,
     pub(crate) core_settings: Vec<(String, CoreSetting)>,
-    pub(crate) disabled_compat_changes: Vec<i64>,
-    pub(crate) loggable_compat_changes: Vec<i64>,
+    pub(crate) changes: CompatChanges,
     pub(crate) start_elapsed_millis: i64,
     pub(crate) start_uptime_millis: i64,
 }
@@ -162,8 +161,8 @@ impl BindApplication {
         writer.string("unknown"); // android.os.Build.UNKNOWN
         // autofillOptions, contentCaptureOptions.
         writer.i32(0).i32(0);
-        long_array(&mut writer, &self.disabled_compat_changes);
-        long_array(&mut writer, &self.loggable_compat_changes);
+        long_array(&mut writer, &self.changes.disabled);
+        long_array(&mut writer, &self.changes.loggable);
         if has_fonts {
             writer.i32(1);
             offsets.push(writer.bytes.len() as u64);

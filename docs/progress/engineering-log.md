@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 and AET-170 · Compatibility lists (19/12/2026)
+
+[The pinned XML projection](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) matched the historical pre-ART sequence. The updated profile produced 68 disabled IDs for both admitted targets. Both Clippy profiles and 590 library tests passed, seven ignored. The pinned input test also passed separately. Process delivery remains unverified.
+
 ### AET-169 · Initial transaction (19/12/2026)
 
 [Activity launch](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) now uses a derived launch item in the G9 conversation replay. The captured binding remains an input. Both Clippy profiles and 588 library tests passed, six ignored.

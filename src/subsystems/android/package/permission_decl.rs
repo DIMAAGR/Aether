@@ -11,7 +11,7 @@
     )
 )]
 use super::{
-    Manifest,
+    DEVICE_SDK, Manifest,
     axml::{Attribute, Value},
     manifest::{AndroidAttr, find},
     system_config::{SplitPermission, SystemFeatures},
@@ -46,9 +46,6 @@ const USES_PERMISSION_FLAGS: AndroidAttr = AndroidAttr {
     name: "usesPermissionFlags",
     id: 0x0101_0644,
 };
-
-/// `Build.VERSION.SDK_INT` and `RESOURCES_SDK_INT` of the reference.
-pub(crate) const DEVICE_SDK: i32 = 35;
 
 // PermissionInfo
 pub(crate) const PROTECTION_MASK_BASE: i32 = 0xf;

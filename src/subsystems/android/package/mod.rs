@@ -20,6 +20,9 @@ pub(crate) use inspection::platform_manifest;
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };
+/// `Build.VERSION.SDK_INT` and `RESOURCES_SDK_INT` of the reference.
+pub(crate) const DEVICE_SDK: i32 = 35;
+
 pub(crate) mod app_info;
 pub(crate) mod authority;
 mod manifest;

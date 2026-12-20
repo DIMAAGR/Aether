@@ -23,6 +23,10 @@ use std::{
     io::{self, ErrorKind},
 };
 
+#[path = "compat_changes.rs"]
+mod compat_changes;
+pub(crate) use compat_changes::CompatChanges;
+
 const MAX_DOCUMENT: usize = 1 << 20;
 const MAX_DEPTH: usize = 32;
 

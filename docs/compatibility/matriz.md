@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169/170 · G12.4g](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) · Perfil de release sem overrides. Dez XML autenticados, projeções locais para os alvos 35 e 36. Referência histórica anterior ao XML do ART.
+
 [AET-169 · G12.4f](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) · Reprodução unitária da conversa G9 com LaunchActivityItem derivado. O vínculo inicial ainda é entrada da captura.
 
 [AET-169 · G12.4e](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) · Intent visual do Counter reproduzido no modelo. Quatro modos de documento no perfil standard e recusas de identidade antes do vínculo. Sem despacho real.

@@ -53,3 +53,15 @@ Rustfmt dirigido 230834.Rb3UPDDK, biblioteca 230835.6OPljtrJ com 587 aprovados e
 G12.4f sobre 6b0ae00c. ActivityTaskSupervisor.java r1 931–939 (6a7487644a6ccc79) entrega o processo ainda em CACHED_EMPTY, identidade do registro, configurações, informações de janela e origem filtrada por ActivityRecord.java 10538–10545. No perfil visual com uma janela no dispositivo padrão, a autoridade monta o item com o Intent e ActivityInfo derivados e só atribui os próprios nós ao agendar. A composição ainda deve decidir a visibilidade do shell. Testes cobrem origem oculta e pacote divergente.
 
 A reprodução da conversa G9 agora fornece à autoridade o lançamento gerado, preservando a comparação das respostas e envios completos, bytes com referências Binder mascaradas e offsets. Permanecem entradas de laboratório o vínculo, a identidade efêmera do registro, sequência, visibilidade e perfil da tela. Rustfmt dirigido 231026.l6dj2vK6, biblioteca 231026.XYI8UjvQ com 588 aprovados e seis ignorados e Clippy com e sem keystore 231115.ueQwIOmO e 231124.CaxqJWJ4. Em D verificar os nós, o processo e a origem na sessão real.
+
+## Mudanças de compatibilidade
+
+G12.4g sobre c48804c0, em conjunto com [AET-170](../../170-configuracao-de-compatibilidade.md). Referência android-15.0.0_r1 em frameworks/base. CompatConfig.java (65a0d469cbed93dc) 139–186 ordena os IDs e seleciona logging pelo SDK do app. CompatibilityChangeInfo.java (d1aeb488f79a562d) normaliza after para since +1 sobre o limite inferior. CompatChange.java (88d14a5c7122fbbd) 238–258 limita a habilitação ao menor SDK entre app e plataforma. Sem overrides de pacote no perfil.
+
+O leitor usa o XML de SystemConfig, os nove pinos da AET-170 e os inventários autenticados dos módulos ativos de role_apex. Lê os arquivos necessários sem clonar árvores ou iniciar serviços. O permission fornece o décimo XML, o tethering do produto atual continua sem XML (AET-170 1b). Dez arquivos, 289 IDs distintos. No vínculo, disabled e loggable seguem juntos até a escrita. Falta compor o vínculo real.
+
+Inspeção independente com ElementTree 231246.Lk7m4zdP. Em 20261219-215726-discover-g10, authority.stderr de discover-00, a única sequência distinta de --disabled-compat-changes tinha 67 IDs. O SHA-256 da lista decimal separada por vírgulas, sem quebra final, é c5383001f5251532220b34a5e5b15b4304db605203a33fa41deb6cb14702dcbd. A reconstrução sem o XML ART coincide. O novo perfil inclui também 166236554. Para alvos 35 e 36 são 68 desativadas. Respectivamente 44 e zero loggable. Os totais novos são projeções locais. Em D recolher os dois vetores efetivamente entregues e o pedido ao zygote no mesmo perfil.
+
+Rustfmt dirigido 231411.BLDRvpO4. Biblioteca 231411.ufhBBud0, 590 aprovados e sete ignorados. O teste local dependente dos arquivos fixados passou à parte em 231455.ClFcxvsC com cargo test --release --features keystore --lib compatibility_matches_the_pinned_profile -- --ignored.
+
+Clippy com e sem keystore aprovado em 231456.SuTRCwOl e 231507.zbXNDEwz.
