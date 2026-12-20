@@ -282,6 +282,7 @@ impl Domain {
 
 #[path = "binder_grants.rs"]
 mod grants;
+pub(super) use grants::internal_vold;
 #[path = "binder_services.rs"]
 mod services;
 use services::Service;

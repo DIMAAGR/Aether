@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2o** sobre `18bdaf15`. [Ciclo de vida dos dois filhos de armazenamento](../../tasks/evidencias/169/vinculo-g12.md), 656 aprovados e oito ignorados. G12 · conectar os participantes do domínio privado sem canal gerenciado e verificar posse de propriedades e cancelamento.
+
 20/12 · **G12.2n** sobre `7a6c6231`. [Revogação de CE na espera da atividade](../../tasks/evidencias/169/vinculo-g12.md), 655 aprovados e oito ignorados. G10.3g e G12.2o · delimitar o uso de installd por operação com as contagens existentes e compor os filhos sob demanda.
 
 20/12 · **G12.2m** sobre `075ffb07`. [Concessão de CE e endpoint únicos](../../tasks/evidencias/169/vinculo-g12.md), 654 aprovados e oito ignorados. G12.2n · incorporar revogação à espera existente e preparar vold pelo inventário de diretório.

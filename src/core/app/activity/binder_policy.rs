@@ -26,6 +26,23 @@ impl Drop for Running {
 }
 
 impl Running {
+    /// Only a live, owned child can acknowledge an intentional stop.
+    pub(super) fn stop(&mut self, name: &str) -> io::Result<()> {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(status) = self.0.try_wait()? {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!("{name} exited: {status}"),
+            ));
+        }
+        let status = process::terminate_and_wait(&mut self.0, Duration::from_secs(12))?
+            .ok_or(io::ErrorKind::TimedOut)?;
+        if status.signal() != Some(libc::SIGTERM) {
+            return Err(io::Error::other(format!("{name}: {status}")));
+        }
+        Ok(())
+    }
+
     fn finish(mut self, timeout: Duration) -> io::Result<()> {
         let status = process::wait_for_exit(&mut self.0, timeout, [], |_, _| {})?
             .ok_or(io::ErrorKind::TimedOut)?;

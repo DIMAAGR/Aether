@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2o](../../tasks/evidencias/169/vinculo-g12.md) · A abertura reservada aciona installd para confirmar o layout e só então prepara vold.
+
 [AET-169 · G12.2n](../../tasks/evidencias/169/vinculo-g12.md) · O encerramento do canal de CE ou qualquer byte extra rejeita a espera da atividade mesmo com sinal simultâneo do broker ou do display.
 
 [AET-169 · G12.2m](../../tasks/evidencias/169/vinculo-g12.md) · A mesma conexão que mantém o listener de IVold publica os nomes da atividade após a preparação e permanece até a confirmação da drenagem.

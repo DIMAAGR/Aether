@@ -261,3 +261,9 @@ A mesma conexão que mantém o listener de IVold publica os nomes da atividade a
 O encerramento do canal de CE ou qualquer byte extra rejeita a espera da atividade mesmo com sinal simultâneo do broker ou do display. O poll existente agrega o descritor emprestado sem thread ou temporizador adicional. O comando nativo de vold valida o inventário de diretório compartilhado com o adaptador e só recebe Binder e confirmação interna. Teste de comando e retenção com diretório privado, metadados e propriedade incompatível, sem lançamento. Conectar os filhos à abertura continua pendente.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (655 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 083913.bNY5Xgsi, 083913.k3Uh1Q5f, 083955.Yc1KRgEu e 084004.KVptytxA. Saídas zero. Sem boot ou aceite.
+
+## Ciclo de vida dos dois filhos de armazenamento (G12.2o)
+
+A abertura reservada aciona installd para confirmar o layout e só então prepara vold. A cessão dos canais ao app exige confirmação de abertura, saída supervisionada de installd e retenção de vold até o fim da atividade. O guarda de cada processo coleta o filho nas falhas. O teste usa dois filhos locais, recusa uma segunda liberação e rejeita morte prematura. Atribuição de chamadas e hipótese de duração em [G10.3g](operacoes-g10.md). Falta a ligação do domínio privado, sem lançamento da CLI.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (656 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 084127.ILfI7lyS, 084127.4ISXu0gX, 084204.Qbts5jQd e 084212.PmBcSaEe. Saídas zero. Sem boot ou aceite.

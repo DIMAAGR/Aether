@@ -406,14 +406,7 @@ impl Worker {
         if !drained.matches(self.child.0.id(), self.sequence) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        self.require_live()?;
-        let child = &mut self.child.0;
-        let status = process::terminate_and_wait(child, Duration::from_secs(12))?
-            .ok_or(io::ErrorKind::TimedOut)?;
-        if status.signal() != Some(libc::SIGTERM) {
-            return Err(io::Error::other(format!("visual worker: {status}")));
-        }
-        Ok(())
+        self.child.stop("visual worker")
     }
 }
 
@@ -472,7 +465,55 @@ pub(super) struct ReservedLaunch<'a> {
     receipt: install_receipt::Grant,
 }
 
+/// Host endpoints of the direct session, never passed to the app.
+pub(super) struct OpeningChannels {
+    pub(super) activity: UnixStream,
+    pub(super) installd: UnixStream,
+    pub(super) vold: UnixStream,
+}
+
+fn start_service(mut command: Command, logs: &Path, name: &str) -> io::Result<Running> {
+    command
+        .stdout(log(logs, &format!("{name}.stdout"))?)
+        .stderr(log(logs, &format!("{name}.stderr"))?);
+    // Drop Command and all parent copies of the inherited endpoints now.
+    Ok(Running(command.spawn()?))
+}
+
 impl ReservedLaunch<'_> {
+    #[expect(dead_code, reason = "G12 private domain supervisor")]
+    pub(super) fn open(
+        self,
+        store: &Path,
+        logs: &Path,
+        projection: &app_snapshot::Projection,
+        channels: OpeningChannels,
+        trace: bool,
+        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
+    ) -> io::Result<RunningActivity> {
+        let binding = self.launch.lease.binding;
+        let mut installer =
+            start_service(self.installd(store, channels.installd)?, logs, "installd")?;
+        self.start(
+            store,
+            logs,
+            projection,
+            || {
+                let (command, signal) =
+                    binder_domain::internal_vold(store, binding, logs, channels.vold)?;
+                let vold = start_service(command, logs, "vold")?;
+                Ok((channels.activity, signal, vold))
+            },
+            trace,
+            move || {
+                // The last storage inspection has completed, including EOF.
+                // No installer authority follows the guest into its session.
+                installer.stop("installd")?;
+                endpoints()
+            },
+        )
+    }
+
     /// Only the worker of this opening receives the producer. The app
     /// never inherits the volume root or the witness channel.
     #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
@@ -507,7 +548,7 @@ impl ReservedLaunch<'_> {
         store: &Path,
         logs: &Path,
         projection: &app_snapshot::Projection,
-        storage_channels: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
+        storage_channels: impl FnOnce() -> io::Result<(UnixStream, UnixStream, Running)>,
         trace: bool,
         endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
     ) -> io::Result<RunningActivity> {
@@ -525,7 +566,7 @@ impl ReservedLaunch<'_> {
         launch
             .code
             .verify_dispatch_target(store, &launch.lease.root, &launch.owner)?;
-        let (activity, storage) = storage_channels()?;
+        let (activity, storage, vold) = storage_channels()?;
         let host = VisualHost::prepare(app, activity, storage)?;
         windows.configuration()?;
         launch.lease.binding.checked(store)?;
@@ -568,6 +609,7 @@ impl ReservedLaunch<'_> {
             start,
             app,
             host,
+            vold,
         })
     }
 }
@@ -579,6 +621,7 @@ pub(super) struct RunningActivity {
     start: Start,
     app: AdmittedApp,
     host: VisualHost,
+    vold: Running,
 }
 
 impl RunningActivity {
@@ -589,6 +632,7 @@ impl RunningActivity {
         drain_timeout: Duration,
         ready: impl FnOnce(u32, FinishRequest) -> io::Result<()>,
     ) -> io::Result<()> {
+        let mut vold = self.vold;
         self.worker.serve(
             self.start,
             self.app,
@@ -596,7 +640,8 @@ impl RunningActivity {
             compositor_timeout,
             drain_timeout,
             ready,
-        )
+        )?;
+        vold.stop("vold")
     }
 }
 
@@ -891,7 +936,7 @@ mod tests {
                     &projection,
                     || {
                         prepared = true;
-                        Ok((activity, UnixStream::pair()?.0))
+                        Ok((activity, UnixStream::pair()?.0, sleeper(11).spawn()?.child))
                     },
                     false,
                     || panic!("premature endpoints"),
@@ -1002,6 +1047,25 @@ mod tests {
                     .is_err()
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn storage_children_must_be_live_until_their_own_stop() -> io::Result<()> {
+        let mut installer = sleeper(11).spawn()?.child;
+        let mut storage = sleeper(12).spawn()?.child;
+        installer.stop("installd")?;
+        assert_eq!(
+            installer.stop("installd").unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        assert!(storage.0.try_wait()?.is_none());
+        storage.0.kill()?;
+        storage.0.wait()?;
+        assert_eq!(
+            storage.stop("vold").unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
         Ok(())
     }
 

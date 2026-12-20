@@ -57,3 +57,18 @@ GrammaticalInflectionService.java (c3ce48bdcedb37ba, 196–223 e 370–381) dist
 Inspeção local 005052.mZY3CQf3 com dexdump -d 36.1.0 sobre framework.jar autenticado f3a7bca4fadf18b9. android.app.FeatureFlagsImpl.systemTermsOfAddressEnabled (4ef874) e com.android.window.flags.FeatureFlagsImpl.configurableFontScaleDefault (33e554) retornam 1. Controles com preferência, UID e grant sintético, além do Counter com 3 na entrada global e 0 no bind e nas duas configurações do lançamento.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (628 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 005026.f4U2KDtl, 005026.kr8yIysz, 005109.9UE7x0la e 005117.l32Wc0f3. Saídas zero. Sem boot ou aceite.
+
+## G10.3g · Armazenamento interno na abertura instalada
+
+Inspeção de 20/12/2026 das contagens existentes por sessão de [Counter G5](binder-count-capture-g5.tsv), [Counter G9](binder-count-capture-g9.tsv) e [Math G10](binder-count-discover-g10.tsv). Filtrar tipo call e destino installd ou vold. Agrupar total por remetente, interface e código. Só system_server enviou essas chamadas nas três capturas. Tabela de métodos em installd/mod.rs e constantes em vold.rs. Os totais agregados não determinam a ordem nem o pacote de cada item de um lote.
+
+| Operação observada | G5 | G9 | G10 | Consumidor e escopo no caminho direto |
+|---|---:|---:|---:|---|
+| IInstalld 5, 8 | 15 + 12 | 15 + 12 | 15 + 12 | Criação em lote e migração do sistema. Na abertura do pacote existente o supervisor pede inspeção de duas raízes, sem migração |
+| IInstalld 39, 49 | 5 + 2 | 5 + 2 | 5 + 2 | Invalidação de montagens e limpeza de pacotes, fora da abertura instalada |
+| IInstalld 1, 11, 45 | 1 cada | 1 cada | 1 cada | Preparação do usuário, reparo e inventário de snapshots. Conferir layout preexistente em ICE1, recusar divergência |
+| IVold 1, 4, 6, 48 | 1 cada | 1 cada | 1 cada | Listener, reset, usuário e preparo de CE, exigidos pelo dono da concessão de armazenamento |
+| IVold 3, 12 | 0 + 2 | 0 + 2 | 3 + 2 | Monitor e estado do bloqueio, sem consumidor na preparação privada |
+| IVold 45, 53, 57, 62 | 1 cada | 1 cada | 1 cada | Políticas CE e checkpoint. O inventário do perfil de diretório exclui bloco, FBE e rollback ativo antes de usar esse caminho |
+
+Hipótese da etapa C. Liberar installd após a prova de abertura OPN1 e antes da entrega dos canais do app. Manter vold enquanto houver concessão. Em D, observar cliente, método e retirada nas duas fixtures, incluindo pedido posterior, queda prematura e revogação. Uma nova necessidade de pacote exige revisar a aquisição na operação consumidora. Preservar o regime gerenciado e medir separadamente o custo de reaquisição. A ausência de chamada direta nas três capturas não demonstra ausência universal de demanda.
