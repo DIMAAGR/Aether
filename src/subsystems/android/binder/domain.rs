@@ -12,6 +12,7 @@ use super::{
     transaction_count::TransactionCount,
 };
 use crate::{
+    android::admission::AdmittedApp,
     platforms::{process_identity::ProcessIdentity, unix_rights},
     subsystems::android::properties::Readiness,
 };
@@ -132,6 +133,8 @@ pub(super) struct Authority {
     transactions: Option<Box<TransactionCount>>,
     capture: Option<Box<ReferenceCapture>>,
     pub(super) package_offers: Option<Mutex<PackageOffers>>,
+    // Only a domain composed with hosted windows can select an app here.
+    hosted_windows: Option<AdmittedApp>,
     policy: Mutex<Policy>,
     context: Mutex<Context>,
     readiness: Option<Mutex<Readiness>>,
@@ -149,6 +152,7 @@ impl Authority {
             transactions: TransactionCount::enabled(),
             capture: ReferenceCapture::enabled(),
             package_offers: None,
+            hosted_windows: None,
             policy: Mutex::new(Policy::new(channel)?),
             context: Mutex::new(Context {
                 last_uid: None,
@@ -849,6 +853,7 @@ impl Authority {
             return Err(ErrorKind::PermissionDenied.into());
         }
         source.window_add = window_add(
+            self.hosted_windows,
             endpoint.principal,
             target.principal,
             flags,
@@ -1089,13 +1094,10 @@ impl Authority {
             && (status_reply
                 || !allows_files
                 || !caller.window_add
-                || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
-                || !matches!(
+                || !window_peers(
+                    self.hosted_windows,
                     caller.endpoint.principal,
-                    FixturePrincipal::SystemUi
-                        | FixturePrincipal::ActivityProbe
-                        | FixturePrincipal::HomeProbe
-                        | FixturePrincipal::VisualProbe(_)
+                    endpoint.principal,
                 )
                 || !parcel.window_channel().unwrap_or(false))
         {
@@ -1235,23 +1237,35 @@ fn font_binding_checks_process_identity_and_direction() {
     }
 }
 
-// IContentProvider.call writes AttributionSourceState as a sized Parcelable
-// before the authority and method. Android still validates the attribution
-// and enforces access to the requested setting inside the original provider.
+fn window_peers(
+    hosted: Option<AdmittedApp>,
+    client: FixturePrincipal,
+    owner: FixturePrincipal,
+) -> bool {
+    use FixturePrincipal::*;
+    match hosted {
+        Some(app) => {
+            matches!((client, owner), (VisualProbe(actual), SurfaceFlinger) if actual == app)
+        }
+        None => {
+            matches!(owner, SystemServer)
+                && matches!(
+                    client,
+                    SystemUi | ActivityProbe | HomeProbe | VisualProbe(_)
+                )
+        }
+    }
+}
+
 fn window_add(
+    hosted: Option<AdmittedApp>,
     sender: FixturePrincipal,
     receiver: FixturePrincipal,
     flags: u32,
     code: u32,
     bytes: &[u8],
 ) -> bool {
-    matches!(
-        sender,
-        FixturePrincipal::SystemUi
-            | FixturePrincipal::ActivityProbe
-            | FixturePrincipal::HomeProbe
-            | FixturePrincipal::VisualProbe(_)
-    ) && matches!(receiver, FixturePrincipal::SystemServer)
+    window_peers(hosted, sender, receiver)
         && flags & super::parcel::ONE_WAY == 0
         && code == 2
         && super::wire::Reader::new(bytes)
@@ -1266,26 +1280,65 @@ fn window_channel_reply_scope_is_specific_to_the_synchronous_session_call() {
     w.interface("android.view.IWindowSession");
     let b = &w.bytes;
     assert!(window_add(
+        None,
         FixturePrincipal::ActivityProbe,
         SystemServer,
         0,
         2,
         b
     ));
-    assert!(window_add(SystemUi, SystemServer, 0, 2, b));
+    assert!(window_add(None, SystemUi, SystemServer, 0, 2, b));
     assert!(!window_add(
+        None,
         SystemUi,
         SystemServer,
         super::parcel::ONE_WAY,
         2,
         b
     ));
-    assert!(!window_add(SystemUi, SystemServer, 0, 3, b));
-    assert!(!window_add(SystemUi, SurfaceFlinger, 0, 2, b));
-    assert!(!window_add(SystemServer, SystemUi, 0, 2, b));
+    assert!(!window_add(None, SystemUi, SystemServer, 0, 3, b));
+    assert!(!window_add(None, SystemUi, SurfaceFlinger, 0, 2, b));
+    assert!(!window_add(None, SystemServer, SystemUi, 0, 2, b));
     for end in 0..b.len() {
-        assert!(!window_add(SystemUi, SystemServer, 0, 2, &b[..end]));
+        assert!(!window_add(None, SystemUi, SystemServer, 0, 2, &b[..end]));
     }
+}
+
+#[test]
+fn hosted_window_channel_is_exclusive_to_the_admitted_app_and_compositor() {
+    use FixturePrincipal::*;
+    let mut apps = AdmittedApp::all();
+    let app = apps.next().unwrap();
+    let client = VisualProbe(app);
+    let other = VisualProbe(apps.next().unwrap());
+    let mut w = super::wire::Writer::default();
+    w.interface("android.view.IWindowSession");
+    let add = |caller, owner, flags, code, bytes| {
+        window_add(Some(app), caller, owner, flags, code, bytes)
+    };
+    assert!(add(client, SurfaceFlinger, 0, 2, &w.bytes[..]));
+    for (caller, owner) in [
+        (other, SurfaceFlinger),
+        (SystemUi, SurfaceFlinger),
+        (ActivityProbe, SurfaceFlinger),
+        (HomeProbe, SurfaceFlinger),
+        (client, SystemServer),
+        (SurfaceFlinger, client),
+    ] {
+        assert!(!window_peers(Some(app), caller, owner));
+        assert!(!add(caller, owner, 0, 2, &w.bytes));
+    }
+    assert!(!add(
+        client,
+        SurfaceFlinger,
+        super::parcel::ONE_WAY,
+        2,
+        &w.bytes
+    ));
+    assert!(!add(client, SurfaceFlinger, 0, 3, &w.bytes));
+    assert!(!add(client, SurfaceFlinger, 0, 2, &w.bytes[1..]));
+    assert!(!window_peers(None, client, SurfaceFlinger));
+    assert!(window_peers(None, client, SystemServer));
 }
 
 fn profile_request(bytes: &[u8], principal: FixturePrincipal) -> std::io::Result<bool> {
@@ -1338,6 +1391,9 @@ fn profile_lookup_is_specific_to_service_and_package() {
     }
 }
 
+// IContentProvider.call writes AttributionSourceState as a sized Parcelable
+// before the authority and method. Android still validates the attribution
+// and enforces access to the requested setting inside the original provider.
 fn settings_read(bytes: &[u8], visual: bool) -> std::io::Result<bool> {
     let mut input = super::wire::Reader::new(bytes);
     input.interface("android.content.IContentProvider")?;

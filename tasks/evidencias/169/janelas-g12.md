@@ -25,3 +25,9 @@ A reprodução de openSession e das mensagens 54, 61 e 64 com o callback de volt
 Na admissão pelo compositor, conservar a referência Binder traduzida no endpoint. Nó local e handle remoto com o mesmo número são distintos. O modelo retém o remoto, recusa duplicação de PID ou token, confere add e relayout e encerra a janela na morte. A conversa G9 com tradução simulada cobre colisão, troca e limpeza. Falta a transferência pelo canal autenticado da autoridade de atividades.
 
 19/12/2026 · evidence-run run-20261219-233340.9bPmsmxG (rustfmt local), 233340.GeTriqdv (cargo test --release --features keystore --lib, 597 passaram, oito ignorados), 233430.0Awycmtj e 233441.SGSSLvdT (Clippy release all-targets com e sem keystore, -D warnings). Saídas zero. Sem boot ou aceite.
+
+## Canal de entrada no domínio Binder (G12.5e)
+
+O modelo de domínio admite a resposta de SurfaceFlinger apenas para o app escolhido pela composição e exclui SystemServer nesse caso. A mesma regra confere as duas pontas na ida e na volta. Mantidos código 2 síncrono de IWindowSession, formato do canal, autorização de arquivos e transferência pela política. Casos negativos incluem outro app, sentido invertido, interface inválida, código e oneway. Nenhum supervisor seleciona ainda o novo par. A política efetiva continua pendente de verificação na integração.
+
+19/12/2026 · evidence-run run-20261219- na ordem rustfmt dos arquivos do recorte, cargo test --release --features keystore --lib (598 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 233732.x2vGMnel, 233732.s2MV3ijr, 233824.TwZWOJOU e 233838.gp4WhIzK. Saídas zero. Sem boot ou aceite.

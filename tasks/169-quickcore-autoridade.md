@@ -256,7 +256,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - rotear os códigos de sessão para `WindowSessions`, com o contador de nós do compositor;
     - levar o `drawn` ao `window_drawn` da autoridade de atividades;
     - admitir os processos iniciados com o fator do `CompatibilityInfo`;
-    - fazer a regra do domínio aceitar o `input_channel` desse principal (G9.9.3b.3).
+    - [G12.5e no modelo](evidencias/169/janelas-g12.md). Restringir a resposta com `input_channel` (G9.9.3b.3) ao par de principais da composição. Validar chamada e resposta, app distinto, sentido, oneway, código e interface. Manter o padrão do domínio original e as verificações de descritores. Ligar a seleção somente com a admissão real.
 
 ## Etapas D a G — validação, correção, revalidação e desempenho
 
