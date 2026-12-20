@@ -9,7 +9,7 @@ from service_inventory import binder
 from matriz_b2 import read
 
 # Principal Binder names in the G11.1 subset. The component IDs come from B2.
-NAMES = ("activity", "activity_task", "display", "package", "user", "window",
+NAMES = ("activity", "activity_task", "display", "package", "user", "window", "input",
          "time_detector", "time_zone_detector", "network_time_update_service",
          "textclassification", "media.camera.proxy")
 

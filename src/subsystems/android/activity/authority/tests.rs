@@ -1215,7 +1215,43 @@ fn display_offer_is_bound_to_the_reserved_screen_and_its_process() {
         ),
         EX_SECURITY
     );
+    let node = owner
+        .start
+        .profile
+        .unwrap()
+        .offers()
+        .find_map(|(name, node)| (name == "input").then_some(node))
+        .unwrap();
+    let mut input = Writer::default();
+    input.interface("android.hardware.input.IInputManager");
+    let velocity = Call {
+        node,
+        parcel: &input.bytes,
+        ..call
+    };
+    assert_eq!(answer(&mut owner, &velocity), 0);
+    assert_eq!(
+        answer(
+            &mut owner,
+            &Call {
+                pid: PID + 1,
+                ..velocity
+            }
+        ),
+        EX_SECURITY
+    );
+    assert_eq!(
+        answer(
+            &mut owner,
+            &Call {
+                uid: UID + 1,
+                ..velocity
+            }
+        ),
+        EX_SECURITY
+    );
     display.revocation().revoke();
+    assert_eq!(answer(&mut owner, &velocity), EX_SECURITY);
     assert_eq!(answer(&mut owner, &call), EX_SECURITY);
 }
 

@@ -112,6 +112,10 @@ impl Store {
         self.get(name).map(|raw| decimal(&text(raw)?)).transpose()
     }
 
+    pub(in crate::subsystems::android) fn velocity_tracker_strategy(&self) -> Option<&[u16]> {
+        self.device_flag("input_native_boot", "velocitytracker_strategy")
+    }
+
     // DeviceConfig.applyOverrides (r1) precedes typed conversion. A null
     // override leaves the stored value intact, but an empty string wins.
     fn device_flag(&self, namespace: &str, name: &str) -> Option<&[u16]> {
@@ -428,6 +432,23 @@ mod tests {
                 bundle
                     .iter()
                     .all(|(key, _)| key != "animator_duration_scale")
+            );
+        }
+    }
+
+    #[test]
+    fn velocity_strategy_uses_only_input_native_boot_and_preserves_empty_overrides() {
+        let key = "input_native_boot/velocitytracker_strategy";
+        let local = "device_config_overrides/input_native_boot:velocitytracker_strategy";
+        for (value, expected) in [(None, "lsq2"), (Some(""), ""), (Some("impulse"), "impulse")] {
+            let config = store(&[
+                (key, Some("lsq2")),
+                (local, value),
+                ("input/velocitytracker_strategy", Some("other")),
+            ]);
+            assert_eq!(
+                config.velocity_tracker_strategy().unwrap(),
+                expected.encode_utf16().collect::<Vec<_>>()
             );
         }
     }

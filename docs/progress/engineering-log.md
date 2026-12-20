@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · First touch and input ownership (20/12/2026)
+
+[Fossify](../../tasks/evidencias/169/operacoes-g10.md) reached input dispatch and dereferenced a missing InputManagerGlobal. Implemented the read-only strategy query in QuickCore. [Managed owners](../../tasks/evidencias/169/hibrido-g11.md) now cover twelve components. Rejected a shell-only trace and inspected two archived app sessions. Scoped formatting, four Python tests, 731 Rust library tests (17 ignored) and Clippy with and without keystore passed. Live touch and shutdown pending D.
+
 ### AET-169 · Build 73 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.0 build 73. Experimental temporary APK path for QuickCore. Release builds, scoped formatting, Clippy, 729 library tests (17 ignored), two separately selected offline controls, seven CLI and 29 dashboard tests and PTY checks passed. APK execution pending stage D.

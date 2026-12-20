@@ -13,6 +13,8 @@
 //!   null proxy.
 //! - `network_management`: an app may restate its own default cleartext
 //!   policy, which changes nothing.
+//! - `input`: VelocityTracker consults the session's native boot strategy.
+//!   No device enumeration or input injection is granted.
 //! - `audio`: r1 starts with navigation repeat disabled. UI feedback is
 //!   one-way. The visual profile has no authorized playback device (ADR 071).
 //! - `voice_interaction`: no voice interaction service receives activity
@@ -31,10 +33,11 @@
 use super::{
     activity::authority::App,
     binder::{
-        Parcel, STATUS_CODE,
-        host_service::{Call, Service},
+        Parcel, STATUS_CODE, bundle,
+        host_service::Call,
         wire::{Reader, Writer},
     },
+    settings::Store,
 };
 use std::io;
 
@@ -44,6 +47,8 @@ pub(crate) const CONNECTIVITY: &str = "android.net.IConnectivityManager";
 pub(crate) const NETWORK_MANAGEMENT: &str = "android.os.INetworkManagementService";
 pub(crate) const VOICE_INTERACTION: &str =
     "com.android.internal.app.IVoiceInteractionManagerService";
+const INPUT: &str = "android.hardware.input.IInputManager";
+const GET_VELOCITY_TRACKER_STRATEGY: u32 = 1;
 const AUDIO: &str = "android.media.IAudioService";
 const INPUT_METHOD_CLIENT: &str = "com.android.internal.inputmethod.IInputMethodClient";
 
@@ -54,6 +59,7 @@ pub(crate) const CONNECTIVITY_NODE: u64 = ACCESSIBILITY_NODE + 2;
 pub(crate) const NETWORK_MANAGEMENT_NODE: u64 = ACCESSIBILITY_NODE + 3;
 pub(crate) const VOICE_INTERACTION_NODE: u64 = ACCESSIBILITY_NODE + 4;
 
+const INPUT_NODE: u64 = ACCESSIBILITY_NODE + 6;
 const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
 
 // All are local objects. Publication creates neither a network nor
@@ -115,6 +121,7 @@ impl Profile {
             ("network_management", NETWORK_MANAGEMENT_NODE),
             ("voiceinteraction", VOICE_INTERACTION_NODE),
             ("audio", AUDIO_NODE),
+            ("input", INPUT_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -125,7 +132,7 @@ impl Profile {
             ACCESSIBILITY_NODE => !self.custom_accessibility,
             INPUT_METHOD_NODE => !self.ime_selected,
             CONNECTIVITY_NODE => !self.global_proxy,
-            NETWORK_MANAGEMENT_NODE | AUDIO_NODE => true,
+            NETWORK_MANAGEMENT_NODE | AUDIO_NODE | INPUT_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -230,6 +237,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         NETWORK_MANAGEMENT_NODE => Some(NETWORK_MANAGEMENT),
         VOICE_INTERACTION_NODE => Some(VOICE_INTERACTION),
         AUDIO_NODE => Some(AUDIO),
+        INPUT_NODE => Some(INPUT),
         _ => None,
     }
 }
@@ -362,7 +370,7 @@ impl<'a, A: App> Facades<'a, A> {
         Ok(())
     }
 
-    fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, Refusal> {
+    fn dispatch(&mut self, config: Option<&Store>, call: &Call<'_>) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
         let descriptor =
@@ -372,6 +380,26 @@ impl<'a, A: App> Facades<'a, A> {
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
         reply.i32(0);
         match (call.node, call.code) {
+            (INPUT_NODE, GET_VELOCITY_TRACKER_STRATEGY) => {
+                finish(&request)?;
+                if !call.objects.is_empty() {
+                    return Err(malformed(io::ErrorKind::InvalidData.into()));
+                }
+                // The boot snapshot is immutable. Resolve only this key, on demand.
+                let config = config.ok_or_else(|| unanswered("missing boot configuration"))?;
+                match config.velocity_tracker_strategy() {
+                    Some(units) => {
+                        // Exception, length, UTF-16 terminator and Parcel alignment.
+                        if units.len() > (super::binder::MAX_PARCEL - 8) / 2 - 1 {
+                            return Err(unanswered("velocity strategy exceeds Binder parcel"));
+                        }
+                        bundle::string16(&mut reply, units);
+                    }
+                    None => {
+                        reply.i32(-1);
+                    }
+                }
+            }
             (AUDIO_NODE, NAVIGATION_REPEAT_ENABLED) => {
                 finish(&request)?;
                 if !call.objects.is_empty() {
@@ -435,10 +463,7 @@ impl<'a, A: App> Facades<'a, A> {
         }
         Ok(Parcel::new(reply.bytes, Vec::new()))
     }
-}
-
-impl<A: App> Service for Facades<'_, A> {
-    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+    pub(crate) fn answer(&mut self, config: Option<&Store>, call: &Call<'_>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(
                 "facades: unknown node={} code={} uid={}",
@@ -452,7 +477,7 @@ impl<A: App> Service for Facades<'_, A> {
             INTERFACE => {
                 reply.string(descriptor(call.node).unwrap_or_default());
             }
-            _ => match self.dispatch(call) {
+            _ => match self.dispatch(config, call) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
                     eprintln!(
@@ -466,7 +491,7 @@ impl<A: App> Service for Facades<'_, A> {
         Parcel::new(reply.bytes, Vec::new())
     }
 
-    fn oneway(&mut self, call: &Call<'_>) {
+    pub(crate) fn oneway(&mut self, call: &Call<'_>) {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         if call.node == AUDIO_NODE
             && call.code == PLAY_SOUND_EFFECT
@@ -489,7 +514,7 @@ impl<A: App> Service for Facades<'_, A> {
         }
     }
 
-    fn died(&mut self, cookie: u64) {
+    pub(crate) fn died(&mut self, cookie: u64) {
         if let Some(index) = self
             .clients
             .iter()
@@ -502,7 +527,7 @@ impl<A: App> Service for Facades<'_, A> {
         }
     }
 
-    fn reply_flags(&self, node: u64, code: u32) -> u32 {
+    pub(crate) fn reply_flags(&self, node: u64, code: u32) -> u32 {
         let known = match node {
             ACCESSIBILITY_NODE => matches!(
                 code,
@@ -520,6 +545,7 @@ impl<A: App> Service for Facades<'_, A> {
             CONNECTIVITY_NODE => code == GET_PROXY_FOR_NETWORK,
             NETWORK_MANAGEMENT_NODE => code == SET_UID_CLEARTEXT_NETWORK_POLICY,
             VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
+            INPUT_NODE => code == GET_VELOCITY_TRACKER_STRATEGY,
             AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
             _ => false,
         };

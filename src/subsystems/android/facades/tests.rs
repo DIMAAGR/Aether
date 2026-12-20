@@ -166,7 +166,7 @@ fn the_captured_answers_are_reproduced() {
                 oneway += 1;
             }
             Some(expected) => {
-                let reply = facades.answer(&call);
+                let reply = facades.answer(None, &call);
                 assert!(reply.offsets.is_empty(), "reply to {}", captured.id);
                 assert_eq!(&reply.bytes, expected, "reply to {}", captured.id);
                 answered += 1;
@@ -214,13 +214,16 @@ fn what_the_facades_cannot_answer_is_refused() {
     let mut handles = Vec::new();
     let mut ask = |facades: &mut Facades<'_, Recorder>, captured: &Captured, uid| {
         let parcel = received(&captured.bytes, &captured.objects, &mut handles);
-        facades.answer(&call(
-            captured.node.unwrap(),
-            captured.code,
-            uid,
-            &parcel,
-            &captured.objects,
-        ))
+        facades.answer(
+            None,
+            &call(
+                captured.node.unwrap(),
+                captured.code,
+                uid,
+                &parcel,
+                &captured.objects,
+            ),
+        )
     };
     let add = find(INPUT_METHOD_NODE, ADD_INPUT_METHOD_CLIENT);
     let start = find(INPUT_METHOD_NODE, START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC);
@@ -259,27 +262,33 @@ fn what_the_facades_cannot_answer_is_refused() {
     let mut rejecting = cleartext.bytes.clone();
     let len = rejecting.len();
     rejecting[len - 4..].copy_from_slice(&1i32.to_le_bytes());
-    let reply = facades.answer(&call(
-        NETWORK_MANAGEMENT_NODE,
-        SET_UID_CLEARTEXT_NETWORK_POLICY,
-        UID,
-        &rejecting,
-        &[],
-    ));
+    let reply = facades.answer(
+        None,
+        &call(
+            NETWORK_MANAGEMENT_NODE,
+            SET_UID_CLEARTEXT_NETWORK_POLICY,
+            UID,
+            &rejecting,
+            &[],
+        ),
+    );
     assert_eq!(exception(&reply), EX_UNSUPPORTED_OPERATION);
 
     // Another interface on a facade's node.
     let timeout = find(ACCESSIBILITY_NODE, GET_RECOMMENDED_TIMEOUT_MILLIS);
-    let reply = facades.answer(&call(
-        CONNECTIVITY_NODE,
-        GET_PROXY_FOR_NETWORK,
-        UID,
-        &timeout.bytes,
-        &[],
-    ));
+    let reply = facades.answer(
+        None,
+        &call(
+            CONNECTIVITY_NODE,
+            GET_PROXY_FOR_NETWORK,
+            UID,
+            &timeout.bytes,
+            &[],
+        ),
+    );
     assert_eq!(exception(&reply), EX_SECURITY);
     // Codes outside the facades are unknown transactions.
-    let reply = facades.answer(&call(ACCESSIBILITY_NODE, 2, UID, &timeout.bytes, &[]));
+    let reply = facades.answer(None, &call(ACCESSIBILITY_NODE, 2, UID, &timeout.bytes, &[]));
     assert_eq!(exception(&reply), UNKNOWN_TRANSACTION);
     assert_eq!(facades.reply_flags(9, GET_FOCUS_COLOR), STATUS_CODE);
     assert_eq!(facades.reply_flags(VOICE_INTERACTION_NODE, PING), 0);
@@ -300,13 +309,13 @@ fn ui_feedback_exposes_only_the_read_and_the_one_way_effect() {
         fn query(bytes: &[u8]) -> Call<'_> {
             call(AUDIO_NODE, 182, UID, bytes, &[])
         }
-        assert_eq!(owner.answer(&query(&w.bytes)).bytes, [0; 8]);
+        assert_eq!(owner.answer(None, &query(&w.bytes)).bytes, [0; 8]);
         for code in [51, 52, 53, 183] {
             assert_eq!(owner.reply_flags(AUDIO_NODE, code), STATUS_CODE);
         }
         w.i32(0);
         assert_eq!(
-            exception(&owner.answer(&query(&w.bytes))),
+            exception(&owner.answer(None, &query(&w.bytes))),
             EX_BAD_PARCELABLE
         );
         for (effect, user, ok) in [
@@ -339,4 +348,60 @@ fn ui_feedback_exposes_only_the_read_and_the_one_way_effect() {
         }
     }
     assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
+    let app = Recorder::default();
+    let profile = Profile::default();
+    assert!(profile.offers().any(|pair| pair == ("input", INPUT_NODE)));
+    let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+    let config = Store::default();
+    let mut args = Writer::default();
+    args.interface(INPUT);
+    let query = call(INPUT_NODE, 1, UID, &args.bytes, &[]);
+    let reply = owner.answer(Some(&config), &query);
+    assert!(reply.offsets.is_empty());
+    let mut reader = Reader::new(&reply.bytes);
+    assert_eq!(reader.i32().unwrap(), 0);
+    assert_eq!(reader.nullable_string().unwrap(), None);
+    assert!(reader.is_empty());
+    assert_eq!(
+        exception(&owner.answer(None, &query)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            Some(&config),
+            &Call {
+                objects: &[0],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    for code in [2, 3, 11, 12] {
+        assert_eq!(owner.reply_flags(INPUT_NODE, code), STATUS_CODE);
+        assert_eq!(
+            exception(&owner.answer(Some(&config), &Call { code, ..query })),
+            UNKNOWN_TRANSACTION
+        );
+    }
+    let mut other = Writer::default();
+    other.interface(INPUT_METHOD);
+    assert_eq!(
+        exception(&owner.answer(
+            Some(&config),
+            &Call {
+                parcel: &other.bytes,
+                ..query
+            }
+        )),
+        EX_SECURITY
+    );
+    args.i32(1);
+    assert_eq!(
+        exception(&owner.answer(Some(&config), &call(INPUT_NODE, 1, UID, &args.bytes, &[]))),
+        EX_BAD_PARCELABLE
+    );
 }

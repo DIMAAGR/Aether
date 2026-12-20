@@ -34,6 +34,12 @@ class OwnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(self.plan, 7, self.offers)
 
+    def test_input_has_one_managed_owner_and_no_implicit_transfer(self):
+        rest = [o for o in self.offers if o["name"] != "input"]
+        for pids in [[], [8], [7, 7], [7, 8]]:
+            with self.assertRaisesRegex(ValueError, "input"):
+                check(self.plan, 7, rest + [dict(name="input", owner_pid=pid) for pid in pids])
+
     def test_invalid_plan(self):
         for plan in [dict(self.plan, regime="quickcore"), dict(self.plan, reasons={}),
                      dict(self.plan, transferred=["activity"]), dict(self.plan, unavailable=[])]:

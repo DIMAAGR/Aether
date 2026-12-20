@@ -92,6 +92,7 @@ impl FirstUse {
             "activity_task" => Some("activity_task"),
             "display" => Some("display"),
             "accessibility" => Some("accessibility"),
+            "input" => Some("input"),
             "input_method" => Some("input_method"),
             "connectivity" => Some("connectivity"),
             "network_management" => Some("network_management"),

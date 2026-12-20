@@ -76,6 +76,7 @@ impl Regime {
             "com.android.server.display.DisplayManagerService",
             "com.android.server.pm.PackageManagerService",
             "com.android.server.pm.UserManagerService",
+            "com.android.server.input.InputManagerService",
         ];
         const NETWORK_TIME: &str = "SystemServer.java:network_time_update_service";
         const CAMERA: &str = "com.android.server.camera.CameraServiceProxy";
@@ -522,7 +523,11 @@ mod tests {
                     assert!(names.contains(name) && seen.insert(name), "{name}");
                 }
             }
-            assert_eq!(seen.len(), 11);
+            assert_eq!(seen.len(), 12);
+            assert!(
+                entries("planned_default_owner")
+                    .contains("com.android.server.input.InputManagerService")
+            );
             assert!(entries("planned_default_owner").contains("TimeDetectorService"));
             assert!(entries("eliminated").contains("network_time_update_service"));
             assert!(entries("unavailable").contains("CameraServiceProxy"));

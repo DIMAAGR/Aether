@@ -179,7 +179,7 @@ fn settings_only_remove_incompatible_facades() {
             .collect::<Vec<_>>()
     };
     let all = names(&empty, &empty, false);
-    assert_eq!(all.len(), 6);
+    assert_eq!(all.len(), 7);
     let proxy = store(&[("global_http_proxy_host", Some("local"))]);
     let custom = store(&[
         ("accessibility_interactive_ui_timeout_ms", Some("100")),
@@ -192,12 +192,13 @@ fn settings_only_remove_incompatible_facades() {
             "input_method",
             "network_management",
             "voiceinteraction",
-            "audio"
+            "audio",
+            "input"
         ]
     );
     assert_eq!(
         names(&custom, &empty, true),
-        ["connectivity", "network_management", "audio"]
+        ["connectivity", "network_management", "audio", "input"]
     );
 }
 
