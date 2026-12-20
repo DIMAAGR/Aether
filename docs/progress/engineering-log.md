@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7j (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The direct plan checks the existing CE and DE roots against sealed user state before asking installd for an opening receipt. Four installations matched. Two more offline snapshot tests passed. 715 passed, fourteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Follow-up on build 72 (20/12/2026)
 
 [Manual Counter session](../../tasks/evidencias/169/janelas-g12.md) · Both audio transactions were dispatched. Two resize receipts, 580 presentations and revocation observed. The software Canvas skipped the patterned ripple. No counter value or independent exit status recorded.

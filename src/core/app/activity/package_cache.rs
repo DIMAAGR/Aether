@@ -443,7 +443,7 @@ pub(super) fn component_used(
     lease: &volume::Lease,
     owner: [u8; 16],
     app: AdmittedApp,
-    expected: &crate::android::package::app_info::PackageState,
+    expected: &settings::LaunchState,
 ) -> io::Result<()> {
     let mut store = verified_store(&lease.root, owner)?;
     let users = store.read(RESTRICTIONS)?;
@@ -458,14 +458,14 @@ pub(super) fn component_used(
         )
     };
     let before = read(&users)?;
-    if !expected.stopped || &before.package != expected {
+    if !expected.package.stopped || &before != expected {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let updated = settings::on_component_use(&users, app.package())?.ok_or(INVALID)?;
     let after = read(&updated)?;
-    let mut active = before.package;
-    active.stopped = false;
-    if after.package != active || before.shell_visible != after.shell_visible {
+    let mut active = before;
+    active.package.stopped = false;
+    if after != active {
         return Err(INVALID.into());
     }
     store.replace_replicas(
@@ -532,10 +532,13 @@ mod tests {
                 store.replace(&[path, b".reservecopy"].concat(), bytes, 0o660)?;
             }
             drop(store);
-            let state = installed_state(volume, owner, app)?.package;
-            assert!(state.stopped);
+            let state = installed_state(volume, owner, app)?;
+            assert!(state.package.stopped);
             let mut changed = state.clone();
-            changed.last_update_time += 1;
+            changed.data = Some([42, 43]);
+            assert!(component_used(lease, owner, app, &changed).is_err());
+            changed.data = state.data;
+            changed.package.last_update_time += 1;
             assert!(component_used(lease, owner, app, &changed).is_err());
             assert!(component_used(lease, [0; 16], app, &state).is_err());
             assert_eq!(verified_store(volume, owner)?.read(RESTRICTIONS)?, users);
@@ -554,8 +557,8 @@ mod tests {
             );
             component_used(lease, owner, app, &state)?;
             let mut expected = state.clone();
-            expected.stopped = false;
-            assert_eq!(installed_state(volume, owner, app)?.package, expected);
+            expected.package.stopped = false;
+            assert_eq!(installed_state(volume, owner, app)?, expected);
             assert_eq!(verified_store(volume, owner)?.read(PACKAGES)?, packages);
             assert!(component_used(lease, owner, app, &state).is_err());
             assert!(component_used(lease, owner, app, &expected).is_err());

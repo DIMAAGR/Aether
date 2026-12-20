@@ -214,6 +214,11 @@ impl InstalledCode {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(super) fn direct_roots(&self, volume: &File) -> io::Result<(u64, u64)> {
+        self.data_inodes(volume, &self.version)
+    }
+
     fn data_inodes(&self, volume: &File, pinned: &fs::Metadata) -> io::Result<(u64, u64)> {
         let data = private_files::open_directory(volume, b"data")?;
         let users = private_files::open_directory(&data, b"user_de")?;
@@ -243,11 +248,15 @@ impl InstalledCode {
         root: &Path,
         volume: &File,
         owner: &[u8; 16],
+        sealed: [u64; 2],
         witness: install_receipt::Registered,
         prepare: impl FnOnce(&File) -> io::Result<T>,
     ) -> io::Result<T> {
         self.verify_dispatch_target(root, volume, owner)?;
         let (ce, de) = self.data_inodes(volume, &self.version)?;
+        if [ce, de] != sealed {
+            return Err(DENIED.into());
+        }
         witness.open(volume, self.app, ce, de)?;
         self.verify_dispatch_target(root, volume, owner)?;
         if self.data_inodes(volume, &self.version)? != (ce, de) {
@@ -806,6 +815,7 @@ mod tests {
             "apk",
             "late_apk",
             "late_ce",
+            "reversed_record",
             "endpoint",
             "creation",
             "missing_ce",
@@ -871,7 +881,12 @@ mod tests {
                 }
                 let mut peer = None;
                 let app = code.app();
-                let result = code.admit_direct(root, volume, &owner, witness, |pin| {
+                let sealed = if fault == "reversed_record" {
+                    [de, ce]
+                } else {
+                    [ce, de]
+                };
+                let result = code.admit_direct(root, volume, &owner, sealed, witness, |pin| {
                     let (client, server) = UnixStream::pair()?;
                     // A concurrent fork may retain the writer until exec.
                     // Require actual EOF within the bound, never WouldBlock.
@@ -898,7 +913,7 @@ mod tests {
                 }
                 if matches!(
                     fault,
-                    "owner" | "label" | "apk" | "missing_ce" | "missing_de"
+                    "owner" | "label" | "apk" | "missing_ce" | "missing_de" | "reversed_record"
                 ) {
                     assert!(request.is_empty());
                 } else {

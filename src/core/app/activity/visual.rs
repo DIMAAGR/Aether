@@ -375,3 +375,29 @@ fn reservation_is_released_on_drop() -> io::Result<()> {
     drop(duplicate);
     fs::remove_dir(dir)
 }
+
+#[test]
+#[ignore = "requires local admitted visual installations and exclusive leases"]
+fn sealed_app_data_matches_the_installed_directories() -> io::Result<()> {
+    let root = workspace()?;
+    let mut count = 0;
+    for (app, state) in list_apps()? {
+        if !matches!(state, Installation::Installed) {
+            continue;
+        }
+        let dir = installed(&root, app);
+        let reservation = reserve(&dir)?;
+        let lease = volume::Lease::acquire(&reservation.0, false)?;
+        lease.binding.checked(&dir.join("volume"))?;
+        let (entry, _) = resolve_locked(&reservation, &lease, app)?;
+        let code = visual_request::InstalledCode::acquire(&lease.root, app)?;
+        let sealed = package_cache::installed_state(&lease.root, entry.owner, app)?;
+        code.check_path(&lease.root, &sealed.package.code_path)?;
+        let (ce, de) = code.direct_roots(&lease.root)?;
+        assert_eq!(sealed.data, Some([ce, de]), "{}", app.package());
+        count += 1;
+    }
+    assert!(count > 0);
+    eprintln!("checked {count} installations");
+    Ok(())
+}

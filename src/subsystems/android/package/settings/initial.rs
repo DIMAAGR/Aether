@@ -161,17 +161,7 @@ mod tests {
         let mut system = Vec::new();
         let mut app = None;
         for (name, row) in records {
-            let data = match (
-                row.get(b"ceDataInode".as_slice()),
-                row.get(b"deDataInode".as_slice()),
-            ) {
-                (Some((8, ce)), Some((8, de))) => Some([
-                    u64::from_be_bytes((*ce).try_into().unwrap()),
-                    u64::from_be_bytes((*de).try_into().unwrap()),
-                ]),
-                (None, None) => None,
-                _ => return Err(invalid.into()),
-            };
+            let data = super::super::data_inodes(&row)?;
             let p = Installed {
                 name: std::str::from_utf8(name).map_err(|_| invalid)?,
                 first_install_ms: time(&row, b"first-install-time")?,

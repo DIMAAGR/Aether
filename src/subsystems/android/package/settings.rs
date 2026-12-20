@@ -303,9 +303,36 @@ fn system_row(
     Ok(Some(row))
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LaunchState {
+    pub(crate) data: Option<[u64; 2]>,
     pub(crate) package: PackageState,
     pub(crate) shell_visible: bool,
+}
+
+fn data_inodes(fields: &Attributes<'_>) -> io::Result<Option<[u64; 2]>> {
+    let invalid = io::ErrorKind::InvalidData;
+    let inode = |bytes: &[u8]| -> io::Result<u64> {
+        let value = i64::from_be_bytes(bytes.try_into().map_err(|_| invalid)?);
+        if value <= 0 {
+            return Err(invalid.into());
+        }
+        Ok(value as u64)
+    };
+    match (
+        fields.get(b"ceDataInode".as_slice()),
+        fields.get(b"deDataInode".as_slice()),
+    ) {
+        (Some((8, ce)), Some((8, de))) => {
+            let pair = [inode(ce)?, inode(de)?];
+            if pair[0] == pair[1] {
+                return Err(invalid.into());
+            }
+            Ok(Some(pair))
+        }
+        (None, None) => Ok(None),
+        _ => Err(invalid.into()),
+    }
 }
 
 pub(crate) fn package_state(
@@ -329,6 +356,7 @@ pub(crate) fn package_state(
         return Err(io::ErrorKind::Unsupported.into());
     }
     Ok(LaunchState {
+        data: data_inodes(&users[package.as_bytes()])?,
         shell_visible: record.core_shell && shell_installed(&users),
         package: PackageState {
             app_id: record.uid as i32,

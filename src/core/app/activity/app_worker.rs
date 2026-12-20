@@ -437,6 +437,7 @@ pub(super) struct DirectLaunch<'a> {
     pub(super) record: Option<&'a Record>,
     initial: InitialActivity,
     code: visual_request::InstalledCode,
+    data: [u64; 2],
     lease: &'a volume::Lease,
     owner: [u8; 16],
 }
@@ -447,6 +448,7 @@ impl<'a> DirectLaunch<'a> {
         code: visual_request::InstalledCode,
         lease: &'a volume::Lease,
         owner: [u8; 16],
+        data: [u64; 2],
     ) -> io::Result<Self> {
         initial.check_worker(code.app())?;
         if identity(&lease.root)? != owner {
@@ -456,6 +458,7 @@ impl<'a> DirectLaunch<'a> {
             record: None,
             initial,
             code,
+            data,
             lease,
             owner,
         })
@@ -604,6 +607,7 @@ impl ReservedLaunch<'_> {
             store,
             &launch.lease.root,
             &launch.owner,
+            launch.data,
             witness,
             |installed| {
                 host.check()?;
@@ -898,7 +902,7 @@ mod tests {
             let owner = [7; 16];
             private_files::publish(&lease.root, b"identity", &owner, false)?;
             let (launch, display) =
-                DirectLaunch::new(prepare(original)?, code, lease, owner)?.reserve()?;
+                DirectLaunch::new(prepare(original)?, code, lease, owner, [17, 18])?.reserve()?;
             let (client, _peer) = UnixStream::pair()?;
             assert!(launch.installd(&store.join("data"), client).is_err());
             let (client, _peer) = UnixStream::pair()?;
@@ -923,7 +927,7 @@ mod tests {
             visual_request::with_installed_code(|store, lease, code| {
                 let owner = [7; 16];
                 private_files::publish(&lease.root, b"identity", &owner, false)?;
-                let launch = DirectLaunch::new(prepare(original)?, code, lease, owner)?;
+                let launch = DirectLaunch::new(prepare(original)?, code, lease, owner, [17, 18])?;
                 let (launch, display) = launch.reserve()?;
                 assert_eq!(display.view().configuration(), Some(original));
                 let publication = display.windows.as_ref().unwrap();

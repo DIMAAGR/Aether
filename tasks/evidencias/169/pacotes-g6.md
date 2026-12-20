@@ -75,3 +75,11 @@ O modelo local reconstruiu os 1.356 bytes das restrições de usuário preservad
 Primeiro ciclo 134907.CN5iuwtf, 134907.oKJsll22 e 134935.FT3gUqXT passou em formato, biblioteca e comparação da captura. Clippy keystore 134935.0YEyGJWn recusou um lifetime que se tornou redundante. Sem keystore 134941.vx96WGKC passou. Removido o lifetime e repetida a comparação isolada 135032.aXeFxf9D, um aprovado.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (715 passaram e treze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 134959.h0HxOsOf, 134959.J27sPkT7, 135033.4IuOBuQ8 e 135038.Fo2vkThj. Saídas zero. Sem boot ou aceite.
+
+## Conferência de dados selados antes de OPN1 (G6.7j)
+
+O QuickCore confere os inodes CE e DE lidos nas restrições seladas contra os dois diretórios que já valida antes de solicitar OPN1. O par não concede acesso e não substitui as verificações de rótulo, proprietário, volume, código, recibo, EOF e reabertura. Sem nova leitura ou gravação na abertura. O primeiro uso reconfere o registro inteiro antes e depois da alteração. Controles com ordem inversa, registro divergente e canal de criação. AET-171 preservada, sem gravar o identificador do dispositivo.
+
+Conferência preliminar sob lease, quatro instalações locais existentes, 135420.mGoMBKff. Repetição no código integrado 135536.KuR9oAKv, quatro pares iguais. Controles locais isolados de restrições e lista da Fossify 135536.5felDt7G e 135536.WFnfgydz. Um aprovado em cada. Dados privados não enumerados.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (715 passaram e quatorze ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 135510.klxeZCVr, 135510.l7k26IgT, 135536.fR4E1vxw e 135542.jZSVId8z. Saídas zero. Sem boot ou aceite.

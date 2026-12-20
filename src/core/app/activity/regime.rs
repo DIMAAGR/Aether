@@ -146,14 +146,14 @@ pub(super) struct ComponentUse<'a> {
     lease: &'a volume::Lease,
     owner: [u8; 16],
     app: AdmittedApp,
-    expected: package::app_info::PackageState,
+    expected: package::settings::LaunchState,
 }
 
 impl ComponentUse<'_> {
     pub(super) fn commit(self, store: &Path) -> io::Result<()> {
         self.lease.binding.checked(store)?;
         let code = visual_request::InstalledCode::acquire(&self.lease.root, self.app)?;
-        code.check_path(&self.lease.root, &self.expected.code_path)?;
+        code.check_path(&self.lease.root, &self.expected.package.code_path)?;
         code.verify_dispatch_target(store, &self.lease.root, &self.owner)?;
         package_cache::component_used(self.lease, self.owner, self.app, &self.expected)
     }
@@ -192,15 +192,18 @@ pub(super) fn quickcore(
             "quickcore · instalação temporária aguarda o escritor de pacotes (G6.7). Nenhum processo Android foi iniciado.",
         ));
     };
-    let (
-        code,
-        package::settings::LaunchState {
-            package: mut state,
-            shell_visible,
-        },
-    ) = installed_state(lease, owner, app).map_err(|e| {
+    let (code, record) = installed_state(lease, owner, app).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
     })?;
+    let data = record.data.ok_or(io::ErrorKind::InvalidData)?;
+    let component_use = record.package.stopped.then(|| ComponentUse {
+        lease,
+        owner,
+        app,
+        expected: record.clone(),
+    });
+    let shell_visible = record.shell_visible;
+    let mut state = record.package;
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
             "quickcore · instalação conferida · UID {} · usuário 0 · stopped={}",
@@ -209,12 +212,6 @@ pub(super) fn quickcore(
     }
     // Project one post-use state into both bind and package queries. No
     // guest can receive either until the pending commit has succeeded.
-    let component_use = state.stopped.then(|| ComponentUse {
-        lease,
-        owner,
-        app,
-        expected: state.clone(),
-    });
     state.stopped = false;
     // Same source as guest CLOCK_MONOTONIC in linux::clock. A host
     // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
@@ -325,7 +322,7 @@ pub(super) fn quickcore(
         session,
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
-    let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner)?;
+    let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner, data)?;
     launch.record = hold.record();
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         launch.log_plan();
