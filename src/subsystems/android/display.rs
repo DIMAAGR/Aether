@@ -36,6 +36,9 @@ pub struct DisplayConfiguration {
 }
 
 impl DisplayConfiguration {
+    pub(super) fn density_dpi(self) -> u32 {
+        self.density_dpi
+    }
     pub fn new(width: u32, height: u32, density_dpi: u32) -> io::Result<Self> {
         if !(1..=16384).contains(&width)
             || !(1..=16384).contains(&height)

@@ -20,7 +20,7 @@
 //! `UnsupportedOperationException` and logged as `unanswered`, and so is a
 //! call these answers would not describe faithfully.
 #![cfg_attr(
-    not(test),
+    not(any(test, feature = "keystore")),
     expect(
         dead_code,
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
@@ -30,7 +30,7 @@ use super::{
     activity::authority::App,
     binder::{
         Parcel, STATUS_CODE,
-        host_service::{Call, NODE, Service},
+        host_service::{Call, Service},
         wire::{Reader, Writer},
     },
 };
@@ -45,11 +45,81 @@ pub(crate) const VOICE_INTERACTION: &str =
 const INPUT_METHOD_CLIENT: &str = "com.android.internal.inputmethod.IInputMethodClient";
 
 /// The nodes this service exports, one per facade.
-pub(crate) const ACCESSIBILITY_NODE: u64 = NODE;
-pub(crate) const INPUT_METHOD_NODE: u64 = 2;
-pub(crate) const CONNECTIVITY_NODE: u64 = 3;
-pub(crate) const NETWORK_MANAGEMENT_NODE: u64 = 4;
-pub(crate) const VOICE_INTERACTION_NODE: u64 = 5;
+pub(crate) const ACCESSIBILITY_NODE: u64 = super::activity::authority::FIRST_FACADE_NODE;
+pub(crate) const INPUT_METHOD_NODE: u64 = ACCESSIBILITY_NODE + 1;
+pub(crate) const CONNECTIVITY_NODE: u64 = ACCESSIBILITY_NODE + 2;
+pub(crate) const NETWORK_MANAGEMENT_NODE: u64 = ACCESSIBILITY_NODE + 3;
+pub(crate) const VOICE_INTERACTION_NODE: u64 = ACCESSIBILITY_NODE + 4;
+
+// All five are local objects. Publication creates neither a network nor
+// an input method. Non-default settings remove only the affected offer.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Profile {
+    ime_selected: bool,
+    custom_accessibility: bool,
+    global_proxy: bool,
+    voice_selected: bool,
+}
+
+impl Profile {
+    #[cfg(feature = "keystore")]
+    pub(crate) fn read(
+        secure: &super::settings::Store,
+        global: &super::settings::Store,
+        ime_selected: bool,
+    ) -> Self {
+        let configured = |store: &super::settings::Store, key: &str| {
+            store.get(key).is_some_and(|v| !v.is_empty())
+        };
+        Self {
+            ime_selected,
+            custom_accessibility: configured(secure, "enabled_accessibility_services")
+                || [
+                    "accessibility_enabled",
+                    "touch_exploration_enabled",
+                    "accessibility_interactive_ui_timeout_ms",
+                    "accessibility_non_interactive_ui_timeout_ms",
+                ]
+                .iter()
+                .any(|key| {
+                    secure
+                        .get(key)
+                        .is_some_and(|v| !v.is_empty() && v != [u16::from(b'0')])
+                }),
+            global_proxy: [
+                "global_http_proxy_host",
+                "global_proxy_pac_url",
+                "http_proxy",
+            ]
+            .iter()
+            .any(|key| configured(global, key)),
+            voice_selected: configured(secure, "voice_interaction_service"),
+        }
+    }
+
+    pub(crate) fn offers(self) -> impl Iterator<Item = (&'static str, u64)> {
+        [
+            ("accessibility", ACCESSIBILITY_NODE),
+            ("input_method", INPUT_METHOD_NODE),
+            ("connectivity", CONNECTIVITY_NODE),
+            ("network_management", NETWORK_MANAGEMENT_NODE),
+            ("voiceinteraction", VOICE_INTERACTION_NODE),
+        ]
+        .into_iter()
+        .filter(move |&(_, node)| self.supports(node))
+    }
+
+    fn supports(self, node: u64) -> bool {
+        match node {
+            ACCESSIBILITY_NODE => !self.custom_accessibility,
+            INPUT_METHOD_NODE => !self.ime_selected,
+            CONNECTIVITY_NODE => !self.global_proxy,
+            NETWORK_MANAGEMENT_NODE => true,
+            VOICE_INTERACTION_NODE => !self.voice_selected,
+            _ => false,
+        }
+    }
+}
 
 // IAccessibilityManager.
 const ADD_CLIENT: u32 = 3;
@@ -111,7 +181,8 @@ struct Client {
 
 pub(crate) struct Facades<'a, A: App> {
     app: &'a A,
-    focus_stroke_width: i32,
+    profile: Profile,
+    density_dpi: u32,
     clients: Vec<Client>,
 }
 
@@ -163,12 +234,21 @@ fn no_ime(start_input_seq: i32) -> Parcel {
 }
 
 impl<'a, A: App> Facades<'a, A> {
-    pub(crate) fn new(app: &'a A, density_dpi: u32) -> Self {
+    pub(crate) fn new(app: &'a A, density_dpi: u32, profile: Profile) -> Self {
         Self {
             app,
-            focus_stroke_width: pixel_size(FOCUS_STROKE_WIDTH_DP, density_dpi),
+            profile,
+            density_dpi,
             clients: Vec::new(),
         }
+    }
+
+    pub(crate) fn release(&mut self) -> io::Result<()> {
+        let mut result = Ok(());
+        for client in self.clients.drain(..) {
+            result = result.and(self.app.forget(client.handle, false));
+        }
+        result
     }
 
     fn add_input_method_client(
@@ -272,7 +352,7 @@ impl<'a, A: App> Facades<'a, A> {
             }
             (ACCESSIBILITY_NODE, GET_FOCUS_STROKE_WIDTH) => {
                 finish(&request)?;
-                reply.i32(self.focus_stroke_width);
+                reply.i32(pixel_size(FOCUS_STROKE_WIDTH_DP, self.density_dpi));
             }
             (ACCESSIBILITY_NODE, GET_FOCUS_COLOR) => {
                 finish(&request)?;
@@ -344,7 +424,8 @@ impl<A: App> Service for Facades<'_, A> {
 
     fn oneway(&mut self, call: &Call<'_>) {
         let mut request = Reader::with_objects(call.parcel, call.objects);
-        let accepted = call.node == VOICE_INTERACTION_NODE
+        let accepted = self.profile.supports(call.node)
+            && call.node == VOICE_INTERACTION_NODE
             && call.code == NOTIFY_ACTIVITY_EVENT_CHANGED
             && request.interface(VOICE_INTERACTION).is_ok()
             && request.binder_token().is_ok()
@@ -359,8 +440,16 @@ impl<A: App> Service for Facades<'_, A> {
     }
 
     fn died(&mut self, cookie: u64) {
-        self.clients
-            .retain(|client| u64::from(client.handle) != cookie);
+        if let Some(index) = self
+            .clients
+            .iter()
+            .position(|client| u64::from(client.handle) == cookie)
+        {
+            let client = self.clients.swap_remove(index);
+            if let Err(e) = self.app.forget(client.handle, true) {
+                eprintln!("facades: release dead client failed: {e}");
+            }
+        }
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
@@ -383,7 +472,7 @@ impl<A: App> Service for Facades<'_, A> {
             VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
             _ => false,
         };
-        if descriptor(node).is_some() && (known || matches!(code, PING | INTERFACE)) {
+        if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {
             0
         } else {
             STATUS_CODE

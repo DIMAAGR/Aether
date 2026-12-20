@@ -30,6 +30,7 @@ use crate::subsystems::android::{
         wire::{Binder, Reader, Writer},
     },
     display::display_manager::DisplayManager,
+    facades::{self, Facades},
     package::{
         Manifest, app_info,
         parcel_info::{ActivityInfo, ApplicationInfo, ProviderInfo},
@@ -67,6 +68,7 @@ pub(crate) const SETTINGS_NODE: u64 = CONNECTION_NODE + 1;
 pub(crate) const STORAGE_LISTENER_NODE: u64 = SETTINGS_NODE + 1;
 const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
 const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
+pub(crate) const FIRST_FACADE_NODE: u64 = PACKAGE_NODE + 1;
 
 // IActivityManager.
 const ATTACH_APPLICATION: u32 = 25;
@@ -154,6 +156,7 @@ impl VisualHost {
 
 /// The process the composition asked the zygote for, and what it will run.
 pub(crate) struct Start {
+    pub(crate) profile: Option<facades::Profile>,
     pub(crate) packages: Option<crate::android::package::authority::PackageAuthority>,
     pub(crate) uid: u32,
     pub(crate) pid: u32,
@@ -266,6 +269,7 @@ impl Start {
             start_seq,
             bind,
             launch,
+            profile: None,
             packages: None,
             font_map: None,
             display: None,
@@ -392,6 +396,7 @@ impl Start {
             return Err(io::ErrorKind::NotConnected.into());
         }
         self.check_display()?;
+        let profile = self.profile.ok_or(io::ErrorKind::NotConnected)?;
         if self.packages.is_none() {
             return Err(io::ErrorKind::NotConnected.into());
         }
@@ -410,6 +415,15 @@ impl Start {
             .push(("package".into(), Binder::Local(PACKAGE_NODE)));
         host.service
             .add_service("display", DISPLAY_NODE, Stability::System, 0x1000)?;
+        for (name, node) in profile.offers() {
+            host.service
+                .add_service(name, node, Stability::System, 0x1000)?;
+            owner
+                .start
+                .bind
+                .services
+                .push((name.into(), Binder::Local(node)));
+        }
         owner.start.check_display()?;
         host.check()?;
         ready(finish)?;
@@ -527,6 +541,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     storage: Option<&'a crate::android::vold::InternalStorage>,
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
+    facades: Option<Facades<'a, A>>,
     display: Option<DisplayManager<'a, A>>,
     window: Option<HeldHandle<'a>>,
 }
@@ -597,6 +612,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             drain: None,
             storage: None,
             display: None,
+            facades: None,
             window: None,
         }
     }
@@ -621,6 +637,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .as_ref()
             .and_then(|(view, _)| view.configuration())
             .ok_or(io::ErrorKind::NotConnected)?;
+        if let Some(profile) = self.start.profile {
+            self.facades = Some(Facades::new(self.app, config.density_dpi(), profile));
+        }
         self.display = Some(DisplayManager::new(self.app, config));
         self.start
             .bind
@@ -671,8 +690,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .as_mut()
             .map(DisplayManager::release)
             .transpose();
+        let clients = self.facades.as_mut().map(Facades::release).transpose();
         self.release_thread(false)?;
         callbacks?;
+        clients?;
         if self.state != State::Destroyed {
             self.state = State::Lost;
             return Err(io::ErrorKind::ConnectionAborted.into());
@@ -1016,6 +1037,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn died(&mut self, cookie: u64) {
+        if let Some(facades) = &mut self.facades {
+            facades.died(cookie);
+        }
         if let Some(display) = &mut self.display {
             display.died(cookie);
         }
@@ -1038,8 +1062,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             );
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
-        if matches!(call.node, DISPLAY_NODE | PACKAGE_NODE) {
+        if call.node >= DISPLAY_NODE {
             if self.session_client(call) {
+                if call.node >= FIRST_FACADE_NODE
+                    && let Some(facades) = &mut self.facades
+                {
+                    return facades.answer(call);
+                }
                 let local = Call {
                     node: NODE,
                     ..*call
@@ -1111,6 +1140,16 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn oneway(&mut self, call: &Call<'_>) {
+        if call.node >= FIRST_FACADE_NODE {
+            if self.session_client(call)
+                && let Some(facades) = &mut self.facades
+            {
+                facades.oneway(call);
+            } else {
+                eprintln!("activity-authority: rejected facade notification");
+            }
+            return;
+        }
         if call.node == PACKAGE_NODE {
             if self.session_client(call)
                 && let Some(packages) = &mut self.start.packages
@@ -1168,6 +1207,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node >= FIRST_FACADE_NODE {
+            return self
+                .facades
+                .as_ref()
+                .map_or(STATUS_CODE, |f| f.reply_flags(node, code));
+        }
         if node == PACKAGE_NODE {
             return self
                 .start

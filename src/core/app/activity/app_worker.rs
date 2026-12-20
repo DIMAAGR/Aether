@@ -197,6 +197,7 @@ pub(super) struct VisualProfile {
 /// The worker PID is unknown until spawn. No handles are valid before the
 /// activity endpoint is registered in this session.
 pub(super) struct InitialActivity {
+    facades: crate::android::facades::Profile,
     packages: PackageAuthority,
     display: DisplayConfiguration,
     bind: BindApplication,
@@ -224,6 +225,7 @@ impl InitialActivity {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let regime::SessionSettings {
+            facades,
             binding,
             provider: settings,
         } = session;
@@ -286,6 +288,7 @@ impl InitialActivity {
         )?;
         Ok(Self {
             packages,
+            facades,
             display: profile.display,
             bind,
             launch,
@@ -345,6 +348,7 @@ impl InitialActivity {
             self.permissions,
         )?;
         start.packages = Some(self.packages);
+        start.profile = Some(self.facades);
         Ok((worker, start))
     }
 }
@@ -435,6 +439,10 @@ impl<'a> DirectLaunch<'a> {
             lease,
             owner,
         })
+    }
+
+    pub(super) fn facades(&self) -> crate::android::facades::Profile {
+        self.initial.facades
     }
 
     pub(super) fn app(&self) -> AdmittedApp {
@@ -800,6 +808,7 @@ mod tests {
                 plan.bind.info,
                 plan.bind.changes,
                 regime::SessionSettings {
+                    facades: Default::default(),
                     binding: crate::android::settings::core_settings::captured_binding(),
                     provider: plan.settings.unwrap(),
                 },

@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2z](../../tasks/evidencias/169/vinculo-g12.md) · A sessão oferece as cinco fachadas do G10.1 conforme Settings, associadas ao mesmo PID e UID do display.
+
 [AET-169 · G12.2y](../../tasks/evidencias/169/vinculo-g12.md) · A consulta ao inventário depende dos pins compilados e não inicia processo nem reabre APK.
 
 [AET-169 · G12.2x](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade recebe o manifesto e o estado da instalação sob lease e oferece o nó local package ao mesmo PID e UID do display.

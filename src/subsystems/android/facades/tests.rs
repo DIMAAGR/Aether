@@ -12,6 +12,7 @@ const FIRST_HANDLE: u32 = 20;
 
 #[derive(Default)]
 struct Recorder {
+    forgotten: RefCell<Vec<(u32, bool)>>,
     watched: RefCell<Vec<u32>>,
     sent: RefCell<Vec<(u32, u32, Parcel)>>,
 }
@@ -22,8 +23,9 @@ impl App for Recorder {
         Ok(())
     }
 
-    fn forget(&self, _handle: u32, _died: bool) -> io::Result<()> {
-        unreachable!("no binder release expected")
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        self.forgotten.borrow_mut().push((handle, died));
+        Ok(())
     }
 
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
@@ -147,7 +149,7 @@ fn the_focus_stroke_width_follows_the_density() {
 fn the_captured_answers_are_reproduced() {
     let conversation = conversation();
     let app = Recorder::default();
-    let mut facades = Facades::new(&app, DENSITY_DPI);
+    let mut facades = Facades::new(&app, DENSITY_DPI, Profile::default());
     let mut handles = Vec::new();
     let (mut answered, mut oneway) = (0, 0);
     let mut callbacks = Vec::new();
@@ -177,6 +179,9 @@ fn the_captured_answers_are_reproduced() {
     // The input method client, the first binder the app sent it.
     let client = FIRST_HANDLE + 1;
     assert_eq!(*app.watched.borrow(), [client]);
+    facades.release().unwrap();
+    facades.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(client, false)]);
     let sent = app.sent.borrow();
     assert_eq!(sent.len(), callbacks.len());
     assert_eq!(callbacks.len(), 1);
@@ -205,7 +210,7 @@ fn what_the_facades_cannot_answer_is_refused() {
             .unwrap()
     };
     let app = Recorder::default();
-    let mut facades = Facades::new(&app, DENSITY_DPI);
+    let mut facades = Facades::new(&app, DENSITY_DPI, Profile::default());
     let mut handles = Vec::new();
     let mut ask = |facades: &mut Facades<'_, Recorder>, captured: &Captured, uid| {
         let parcel = received(&captured.bytes, &captured.objects, &mut handles);
@@ -238,6 +243,8 @@ fn what_the_facades_cannot_answer_is_refused() {
     assert!(app.sent.borrow().is_empty());
     // A client that died is forgotten.
     facades.died(u64::from(app.watched.borrow()[0]));
+    facades.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(app.watched.borrow()[0], true)]);
     assert_eq!(
         exception(&ask(&mut facades, start, UID)),
         EX_UNSUPPORTED_OPERATION

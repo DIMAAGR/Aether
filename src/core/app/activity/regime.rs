@@ -57,6 +57,10 @@ impl Regime {
     /// eliminated or is unavailable. Entries name rows of the AET-169 B2
     /// matrix, so performance results separate less work from missing work.
     pub(super) fn manifest(self) -> String {
+        self.manifest_with_offers(&[])
+    }
+
+    pub(super) fn manifest_with_offers(self, offers: &[&str]) -> String {
         let (owner, transferred, eliminated, unavailable): (_, &[&str], &[&str], &[&str]) =
             match self {
                 Self::SystemServer => ("system_server", &[], &[], &[]),
@@ -89,11 +93,12 @@ impl Regime {
             String::new()
         };
         format!(
-            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[{}],\"eliminated\":[{}],\"unavailable\":[{}],\"partial\":[{partial}],\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
+            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[{}],\"eliminated\":[{}],\"unavailable\":[{}],\"partial\":[{partial}],\"facade_offers\":[{}],\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
             self.name(),
             list(transferred),
             list(eliminated),
-            list(unavailable)
+            list(unavailable),
+            list(offers)
         )
     }
 }
@@ -304,6 +309,7 @@ pub(super) fn quickcore(
 /// Prepared together so the process cannot receive another session's
 /// table in place of the one used to project its binding.
 pub(super) struct SessionSettings {
+    pub(super) facades: crate::android::facades::Profile,
     pub(super) binding: BindingSettings,
     pub(super) provider: (ProviderInfo, SettingsAuthority),
 }
@@ -324,6 +330,11 @@ impl SessionSettings {
         // opens its APK, and no generation region is needed to offer it.
         let provider = system_profile::settings_provider(uptime_millis()?)?;
         Ok(Self {
+            facades: crate::android::facades::Profile::read(
+                &tables.secure,
+                &settings.global,
+                binding.has_soft_input,
+            ),
             binding,
             provider: (provider, settings),
         })

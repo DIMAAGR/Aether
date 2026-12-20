@@ -165,6 +165,7 @@ fn start(conversation: &[Captured]) -> Start {
         .install(UID, &manifest, None, || panic!("no splits for Counter"))
         .unwrap();
     Start {
+        profile: Some(Default::default()),
         packages: Some(crate::android::package::authority::captured_packages()),
         permissions,
         display: None,

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2z** sobre `ebc5c8e8`. [Fachadas no endpoint visual](../../tasks/evidencias/169/vinculo-g12.md), 679 aprovados e nove ignorados. G12.2 · separar leitores diferenciais e conferir os caminhos ainda sem consumidor no produto. Depois A8 no domínio direto.
+
 20/12 · **G12.2y** sobre `12e3fcb6`. [Papel SDK e propriedades dos pacotes](../../tasks/evidencias/169/vinculo-g12.md), 678 aprovados e nove ignorados. G12.2z · oferecer as fachadas G10.1 conforme o estado do perfil e manter cada cliente limitado à sessão.
 
 20/12 · **G12.2x** sobre `3cc8a79b`. [PackageManager da instalação admitida](../../tasks/evidencias/169/vinculo-g12.md), 677 aprovados e nove ignorados. G12.2y · inventariar propriedades e papel SDK pelos manifestos fixados. Expandir o controle da fronteira por consumidor.

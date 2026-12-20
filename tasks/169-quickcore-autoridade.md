@@ -241,6 +241,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G10.3h por consumidor](evidencias/169/operacoes-g10.md). Distinguir as chamadas do produtor ao alocador e a primeira requisição EGL.
     - [G10.3i por consumidor](evidencias/169/operacoes-g10.md). Oferta de display e aquisição do callback.
     - [G10.3j por consumidor](evidencias/169/operacoes-g10.md). Consultas ao pacote sem iniciar o SDK sandbox.
+    - [G10.3k por consumidor](evidencias/169/operacoes-g10.md). Ofertas da sessão sem inicializar IME ou rede.
     - [Resultados G10.3b–c](evidencias/169/operacoes-g10.md). Revisão das 43 relações e controles locais do vínculo implementados. Composição das ofertas e validação pendentes.
 - [ ] G11. Regime Híbrido.
 - [ ] G12. Regime QuickCore completo.
@@ -275,6 +276,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G12.2w no modelo](evidencias/169/vinculo-g12.md). Oferecer display pelo endpoint da sessão visual e vincular o nó local ao cache do app. Validar PID, UID, revogação, objeto local e retirada do callback na morte e no fim do vínculo. Manter window como handle do compositor.
     - [G12.2x no modelo](evidencias/169/vinculo-g12.md). Reutilizar o estado admitido e a leitura de SystemConfig no PackageManager. Separar inventário de propriedades e papel SDK sandbox das consultas de identidade, sem iniciar os serviços consultados. Recusar fonte indisponível.
     - [G12.2y no modelo](evidencias/169/vinculo-g12.md). Derivar do perfil fixado o pacote que oferece a interface SDK sandbox e os nomes de propriedades declaradas. Garantir que um APK novo ou alterado invalide o inventário. Tratar propriedades dos componentes do próprio aplicativo de forma conservadora.
+    - [G12.2z no modelo](evidencias/169/vinculo-g12.md). Oferecer as cinco fachadas G10.1 no endpoint já autorizado, conforme o perfil de Settings. Usar a densidade vigente, reservar a referência IME na inscrição, retirar na morte ou drain e testar que um perfil fora do recorte não recebe resposta padrão.
   - [x] G12.3 Derivar da imagem o `ProviderInfo` do SettingsProvider (`ApplicationInfo` de pacote de sistema: uid 1000, `sharedUserId`, `privapp`). [Modelo conferido com a captura](evidencias/169/settings-g12.md). Ligação à sessão pendente.
     - [G12.3c no modelo](evidencias/169/settings-g12.md). Reunir coreSettings e a oferta de Settings da mesma sessão visual instalada. Validar o APK da imagem e usar uptime de criação antes de entregar os dados ao processo. Sem serviço, região ou pedido Binder antecipado. Comparar o modelo da imagem local à captura e testar a identidade antes de tocar na imagem. Em D conferir o holder efetivo.
     - [G12.3b no modelo](evidencias/169/settings-g12.md). Separar vínculo e aquisição do provedor. Autorizar o nó anônimo só depois do pedido 30 válido pelo processo ligado. Verificar PID, usuário, pacote e handle, repetição e leitura antes da aquisição. Manter a composição da imagem fora do atendimento Binder. Em D comparar a ordem com a captura.

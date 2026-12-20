@@ -43,6 +43,7 @@ fn run(
     preview: Option<(UnixStream, Option<UnixStream>)>,
     ready_worker: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
 ) -> io::Result<()> {
+    let profile = launch.facades();
     let (launch, display) = launch.reserve()?;
     let display = match preview {
         Some((endpoint, input)) => display.with_preview(endpoint, input)?,
@@ -50,7 +51,11 @@ fn run(
     };
     let logs = session.logs;
     let projection = stage(logs, session.trace)?;
-    log(logs, "regime.json")?.write_all(Regime::QuickCore.manifest().as_bytes())?;
+    log(logs, "regime.json")?.write_all(
+        Regime::QuickCore
+            .manifest_with_offers(&profile.offers().map(|(name, _)| name).collect::<Vec<_>>())
+            .as_bytes(),
+    )?;
     let (
         domain,
         Clients {

@@ -101,7 +101,7 @@ impl Store {
         Ok(Self(values))
     }
 
-    pub(super) fn get(&self, name: &str) -> Option<&[u16]> {
+    pub(in crate::subsystems::android) fn get(&self, name: &str) -> Option<&[u16]> {
         self.0.get(name)?.as_deref()
     }
 }
@@ -113,6 +113,39 @@ pub(super) fn store(rows: &[(&str, Option<&str>)]) -> Store {
             .map(|(name, value)| ((*name).into(), value.map(|v| v.encode_utf16().collect())))
             .collect(),
     )
+}
+
+#[cfg(all(test, feature = "keystore"))]
+#[test]
+fn settings_only_remove_incompatible_facades() {
+    use crate::android::facades::Profile;
+    let empty = Store::default();
+    let names = |secure: &Store, global: &Store, ime| {
+        Profile::read(secure, global, ime)
+            .offers()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>()
+    };
+    let all = names(&empty, &empty, false);
+    assert_eq!(all.len(), 5);
+    let proxy = store(&[("global_http_proxy_host", Some("local"))]);
+    let custom = store(&[
+        ("accessibility_interactive_ui_timeout_ms", Some("100")),
+        ("voice_interaction_service", Some("component")),
+    ]);
+    assert_eq!(
+        names(&empty, &proxy, false),
+        [
+            "accessibility",
+            "input_method",
+            "network_management",
+            "voiceinteraction"
+        ]
+    );
+    assert_eq!(
+        names(&custom, &empty, true),
+        ["connectivity", "network_management"]
+    );
 }
 
 #[cfg(test)]
