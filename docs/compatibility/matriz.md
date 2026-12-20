@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.1a](../../tasks/evidencias/169/settings-g12.md) · A autoridade de settings só cria a região de geração no primeiro GET_global autorizado com rastreamento.
+
 [AET-169 · G9.8c](../../tasks/evidencias/169/encerramento-g9.md) · O modelo de encerramento entrega uma confirmação de destruição vinculada ao PID e à sequência de início.
 
 [AET-169 · G9.8b](../../tasks/evidencias/169/encerramento-g9.md) · Um pipe privado por lançamento leva um único pedido de encerramento ao laço Binder existente.

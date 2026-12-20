@@ -174,9 +174,8 @@ impl SettingsAuthority {
 
 #[cfg(test)]
 pub(crate) fn captured_profile() -> Vec<(String, CoreSetting)> {
-    use super::{Generations, table::store};
-    let authority =
-        SettingsAuthority::new(store(&[]), Generations::unavailable(), Box::new(|_| None));
+    use super::table::store;
+    let authority = SettingsAuthority::new(store(&[]), Box::new(|_| None));
     let secure = store(&[
         ("long_press_timeout", Some("400")),
         ("multi_press_timeout", Some("300")),
@@ -202,7 +201,7 @@ fn image_defaults() -> Defaults {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Generations, table::store};
+    use super::super::table::store;
     use super::*;
     use CoreSetting::{Float, Integer};
     use std::collections::BTreeMap;
@@ -215,8 +214,7 @@ mod tests {
             ("gpu_debug_app", Some("café")),
             ("unrelated", Some("private")),
         ]);
-        let authority =
-            SettingsAuthority::new(global, Generations::unavailable(), Box::new(|_| None));
+        let authority = SettingsAuthority::new(global, Box::new(|_| None));
         let secure = store(&[
             ("key_repeat_delay", Some("60")),
             ("multi_press_timeout", None),
@@ -245,6 +243,7 @@ mod tests {
         let map: BTreeMap<_, _> = rows.into_iter().collect();
         assert_eq!(map.len(), count);
         assert_eq!(count, 22);
+        assert!(!authority.generations.as_ref().unwrap().allocated());
         for missing in ["long_press_timeout", "multi_press_timeout", "unrelated"] {
             assert!(!map.contains_key(missing));
         }
@@ -274,8 +273,7 @@ mod tests {
 
     #[test]
     fn invalid_table_integer_or_unmodelled_float_prevents_partial_answers() {
-        let authority =
-            SettingsAuthority::new(store(&[]), Generations::unavailable(), Box::new(|_| None));
+        let authority = SettingsAuthority::new(store(&[]), Box::new(|_| None));
         let empty = store(&[]);
         let bad = store(&[("long_press_timeout", Some("2147483648"))]);
         assert_eq!(

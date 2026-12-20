@@ -59,12 +59,11 @@ fn caller(uid: u32) -> Option<Caller> {
 }
 
 fn authority(rows: &[(&str, Option<&str>)], region: bool) -> SettingsAuthority {
-    let generations = if region {
-        Generations::create().unwrap()
-    } else {
-        Generations::unavailable()
-    };
-    SettingsAuthority::new(table::store(rows), generations, Box::new(caller))
+    let mut authority = SettingsAuthority::new(table::store(rows), Box::new(caller));
+    if !region {
+        authority.generations = None;
+    }
+    authority
 }
 
 fn call<'a>(code: u32, uid: u32, parcel: &'a [u8], objects: &'a [u64]) -> Call<'a> {
@@ -267,4 +266,36 @@ fn what_cannot_be_answered_is_refused() {
         status(&authority.answer(&call(CALL, PER_USER_RANGE + UID, &other_user, &[]))),
         DB_UNSUPPORTED_OPERATION
     );
+}
+
+#[test]
+fn only_an_authorized_tracked_read_acquires_the_region() {
+    let mut owner = authority(&[], true);
+    let allocated = |owner: &SettingsAuthority| owner.generations.as_ref().unwrap().allocated();
+    assert!(!allocated(&owner));
+    assert_eq!(
+        status(&get(
+            &mut owner,
+            UID,
+            "adb_disconnect_sessions_on_revoke",
+            true
+        )),
+        EX_SECURITY
+    );
+    assert_eq!(status(&get(&mut owner, UID, "plain", false)), 0);
+    assert!(!allocated(&owner));
+    let first = get(&mut owner, UID, "first", true);
+    let second = get(&mut owner, UID, "second", true);
+    assert!(allocated(&owner));
+    let reader = first.file.as_ref().unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        reader,
+        second.file.as_ref().unwrap()
+    ));
+    let exported = std::sync::Arc::downgrade(reader);
+    drop(first);
+    drop(second);
+    assert!(exported.upgrade().is_some());
+    drop(owner);
+    assert!(exported.upgrade().is_none());
 }

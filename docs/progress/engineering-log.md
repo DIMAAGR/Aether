@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Settings composition G12.1a (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · Generation tracking now allocates shared memory only after an authorized tracked read. The tests cover deferred acquisition, retry, sharing and release. 609 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Activity shutdown G9.8c (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · One owned sleep child survived mismatched PID and start sequence, then terminated with the expected signal after a matching activity drain. A second stop was refused. 607 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

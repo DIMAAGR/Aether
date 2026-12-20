@@ -25,7 +25,7 @@ use crate::subsystems::android::binder::{
     wire::{Reader, Writer},
 };
 use bundle::Reply;
-pub(crate) use generation::Generations;
+use generation::Generations;
 use std::io;
 pub(crate) use table::Store;
 use table::{Key, Keys};
@@ -72,7 +72,7 @@ pub(crate) struct Caller {
 
 pub(crate) struct SettingsAuthority {
     pub(crate) global: Store,
-    pub(crate) generations: Generations,
+    generations: Option<Generations>,
     /// The admitted app with this uid, as `getCallingApplicationInfoOrThrow`
     /// would find it.
     pub(crate) callers: Box<dyn Fn(u32) -> Option<Caller> + Send>,
@@ -95,14 +95,10 @@ fn unanswered(reason: impl Into<String>) -> Refusal {
 }
 
 impl SettingsAuthority {
-    pub(crate) fn new(
-        global: Store,
-        generations: Generations,
-        callers: Box<dyn Fn(u32) -> Option<Caller> + Send>,
-    ) -> Self {
+    pub(crate) fn new(global: Store, callers: Box<dyn Fn(u32) -> Option<Caller> + Send>) -> Self {
         Self {
             global,
-            generations,
+            generations: Some(Generations::default()),
             callers,
             keys: Keys::global(),
         }
@@ -210,7 +206,9 @@ impl SettingsAuthority {
             } else {
                 UNSET
             };
-            if let Some((index, generation, exported)) = self.generations.track(key) {
+            if let Some((index, generation, exported)) =
+                self.generations.as_mut().and_then(|g| g.track(key))
+            {
                 entries.push((TRACK_GENERATION, Reply::IntArray));
                 entries.push((GENERATION_INDEX, Reply::Integer(index as i32)));
                 entries.push((GENERATION, Reply::Integer(generation)));

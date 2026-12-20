@@ -20,3 +20,9 @@ cargo clippy --release --all-targets -- -D warnings
 ```
 
 Comparação com a imagem 1/1 (`222630.EKhlK8ZI`). Suíte 571 aprovados e seis ignorados (`222703.Jc1TaHua`), incluindo o teste da imagem executado separadamente. Recusas de digest diferente, APK do Counter, declaração de UID de sistema e atributos ausentes. Clippy `222616.uhMskNLt`, `222624.Zodh1GXG` e rustfmt dos arquivos tocados `222705.WeNrAO8d` com saída zero.
+
+## Aquisição da região por operação (G12.1a)
+
+A autoridade de settings só cria a região de geração no primeiro GET_global autorizado com rastreamento. GenerationRegistry.java r1 150–183 e 208–235, SHA-256 3d37526d27d84fe2. A preparação de coreSettings, a leitura simples e a recusa não criam a região. Falha de criação preserva o valor e permite nova tentativa sem consumir índice. O teste verifica reuso do mesmo descritor somente leitura e liberação da referência local com o dono. Clippy preliminar 000133.pPYJ3Zef passou.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (609 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 000154.2wtwtnNA, 000154.elDIHNak, 000230.AA3nRv2Q e 000238.fglk9MOV. Saídas zero. Sem boot ou aceite.
