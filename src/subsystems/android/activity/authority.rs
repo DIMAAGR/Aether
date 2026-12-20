@@ -19,10 +19,11 @@ use super::{
     intent::Intent,
     transaction::{self, ActivityWindowInfo, Item, LaunchActivity, Token},
 };
+use crate::platforms::fd_events::{pipe, read_marker, write_marker};
 use crate::subsystems::android::{
     binder::{
         Parcel, STATUS_CODE,
-        host_service::{Call, HeldHandle, HostService, NODE, Service, push_binder},
+        host_service::{Call, HeldHandle, HostEvent, HostService, NODE, Service, push_binder},
         wire::{Reader, Writer},
     },
     package::{
@@ -30,7 +31,13 @@ use crate::subsystems::android::{
         parcel_info::{ActivityInfo, ApplicationInfo, ProviderInfo},
     },
 };
-use std::{fs::File, io, sync::Arc};
+use std::{
+    fs::File,
+    io,
+    os::fd::{AsFd, OwnedFd},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 pub(crate) const ACTIVITY_MANAGER: &str = "android.app.IActivityManager";
 pub(crate) const ACTIVITY_TASK_MANAGER: &str = "android.app.IActivityTaskManager";
@@ -160,12 +167,38 @@ enum State {
 /// `checkPermission(permission, uid, deviceId)` of the permission authority.
 pub(crate) type CheckPermission<'a> = Box<dyn Fn(&str, u32, i32) -> i32 + Send + 'a>;
 
+/// One private writer per launch. Keep it until the activity has drained.
+/// Dropping it early cancels the operation, including during a pause.
+pub(crate) struct FinishRequest {
+    writer: OwnedFd,
+    pid: u32,
+    requested: bool,
+}
+
+impl FinishRequest {
+    pub(crate) fn request(&mut self, pid: u32) -> io::Result<()> {
+        if pid != self.pid || self.requested {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        write_marker(self.writer.as_fd())?;
+        self.requested = true;
+        Ok(())
+    }
+}
+
+struct Drain {
+    reader: OwnedFd,
+    timeout: Duration,
+    deadline: Option<Instant>,
+}
+
 pub(crate) struct ActivityAuthority<'a, A: App> {
     app: &'a A,
     start: Start,
     state: State,
     thread: Option<u32>,
     window_drawn: bool,
+    drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
     window: Option<HeldHandle<'a>>,
     check_permission: CheckPermission<'a>,
@@ -196,6 +229,18 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
 }
 
 impl ActivityAuthority<'_, HostService> {
+    /// A transport disconnect also ends the Binder loop. Only the matching
+    /// destroy acknowledgement makes the activity drain successful.
+    pub(crate) fn run_until_destroyed(mut self) -> io::Result<()> {
+        if self.drain.is_none() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let service = self.app;
+        let result = service.run(&mut self);
+        let drained = self.drained();
+        result.and(drained)
+    }
+
     fn check_window_start(&self) -> io::Result<()> {
         if self.state != State::Starting || !self.start.valid_target() {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -245,9 +290,31 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             state: State::Starting,
             thread: None,
             window_drawn: false,
+            drain: None,
             window: None,
             check_permission,
         }
+    }
+
+    pub(crate) fn arm_finish(&mut self, timeout: Duration) -> io::Result<FinishRequest> {
+        if self.state != State::Starting
+            || self.drain.is_some()
+            || timeout.is_zero()
+            || !self.start.valid_target()
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let [reader, writer] = pipe(true)?;
+        self.drain = Some(Drain {
+            reader,
+            timeout,
+            deadline: None,
+        });
+        Ok(FinishRequest {
+            writer,
+            pid: self.start.pid,
+            requested: false,
+        })
     }
 
     fn release_thread(&mut self, died: bool) -> io::Result<()> {
@@ -547,6 +614,35 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 }
 
 impl<A: App> Service for ActivityAuthority<'_, A> {
+    fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
+        let Some(drain) = &mut self.drain else {
+            return Ok(None);
+        };
+        if drain.deadline.is_some_and(|limit| Instant::now() >= limit) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        loop {
+            match read_marker(drain.reader.as_fd()) {
+                Ok(()) if drain.deadline.is_none() => {
+                    let deadline = Instant::now()
+                        .checked_add(drain.timeout)
+                        .ok_or(io::ErrorKind::InvalidInput)?;
+                    drain.deadline = Some(deadline);
+                    self.finish()?;
+                    break;
+                }
+                Ok(()) => return Err(io::ErrorKind::InvalidData.into()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(self.drain.as_ref().map(|drain| match drain.deadline {
+            Some(limit) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
+            None => HostEvent::Readable(drain.reader.as_fd()),
+        }))
+    }
+
     fn active(&self) -> bool {
         !matches!(self.state, State::Destroyed | State::Lost)
     }
@@ -628,7 +724,10 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 ACTIVITY_DESTROYED => {
                     let destroyed = Self::activity(&mut request).is_ok()
                         && request.is_empty()
-                        && self.state == State::Destroying;
+                        && self.state == State::Destroying
+                        && self.drain.as_ref().is_none_or(|drain| {
+                            drain.deadline.is_some_and(|limit| Instant::now() < limit)
+                        });
                     if destroyed {
                         self.state = State::Destroyed;
                     }

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+19/12 · **G9.8b** sobre `9c9fe2eb`. [Pedido de encerramento do proprietário](../../tasks/evidencias/169/encerramento-g9.md), 606 aprovados e oito ignorados. Vincular a confirmação de destruição ao PID e à sequência do worker e coletar o status com a infraestrutura existente.
+
 19/12 · **G9.8a** sobre `a29e6c67`. [Drenagem da atividade](../../tasks/evidencias/169/encerramento-g9.md), 605 aprovados e oito ignorados. Levar o pedido de encerramento ao laço Binder sem thread de espera adicional e limitar o prazo da drenagem.
 
 19/12 · **G12.5j** sobre `8fdf2b5d`. [Posse do plano de janela](../../tasks/evidencias/169/janelas-g12.md), 604 aprovados e oito ignorados. G9.8, verificar a morte do processo e a drenagem de referências no encerramento, preservando a distinção entre destruição e saída efetiva.

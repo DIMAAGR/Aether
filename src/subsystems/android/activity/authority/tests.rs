@@ -201,6 +201,11 @@ fn the_captured_conversation_is_reproduced() {
     )
     .unwrap();
     let mut authority = ActivityAuthority::new(&app, plan, Box::new(|_, _, _| -1));
+    let mut finish = authority.arm_finish(Duration::from_secs(15)).unwrap();
+    assert!(matches!(
+        authority.event_source().unwrap(),
+        Some(HostEvent::Readable(_))
+    ));
     let mut answered = 0;
     for captured in &conversation {
         if captured.to_app {
@@ -214,7 +219,13 @@ fn the_captured_conversation_is_reproduced() {
                     Item::Pause { .. }
                 )
             {
-                authority.finish().unwrap();
+                assert!(finish.request(PID + 1).is_err());
+                finish.request(PID).unwrap();
+                assert!(finish.request(PID).is_err());
+                assert!(matches!(
+                    authority.event_source().unwrap(),
+                    Some(HostEvent::DisconnectUntil(_, _))
+                ));
             }
             // The first draw, as the session authority will report it.
             if captured.code == SCHEDULE_ENTER_ANIMATION_COMPLETE {
@@ -608,5 +619,42 @@ fn premature_death_failed_bind_and_eof_never_confirm_destruction() {
         assert_eq!(owner.state, State::Lost);
         assert_eq!(*app.forgotten.borrow(), [(THREAD, died)]);
         assert!(owner.finish().is_err());
+    }
+}
+
+#[test]
+fn cancellation_out_of_order_finish_and_expiry_do_not_drain_an_activity() {
+    let app = Recorder::default();
+    for step in ["cancel", "premature", "expired", "cancel-during-pause"] {
+        let mut owner = ActivityAuthority::new(&app, captured_start(), Box::new(|_, _, _| -1));
+        assert!(owner.arm_finish(Duration::ZERO).is_err());
+        let mut finish = owner.arm_finish(Duration::from_secs(15)).unwrap();
+        assert!(owner.arm_finish(Duration::from_secs(15)).is_err());
+        let expected = match step {
+            "cancel" => {
+                drop(finish);
+                io::ErrorKind::UnexpectedEof
+            }
+            "premature" => {
+                finish.request(PID).unwrap();
+                io::ErrorKind::InvalidInput
+            }
+            _ => {
+                owner.thread = Some(THREAD);
+                owner.state = State::Resumed;
+                finish.request(PID).unwrap();
+                owner.event_source().unwrap();
+                assert_eq!(owner.state, State::Pausing);
+                if step == "expired" {
+                    owner.drain.as_mut().unwrap().deadline = Some(Instant::now());
+                    io::ErrorKind::TimedOut
+                } else {
+                    drop(finish);
+                    io::ErrorKind::UnexpectedEof
+                }
+            }
+        };
+        assert_eq!(owner.event_source().err().unwrap().kind(), expected);
+        assert!(owner.drained().is_err());
     }
 }

@@ -9,3 +9,9 @@
 O modelo distingue activityDestroyed da perda de IApplicationThread, da falha no envio e do fim prematuro do transporte. Envio interrompido deixa de avançar o ciclo. O controle da conversa r1 confirma liberação única após a destruição. Os negativos verificam cookie alheio, morte repetida, falha em bind e EOF. Nenhum desses testes observa a saída de um worker.
 
 19/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (605 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235503.yuacbCzy, 235503.Xe0iO7Sr, 235543.fSwLmm6i e 235553.IYVnezeZ. Saídas zero. Sem boot ou aceite.
+
+## Pedido de encerramento do proprietário (G9.8b)
+
+Um pipe privado por lançamento leva um único pedido de encerramento ao laço Binder existente. O descritor de escrita fica com o supervisor. HostEvent usa o prazo da composição após o pedido de pausa. A conversa capturada agora passa pelo pipe. PID errado, segundo pedido, EOF, cancelamento durante pausa, pedido prematuro e prazo vencido não confirmam drenagem. O método run_until_destroyed verifica o resultado do laço e da drenagem. Falta o vínculo ao worker da sessão QuickCore.
+
+19/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (606 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235703.wGesgvUS, 235703.ImC5jLF7, 235741.nQyfPlhB e 235751.Ko1T84Zv. Saídas zero. Sem boot ou aceite.

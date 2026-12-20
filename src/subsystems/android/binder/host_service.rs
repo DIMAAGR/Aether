@@ -550,10 +550,11 @@ mod publication_tests {
         let screen = crate::android::display::DisplayConfiguration::new(1080, 2400, 420).unwrap();
         let mut clean = captured_start();
         clean.bind.services.retain(|(name, _)| name != "window");
-        let ready = ActivityAuthority::new(&publisher, clean, Box::new(|_, _, _| -1));
+        let mut ready = ActivityAuthority::new(&publisher, clean, Box::new(|_, _, _| -1));
         assert!(ready.prepare_windows(screen, f32::NAN).is_err());
         let plan = ready.prepare_windows(screen, 1.).unwrap();
-        drop(ready);
+        let _owner = ready.arm_finish(Duration::from_secs(15)).unwrap();
+        assert!(ready.run_until_destroyed().is_err());
         fn sendable<T: Send + 'static>(_: T) {}
         sendable(plan);
         start.uid += 1;
