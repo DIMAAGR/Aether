@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **Build 68** sobre 6b52271c. [Retenção da CLI](../../tasks/evidencias/043/cli.md) nos três regimes. 697 testes de biblioteca passaram, onze ignorados. Mantenedor confirmou preservar a restrição de escalonamento. Investigar precedência e QoS na thread isolada, prosseguir com G12.2af. Sem aceite integrado.
+
 20/12 · **G6.5b** sobre `d603186a`. [Consulta de provedor privado](../../tasks/evidencias/169/pacotes-g6.md), 696 aprovados e onze ignorados. G12.2af com AMS 31 antes da lista. Manter a restrição de nice até decisão do mantenedor sobre ADR 021 e AET-030.
 
 20/12 · **G6.5a** sobre `e95a1e5a`. [Consulta de Activity pelo proprietário](../../tasks/evidencias/169/pacotes-g6.md), 695 aprovados e dez ignorados. Investigar os consumidores de 14, 15 e 35 e distinguir as consultas da publicação por AMS 31.

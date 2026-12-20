@@ -1,5 +1,15 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Retenção da CLI no build 68
+
+20/12/2026, macOS ARM64, versão 0.8.0+68 (ADR 078). Evidências locais por evidence-run, na ordem rustfmt do recorte, sete testes da CLI, builds dashboard e CLI, versões de ambos (CLI primeiro), PTY do dashboard, biblioteca release keystore (697 aprovados, onze ignorados), Clippy release com e sem keystore, testes do dashboard (29) e Clippy do dashboard. Saídas zero. Identificadores 124213.u49MDtxH, 124213.OWW6pCGQ, 124246.jUJd83kJ, 124250.RJtnEIoh, 124255.9zmasdwS, 124255.aXxjL39L, 124256.okzJ70TF, 124303.FohjeiCM, 124345.4PjdSl6R, 124358.lUWjMNGZ, 124405.Kf96AdW8 e 124409.srAiiCy8. Sem execução Android.
+
+`aether run counter --regime quickcore --bench --repeat 5 -l --no-evidence`. O alias plural também é válido. O coordenador remove apenas --repeat e o respectivo número. Cada filho recebe a mesma política. Sem -l o comportamento de descarte já era o padrão. Com -l o plano do QuickCore vai ao terminal e os fluxos stderr da sessão são lidos após a supervisão, sem ativar rastreamento de laboratório ou publicar a pasta. -e e --only continuam dependentes de -l. Sem a opção, -l mantém os artefatos como antes.
+
+O descarte usa Scratch nos dois caminhos de execução e também no provisionamento temporário admitido. Ainda há escrita temporária para a sessão e verificações antes da limpeza. O volume instalado permanece intacto quanto à retenção e mantém as alterações normais do aplicativo. Não há varredura de outras pastas, nem garantia de limpeza após SIGKILL. Nenhuma mudança nos controles de identidade, logs fatais, revogação ou relógios. A saída no terminal pode aumentar o tempo de retirada. Em D cruzar as três composições, sucesso e falha, repetição, diagnóstico filtrado, ausência de pasta nova após retorno e preservação de sessões anteriores.
+
+## Medição do build 67
+
 20/12/2026 · macOS 27 ARM64 · Android 15 r1 · etapa C · ADR 078. A opção pública de medição incrementa MINOR para 0.7.0 e a entrega executável incrementa o build global para 67. M07 continua bloqueado.
 
 `aether run counter --regime quickcore --bench --repeat 5`. Aceita também systemserver e hybrid, aliases, pacotes e caminhos já admitidos pelo respectivo regime. QuickCore ainda exige instalação prévia. Sem --repeat, uma abertura. Com --repeat, N processos da CLI desde main, inclusive a primeira amostra, sem aquecimento, descarte de extremos ou limpeza de caches. O coordenador fica fora da medida. Contar falhas, devolver erro se faltar qualquer amostra e reportar separadamente estatísticas de abertura e retirada dos casos válidos. Mediana central e p95 de ordem ceil(0,95 N). --hold e --bench se excluem. -l conserva evidência individual. Sem -l a CLI mantém a política de descarte do run normal.

@@ -24,7 +24,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether list apps [--json] (build keystore)
      aether resolve <nome|pacote> (build keystore)
      aether install [--check] <caminho.apk> (build keystore)
-     aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
+     aether run <nome|pacote|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether dashboard [--compact|--inline] [--run <id>] [--tab <aba>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
      aether test graphics [--hold <segundos>]
@@ -186,7 +186,7 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
-    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check] <caminho.apk>";
+    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check] <caminho.apk>";
     let result = match (action, args) {
         ("resolve", [target]) => aether::activity::resolve_visual(target).map(|component| {
             println!("{component}");
@@ -243,12 +243,19 @@ struct Launch<'a> {
 
 #[cfg(feature = "keystore")]
 fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
+    let mut discard = false;
     let (mut bench, mut repeat) = (false, None);
     use aether::activity::{LaunchLogs, Regime};
     let (mut target, mut hold, mut log, mut filter) = (None, 0, false, None);
     let mut regime = None;
     while !args.is_empty() {
         match args {
+            [flag, rest @ ..]
+                if matches!(flag.as_str(), "--no-evidence" | "--no-evidences") && !discard =>
+            {
+                discard = true;
+                args = rest
+            }
             [flag, rest @ ..] if flag == "-l" && !log => {
                 log = true;
                 args = rest
@@ -295,8 +302,13 @@ fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
                     _ => return None,
                 }
             }
-            LaunchLogs::Only { err, warn, policy }
+            if discard {
+                LaunchLogs::TerminalOnly { err, warn, policy }
+            } else {
+                LaunchLogs::Only { err, warn, policy }
+            }
         }
+        (true, None) if discard => LaunchLogs::Terminal,
         (true, None) => LaunchLogs::Full,
         (false, None) => LaunchLogs::Off,
         _ => return None,
@@ -322,6 +334,28 @@ fn launch_logging_is_opt_in() {
         parse_launch(&s.split_whitespace().map(String::from).collect::<Vec<_>>())
             .map(|run| run.logging)
     };
+    for regime in ["systemserver", "hybrid", "quickcore"] {
+        assert_eq!(
+            mode(&format!(
+                "counter --no-evidence --bench --repeat 3 --regime {regime}"
+            )),
+            Some(LaunchLogs::Off)
+        );
+        assert_eq!(
+            mode(&format!("--no-evidences counter -l --regime {regime}")),
+            Some(LaunchLogs::Terminal)
+        );
+    }
+    assert_eq!(
+        mode("counter -l -e --no-evidence"),
+        Some(LaunchLogs::TerminalOnly {
+            err: true,
+            warn: false,
+            policy: false
+        })
+    );
+    assert_eq!(mode("counter --no-evidence --no-evidences"), None);
+    assert_eq!(mode("counter --no-evidence --only err"), None);
     assert_eq!(mode("counter"), Some(LaunchLogs::Off));
     assert_eq!(mode("-l counter --hold 4"), Some(LaunchLogs::Full));
     for args in ["-l --only err counter", "counter --hold 4 -l -e"] {

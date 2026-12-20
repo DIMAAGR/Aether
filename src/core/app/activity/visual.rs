@@ -214,6 +214,8 @@ fn open(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaunchLogs {
     Off,
+    Terminal,
+    TerminalOnly { err: bool, warn: bool, policy: bool },
     Only { err: bool, warn: bool, policy: bool },
     Full,
 }

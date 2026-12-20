@@ -1,5 +1,7 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+**[Build 68](evidencias/043/cli.md), implementação.** run --no-evidence e alias plural nos três regimes. Manter verificações, filtros de terminal e tempos de cada repetição. Descartar a área privada no encerramento, inclusive em falha, sem tocar nas sessões anteriores. Testar sintaxe, saída e retenção em separado. Em D comparar recibos e estado de saída.
+
 **Instrumentação G12 da AET-169, etapa C.** [Build 67](evidencias/043/cli.md) implementa run --bench [--repeat N] nos três regimes. A CLI mede cada entrada até apresentação do produtor pelo Metal, solicita fechamento normal após recibo e separa retirada. Preservar admissão, ciclo de vida e isolamento. Registrar fases observáveis, build e estado do Mac. Recusar amostras sem recibo ou com falha e testar parsing, ordem, percentis e ausência de dados. Validar em lote com APK instalado e temporário, falha, repetição e controle sem coleta. Reversão pela retirada das opções.
 
 [Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Separar [efeito dos gestos](137-gestos.md) e [pacing e repouso](143-quadros.md) do tempo de inicialização.

@@ -154,8 +154,11 @@ impl Scratch {
             }
             eprintln!("{reason}");
         }
-        let LaunchLogs::Only { err, warn, policy } = mode else {
-            return Ok(());
+        let (err, warn, policy) = match mode {
+            LaunchLogs::Only { err, warn, policy }
+            | LaunchLogs::TerminalOnly { err, warn, policy } => (err, warn, policy),
+            LaunchLogs::Terminal => (true, true, true),
+            _ => return Ok(()),
         };
         let source = if self.work.is_dir() {
             fs::rename(host, self.work.join("host.stderr"))?;
@@ -165,16 +168,25 @@ impl Scratch {
         };
         let mut paths = fs::read_dir(source)?.collect::<io::Result<Vec<_>>>()?;
         paths.sort_by_key(|p| p.file_name());
-        fs::DirBuilder::new().mode(0o700).create(dest)?;
         let output = dest.join("filtered.log");
-        let mut file = File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&output)?;
+        let mut file = if matches!(mode, LaunchLogs::Only { .. }) {
+            fs::DirBuilder::new().mode(0o700).create(dest)?;
+            Some(
+                File::options()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&output)?,
+            )
+        } else {
+            None
+        };
         let mut emit = |text: String| {
             eprintln!("{text}");
-            writeln!(file, "{text}")
+            if let Some(file) = &mut file {
+                writeln!(file, "{text}")?;
+            }
+            Ok::<_, io::Error>(())
         };
         for entry in paths {
             let path = entry.path();
@@ -189,7 +201,9 @@ impl Scratch {
             for record in BufReader::new(input).split(b'\n') {
                 let bytes = record?;
                 let line = String::from_utf8_lossy(&bytes);
-                if let Some(key) = category(&line) {
+                if mode == LaunchLogs::Terminal {
+                    emit(format!("[{name}] {}", printable(&line)))?;
+                } else if let Some(key) = category(&line) {
                     if (key == "err" && err)
                         || (key == "warn" && warn)
                         || (key == "policy" && policy)
@@ -199,10 +213,12 @@ impl Scratch {
                 }
             }
         }
-        if err && !success {
+        if err && !success && mode != LaunchLogs::Terminal {
             emit(format!("[err] supervisor {reason}"))?;
         }
-        eprintln!("log {}", output.display());
+        if file.is_some() {
+            eprintln!("log {}", output.display());
+        }
         Ok(())
     }
 }
@@ -428,6 +444,36 @@ mod tests {
              (macOS screen locked)\n"
         );
         fs::remove_dir_all(dest)
+    }
+
+    #[test]
+    fn terminal_diagnostics_leave_no_session_or_filtered_log() -> io::Result<()> {
+        for mode in [
+            LaunchLogs::Terminal,
+            LaunchLogs::TerminalOnly {
+                err: true,
+                warn: false,
+                policy: false,
+            },
+        ] {
+            for success in [true, false] {
+                let mut id = [0; 16];
+                process::entropy(&mut id)?;
+                let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+                let (scratch, host) = Scratch::new(&dest)?;
+                drop(host);
+                fs::create_dir(&scratch.work)?;
+                fs::write(
+                    scratch.work.join("worker.stderr"),
+                    "error: bad\nwarning: test\n",
+                )?;
+                scratch.finish(&dest, mode, success)?;
+                drop(scratch);
+                assert!(!dest.try_exists()?);
+                assert!(!dest.with_extension("scratch").try_exists()?);
+            }
+        }
+        Ok(())
     }
 
     #[test]

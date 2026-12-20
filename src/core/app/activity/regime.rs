@@ -144,7 +144,7 @@ pub(super) fn quickcore(
         io::Error::new(io::ErrorKind::PermissionDenied, format!("admissão: {item}"))
     })?;
     let sdk = package::app_info::target_sdk(&apk.manifest)?;
-    if logs == LaunchLogs::Full {
+    if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
             "quickcore · pacote {} · launcher {} · target SDK {sdk}",
             app.package(),
@@ -172,7 +172,7 @@ pub(super) fn quickcore(
     ) = installed_state(lease, owner, app).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
     })?;
-    if logs == LaunchLogs::Full {
+    if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
             "quickcore · instalação conferida · UID {} · usuário 0 · stopped={}",
             state.app_id, state.stopped
@@ -193,7 +193,7 @@ pub(super) fn quickcore(
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · ApplicationInfo: {e}")))?;
     let changes = system_profile::compat_changes(info.target_sdk_version)
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · compatibilidade: {e}")))?;
-    if logs == LaunchLogs::Full {
+    if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
             "quickcore · ApplicationInfo · {} · SDK {} · {} mudanças desativadas · {} para registro",
             info.se_info.as_deref().unwrap_or_default(),
@@ -233,7 +233,7 @@ pub(super) fn quickcore(
             },
         )
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · permissões do pacote: {e}")))?;
-    if logs == LaunchLogs::Full {
+    if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
             "quickcore · permissões preparadas em memória para UID {}",
             info.uid
@@ -298,7 +298,7 @@ pub(super) fn quickcore(
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
     let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner)?;
     launch.record = hold.record();
-    if logs == LaunchLogs::Full {
+    if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         launch.log_plan();
     }
     let (dest, _) = super::session_path(&workspace()?)?;

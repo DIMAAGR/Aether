@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-043 · Terminal diagnostics (20/12/2026)
+
+[Build 68](../../tasks/evidencias/043/cli.md) · CLI and dashboard 0.8.0+68. Terminal-only diagnostics share the existing private session and cleanup. Scoped formatting, 697 library tests (eleven ignored), seven CLI tests, 29 dashboard tests, PTY and Clippy passed. No Android run.
+
 ### AET-169 · Package state G6.5b (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Fixed an initial fixture lifetime error. One additional offline test matched all three manifest entries on the installed APK and rejected a foreign UID. Binding and publication remain open. 696 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
