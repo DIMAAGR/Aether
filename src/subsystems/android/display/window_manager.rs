@@ -5,9 +5,8 @@
 //!   `IWindowSession` node, as r1 `Session` does for a process ATMS knows.
 //!   The session keeps the `IWindowSessionCallback` until it is released or
 //!   its process dies. Its window codes belong to
-//!   [`super::window_session`], which the composition reaches with the
-//!   compositor (G12.5); until then a session answers only ping and
-//!   interface.
+//!   [`super::window_session`], borrowing the compositor for one call.
+//!   Only the root and its live session nodes route here.
 //! - `getCurrentAnimatorScale` is the animator duration scale setting.
 //! - `hasNavigationBar` is false: this runtime shows no system bars.
 //!
@@ -20,12 +19,16 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
-use super::window_parcels::SESSION;
+use super::{
+    window_authority::WindowAuthority,
+    window_parcels::SESSION,
+    window_session::{self, Answer, Compositor, Process, WindowSessions},
+};
 use crate::subsystems::android::{
     activity::authority::App,
     binder::{
         Parcel, STATUS_CODE,
-        host_service::{Call, NODE, Service, push_binder},
+        host_service::{Call, push_binder},
         wire::{Reader, Writer},
     },
 };
@@ -37,8 +40,6 @@ const OPEN_SESSION: u32 = 4;
 const GET_CURRENT_ANIMATOR_SCALE: u32 = 41;
 const HAS_NAVIGATION_BAR: u32 = 73;
 
-/// Session nodes start here, one per `openSession`, never reused.
-const FIRST_SESSION: u64 = 0x100;
 const MAX_SESSIONS: usize = 16;
 
 const PING: u32 = 0x5f50_4e47;
@@ -48,9 +49,6 @@ const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
 const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
-
-/// Whether the composition started the process with this uid and pid.
-pub(crate) type KnownProcess<'a> = Box<dyn Fn(u32, u32) -> bool + Send + 'a>;
 
 /// An r1 `Session`: its node, its process and its callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,10 +61,10 @@ struct Session {
 
 pub(crate) struct WindowManager<'a, A: App> {
     app: &'a A,
-    known: KnownProcess<'a>,
+    root: u64,
+    windows: WindowSessions<'a, A>,
     animator_scale: f32,
     sessions: Vec<Session>,
-    next_session: u64,
 }
 
 enum Refusal {
@@ -91,14 +89,22 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
 
 impl<'a, A: App> WindowManager<'a, A> {
     /// `animator_scale` is the `animator_duration_scale` global setting.
-    pub(crate) fn new(app: &'a A, known: KnownProcess<'a>, animator_scale: f32) -> Self {
+    pub(super) fn new(app: &'a A, root: u64, animator_scale: f32) -> Self {
         Self {
             app,
-            known,
+            root,
+            windows: WindowSessions::new(app),
             animator_scale,
             sessions: Vec::new(),
-            next_session: FIRST_SESSION,
         }
+    }
+
+    pub(super) fn admit(&mut self, process: Process) {
+        self.windows.admit(process);
+    }
+
+    pub(super) fn owns(&self, node: u64) -> bool {
+        node == self.root || self.session(node).is_some()
     }
 
     fn session(&self, node: u64) -> Option<&Session> {
@@ -111,10 +117,11 @@ impl<'a, A: App> WindowManager<'a, A> {
         request: &mut Reader<'_>,
         reply: &mut Writer,
         offsets: &mut Vec<u64>,
+        compositor: &mut Compositor<'_, '_>,
     ) -> Result<(), Refusal> {
         let callback = request.handle().map_err(malformed)?;
         finish(request)?;
-        if !(self.known)(call.uid, call.pid) {
+        if call.pid == 0 || self.windows.process(call.uid, call.pid).is_none() {
             return Err(Refusal::Exception(
                 EX_ILLEGAL_STATE,
                 format!("Unknown pid={} uid={}", call.pid, call.uid),
@@ -123,6 +130,9 @@ impl<'a, A: App> WindowManager<'a, A> {
         if self.sessions.len() == MAX_SESSIONS {
             return Err(unanswered("too many window sessions"));
         }
+        let node = compositor
+            .node()
+            .map_err(|_| unanswered("no session node left"))?;
         if let Some(existing) = self.sessions.iter().find(|s| s.callback == callback) {
             if (existing.uid, existing.pid) != (call.uid, call.pid) {
                 return Err(Refusal::Exception(
@@ -134,8 +144,6 @@ impl<'a, A: App> WindowManager<'a, A> {
             eprintln!("window-manager: session callback watch failed: {error}");
             return Err(unanswered("callback not watched"));
         }
-        let node = self.next_session;
-        self.next_session += 1;
         self.sessions.push(Session {
             node,
             uid: call.uid,
@@ -146,13 +154,11 @@ impl<'a, A: App> WindowManager<'a, A> {
         Ok(())
     }
 
-    fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, Refusal> {
-        if let Some(session) = self.session(call.node) {
-            return Err(unanswered(format!(
-                "session of uid {} pid {} code {}",
-                session.uid, session.pid, call.code
-            )));
-        }
+    fn dispatch(
+        &mut self,
+        call: &Call<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         request
             .interface(DESCRIPTOR)
@@ -161,7 +167,9 @@ impl<'a, A: App> WindowManager<'a, A> {
         let mut offsets = Vec::new();
         reply.i32(0);
         match call.code {
-            OPEN_SESSION => self.open_session(call, &mut request, &mut reply, &mut offsets)?,
+            OPEN_SESSION => {
+                self.open_session(call, &mut request, &mut reply, &mut offsets, compositor)?
+            }
             GET_CURRENT_ANIMATOR_SCALE => {
                 finish(&request)?;
                 reply.f32(self.animator_scale);
@@ -175,10 +183,27 @@ impl<'a, A: App> WindowManager<'a, A> {
         }
         Ok(Parcel::new(reply.bytes, offsets))
     }
-}
 
-impl<A: App> Service for WindowManager<'_, A> {
-    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+    pub(super) fn answer(
+        &mut self,
+        call: &Call<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Answer {
+        if let Some(session) = self.session(call.node).copied()
+            && !matches!(call.code, PING | INTERFACE)
+            && self.reply_flags(call.node, call.code) == 0
+        {
+            return self
+                .windows
+                .answer((session.uid, session.pid), call, compositor);
+        }
+        Answer {
+            parcel: self.control(call, compositor),
+            drawn: None,
+        }
+    }
+
+    fn control(&mut self, call: &Call<'_>, compositor: &mut Compositor<'_, '_>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(
                 "window-manager: unknown node={} code={} uid={}",
@@ -190,13 +215,13 @@ impl<A: App> Service for WindowManager<'_, A> {
         match call.code {
             PING => {}
             INTERFACE => {
-                reply.string(if call.node == NODE {
+                reply.string(if call.node == self.root {
                     DESCRIPTOR
                 } else {
                     SESSION
                 });
             }
-            _ => match self.dispatch(call) {
+            _ => match self.dispatch(call, compositor) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
                     eprintln!(
@@ -210,40 +235,62 @@ impl<A: App> Service for WindowManager<'_, A> {
         Parcel::new(reply.bytes, Vec::new())
     }
 
-    fn released(&mut self, node: u64) {
+    pub(super) fn released(&mut self, node: u64, windows: &mut WindowAuthority<'_>) {
         let Some(index) = self.sessions.iter().position(|s| s.node == node) else {
             return;
         };
+        self.windows.released(node, windows);
         let callback = self.sessions.swap_remove(index).callback;
+        self.forget_last(callback, false);
+    }
+
+    fn forget_last(&self, callback: u32, died: bool) {
         if !self.sessions.iter().any(|s| s.callback == callback)
-            && let Err(error) = self.app.forget(callback, false)
+            && let Err(error) = self.app.forget(callback, died)
         {
             eprintln!("window-manager: release callback failed: {error}");
         }
     }
 
-    fn died(&mut self, cookie: u64) {
-        let Ok(callback) = u32::try_from(cookie) else {
-            return;
-        };
-        let count = self.sessions.len();
-        self.sessions.retain(|session| session.callback != callback);
-        if count != self.sessions.len()
-            && let Err(error) = self.app.forget(callback, true)
+    pub(super) fn died(&mut self, cookie: u64, windows: &mut WindowAuthority<'_>) {
+        self.windows.died(cookie, windows);
+        if let Some(s) = self
+            .sessions
+            .iter()
+            .find(|s| u64::from(s.callback) == cookie)
         {
-            eprintln!("window-manager: callback death acknowledgment failed: {error}");
+            self.windows.revoke_process(s.uid, s.pid);
+        }
+        // A dead window or callback retires every session of the process.
+        // Release each distinct callback once, acknowledging only its own death.
+        while let Some(index) = self
+            .sessions
+            .iter()
+            .position(|s| self.windows.process(s.uid, s.pid).is_none())
+        {
+            let session = self.sessions.swap_remove(index);
+            self.windows.released(session.node, windows);
+            self.forget_last(session.callback, u64::from(session.callback) == cookie);
         }
     }
 
-    fn reply_flags(&self, node: u64, code: u32) -> u32 {
-        let known = if node == NODE {
+    pub(super) fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        let known = if node == self.root {
             matches!(
                 code,
                 OPEN_SESSION | GET_CURRENT_ANIMATOR_SCALE | HAS_NAVIGATION_BAR | PING | INTERFACE
             )
         } else {
-            // A session of a live process; its window codes come with G12.5.
-            self.session(node).is_some() && matches!(code, PING | INTERFACE)
+            self.session(node).is_some()
+                && matches!(
+                    code,
+                    PING | INTERFACE
+                        | window_session::ADD_TO_DISPLAY_AS_USER
+                        | window_session::REMOVE
+                        | window_session::RELAYOUT
+                        | window_session::FINISH_DRAWING
+                        | window_session::SET_ON_BACK_INVOKED_CALLBACK_INFO
+                )
         };
         if known { 0 } else { STATUS_CODE }
     }

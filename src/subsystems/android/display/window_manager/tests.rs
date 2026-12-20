@@ -1,4 +1,7 @@
+use super::window_session::tests::{counter, display, received as session_request};
 use super::*;
+const NODE: u64 = 5;
+const FIRST_SESSION: u64 = NODE + 1;
 use crate::subsystems::android::activity::tests::{CAPTURES, field, hex, masked};
 use std::cell::RefCell;
 
@@ -31,7 +34,9 @@ impl App for Recorder {
 }
 
 fn manager(app: &Recorder) -> WindowManager<'_, Recorder> {
-    WindowManager::new(app, Box::new(|uid, pid| (uid, pid) == (UID, PID)), 1.0)
+    let mut manager = WindowManager::new(app, NODE, 1.0);
+    manager.admit(counter());
+    manager
 }
 
 struct Captured {
@@ -116,9 +121,21 @@ fn the_captured_answers_are_reproduced() {
     let conversation = conversation();
     let app = Recorder::default();
     let mut manager = manager(&app);
+    let mut windows = WindowAuthority::default();
+    let mut next = FIRST_SESSION;
+    let mut compositor = Compositor {
+        windows: &mut windows,
+        display: display(),
+        next_node: &mut next,
+    };
     for captured in &conversation {
         let parcel = received(&captured.bytes, &captured.objects);
-        let reply = manager.answer(&call(NODE, captured.code, PID, &parcel, &captured.objects));
+        let reply = manager
+            .answer(
+                &call(NODE, captured.code, PID, &parcel, &captured.objects),
+                &mut compositor,
+            )
+            .parcel;
         let (expected, expected_objects) = &captured.reply;
         assert_eq!(&reply.offsets, expected_objects, "reply to {}", captured.id);
         let shift: Vec<u64> = reply.offsets.iter().map(|o| o + 8).collect();
@@ -153,47 +170,146 @@ fn sessions_belong_to_started_processes_until_they_go() {
     let parcel = received(&open.bytes, &open.objects);
     let app = Recorder::default();
     let mut manager = manager(&app);
+    let mut windows = WindowAuthority::default();
+    let mut next = FIRST_SESSION;
+    let mut compositor = Compositor {
+        windows: &mut windows,
+        display: display(),
+        next_node: &mut next,
+    };
 
     // A process the composition did not start.
-    let reply = manager.answer(&call(NODE, OPEN_SESSION, PID + 1, &parcel, &open.objects));
+    let reply = manager
+        .answer(
+            &call(NODE, OPEN_SESSION, PID + 1, &parcel, &open.objects),
+            &mut compositor,
+        )
+        .parcel;
     assert_eq!(exception(&reply), EX_ILLEGAL_STATE);
     assert!(app.watched.borrow().is_empty() && manager.sessions.is_empty());
 
-    // Each session is a new node, answering only ping and interface.
+    // Each session is a distinct node with the window interface.
     for _ in 0..2 {
-        let reply = manager.answer(&call(NODE, OPEN_SESSION, PID, &parcel, &open.objects));
+        let reply = manager
+            .answer(
+                &call(NODE, OPEN_SESSION, PID, &parcel, &open.objects),
+                &mut compositor,
+            )
+            .parcel;
         assert_eq!(exception(&reply), 0);
     }
     let nodes: Vec<u64> = manager.sessions.iter().map(|s| s.node).collect();
     assert_eq!(nodes, [FIRST_SESSION, FIRST_SESSION + 1]);
     assert_eq!(manager.reply_flags(FIRST_SESSION, PING), 0);
-    assert_eq!(manager.reply_flags(FIRST_SESSION, 2), STATUS_CODE);
-    let reply = manager.answer(&call(FIRST_SESSION, INTERFACE, PID, &[], &[]));
+    assert_eq!(
+        manager.reply_flags(FIRST_SESSION, window_session::ADD_TO_DISPLAY_AS_USER),
+        0
+    );
+    assert_eq!(manager.reply_flags(FIRST_SESSION, 5), STATUS_CODE);
+    let reply = manager
+        .answer(
+            &call(FIRST_SESSION, INTERFACE, PID, &[], &[]),
+            &mut compositor,
+        )
+        .parcel;
     let mut reader = Reader::new(&reply.bytes);
     assert_eq!(reader.string().unwrap(), SESSION);
 
     // Released, the node is gone; when the process dies, all of its sessions.
     assert_eq!(*app.watched.borrow(), [CALLBACK]);
-    manager.released(FIRST_SESSION);
+    manager.released(FIRST_SESSION, compositor.windows);
     assert!(app.forgotten.borrow().is_empty());
     assert_eq!(manager.reply_flags(FIRST_SESSION, PING), STATUS_CODE);
-    manager.died(u64::from(CALLBACK));
+    manager.died(u64::from(CALLBACK), compositor.windows);
     assert!(manager.sessions.is_empty());
-    manager.died(u64::from(CALLBACK));
+    manager.died(u64::from(CALLBACK), compositor.windows);
     assert_eq!(*app.forgotten.borrow(), [(CALLBACK, true)]);
-    // Nodes are not reused.
-    let reply = manager.answer(&call(NODE, OPEN_SESSION, PID, &parcel, &open.objects));
+    // A dead process needs a new admission. Nodes are not reused.
+    let reply = manager
+        .answer(
+            &call(NODE, OPEN_SESSION, PID, &parcel, &open.objects),
+            &mut compositor,
+        )
+        .parcel;
+    assert_eq!(exception(&reply), EX_ILLEGAL_STATE);
+    manager.admit(counter());
+    let reply = manager
+        .answer(
+            &call(NODE, OPEN_SESSION, PID, &parcel, &open.objects),
+            &mut compositor,
+        )
+        .parcel;
     assert_eq!(exception(&reply), 0);
     assert_eq!(manager.sessions[0].node, FIRST_SESSION + 2);
 
-    manager.released(FIRST_SESSION + 2);
-    manager.released(FIRST_SESSION + 2);
+    manager.released(FIRST_SESSION + 2, compositor.windows);
+    manager.released(FIRST_SESSION + 2, compositor.windows);
     assert_eq!(
         *app.forgotten.borrow(),
         [(CALLBACK, true), (CALLBACK, false)]
     );
 
     // Codes outside the facade are unknown transactions.
-    let reply = manager.answer(&call(NODE, 5, PID, &parcel, &[]));
+    let reply = manager
+        .answer(&call(NODE, 5, PID, &parcel, &[]), &mut compositor)
+        .parcel;
     assert_eq!(exception(&reply), UNKNOWN_TRANSACTION);
+}
+
+#[test]
+fn a_live_session_borrows_the_compositor_and_reports_the_first_draw() {
+    let conversation = conversation();
+    let open = conversation
+        .iter()
+        .find(|c| c.code == OPEN_SESSION)
+        .unwrap();
+    let parcel = received(&open.bytes, &open.objects);
+    let app = Recorder::default();
+    let mut manager = manager(&app);
+    let mut windows = WindowAuthority::default();
+    let mut next = FIRST_SESSION;
+    let mut compositor = Compositor {
+        windows: &mut windows,
+        display: display(),
+        next_node: &mut next,
+    };
+    assert!(manager.owns(NODE));
+    assert!(!manager.owns(FIRST_SESSION));
+    let opened = manager.answer(
+        &call(NODE, OPEN_SESSION, PID, &parcel, &open.objects),
+        &mut compositor,
+    );
+    assert_eq!(exception(&opened.parcel), 0);
+    assert!(manager.owns(FIRST_SESSION));
+    // Another compositor client advances the same allocator.
+    *compositor.next_node += 1;
+    for (code, id, pid, drawn) in [
+        (2, "54", PID, None),
+        (40, "59", 0, None),
+        (6, "61", PID, None),
+        (10, "64", 0, Some(PID)),
+        (10, "64", 0, None),
+    ] {
+        let (body, objects) = session_request(id);
+        let answer = manager.answer(
+            &call(FIRST_SESSION, code, pid, &body, &objects),
+            &mut compositor,
+        );
+        assert_eq!(answer.drawn, drawn);
+        if pid == 0 {
+            assert!(answer.parcel.bytes.is_empty());
+        } else {
+            assert_eq!(exception(&answer.parcel), 0);
+        }
+    }
+    assert_eq!(*compositor.next_node, FIRST_SESSION + 4);
+    assert_eq!(compositor.windows.scene().windows.len(), 1);
+    manager.died(u64::from(CALLBACK), compositor.windows);
+    assert!(compositor.windows.scene().windows.is_empty());
+    assert!(!manager.owns(FIRST_SESSION));
+    assert_eq!(
+        manager.reply_flags(FIRST_SESSION, window_session::RELAYOUT),
+        STATUS_CODE
+    );
+    assert_eq!(*app.forgotten.borrow(), [(9, false), (CALLBACK, true)]);
 }

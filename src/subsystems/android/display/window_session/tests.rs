@@ -39,7 +39,7 @@ impl App for Recorder {
     }
 }
 
-fn display() -> DisplayConfiguration {
+pub(in crate::subsystems::android::display) fn display() -> DisplayConfiguration {
     DisplayConfiguration::new(1080, 2400, 420).unwrap()
 }
 
@@ -57,7 +57,7 @@ fn line(id: &str, dir: &str) -> (Vec<u8>, Vec<u64>) {
 
 /// The request as the broker hands it over: the app's binders become
 /// handles, and its handle to the activity token becomes the node.
-fn received(id: &str) -> (Vec<u8>, Vec<u64>) {
+pub(in crate::subsystems::android::display) fn received(id: &str) -> (Vec<u8>, Vec<u64>) {
     let (mut bytes, objects) = line(id, "request");
     for &offset in &objects {
         let at = offset as usize;
@@ -84,7 +84,7 @@ fn received(id: &str) -> (Vec<u8>, Vec<u64>) {
 
 /// Counter's non-display inputs and sequences from the r1 session.
 /// The expected relayout remains the unmodified reply to message 61.
-fn counter() -> Process {
+pub(in crate::subsystems::android::display) fn counter() -> Process {
     use crate::android::activity::configuration::Configuration;
     let base = Configuration {
         font_scale: 1.0,

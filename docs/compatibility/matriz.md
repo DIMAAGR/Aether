@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5c](../../tasks/evidencias/169/janelas-g12.md) · Sessão e cena com contador de nós compartilhado. Primeiro desenho sinalizado no modelo, sem apresentação em sessão.
+
 [AET-169 · G12.5b](../../tasks/evidencias/169/janelas-g12.md) · Testes de liberação de janelas e callback compartilhado. Saldo real do broker pendente.
 
 [AET-169 · G12.5a](../../tasks/evidencias/169/janelas-g12.md#identidade-da-sessão) · Controles locais de UID, PID e entrega oneway na sessão de janelas. Roteamento no compositor pendente.

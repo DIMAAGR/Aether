@@ -109,7 +109,7 @@ pub(super) struct Compositor<'s, 'a> {
 }
 
 impl Compositor<'_, '_> {
-    fn node(&mut self) -> Result<u64, Refusal> {
+    pub(super) fn node(&mut self) -> Result<u64, Refusal> {
         let node = *self.next_node;
         *self.next_node = node
             .checked_add(1)
@@ -230,7 +230,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
         self.processes.push(process);
     }
 
-    fn process(&self, uid: u32, pid: u32) -> Option<&Process> {
+    pub(super) fn revoke_process(&mut self, uid: u32, pid: u32) {
+        self.processes.retain(|p| (p.uid, p.pid) != (uid, pid));
+    }
+
+    pub(super) fn process(&self, uid: u32, pid: u32) -> Option<&Process> {
         self.processes
             .iter()
             .find(|process| (process.uid, process.pid) == (uid, pid))
@@ -594,12 +598,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .partition(|window| u64::from(window.client) == cookie);
         self.windows = kept;
         for window in gone {
-            self.processes
-                .retain(|process| (process.uid, process.pid) != (window.uid, window.pid));
+            self.revoke_process(window.uid, window.pid);
             self.close(window, windows, true);
         }
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

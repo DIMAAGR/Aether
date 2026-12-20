@@ -250,6 +250,7 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
   - [ ] G12.5 Compor a sessão de janelas no serviço hospedeiro do SurfaceFlinger (decisão (b) do G9.9.3b):
     - [G12.5a implementada no modelo](evidencias/169/janelas-g12.md#identidade-da-sessão). Antes do roteamento, conferir UID e PID autenticados da sessão e a forma de entrega r1. Nos dois códigos oneway o broker entrega PID zero. Não permitir que outro PID do mesmo UID remova, crie ou redimensione janelas. Testar recusa anterior a efeito e a conversa G9 com a identidade real de transporte.
     - [G12.5b no modelo](evidencias/169/janelas-g12.md). Equilibrar a retenção de IWindow e IWindowSessionCallback. Um watch por callback vivo no mesmo processo, forget na última liberação ou morte, sem impedir a limpeza local por falha do transporte. Testar liberação parcial, repetição, remoção e morte, preservando o contador de nós e a ordem de autorização.
+    - [G12.5c no modelo](evidencias/169/janelas-g12.md). Compor WindowManager e WindowSessions no modelo do hospedeiro. Uma tabela de processos, uma fonte de nós do compositor e uma cena emprestada por chamada. Roteamento de interface, códigos e drawn pelo nó real. Conferir abertura, janela, primeira apresentação, morte, recusa após liberação e contador intercalado. Preservar o caminho original sem registro automático.
     - registrar `window` nele;
     - rotear os códigos de sessão para `WindowSessions`, com o contador de nós do compositor;
     - levar o `drawn` ao `window_drawn` da autoridade de atividades;

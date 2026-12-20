@@ -13,3 +13,9 @@ Reprodução com PID zero nas chamadas 59, 64 e 79. Outro processo do mesmo UID 
 G12.5b sobre eb024c99. HostService.watch retém o handle e pede aviso de morte. A liberação correspondente usa HostService.forget, com reconhecimento de morte apenas quando chegou o aviso. O gerente compartilhando o mesmo callback do mesmo processo retém uma vez. A última liberação ou a morte o solta. IWindow é liberado ao remover, encerrar a sessão ou receber o aviso. O fechamento da cena e do canal precede a liberação da referência. Uma falha desta é registrada. Em D verificar os saldos no broker, inclusive encerramento do domínio e corrida entre último release e morte.
 
 Rustfmt 232920.SIssfdru, biblioteca 232920.rd7v3Q31 com 595 aprovados e oito ignorados, Clippy com e sem keystore 233004.KJ8UB7E2 e 233013.hn3xE0Hu. Controles unitários conferem quantidades e distinguem morte, liberação parcial, remoção e notificações repetidas.
+
+## Roteamento no modelo
+
+G12.5c sobre 6b51aa39. WindowManager deixa de simular um host Binder separado. A raiz é atribuída pelo hospedeiro e as sessões usam o contador do compositor, inclusive com alocação intercalada. WindowSessions é o único inventário de processos. Os cinco códigos de sessão chegam ao dono da janela com a cena emprestada. A morte de callback ou cliente retira as sessões do processo e exige nova admissão.
+
+A reprodução de openSession e das mensagens 54, 61 e 64 com o callback de voltar 59 conferiu o nó da sessão, a camada, drawn único e retirada após morte. Mantida a comparação das três respostas da raiz e a recusa de código desconhecido. O controle do código 2 agora exige o roteamento na sessão viva. Rustfmt 233114.RnPIddNj, biblioteca 233114.yatyDFX1 com 596 aprovados e oito ignorados, Clippy com e sem keystore 233157.7mls3o5t e 233206.mCDvJi70. Não há registro de window no compositor em execução ainda. Em D confrontar a sequência com a sessão e a entrega de drawn até a atividade.
