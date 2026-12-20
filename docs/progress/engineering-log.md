@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct storage admission G12.2d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Kept the verified APK pinned and checked direct storage admission with a local installd witness. The managed proof remains required. The old dashboard orphan was stopped separately after rechecking its revoked terminal and absence of children (075011.cpEtOnyD). 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Alias launch plan in build 63 (20/12/2026)
 
 [Evidence](../../tasks/evidencias/169/regimes.md#build-63) · Both installed profiles reached the initial plan and returned 3 before guest startup. Release builds, scoped formatting, both Clippy profiles, 643 library tests, a separate pinned profile check, 29 dashboard tests, dashboard Clippy and PTY passed. Eight library tests ignored. Differential validation pending.

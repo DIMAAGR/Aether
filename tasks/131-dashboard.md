@@ -101,3 +101,5 @@ O dashboard e o Studio descobrem lotes por `events.jsonl`. O último disponível
 20/12 · Amostra local 074035.1GAdQXeu do painel anterior, já órfão e com os descritores 0–3 revogados. Nas 87 amostras a interface repetia read no crossterm e o observador permanecia em poll sem prazo. Preservar o leitor único e conferir o terminal do próprio painel ao fim de um prazo mesmo sem HUP. Testar saída normal, hangup de PTY, painel direto e via CLI. O observador não controla a suíte.
 
 20/12 · Observador com prazo de um segundo e verificação do próprio descritor. PTY 074156.KwgCtJUb com d7801eed0a nos modos normal, compacto e inline, hangup e atualização ao vivo. Painel 29 aprovados 074220.12urDfSN e Clippy 074223.JMBuK0bo. Não reproduz a revogação sem evento do processo antigo.
+
+20/12 · Encerramento do painel órfão anterior 075011.cpEtOnyD. Pai 1, sem terminal, sem filhos, descritores 0–3 revogados. Após SIGTERM continuou no laço. Identidade e condições reconferidas antes de SIGKILL exclusivo desse PID. Não é uma prova do novo observador.

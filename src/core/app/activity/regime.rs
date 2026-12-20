@@ -1,8 +1,8 @@
 //! AET-169 B4: the execution regime of a hosted session. The composition
 //! chooses it once. Subsystems and authorities never see it.
 use super::{
-    AdmittedApp, LaunchLogs, app_snapshot, catalog, package_cache, process, system_profile,
-    visual_request, volume, workspace,
+    AdmittedApp, LaunchLogs, catalog, package_cache, process, system_profile, visual_request,
+    volume, workspace,
 };
 use crate::android::{
     package::{
@@ -121,10 +121,13 @@ pub(super) fn quickcore(
             "quickcore · instalação temporária aguarda o escritor de pacotes (G6.7). Nenhum processo Android foi iniciado.",
         ));
     };
-    let package::settings::LaunchState {
-        package: state,
-        shell_visible,
-    } = installed_state(lease, owner, app).map_err(|e| {
+    let (
+        code,
+        package::settings::LaunchState {
+            package: state,
+            shell_visible,
+        },
+    ) = installed_state(lease, owner, app).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
     })?;
     if logs == LaunchLogs::Full {
@@ -224,6 +227,7 @@ pub(super) fn quickcore(
         session,
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
+    code.check_path(&lease.root, &state.code_path)?;
     if logs == LaunchLogs::Full {
         initial.log_plan();
     }
@@ -284,15 +288,15 @@ fn installed_state(
     lease: &volume::Lease,
     owner: [u8; 16],
     app: AdmittedApp,
-) -> io::Result<package::settings::LaunchState> {
+) -> io::Result<(
+    visual_request::InstalledCode,
+    package::settings::LaunchState,
+)> {
     let volume = &lease.root;
-    let (code, version) = visual_request::verified_code(volume, app)?;
+    let code = visual_request::InstalledCode::acquire(volume, app)?;
     let record = package_cache::installed_state(volume, owner, app)?;
-    let path = format!("{}/base.apk", record.package.code_path);
-    let named = app_snapshot::source(volume, &path)?;
-    package_cache::same_version(&version, &named.metadata()?)?;
-    package_cache::same_version(&version, &code.metadata()?)?;
-    Ok(record)
+    code.check_path(volume, &record.package.code_path)?;
+    Ok((code, record))
 }
 
 #[cfg(test)]

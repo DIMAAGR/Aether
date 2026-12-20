@@ -106,7 +106,8 @@ impl Registered {
         de: u64,
     ) -> io::Result<()> {
         let mut expected = b"APP1".to_vec();
-        expected.extend(10009_i32.to_le_bytes());
+        let uid = crate::android::binder::FixturePrincipal::VisualProbe(app).uid();
+        expected.extend(uid.to_le_bytes());
         // installd's CreateAppData carries the manifest's targetSdkVersion.
         expected.extend(i32::from(app.target_sdk()).to_le_bytes());
         expected.extend(ce.to_le_bytes());

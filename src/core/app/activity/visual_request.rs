@@ -66,9 +66,14 @@ pub(super) struct Hosted<'a> {
 }
 
 pub(super) struct VisualRequest {
-    app: AdmittedApp,
+    code: InstalledCode,
     interactive: bool,
     generation: [u8; 16],
+}
+
+/// The verified file and its original identity stay together until admission.
+pub(super) struct InstalledCode {
+    app: AdmittedApp,
     version: fs::Metadata,
     installed: File,
 }
@@ -172,50 +177,23 @@ fn revalidate_code(
     Ok(current)
 }
 
-impl VisualRequest {
-    pub(super) fn acquire(
-        volume: &File,
-        digest: &str,
-        interactive: bool,
-        generation: [u8; 16],
-    ) -> io::Result<Self> {
-        let app = AdmittedApp::from_digest(digest).ok_or(DENIED)?;
-        // Installed code only. Never open CE application data during preparation.
+impl InstalledCode {
+    pub(super) fn acquire(volume: &File, app: AdmittedApp) -> io::Result<Self> {
         let (installed, version) = verified_code(volume, app)?;
         Ok(Self {
             app,
-            interactive,
-            generation,
-            version,
             installed,
+            version,
         })
     }
 
-    fn selector(&self, request: &[u8; 81]) -> io::Result<u8> {
-        if request[..16] != self.generation
-            || &request[16..80] != self.app.digest().as_bytes()
-            || request[80] != u8::from(self.interactive)
-        {
-            return Err(DENIED.into());
-        }
-        // HeadlessServer's private selector 5, or 9 with interactive input.
-        // The package and launcher follow from the pinned catalog record.
-        Ok(5 + 4 * u8::from(self.interactive))
+    pub(super) fn check_path(&self, volume: &File, code_path: &str) -> io::Result<()> {
+        let named = app_snapshot::source(volume, &format!("{code_path}/base.apk"))?;
+        package_cache::same_version(&self.version, &named.metadata()?)?;
+        package_cache::same_version(&self.version, &self.installed.metadata()?)
     }
 
-    // Separate dispatch to AMS from admission of the actual Zygote worker.
-    // The latter must still present matching installed code and CE/DE scope.
-    fn check_dispatch(&self, receipt: &[u8; 17], selector: u8) -> io::Result<()> {
-        if receipt[..16] != self.generation
-            || receipt[16] != selector
-            || self.installed.metadata()?.nlink() != 1
-        {
-            return Err(DENIED.into());
-        }
-        Ok(())
-    }
-
-    fn verify_dispatch_target(
+    pub(super) fn verify_dispatch_target(
         &self,
         root: &Path,
         volume: &File,
@@ -231,36 +209,106 @@ impl VisualRequest {
         Ok(())
     }
 
+    fn data_inodes(&self, volume: &File, pinned: &fs::Metadata) -> io::Result<(u64, u64)> {
+        let data = private_files::open_directory(volume, b"data")?;
+        let users = private_files::open_directory(&data, b"user_de")?;
+        let inode = |parent: &File| -> io::Result<u64> {
+            let dir = private_files::open_directory(parent, self.app.package().as_bytes())?;
+            let meta = dir.metadata()?;
+            if meta.dev() != pinned.dev()
+                || meta.uid() != pinned.uid()
+                || private_files::attribute(&dir, INODE)?.as_deref() != Some(DATA_LABEL)
+            {
+                return Err(DENIED.into());
+            }
+            Ok(meta.ino())
+        };
+        let ce = inode(&private_files::open_directory(&data, b"data")?)?;
+        let de = inode(&private_files::open_directory(&users, b"0")?)?;
+        if ce == de || ce == 0 || de == 0 {
+            return Err(DENIED.into());
+        }
+        Ok((ce, de))
+    }
+
+    /// The direct worker has no adapter proof. Require the separate
+    /// installd witness and recheck both names after waiting for EOF.
+    #[cfg_attr(not(test), expect(dead_code, reason = "G12 direct worker composition"))]
+    pub(super) fn admit_direct(
+        self,
+        root: &Path,
+        volume: &File,
+        owner: &[u8; 16],
+        witness: install_receipt::Registered,
+    ) -> io::Result<(AdmittedApp, File)> {
+        self.verify_dispatch_target(root, volume, owner)?;
+        let (ce, de) = self.data_inodes(volume, &self.version)?;
+        witness.consume(volume, self.app, ce, de)?;
+        self.verify_dispatch_target(root, volume, owner)?;
+        if self.data_inodes(volume, &self.version)? != (ce, de) {
+            return Err(DENIED.into());
+        }
+        Ok((self.app, self.installed))
+    }
+}
+
+impl VisualRequest {
+    pub(super) fn acquire(
+        volume: &File,
+        digest: &str,
+        interactive: bool,
+        generation: [u8; 16],
+    ) -> io::Result<Self> {
+        let app = AdmittedApp::from_digest(digest).ok_or(DENIED)?;
+        // Installed code only. Never open CE application data during preparation.
+        Ok(Self {
+            code: InstalledCode::acquire(volume, app)?,
+            interactive,
+            generation,
+        })
+    }
+
+    fn selector(&self, request: &[u8; 81]) -> io::Result<u8> {
+        if request[..16] != self.generation
+            || &request[16..80] != self.code.app.digest().as_bytes()
+            || request[80] != u8::from(self.interactive)
+        {
+            return Err(DENIED.into());
+        }
+        // HeadlessServer's private selector 5, or 9 with interactive input.
+        // The package and launcher follow from the pinned catalog record.
+        Ok(5 + 4 * u8::from(self.interactive))
+    }
+
+    // Separate dispatch to AMS from admission of the actual Zygote worker.
+    // The latter must still present matching installed code and CE/DE scope.
+    fn check_dispatch(&self, receipt: &[u8; 17], selector: u8) -> io::Result<()> {
+        if receipt[..16] != self.generation
+            || receipt[16] != selector
+            || self.code.installed.metadata()?.nlink() != 1
+        {
+            return Err(DENIED.into());
+        }
+        Ok(())
+    }
+
     fn check_storage(&self, volume: &File, proof: [u8; 56]) -> io::Result<(u64, u64)> {
         let mut fields = proof[16..]
             .chunks_exact(8)
             .map(|b| u64::from_le_bytes(b.try_into().unwrap()));
         let [seq, tag, apk, ce, de] = std::array::from_fn(|_| fields.next().unwrap());
-        let pinned = self.installed.metadata()?;
+        let pinned = self.code.installed.metadata()?;
         if proof[..16] != self.generation
             || !(1..1 << 63).contains(&seq)
-            || tag != self.app.tag()
+            || tag != self.code.app.tag()
             || apk != pinned.ino()
             || pinned.nlink() != 1
             || ce == de
         {
             return Err(DENIED.into());
         }
-        let data = private_files::open_directory(volume, b"data")?;
-        let users = private_files::open_directory(&data, b"user_de")?;
-        for (parent, inode) in [
-            (private_files::open_directory(&data, b"data")?, ce),
-            (private_files::open_directory(&users, b"0")?, de),
-        ] {
-            let dir = private_files::open_directory(&parent, self.app.package().as_bytes())?;
-            let meta = dir.metadata()?;
-            if meta.dev() != pinned.dev()
-                || meta.ino() != inode
-                || meta.uid() != pinned.uid()
-                || private_files::attribute(&dir, INODE)?.as_deref() != Some(DATA_LABEL)
-            {
-                return Err(DENIED.into());
-            }
+        if self.code.data_inodes(volume, &pinned)? != (ce, de) {
+            return Err(DENIED.into());
         }
         Ok((ce, de))
     }
@@ -283,7 +331,7 @@ impl VisualRequest {
                 || !(frame[16] == expected || (expected != b'A' && frame[16] == b'L'))
                 || pid <= 0
                 || expected_pid.is_some_and(|expected| pid != expected)
-                || self.installed.metadata()?.nlink() != 1
+                || self.code.installed.metadata()?.nlink() != 1
             {
                 return Err(DENIED.into());
             }
@@ -356,7 +404,7 @@ impl VisualRequest {
             .map(|host| {
                 host.decisions
                     .dispatch
-                    .send(|| self.verify_dispatch_target(root, volume, owner))
+                    .send(|| self.code.verify_dispatch_target(root, volume, owner))
             })
             .transpose()?;
         channel.write_all(&[3])?;
@@ -364,7 +412,7 @@ impl VisualRequest {
         channel.read_exact(&mut proof)?;
         let (ce, de) = self.check_storage(volume, proof)?;
         if let Some(witness) = witness {
-            witness.consume(volume, self.app, ce, de)?;
+            witness.consume(volume, self.code.app, ce, de)?;
         }
         admit(channel, root, volume, owner)?;
         if let Some(host) = hosted {
@@ -372,7 +420,7 @@ impl VisualRequest {
             channel.read_exact(&mut stage)?;
             self.check_dispatch(&stage, b'J')?;
             reuse::measure(host.decisions.trace, host.logs, "app", || {
-                app_snapshot::create(host.logs, &self.installed, host.projection)
+                app_snapshot::create(host.logs, &self.code.installed, host.projection)
             })?;
             // AMS can ask for a worker while the shell is still returning
             // from Binder. Overlap projection only. Require a successful exit
@@ -392,8 +440,8 @@ impl VisualRequest {
                 channel,
                 &host,
                 root,
-                &self.installed,
-                self.app,
+                &self.code.installed,
+                self.code.app,
                 seq,
                 self.interactive,
             )?;
@@ -461,11 +509,13 @@ mod tests {
             &base,
             &volume,
             VisualRequest {
-                app,
+                code: InstalledCode {
+                    app,
+                    version: installed.metadata()?,
+                    installed,
+                },
                 interactive: true,
                 generation,
-                version: installed.metadata()?,
-                installed,
             },
         );
         fs::remove_dir_all(base)?;
@@ -553,7 +603,7 @@ mod tests {
     fn visual_plan_is_generation_package_and_mode_scoped() -> io::Result<()> {
         fixture(|_, _, mut plan| {
             for app in AdmittedApp::all() {
-                plan.app = app;
+                plan.code.app = app;
                 let mut wire = [0; 81];
                 wire[..16].copy_from_slice(&plan.generation);
                 wire[16..80].copy_from_slice(app.digest().as_bytes());
@@ -575,9 +625,9 @@ mod tests {
             fixture(|root, volume, plan| {
                 let path = root.join(format!(
                     "data/app/~~slot/{}-slot/base.apk",
-                    plan.app.package()
+                    plan.code.app.package()
                 ));
-                let file = &plan.installed;
+                let file = &plan.code.installed;
                 match fault {
                     "metadata" => private_files::set_attribute(file, c"aether.test.note", b"test")?,
                     "label" => private_files::set_attribute(file, INODE, b"changed")?,
@@ -588,14 +638,14 @@ mod tests {
                     "mtime" => file.set_modified(std::time::UNIX_EPOCH)?,
                     _ => {
                         fs::write(&path, b"changed fixture")?;
-                        file.set_modified(plan.version.modified()?)?;
+                        file.set_modified(plan.code.version.modified()?)?;
                     }
                 }
                 let result = revalidate_code(
                     volume,
-                    plan.app,
+                    plan.code.app,
                     file,
-                    &plan.version,
+                    &plan.code.version,
                     &sha256_hex(b"private fixture"),
                 );
                 if fault == "metadata" {
@@ -619,7 +669,7 @@ mod tests {
                 private_files::publish(volume, b"identity", &owner, false)?;
                 let path = root.join(format!(
                     "data/app/~~slot/{}-slot/base.apk",
-                    request.app.package()
+                    request.code.app.package()
                 ));
                 match fault {
                     "updated" => {
@@ -638,7 +688,10 @@ mod tests {
                     _ => (),
                 }
                 assert_eq!(
-                    request.verify_dispatch_target(root, volume, &owner).is_ok(),
+                    request
+                        .code
+                        .verify_dispatch_target(root, volume, &owner)
+                        .is_ok(),
                     fault == "ok"
                 );
                 Ok(())
@@ -661,7 +714,7 @@ mod tests {
             }
             let path = root.join(format!(
                 "data/app/~~slot/{}-slot/base.apk",
-                plan.app.package()
+                plan.code.app.package()
             ));
             fs::remove_file(path)?;
             assert!(plan.check_dispatch(&receipt, selector).is_err());
@@ -693,7 +746,7 @@ mod tests {
                     fs::rename(root.join("data"), root.join("old"))?;
                     fs::create_dir(root.join("data"))?;
                 }
-                witness?.consume(volume, plan.app, 13, 17)
+                witness?.consume(volume, plan.code.app, 13, 17)
             };
             check(&frame, false)?;
             for i in 0..frame.len() {
@@ -709,16 +762,70 @@ mod tests {
     }
 
     #[test]
+    fn direct_storage_requires_live_installd_and_matching_app_data() -> io::Result<()> {
+        for fault in ["ok", "label", "owner", "inodes", "cancel", "apk"] {
+            fixture(|root, volume, request| {
+                let owner = [5; 16];
+                private_files::publish(volume, b"identity", &owner, false)?;
+                let code = request.code;
+                let dir = |path: &str| -> io::Result<u64> {
+                    let path = root.join(path).join(code.app.package());
+                    fs::create_dir_all(&path)?;
+                    let data = File::open(&path)?;
+                    private_files::set_attribute(
+                        &data,
+                        INODE,
+                        if fault == "label" {
+                            b"wrong"
+                        } else {
+                            DATA_LABEL
+                        },
+                    )?;
+                    Ok(data.metadata()?.ino())
+                };
+                let ce = dir("data/data")?;
+                let de = dir("data/user_de/0")?;
+                let grant = install_receipt::Grant::default();
+                let mut writer = grant.issue()?;
+                let data = root.join("data").metadata()?;
+                writer.write_all(b"ICE1")?;
+                writer.write_all(&data.dev().to_le_bytes())?;
+                writer.write_all(&data.ino().to_le_bytes())?;
+                let witness = grant.register(volume)?;
+                if fault != "cancel" {
+                    writer.write_all(b"APP1")?;
+                    writer.write_all(&10009_i32.to_le_bytes())?;
+                    writer.write_all(&35_i32.to_le_bytes())?;
+                    writer.write_all(&ce.to_le_bytes())?;
+                    writer.write_all(&if fault == "inodes" { ce } else { de }.to_le_bytes())?;
+                    writer.write_all(code.app.package().as_bytes())?;
+                }
+                drop(writer);
+                if fault == "owner" {
+                    private_files::publish(volume, b"identity", &[4; 16], true)?;
+                }
+                if fault == "apk" {
+                    private_files::set_attribute(&code.installed, INODE, b"wrong")?;
+                }
+                let result = code.admit_direct(root, volume, &owner, witness);
+                assert_eq!(result.is_ok(), fault == "ok", "{fault}");
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn visual_storage_requires_matching_ce_de_and_installed_code() -> io::Result<()> {
         fixture(|root, volume, plan| {
             let mut proof = [0; 56];
             proof[..16].copy_from_slice(&plan.generation);
             proof[16] = 1;
-            proof[24] = plan.app.tag() as u8;
-            proof[32..40].copy_from_slice(&plan.installed.metadata()?.ino().to_le_bytes());
+            proof[24] = plan.code.app.tag() as u8;
+            proof[32..40].copy_from_slice(&plan.code.installed.metadata()?.ino().to_le_bytes());
             assert!(plan.check_storage(volume, proof).is_err());
             for (path, start) in [("data/data", 40), ("data/user_de/0", 48)] {
-                let data = root.join(path).join(plan.app.package());
+                let data = root.join(path).join(plan.code.app.package());
                 fs::create_dir_all(&data)?;
                 let dir = File::open(data)?;
                 private_files::set_attribute(&dir, INODE, DATA_LABEL)?;
@@ -742,17 +849,17 @@ mod tests {
     fn invalid_installation_is_refused_before_android() -> io::Result<()> {
         fixture(|root, volume, plan| {
             let acquire =
-                || VisualRequest::acquire(volume, plan.app.digest(), true, plan.generation);
+                || VisualRequest::acquire(volume, plan.code.app.digest(), true, plan.generation);
             assert!(acquire().is_err());
             let package = root.join("data/app/~~slot/dev.aether.probes.counter-slot");
             let alias = package.with_file_name("dev.aether.probes.counter-other");
             symlink(&package, &alias)?;
-            assert!(installed_file(volume, plan.app.package()).is_err());
+            assert!(installed_file(volume, plan.code.app.package()).is_err());
             fs::remove_file(alias)?;
             fs::hard_link(package.join("base.apk"), package.join("alias"))?;
             assert!(
                 verify_apk(
-                    &installed_file(volume, plan.app.package())?,
+                    &installed_file(volume, plan.code.app.package())?,
                     volume,
                     &sha256_hex(b"private fixture")
                 )
