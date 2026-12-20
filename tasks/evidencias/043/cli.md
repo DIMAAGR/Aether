@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 85
+
+20/12/2026 · 0.10.8+85, ADR 078. Uma visita privada no mesmo processo, com token próprio, preservação da origem, novo produtor gráfico no retorno e recibos entre superfícies. Implementação experimental. Não há aceite funcional.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 205331.jOwJGkMC rustfmt, 205331.JD64mLFw CLI 9, 205351.fvfHqKi7 AppSearch, 205351.TjRzDCts e 205353.8DN2jkf7 builds, 205356.Xtm4ym0v e 205356.ydpWekTH versões, 205357.mTsHZinY terminal, 205404.jw19LHOR biblioteca 778 e 20 ignorados, 205435.rCv91Kk0 três replays Fossify, 205435.jszZXJFY Counter, 205436.tN26EHmt e 205449.o4AY1pQW Clippy, 205454.RzpACpYS e 205457.yaDqbnCl testes e Clippy dashboard. Sem boot ou medição de desempenho.
+
 ## Build 84
 
 20/12/2026 · 0.10.7+84, ADR 078. Ancoragem de PopupWindow pelo cliente da janela base, projeção privada do conversor e acompanhamento de consumidores de tethering. Troca após desenho ainda fechada.

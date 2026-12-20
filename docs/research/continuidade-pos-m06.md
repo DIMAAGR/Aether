@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 85](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.8. Etapa C, 66/86. Build experimental com uma origem retida. Separar as coletas de diagnóstico do aceite em D.
+
 20/12 · **G12.4at · Navegação de uma Activity privada**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Avanço e retorno compostos. Coletar o primeiro bloqueio das duas ações isoladamente, sem inferir a volta da ausência de erro.
 
 20/12 · **G12.4as · Retomada após perda da superfície**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Conectar avanço e retorno ao ciclo da Activity. Respeitar activityStopped e evitar nova criação da origem.

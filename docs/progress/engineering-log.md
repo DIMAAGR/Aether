@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 85 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.8 build 85. 778 library tests passed along with four opt-in library checks, CLI, AppSearch, dashboard, PTY and Clippy. Live return across Activities remains unverified.
+
 ### AET-169 · Connect private Activity visits and return to the retained caller (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 778 library tests, three separate Calculator replays and both Clippy profiles passed. The post-draw pause matches the captured request. Stop acknowledgement and return are synthetic. Live navigation is pending.

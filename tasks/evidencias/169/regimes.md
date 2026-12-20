@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 85
+
+[CLI e dashboard](../043/cli.md) em 0.10.8. Uma visita privada no mesmo processo, com token próprio, preservação da origem, novo produtor gráfico no retorno e recibos entre superfícies. Implementação experimental. Não há aceite funcional.
+
 ## Build 84
 
 [CLI e dashboard](../043/cli.md) em 0.10.7. Ancoragem de PopupWindow pelo cliente da janela base, projeção privada do conversor e acompanhamento de consumidores de tethering. Troca após desenho ainda fechada.
