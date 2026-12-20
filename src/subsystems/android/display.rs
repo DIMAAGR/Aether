@@ -1,6 +1,7 @@
 //! Logical Android display owned by the session compositor. No pixel storage,
 //! host display ID or window handle is part of this capability.
 pub(crate) mod display_manager;
+mod fullscreen;
 mod input_dispatcher;
 mod input_message;
 mod scene;

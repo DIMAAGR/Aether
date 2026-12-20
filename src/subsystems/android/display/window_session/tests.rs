@@ -76,29 +76,31 @@ fn received(id: &str) -> (Vec<u8>, Vec<u64>) {
     (bytes, objects)
 }
 
-/// The Counter at the capture's compat factor, with the configurations of
-/// the captured relayout.
+/// Counter's non-display inputs and sequences from the r1 session.
+/// The expected relayout remains the unmodified reply to message 61.
 fn counter() -> Process {
-    let (reply, _) = line("61", "reply");
-    let mut reader = Reader::new(&reply[72..]);
-    let configurations = [(); 3].map(|()| Configuration::read(&mut reader).unwrap());
-    let bounds = Rect {
-        left: 0,
-        top: 0,
-        right: 1080,
-        bottom: 2400,
+    use crate::android::activity::configuration::Configuration;
+    let base = Configuration {
+        font_scale: 1.0,
+        locales: "en-US".into(),
+        touchscreen: 1,
+        keyboard: 1,
+        keyboard_hidden: 2,
+        hard_keyboard_hidden: 2,
+        navigation: 1,
+        navigation_hidden: 2,
+        screen_layout: 0x40,
+        color_mode: 5,
+        ui_mode: 17,
+        seq: 6,
+        ..Default::default()
     };
     Process {
         uid: UID,
         pid: PID,
         activity_token: ACTIVITY_TOKEN,
         factor: 0.9,
-        configurations,
-        window: ActivityWindowInfo {
-            embedded: false,
-            task_bounds: bounds,
-            task_fragment_bounds: bounds,
-        },
+        layout: display().fullscreen(base, 2).unwrap(),
     }
 }
 
@@ -301,6 +303,16 @@ fn only_the_activity_of_a_started_process_adds_one_window() {
     assert_eq!(
         exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
         EX_ILLEGAL_ARGUMENT
+    );
+    let mut stale = counter();
+    stale.layout = DisplayConfiguration::new(800, 600, 240)
+        .unwrap()
+        .fullscreen(stale.layout.global, 3)
+        .unwrap();
+    bench.sessions.admit(stale);
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_STATE
     );
     // A process the composition did not start.
     bench.sessions.processes.clear();

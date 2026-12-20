@@ -362,3 +362,24 @@ fn refused_before_watch(conversation: &[Captured], plan: Start, expected: i32) {
 pub(crate) fn captured_settings() -> ProviderInfo {
     start(&conversation()).settings.unwrap().0
 }
+
+#[test]
+fn bind_and_launch_use_the_same_fullscreen_display() {
+    use crate::android::display::DisplayConfiguration;
+    let plan = start(&conversation());
+    let mut base = plan.bind.config.clone();
+    // Supply a different geometry first to catch stale fields on reconfiguration.
+    base = DisplayConfiguration::new(800, 600, 160)
+        .unwrap()
+        .fullscreen(base, 7)
+        .unwrap()
+        .global;
+    let layout = DisplayConfiguration::new(1080, 2400, 420)
+        .unwrap()
+        .fullscreen(base, plan.launch.override_config.seq)
+        .unwrap();
+    assert_eq!(layout.global, plan.bind.config);
+    assert_eq!(layout.global, plan.launch.config);
+    assert_eq!(layout.activity, plan.launch.override_config);
+    assert_eq!(layout.window_info(), plan.launch.window);
+}

@@ -38,6 +38,7 @@
 )]
 use super::{
     DisplayConfiguration,
+    fullscreen::Fullscreen,
     input_dispatcher::Connection,
     scene,
     window_authority::{AppWindow, WindowAuthority},
@@ -49,11 +50,7 @@ use super::{
 use crate::{
     platforms::packet_stream::PacketStream,
     subsystems::android::{
-        activity::{
-            authority::App,
-            configuration::{Configuration, Rect},
-            transaction::ActivityWindowInfo,
-        },
+        activity::{authority::App, configuration::Rect},
         binder::{
             Parcel,
             host_service::Call,
@@ -100,8 +97,7 @@ pub(crate) struct Process {
     pub(crate) pid: u32,
     pub(crate) activity_token: u64,
     pub(crate) factor: f32,
-    pub(crate) configurations: [Configuration; 3],
-    pub(crate) window: ActivityWindowInfo,
+    pub(crate) layout: Fullscreen,
 }
 
 /// What the session shares with the compositor in its host service.
@@ -366,6 +362,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let factor = process.factor;
         let inverse = 1. / factor;
         let screen = compositor.display;
+        if !process.layout.matches(screen) {
+            return Err(refused(EX_ILLEGAL_STATE, "display changed before add"));
+        }
         let app = compositor
             .windows
             .open_app_window(&title, uid, pid, factor, screen)
@@ -485,7 +484,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .find(|process| (process.uid, process.pid) == (uid, pid))
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
-        let [global, overrides, merged] = &process.configurations;
+        let layout = &process.layout;
+        if !layout.matches(screen) {
+            return Err(refused(EX_ILLEGAL_STATE, "display changed before relayout"));
+        }
         let (bytes, offsets) = Relayout {
             result,
             frames: ClientWindowFrames {
@@ -494,11 +496,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 parent_frame: Rect::default(),
                 compat_scale: 1.0,
             },
-            configurations: [global, overrides, merged],
+            // The fullscreen override is complete in this profile.
+            configurations: [&layout.global, &layout.activity, &layout.activity],
             surface: &surface,
             insets: InsetsState::for_display(screen.width as i32, screen.height as i32, inverse),
             sync_seq_id: -1,
-            window: &process.window,
+            window: &layout.window_info(),
         }
         .write();
         if let Some(window) = self.window(session, client) {

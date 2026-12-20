@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · G12.4 display geometry (19/12/2026)
+
+[Fullscreen configuration](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display) matched the binding, launch and window captures in local tests. Release library tests passed 580 with six ignored. Both Clippy profiles and targeted rustfmt passed.
+
 ### AET-169 · G12.4 initial settings (19/12/2026)
 
 [The initial settings projection](../../tasks/evidencias/169/vinculo-g12.md#configurações-iniciais) rebuilt the 20-entry G9 bundle with fixture inputs. Release library tests passed 577 with six ignored. Fixed a feature dependency identified by default Clippy. Both Clippy profiles and targeted rustfmt passed. Live image inputs remain open.
