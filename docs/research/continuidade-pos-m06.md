@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7g** sobre `4f86b50b`. [Grupos suplementares da lista por operação](../../tasks/evidencias/169/pacotes-g6.md), 690 aprovados e nove ignorados. Derivar registros de sistema do inventário verificado e comparar a lista completa de G10, sem instalação ou boot.
+
 20/12 · **G6.7f** sobre `505cd43f`. [Primeiro uso na liberação do worker](../../tasks/evidencias/169/pacotes-g6.md), 689 aprovados e nove ignorados. Revisar a origem dos GIDs de packages.list sem confundir os grupos de processo e os derivados de permissões. Execuções de apps continuam para D.
 
 20/12 · **G6.7e** sobre `a132b2f3`. [Publicação conjunta de réplicas](../../tasks/evidencias/169/pacotes-g6.md), 688 aprovados e nove ignorados. Conectar a transição apenas a uma instalação parada no ponto de uso e conferir os campos observáveis antes de liberar o worker.

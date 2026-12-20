@@ -129,7 +129,8 @@ mod tests {
             stopped: true,
         };
         let info = app_info::application_info(&manifest, &state, 0, 0)?;
-        let row = info.package_list_row(&[], None)?;
+        let rules = crate::android::package::system_config::Collector::default();
+        let row = info.package_list_row(rules.package_list_gids()?, None)?;
         let counter = VisualFixture::Counter.app();
         check(
             row.as_bytes(),

@@ -98,3 +98,7 @@ G9 Counter e G10 org.fossify.math em binder-count-capture-g9.tsv e binder-count-
 ## G10.3m · Fontes pré-instaladas no vínculo visual
 
 Não houve chamada IFontManager nas contagens G9 e G10. O ramo ui_start do worker (app_worker.rs, src/hosted.rs e tests/differential/m03.rs 1551–1578, 2986–2996) publica os ativos já verificados no perfil visual. ActivityThread 7286–7292 e Typeface 1361–1382 aceitam o mapa nulo. [Inspeção G12.4ab](vinculo-g12.md). Não antecipar a fachada font ou exportar uma região de outro domínio para esse consumidor. Atualização de fontes e clientes de memória compartilhada precisam de evidência própria.
+
+## G10.3n · Grupos de packages.list apenas no escritor
+
+Settings.java 3034–3037 pede os GIDs ao dono de permissões. PermissionService.kt 640–665 considera grupos globais e os de permissões concedidas para o UID, sem solicitar grupos exclusivos de um processo. SystemConfig.java 722–732, 847–884 e 1791–1805 não concede ALLOW_PERMISSIONS aos APEX. No perfil fixado, a ausência de mapeamentos basta para demonstrar o conjunto vazio. Sem avaliar grants adicionais, iniciar SystemServer ou mudar DAC, SELinux e sockets. [Controle G6.7g](pacotes-g6.md).

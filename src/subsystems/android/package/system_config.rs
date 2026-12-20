@@ -244,6 +244,7 @@ pub(crate) struct Collector {
     available: BTreeMap<String, i32>,
     unavailable: BTreeSet<String>,
     splits: Vec<SplitPermission>,
+    has_permission_groups: bool,
     low_ram: bool,
 }
 
@@ -268,6 +269,7 @@ impl Collector {
         let mut root = false;
         // The <split-permission> being read, and whether it is allowed.
         let mut split: Option<SplitPermission> = None;
+        let mut permission = false;
         for token in tokens(text)? {
             match token {
                 Token::Start {
@@ -281,13 +283,19 @@ impl Collector {
                         }
                         root = true;
                     } else if depth == 1 {
+                        permission = name == "permission";
                         let get = |key: &str| {
                             attributes
                                 .iter()
                                 .find(|(k, _)| k == key)
                                 .map(|(_, v)| v.as_str())
                         };
+                        // Only the reviewed system partition supplies
+                        // platform rules. APEX permissions do not set GIDs.
                         match (name.as_str(), get("name")) {
+                            ("group", _) if partition == Partition::Platform => {
+                                self.has_permission_groups = true;
+                            }
                             ("feature", Some(feature)) => {
                                 // XmlUtils.readIntAttribute: absent or bad is 0.
                                 let version =
@@ -315,6 +323,12 @@ impl Collector {
                             }
                             _ => {}
                         }
+                    } else if depth == 2
+                        && permission
+                        && name == "group"
+                        && partition == Partition::Platform
+                    {
+                        self.has_permission_groups = true;
                     } else if depth == 2 && name == "new-permission" {
                         let new = attributes
                             .iter()
@@ -353,6 +367,20 @@ impl Collector {
     /// Split rules do not depend on device features or the RAM class.
     pub(crate) fn take_splits(&mut self) -> Vec<SplitPermission> {
         std::mem::take(&mut self.splits)
+    }
+
+    /// PermissionService.getGidsForUid starts from global groups, then
+    /// adds groups of granted permissions. The reviewed product has neither
+    /// source. Only the list writer requires this restricted profile.
+    #[cfg_attr(
+        all(not(test), feature = "keystore"),
+        expect(dead_code, reason = "G6.7 complete list publication")
+    )]
+    pub(crate) fn package_list_gids(&self) -> io::Result<&[u32]> {
+        if self.has_permission_groups {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        Ok(&[])
     }
 
     pub(crate) fn finish(mut self, device: &DeviceState) -> SystemConfig {
@@ -488,6 +516,33 @@ mod tests {
         assert!(!features.has("android.hardware.vulkan.version", 0x40_0000));
         assert!(!features.has("android.software.picture_in_picture", 0));
         assert!(!features.has("android.hardware.type.watch", 0));
+    }
+
+    #[test]
+    fn package_list_groups_are_checked_only_by_the_consumer() {
+        for rules in [
+            r#"<group gid="inet"/>"#,
+            r#"<permission name="p"><group gid="audio"/></permission>"#,
+        ] {
+            let xml = format!(r#"<permissions>{rules}<feature name="f"/></permissions>"#);
+            let mut collector = Collector::default();
+            collector.read(&xml, Partition::Device).unwrap();
+            assert!(collector.package_list_gids().unwrap().is_empty());
+            collector.read(&xml, Partition::Platform).unwrap();
+            assert_eq!(
+                collector.package_list_gids().unwrap_err().kind(),
+                ErrorKind::Unsupported
+            );
+            assert!(
+                collector
+                    .finish(&DeviceState::default())
+                    .features
+                    .has("f", 0)
+            );
+        }
+        let mut collector = Collector::default();
+        collector.read(r#"<permissions><permission name="p"/><privapp-permissions package="s"><permission name="p"/></privapp-permissions></permissions>"#, Partition::Platform).unwrap();
+        assert!(collector.package_list_gids().unwrap().is_empty());
     }
 
     #[test]

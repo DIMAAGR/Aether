@@ -469,6 +469,7 @@ mod tests {
         review_packages()?;
         let mut rules = platform_rules(false)?;
         assert!(rules.take_splits().is_empty());
+        assert!(rules.package_list_gids()?.is_empty());
         let table = features(Some(rules), false)?;
         assert_eq!(table, features(None, false)?);
         assert!(table.has("android.hardware.ram.normal", 0));
