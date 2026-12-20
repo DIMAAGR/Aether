@@ -15,6 +15,8 @@ const TYPE_HANDLE: u32 = 0x7368_2a85;
 
 #[derive(Default)]
 struct Recorder {
+    transfers: RefCell<Vec<(WindowChange, u64, u64)>>,
+    reject_change: bool,
     forgotten: RefCell<Vec<(u32, bool)>>,
     fail_code: Option<u32>,
     watched: RefCell<Vec<u32>>,
@@ -22,13 +24,20 @@ struct Recorder {
 }
 
 impl App for Recorder {
-    fn replace_activity(
+    fn change_activity(
         &self,
-        _window: Option<HeldHandle<'_>>,
+        change: WindowChange,
+        _window: Option<&HeldHandle<'_>>,
         old: u64,
         new: u64,
     ) -> io::Result<()> {
-        assert_eq!((old, new), (ACTIVITY_TOKEN, handoff::NEXT));
+        self.transfers.borrow_mut().push((change, old, new));
+        if self.reject_change {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if change == WindowChange::Replace {
+            assert_eq!((old, new), (ACTIVITY_TOKEN, handoff::NEXT));
+        }
         Ok(())
     }
 
@@ -1778,6 +1787,44 @@ fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
     assert_eq!(projection.proc_state, expected.proc_state);
     assert_eq!(owner.state, State::Resumed);
     assert!(owner.window_drawn && recorder.sent.borrow().is_empty());
+    let (request, objects) = row("37");
+    let bytes = received_for(&request, &objects, handoff::NEXT);
+    let start = Call {
+        node: ACTIVITY_TASK_MANAGER_NODE,
+        code: START_ACTIVITY,
+        pid: PID,
+        uid: UID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &bytes,
+        objects: &objects,
+    };
+    assert_eq!(owner.answer(&start).bytes, [0; 8]);
+    assert_eq!(owner.state, State::Pausing);
+    assert_eq!(
+        transaction::read_schedule(&recorder.sent.borrow()[0].2.bytes).unwrap(),
+        transaction::read_schedule(&row("38").0).unwrap()
+    );
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, handoff::NEXT, &[]), 0);
+    let child = owner.handoff.node();
+    assert_eq!(child, handoff::NEXT + 4);
+    assert_eq!(owner.start.launch.intent, projection.intent);
+    assert_eq!(owner.start.launch.info, projection.info);
+    assert_eq!(
+        recorder.transfers.borrow().as_slice(),
+        &[(WindowChange::Push, handoff::NEXT, child)]
+    );
+    owner.window_drawn(PID);
+    control(&mut owner, ACTIVITY_STOPPED, handoff::NEXT, &[1, 0, 0, 0]);
+    assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+    control(&mut owner, ACTIVITY_RESUMED, handoff::NEXT, &[0]);
+    control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+    owner.window_drawn(PID);
+    assert_eq!(owner.handoff.node(), handoff::NEXT);
+    assert_eq!(owner.answer(&start).bytes, [0; 8]);
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, handoff::NEXT, &[]), 0);
+    assert_ne!(child, owner.handoff.node());
+    assert_ne!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
 }
 
 #[test]
@@ -2014,10 +2061,136 @@ fn additional_launch_requires_session_identity_before_lifecycle_policy() {
         })),
         EX_SECURITY
     );
+    // After first draw a valid session can request a visit. An empty
+    // request is malformed, and an occupied slot still rejects the visit.
+    assert_eq!(status(owner.answer(&call)), EX_BAD_PARCELABLE);
+    owner.handoff = handoff::Handoff::Retiring;
     assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
     owner.window_drawn = false;
     owner.handoff = handoff::Handoff::Complete;
     assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
     assert_eq!(owner.state, State::Resumed);
     assert!(recorder.sent.borrow().is_empty());
+}
+
+fn control(owner: &mut ActivityAuthority<'_, Recorder>, code: u32, node: u64, tail: &[i32]) -> i32 {
+    let mut request = Writer::default();
+    let mut objects = Vec::new();
+    request.interface(CLIENT_CONTROLLER);
+    push_binder(&mut request, &mut objects, node);
+    for &n in tail {
+        request.i32(n);
+    }
+    let sync = matches!(code, ACTIVITY_PAUSED | FINISH_ACTIVITY);
+    let call = Call {
+        node: CONTROLLER_NODE,
+        pid: if sync { PID } else { 0 },
+        uid: UID,
+        code,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &request.bytes,
+        objects: &objects,
+    };
+    if sync {
+        Reader::new(&owner.answer(&call).bytes).i32().unwrap()
+    } else {
+        owner.oneway(&call);
+        0
+    }
+}
+
+#[test]
+fn a_visit_waits_for_stop_and_resumes_the_live_instance_without_relaunching_it() {
+    let parent = ACTIVITY_TOKEN;
+    let child = handoff::NEXT + 4;
+    for (close, fail) in [(false, false), (true, false), (false, true)] {
+        let recorder = Recorder {
+            reject_change: fail,
+            ..Default::default()
+        };
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Pausing;
+        owner.window_drawn = true;
+        let mut launch = owner.start.launch.clone();
+        let ident = launch.ident;
+        launch.ident += 1;
+        owner.handoff = handoff::Handoff::Pushing {
+            parent,
+            child,
+            launch: Box::new(launch),
+        };
+        let result = control(&mut owner, ACTIVITY_PAUSED, parent, &[]);
+        if fail {
+            assert_eq!(result, EX_ILLEGAL_STATE);
+            assert_eq!(owner.state, State::Lost);
+            assert!(recorder.sent.borrow().is_empty());
+            continue;
+        }
+        assert_eq!(result, 0);
+        assert!(!owner.window_drawn);
+        assert_eq!(owner.start.launch.ident, ident + 1);
+        control(&mut owner, ACTIVITY_STOPPED, parent, &[0, 0, 0]);
+        owner.window_drawn(PID);
+        owner.window_drawn(PID);
+        let schedules = || {
+            recorder
+                .sent
+                .borrow()
+                .iter()
+                .filter(|(_, code, _)| *code == transaction::SCHEDULE_TRANSACTION)
+                .map(|(_, _, p)| transaction::read_schedule(&p.bytes).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(schedules().len(), 3);
+        assert!(matches!(schedules()[2].as_slice(), [Item::Stop { .. }]));
+        for (token, tail) in [
+            (child, &[0, 0, 0][..]),
+            (parent, &[1, 8, 0, 0, 0]),
+            (parent, &[0, 1, 0]),
+            (parent, &[0, 0, 0, 0]),
+            (parent, &[1, 4, 0x4c444e42, 10, 0, 0]),
+        ] {
+            control(&mut owner, ACTIVITY_STOPPED, token, tail);
+            assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        }
+        control(&mut owner, ACTIVITY_STOPPED, parent, &[1, 0, 0, 0]);
+        if close {
+            owner.finish().unwrap();
+            assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+            control(&mut owner, ACTIVITY_DESTROYED, parent, &[]);
+            assert_eq!(owner.state, State::Destroying);
+            control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+            assert_eq!(owner.state, State::Destroying);
+            control(&mut owner, ACTIVITY_DESTROYED, parent, &[]);
+            assert_eq!(owner.state, State::Destroyed);
+            assert_eq!(recorder.transfers.borrow().len(), 1);
+            continue;
+        }
+        assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+        assert_eq!(owner.start.launch.ident, ident);
+        assert_eq!(owner.handoff.node(), parent);
+        assert_eq!(
+            recorder.transfers.borrow()[1],
+            (WindowChange::Pop, child, parent)
+        );
+        assert!(matches!(
+            schedules()[4].as_slice(),
+            [Item::Resume { forward: false, .. }]
+        ));
+        control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+        assert_eq!(schedules().len(), 6);
+        control(&mut owner, ACTIVITY_RESUMED, parent, &[0]);
+        control(&mut owner, ACTIVITY_RESUMED, parent, &[0]);
+        assert_eq!(schedules().len(), 7);
+        assert!(matches!(
+            schedules()[6].as_slice(),
+            [Item::Destroy { finished: true, .. }]
+        ));
+        control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+        assert!(matches!(owner.handoff, handoff::Handoff::Initial));
+        assert_eq!(owner.state, State::Resumed);
+    }
 }

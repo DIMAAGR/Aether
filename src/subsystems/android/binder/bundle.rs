@@ -42,19 +42,36 @@ pub(crate) enum Value {
     Boolean(bool),
 }
 
-/// `Parcel.readBundle`: `None` for a null bundle.
-pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Vec<(String, Value)>>> {
+/// Bound the outer Java Bundle without instantiating its entries. Callers
+/// consuming only this envelope must reject nested Binder objects separately.
+pub(crate) fn envelope<'a>(request: &mut Reader<'a>) -> io::Result<Option<&'a [u8]>> {
     let length = request.i32()?;
     if length < 0 {
         return Ok(None);
     }
     if length == 0 {
-        return Ok(Some(Vec::new()));
+        return Ok(Some(&[]));
     }
     if length % 4 != 0 || request.i32()? != MAGIC {
         return Err(invalid());
     }
-    let mut body = Reader::new(request.take(length as usize)?);
+    let data = request.take(length as usize)?;
+    let count = Reader::new(data).i32()?;
+    if count < 0 || count as usize > (data.len() - 4) / 8 || (count == 0 && data.len() != 4) {
+        return Err(invalid());
+    }
+    Ok(Some(data))
+}
+
+/// `Parcel.readBundle`: `None` for a null bundle.
+pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Vec<(String, Value)>>> {
+    let Some(data) = envelope(request)? else {
+        return Ok(None);
+    };
+    if data.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let mut body = Reader::new(data);
     let count = body.i32()?;
     if !(0..=MAX_ENTRIES).contains(&count) {
         return Err(invalid());

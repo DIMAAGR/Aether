@@ -90,6 +90,9 @@ pub(crate) enum Item {
         dont_report: bool,
         auto_entering_pip: bool,
     },
+    Stop {
+        token: Token,
+    },
     Destroy {
         token: Token,
         finished: bool,
@@ -115,6 +118,7 @@ impl Item {
             Item::Resume { .. } => "ResumeActivityItem",
             Item::TopResumedChange { .. } => "TopResumedActivityChangeItem",
             Item::Pause { .. } => "PauseActivityItem",
+            Item::Stop { .. } => "StopActivityItem",
             Item::Destroy { .. } => "DestroyActivityItem",
         }
     }
@@ -152,6 +156,7 @@ impl Item {
                     flag(writer, *value);
                 }
             }
+            Item::Stop { token } => token.write(writer, offsets),
             Item::Destroy { token, finished } => {
                 token.write(writer, offsets);
                 flag(writer, *finished);
@@ -258,6 +263,9 @@ pub(crate) fn read_schedule(bytes: &[u8]) -> io::Result<Vec<Item>> {
                 user_leaving: present(&mut r)?,
                 dont_report: present(&mut r)?,
                 auto_entering_pip: present(&mut r)?,
+            },
+            "StopActivityItem" => Item::Stop {
+                token: token(&mut r)?,
             },
             "DestroyActivityItem" => Item::Destroy {
                 token: token(&mut r)?,

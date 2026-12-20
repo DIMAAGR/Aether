@@ -70,7 +70,8 @@ const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
 const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
 const USER_NODE: u64 = PACKAGE_NODE + 1;
 const MOUNT_NODE: u64 = USER_NODE + 1;
-pub(crate) const FIRST_FACADE_NODE: u64 = handoff::NEXT + 4;
+// Each new Activity gets four fresh nodes below the service range.
+pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
 mod handoff;
 mod storage;
 
@@ -92,6 +93,7 @@ const ACTIVITY_IDLE: u32 = 1;
 const ACTIVITY_RESUMED: u32 = 2;
 const ACTIVITY_TOP_RESUMED_STATE_LOST: u32 = 4;
 const ACTIVITY_PAUSED: u32 = 5;
+const ACTIVITY_STOPPED: u32 = 6;
 const ACTIVITY_DESTROYED: u32 = 7;
 const REPORT_SIZE_CONFIGURATIONS: u32 = 10;
 const FINISH_ACTIVITY: u32 = 15;
@@ -112,6 +114,13 @@ const EX_BAD_PARCELABLE: i32 = -2;
 const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowChange {
+    Replace,
+    Push,
+    Pop,
+}
+
 /// What the authority needs from the app's process.
 pub(crate) trait App {
     /// Keep its `IApplicationThread` past the call and learn of its death.
@@ -119,9 +128,10 @@ pub(crate) trait App {
     /// Release a watched binder. Acknowledge death only on its notification.
     fn forget(&self, handle: u32, died: bool) -> io::Result<()>;
     /// Only the endpoint that published the window service can replace this token.
-    fn replace_activity(
+    fn change_activity(
         &self,
-        _window: Option<HeldHandle<'_>>,
+        _change: WindowChange,
+        _window: Option<&HeldHandle<'_>>,
         _old: u64,
         _new: u64,
     ) -> io::Result<()> {
@@ -132,13 +142,16 @@ pub(crate) trait App {
 }
 
 impl App for HostService {
-    fn replace_activity(
+    fn change_activity(
         &self,
-        window: Option<HeldHandle<'_>>,
+        change: WindowChange,
+        window: Option<&HeldHandle<'_>>,
         old: u64,
         new: u64,
     ) -> io::Result<()> {
-        use crate::android::display::window_manager::{OFFER_DESCRIPTOR, REPLACE_ACTIVITY};
+        use crate::android::display::window_manager::{
+            OFFER_DESCRIPTOR, POP_ACTIVITY, PUSH_ACTIVITY, REPLACE_ACTIVITY,
+        };
         let window = window.ok_or(io::ErrorKind::NotConnected)?;
         let mut request = Writer::default();
         let mut objects = Vec::new();
@@ -146,8 +159,12 @@ impl App for HostService {
         push_binder(&mut request, &mut objects, old);
         push_binder(&mut request, &mut objects, new);
         self.call_void(
-            &window,
-            REPLACE_ACTIVITY,
+            window,
+            match change {
+                WindowChange::Replace => REPLACE_ACTIVITY,
+                WindowChange::Push => PUSH_ACTIVITY,
+                WindowChange::Pop => POP_ACTIVITY,
+            },
             &Parcel::new(request.bytes, objects),
         )
     }
@@ -585,6 +602,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     state: State,
     thread: Option<u32>,
     handoff: handoff::Handoff,
+    next_token: u64,
     window_drawn: bool,
     // Only the attached process can acquire this noReleaseNeeded holder.
     settings_issued: bool,
@@ -659,6 +677,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             state: State::Starting,
             thread: None,
             handoff: Default::default(),
+            next_token: handoff::NEXT + 4,
             window_drawn: false,
             settings_issued: false,
             provider_published: false,
@@ -826,7 +845,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         // The outbound parcel now owns the reference through delivery.
         self.start.font_map = None;
         let sent = self.send(bind::BIND_APPLICATION, parcel);
-        // Keep the exact published endpoint until first draw or transfer.
+        // Keep the published endpoint for the lifetime of this task.
         // A later name lookup could resolve a different publisher.
         if self.window.is_some() {
             self.start
@@ -878,8 +897,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if pid != self.start.pid || self.state != State::Resumed || self.window_drawn {
             return;
         }
-        self.window = None;
         self.window_drawn = true;
+        if self.stop_covered().is_err() {
+            return;
+        }
         for _ in 0..2 {
             let mut writer = Writer::default();
             let mut offsets = Vec::new();
@@ -1370,6 +1391,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             && request.interface(CLIENT_CONTROLLER).is_ok()
             && match call.code {
                 ACTIVITY_IDLE | REPORT_SIZE_CONFIGURATIONS => self.activity(&mut request).is_ok(),
+                ACTIVITY_STOPPED => self.stopped(call, &mut request),
                 ACTIVITY_RESUMED => self.resumed(call, &mut request),
                 ACTIVITY_DESTROYED => self.destroyed(call, &mut request),
                 _ => false,
@@ -1435,6 +1457,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | ACTIVITY_PAUSED
                     | ACTIVITY_IDLE
                     | ACTIVITY_RESUMED
+                    | ACTIVITY_STOPPED
                     | ACTIVITY_DESTROYED
                     | REPORT_SIZE_CONFIGURATIONS
             ),

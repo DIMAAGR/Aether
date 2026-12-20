@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Connect private Activity visits and return to the retained caller (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 778 library tests, three separate Calculator replays and both Clippy profiles passed. The post-draw pause matches the captured request. Stop acknowledgement and return are synthetic. Live navigation is pending.
+
 ### AET-169 · Renew the stopped window surface only on the returning layout (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests, the separate Calculator menu replay and both Clippy profiles passed. Returning layout acquired a new surface on the original channel in the model.

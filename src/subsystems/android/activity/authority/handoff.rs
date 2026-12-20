@@ -1,8 +1,16 @@
-//! One same-process transition before the initial window is drawn.
-//! The old Activity must finish before it acknowledges its pause.
+//! An initial, finishing handoff or a private, same-process visit
+//! with one retained caller. No Activity token is recycled.
 use super::*;
 
 pub(super) const NEXT: u64 = MOUNT_NODE + 1;
+
+#[derive(PartialEq)]
+pub(super) enum Visit {
+    Drawing,
+    Stopping,
+    Stopped,
+    Returning,
+}
 
 #[derive(Default)]
 pub(super) enum Handoff {
@@ -15,14 +23,40 @@ pub(super) enum Handoff {
     AwaitingResume,
     Retiring,
     Complete,
+    Pushing {
+        parent: u64,
+        child: u64,
+        launch: Box<LaunchActivity>,
+    },
+    Visiting {
+        parent: u64,
+        child: u64,
+        launch: Box<LaunchActivity>,
+        phase: Visit,
+    },
+    Restoring {
+        parent: u64,
+        child: u64,
+        retiring: bool,
+    },
 }
 
 impl Handoff {
     pub(super) fn node(&self) -> u64 {
         match self {
             Self::Initial | Self::Requested { .. } => ACTIVITY_TOKEN,
+            Self::Pushing { parent, .. } | Self::Restoring { parent, .. } => *parent,
+            Self::Visiting { child, .. } => *child,
             _ => NEXT,
         }
+    }
+}
+
+fn root(parent: u64) -> Handoff {
+    if parent == ACTIVITY_TOKEN {
+        Handoff::Initial
+    } else {
+        Handoff::Complete
     }
 }
 
@@ -45,9 +79,25 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(out_of_order(self.state));
         }
         if self.window_drawn {
-            return Err(unanswered(
-                "startActivity after first draw requires a task stack",
-            ));
+            if self.start.packages.is_none()
+                || !matches!(self.handoff, Handoff::Initial | Handoff::Complete)
+            {
+                return Err(unanswered("no available private Activity slot"));
+            }
+            let launch = self.private_launch(call, request)?;
+            let parent = self.handoff.node();
+            let child = self.next_token;
+            if child > FIRST_FACADE_NODE - 4 {
+                return Err(unanswered("Activity tokens exhausted"));
+            }
+            self.pause(false)?;
+            self.next_token += 4;
+            self.handoff = Handoff::Pushing {
+                parent,
+                child,
+                launch,
+            };
+            return Ok(());
         }
         if !matches!(self.handoff, Handoff::Initial) {
             return Err(unanswered("initial Activity handoff already consumed"));
@@ -137,6 +187,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
         }
         finish(request)?;
+        if let Handoff::Visiting { phase, .. } = &mut self.handoff {
+            if self.state != State::Resumed || *phase != Visit::Stopped {
+                return Err(denied());
+            }
+            *phase = Visit::Returning;
+            return self.pause(true);
+        }
         let Handoff::Requested { finishing, launch } = &mut self.handoff else {
             return Err(denied());
         };
@@ -148,9 +205,121 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(())
     }
 
+    fn transfer(&mut self, change: WindowChange, old: u64, new: u64) -> Result<(), Refusal> {
+        self.app
+            .change_activity(change, self.window.as_ref(), old, new)
+            .map_err(|e| {
+                self.state = State::Lost;
+                Refusal::Exception(EX_ILLEGAL_STATE, format!("window transfer: {e}"))
+            })?;
+        self.window_drawn = false;
+        Ok(())
+    }
+
+    fn push_activity(&mut self) -> Result<(), Refusal> {
+        let Handoff::Pushing {
+            parent,
+            child,
+            mut launch,
+        } = std::mem::take(&mut self.handoff)
+        else {
+            unreachable!()
+        };
+        self.transfer(WindowChange::Push, parent, child)?;
+        std::mem::swap(&mut self.start.launch, &mut launch);
+        self.handoff = Handoff::Visiting {
+            parent,
+            child,
+            launch,
+            phase: Visit::Drawing,
+        };
+        self.launch()
+    }
+
+    pub(super) fn stop_covered(&mut self) -> Result<(), Refusal> {
+        if let Handoff::Visiting { parent, phase, .. } = &mut self.handoff
+            && *phase == Visit::Drawing
+        {
+            *phase = Visit::Stopping;
+            let token = Token::Node(*parent);
+            self.schedule(&[Item::Stop { token }])?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn stopped(&mut self, call: &Call<'_>, r: &mut Reader<'_>) -> bool {
+        let Handoff::Visiting { parent, phase, .. } = &mut self.handoff else {
+            return false;
+        };
+        if *phase != Visit::Stopping
+            || call.objects != [r.position()]
+            || r.nullable_local_binder().ok() != Some(Some(*parent))
+        {
+            return false;
+        }
+        // Only the still-live instance can resume here. No class loading,
+        // replay or retention of application-supplied Parcelable contents.
+        match r.i32() {
+            Ok(0) => {}
+            Ok(1)
+                if crate::android::binder::bundle::envelope(r).is_ok_and(|body| body.is_some()) => {
+            }
+            _ => return false,
+        }
+        // No persistable state or TaskDescription text in this profile.
+        if r.i32().ok() != Some(0) || r.i32().ok() != Some(0) || !r.is_empty() {
+            return false;
+        }
+        *phase = Visit::Stopped;
+        true
+    }
+
+    fn pop_activity(&mut self) -> Result<(), Refusal> {
+        let Handoff::Visiting {
+            parent,
+            child,
+            launch,
+            ..
+        } = std::mem::take(&mut self.handoff)
+        else {
+            unreachable!()
+        };
+        self.transfer(WindowChange::Pop, child, parent)?;
+        self.start.launch = *launch;
+        self.handoff = Handoff::Restoring {
+            parent,
+            child,
+            retiring: false,
+        };
+        // TransactionExecutor cycles the existing stopped record through
+        // restart and start before executing ResumeActivityItem.
+        let token = Token::Node(parent);
+        self.schedule(&[Item::Resume {
+            token,
+            proc_state: -1,
+            update_proc_state: false,
+            forward: false,
+            send_compat_fake_focus: false,
+        }])?;
+        self.schedule(&[Item::TopResumedChange {
+            token,
+            on_top: true,
+        }])?;
+        self.state = State::Resumed;
+        Ok(())
+    }
+
     pub(super) fn paused(&mut self) -> Result<(), Refusal> {
         if self.state != State::Pausing {
             return Err(out_of_order(self.state));
+        }
+        match &self.handoff {
+            Handoff::Pushing { .. } => return self.push_activity(),
+            Handoff::Visiting {
+                phase: Visit::Returning,
+                ..
+            } => return self.pop_activity(),
+            _ => {}
         }
         if matches!(self.handoff, Handoff::Requested { .. }) {
             let Handoff::Requested {
@@ -161,12 +330,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 self.state = State::Lost;
                 return Err(unanswered("cannot retain the preceding Activity"));
             };
-            self.app
-                .replace_activity(self.window.take(), ACTIVITY_TOKEN, NEXT)
-                .map_err(|error| {
-                    self.state = State::Lost;
-                    Refusal::Exception(EX_ILLEGAL_STATE, format!("window transfer: {error}"))
-                })?;
+            self.transfer(WindowChange::Replace, ACTIVITY_TOKEN, NEXT)?;
             self.start.launch = *launch;
             return self.launch();
         }
@@ -184,6 +348,22 @@ impl<A: App> ActivityAuthority<'_, A> {
             || !request.is_empty()
         {
             return false;
+        }
+        if let Handoff::Restoring {
+            child, retiring, ..
+        } = &mut self.handoff
+        {
+            if *retiring || self.state != State::Resumed {
+                return false;
+            }
+            *retiring = true;
+            let token = Token::Node(*child);
+            return self
+                .schedule(&[Item::Destroy {
+                    token,
+                    finished: true,
+                }])
+                .is_ok();
         }
         if matches!(self.handoff, Handoff::AwaitingResume) {
             self.handoff = Handoff::Retiring;
@@ -206,6 +386,28 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         if !request.is_empty() {
             return false;
+        }
+        if let Handoff::Restoring {
+            parent,
+            child,
+            retiring: true,
+        } = self.handoff
+            && node == child
+        {
+            self.handoff = root(parent);
+            return true;
+        }
+        if let Handoff::Visiting { parent, child, .. } = self.handoff
+            && node == child
+            && self.state == State::Destroying
+        {
+            self.handoff = root(parent);
+            return self
+                .schedule(&[Item::Destroy {
+                    token: Token::Node(parent),
+                    finished: true,
+                }])
+                .is_ok();
         }
         if matches!(self.handoff, Handoff::Retiring) && node == ACTIVITY_TOKEN {
             self.handoff = Handoff::Complete;
