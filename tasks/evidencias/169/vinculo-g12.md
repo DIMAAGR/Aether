@@ -408,3 +408,11 @@ Com host ocioso e desbloqueado, compilar counter-audit em target/audit-169 e rod
 20/12 · capture_activity.py e capture_click.py usam suite_store.destination no grupo aet-169. batch.run já coleta sessões terminais ao concluir. Removida segunda tentativa. Diagnóstico de clique e tentativa sem retorno completo entram na rotação global de dez lotes. O coletor fixa os insumos de teclado e Activity após verificar a sequência correspondente. Isso não aprova o caso, que continua sujeito ao ADR 084. Pastas históricas e referências de A0/G5/G9/G10 preservadas.
 
 Mac ARM64, python3 -m unittest discover -s tasks/evidencias/169 -p test_capture_storage.py em ~/.local/share/aether-context-tools/logs/run-20261220-193641.Ozn7U2e0, 2/2 em raiz temporária, subprocesso simulado. Em tests/support com -p test_batch.py -k Storage, 193641.tTVoqO7l, 3/3. Sem interação real.
+
+## G12.4ak · Retorno de parada do chamador
+
+20/12 · A captura anterior omitia a operação 6. Inspeção frameworks/base android-15.0.0_r1 em core/java/android/app, IActivityClientController.aidl 41–58, servertransaction/StopActivityItem 37–48, ActivityThread 5754–5788 e servertransaction/PendingTransactionActions 135. A pausa tem resposta síncrona. A parada publica um callback assíncrono com estado potencialmente salvo. Em services/core/java/com/android/server/wm/ActivityClientController 239–268 o destinatário rejeita descritores no estado. A inspeção não confirma que a tela do seletor seja opaca.
+
+Só --picker seleciona agora 6. Comparar resultTo da segunda chamada com os handles de 5 e 6 emitidos pelo mesmo processo. Aceitar a resposta de pausa intercalada e não exigir resposta da parada. Não interpretar o Bundle. Falta de parada exige inspeção de visibilidade e ordem antes de qualquer mudança de ciclo de vida. O log local permanece privado. Sem concessão no QuickCore.
+
+Mac ARM64, python3 -B -m unittest discover -s tasks/evidencias/169 em ~/.local/share/aether-context-tools/logs/run-20261220-193918.Nc5Ekubb (8/8 captura) e gOr1SeCx (2/2 retenção). 193918.49juecY5 reproduz uma solicitação em 220708 e recusa classificar essa referência como pós-toque. Ainda sem execução real da nova sequência.

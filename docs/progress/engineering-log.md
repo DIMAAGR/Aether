@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Correlate the picker caller with its pause and asynchronous stop (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Offline capture (8) and storage (2) tests passed. Replaying 220708 confirms only one launch. The new collector requires the second caller's pause and stop, without reading saved state. No real picker sequence yet.
+
 ### AET-169 · Experimental build 80 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.3 build 80. 769 library tests passed, 18 skipped. The installed profile check passed separately, as did 8 CLI, one local AppSearch and 16 dashboard tests, the live terminal check and Clippy. This build has no integrated or differential verdict.

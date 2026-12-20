@@ -13,17 +13,31 @@ sys.path.insert(0, str(ROOT / "tests/support"))
 import batch  # noqa: E402
 import suite_store  # noqa: E402
 
+CONTROLLER = "android.app.IActivityClientController"
 SPEC = ";".join((
     "android.app.IActivityTaskManager:1",
     "android.app.IApplicationThread:5,54",
     "android.app.IActivityManager:25,26,31",
-    "android.app.IActivityClientController:1,2,4,5,7,15,21",
     "android.content.pm.IPackageManager:11,14,15,35",
     "android.os.storage.IStorageManager:30,35",
 ))
 
 
-def launches(lines):
+def activity_handle(data, offset):
+    # ARM64 flat_binder_object and stability. Handles are local to the sender.
+    if (offset < 0 or offset % 4 or offset + 28 > len(data)
+            or data[offset:offset + 4] != bytes.fromhex("852a6873")):
+        raise ValueError("missing Activity handle")
+    handle = int.from_bytes(data[offset + 8:offset + 12], "little")
+    if not 0 < handle <= 0x7fffffff:
+        raise ValueError("invalid Activity handle")
+    return handle
+
+
+def launches(lines, *, picker=False):
+    source = None
+    paused = None
+    pause_ok = stopped = False
     found = []
     pending = set()
     seen = set()
@@ -31,8 +45,9 @@ def launches(lines):
         if not line.startswith("binder-capture "):
             continue
         fields = dict(item.split("=", 1) for item in line.split()[1:])
-        if (fields.get("dir") == "request" and fields["sender"] == "org.fossify.math"
-                and fields["target"] == "system_server" and fields["code"] == "1"
+        from_app = (fields["dir"] == "request" and fields["sender"] == "org.fossify.math"
+                    and fields["target"] == "system_server")
+        if (from_app and fields["code"] == "1"
                 and fields["interface"] == "android.app.IActivityTaskManager"):
             parcel = bytes.fromhex(fields["hex"])
             first, second = map(int, fields["objects"].split(","))
@@ -42,6 +57,32 @@ def launches(lines):
             seen.add(fields["id"])
             pending.add(fields["id"])
             found.append(parcel)
+            if picker and len(found) == 2:
+                source = activity_handle(parcel, second)
+        elif (source is not None and from_app and fields["interface"] == CONTROLLER
+              and fields["code"] in ("5", "6")):
+            data = bytes.fromhex(fields["hex"])
+            objects = list(map(int, fields["objects"].split(",")))
+            if activity_handle(data, objects[0]) != source:
+                continue
+            if fields["id"] in seen:
+                raise ValueError("replayed lifecycle request")
+            seen.add(fields["id"])
+            if fields["code"] == "5":
+                if paused is not None or len(objects) != 1 or objects[0] + 28 != len(data):
+                    raise ValueError("unexpected pause")
+                paused = fields["id"]
+            else:
+                # activityStopped is one-way. Do not decode saved state or
+                # require the synchronous pause reply to have arrived yet.
+                if paused is None or stopped or len(data) < objects[0] + 40:
+                    raise ValueError("unexpected stop")
+                stopped = True
+        elif fields["dir"] == "reply" and fields["id"] == paused:
+            if (pause_ok or fields["status"] != "0" or fields["objects"] != "-"
+                    or bytes.fromhex(fields["hex"]) != bytes(4)):
+                raise ValueError("failed pause")
+            pause_ok = True
         elif fields["dir"] == "reply" and fields["id"] in seen:
             if fields["id"] not in pending:
                 raise ValueError("duplicate startActivity reply")
@@ -50,6 +91,8 @@ def launches(lines):
             pending.remove(fields["id"])
     if pending:
         raise ValueError("missing startActivity reply")
+    if picker and not (pause_ok and stopped):
+        raise ValueError("missing pause or stop for the picker caller")
     return found
 
 
@@ -59,7 +102,8 @@ def collect(path, picker=False):
     command = [ROOT / binary, "run", "org.fossify.math",
                "--regime", "systemserver", "-l", "--hold", "25" if picker else "3"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
-    env["AETHER_BINDER_CAPTURE"] = SPEC
+    callbacks = "1,2,4,5,6,7,15,21" if picker else "1,2,4,5,7,15,21"
+    env["AETHER_BINDER_CAPTURE"] = f"{SPEC};{CONTROLLER}:{callbacks}"
     if picker:
         # 20261219-220302-calculator-snapshot / c3c3fa0d, 1080x2400. The
         # reference bitmap is required before sending any local event.
@@ -77,7 +121,7 @@ def collect(path, picker=False):
     if len(sessions) != 2 or not (sessions[1] / "authority.stderr").is_file():
         raise RuntimeError("missing reference session")
     with (sessions[1] / "authority.stderr").open(errors="replace") as stream:
-        calls = launches(stream)
+        calls = launches(stream, picker=picker)
     expected = ["MainActivity"]
     if picker:
         output = (sessions[1] / "preview.stdout").read_text()

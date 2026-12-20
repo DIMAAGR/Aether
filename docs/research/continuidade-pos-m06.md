@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4ak · Retorno de parada do chamador**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Coleta interativa pendente. Não habilitar pilha por inferência. Em paralelo revisar G11 e G10 por consumidor.
+
 20/12 · [Build 80](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.3. Etapa C, 66/86. Retomar o ciclo de vida de G12.4ai. A captura depende de tela desbloqueada e ociosa. Faltam lotes de D e seguintes.
 
 20/12 · **G12.4aj · Retenção das próximas coletas locais**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Repetir G12.4ai apenas com sessão desbloqueada e ociosa. Usar o diretório impresso pelo executor.

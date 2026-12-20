@@ -13,6 +13,26 @@ def pair(index):
 
 
 class ActivityReference(unittest.TestCase):
+    def test_picker_requires_pause_reply_and_oneway_stop_from_the_same_activity(self):
+        token = "852a68730000000021000000" + "00" * 16
+        request, reply = pair(2)
+        request = request.split(" hex=")[0] + " hex=" + "00" * 348 + token
+        start = [*pair(1), request, reply]
+        callback = ("dir=request sender=org.fossify.math target=system_server "
+                    "interface=android.app.IActivityClientController")
+        pause = f"binder-capture id=3 {callback} code=5 objects=92 hex=" + "00" * 92 + token
+        ack = "binder-capture id=3 dir=reply status=0 objects=- hex=00000000"
+        stop = f"binder-capture id=4 {callback} code=6 objects=92 hex=" + "00" * 92 + token + "00" * 12
+        for events in ([pause, ack, stop], [pause, stop, ack]):
+            self.assertEqual(len(launches(start + events, picker=True)), 2)
+        for invalid in ([pause, ack], [pause, stop], [pause, ack, stop, stop], [stop, pause, ack],
+                        [pause, ack, stop.replace("21000000", "19000000")],
+                        [pause, ack, stop.replace("852a6873", "852a6273")],
+                        [pause, ack, stop.replace("org.fossify.math", "other")],
+                        [pause, ack, stop[:-8]], [pause, ack.replace("hex=0", "hex=f"), stop]):
+            with self.assertRaises(ValueError):
+                launches(start + invalid, picker=True)
+
     def test_replies_may_interleave_but_requests_keep_order(self):
         first, first_reply = pair(1)
         second, second_reply = pair(2)
