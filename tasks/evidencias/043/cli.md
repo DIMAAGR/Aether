@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 84
+
+20/12/2026 · 0.10.7+84, ADR 078. Ancoragem de PopupWindow pelo cliente da janela base, projeção privada do conversor e acompanhamento de consumidores de tethering. Troca após desenho ainda fechada.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 203859.sc4XxNDZ rustfmt, 203859.e2u1d80k CLI 9, 203921.tQ3wJGJd AppSearch, 203921.MEVnaRKY e 203923.6K7otC2B builds, 203926.VaQpKgH7 e 203927.0fFSufJZ versões, 203927.SiwwaBVA terminal, 203934.otzQ6zCJ biblioteca 775 e 20 ignorados, 204002.5rv1b1fW três reproduções Fossify, 204002.WDQfsxPP Counter, 204003.FhbKzDSI e 204011.LWVNhYcY Clippy, 204016.w4oKhX6u e 204019.nrtQRoAe testes e Clippy do dashboard. Sem boot ou medição de desempenho.
+
 ## Build 83
 
 20/12/2026 · 0.10.6+83, ADR 078. O apresentador informa o fim da espera sem intervenção. Uma sessão manipulada deixa de ser uma amostra válida. Registro completo inclui PID de spawn e retirada no QuickCore e consultas às doze fachadas.

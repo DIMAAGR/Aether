@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 84
+
+[CLI e dashboard](../043/cli.md) em 0.10.7. Ancoragem de PopupWindow pelo cliente da janela base, projeção privada do conversor e acompanhamento de consumidores de tethering. Troca após desenho ainda fechada.
+
 ## Build 83
 
 [CLI e dashboard](../043/cli.md) em 0.10.6. O apresentador informa o fim da espera sem intervenção. Uma sessão manipulada deixa de ser uma amostra válida. Registro completo inclui PID de spawn e retirada no QuickCore e consultas às doze fachadas.

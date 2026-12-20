@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 84](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.7. Etapa C, 66/86. Distinguir painel apresentado de snapshot base e implementar retorno com a instância retida.
+
 20/12 · **G12.4ao · Destino privado após o desenho**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Projeção do conversor confirmada. Preservar o cliente e o token da origem na parada e no retorno.
 
 20/12 · **G12.4am–an · Menu da Calculator e destino do conversor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Menu em modelo, falta apresentação e interação em D. Usar 5f85033f 37/42 para a próxima transição. Manter a falha de android.anim e ausência de parada no diagnóstico.
