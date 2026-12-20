@@ -9,28 +9,78 @@ use std::sync::mpsc::Receiver;
 
 type Participant = (UnixStream, Principal, Option<[OwnedFd; 2]>);
 
-pub(in super::super) struct Direct {
+struct Direct {
     participants: Vec<Participant>,
     display: (usize, PrivateDisplay),
     manager: ManagerChannel,
     properties: UnixStream,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "G12 manager activation"))]
-pub(in super::super) struct Clients {
-    pub(in super::super) opening: app_worker::OpeningChannels,
-    pub(in super::super) worker: UnixStream,
-    pub(in super::super) allocator: UnixStream,
-    pub(in super::super) ready: Receiver<()>,
-    pub(in super::super) manager: Command,
+struct Clients {
+    opening: app_worker::OpeningChannels,
+    worker: UnixStream,
+    allocator: UnixStream,
+    ready: Receiver<()>,
+    manager: Command,
+}
+
+/// # Safety
+/// Keep this session's private property files fixed in size and export
+/// only read-only views through the end of the call.
+#[expect(dead_code, reason = "G12 installed visual opening")]
+pub(in super::super) unsafe fn run(
+    display: PrivateDisplay,
+    logs: &Path,
+    open: impl FnOnce(app_worker::OpeningChannels, UnixStream, UnixStream) -> io::Result<()>,
+) -> io::Result<()> {
+    let (
+        domain,
+        Clients {
+            manager,
+            ready,
+            opening,
+            worker,
+            allocator,
+        },
+    ) = Direct::prepare(display, logs)?;
+    // SAFETY: the owning session retains its clones until the broker joins.
+    unsafe {
+        domain.supervise(logs, move || {
+            let child = app_worker::start_service(manager, logs, "servicemanager")?;
+            with_manager(child, ready, Duration::from_secs(12), move || {
+                open(opening, worker, allocator)
+            })
+        })
+    }
+}
+
+fn with_manager(
+    mut child: Running,
+    ready: Receiver<()>,
+    timeout: Duration,
+    consume: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    use std::sync::mpsc::RecvTimeoutError;
+    ready.recv_timeout(timeout).map_err(|err| {
+        io::Error::new(
+            match err {
+                RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
+                RecvTimeoutError::Disconnected => io::ErrorKind::NotConnected,
+            },
+            "servicemanager.ready",
+        )
+    })?;
+    if let Some(status) = child.0.try_wait()? {
+        return Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            format!("servicemanager: {status}"),
+        ));
+    }
+    consume().and(child.stop("servicemanager"))
 }
 
 impl Direct {
-    #[cfg_attr(not(test), expect(dead_code, reason = "G12 direct broker"))]
-    pub(in super::super) fn prepare(
-        display: PrivateDisplay,
-        logs: &Path,
-    ) -> io::Result<(Self, Clients)> {
+    fn prepare(display: PrivateDisplay, logs: &Path) -> io::Result<(Self, Clients)> {
         let app = display
             .windows
             .as_ref()
@@ -90,8 +140,11 @@ impl Direct {
     /// # Safety
     /// This session alone owns the property files. Keep sizes fixed and
     /// export only read-only views until the scoped broker has returned.
-    #[cfg_attr(not(test), expect(dead_code, reason = "G12 direct session"))]
-    pub(in super::super) unsafe fn supervise(self, logs: &Path) -> io::Result<()> {
+    unsafe fn supervise(
+        self,
+        logs: &Path,
+        consume: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
         let app = binder::hosted_visual_app(
             self.participants.iter().map(|p| p.1),
             [Principal::ServiceManager].into_iter(),
@@ -102,15 +155,25 @@ impl Direct {
         // SAFETY: the session owner retains the fixed-size clones through join.
         let readiness = unsafe { snapshot::visual_readiness(logs, app)? };
         let (evaluator, policy) = binder_policy::direct(logs)?;
-        let result = binder::supervise(
-            policy,
-            self.participants,
-            Some((self.manager, readiness)),
-            vec![(self.properties, Principal::ServiceManager)],
-            Some(self.display),
-            None,
-            None,
-        );
+        let result = std::thread::scope(move |scope| {
+            let broker = scope.spawn(move || {
+                binder::supervise(
+                    policy,
+                    self.participants,
+                    Some((self.manager, readiness)),
+                    vec![(self.properties, Principal::ServiceManager)],
+                    Some(self.display),
+                    None,
+                    None,
+                )
+            });
+            // Consume all client ends before joining, including on spawn failure.
+            let operation = consume();
+            let transport = broker
+                .join()
+                .map_err(|_| io::Error::other("direct Binder broker"))?;
+            operation.and(transport)
+        });
         result.and(evaluator.finish(Duration::from_secs(3)))
     }
 }
@@ -197,7 +260,7 @@ mod tests {
         // Failure must precede the evaluator and every worker.
         visual_request::with_installed_code(|store, _, _| {
             // SAFETY: this private fixture has no property areas to map.
-            let result = unsafe { domain.supervise(store) };
+            let result = unsafe { domain.supervise(store, || panic!("unexpected consumer")) };
             assert!(matches!(result,Err(e) if e.kind()==io::ErrorKind::NotFound));
             assert!(!store.join("policy.stderr").exists());
             Ok(())
@@ -205,5 +268,29 @@ mod tests {
         assert!(windows.configuration().is_err());
         assert!(ready.recv().is_err());
         Ok(())
+    }
+
+    #[test]
+    fn manager_must_publish_and_survive_until_release() -> io::Result<()> {
+        use std::sync::mpsc::channel;
+        let child = || Command::new("/bin/sleep").arg("30").spawn().map(Running);
+        let (tx, rx) = channel();
+        let err = with_manager(child()?, rx, Duration::ZERO, || panic!()).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        drop(tx);
+        let (tx, rx) = channel();
+        drop(tx);
+        let err = with_manager(child()?, rx, Duration::from_secs(1), || panic!()).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotConnected);
+        let mut dead = Running(Command::new("/usr/bin/true").spawn()?);
+        dead.0.wait()?;
+        let published = || {
+            let (tx, rx) = channel();
+            tx.send(()).unwrap();
+            rx
+        };
+        let err = with_manager(dead, published(), Duration::ZERO, || panic!()).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotConnected);
+        with_manager(child()?, published(), Duration::from_secs(1), || Ok(()))
     }
 }

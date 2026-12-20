@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Direct Binder domain G12.2r (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Required manager publication and a live child before handing off the private endpoints. Tested timeout, loss, early exit and shutdown. 659 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct Binder domain G12.2q (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Bound visual participants to a single reserved display and checked cancellation before policy startup. 658 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

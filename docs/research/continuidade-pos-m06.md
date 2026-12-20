@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2r** sobre `8c569e11`. [Supervisão do registro privado](../../tasks/evidencias/169/vinculo-g12.md), 659 aprovados e oito ignorados. G12.2s · ativar alocador somente ao adquirir os canais gráficos do app.
+
 20/12 · **G12.2q** sobre `f7568f19`. [Domínio Binder de uma reserva visual](../../tasks/evidencias/169/vinculo-g12.md), 658 aprovados e oito ignorados. G12.2r · supervisionar o registro até a retirada dos consumidores.
 
 20/12 · **G12.2p** sobre `0129d1d3`. [Prontidão do registro no domínio direto](../../tasks/evidencias/169/vinculo-g12.md), 657 aprovados e oito ignorados. G12.2q · compor domínio privado e papéis, vincular o consumidor de prontidão à abertura.

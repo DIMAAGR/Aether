@@ -472,7 +472,7 @@ pub(super) struct OpeningChannels {
     pub(super) vold: UnixStream,
 }
 
-fn start_service(mut command: Command, logs: &Path, name: &str) -> io::Result<Running> {
+pub(super) fn start_service(mut command: Command, logs: &Path, name: &str) -> io::Result<Running> {
     command
         .stdout(log(logs, &format!("{name}.stdout"))?)
         .stderr(log(logs, &format!("{name}.stderr"))?);

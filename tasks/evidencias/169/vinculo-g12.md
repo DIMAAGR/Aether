@@ -279,3 +279,9 @@ A publicação autorizada de servicemanager.ready acorda os consumidores da sess
 A reserva ativa determina a identidade de atividade e app nos seis canais privados, com notificação e propriedades exclusivas do servicemanager. O teste verifica os pares e quatro descritores distintos, rejeita painel sem reserva e confirma que áreas ausentes impedem até o início do avaliador. O domínio reutiliza o perfil visual e o avaliador de política, sem SystemServer, artd ou canal gerenciado. Clippy inicial 084920.4mxGuIsm sinalizou campos ainda sem consumidor e comentário de segurança deslocado. Expectativa temporária de código morto delimitada até a conexão e comentário junto ao bloco.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (658 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 085116.B4HuuLFq, 085116.rnKwECIU, 085155.ASeZUoeI e 085207.HEVkZesW. Saídas zero. Sem boot ou aceite.
+
+## Supervisão do registro privado (G12.2r)
+
+A operação recebe os canais da própria reserva após publicação autorizada do registro e confirmação de que o filho continua vivo. O cliente consome os descritores antes do join do broker, inclusive na falha de spawn. A retirada ordenada exige SIGTERM do filho ainda vivo. Testes locais com sleep e true cobrem silêncio, desconexão, saída antes do consumo e retirada normal. Faltam acoplar o consumidor visual e provar a sequência integrada.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (659 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 085244.BZPfak8F, 085244.Ece3sfUJ, 085323.aJ6RM8UV e 085331.LaGDIS3F. Saídas zero. Sem boot ou aceite.
