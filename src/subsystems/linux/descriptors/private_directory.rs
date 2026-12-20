@@ -1647,6 +1647,78 @@ mod module_state_tests {
     }
 
     #[test]
+    fn search_index_grows_from_the_end_and_reopens_both_views() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, mut table, _) = search_volume();
+        table.grant_search_index().unwrap();
+        let mut space = AddressSpace::new();
+        let open = |table: &mut Descriptors, suffix: &str| {
+            let name = format!("/data/{DIR}/persistent_hash_map.{suffix}");
+            let fd = table
+                .volume_open(name.as_bytes(), 0x42, 0o600)
+                .unwrap()
+                .unwrap();
+            assert!(fd >= 3);
+            fd as i32
+        };
+        let map = |table: &mut Descriptors, space: &mut AddressSpace, suffix, size| {
+            let fd = open(table, suffix);
+            let address = space
+                .map([0, size, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+                .unwrap();
+            assert!(address > 0);
+            assert_eq!(table.close(fd), 0);
+            address as u64
+        };
+        // r1 Filesystem::OpenForAppend uses SEEK_END, not O_APPEND.
+        let buckets = open(&mut table, "b");
+        assert_eq!(table.private_write(buckets, &[1; 24]), 24);
+        assert_eq!(table.close(buckets), 0);
+        let writer = open(&mut table, "b");
+        assert_eq!(table.seek(writer, 0, 2), Ok(24));
+        assert_eq!(table.private_write(writer, &[0; 16384 - 24]), 16384 - 24);
+        for _ in 1..4 {
+            assert_eq!(table.private_write(writer, &[0; 16384]), 16384);
+        }
+        assert_eq!(table.close(writer), 0);
+        let b = map(&mut table, &mut space, "b", 65536);
+        // SAFETY: writable scratch bucket view, past the vector header.
+        assert!(unsafe { copy::write(b as usize + 24, b"data") });
+        assert_eq!(space.msync_probe([b, 65536, 4, 0, 0, 0]), Ok(0));
+        let m = map(&mut table, &mut space, "m", 32);
+        assert!(!space.accessible(m as usize, 32, false).unwrap());
+        let writer = open(&mut table, "m");
+        assert_eq!(table.seek(writer, 0, 2), Ok(0));
+        assert_eq!(table.private_write(writer, &[0; 32]), 32);
+        space
+            .materialize_header(table.written_search_header(writer).unwrap())
+            .unwrap();
+        assert_eq!(table.close(writer), 0);
+        assert!(space.accessible(m as usize, 32, true).unwrap());
+        // SAFETY: the header now has backing, with no Rust aliases.
+        assert!(unsafe { copy::write(m as usize, b"meta") });
+        assert_eq!(space.msync_probe([m, 32, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([m, 32, 0, 0, 0, 0]), Ok(0));
+        let writer = open(&mut table, "b");
+        assert_eq!(table.volume_truncate(writer, 24), Some(-16));
+        assert_eq!(space.munmap([b, 65536, 0, 0, 0, 0]), Ok(0));
+        drop(table);
+
+        let mut next = Descriptors::new();
+        next.attach_test_volume(File::open(&root).unwrap(), u32::MAX);
+        next.grant_search_index().unwrap();
+        for (name, length, offset, expected) in [("m", 32, 0, b"meta"), ("b", 65536, 24, b"data")] {
+            let address = map(&mut next, &mut space, name, length);
+            let mut bytes = [0; 4];
+            assert!(copy::read(address as usize + offset, &mut bytes));
+            assert_eq!(&bytes, expected);
+            assert_eq!(space.munmap([address, length, 0, 0, 0, 0]), Ok(0));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn search_index_empty_header_waits_for_append_on_the_same_inode() {
         use crate::platforms::memory::copy;
         use crate::subsystems::linux::memory::AddressSpace;

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.13d · Crescimento e reabertura do índice**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). O Icing usa SEEK_END explícito. Investigar separadamente o limite do volume para descritores O_APPEND.
+
 20/12 · **G9.8g · Identidade na retirada**. [Evidência](../../tasks/evidencias/169/encerramento-g9.md). G9.8 em C. Confirmação após revogação já não vale. Alteração posterior ao build 80, sem aceite de saída real.
 
 20/12 · **G12.4ak · Retorno de parada do chamador**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Coleta interativa pendente. Não habilitar pilha por inferência. Em paralelo revisar G11 e G10 por consumidor.
