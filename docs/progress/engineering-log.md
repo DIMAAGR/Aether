@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Model centered application window geometry in owner and client pixels (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Centered application window projection now distinguishes display and producer pixels, surface padding and dim. Release tests passed 747 with 18 ignored and Clippy passed twice. Secondary admission is still gated on Metal composition and focus transfer.
+
 ### AET-169 · Connect the managed capture observer to the session audio policy (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed tracker now uses the authenticated audio client and a single watched listener on policy operation 95. Release tests passed 745 with 18 ignored, both Clippy configurations and ELF ownership checks passed. Runtime verification remains open, including the separate SoundPool load failure.

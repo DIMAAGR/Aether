@@ -730,3 +730,87 @@ fn secondary_window_policy_follows_token_validation_and_acquires_nothing() {
     assert!(bench.sessions.windows.is_empty());
     assert_eq!(bench.next_node, FIRST_NODE);
 }
+
+fn centered_dialog() -> LayoutParams {
+    let (data, objects) = received("54");
+    let mut r = Reader::with_objects(&data, &objects);
+    r.interface(SESSION).unwrap();
+    r.handle().unwrap();
+    assert_eq!(r.i32().unwrap(), 1);
+    let mut attrs = LayoutParams::read(&mut r).unwrap();
+    attrs.kind = 2;
+    attrs.gravity = 0x11;
+    attrs.flags = 2;
+    attrs.width = -2;
+    attrs.height = -2;
+    attrs.dim_amount = 0.375;
+    attrs.surface_insets = Rect {
+        left: 7,
+        top: 4,
+        right: 3,
+        bottom: 2,
+    };
+    attrs
+}
+
+#[test]
+fn dialog_keeps_client_buffer_and_display_coordinates_separate() {
+    let mut attrs = centered_dialog();
+    let screen = DisplayConfiguration::new(801, 603, 240).unwrap();
+    let first = dialog::geometry(&attrs, screen, 1., None).unwrap();
+    assert_eq!(first.frame, whole([801, 603]));
+    assert_eq!(first.surface_origin, [-7, -4]);
+    assert_eq!(first.buffer_size, [811, 609]);
+    let g = dialog::geometry(&attrs, screen, 0.75, Some([402, 201])).unwrap();
+    assert_eq!(
+        g.frame,
+        Rect {
+            left: 249,
+            top: 226,
+            right: 551,
+            bottom: 377
+        }
+    );
+    assert_eq!(
+        g.client_frame,
+        Rect {
+            left: 332,
+            top: 301,
+            right: 735,
+            bottom: 503
+        }
+    );
+    assert_eq!(g.surface_origin, [244, 223]);
+    assert_eq!(g.buffer_size, [413, 208]);
+    assert_eq!(g.dim, 0.375);
+    attrs.width = -1;
+    attrs.y = -500;
+    attrs.flags = 0;
+    let g = dialog::geometry(&attrs, screen, 1., Some([90, 101])).unwrap();
+    assert_eq!(g.frame, whole([801, 101]));
+    assert_eq!(g.dim, 0.);
+}
+
+#[test]
+fn dialog_rejects_invalid_geometry_without_acquiring_a_surface() {
+    let mut attrs = centered_dialog();
+    let valid = |a: &LayoutParams| dialog::geometry(a, display(), 1., Some([200, 301])).is_some();
+    assert!(valid(&attrs));
+    assert!(dialog::geometry(&attrs, display(), f32::NAN, None).is_none());
+    assert!(dialog::geometry(&attrs, display(), 1., Some([0, 40])).is_none());
+    attrs.dim_amount = f32::NAN;
+    assert!(!valid(&attrs));
+    attrs.dim_amount = 1.1;
+    assert!(!valid(&attrs));
+    attrs.dim_amount = 1.;
+    attrs.surface_insets.left = i32::MAX;
+    assert!(!valid(&attrs));
+    attrs.surface_insets.left = -1;
+    assert!(!valid(&attrs));
+    attrs.surface_insets.left = 0;
+    attrs.horizontal_margin = f32::INFINITY;
+    assert!(!valid(&attrs));
+    attrs.horizontal_margin = 0.;
+    attrs.flags |= 0x4000;
+    assert!(!valid(&attrs));
+}

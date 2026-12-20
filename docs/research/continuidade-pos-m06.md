@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5ab · Geometria da janela centralizada**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Modelo de geometria com medidas independentes. Tipo ainda recusado. Em G12.5ac preservar o teto de bytes do leitor e os recibos da base. Depois ad, foco e canais.
+
 20/12 · **G11.10 · Observador de captura externa**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Cliente e transação 95 implementados, sem dispositivo de captura. Confirmar ciclo em D. A carga obrigatória de SoundPool pertence à AET-153. Prosseguir G12.5ab.
 
 20/12 · **G11.9 · Fim da leitura de despertares**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). JNI canônico recompilado e auditado. Confirmar na etapa D. Próxima exceção gerenciada em ExternalCaptureStateTracker.connect. G12.5ab independente.

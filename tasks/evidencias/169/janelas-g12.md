@@ -197,3 +197,9 @@ activity-probe.stderr:443–1059 traz 611 avisos de desenho omitido de RippleDra
 O painel atual serve a seleção sem foco. scene.rs:202, window_session.rs:414–450 e presentation.rs:633 dependem da janela base. Preservar o caminho principal e seus recibos. A janela adicional exige quadro medido, superfície com margens, dim, ordem e roteamento para o canal autorizado. Não liberar TYPE_APPLICATION antes desses contratos. Sem inferir o componente do menu ou mudar a restrição de prioridade.
 
 Mac ARM64 release keystore, run-20261220-175519.SY18W3ky, 175519.NfqHOWzn, 175552.sZDkHT8Q e 175559.ky6qotzU. 744 aprovados, 17 ignorados, formatação e Clippy nos dois perfis limpos. Após o build 76.
+
+## G12.5ab · Geometria da janela centralizada
+
+20/12 · WindowLayout.java:179–265 e 300–340, Gravity.java:221–265 e 350–390, WindowState.java:1310 e 5395–5405 de r1. Cálculo preliminar sem medida e com medida posterior, área integral sem barras, gravidade central, margens, ajuste aos limites e dim condicionado à flag. O quadro no display e o quadro do consumidor têm arredondamentos distintos. Reusa Rect.scale para ambas as bordas e para o deslocamento da superfície. A extensão do buffer inclui os insets em pixels do consumidor. Sem nova aquisição. A recusa autenticada inclui a projeção preliminar, sem liberar o tipo.
+
+Mac ARM64, run-20261220-180844.NHD0h15m expôs unwrap incompatível na preparação da fixture, corrigido pela leitura do marcador e LayoutParams da captura 54. 180857.511avLD3, 180857.6TyYO94a, 180931.sRtkZGmy e 180937.kRgFsTHY. Formatação, 747 unitários passaram, 18 ignorados, Clippy release com e sem keystore. Tela sintética 801×603, escala 0,75, medida 402×201, quadro [249,226,551,377], buffer 413×208. Controles de overflow, margem não finita, inset negativo, medida e escala inválidas. Sem equivalência medida. Conferir em D captura real, dimensões, cliques, escurecimento e retirada após ac/ad.

@@ -30,6 +30,8 @@
 //! `ADD_DUPLICATE_ADD`…) are refused with an exception here: no observed
 //! case needs the result code, and its out parameters have no reference
 //! capture.
+mod dialog;
+
 use super::{
     DisplayConfiguration,
     fullscreen::Fullscreen,
@@ -607,7 +609,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(refused(
                 EX_UNSUPPORTED_OPERATION,
                 format!(
-                    "window type={} size={}x{} gravity={:#x} flags={:#x} format={} dim={} surface_insets={:?}",
+                    "window type={} size={}x{} gravity={:#x} flags={:#x} format={} dim={} surface_insets={:?} preliminary={:?}",
                     params.kind,
                     params.width,
                     params.height,
@@ -616,6 +618,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     params.format,
                     params.dim_amount,
                     params.surface_insets,
+                    dialog::geometry(&params, compositor.display, process.factor, None),
                 ),
             ));
         }
