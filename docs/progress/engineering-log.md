@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Local Binder transport (20/12/2026)
+
+[Four local broker tests](../../tasks/evidencias/169/transporte-g3.md) cover ordered anonymous callbacks, single-thread dispatch, nested transaction affinity and peer loss during an outstanding call in both directions. Scoped formatting, 735 release library tests (17 ignored) and both Clippy configurations passed. Guest integration pending D.
+
 ### AET-169 · First touch and input ownership (20/12/2026)
 
 [Fossify](../../tasks/evidencias/169/operacoes-g10.md) reached input dispatch and dereferenced a missing InputManagerGlobal. Implemented the read-only strategy query in QuickCore. [Managed owners](../../tasks/evidencias/169/hibrido-g11.md) now cover twelve components. Rejected a shell-only trace and inspected two archived app sessions. Scoped formatting, four Python tests, 731 Rust library tests (17 ignored) and Clippy with and without keystore passed. Live touch and shutdown pending D.

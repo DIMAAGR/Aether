@@ -312,7 +312,7 @@ O conteúdo de cada grupo:
 - **G3. Transporte.** Garantias do `host_service`:
   - ordem FIFO de oneway por nó;
   - transação aninhada no mesmo fio;
-  - pool de fios por autoridade;
+  - pool de um fio por autoridade no perfil atual, com [despacho local verificado](../../tasks/evidencias/169/transporte-g3.md). Rever a capacidade se aparecer demanda concorrente que o atendimento serial não comporte.
   - `linkToDeath` nos dois sentidos;
   - chamada da autoridade a nós anônimos do app (`IApplicationThread`) como cliente.
 

@@ -15,3 +15,7 @@ Sobre 90c20a4f, 65/86 itens marcados, incluindo G6, G6.7 e G12.2. A contagem inc
 - [G6.7z](pacotes-g6.md) conecta a instalação descartável ao caminho da CLI. A autoridade de pacotes gera uma única instalação. O verificador da lista não concede lançamento. O pacote e as restrições têm duas réplicas cada. A abertura mantém o catálogo, a testemunha de armazenamento e o primeiro uso da instalação normal.
 - G12.2 encerra os dois pontos de G12.2aa. O despachante já produz TouchMode e o caminho aleatório agora tem consumidor no instalador. Em G5–G9 as expectativas restantes estão condicionadas à ausência de keystore e de testes, sem composição visual nesse perfil. Clippy nos dois perfis.
 - D deve confrontar Counter e Fossify por caminho e pelo catálogo nos três regimes. Registrar APK e versão, UID, caminho, estado parado e transição única, layout, processos e política, provedor, recibo Metal, fechamento e limpeza. Variar logs completos, sem retenção e benchmark, preservar os controles de troca de volume, negação de acesso, biblioteca incompatível, falha fatal e arquivo truncado. Falha de autorização ou de apresentação reprova o positivo. Exercitar a retirada do volume temporário também na falha.
+
+## Transporte em 20/12
+
+[G3.2](transporte-g3.md) sobre b5a07542. Os quatro controles adicionais exercitam a fila, o único fio da autoridade, as chamadas na pilha original e morte recíproca com o broker local. G3 marcado em C, 66/86. Validação integrada pendente.

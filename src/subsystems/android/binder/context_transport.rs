@@ -2074,3 +2074,6 @@ pub(super) fn reentrant_peer(mut peer: UnixStream, slot: u32, dead: bool) -> io:
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
