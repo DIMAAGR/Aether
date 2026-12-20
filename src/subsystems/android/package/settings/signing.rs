@@ -1,6 +1,7 @@
 //! Public metadata for Settings.writePackageLPr, only for exact APKs
 //! already reviewed and pinned by admission. Never a signature verifier.
 #![cfg_attr(not(test), expect(dead_code, reason = "G6.7 temporary package writer"))]
+use super::entry::Document;
 use crate::{
     android::{
         admission::AdmittedApp,
@@ -122,10 +123,173 @@ fn single(mut bytes: &[u8], scheme: i32) -> io::Result<Signing<'_>> {
     })
 }
 
+/// Fresh document, one current signing key per package. No removals, so the
+/// nth distinct public key creates the nth singleton set. Certificates are
+/// indexed separately, in the order in which Settings writes packages.
+#[derive(Default)]
+struct Tables<'a> {
+    keys: Vec<&'a [u8]>,
+    certificates: Vec<&'a [u8]>,
+}
+
+impl<'a> Tables<'a> {
+    fn install(&mut self, identity: &Signing<'a>) -> io::Result<()> {
+        let key = identity.public_key;
+        if key.is_empty() || key.len() > u16::MAX as usize {
+            return Err(InvalidData.into());
+        }
+        if !self.keys.contains(&key) {
+            self.keys.push(key);
+        }
+        Ok(())
+    }
+
+    fn package(&mut self, doc: &mut Document, identity: &Signing<'a>) -> io::Result<()> {
+        let key = self
+            .keys
+            .iter()
+            .position(|&k| k == identity.public_key)
+            .ok_or(InvalidData)?;
+        let cert = identity.certificate;
+        if cert.is_empty() || cert.len() > u16::MAX as usize {
+            return Err(InvalidData.into());
+        }
+        let index = self
+            .certificates
+            .iter()
+            .position(|&c| c == cert)
+            .unwrap_or(self.certificates.len());
+        doc.emit(0x32, b"sigs", &[])?;
+        doc.emit(0x6f, b"count", &1i32.to_be_bytes())?;
+        doc.emit(0x6f, b"schemeVersion", &identity.scheme.to_be_bytes())?;
+        doc.emit(0x32, b"cert", &[])?;
+        doc.emit(
+            0x6f,
+            b"index",
+            &i32::try_from(index).map_err(|_| InvalidData)?.to_be_bytes(),
+        )?;
+        if index == self.certificates.len() {
+            doc.emit(0x4f, b"key", cert)?;
+            self.certificates.push(cert);
+        }
+        doc.emit(0x33, b"cert", &[])?;
+        doc.emit(0x33, b"sigs", &[])?;
+        doc.emit(0x32, b"proper-signing-keyset", &[])?;
+        doc.emit(0x8f, b"identifier", &(key as i64 + 1).to_be_bytes())?;
+        doc.emit(0x33, b"proper-signing-keyset", &[])
+    }
+
+    fn finish(self, doc: &mut Document) -> io::Result<()> {
+        doc.emit(0x32, b"keyset-settings", &[])?;
+        doc.emit(0x6f, b"version", &1i32.to_be_bytes())?;
+        doc.emit(0x32, b"keys", &[])?;
+        for (id, key) in (1i64..).zip(&self.keys) {
+            doc.emit(0x32, b"public-key", &[])?;
+            doc.emit(0x8f, b"identifier", &id.to_be_bytes())?;
+            doc.emit(0x5f, b"value", key)?;
+            doc.emit(0x33, b"public-key", &[])?;
+        }
+        doc.emit(0x33, b"keys", &[])?;
+        doc.emit(0x32, b"keysets", &[])?;
+        let count = self.keys.len() as i64;
+        for id in 1..=count {
+            doc.emit(0x32, b"keyset", &[])?;
+            doc.emit(0x8f, b"identifier", &id.to_be_bytes())?;
+            doc.emit(0x32, b"key-id", &[])?;
+            doc.emit(0x8f, b"identifier", &id.to_be_bytes())?;
+            doc.emit(0x33, b"key-id", &[])?;
+            doc.emit(0x33, b"keyset", &[])?;
+        }
+        doc.emit(0x33, b"keysets", &[])?;
+        for name in [b"lastIssuedKeyId".as_slice(), b"lastIssuedKeySetId"] {
+            doc.emit(0x32, name, &[])?;
+            doc.emit(0x8f, b"value", &count.to_be_bytes())?;
+            doc.emit(0x33, name, &[])?;
+        }
+        doc.emit(0x33, b"keyset-settings", &[])
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn compare_signing(
+    xml: &[u8],
+    system: &std::collections::BTreeMap<String, Vec<u8>>,
+    apk: &[u8],
+) -> io::Result<()> {
+    use crate::android::{
+        binary_xml::{named_records, signing_sections},
+        binder::bundle::java_hash,
+    };
+    let records = named_records(xml, b"package", Some(b"packages"))?;
+    let mut rows = Vec::new();
+    for (name, bytes) in system {
+        let zip = ZipArchive::parse(bytes).map_err(|_| InvalidData)?;
+        let identity =
+            metadata(zip.trailing_data()).map_err(|e| io::Error::new(e.kind(), name.clone()))?;
+        rows.push((name.as_str(), identity));
+    }
+    let app = AdmittedApp::from_digest(&sha256_hex(apk)).ok_or(InvalidData)?;
+    rows.push((app.package(), admitted(apk, app)?));
+    assert_eq!(rows.len(), records.len());
+    // The retained first installation has distinct update times in scan order.
+    let mut order = std::collections::BTreeMap::new();
+    for (name, identity) in rows {
+        let fields = records.get(name.as_bytes()).ok_or(InvalidData)?;
+        assert!(
+            order
+                .insert(super::time(fields, b"ut")?, (name, identity))
+                .is_none()
+        );
+    }
+    let mut tables = Tables::default();
+    let mut packages = std::collections::BTreeMap::new();
+    for (name, identity) in order.into_values() {
+        tables.install(&identity)?;
+        assert!(packages.insert(java_hash(name), identity).is_none());
+    }
+    let mut doc = Document::default();
+    for identity in packages.into_values() {
+        tables.package(&mut doc, &identity)?;
+    }
+    tables.finish(&mut doc)?;
+    let expected = signing_sections(xml)?;
+    assert_eq!(doc.bytes.len(), expected.len());
+    assert!(doc.bytes == expected);
+    println!("{} packages, {} bytes", records.len(), expected.len());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::android::package::read_file;
+
+    #[test]
+    fn key_installation_and_certificate_emission_are_independent() -> io::Result<()> {
+        let mut tables = Tables::default();
+        let mut doc = Document::default();
+        let first = Signing {
+            scheme: 3,
+            certificate: b"first",
+            public_key: b"shared",
+        };
+        let second = Signing {
+            scheme: 3,
+            certificate: b"second",
+            public_key: b"shared",
+        };
+        assert!(tables.package(&mut doc, &first).is_err());
+        assert!(doc.bytes.is_empty());
+        tables.install(&first)?;
+        tables.install(&second)?;
+        tables.package(&mut doc, &second)?;
+        tables.package(&mut doc, &first)?;
+        tables.package(&mut doc, &second)?;
+        assert_eq!(tables.keys.len(), 1);
+        assert_eq!(tables.certificates, [second.certificate, first.certificate]);
+        assert_eq!(doc.bytes.windows(6).filter(|v| *v == b"second").count(), 1);
+        tables.finish(&mut doc)
+    }
 
     #[test]
     #[ignore = "local admitted installations"]

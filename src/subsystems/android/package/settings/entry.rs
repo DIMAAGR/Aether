@@ -13,9 +13,31 @@ use crate::android::{
 };
 use std::{collections::BTreeMap, io};
 
+#[derive(Default)]
+pub(super) struct Document {
+    pub(super) bytes: Vec<u8>,
+    strings: BTreeMap<&'static [u8], u16>,
+}
+
+impl Document {
+    pub(super) fn emit(&mut self, kind: u8, key: &'static [u8], bytes: &[u8]) -> io::Result<()> {
+        let length = if matches!(kind, 0x2f | 0x4f | 0x5f) {
+            Some(u16::try_from(bytes.len()).map_err(|_| io::ErrorKind::InvalidData)?)
+        } else {
+            None
+        };
+        self.bytes.push(kind);
+        intern(&mut self.strings, &mut self.bytes, key)?;
+        if let Some(len) = length {
+            self.bytes.extend(len.to_be_bytes());
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(())
+    }
+}
+
 pub(super) fn start_package(
-    out: &mut Vec<u8>,
-    strings: &mut BTreeMap<&'static [u8], u16>,
+    doc: &mut Document,
     manifest: &Manifest,
     state: &PackageState,
     modified_ms: i64,
@@ -44,45 +66,32 @@ pub(super) fn start_package(
     }
     let domain = random_v4()?;
     // All string values here are ASCII and therefore identical in modified UTF-8.
-    let mut emit = |kind, key: &'static [u8], bytes: &[u8]| -> io::Result<()> {
-        out.push(kind);
-        intern(strings, out, key)?;
-        if kind == 0x2f {
-            out.extend(
-                u16::try_from(bytes.len())
-                    .map_err(|_| invalid)?
-                    .to_be_bytes(),
-            );
-        }
-        out.extend_from_slice(bytes);
-        Ok(())
-    };
-    emit(0x32, b"package", &[])?;
-    emit(0x2f, b"name", name.as_bytes())?;
-    emit(0x2f, b"codePath", code.as_bytes())?;
-    emit(0x2f, b"nativeLibraryPath", lib.as_bytes())?;
+    doc.emit(0x32, b"package", &[])?;
+    doc.emit(0x2f, b"name", name.as_bytes())?;
+    doc.emit(0x2f, b"codePath", code.as_bytes())?;
+    doc.emit(0x2f, b"nativeLibraryPath", lib.as_bytes())?;
     if let Some(abi) = &state.primary_cpu_abi {
-        emit(0x2f, b"primaryCpuAbi", abi.as_bytes())?;
+        doc.emit(0x2f, b"primaryCpuAbi", abi.as_bytes())?;
     }
-    emit(0x6f, b"publicFlags", &info.flags.to_be_bytes())?;
-    emit(0x6f, b"privateFlags", &info.private_flags.to_be_bytes())?;
-    emit(0x9f, b"ft", &modified_ms.to_be_bytes())?;
-    emit(0x9f, b"ut", &state.last_update_time.to_be_bytes())?;
-    emit(0x8f, b"version", &info.long_version_code.to_be_bytes())?;
-    emit(
+    doc.emit(0x6f, b"publicFlags", &info.flags.to_be_bytes())?;
+    doc.emit(0x6f, b"privateFlags", &info.private_flags.to_be_bytes())?;
+    doc.emit(0x9f, b"ft", &modified_ms.to_be_bytes())?;
+    doc.emit(0x9f, b"ut", &state.last_update_time.to_be_bytes())?;
+    doc.emit(0x8f, b"version", &info.long_version_code.to_be_bytes())?;
+    doc.emit(
         0x6f,
         b"targetSdkVersion",
         &info.target_sdk_version.to_be_bytes(),
     )?;
-    emit(0xdf, b"scannedAsStoppedSystemApp", &[])?;
-    emit(0x6f, b"userId", &state.app_id.to_be_bytes())?;
-    emit(0xdf, b"isSdkLibrary", &[])?;
-    emit(0x6f, b"packageSource", &0i32.to_be_bytes())?;
-    emit(0x2f, b"installInitiator", b"com.android.shell")?;
-    emit(0xaf, b"loadingProgress", &1f32.to_be_bytes())?;
-    emit(0x9f, b"loadingCompletedTime", &0i64.to_be_bytes())?;
-    emit(0x2f, b"domainSetId", &domain)?;
-    emit(0x6f, b"appMetadataSource", &0i32.to_be_bytes())
+    doc.emit(0xdf, b"scannedAsStoppedSystemApp", &[])?;
+    doc.emit(0x6f, b"userId", &state.app_id.to_be_bytes())?;
+    doc.emit(0xdf, b"isSdkLibrary", &[])?;
+    doc.emit(0x6f, b"packageSource", &0i32.to_be_bytes())?;
+    doc.emit(0x2f, b"installInitiator", b"com.android.shell")?;
+    doc.emit(0xaf, b"loadingProgress", &1f32.to_be_bytes())?;
+    doc.emit(0x9f, b"loadingCompletedTime", &0i64.to_be_bytes())?;
+    doc.emit(0x2f, b"domainSetId", &domain)?;
+    doc.emit(0x6f, b"appMetadataSource", &0i32.to_be_bytes())
 }
 
 #[cfg(test)]
@@ -93,16 +102,14 @@ mod tests {
         package::{inspect, inspection_for_tests::counter},
     };
     fn document(m: &Manifest, p: &PackageState, ft: i64) -> io::Result<Vec<u8>> {
-        let mut out = b"ABX\0\x10\x32".to_vec();
-        let mut strings = BTreeMap::new();
-        intern(&mut strings, &mut out, b"packages")?;
-        start_package(&mut out, &mut strings, m, p, ft)?;
-        for key in [b"package".as_slice(), b"packages"] {
-            out.push(0x33);
-            intern(&mut strings, &mut out, key)?;
-        }
-        out.push(0x11);
-        Ok(out)
+        let mut doc = Document::default();
+        doc.bytes.extend(b"ABX\0\x10");
+        doc.emit(0x32, b"packages", &[])?;
+        start_package(&mut doc, m, p, ft)?;
+        doc.emit(0x33, b"package", &[])?;
+        doc.emit(0x33, b"packages", &[])?;
+        doc.bytes.push(0x11);
+        Ok(doc.bytes)
     }
     #[test]
     fn installation_header_binds_identity_and_excludes_user_flags() -> io::Result<()> {

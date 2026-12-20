@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7m](../../tasks/evidencias/169/pacotes-g6.md) · O escritor reproduz os 11.158 bytes das seções sigs e proper-signing-keyset dos 14 pacotes e keyset-settings depois de reindexar os nomes ABX.
+
 [AET-169 · G6.7l](../../tasks/evidencias/169/pacotes-g6.md) · O escritor recupera os dados públicos de um signatário somente para os bytes exatos de um APK admitido, conferindo também o resumo do certificado.
 
 [AET-169 · G6.7k](../../tasks/evidencias/169/pacotes-g6.md) · O registro ABX da instalação comum preserva as flags de varredura antes de aplicar o estado do usuário, inclusive Direct Boot parcial em componentes concretos.

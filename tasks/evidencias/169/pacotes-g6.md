@@ -99,3 +99,11 @@ O escritor recupera os dados públicos de um signatário somente para os bytes e
 143247.dVQpe9Vq · admitted_signing_records separado. Counter com v2 e v3 seleciona v3, Isolation e Media v3, Fossify v2. Quatro APKs truncados recusados pelo vínculo com o catálogo. O controle local não substitui a verificação do Android. 140559.EDPLNAiV e 140650.HsrVR64w apontaram métodos ausentes ou posteriores ao Rust 1.85. Corrigidos com split_first_chunk e split_at_checked.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (719 passaram e dezesseis ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 143247.W1yrVr0n, 144812.t8ohrNgr, 144814.yCkrzfkU e 150125.fF75WaGW. Saídas zero. Sem boot ou aceite.
+
+## Índices de certificados e conjuntos de chaves (G6.7m)
+
+O escritor reproduz os 11.158 bytes das seções sigs e proper-signing-keyset dos 14 pacotes e keyset-settings depois de reindexar os nomes ABX. R1 PackageSignatures 56–104 e KeySetManagerService 445–477, 521–564 e 691–733. Na instalação inicial, com uma chave por conjunto e sem remoções, os IDs começam em um por ordem de admissão. Índices de certificados começam em zero pela primeira escrita. Comparação exata de bytes de chave no perfil revisado. Um certificado novo pode compartilhar uma chave. A referência ausente falha antes de emitir sigs. O emissor ABX também atende às restrições iniciais.
+
+150438.CNEH4pXq · signing_tables_match_snapshot usa os 13 APKs verificados da imagem e a Fossify de G6.7h. Apenas no controle, ut distinto ordena a instalação. O pacote segue java_hash. A comparação preserva conteúdo, tipos e ordem, exclui shared-user e não valida o restante do documento. 150503.UySWqO8A, 150503.lnsScukA e 150503.8b1exyBE confirmam separadamente as restrições, packages.list e atributos de package. 150342.yhvsXVC2 corrigido com tipo explícito da pilha no leitor de teste.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (720 passaram e dezessete ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 150438.NNa1FTzw, 150504.GNnnO1WY, 150506.RDCEHebQ e 150512.jYQSVvnp. Saídas zero. Sem boot ou aceite.

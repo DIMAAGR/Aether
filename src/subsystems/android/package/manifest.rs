@@ -513,7 +513,7 @@ pub(crate) fn review_product_apk(
     roles: &mut Vec<String>,
     properties: &mut Vec<String>,
     provider_actions: &mut Vec<String>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let xml = super::inspection::manifest_xml(apk).map_err(|e| e.message)?;
     let mut package = None;
     let mut stack = Vec::new();
@@ -559,10 +559,10 @@ pub(crate) fn review_product_apk(
             }
         }
     }
-    if package.is_none() || !stack.is_empty() {
+    if !stack.is_empty() {
         return Err("incomplete package".into());
     }
-    Ok(())
+    package.ok_or_else(|| "missing package".into())
 }
 
 fn plain(attributes: &[Attribute], name: &str) -> Option<String> {

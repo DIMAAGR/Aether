@@ -432,6 +432,12 @@ mod tests {
     }
 
     fn review_packages() -> io::Result<()> {
+        visit_reviewed_packages(|_, _| Ok(()))
+    }
+
+    fn visit_reviewed_packages(
+        mut visit: impl FnMut(String, Vec<u8>) -> io::Result<()>,
+    ) -> io::Result<()> {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
         let store = package_cache::directory(&base.join("store/sha256"))?;
         let system = system_image()?;
@@ -445,13 +451,14 @@ mod tests {
             file.take(MAX + 1).read_to_end(&mut bytes)?;
             assert!(bytes.len() as u64 <= MAX);
             assert_eq!(sha256_hex(&bytes), pin);
-            crate::android::package::review_product_apk(
+            let package = crate::android::package::review_product_apk(
                 &bytes,
                 &mut roles,
                 &mut properties,
                 &mut provider_actions,
             )
-            .map_err(io::Error::other)
+            .map_err(io::Error::other)?;
+            visit(package, bytes)
         };
         for row in package_cache::PINS.lines() {
             let mut fields = row.split_ascii_whitespace();
@@ -479,6 +486,20 @@ mod tests {
                 .any(|action| action == "androidx.content.action.LOAD_EMOJI_FONT")
         );
         Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires reviewed system packages and a retained install"]
+    fn signing_tables_match_snapshot() -> io::Result<()> {
+        let mut system = std::collections::BTreeMap::new();
+        visit_reviewed_packages(|name, bytes| {
+            assert!(system.insert(name, bytes).is_none());
+            Ok(())
+        })?;
+        let dir = std::path::PathBuf::from(std::env::var_os("AETHER_LIST_REFERENCE").ok_or(BAD)?);
+        let apk = fs::read(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
+        let xml = fs::read(dir.join("packages.xml"))?;
+        crate::android::package::settings::compare_signing(&xml, &system, &apk)
     }
 
     #[test]

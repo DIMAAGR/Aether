@@ -266,6 +266,61 @@ pub(super) fn without_true_fields(
     Ok(Some(out))
 }
 
+/// Compare retained sections independent of names interned in unrelated
+/// sections. Keep typed attribute bytes and order, including binary values.
+#[cfg(all(test, feature = "keystore"))]
+pub(super) fn signing_sections(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    let mut input = Reader {
+        bytes: bytes.strip_prefix(b"ABX\0\x10").ok_or(INVALID)?,
+        strings: Vec::new(),
+    };
+    let mut out = Vec::new();
+    let mut strings = BTreeMap::new();
+    let mut stack: Vec<&[u8]> = Vec::new();
+    let mut selected = None;
+    while input.bytes != [0x11] {
+        let token = input.take(1)?[0];
+        let key = input.intern()?;
+        if token == 0x32 {
+            if matches!(
+                (stack.as_slice(), key),
+                (
+                    [b"packages", b"package"],
+                    b"sigs" | b"proper-signing-keyset"
+                ) | ([b"packages"], b"keyset-settings")
+            ) {
+                selected = Some(stack.len());
+            }
+            stack.push(key);
+        }
+        let value = if token & 15 == 15 {
+            input.value(token >> 4)?
+        } else {
+            &[]
+        };
+        if selected.is_some() {
+            out.push(token);
+            intern(&mut strings, &mut out, key)?;
+            if matches!(token, 0x2f | 0x4f | 0x5f) {
+                out.extend((value.len() as u16).to_be_bytes());
+            }
+            out.extend(value);
+        }
+        if token == 0x33 {
+            if stack.pop() != Some(key) {
+                return Err(INVALID.into());
+            }
+            if selected == Some(stack.len()) {
+                selected = None;
+            }
+        }
+    }
+    if !stack.is_empty() {
+        return Err(INVALID.into());
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

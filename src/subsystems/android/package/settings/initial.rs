@@ -4,7 +4,8 @@
     not(test),
     expect(dead_code, reason = "G6.7 temporary install composition")
 )]
-use crate::android::{binary_xml::intern, binder::bundle::java_hash};
+use super::entry::Document;
+use crate::android::binder::bundle::java_hash;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
@@ -44,32 +45,26 @@ pub(crate) fn restrictions(system: &[Installed<'_>], app: &Installed<'_>) -> io:
         }
     }
 
-    let mut bytes = b"ABX\0\x10".to_vec();
-    let mut strings = BTreeMap::new();
-    let mut token = |out: &mut Vec<u8>, code, name: &'static [u8]| {
-        out.push(code);
-        intern(&mut strings, out, name)
-    };
-    token(&mut bytes, 0x32, b"package-restrictions")?;
+    let mut doc = Document::default();
+    doc.bytes.extend(b"ABX\0\x10");
+    doc.emit(0x32, b"package-restrictions", &[])?;
     for p in rows.into_values() {
-        token(&mut bytes, 0x32, b"pkg")?;
-        token(&mut bytes, 0x2f, b"name")?;
-        // Package names above are ASCII, identical in modified UTF-8.
-        bytes.extend((p.name.len() as u16).to_be_bytes());
-        bytes.extend_from_slice(p.name.as_bytes());
+        doc.emit(0x32, b"pkg", &[])?;
+        doc.emit(0x2f, b"name", p.name.as_bytes())?;
         if let Some([ce, de]) = p.data {
-            token(&mut bytes, 0x8f, b"ceDataInode")?;
-            bytes.extend(ce.to_be_bytes());
-            token(&mut bytes, 0x8f, b"deDataInode")?;
-            bytes.extend(de.to_be_bytes());
+            doc.emit(0x8f, b"ceDataInode", &ce.to_be_bytes())?;
+            doc.emit(0x8f, b"deDataInode", &de.to_be_bytes())?;
         }
         if p.name == app.name {
-            token(&mut bytes, 0xcf, b"stopped")?;
-            token(&mut bytes, 0xcf, b"nl")?;
+            doc.emit(0xcf, b"stopped", &[])?;
+            doc.emit(0xcf, b"nl", &[])?;
         }
-        token(&mut bytes, 0x9f, b"first-install-time")?;
-        bytes.extend(p.first_install_ms.to_be_bytes());
-        token(&mut bytes, 0x33, b"pkg")?;
+        doc.emit(
+            0x9f,
+            b"first-install-time",
+            &p.first_install_ms.to_be_bytes(),
+        )?;
+        doc.emit(0x33, b"pkg", &[])?;
     }
     for tag in [
         b"preferred-activities".as_slice(),
@@ -77,12 +72,12 @@ pub(crate) fn restrictions(system: &[Installed<'_>], app: &Installed<'_>) -> io:
         b"crossProfile-intent-filters",
         b"default-apps",
     ] {
-        token(&mut bytes, 0x32, tag)?;
-        token(&mut bytes, 0x33, tag)?;
+        doc.emit(0x32, tag, &[])?;
+        doc.emit(0x33, tag, &[])?;
     }
-    token(&mut bytes, 0x33, b"package-restrictions")?;
-    bytes.push(0x11);
-    Ok(bytes)
+    doc.emit(0x33, b"package-restrictions", &[])?;
+    doc.bytes.push(0x11);
+    Ok(doc.bytes)
 }
 
 #[cfg(test)]

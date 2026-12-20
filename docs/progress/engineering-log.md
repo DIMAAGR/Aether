@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7m (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The 14-package signing sections matched 11,158 reindexed bytes. Separate retained controls passed for restrictions, package list and application attributes. 720 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7l (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Recovered public signing metadata for the four local admitted APKs and rejected truncated copies in a separate offline check. Kept the Rust 1.85 minimum. 719 passed, sixteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
