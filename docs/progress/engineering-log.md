@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Check caller identity before secondary window and Activity policy (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Scoped diagnostics for rejected secondary windows and additional launches preserve identity checks and allocate no new channels. 744 library tests passed, 17 ignored. Formatting and both Clippy profiles passed. Dialog support still pending.
+
 ### AET-169 · Check networking connector actions in authenticated managed APK manifests (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The authenticated image has 13 packages and 36 service actions, with no in-process or standalone candidates for either network connector. Preserved both boot errors. The selected offline test, 742 library tests, formatting and Clippy passed. 17 ignored.

@@ -593,9 +593,6 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if display != 0 || user as u32 != uid / PER_USER_RANGE || scales != 1 {
             return Err(refused(EX_ILLEGAL_ARGUMENT, "display, user or out array"));
         }
-        if params.kind != TYPE_BASE_APPLICATION {
-            return Err(refused(EX_UNSUPPORTED_OPERATION, "window type"));
-        }
         if params.token != process.activity_token
             || self
                 .processes
@@ -603,6 +600,24 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 .any(|p| p.activity_token == Binder::Handle(client))
         {
             return Err(refused(EX_ILLEGAL_ARGUMENT, "bad app token"));
+        }
+        if params.kind != TYPE_BASE_APPLICATION {
+            // Only numeric policy inputs. Never echo a window title, app
+            // package, Binder handle or another session's window state.
+            return Err(refused(
+                EX_UNSUPPORTED_OPERATION,
+                format!(
+                    "window type={} size={}x{} gravity={:#x} flags={:#x} format={} dim={} surface_insets={:?}",
+                    params.kind,
+                    params.width,
+                    params.height,
+                    params.gravity,
+                    params.flags,
+                    params.format,
+                    params.dim_amount,
+                    params.surface_insets,
+                ),
+            ));
         }
         if self
             .windows

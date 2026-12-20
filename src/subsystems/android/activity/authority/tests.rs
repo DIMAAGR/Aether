@@ -1841,3 +1841,44 @@ fn one_way_notifications_require_the_private_sender_not_a_synchronous_pid() {
     owner.state = State::Destroyed;
     assert!(!owner.session_notification(&request));
 }
+
+#[test]
+fn additional_launch_requires_session_identity_before_lifecycle_policy() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    owner.window_drawn = true;
+    let mut args = Writer::default();
+    args.interface(ACTIVITY_TASK_MANAGER);
+    let call = Call {
+        node: ACTIVITY_TASK_MANAGER_NODE,
+        code: START_ACTIVITY,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &args.bytes,
+        objects: &[],
+    };
+    let status = |p: Parcel| Reader::new(&p.bytes).i32().unwrap();
+    assert_eq!(
+        status(owner.answer(&Call {
+            security_context: b"",
+            ..call
+        })),
+        EX_SECURITY
+    );
+    assert_eq!(
+        status(owner.answer(&Call {
+            pid: PID + 1,
+            ..call
+        })),
+        EX_SECURITY
+    );
+    assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
+    owner.window_drawn = false;
+    owner.handoff = handoff::Handoff::Complete;
+    assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
+    assert_eq!(owner.state, State::Resumed);
+    assert!(recorder.sent.borrow().is_empty());
+}

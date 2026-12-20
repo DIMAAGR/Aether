@@ -700,3 +700,33 @@ fn async_and_sync_layout_share_the_window_but_not_the_display_bounds() {
     assert_eq!(bench.windows.scene().windows[0], original);
     assert_eq!(bench.sessions.windows[0].connection.waiting(), 1);
 }
+
+#[test]
+fn secondary_window_policy_follows_token_validation_and_acquires_nothing() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let mut add = received("54");
+    let mut r = Reader::with_objects(&add.0, &add.1);
+    r.interface(SESSION).unwrap();
+    r.handle().unwrap();
+    assert_eq!(r.i32().unwrap(), 1);
+    // LayoutParams r1 starts with width, height, x, y and type.
+    let at = r.position() as usize + 16;
+    let params = LayoutParams::read(&mut r).unwrap();
+    assert_eq!(params.kind, TYPE_BASE_APPLICATION);
+    add.0[at..at + 4].copy_from_slice(&2i32.to_le_bytes());
+    let result = bench.call(ADD_TO_DISPLAY_AS_USER, &add);
+    let mut reply = Reader::new(&result.parcel.bytes);
+    assert_eq!(reply.i32().unwrap(), EX_UNSUPPORTED_OPERATION);
+    let reason = reply.string().unwrap();
+    assert!(reason.starts_with("window type=2 size="));
+    assert!(!reason.contains("Counter") && !reason.contains("dev.aether"));
+    bench.sessions.processes[0].activity_token = Binder::Local(ACTIVITY_TOKEN + 1);
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)),
+        EX_ILLEGAL_ARGUMENT
+    );
+    assert!(app.watched.borrow().is_empty());
+    assert!(bench.sessions.windows.is_empty());
+    assert_eq!(bench.next_node, FIRST_NODE);
+}

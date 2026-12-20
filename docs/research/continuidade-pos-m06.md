@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.5aa · Admissão anterior à política de janela**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Abertura de diálogo continua bloqueada até G12.5ab–ad. Em paralelo a referência de teclado 205532 ficou incompleta antes da tecla. Tratar aquisição de OCR no laboratório.
+
 20/12 · **G11.8 · Resolução dos módulos de rede**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Quatro ações sem candidato nos APKs autenticados. O framework sonda a cada 200 ms mesmo com ausência declarada. Manter reprovação em D. Seguir na composição e no despacho de janelas secundárias com o painel existente.
 
 20/12 · [Build 76](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.9.3. Etapa C, 66/86. Sobre bc305a08. Teclado e G11.5–7 incluídos. Seguir na resolução dos módulos de rede e preservar os controles de entrada, janela e Activity.

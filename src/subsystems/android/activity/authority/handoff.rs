@@ -36,13 +36,21 @@ impl<A: App> ActivityAuthority<'_, A> {
         call: &Call<'_>,
         request: &mut Reader<'_>,
     ) -> Result<(), Refusal> {
-        if self.state != State::Resumed
-            || self.window_drawn
-            || !matches!(self.handoff, Handoff::Initial)
-            || !self.session_client(call)
+        if !self.session_client(call)
             || !FixturePrincipal::matches_visual_context(call.security_context)
         {
             return Err(denied());
+        }
+        if self.state != State::Resumed {
+            return Err(out_of_order(self.state));
+        }
+        if self.window_drawn {
+            return Err(unanswered(
+                "startActivity after first draw requires a task stack",
+            ));
+        }
+        if !matches!(self.handoff, Handoff::Initial) {
+            return Err(unanswered("initial Activity handoff already consumed"));
         }
         let caller = request.position();
         let bind = &self.start.bind;
