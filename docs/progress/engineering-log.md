@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-131 · Dashboard build 55 (19/12/2026)
+
+[Dashboard checks](../../tasks/131-dashboard.md#sincronização-com-o-build-55) caught stale build metadata. After alignment, 29 tests, Clippy and PTY checks passed. Both entry points report build 55. The Tests view follows suite journals. Local stage C checks do not create suite events.
+
 ### AET-169 · Static consumers of on-demand services (19/12/2026)
 
 [The A4 join](../../tasks/evidencias/169/ofertas-g10.md) identified 43 static edges across 21 classes. Another 45 had no identified started consumer and 23 direct publications were outside class coverage. The six local projection tests passed. These counts do not establish runtime use.

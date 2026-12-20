@@ -87,3 +87,11 @@ Sobre 5be65da, macOS 27.0 arm64, rustc 1.100.1. Clippy 110653.0nvEb2Vg, 13/13 Ru
 0.6.2+5, macOS 27 arm64, Rust 1.100.1. 14/14 em 113536.Aav8Eq6U e Clippy em 113539.LURhseXb. PTY 146×36 em 113559.pGy4dBqr recebeu dois filhos sem evento do caso pai. Em 113633.fXEmCzGB o terminal real renderizou 390 testes no caso 28 de 6bc88f927a e 380 etapas de cinco sessões no 45 de fc594ea453. Enter ou Tab entra em Detalhes. Setas, PgUp/PgDn, Home e End percorrem a lista, i abre o histórico e Esc volta. Sem registros individuais preserva o texto original. Eventos de sessão só para v6-public e v6-temporary. A lista é limitada a 8192 testes ou 1638 eventos por sessão, com + em caso de corte.
 
 No build 8 o cabeçalho de Tests conta os casos do lote sem os agrupadores. Regressão 14/14 em 114824.qxTGyUah, Clippy 114825.sVAE93XD e PTY 114826.i2GqPxdd.
+
+### Sincronização com o build 55
+
+19/12/2026 · Em `05d30f4e` a CLI era 55, o manifesto e lock do painel 52 e o executável local 51. O PTY já acompanhava eventos (221145.n7BDMCn4), mas `sources::dashboard_tracks_runtime` falhou em 221153.oA8Um0rI. Sincronizados os dois arquivos do painel com o build existente conforme ADR 078. Nenhuma versão nova do runtime.
+
+macOS 27 ARM64, Rust 1.100.1, comandos com `--release --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target`. `cargo test` 13 + 16 aprovados (221207.dpjWeJIH), Clippy com `--all-targets -- -D warnings` limpo (221213.JGN8lmp4), build (221214.SlPP9nJU). Direto e via CLI com `--version` mostram 0.6.4 build 55 (221217.mSbSbIRy e 221217.P7n3E5Ni). `python3 tests/support/dashboard/terminal_test.py d7801eed0a` passou em janela normal, compacta e inline, incluindo atualização ao vivo sintética e saída (221217.sato6WRd). Evidências em `~/.local/share/aether-context-tools/logs/run-20261219-<id>`, umask 022 restaurada.
+
+O dashboard e o Studio descobrem lotes por `events.jsonl`. O último disponível era d7801eed0a. As verificações locais da etapa C da AET-169 não publicam esse arquivo. O horário antigo na aba de testes é esperado. O Studio foi conferido em código no worktree próprio, sem alteração ou validação da GUI.
