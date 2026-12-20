@@ -123,7 +123,9 @@ const N: i32 = 24;
 const P: i32 = 28;
 const Q: i32 = 29;
 
+pub(crate) const APPLICATION_UIDS: std::ops::RangeInclusive<u32> = 10_000..=19_999;
 // ApplicationInfo.flags
+const FLAG_SYSTEM: i32 = 1;
 const FLAG_HAS_CODE: i32 = 1 << 2;
 const FLAG_ALLOW_TASK_REPARENTING: i32 = 1 << 5;
 const FLAG_ALLOW_CLEAR_USER_DATA: i32 = 1 << 6;
@@ -153,6 +155,7 @@ const FLAG_MULTIARCH: i32 = 1 << 31;
 const PRIVATE_FLAG_CANT_SAVE_STATE: i32 = 1 << 1;
 const PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE: i32 = 1 << 5;
 const PRIVATE_FLAG_DIRECT_BOOT_AWARE: i32 = 1 << 6;
+const PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY: i32 = 1 << 20;
 const PRIVATE_FLAG_INSTANT: i32 = 1 << 7;
 const PRIVATE_FLAG_RESIZEABLE: i32 = 1 << 10;
 const PRIVATE_FLAG_UNRESIZEABLE: i32 = 1 << 11;
@@ -180,6 +183,15 @@ impl ApplicationInfo {
             && self.compatible_width_limit_dp == 0
             && self.largest_width_limit_dp == 0
             && self.flags & NATIVE == NATIVE
+    }
+
+    pub(crate) fn is_test_only(&self) -> bool {
+        self.flags & FLAG_TEST_ONLY != 0
+    }
+
+    pub(crate) fn is_system_or_platform_signed(&self) -> bool {
+        self.flags & FLAG_SYSTEM != 0
+            || self.private_flags & PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY != 0
     }
 
     /// r1 ActivityManagerService.attachApplicationLocked uses the legacy

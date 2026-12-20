@@ -49,7 +49,7 @@ fn installation<'a>(
         return Err(invalid.into());
     };
     let uid = u32::from_be_bytes(id.try_into().map_err(|_| invalid)?);
-    if !(10_000..=19_999).contains(&uid)
+    if !super::app_info::APPLICATION_UIDS.contains(&uid)
         || fields.contains_key(b"sharedUserId".as_slice())
         || fields.contains_key(b"appId".as_slice())
         || fields.contains_key(b"sharedUserAppId".as_slice())

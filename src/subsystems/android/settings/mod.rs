@@ -76,7 +76,7 @@ pub(crate) struct SettingsAuthority {
     /// The admitted app with this uid, as `getCallingApplicationInfoOrThrow`
     /// would find it.
     pub(crate) callers: Box<dyn Fn(u32) -> Option<Caller> + Send>,
-    keys: Keys,
+    keys: std::sync::OnceLock<Keys>,
 }
 
 enum Refusal {
@@ -100,8 +100,31 @@ impl SettingsAuthority {
             global,
             generations: Some(Generations::default()),
             callers,
-            keys: Keys::global(),
+            keys: Default::default(),
         }
+    }
+
+    /// Single ordinary process of user 0, with package facts already
+    /// resolved at admission. No package lookup on a provider call.
+    pub(crate) fn for_application(
+        global: Store,
+        info: &crate::android::package::parcel_info::ApplicationInfo,
+    ) -> io::Result<Self> {
+        let uid = u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
+        if !crate::android::package::app_info::APPLICATION_UIDS.contains(&uid)
+            || info.is_system_or_platform_signed()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let caller = Caller {
+            target_sdk: info.target_sdk_version,
+            test_only: info.is_test_only(),
+            privileged: false,
+        };
+        Ok(Self::new(
+            global,
+            Box::new(move |actual| (actual == uid).then_some(caller)),
+        ))
     }
 
     /// `enforceSettingReadable` for the global table.
@@ -114,7 +137,7 @@ impl SettingsAuthority {
             return Ok(());
         }
         if !caller.test_only {
-            match self.keys.get(name) {
+            match self.keys.get_or_init(Keys::global).get(name) {
                 Some(Key {
                     readable: false, ..
                 }) => {
@@ -201,7 +224,8 @@ impl SettingsAuthority {
         let mut entries = vec![(VALUE, Reply::String(value))];
         let mut region = None;
         if tracking {
-            let key = if value.is_some() || self.keys.get(name).is_some() {
+            let key = if value.is_some() || self.keys.get_or_init(Keys::global).get(name).is_some()
+            {
                 name
             } else {
                 UNSET

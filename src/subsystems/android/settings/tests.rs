@@ -269,6 +269,31 @@ fn what_cannot_be_answered_is_refused() {
 }
 
 #[test]
+fn installed_settings_caller_is_bound_to_the_exact_uid_and_lazy_key_table() {
+    let mut info = crate::android::activity::authority::captured_start()
+        .bind
+        .info;
+    let owner = SettingsAuthority::for_application(table::store(&[]), &info).unwrap();
+    let caller = (owner.callers)(UID).unwrap();
+    assert_eq!(caller.target_sdk, info.target_sdk_version);
+    assert_eq!(caller.test_only, info.is_test_only());
+    assert!(!caller.privileged);
+    assert!(
+        owner
+            .enforce_readable(UID + PER_USER_RANGE, "plain")
+            .is_err()
+    );
+    assert!(owner.enforce_readable(UID + 1, "plain").is_err());
+    assert!(owner.keys.get().is_none());
+    assert!(owner.enforce_readable(UID, "plain").is_ok());
+    assert!(owner.keys.get().is_some());
+    for invalid in [-1, 1000, 20000, 99000, 100009] {
+        info.uid = invalid;
+        assert!(SettingsAuthority::for_application(table::store(&[]), &info).is_err());
+    }
+}
+
+#[test]
 fn only_an_authorized_tracked_read_acquires_the_region() {
     let mut owner = authority(&[], true);
     let allocated = |owner: &SettingsAuthority| owner.generations.as_ref().unwrap().allocated();

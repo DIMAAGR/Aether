@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4m** sobre `af73c5fc`. [Leitor admitido e índice sob demanda](../../tasks/evidencias/169/vinculo-g12.md), 621 aprovados e oito ignorados. Preparar a projeção na CLI instalada em G12.4n, ainda sem iniciar um worker.
+
 20/12 · **G12.4l** sobre `299110dc`. [Estrutura ABX de SettingsState](../../tasks/evidencias/169/vinculo-g12.md), 620 aprovados e oito ignorados. Vincular a leitura das quatro tabelas à instância instalada e ao diretório do usuário 0. Tratar apenas a ausência comprovada de Config como tabela vazia.
 
 20/12 · **G12.4k** sobre `ec71dc82`. [Precedência de DeviceConfig](../../tasks/evidencias/169/vinculo-g12.md), 619 aprovados e oito ignorados. Tratar o segundo elemento namespaceHashes do SettingsState nos ABX instalados e conferir a ausência de settings_config.xml antes de ligar as tabelas.

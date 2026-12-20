@@ -9,9 +9,7 @@ use super::*;
 pub(crate) const SETTINGS_APK: &str = "/system/priv-app/SettingsProvider/SettingsProvider.apk";
 const PACKAGE: &str = "com.android.providers.settings";
 const SYSTEM_UID: i32 = 1000;
-const FLAG_SYSTEM: i32 = 1;
 const PRIVATE_FLAG_PRIVILEGED: i32 = 1 << 3;
-const PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY: i32 = 1 << 20;
 const FLAG_SINGLE_USER: i32 = 1 << 30;
 const FLAG_VISIBLE_TO_INSTANT_APP: i32 = 1 << 20;
 

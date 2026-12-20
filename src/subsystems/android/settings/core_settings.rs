@@ -272,6 +272,7 @@ mod tests {
             values["text__com.android.text.flags.icu_bidi_migration"],
             Integer(0)
         );
+        assert!(authority.keys.get().is_none());
         assert!(!authority.generations.as_ref().unwrap().allocated());
     }
 

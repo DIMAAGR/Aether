@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.4m](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade usa o UID exato, SDK e indicador testOnly do ApplicationInfo do pacote comum instalado.
+
 [AET-169 · G12.4l](../../tasks/evidencias/169/vinculo-g12.md) · O leitor de configurações aceita a seção opcional namespaceHashes após settings sem importar linhas dessa seção.
 
 [AET-169 · G12.4k](../../tasks/evidencias/169/vinculo-g12.md) · As 18 chaves de DeviceConfig do vínculo consultam apenas o override local correspondente antes do valor base e da conversão.
