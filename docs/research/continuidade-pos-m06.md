@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G9.8f** sobre `36c35975`. [Supervisão da janela AppKit](../../tasks/evidencias/169/encerramento-g9.md), 673 aprovados e nove ignorados. G12.2v · conectar a sessão instalada à CLI experimental, preservando o isolamento e o diagnóstico de falhas.
+
 20/12 · **G12.5s** sobre `754e2012`. [Toque e teclado na sessão focada](../../tasks/evidencias/169/janelas-g12.md), 671 aprovados e nove ignorados. G12 · supervisionar apresentação e encerramento, incluindo perda do apresentador, PID e consumo do último recibo.
 
 20/12 · **G12.5r** sobre `8fac354e`. [Coordenadas de gesto no display ativo](../../tasks/evidencias/169/janelas-g12.md), 669 aprovados e nove ignorados. G12.5s · rotear tecla e toque à conexão da janela local focada. Preservar a confirmação de cena remota nos demais regimes.

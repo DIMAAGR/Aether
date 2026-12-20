@@ -33,3 +33,9 @@ A abertura direta entrega processo, app e atividade juntos e só admite saída o
 A saída do único cliente visual do domínio hospedado revoga o display mesmo antes do primeiro pedido Binder. A autoridade observa o mesmo leitor de desconexão do compositor e a capacidade de encerramento no poll existente, com o prazo de drenagem. A vista fraca recusa a publicação perdida e o atendimento após revogação. Sem monitor adicional ou ação no produto gerenciado. Controles de HUP concomitante, revogação explícita, queda do dono e prazo. Primeira compilação do teste recusou unwrap de PipeError sem Debug (081301.e88ox9pt, 081306.ulivJuss e 081310.ArpMekj1), corrigida pela conversão local para io::Error.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (647 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 081314.TxhlbjFl, 081314.8eB3GKY3, 081336.UwTwGtTx e 081340.9y1Dr0w7. Saídas zero. Sem boot ou aceite.
+
+## Supervisão da janela AppKit (G9.8f)
+
+O supervisor associa o PID ao recibo inicial, encaminha apresentação e resize pelo canal privado do worker e pede finish após o último quadro. Mantém a ponta de controle durante a retirada da atividade. A perda da janela interrompe a sessão. Controles com pipes e processo local, sem executar Swift.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (673 passaram e nove ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 092146.30xJd08p, 092146.vqCmlyHS, 092225.I8I9M39s e 092234.TkKWMCpq. Saídas zero. Sem boot ou aceite.

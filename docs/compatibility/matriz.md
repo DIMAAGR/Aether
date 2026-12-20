@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G9.8f](../../tasks/evidencias/169/encerramento-g9.md) · O supervisor associa o PID ao recibo inicial, encaminha apresentação e resize pelo canal privado do worker e pede finish após o último quadro.
+
 [AET-169 · G12.5s](../../tasks/evidencias/169/janelas-g12.md) · A cena com WindowManager local entrega eventos diretamente à única conexão exibida após o primeiro recibo, foco e conferência de superfície, recorte, PID, UID e pacote.
 
 [AET-169 · G12.5r](../../tasks/evidencias/169/janelas-g12.md) · O compositor converte os eixos Q16 pela largura e altura do display admitido antes de verificar o recorte autorizado.

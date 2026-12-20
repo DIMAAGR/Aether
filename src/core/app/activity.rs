@@ -300,6 +300,13 @@ enum Phase {
     Preview(Option<u16>, Option<Launch>),
 }
 
+fn window_asset() -> (&'static Path, &'static [u8]) {
+    (
+        Path::new(concat!(env!("OUT_DIR"), "/aether-window")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice(),
+    )
+}
+
 fn session(
     workspace: &Path,
     store: &Path,
@@ -356,10 +363,7 @@ fn session(
     let script: Option<std::ffi::OsString> = None;
     let mut observations = Vec::new();
     if hosted {
-        let asset = (
-            Path::new(concat!(env!("OUT_DIR"), "/aether-window")),
-            include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice(),
-        );
+        let asset = window_asset();
         #[cfg(feature = "counter-audit")]
         let asset = if audit {
             (

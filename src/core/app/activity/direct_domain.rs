@@ -10,6 +10,8 @@ use std::sync::mpsc::Receiver;
 
 #[path = "angle.rs"]
 mod angle;
+#[path = "presenter.rs"]
+pub(in super::super) mod presenter;
 
 pub(in super::super) struct Session<'a> {
     pub(in super::super) store: &'a Path,
@@ -35,12 +37,11 @@ struct Clients {
 }
 
 /// Own the private snapshots until all readers and the broker have joined.
-#[expect(dead_code, reason = "G12 installed visual opening")]
-pub(in super::super) fn run(
+fn run(
     launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
     preview: Option<(UnixStream, Option<UnixStream>)>,
-    ready_worker: impl FnOnce(u32, FinishRequest) -> io::Result<()>,
+    ready_worker: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
 ) -> io::Result<()> {
     let (launch, display) = launch.reserve()?;
     let display = match preview {

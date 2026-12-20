@@ -381,10 +381,10 @@ impl Worker {
         Ok(())
     }
 
-    fn release_activity(&mut self, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    fn release_activity(&mut self, ready: impl FnOnce(File) -> io::Result<()>) -> io::Result<()> {
         self.require_live()?;
         let mut input = self.child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        ready()?;
+        ready(File::from(input.as_fd().try_clone_to_owned()?))?;
         input.write_all(&[RUN_ACTIVITY])
     }
 
@@ -427,6 +427,10 @@ impl<'a> DirectLaunch<'a> {
             lease,
             owner,
         })
+    }
+
+    pub(super) fn app(&self) -> AdmittedApp {
+        self.code.app()
     }
 
     pub(super) fn log_plan(&self) {
@@ -621,7 +625,7 @@ impl RunningActivity {
         self,
         compositor_timeout: Duration,
         drain_timeout: Duration,
-        ready: impl FnOnce(u32, FinishRequest) -> io::Result<()>,
+        ready: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
     ) -> io::Result<()> {
         let mut vold = self.vold;
         self.worker.serve(
@@ -645,7 +649,7 @@ impl Worker {
         connect: impl FnOnce() -> io::Result<VisualHost>,
         compositor_timeout: Duration,
         drain_timeout: Duration,
-        ready: impl FnOnce(u32, FinishRequest) -> io::Result<()>,
+        ready: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
     ) -> io::Result<()> {
         let pid = self.child.0.id();
         if pid != start.pid || i64::try_from(self.sequence).ok() != Some(start.start_seq) {
@@ -654,7 +658,7 @@ impl Worker {
         self.require_live()?;
         let drained =
             start.serve_visual(connect, app, compositor_timeout, drain_timeout, |finish| {
-                self.release_activity(|| ready(pid, finish))
+                self.release_activity(|input| ready(pid, finish, input))
             })?;
         self.stop_after_drain(drained)
     }
@@ -1015,7 +1019,7 @@ mod tests {
                 ..sleeper(11)
             }
             .spawn()?;
-            let result = worker.release_activity(|| {
+            let result = worker.release_activity(|_| {
                 if accept {
                     Ok(())
                 } else {
@@ -1035,7 +1039,7 @@ mod tests {
             assert_eq!(output, if accept { vec![RUN_ACTIVITY] } else { vec![] });
             assert!(
                 worker
-                    .release_activity(|| panic!("duplicate handoff"))
+                    .release_activity(|_| panic!("duplicate handoff"))
                     .is_err()
             );
         }
@@ -1105,7 +1109,7 @@ mod tests {
                     || VisualHost::prepare(app, channel, UnixStream::pair()?.0),
                     timeout,
                     timeout,
-                    |_, _| panic!("not ready"),
+                    |_, _, _| panic!("not ready"),
                 )
                 .unwrap_err();
             assert_eq!(error.kind(), expected, "{error:?}");

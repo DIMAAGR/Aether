@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Presenter lifetime G9.8f (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · Local controls exercise presenter notifications and ordered finish over private channels. 673 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Hosted compositor G12.5s (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Routed focused keyboard and pointer events to the admitted local window. Preserved the remote scene acknowledgement and key bitset. 671 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
