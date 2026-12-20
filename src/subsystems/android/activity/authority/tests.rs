@@ -186,6 +186,56 @@ fn start(conversation: &[Captured]) -> Start {
 }
 
 #[test]
+fn a_reserved_display_needs_no_worker_until_the_activity_offer() {
+    use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
+    use std::sync::mpsc::TryRecvError;
+    let app = VisualFixture::Counter.app();
+    for fault in ["ok", "other", "revoked", "lost"] {
+        let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut display = crate::display::private_display(screen).unwrap();
+        let owner = if fault == "other" {
+            VisualFixture::Input.app()
+        } else {
+            app
+        };
+        let reservation = WindowReservation::reserve(owner, &mut display).unwrap();
+        assert!(WindowReservation::reserve(app, &mut display).is_err());
+        let publication = display.windows.take().unwrap();
+        assert!(matches!(
+            publication.plan.try_recv(),
+            Err(TryRecvError::Empty)
+        ));
+        publication.registered.send(()).unwrap();
+        let mut start = captured_start();
+        start.bind.services.retain(|(name, _)| name != "window");
+        if fault == "revoked" {
+            display.revocation().revoke();
+        }
+        if fault == "lost" {
+            drop(publication);
+            assert_eq!(
+                start.bind_windows(reservation, false).unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+            continue;
+        }
+        let bound = start.bind_windows(reservation, false);
+        if fault == "ok" {
+            bound.unwrap();
+            start.wait_for_compositor(Duration::ZERO).unwrap();
+            assert!(publication.plan.try_recv().is_ok());
+        } else {
+            assert!(bound.is_err());
+            assert!(start.compositor_registered.is_none());
+        }
+        assert!(matches!(
+            publication.plan.try_recv(),
+            Err(TryRecvError::Disconnected)
+        ));
+    }
+}
+
+#[test]
 fn only_window_publication_consumes_the_compositor_registration() {
     use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
     let prepare = || {

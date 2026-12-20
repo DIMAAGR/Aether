@@ -144,11 +144,12 @@ impl<'a, A: App> WindowManager<'a, A> {
     /// Receive the activity binder from the admitted publisher. The watch
     /// pins it before the incoming buffer is released by HostService.
     pub(super) fn offer(
-        &mut self,
+        app: &'a A,
+        root: u64,
         call: &Call<'_>,
-        pending: &mut Option<HostedWindows>,
+        pending: &mut Option<Box<HostedWindows>>,
         display: super::DisplayConfiguration,
-    ) -> io::Result<Parcel> {
+    ) -> io::Result<(Self, Parcel)> {
         let plan = pending.as_ref().ok_or(io::ErrorKind::NotConnected)?;
         if call.pid == 0
             || call.pid != plan.publisher_pid
@@ -165,14 +166,15 @@ impl<'a, A: App> WindowManager<'a, A> {
         if token == 0 || !request.is_empty() {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        let mut manager = Self::new(app, root, plan.animator_scale);
         let mut process = pending.take().ok_or(io::ErrorKind::NotConnected)?.process;
         process.activity_token = crate::android::binder::wire::Binder::Handle(token);
-        self.admit(process)?;
+        manager.admit(process)?;
         let mut reply = Writer::default();
         let mut offsets = Vec::new();
         reply.i32(0);
-        push_binder(&mut reply, &mut offsets, self.root);
-        Ok(Parcel::new(reply.bytes, offsets))
+        push_binder(&mut reply, &mut offsets, root);
+        Ok((manager, Parcel::new(reply.bytes, offsets)))
     }
 
     pub(super) fn admit(&mut self, process: Process) -> io::Result<()> {

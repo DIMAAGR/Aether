@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Hosted compositor G12.5n (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Separated private display reservation from worker identity delivery. Window manager construction now requires an admitted offer. Tested early registration, revocation and cancellation. 645 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct launch ownership G12.2f (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Tested direct worker admission and checked descriptor cleanup after late replacement. No live broker or guest launch. 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

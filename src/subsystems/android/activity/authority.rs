@@ -135,6 +135,42 @@ pub(crate) struct Start {
     permissions: Permissions,
 }
 
+/// The broker can own a display before installd authorizes a PID.
+/// The weak view cannot extend the display's lifetime.
+pub(crate) struct WindowReservation {
+    app: AdmittedApp,
+    view: crate::android::display::DisplayView,
+    plan: std::sync::mpsc::SyncSender<Box<crate::android::display::window_manager::HostedWindows>>,
+    ready: std::sync::mpsc::Receiver<()>,
+}
+
+impl WindowReservation {
+    pub(crate) fn reserve(
+        app: AdmittedApp,
+        display: &mut crate::android::display::PrivateDisplay,
+    ) -> io::Result<Self> {
+        if display.windows.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        if !display.active() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        let (registered, ready) = std::sync::mpsc::sync_channel(1);
+        let (plan, receiver) = std::sync::mpsc::sync_channel(1);
+        display.windows = Some(Box::new(crate::android::display::WindowPublication {
+            app,
+            plan: receiver,
+            registered,
+        }));
+        Ok(Self {
+            app,
+            view: display.view(),
+            plan,
+            ready,
+        })
+    }
+}
+
 impl Start {
     /// Information available before spawning the app or issuing endpoints.
     pub(crate) fn check_visual(
@@ -218,21 +254,33 @@ impl Start {
         Ok(())
     }
 
-    /// Prepare before the supervisor starts. Registration needs the running
-    /// manager, whereas the supervisor already needs the display grant.
+    /// Convenience for fixtures that already have the process at reservation.
+    #[cfg(test)]
     pub(crate) fn prepare_windows(
         &mut self,
         app: AdmittedApp,
         display: &mut crate::android::display::PrivateDisplay,
         animations_disabled: bool,
     ) -> io::Result<()> {
+        let reservation = WindowReservation::reserve(app, display)?;
+        self.bind_windows(reservation, animations_disabled)
+            .inspect_err(|_| {
+                display.windows = None;
+            })
+    }
+
+    pub(crate) fn bind_windows(
+        &mut self,
+        reservation: WindowReservation,
+        animations_disabled: bool,
+    ) -> io::Result<()> {
         self.check_window_start()?;
-        self.host_principal(app)?;
-        if display.windows.is_some() || self.compositor_registered.is_some() {
+        self.host_principal(reservation.app)?;
+        if self.compositor_registered.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        let configuration = display
-            .view()
+        let configuration = reservation
+            .view
             .configuration()
             .ok_or(io::ErrorKind::NotConnected)?;
         // WindowManagerService.getCurrentAnimatorScale and WindowManager.fixScale.
@@ -248,13 +296,13 @@ impl Start {
             configuration,
             animator_scale,
         )?;
-        let (registered, ready) = std::sync::mpsc::sync_channel(1);
-        display.windows = Some(Box::new(crate::android::display::WindowPublication {
-            app,
-            plan: windows,
-            registered,
-        }));
-        self.compositor_registered = Some(ready);
+        // Capacity one, sole sender consumed here. No waiting for the
+        // compositor on the worker's admission path.
+        reservation
+            .plan
+            .try_send(Box::new(windows))
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        self.compositor_registered = Some(reservation.ready);
         Ok(())
     }
 

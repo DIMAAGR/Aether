@@ -70,9 +70,12 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 const EX_SERVICE_SPECIFIC: i32 = -8;
 const NAME_NOT_FOUND: i32 = -2;
 
-struct ManagedWindows<'a> {
-    pending: Option<HostedWindows>,
-    manager: WindowManager<'a, HostService>,
+enum WindowSlot<'a> {
+    Reserved {
+        plans: std::sync::mpsc::Receiver<Box<HostedWindows>>,
+        pending: Option<Box<HostedWindows>>,
+    },
+    Ready(Box<WindowManager<'a, HostService>>),
 }
 
 pub(crate) fn serve(
@@ -84,7 +87,7 @@ pub(crate) fn serve(
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
     binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1100)?;
-    let mut next_connection = DISPLAY_TOKEN + 1;
+    let next_connection = DISPLAY_TOKEN + 1;
     let managed = if let Some(publication) = hosted {
         if display.configuration().is_none() {
             return Err(io::ErrorKind::NotConnected.into());
@@ -93,13 +96,10 @@ pub(crate) fn serve(
             .registered
             .send(())
             .map_err(|_| io::ErrorKind::BrokenPipe)?;
-        let hosted = publication.plan;
-        let root = next_connection;
-        next_connection += 1;
-        Some(Box::new(ManagedWindows {
-            manager: WindowManager::new(&binder, root, hosted.animator_scale),
-            pending: Some(hosted),
-        }))
+        Some(WindowSlot::Reserved {
+            plans: publication.plan,
+            pending: None,
+        })
     } else {
         None
     };
@@ -193,7 +193,7 @@ struct SurfaceFlinger<'a> {
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
     windows: WindowAuthority<'a>,
-    managed: Option<Box<ManagedWindows<'a>>>,
+    managed: Option<WindowSlot<'a>>,
     input_owner: Option<WindowOwner>,
     input_revoked: bool,
     // One bounded queue per layer. Only uncached submissions with an FD.
@@ -260,18 +260,18 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
-        if let Some(hosted) = self.managed.as_mut()
-            && hosted.manager.owns(call.node)
+        if let Some(WindowSlot::Ready(manager)) = self.managed.as_mut()
+            && manager.owns(call.node)
         {
             let Some(display) = self.display.configuration() else {
-                if hosted.manager.reply_flags(call.node, call.code) == STATUS_CODE {
+                if manager.reply_flags(call.node, call.code) == STATUS_CODE {
                     return Parcel::new((-19i32).to_le_bytes().to_vec(), Vec::new());
                 }
                 let mut reply = Writer::default();
                 reply.i32(EX_ILLEGAL_STATE).string("display gone").i32(0);
                 return Parcel::new(reply.bytes, Vec::new());
             };
-            let answer = hosted.manager.answer(
+            let answer = manager.answer(
                 call,
                 &mut Compositor {
                     windows: &mut self.windows,
@@ -303,10 +303,10 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
-        if let Some(hosted) = &self.managed
-            && hosted.manager.owns(node)
+        if let Some(WindowSlot::Ready(manager)) = &self.managed
+            && manager.owns(node)
         {
-            return hosted.manager.reply_flags(node, code);
+            return manager.reply_flags(node, code);
         }
         if node == LEGACY_ROOT && code == SET_TRANSACTION_STATE {
             STATUS_CODE
@@ -316,10 +316,10 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn released(&mut self, node: u64) {
-        if let Some(hosted) = &mut self.managed
-            && hosted.manager.owns(node)
+        if let Some(WindowSlot::Ready(manager)) = &mut self.managed
+            && manager.owns(node)
         {
-            hosted.manager.released(node, &mut self.windows);
+            manager.released(node, &mut self.windows);
             return;
         }
         self.events.remove(&node);
@@ -353,8 +353,8 @@ impl Service for SurfaceFlinger<'_> {
         }
         if let Ok(handle) = u32::try_from(cookie ^ LISTENER_DEATH) {
             self.remove(handle, true);
-        } else if let Some(hosted) = &mut self.managed {
-            hosted.manager.died(cookie, &mut self.windows);
+        } else if let Some(WindowSlot::Ready(manager)) = &mut self.managed {
+            manager.died(cookie, &mut self.windows);
         }
     }
 
@@ -389,9 +389,10 @@ impl Service for SurfaceFlinger<'_> {
         self.retry_update = false;
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
-            if let Some(hosted) = &mut self.managed {
-                hosted.pending = None;
-                hosted.manager.revoke(&mut self.windows);
+            if let Some(WindowSlot::Ready(manager)) = &mut self.managed {
+                manager.revoke(&mut self.windows);
+            } else {
+                self.managed = None;
             }
             self.preview = None;
             self.disconnect = None;
@@ -797,13 +798,24 @@ impl SurfaceFlinger<'_> {
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
         if call.node == ROOT
             && call.code == super::window_manager::OFFER_WINDOW
-            && let Some(hosted) = &mut self.managed
+            && let Some(slot) = &mut self.managed
         {
             let screen = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
-            return hosted
-                .manager
-                .offer(call, &mut hosted.pending, screen)
-                .map_err(|_| EX_SECURITY);
+            // The owner sends the projection before offering its activity
+            // token. Never block other compositor clients on a missing PID.
+            let WindowSlot::Reserved { plans, pending } = slot else {
+                return Err(EX_SECURITY);
+            };
+            if pending.is_none() {
+                *pending = Some(plans.try_recv().map_err(|_| EX_ILLEGAL_STATE)?);
+            }
+            let root = self.next_connection;
+            let next = root.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
+            let (manager, reply) = WindowManager::offer(self.binder, root, call, pending, screen)
+                .map_err(|_| EX_SECURITY)?;
+            *slot = WindowSlot::Ready(Box::new(manager));
+            self.next_connection = next;
+            return Ok(reply);
         }
         let home = call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0";
         let server = call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0";

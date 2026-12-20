@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.5n](../../tasks/evidencias/169/janelas-g12.md) · A composição reserva o display por aplicativo e só entrega a projeção do processo após a admissão, sem bloquear o compositor.
+
 [AET-169 · G12.2f](../../tasks/evidencias/169/vinculo-g12.md) · O plano instalado mantém código, autoridade de atividade e reserva de volume juntos até o início do worker.
 
 [AET-169 · G12.2e](../../tasks/evidencias/169/vinculo-g12.md) · A mesma verificação de identidade protege a preparação instalada, a fronteira anterior ao spawn e a construção da autoridade com PID real.

@@ -385,7 +385,14 @@ fn only_the_admitted_window_projection_resolves_the_effective_scale() {
         }
         start.prepare_windows(app, &mut grant, disabled).unwrap();
         assert_eq!(
-            grant.windows.unwrap().plan.animator_scale.to_bits(),
+            grant
+                .windows
+                .unwrap()
+                .plan
+                .try_recv()
+                .unwrap()
+                .animator_scale
+                .to_bits(),
             expected.to_bits()
         );
     }
@@ -394,17 +401,19 @@ fn only_the_admitted_window_projection_resolves_the_effective_scale() {
 #[test]
 fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     let app = Recorder::default();
-    let mut manager = WindowManager::new(&app, NODE, 1.);
     let start = crate::android::activity::authority::captured_start();
     let mut w = Writer::default();
     let mut offsets = Vec::new();
     w.interface(OFFER_DESCRIPTOR).handle(&mut offsets, 17);
     let publisher = std::process::id();
     assert!(HostedWindows::prepare(&start, display(), f32::NAN).is_err());
-    let mut pending = Some(HostedWindows::prepare(&start, display(), 1.).unwrap());
+    let mut pending = Some(Box::new(
+        HostedWindows::prepare(&start, display(), 1.).unwrap(),
+    ));
     drop(start);
     let mut request = call(1, OFFER_WINDOW, publisher, &w.bytes, &offsets);
-    let mut offer = |request: &Call<'_>| manager.offer(request, &mut pending, display());
+    let mut offer =
+        |request: &Call<'_>| WindowManager::offer(&app, NODE, request, &mut pending, display());
     assert!(offer(&request).is_err());
     request.uid = 1000;
     assert!(offer(&request).is_err());
@@ -418,7 +427,7 @@ fn the_window_offer_requires_the_admitted_publisher_and_a_translated_token() {
     assert!(offer(&request).is_err());
     request.objects = &offsets;
     assert!(app.watched.borrow().is_empty());
-    let reply = offer(&request).unwrap();
+    let (_manager, reply) = offer(&request).unwrap();
     let mut read = Reader::with_objects(&reply.bytes, &reply.offsets);
     assert_eq!(read.i32().unwrap(), 0);
     assert_eq!(read.nullable_local_binder().unwrap(), Some(NODE));

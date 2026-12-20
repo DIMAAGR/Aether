@@ -56,7 +56,9 @@ impl DisplayConfiguration {
 /// authorized Binder lookup. It conveys no object or access right.
 pub(crate) struct WindowPublication {
     pub(crate) app: super::admission::AdmittedApp,
-    pub(crate) plan: window_manager::HostedWindows,
+    // The broker must be running for installd to admit the worker.
+    // The single sender belongs to that opening, never to a guest.
+    pub(crate) plan: std::sync::mpsc::Receiver<Box<window_manager::HostedWindows>>,
     pub(crate) registered: std::sync::mpsc::SyncSender<()>,
 }
 
