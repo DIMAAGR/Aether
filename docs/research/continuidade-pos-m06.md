@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2a** sobre `27396aa2`. [Permissões no endpoint de atividades](../../tasks/evidencias/169/vinculo-g12.md), 631 aprovados e oito ignorados. G12.2b · reunir publicação de activity, activity_task e window no atendimento com encerramento conduzido pelo dono da sessão.
+
 20/12 · **G12.3c** sobre `574fde27`. [Oferta de Settings na sessão visual](../../tasks/evidencias/169/settings-g12.md), 630 aprovados e oito ignorados. G12.2 · conectar a autoridade de permissões à operação 257 com identidade autenticada e recusas explícitas.
 
 20/12 · **G12.3b** sobre `245f850f`. [Aquisição explícita do provedor](../../tasks/evidencias/169/settings-g12.md), 629 aprovados e oito ignorados. G12.3c · compor a oferta da imagem antes do atendimento, mantendo a aquisição no pedido 30.

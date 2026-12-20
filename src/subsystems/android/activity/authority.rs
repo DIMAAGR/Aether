@@ -33,6 +33,7 @@ use crate::subsystems::android::{
         Manifest, app_info,
         parcel_info::{ActivityInfo, ApplicationInfo, ProviderInfo},
     },
+    permissions::Permissions,
     settings::SettingsAuthority,
 };
 use std::{
@@ -297,9 +298,6 @@ enum State {
     Lost,
 }
 
-/// `checkPermission(permission, uid, deviceId)` of the permission authority.
-pub(crate) type CheckPermission<'a> = Box<dyn Fn(&str, u32, i32) -> i32 + Send + 'a>;
-
 /// Issued only by a completed activity drain. The supervisor still owns
 /// the unreaped child and must independently validate its exit status.
 pub(crate) struct DrainedActivity {
@@ -349,7 +347,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
     window: Option<HeldHandle<'a>>,
-    check_permission: CheckPermission<'a>,
+    permissions: Permissions,
 }
 
 enum Refusal {
@@ -406,7 +404,7 @@ impl ActivityAuthority<'_, HostService> {
 }
 
 impl<'a, A: App> ActivityAuthority<'a, A> {
-    pub(crate) fn new(app: &'a A, start: Start, check_permission: CheckPermission<'a>) -> Self {
+    pub(crate) fn new(app: &'a A, start: Start, permissions: Permissions) -> Self {
         Self {
             app,
             start,
@@ -416,7 +414,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             settings_issued: false,
             drain: None,
             window: None,
-            check_permission,
+            permissions,
         }
     }
 
@@ -660,13 +658,20 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 request
                     .interface(ACTIVITY_MANAGER)
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
-                let permission = request.string().map_err(malformed)?;
+                let permission = request.nullable_string().map_err(malformed)?;
+                // The visual profile has no process-specific denials or guest
+                // system_server PID. The parcel PID never identifies the caller.
                 let _pid = request.i32().map_err(malformed)?;
                 let uid = request.i32().map_err(malformed)?;
                 let device = request.i32().map_err(malformed)?;
                 finish(&request)?;
                 let uid = u32::try_from(uid).map_err(|_| unanswered("negative uid"))?;
-                reply.i32((self.check_permission)(&permission, uid, device));
+                let result = self
+                    .permissions
+                    .check(permission.as_deref(), uid, device, call.uid)
+                    // Internal diagnostics can name an app hidden from the caller.
+                    .map_err(|_| unanswered("permission check outside the admitted profile"))?;
+                reply.i32(result);
                 return Ok(Parcel::new(reply.bytes, offsets));
             }
             _ if !own => {

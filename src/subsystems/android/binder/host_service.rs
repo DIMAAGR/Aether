@@ -547,7 +547,7 @@ mod publication_tests {
         let publisher = HostService(HostClient::new(domain));
         let mut start = captured_start();
         let mut duplicate =
-            ActivityAuthority::new(&publisher, captured_start(), Box::new(|_, _, _| -1));
+            ActivityAuthority::new(&publisher, captured_start(), Default::default());
         assert_eq!(
             duplicate.publish_window(Duration::ZERO).unwrap_err().kind(),
             ErrorKind::AlreadyExists
@@ -590,13 +590,13 @@ mod publication_tests {
                 .kind(),
             ErrorKind::AlreadyExists
         );
-        let mut ready = ActivityAuthority::new(&publisher, clean, Box::new(|_, _, _| -1));
+        let mut ready = ActivityAuthority::new(&publisher, clean, Default::default());
         let _owner = ready.arm_finish(Duration::from_secs(15)).unwrap();
         assert!(ready.run_until_destroyed().is_err());
         fn sendable<T: Send + 'static>(_: T) {}
         sendable(plan);
         start.uid += 1;
-        let mut invalid = ActivityAuthority::new(&publisher, start, Box::new(|_, _, _| -1));
+        let mut invalid = ActivityAuthority::new(&publisher, start, Default::default());
         assert_eq!(
             invalid.publish_window(Duration::ZERO).unwrap_err().kind(),
             ErrorKind::PermissionDenied

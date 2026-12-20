@@ -256,7 +256,7 @@ fn visual_start_uses_the_workers_preinstalled_fonts_without_a_reference_fd() {
 
     let plan = prepare(PID, 11, |_| {}).unwrap();
     let recorder = Recorder::default();
-    let mut owner = ActivityAuthority::new(&recorder, plan, Box::new(|_, _, _| -1));
+    let mut owner = ActivityAuthority::new(&recorder, plan, Default::default());
     let attach = trace
         .iter()
         .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
@@ -304,7 +304,11 @@ fn the_captured_conversation_is_reproduced() {
         window,
     )
     .unwrap();
-    let mut authority = ActivityAuthority::new(&app, plan, Box::new(|_, _, _| -1));
+    let mut permissions = Permissions::default();
+    permissions
+        .install(UID, &manifest, None, || panic!("no splits for Counter"))
+        .unwrap();
+    let mut authority = ActivityAuthority::new(&app, plan, permissions);
     let mut finish = authority.arm_finish(Duration::from_secs(15)).unwrap();
     assert!(matches!(
         authority.event_source().unwrap(),
@@ -439,10 +443,79 @@ fn shift(offsets: &[u64]) -> Vec<u64> {
 }
 
 #[test]
+fn permission_lookup_distinguishes_the_binder_caller_from_the_target() {
+    use crate::android::{
+        package::permission_decl::test_manifest,
+        permissions::{PERMISSION_DENIED, PERMISSION_GRANTED},
+    };
+    let app = Recorder::default();
+    let plan = captured_start();
+    let name = "dev.app.NORMAL";
+    let manifest = test_manifest(&plan.bind.package_name, 35, &[name], &[(name, 0)]);
+    let mut permissions = Permissions::default();
+    permissions
+        .install(UID, &manifest, None, || Ok(vec![]))
+        .unwrap();
+    let mut owner = ActivityAuthority::new(&app, plan, permissions);
+    let mut check = |caller, permission: Option<&str>, target, device| {
+        let mut request = Writer::default();
+        request.interface(ACTIVITY_MANAGER);
+        if let Some(name) = permission {
+            request.string(name);
+        } else {
+            request.i32(-1);
+        }
+        request.i32(PID as i32).i32(target).i32(device);
+        let reply = owner.answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code: CHECK_PERMISSION_FOR_DEVICE,
+            pid: PID,
+            uid: caller,
+            security_context: b"",
+            parcel: &request.bytes,
+            objects: &[],
+        });
+        assert!(reply.offsets.is_empty());
+        let mut reader = Reader::new(&reply.bytes);
+        match reader.i32().unwrap() {
+            0 => Ok(reader.i32().unwrap()),
+            error => {
+                assert_eq!(
+                    reader.string().unwrap(),
+                    "permission check outside the admitted profile"
+                );
+                Err(error)
+            }
+        }
+    };
+    let target = UID as i32;
+    assert_eq!(check(UID, Some(name), target, 0), Ok(PERMISSION_GRANTED));
+    assert_eq!(
+        check(UID, Some("unknown"), target, 0),
+        Ok(PERMISSION_DENIED)
+    );
+    assert_eq!(check(UID, None, 1000, 0), Ok(PERMISSION_DENIED));
+    assert_eq!(
+        check(UID + 1, Some(name), target, 0),
+        Err(EX_UNSUPPORTED_OPERATION)
+    );
+    assert_eq!(
+        check(UID, Some(name), target + 1, 0),
+        Err(EX_UNSUPPORTED_OPERATION)
+    );
+    assert_eq!(
+        check(UID, Some(name), target, 1),
+        Err(EX_UNSUPPORTED_OPERATION)
+    );
+    assert_eq!(owner.state, State::Starting);
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
 fn calls_from_elsewhere_or_out_of_order_are_refused() {
     let conversation = conversation();
     let app = Recorder::default();
-    let mut authority = ActivityAuthority::new(&app, start(&conversation), Box::new(|_, _, _| -1));
+    let mut authority = ActivityAuthority::new(&app, start(&conversation), Default::default());
     let attach = conversation
         .iter()
         .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
@@ -523,7 +596,7 @@ fn the_ordinary_service_cache_is_bound_to_one_user_app() {
 fn refused_before_watch(conversation: &[Captured], plan: Start, expected: i32) {
     let uid = plan.uid;
     let app = Recorder::default();
-    let mut authority = ActivityAuthority::new(&app, plan, Box::new(|_, _, _| -1));
+    let mut authority = ActivityAuthority::new(&app, plan, Default::default());
     let attach = conversation
         .iter()
         .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
@@ -716,7 +789,7 @@ fn premature_death_failed_bind_and_eof_never_confirm_destruction() {
             fail_code: failed.then_some(bind::BIND_APPLICATION),
             ..Default::default()
         };
-        let mut owner = ActivityAuthority::new(&app, start(&captures), Box::new(|_, _, _| -1));
+        let mut owner = ActivityAuthority::new(&app, start(&captures), Default::default());
         assert!(owner.finish().is_err());
         let reply = owner.answer(&call);
         assert_eq!(
@@ -742,7 +815,7 @@ fn premature_death_failed_bind_and_eof_never_confirm_destruction() {
 fn cancellation_out_of_order_finish_and_expiry_do_not_drain_an_activity() {
     let app = Recorder::default();
     for step in ["cancel", "premature", "expired", "cancel-during-pause"] {
-        let mut owner = ActivityAuthority::new(&app, captured_start(), Box::new(|_, _, _| -1));
+        let mut owner = ActivityAuthority::new(&app, captured_start(), Default::default());
         assert!(owner.arm_finish(Duration::ZERO).is_err());
         let mut finish = owner.arm_finish(Duration::from_secs(15)).unwrap();
         assert!(owner.arm_finish(Duration::from_secs(15)).is_err());
@@ -785,7 +858,7 @@ pub(crate) fn captured_drain(pid: u32) -> DrainedActivity {
     let app = Recorder::default();
     let mut plan = start(&captures);
     plan.pid = pid;
-    let mut authority = ActivityAuthority::new(&app, plan, Box::new(|_, _, _| -1));
+    let mut authority = ActivityAuthority::new(&app, plan, Default::default());
     authority.state = State::Destroying;
     authority.thread = Some(THREAD);
     authority.oneway(&Call {
@@ -803,7 +876,7 @@ pub(crate) fn captured_drain(pid: u32) -> DrainedActivity {
 #[test]
 fn settings_generation_is_scoped_to_the_attached_activity_process() {
     let app = Recorder::default();
-    let mut owner = ActivityAuthority::new(&app, captured_start(), Box::new(|_, _, _| -1));
+    let mut owner = ActivityAuthority::new(&app, captured_start(), Default::default());
     let exchanges = crate::android::settings::exchanges();
     assert_eq!(exchanges.len(), 3);
     for (bytes, objects, mut expected) in exchanges {

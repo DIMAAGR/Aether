@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Permission dispatch G12.2a (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Replaced the fixed-denial callback with direct permission checks. The initial 631-test draft forwarded internal errors. The final test also checks a generic public exception for unsupported queries. 631 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Settings composition G12.3c (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/settings-g12.md) · The installed visual profile prepares one provider and binding projection. One separate pinned image control passed (050435.hlgXOJlJ), including uptime bounds and structural equality. 630 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
