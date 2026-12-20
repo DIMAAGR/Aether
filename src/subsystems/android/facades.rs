@@ -49,6 +49,7 @@ pub(crate) const VOICE_INTERACTION: &str =
     "com.android.internal.app.IVoiceInteractionManagerService";
 const INPUT: &str = "android.hardware.input.IInputManager";
 const GET_VELOCITY_TRACKER_STRATEGY: u32 = 1;
+const REGISTER_INPUT_DEVICES_CHANGED_LISTENER: u32 = 24;
 const AUDIO: &str = "android.media.IAudioService";
 const INPUT_METHOD_CLIENT: &str = "com.android.internal.inputmethod.IInputMethodClient";
 
@@ -185,6 +186,7 @@ const INTERFACE: u32 = 0x5f4e_5446;
 const UNKNOWN_TRANSACTION: i32 = -74;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
+const EX_NULL_POINTER: i32 = -4;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 /// `TypedValue.complexToDimensionPixelSize` for a dimension in dp.
@@ -207,6 +209,9 @@ pub(crate) struct Facades<'a, A: App> {
     profile: Profile,
     density_dpi: u32,
     clients: Vec<Client>,
+    // r1 keeps one listener per calling PID. This authority admits a single
+    // process, with no hotplug in the visual profile.
+    device_listener: Option<u32>,
 }
 
 enum Refusal {
@@ -265,15 +270,47 @@ impl<'a, A: App> Facades<'a, A> {
             profile,
             density_dpi,
             clients: Vec::new(),
+            device_listener: None,
         }
     }
 
     pub(crate) fn release(&mut self) -> io::Result<()> {
-        let mut result = Ok(());
+        let mut result = match self.device_listener.take() {
+            Some(handle) => self.app.forget(handle, false),
+            None => Ok(()),
+        };
         for client in self.clients.drain(..) {
             result = result.and(self.app.forget(client.handle, false));
         }
         result
+    }
+
+    fn register_device_listener(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        let offset = request.position();
+        let handle = request.nullable_handle().map_err(malformed)?;
+        finish(request)?;
+        let handle = handle.ok_or_else(|| {
+            Refusal::Exception(EX_NULL_POINTER, "listener must not be null".into())
+        })?;
+        if handle == 0 || call.objects != [offset] {
+            return Err(malformed(io::ErrorKind::InvalidData.into()));
+        }
+        if self.device_listener.is_some() {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "The calling process has already registered an InputDevicesChangedListener.".into(),
+            ));
+        }
+        self.app.watch(handle).map_err(|error| {
+            eprintln!("facades: device listener watch failed: {error}");
+            unanswered("device listener not watched")
+        })?;
+        self.device_listener = Some(handle);
+        Ok(())
     }
 
     fn add_input_method_client(
@@ -380,6 +417,9 @@ impl<'a, A: App> Facades<'a, A> {
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
         reply.i32(0);
         match (call.node, call.code) {
+            (INPUT_NODE, REGISTER_INPUT_DEVICES_CHANGED_LISTENER) => {
+                self.register_device_listener(call, &mut request)?;
+            }
             (INPUT_NODE, GET_VELOCITY_TRACKER_STRATEGY) => {
                 finish(&request)?;
                 if !call.objects.is_empty() {
@@ -515,6 +555,12 @@ impl<'a, A: App> Facades<'a, A> {
     }
 
     pub(crate) fn died(&mut self, cookie: u64) {
+        if let Some(handle) = self.device_listener.take_if(|h| u64::from(*h) == cookie) {
+            if let Err(error) = self.app.forget(handle, true) {
+                eprintln!("facades: release dead device listener failed: {error}");
+            }
+            return;
+        }
         if let Some(index) = self
             .clients
             .iter()
@@ -545,7 +591,10 @@ impl<'a, A: App> Facades<'a, A> {
             CONNECTIVITY_NODE => code == GET_PROXY_FOR_NETWORK,
             NETWORK_MANAGEMENT_NODE => code == SET_UID_CLEARTEXT_NETWORK_POLICY,
             VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
-            INPUT_NODE => code == GET_VELOCITY_TRACKER_STRATEGY,
+            INPUT_NODE => matches!(
+                code,
+                GET_VELOCITY_TRACKER_STRATEGY | REGISTER_INPUT_DEVICES_CHANGED_LISTENER
+            ),
             AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
             _ => false,
         };

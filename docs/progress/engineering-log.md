@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Track input listener lifetime and correct explicit AIDL transaction IDs (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). 736 library tests passed (17 ignored), both Clippy runs and six local Python tests passed. The instrumented presenter built. AIDL IDs match the SDK compiler. No live keyboard capture yet.
+
 ### AET-169 · Build 74 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.1 build 74. QuickCore now handles the velocity strategy query. Release builds, scoped formatting, Clippy, 735 library tests (17 ignored), an offline profile control, seven CLI and 29 dashboard tests and PTY checks passed. Interactive behavior remains unverified.

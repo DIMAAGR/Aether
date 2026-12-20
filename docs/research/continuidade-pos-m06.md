@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3aa · Teclado virtual e observador de dispositivos**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Registro 24 implementado após build 74. Pendentes 3 e 2. Três novos casos Fossify em 24ffdcba, 9876ac69 e e71a9734, priorizar observadores de configuração, janelas secundárias e lançamento depois de desenhar.
+
 20/12 · **Build 74** sobre d187c4b7. [Entrega experimental](../../tasks/evidencias/043/cli.md) inclui input 1. Prosseguir em C pela sequência de input 24, 3 e 2 do Counter 76bd65b4, separada da estratégia do Fossify. Não inferir resposta do código de transação.
 
 20/12 · **G11.4** sobre 4f19eda4. [Cinco falhas gerenciadas](../../tasks/evidencias/169/hibrido-g11.md) isoladas de consumer_ir ausente por recurso. Verificador de D recusa falhas mesmo com ofertas. Preservar a referência do build 55. Preparar entrega da consulta input e avançar a matriz de C.

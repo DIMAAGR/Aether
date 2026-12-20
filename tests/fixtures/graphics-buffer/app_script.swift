@@ -10,6 +10,7 @@ import Vision
 
 private enum Step {
     case tap(Int, Int)
+    case key(String, UInt16)
     case expect(CGRect, String)
     case match(CGRect, String)
     case snapshot(String)
@@ -29,7 +30,7 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// One step per line: `tap X Y`, `expect X Y W H TEXT[,TEXT...]` (the region's
 /// reading, whitespace removed, contains one of the comma-separated texts),
 /// `match X Y W H SHA256` (the region's sRGB RGBA8 pixels, without OCR),
-/// `snapshot NAME`,
+/// `key a` or `key tab` (local down/up pair), `snapshot NAME`,
 /// `wait MS` (up to 10000), `close`.
 /// Lines starting with `#` are comments. The last step closes.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
@@ -38,6 +39,12 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
         if line.isEmpty || line.hasPrefix("#") { continue }
         let f = line.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         switch (f[0], f.count) {
+        case ("key", 2):
+            switch f[1] {
+            case "a": steps.append(.key("a", 0))
+            case "tab": steps.append(.key("\t", 48))
+            default: return nil
+            }
         case ("tap", 3):
             guard let x = number(f[1], below: width), let y = number(f[2], below: height) else { return nil }
             steps.append(.tap(x, y))
@@ -211,6 +218,22 @@ final class AppScript {
         while ocrReady, !finished, !reading, index < steps.count, let (image, frame) = latest {
             let step = index + 1
             switch steps[index] {
+            case .key(let text, let code):
+                for kind: NSEvent.EventType in [.keyDown, .keyUp] {
+                    guard NSApp.isActive, window.isVisible, window.isKeyWindow,
+                          let view = window.contentView, window.firstResponder === view,
+                          let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [],
+                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                              context: nil, characters: text, charactersIgnoringModifiers: text,
+                              isARepeat: false, keyCode: code)
+                    else { fail(window, "key focus step=\(step)"); return }
+                    window.sendFixtureEvent(event)
+                }
+                print("script step=\(step) key=\(code) frame=\(frame) at_ms=\(ms())")
+                unread = false
+                advance(window)
+                if index < steps.count, case .wait = steps[index] { continue }
+                return
             case .tap(let x, let y):
                 guard tap(window, x, y, id: step) else { fail(window, "focus step=\(step)"); return }
                 print("script step=\(step) tap x=\(x) y=\(y) frame=\(frame) at_ms=\(ms())")

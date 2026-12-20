@@ -14,11 +14,15 @@ const FIRST_HANDLE: u32 = 20;
 struct Recorder {
     forgotten: RefCell<Vec<(u32, bool)>>,
     watched: RefCell<Vec<u32>>,
+    refuse_watch: std::cell::Cell<bool>,
     sent: RefCell<Vec<(u32, u32, Parcel)>>,
 }
 
 impl App for Recorder {
     fn watch(&self, handle: u32) -> io::Result<()> {
+        if self.refuse_watch.get() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         self.watched.borrow_mut().push(handle);
         Ok(())
     }
@@ -404,4 +408,55 @@ fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
         exception(&owner.answer(Some(&config), &call(INPUT_NODE, 1, UID, &args.bytes, &[]))),
         EX_BAD_PARCELABLE
     );
+}
+
+#[test]
+fn input_devices_listener_is_held_once_until_death_or_drain() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface(INPUT);
+    let mut null = Writer::default();
+    null.interface(INPUT)
+        .i32(TYPE_BINDER as i32)
+        .i32(0)
+        .i64(0)
+        .i64(0)
+        .i32(0);
+    w.handle(&mut offsets, FIRST_HANDLE);
+    let register = |owner: &mut Facades<'_, Recorder>, bytes: &[u8], offsets: &[u64]| {
+        exception(&owner.answer(None, &call(INPUT_NODE, 24, UID, bytes, offsets)))
+    };
+    assert_eq!(register(&mut owner, &null.bytes, &[]), EX_NULL_POINTER);
+    assert_eq!(register(&mut owner, &w.bytes, &[]), EX_BAD_PARCELABLE);
+    assert_eq!(
+        register(&mut owner, &w.bytes, &[0, offsets[0]]),
+        EX_BAD_PARCELABLE
+    );
+    let mut trailing = w.bytes.clone();
+    trailing.extend_from_slice(&[0; 4]);
+    assert_eq!(register(&mut owner, &trailing, &offsets), EX_BAD_PARCELABLE);
+    app.refuse_watch.set(true);
+    assert_eq!(
+        register(&mut owner, &w.bytes, &offsets),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(app.watched.borrow().is_empty());
+    app.refuse_watch.set(false);
+    assert_eq!(register(&mut owner, &w.bytes, &offsets), 0);
+    owner.died(u64::from(FIRST_HANDLE) + 1);
+    assert_eq!(register(&mut owner, &w.bytes, &offsets), EX_SECURITY);
+    assert_eq!(*app.watched.borrow(), [FIRST_HANDLE]);
+    owner.died(FIRST_HANDLE.into());
+    owner.died(FIRST_HANDLE.into());
+    assert_eq!(*app.forgotten.borrow(), [(FIRST_HANDLE, true)]);
+    assert_eq!(register(&mut owner, &w.bytes, &offsets), 0);
+    owner.release().unwrap();
+    owner.release().unwrap();
+    assert_eq!(
+        *app.forgotten.borrow(),
+        [(FIRST_HANDLE, true), (FIRST_HANDLE, false)]
+    );
+    assert!(app.sent.borrow().is_empty());
 }

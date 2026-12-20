@@ -3,8 +3,8 @@
 
 Lê arquivos .aidl de android-15.0.0_r1 e aplica a regra do compilador AIDL:
 o código é IBinder.FIRST_CALL_TRANSACTION (1) mais a posição do método na
-interface, a menos que os métodos declarem ids explícitos (`= N`), caso em que
-todos declaram. `oneway interface` torna todos os métodos oneway.
+interface ou mais o id explícito (`= N`) se todos o declararem.
+`oneway interface` torna todos os métodos oneway.
 
 Os arquivos são entrada não confiável: só são lidos como texto. Rode com -I.
 
@@ -117,7 +117,7 @@ def interface(path):
         raise ValueError(f"{path}: mixed explicit and implicit ids")
     rows = []
     for index, (name, oneway, ident) in enumerate(methods):
-        code = int(ident) if ident is not None else FIRST_CALL_TRANSACTION + index
+        code = FIRST_CALL_TRANSACTION + (int(ident) if ident is not None else index)
         rows.append((descriptor, code, name, oneway))
     codes = [r[1] for r in rows]
     if len(set(codes)) != len(codes):
@@ -126,7 +126,7 @@ def interface(path):
 
 
 def main(paths):
-    print("# AET-169 G4: transações AIDL android-15.0.0_r1; código = FIRST_CALL_TRANSACTION + posição, salvo ids explícitos")
+    print("# AET-169 G4: transações AIDL android-15.0.0_r1; código = FIRST_CALL_TRANSACTION + (posição ou id explícito)")
     sources = []
     table = []
     for path in paths:
