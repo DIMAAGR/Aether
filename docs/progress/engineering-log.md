@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Resolve a second private Activity against its live caller (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Both Activity replays passed. Supplying the missing menu reference completed the three-case replay. 28 authority tests and both Clippy profiles passed. No operational switch yet.
+
 ### AET-169 · Attach focusable application dropdowns to the live base window (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The Calculator supplied distinct popup and Activity requests. Both managed runs failed during animation. Offline replay passed for the popup, including both draw notifications, along with 47 window tests and both Clippy profiles. No visual acceptance.

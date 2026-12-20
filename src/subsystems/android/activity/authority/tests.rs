@@ -1698,22 +1698,7 @@ fn activity_transfer_cannot_outlive_the_old_token_or_skip_finish() {
     assert!(owner.drained().is_err());
 }
 
-#[test]
-#[ignore = "requires the G12.4ad Binder reference and installed Calculator"]
-fn calculator_handoff_uses_original_requests_and_separate_tokens() {
-    let trace =
-        std::fs::read_to_string(std::env::var_os("AETHER_HANDOFF_REFERENCE").unwrap()).unwrap();
-    let row = |id: u32| {
-        let line = trace
-            .lines()
-            .find(|s| {
-                s.starts_with("binder-capture ")
-                    && field(s, "id") == Some(id.to_string().as_str())
-                    && field(s, "dir") == Some("request")
-            })
-            .unwrap();
-        (hex(field(line, "hex").unwrap()), objects(line))
-    };
+fn calculator_plan() -> Start {
     let path = std::env::var_os("AETHER_LIST_APK").unwrap();
     let manifest = crate::android::package::inspect_file(std::path::Path::new(&path))
         .unwrap()
@@ -1734,6 +1719,84 @@ fn calculator_handoff_uses_original_requests_and_separate_tokens() {
     )
     .unwrap();
     installed.manifest = manifest;
+    plan
+}
+
+#[test]
+#[ignore = "requires the G12.4am picker reference and installed Calculator"]
+fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
+    let path = std::env::var_os("AETHER_PICKER_REFERENCE").expect("picker capture");
+    let raw = std::fs::read(path).unwrap();
+    let trace = String::from_utf8_lossy(&raw);
+    let row = |id: &str| {
+        let line = trace
+            .lines()
+            .find(|s| {
+                s.starts_with("binder-capture ")
+                    && field(s, "id") == Some(id)
+                    && field(s, "dir") == Some("request")
+            })
+            .unwrap();
+        (hex(field(line, "hex").unwrap()), objects(line))
+    };
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    let resolve = |owner: &ActivityAuthority<'_, Recorder>, id: &str, token| {
+        let (original, objects) = row(id);
+        let bytes = received_for(&original, &objects, token);
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &bytes,
+            objects: &objects,
+        };
+        let mut request = Reader::with_objects(&bytes, &objects);
+        request.interface(ACTIVITY_TASK_MANAGER).unwrap();
+        owner.private_launch(&call, &mut request)
+    };
+    owner.start.launch = *resolve(&owner, "14", ACTIVITY_TOKEN).ok().unwrap();
+    owner.handoff = handoff::Handoff::Complete;
+    owner.window_drawn = true;
+    assert!(resolve(&owner, "37", ACTIVITY_TOKEN).is_err());
+    let projection = resolve(&owner, "37", handoff::NEXT)
+        .ok()
+        .expect("private destination");
+    let reference = transaction::read_schedule(&row("42").0).unwrap();
+    let Item::Launch(expected) = &reference[0] else {
+        panic!()
+    };
+    assert_eq!(projection.intent, expected.intent);
+    let mut info = expected.info.clone();
+    info.component.application = projection.info.component.application.clone();
+    assert_eq!(projection.info, info);
+    assert_eq!(projection.referrer, expected.referrer);
+    assert_eq!(projection.proc_state, expected.proc_state);
+    assert_eq!(owner.state, State::Resumed);
+    assert!(owner.window_drawn && recorder.sent.borrow().is_empty());
+}
+
+#[test]
+#[ignore = "requires the G12.4ad Binder reference and installed Calculator"]
+fn calculator_handoff_uses_original_requests_and_separate_tokens() {
+    let trace =
+        std::fs::read_to_string(std::env::var_os("AETHER_HANDOFF_REFERENCE").unwrap()).unwrap();
+    let row = |id: u32| {
+        let line = trace
+            .lines()
+            .find(|s| {
+                s.starts_with("binder-capture ")
+                    && field(s, "id") == Some(id.to_string().as_str())
+                    && field(s, "dir") == Some("request")
+            })
+            .unwrap();
+        (hex(field(line, "hex").unwrap()), objects(line))
+    };
+    let plan = calculator_plan();
     let recorder = Recorder::default();
     let mut owner = ActivityAuthority::new(&recorder, plan);
     owner.thread = Some(THREAD);

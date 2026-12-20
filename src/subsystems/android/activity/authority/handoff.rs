@@ -52,6 +52,22 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !matches!(self.handoff, Handoff::Initial) {
             return Err(unanswered("initial Activity handoff already consumed"));
         }
+        let launch = self.private_launch(call, request)?;
+        self.pause(false)?;
+        self.handoff = Handoff::Requested {
+            launch,
+            finishing: false,
+        };
+        Ok(())
+    }
+
+    // Resolve the private component against the live caller. No lifecycle
+    // or window state changes until the transition itself is admitted.
+    pub(super) fn private_launch(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<Box<LaunchActivity>, Refusal> {
         let caller = request.position();
         let bind = &self.start.bind;
         if Some(request.handle().map_err(malformed)?) != self.thread
@@ -103,12 +119,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !valid_application(call.uid, bind, &launch) {
             return Err(denied());
         }
-        self.pause(false)?;
-        self.handoff = Handoff::Requested {
-            launch,
-            finishing: false,
-        };
-        Ok(())
+        Ok(launch)
     }
 
     pub(super) fn finish_activity(
