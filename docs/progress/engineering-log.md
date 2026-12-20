@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Build 71 (20/12/2026)
+
+[Release 0.8.3+71](../../tasks/evidencias/043/cli.md) · CLI and dashboard built, versions and PTY checked. Library 711 passed, 12 ignored, CLI 7 and dashboard 29 passed, two offline Calculator tests passed. Scoped formatting and Clippy passed. No app launch.
+
 ### AET-169 · Direct Binder domain G12.5w (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Interactive frames always carry their actual dimensions. Legacy decoding stays in the reader. Local C transport passed with zero descriptor delta. Both Swift variants typechecked. 711 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

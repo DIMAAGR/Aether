@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 71
+
+20/12/2026 · macOS ARM64 · 0.8.3+71 (ADR 078). [Extensão e relayout](../169/janelas-g12.md). Sem alteração de privilégios. Cliques e apresentação ainda sem aceite.
+
+evidence-run, todos zero. Rustfmt 133429.fpiHy5XW, CLI sete testes 133429.DpG5LdNW, builds dashboard e CLI 133447.qCmwQIhj e 133450.cSzQlZ3u, versões 133453.NqiA4gjW e 133453.hq7D5kHU, PTY 133453.6FUZDCLw, biblioteca 711 passaram e 12 ignorados 133501.G95KCqGY. Troca de Activity e consulta do APK locais 133529.DGKU9eHX e 133529.k1RBXsOD, QoS 133529.Jidxucur. Clippy com e sem keystore 133529.FkHCRHVR e 133540.EkcuKuu6. Dashboard 29 testes e Clippy 133546.prEUhIZ3 e 133548.iWU4G3Pl.
+
 ## Build 70
 
 20/12/2026 · macOS ARM64 · 0.8.2+70 (ADR 078). Correções internas da transição de Activity no QuickCore experimental. [Pedidos originais e limites da comparação local](../169/vinculo-g12.md). Sem alteração da interface pública, de permissões ou do escalonamento. Confirmação funcional pendente em D.
