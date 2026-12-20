@@ -18,7 +18,7 @@ fn denied(reason: &str) -> io::Error {
 // gids, profileableByShell, longVersionCode, profileable, installer. The
 // seinfo carries the app's target SDK: `SELINUX_LATEST_CHANGES` is disabled
 // in the platform compat config the image ships (AET-170).
-fn check(bytes: &[u8], package: &str, version: i64, target_sdk: u16) -> io::Result<()> {
+pub(super) fn check(bytes: &[u8], package: &str, version: i64, target_sdk: u16) -> io::Result<()> {
     if bytes.len() > LIMIT {
         return Err(denied("oversized"));
     }

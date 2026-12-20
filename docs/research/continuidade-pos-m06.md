@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G6.7x** sobre `da80b25e`. [Primeira geração de réplicas do volume](../../tasks/evidencias/169/pacotes-g6.md), 728 aprovados e dezessete ignorados. Preparar o layout privado novo e o caminho aleatório do APK a partir do inventário admitido, mantendo os leitores e a autorização existentes.
+
 20/12 · **G6.7w** sobre `2b586c27`. [Canal privado de criação no installd](../../tasks/evidencias/169/pacotes-g6.md), 727 aprovados e dezessete ignorados. Publicar as réplicas iniciais de ambos os registros de uma vez, com identidade final exclusiva e lista privada separada.
 
 20/12 · **G6.7v** sobre `3e0daff8`. [Pedidos de criação dos dados de usuário](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Conectar a criação isolada via canal privado de installd, com identidade do volume e autorização por operação, antes de publicar.

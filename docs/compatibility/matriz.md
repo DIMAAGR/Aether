@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G6.7x](../../tasks/evidencias/169/pacotes-g6.md) · Os dois pares de registros iniciais compartilham uma única geração verificada antes de publicar identity por criação exclusiva.
+
 [AET-169 · G6.7w](../../tasks/evidencias/169/pacotes-g6.md) · O processo de instalação recebe apenas descritores distintos de dados, política e pedido, sem nome de caminho ou canal de aplicativo.
 
 [AET-169 · G6.7v](../../tasks/evidencias/169/pacotes-g6.md) · As 13 solicitações de dados geraram 26 diretórios principais CE e DE com inodes reais em área privada do teste.

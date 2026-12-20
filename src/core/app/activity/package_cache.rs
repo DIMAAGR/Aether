@@ -422,6 +422,71 @@ fn verified_store(volume: &File, owner: [u8; 16]) -> io::Result<IntegrityEnviron
 const PACKAGES: &[u8] = b"/data/system/packages.xml";
 const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
 
+/// The private volume is unpublished until its owner is visible. packages.list
+/// is a separate session projection, never a verity record or a launch grant.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "G6.7 temporary volume composition")
+)]
+pub(super) fn publish_initial(
+    lease: &volume::Lease,
+    path: &Path,
+    app: AdmittedApp,
+    files: &settings::initial::PackageFiles,
+) -> io::Result<[u8; 16]> {
+    let root = lease.binding.checked(path)?;
+    match private_files::open(&root, b"identity", true, false, false) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e),
+        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+    }
+    package_list::check(
+        files.list.as_bytes(),
+        app.package(),
+        app.version(),
+        app.target_sdk(),
+    )?;
+    let state = settings::package_state(
+        &files.packages,
+        &files.restrictions,
+        app.package(),
+        app.version(),
+        app.target_sdk(),
+    )?;
+    if !state.package.stopped
+        || state.data.is_none()
+        || state.package.first_install_time != state.package.last_update_time
+        || state.package.app_id as u32
+            != crate::android::binder::FixturePrincipal::VisualProbe(app).uid()
+    {
+        return Err(INVALID.into());
+    }
+    let store = IntegrityEnvironment::create_replicas(
+        private_files::open_directory(&root, b"anchor")?,
+        private_files::open_directory(&root, b"objects")?,
+        &[
+            (
+                PACKAGES,
+                b"/data/system/packages.xml.reservecopy",
+                &files.packages,
+            ),
+            (
+                RESTRICTIONS,
+                b"/data/system/users/0/package-restrictions.xml.reservecopy",
+                &files.restrictions,
+            ),
+        ],
+        0o660,
+    )?;
+    let owner = store.identity();
+    if store.read(PACKAGES)? != files.packages || store.read(RESTRICTIONS)? != files.restrictions {
+        return Err(INVALID.into());
+    }
+    lease.binding.checked(path)?;
+    private_files::publish(&root, b"identity", &owner, false)?;
+    Ok(owner)
+}
+
 pub(super) fn installed_state(
     volume: &File,
     owner: [u8; 16],

@@ -143,17 +143,61 @@ impl IntegrityEnvironment {
         })
     }
 
-    /// Explicit creation cannot overwrite the head of an existing environment.
-    pub fn create(anchor: File, objects: File) -> io::Result<Self> {
+    fn vacant(anchor: File, objects: File) -> io::Result<Self> {
         let mut identity = [0; 16];
         process::entropy(&mut identity)?;
-        let mut store = Self::acquire(anchor, objects, identity)?;
+        let store = Self::acquire(anchor, objects, identity)?;
         match native::open(&store.anchor, HEAD, true, false, false) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e),
             Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
         }
+        Ok(store)
+    }
+
+    /// Explicit creation cannot overwrite the head of an existing environment.
+    pub fn create(anchor: File, objects: File) -> io::Result<Self> {
+        let mut store = Self::vacant(anchor, objects)?;
         store.commit(Entries::new())?;
+        Ok(store)
+    }
+
+    /// Initialize an unpublished volume in one generation. The namespace
+    /// owner supplies each primary and reserve name. Never adopt orphaned data.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn create_replicas(
+        anchor: File,
+        objects: File,
+        pairs: &[(&[u8], &[u8], &[u8])],
+        mode: u32,
+    ) -> io::Result<Self> {
+        if pairs.is_empty() || pairs.len() > MAX_ENTRIES / 2 || mode & !0o777 != 0 {
+            return Err(invalid());
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for &(a, b, data) in pairs {
+            if data.len() > MAX_BYTES
+                || [a, b]
+                    .into_iter()
+                    .any(|key| !valid_name(key) || !names.insert(key))
+            {
+                return Err(invalid());
+            }
+        }
+        let mut store = Self::vacant(anchor, objects)?;
+        if !native::entries(&store.anchor)?.is_empty()
+            || !native::entries(&store.objects)?.is_empty()
+        {
+            return Err(io::ErrorKind::DirectoryNotEmpty.into());
+        }
+        let mut entries = Entries::new();
+        for &(a, b, data) in pairs {
+            let object = store.seal(data)?;
+            for key in [a, b] {
+                entries.insert(key.to_vec(), Record { object, mode });
+            }
+        }
+        store.commit(entries)?;
         Ok(store)
     }
 
@@ -420,6 +464,46 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn first_generation_requires_disjoint_pairs_and_clean_storage() -> io::Result<()> {
+        let f = Fixture::new();
+        let create = |pairs: &[(&[u8], &[u8], &[u8])]| {
+            IntegrityEnvironment::create_replicas(f.dir("anchor"), f.dir("objects"), pairs, 0o660)
+        };
+        let first = (
+            b"/one".as_slice(),
+            b"/backup-one".as_slice(),
+            b"first".as_slice(),
+        );
+        assert!(create(&[]).is_err());
+        assert!(create(&[first, (b"/two", first.1, b"other")]).is_err());
+        assert!(create(&[(b"/../one", first.1, first.2)]).is_err());
+        assert!(native::entries(&f.dir("objects"))?.is_empty());
+        let store = create(&[first, (b"/two", b"/backup-two", b"second")])?;
+        assert_eq!(store.generation, 1);
+        assert_eq!(store.entries.len(), 4);
+        for key in [first.0, first.1] {
+            assert_eq!(store.read(key)?, first.2);
+        }
+        store.check_replicas(b"/two", b"/backup-two", b"/temp", 0o660)?;
+        drop(store);
+        assert!(create(&[first]).is_err());
+        let dirty = Fixture::new();
+        publish(&dirty.dir("objects"), b"unowned", b"stale", false)?;
+        assert!(
+            IntegrityEnvironment::create_replicas(
+                dirty.dir("anchor"),
+                dirty.dir("objects"),
+                &[first],
+                0o660
+            )
+            .is_err()
+        );
+        assert!(native::entries(&dirty.dir("anchor"))?.is_empty());
+        Ok(())
     }
 
     #[cfg(feature = "keystore")]

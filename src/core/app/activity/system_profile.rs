@@ -641,6 +641,25 @@ mod tests {
             crate::android::binder::FixturePrincipal::VisualProbe(admitted).uid()
         );
         assert_eq!(before.package.first_install_time, now);
+        use std::os::unix::fs::DirBuilderExt;
+        let root = scratch.work.join("fresh-volume");
+        std::fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let parent = File::open(&root)?;
+        let path = root.join("volume");
+        let lease = volume::Lease::acquire(&parent, true)?;
+        let owner = package_cache::publish_initial(&lease, &path, admitted, &files)?;
+        assert_eq!(identity(&lease.root)?, owner);
+        assert_eq!(
+            package_cache::installed_state(&lease.root, owner, admitted)?,
+            before
+        );
+        assert_eq!(
+            package_cache::publish_initial(&lease, &path, admitted, &files)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(identity(&lease.root)?, owner);
         let after =
             settings::on_component_use(&files.restrictions, admitted.package())?.ok_or(BAD)?;
         assert!(!state(&after)?.package.stopped);

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package state G6.7x (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Both replica pairs were sealed in the first generation. The private volume reopened with the expected package state and refused a second publication. 728 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Package state G6.7w (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The private installd operation uses a leased directory and a separate policy evaluator. The local channel test reproduced Darwin EINVAL and passed after timeouts moved before the exchange. No process-level acceptance. 727 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
