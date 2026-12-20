@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.13b · Índices materializados do Icing**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.13c tratar persistent_hash_map.m vazio antes do primeiro append. Não liberar leitura antecipada. Testar guarda, crescimento, identidade e descarte antes de escrever.
+
 20/12 · **G12.4ai · Referência após o desenho**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Aguardar oportunidade visual para G12.4ai. Não inferir a pilha a partir da inspeção do DEX.
 
 20/12 · [Build 79](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.2. Etapa C, 66/86. Referência visual G12.4ai bloqueada pela tela. Prosseguir com G11.13b, mmap de Icing no volume CE, sem liberar índices arbitrários.

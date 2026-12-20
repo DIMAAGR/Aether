@@ -2817,6 +2817,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         publish_system_assets(include_str!("font-assets.lock"))
                             .map_err(|err| format!("fonts: {err}"))?;
                         publish_appsearch()?;
+                        if server_bootstrap_probe
+                            && std::env::var_os("AETHER_TEST_DATA_VOLUME").is_some()
+                        {
+                            aether::linux::grant_search_index()?;
+                        }
                         for &(guest, digest, size) in COMPANIONS.iter().chain(SHARED_SERVICES) {
                             let name = guest.rsplit('/').next().unwrap();
                             let file = Artifact::Classpath

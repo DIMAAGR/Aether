@@ -1,10 +1,12 @@
-//! Revocable shared writable mappings of SQLite WAL indexes: the
+//! Revocable shared writable mappings of Icing and SQLite WAL indexes: the
 //! SystemServer recovery database, and an app's own `*-shm` sidecars.
 //! The descriptor table serializes admission with both ways to truncate.
 //! Descriptor closure retires POSIX locks, but not an existing VMA.
 use super::*;
 use crate::platforms::memory::file::WriterLease;
-use crate::subsystems::linux::memory::{IndexPin, MappingSource, RECOVERY_INDEX_BYTES};
+use crate::subsystems::linux::memory::{
+    IndexFormat, IndexPin, MappingSource, RECOVERY_INDEX_BYTES,
+};
 use std::sync::Weak;
 
 const PATH: &[u8] = b"/data/system/recoverablekeystore.db-shm";
@@ -15,12 +17,36 @@ const APP_INDEX_BYTES: u64 = 64 * RECOVERY_INDEX_BYTES;
 
 #[derive(Default)]
 pub(super) struct Index {
+    recovery_granted: bool,
+    search_granted: bool,
     inode: (u64, u64),
     lease: Option<Arc<WriterLease>>,
     pins: Vec<((u64, u64), Weak<IndexPin>)>,
 }
 
 impl Index {
+    fn writer(&mut self, root: &File) -> Outcome<Arc<WriterLease>> {
+        let lease = match &self.lease {
+            Some(lease) => Arc::clone(lease),
+            None => {
+                let lease = Arc::new(WriterLease::acquire(root).map_err(|_| EBUSY)?);
+                self.lease = Some(Arc::clone(&lease));
+                lease
+            }
+        };
+        Ok(lease)
+    }
+
+    fn admits(&self, path: &[u8]) -> bool {
+        if path == PATH {
+            return self.recovery_granted;
+        }
+        // Only the URI mapper of the unlocked system user's document store.
+        const PREFIX: &[u8] =
+            b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.";
+        self.search_granted && matches!(path.strip_prefix(PREFIX), Some(b"b" | b"e" | b"k" | b"m"))
+    }
+
     pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
         if !self.pins.iter().any(|(_, pin)| pin.strong_count() > 0) {
             return Ok(());
@@ -34,17 +60,28 @@ impl Index {
         Ok(())
     }
 
-    fn pin(&mut self, key: (u64, u64), lease: Arc<WriterLease>, end: u64) -> Arc<IndexPin> {
+    fn pin(
+        &mut self,
+        key: (u64, u64),
+        lease: Arc<WriterLease>,
+        end: u64,
+        format: IndexFormat,
+    ) -> Arc<IndexPin> {
         self.pins.retain(|(_, pin)| pin.strong_count() > 0);
-        let pin = Arc::new(IndexPin { _lease: lease, end });
+        let pin = Arc::new(IndexPin {
+            format,
+            _lease: lease,
+            end,
+        });
         self.pins.push((key, Arc::downgrade(&pin)));
         pin
     }
 }
 
 impl Volume {
-    fn index_lease(&self, resource: &FileResource) -> Outcome<Arc<IndexPin>> {
-        let entry = self.status(PATH)?;
+    fn index_lease(&self, path: &[u8], resource: &FileResource) -> Outcome<Arc<IndexPin>> {
+        let wal = path == PATH;
+        let entry = self.status(path)?;
         let file = &resource.file;
         let metadata = file.metadata().map_err(host)?;
         let key = (metadata.dev(), metadata.ino());
@@ -63,7 +100,8 @@ impl Volume {
         }
         if !metadata.is_file()
             || metadata.nlink() != 1
-            || metadata.len() != RECOVERY_INDEX_BYTES
+            || (wal && metadata.len() != RECOVERY_INDEX_BYTES)
+            || (!wal && (metadata.len() == 0 || metadata.len() > MAX_FILE_SIZE || id.mode != 0o600))
             || entry.metadata.dev() != key.0
             || entry.metadata.ino() != key.1
             || resource.observed_inode != Some(key)
@@ -78,15 +116,27 @@ impl Volume {
         {
             return Err(EACCES);
         }
-        self.require(LABEL, FILE, READ | WRITE | OPEN | MAP | GETATTR | LOCK)?;
+        let rights = READ | WRITE | OPEN | MAP | GETATTR;
+        self.require(LABEL, FILE, if wal { rights | LOCK } else { rights })?;
         let mut state = self.recovery.borrow_mut();
-        let lease = state.lease.as_ref().ok_or(EACCES)?;
-        if Arc::strong_count(lease) > 1 && key != state.inode {
-            return Err(EBUSY);
+        if wal {
+            if key != state.inode
+                && state
+                    .pins
+                    .iter()
+                    .any(|(inode, pin)| *inode == state.inode && pin.strong_count() != 0)
+            {
+                return Err(EBUSY);
+            }
+            state.inode = key;
         }
-        let lease = Arc::clone(lease);
-        state.inode = key;
-        Ok(state.pin(key, lease, RECOVERY_INDEX_BYTES))
+        let lease = state.writer(&self.root)?;
+        let format = if wal {
+            IndexFormat::Wal
+        } else {
+            IndexFormat::Icing
+        };
+        Ok(state.pin(key, lease, metadata.len(), format))
     }
 
     /// An app's own WAL index, under its private directories only. The
@@ -126,15 +176,8 @@ impl Volume {
         }
         self.require(&id.label, FILE, READ | WRITE | OPEN | MAP | GETATTR | LOCK)?;
         let mut state = self.recovery.borrow_mut();
-        let lease = match &state.lease {
-            Some(lease) => Arc::clone(lease),
-            None => {
-                let lease = Arc::new(WriterLease::acquire(&self.root).map_err(|_| EBUSY)?);
-                state.lease = Some(Arc::clone(&lease));
-                lease
-            }
-        };
-        Ok(state.pin(key, lease, end))
+        let lease = state.writer(&self.root)?;
+        Ok(state.pin(key, lease, end, IndexFormat::Wal))
     }
 }
 
@@ -146,7 +189,7 @@ impl Descriptors {
             || !self
                 .volume
                 .as_ref()
-                .is_some_and(|v| v.recovery.borrow().lease.is_some())
+                .is_some_and(|v| v.recovery.borrow().recovery_granted)
             || std::env::var_os("AETHER_TEST_RECOVERY_FAULT").as_deref()
                 != Some(std::ffi::OsStr::new("1"))
         {
@@ -167,6 +210,16 @@ impl Descriptors {
         // Only grant_volume can install a non-artd volume outside unit tests.
         // No second writer generation, even if the first FD table is gone.
         volume.recovery.get_mut().lease = Some(Arc::new(WriterLease::acquire(&volume.root)?));
+        volume.recovery.get_mut().recovery_granted = true;
+        Ok(())
+    }
+
+    pub(in crate::subsystems::linux) fn grant_search_index(&mut self) -> io::Result<()> {
+        let volume = self.volume.as_mut().ok_or(io::ErrorKind::NotFound)?;
+        if volume.apk_reader || volume.scope.is_some() || volume.recovery.get_mut().search_granted {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        volume.recovery.get_mut().search_granted = true;
         Ok(())
     }
 
@@ -181,7 +234,7 @@ impl Descriptors {
                 descriptor.status_flags,
                 self.volume
                     .as_ref()
-                    .is_some_and(|v| v.recovery.borrow().lease.is_some())
+                    .is_some_and(|v| v.recovery.borrow().recovery_granted)
             );
         }
         if descriptor.status_flags & (3 | O_APPEND | O_PATH) != 2 {
@@ -189,14 +242,14 @@ impl Descriptors {
         }
         let volume = self.volume.as_ref()?;
         let app = volume.scope.is_some();
-        if !app && (descriptor.name != PATH || volume.recovery.borrow().lease.is_none()) {
+        if !app && !volume.recovery.borrow().admits(&descriptor.name) {
             return None;
         }
         let resource = self.volume_file(number, true)?.ok()?;
         let pin = if app {
             volume.app_index(&descriptor.name, resource)
         } else {
-            volume.index_lease(resource)
+            volume.index_lease(&descriptor.name, resource)
         }
         .inspect_err(|errno| {
             if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
@@ -226,7 +279,7 @@ impl Descriptors {
             || !self
                 .volume
                 .as_ref()
-                .is_some_and(|v| v.recovery.borrow().lease.is_some())
+                .is_some_and(|v| v.recovery.borrow().recovery_granted)
         {
             return;
         }

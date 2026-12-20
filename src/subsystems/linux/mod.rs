@@ -696,6 +696,15 @@ pub fn grant_data_volume(root: std::fs::File) -> std::io::Result<()> {
         .grant_volume(root)
 }
 
+/// Managed AppSearch only. The first authorized mapping pins the writer.
+#[doc(hidden)]
+pub fn grant_search_index() -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_search_index()
+}
+
 /// Opt in only after SystemServer admission on a disposable volume.
 #[doc(hidden)]
 pub fn grant_recovery_index() -> std::io::Result<()> {
@@ -1087,9 +1096,15 @@ mod tests {
 
         // Another process, flags, too many vectors and unmapped memory are refused.
         let other = u64::from(u32::MAX >> 1);
-        assert_eq!(syscall(270, [other, vectors, 1, vectors + 48, 1, 0]), Ok(-3));
+        assert_eq!(
+            syscall(270, [other, vectors, 1, vectors + 48, 1, 0]),
+            Ok(-3)
+        );
         assert_eq!(syscall(270, [pid, vectors, 1, vectors + 48, 1, 1]), Ok(-22));
-        assert_eq!(syscall(270, [pid, vectors, 1025, vectors + 48, 1, 0]), Ok(-22));
+        assert_eq!(
+            syscall(270, [pid, vectors, 1025, vectors + 48, 1, 0]),
+            Ok(-22)
+        );
         assert_eq!(syscall(270, [pid, 8, 1, vectors + 48, 1, 0]), Ok(-14));
         iovec(vectors + 64, (8, 6));
         assert_eq!(syscall(270, [pid, vectors, 1, vectors + 64, 1, 0]), Ok(-14));

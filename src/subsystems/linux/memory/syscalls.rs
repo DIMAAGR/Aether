@@ -1,4 +1,4 @@
-use super::mapping::{Backing, FileMapping, FileView, MappingSource, ViewSource};
+use super::mapping::{Backing, FileMapping, FileView, IndexFormat, MappingSource, ViewSource};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at, protections};
 use crate::platforms::thread_pointer::{inspect_fixed_code, publish_fixed_code};
@@ -112,20 +112,27 @@ impl AddressSpace {
                         return Ok(-EACCES);
                     }
                     // SQLite maps its WAL index one region at a time.
-                    if offset % super::RECOVERY_INDEX_BYTES != 0
-                        || len != super::RECOVERY_INDEX_BYTES
+                    if (pin.format == IndexFormat::Wal
+                        && (offset % super::RECOVERY_INDEX_BYTES != 0
+                            || len != super::RECOVERY_INDEX_BYTES))
+                        || len == 0
                         || offset.checked_add(len).is_none_or(|end| end > pin.end)
                     {
                         return Ok(-EINVAL);
                     }
-                    // SAFETY: an admitted, fully allocated range on a pinned
+                    // Darwin maps whole pages. Only the final page may extend
+                    // beyond EOF, and no page starts outside the pinned file.
+                    let Some(len) = page_align(len) else {
+                        return Ok(-ENOMEM);
+                    };
+                    // SAFETY: an admitted, file-backed range on a pinned
                     // inode. No fixed placement or execution. The lease guards
                     // against shrinking through every split until last unmap.
                     let start = unsafe {
                         file::map(
                             file.as_fd(),
                             None,
-                            len as usize,
+                            len,
                             offset as i64,
                             true,
                             Protection::ReadWrite,
@@ -136,7 +143,7 @@ impl AddressSpace {
                         eprintln!("recovery-index: mapped shared bytes={len}");
                     }
                     self.insert(
-                        start..start + len as usize,
+                        start..start + len,
                         Backing::RecoveryIndex,
                         None,
                         Some(FileView {
@@ -641,6 +648,40 @@ impl AddressSpace {
         let [address, size, flags, ..] = args;
         if address % PAGE_SIZE as u64 != 0 {
             return Ok(-EINVAL);
+        }
+        const MS_SYNC: u64 = 4;
+        if flags == MS_SYNC && size > 0 {
+            let start = address as usize;
+            let Some(end) = start.checked_add(size as usize) else {
+                return Ok(-ENOMEM);
+            };
+            let Some(mapping) = self
+                .owned
+                .iter()
+                .find(|m| m.range.contains(&start) && end <= m.range.end)
+            else {
+                return Ok(-ENOMEM);
+            };
+            if let Some(FileView {
+                source: ViewSource::Index { _pin: pin, .. },
+                offset,
+                ..
+            }) = &mapping.file
+                && pin.format == IndexFormat::Icing
+            {
+                if offset
+                    .checked_add((end - mapping.range.start) as u64)
+                    .is_none_or(|limit| limit > pin.end)
+                {
+                    return Ok(-EINVAL);
+                }
+                // SAFETY: the exclusive address-space borrow keeps this entire
+                // shared view and its inode pin live until Darwin returns.
+                return Ok(match unsafe { file::sync_shared(start, size as usize) } {
+                    Ok(()) => 0,
+                    Err(_) => -5, // EIO
+                });
+            }
         }
         if flags != 0 {
             return Err(Pending("msync com sincronização explícita fora do perfil"));

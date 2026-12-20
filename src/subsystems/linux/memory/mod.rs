@@ -19,7 +19,7 @@ use std::ops::Range;
 pub(super) const RECOVERY_INDEX_BYTES: u64 = 32 * 1024;
 mod mapping;
 use mapping::{Backing, Mapping};
-pub(super) use mapping::{FileMapping, IndexPin, MappingSource};
+pub(super) use mapping::{FileMapping, IndexFormat, IndexPin, MappingSource};
 mod image;
 pub(crate) use image::{ImagePage, ImagePurpose};
 mod pins;

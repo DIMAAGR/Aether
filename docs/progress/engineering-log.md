@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Pin authorized document index views and sync their owned ranges (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Ten index checks and both Clippy profiles passed. Authenticated managed Icing views share the existing writer lease without granting SQLite access. The empty metadata file still requires a deferred view.
+
 ### AET-169 · Guard the post-draw Activity reference by the local drawable and Binder replies (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Four offline collector checks passed. The locked display prevented the tap. Only MainActivity was confirmed in the captured Binder exchange.

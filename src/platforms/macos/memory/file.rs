@@ -38,6 +38,18 @@ pub(crate) fn unlock(file: BorrowedFd<'_>) {
 }
 
 /// # Safety
+/// The caller keeps this aligned, shared file mapping live for the entire
+/// call. No address in the range may be unmapped or replaced concurrently.
+pub(crate) unsafe fn sync_shared(start: usize, length: usize) -> io::Result<()> {
+    // SAFETY: the caller holds the address space and the backing file pin.
+    if unsafe { libc::msync(start as *mut _, length, libc::MS_SYNC) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// # Safety
 /// Um endereço fixo deve pertencer integralmente ao espaço que chamou a função.
 pub(crate) unsafe fn map(
     file: BorrowedFd<'_>,

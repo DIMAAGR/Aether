@@ -1627,6 +1627,91 @@ mod module_state_tests {
     }
 
     #[test]
+    fn search_index_uses_its_own_grant_and_pins_only_materialized_ranges() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        const DIR: &str = "system_ce/0/appsearch/icing/document_dir/uri_mapper";
+        let (root, mut table, wal) = recovery_volume();
+        let mut path = root.clone();
+        for component in DIR.split('/') {
+            path.push(component);
+            fs::create_dir(&path).unwrap();
+            crate::subsystems::android::inode::Identity {
+                uid: SYSTEM_UID,
+                gid: SYSTEM_UID,
+                mode: 0o700,
+                label: SYSTEM_DATA.label.into(),
+            }
+            .record(&File::open(&path).unwrap())
+            .unwrap();
+        }
+        let name = format!("/data/{DIR}/persistent_hash_map.b");
+        let fd = table
+            .volume_open(name.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert!(fd >= 3);
+        assert_eq!(table.volume_truncate(fd, 65536), Some(0));
+        assert!(table.mapping_source(fd).is_none());
+        table.grant_search_index().unwrap();
+        assert!(table.grant_search_index().is_err());
+        let neighbor = format!("{name}.other");
+        let other = table
+            .volume_open(neighbor.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.volume_truncate(other, 65536), Some(0));
+        assert!(table.mapping_source(other).is_none());
+        let mut space = AddressSpace::new();
+        let mut map = |len, prot, flags| {
+            space.map([0, len, prot, flags, fd as u64, 0], |n| {
+                table.mapping_source(n)
+            })
+        };
+        assert_eq!(map(65537, 3, 1), Ok(-22));
+        assert_eq!(map(65536, 7, 1), Ok(-13));
+        assert_eq!(map(65536, 3, 2), Ok(-13));
+        let addr = map(65536, 3, 1).unwrap();
+        assert!(addr > 0);
+        let a = addr as u64;
+        assert!(table.mapping_source(wal).is_some());
+        assert_eq!(table.close(fd), 0);
+        let writer = table.volume_open(name.as_bytes(), 2, 0).unwrap().unwrap() as i32;
+        // SAFETY: a still pinned writable scratch view without Rust aliases.
+        assert!(unsafe { copy::write(a as usize, b"uri") });
+        assert_eq!(space.msync_probe([a, 3, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(
+            &fs::read(path.join("persistent_hash_map.b")).unwrap()[..3],
+            b"uri"
+        );
+        assert_eq!(space.msync_probe([a, 65537, 4, 0, 0, 0]), Ok(-12));
+        assert_eq!(space.munmap([a, 49152, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(space.msync_probe([a, 3, 4, 0, 0, 0]), Ok(-12));
+        assert_eq!(table.volume_truncate(writer, 0), Some(-16));
+        assert_eq!(space.munmap([a + 49152, 16384, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(writer, 0), Some(0));
+        assert!(table.mapping_source(writer).is_none());
+        assert_eq!(table.volume_truncate(writer, 32), Some(0));
+        let short = space
+            .map([0, 32, 3, 1, writer as u64, 0], |n| table.mapping_source(n))
+            .unwrap();
+        assert!(short > 0);
+        assert_eq!(space.msync_probe([short as u64, 33, 4, 0, 0, 0]), Ok(-22));
+        assert_eq!(space.msync_probe([short as u64, 32, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([short as u64, 32, 0, 0, 0, 0]), Ok(0));
+        drop(table);
+        let mut next = Descriptors::new();
+        next.attach_test_volume(File::open(&root).unwrap(), u32::MAX);
+        next.grant_search_index().unwrap();
+        let wal = next.volume_open(INDEX, 2, 0).unwrap().unwrap() as i32;
+        assert!(wal >= 3 && next.mapping_source(wal).is_none());
+        let mut artd = Descriptors::new();
+        artd.attach_test_apk_reader(File::open(&root).unwrap());
+        assert!(artd.grant_search_index().is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn recovery_index_close_releases_posix_locks_across_processes() {
         use crate::platforms::private_files::{LockKind, RecordLock};
         use crate::subsystems::linux::memory::AddressSpace;

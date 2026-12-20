@@ -38,11 +38,18 @@ pub(in crate::subsystems::linux) struct FileMapping {
     pub name: Arc<[u8]>,
 }
 
-/// One admitted shared writable SQLite index view. Every fragment keeps the
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::subsystems::linux) enum IndexFormat {
+    Wal,
+    Icing,
+}
+
+/// One admitted shared writable index view. Every fragment keeps the
 /// volume writer lease, and the file may not shrink below `end`, until the
 /// last fragment is unmapped.
 #[derive(Debug)]
 pub(in crate::subsystems::linux) struct IndexPin {
+    pub(in crate::subsystems::linux) format: IndexFormat,
     pub(in crate::subsystems::linux) _lease: Arc<crate::platforms::memory::file::WriterLease>,
     pub(in crate::subsystems::linux) end: u64,
 }
