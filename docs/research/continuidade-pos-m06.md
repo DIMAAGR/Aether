@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G9.8d** sobre `a2dd7120`. [Posse do processo até a drenagem](../../tasks/evidencias/169/encerramento-g9.md), 646 aprovados e oito ignorados. G9.8 · cobrir perda do canal do worker antes de attach no domínio privado. G12 · ligar broker e admissão.
+
 20/12 · **G12.5o** sobre `7871133b`. [Reserva consumida pela abertura direta](../../tasks/evidencias/169/janelas-g12.md), 645 aprovados e oito ignorados. G9.8 · integrar o ciclo do processo com o atendimento da atividade, preservando a recusa de saída prematura. Ligar o broker com reserva em G12.
 
 20/12 · **G12.5n** sobre `93d660d0`. [Reserva de janela antes do PID](../../tasks/evidencias/169/janelas-g12.md), 645 aprovados e oito ignorados. G12.5o · consumir a reserva e o plano juntos na abertura direta.

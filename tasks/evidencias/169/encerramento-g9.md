@@ -21,3 +21,9 @@ Um pipe privado por lançamento leva um único pedido de encerramento ao laço B
 O modelo de encerramento entrega uma confirmação de destruição vinculada ao PID e à sequência de início. A autoridade é consumida. Um filho local /bin/sleep resistiu às recusas por PID e sequência errados, teve SIGTERM verificado na operação correta e não foi aceito novamente. Reutiliza terminate_and_wait, com prazo de 12 s. A prova combina o aviso final capturado com um filho de laboratório. A operação ainda aguarda o supervisor QuickCore em G12 e não substitui o controle da referência. Os quatro comandos iniciaram em 19/12.
 
 20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (607 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 235908.Kw8xi3z4, 235908.7pOD9TSG, 235946.Tzze3gJU e 235955.vbW1GE7x. Saídas zero. Sem boot ou aceite.
+
+## Posse do processo até a drenagem (G9.8d)
+
+A abertura direta entrega processo, app e atividade juntos e só admite saída ordenada com a confirmação da mesma geração. A autoridade confere o filho antes do registro e ao entregar a capacidade de encerramento. O teste usa /bin/sleep, NOTE_EXIT e um par privado para distinguir PID e sequência divergentes, morte anterior e EOF na resposta ao registro. Nenhum deles anuncia prontidão. O guarda coleta o filho em falhas. Falta ligar ao domínio em produção.
+
+20/12/2026 · Etapa C, evidence-run (hora local). Na ordem rustfmt do recorte, cargo test --release --features keystore --lib (646 passaram e oito ignorados), Clippy release all-targets com e sem keystore (-D warnings). Identificadores 081039.YzOlY8FX, 081039.Zf1ymxsE, 081102.9fOhUGLe e 081109.Vomh6tEW. Saídas zero. Sem boot ou aceite.

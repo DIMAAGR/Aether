@@ -7,7 +7,7 @@ use super::{
 };
 use crate::android::{
     activity::{
-        authority::{Start, WindowReservation, initial_launch},
+        authority::{FinishRequest, Start, WindowReservation, initial_launch},
         bind::BindApplication,
         configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
         transaction::LaunchActivity,
@@ -351,7 +351,7 @@ impl PreparedWorker {
     }
 }
 
-pub(super) struct Worker {
+struct Worker {
     sequence: u64,
     child: Running,
 }
@@ -377,7 +377,7 @@ impl Worker {
         not(test),
         expect(dead_code, reason = "QuickCore worker composition AET-169 G12")
     )]
-    pub(super) fn stop_after_drain(
+    fn stop_after_drain(
         &mut self,
         drained: crate::android::activity::authority::DrainedActivity,
     ) -> io::Result<()> {
@@ -458,7 +458,7 @@ impl ReservedLaunch<'_> {
         witness: install_receipt::Registered,
         trace: bool,
         endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream)>,
-    ) -> io::Result<(Worker, Start)> {
+    ) -> io::Result<RunningActivity> {
         let Self { launch, windows } = self;
         windows.configuration()?;
         let app = launch.code.app();
@@ -494,7 +494,45 @@ impl ReservedLaunch<'_> {
         // The hosted product currently has no animation disable policy.
         // Running reaps the child if the compositor disappeared meanwhile.
         start.bind_windows(windows, false)?;
-        Ok((worker, start))
+        Ok(RunningActivity { worker, start, app })
+    }
+}
+
+/// Keep the child guard with its one activity until the endpoint drains.
+/// An error drops the guard without acknowledging an orderly shutdown.
+pub(super) struct RunningActivity {
+    worker: Worker,
+    start: Start,
+    app: AdmittedApp,
+}
+
+impl RunningActivity {
+    #[cfg_attr(not(test), expect(dead_code, reason = "G12 visual supervisor"))]
+    pub(super) fn serve(
+        mut self,
+        channel: UnixStream,
+        compositor_timeout: Duration,
+        drain_timeout: Duration,
+        ready: impl FnOnce(u32, FinishRequest) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let pid = self.worker.child.0.id();
+        if pid != self.start.pid
+            || i64::try_from(self.worker.sequence).ok() != Some(self.start.start_seq)
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.worker.require_live()?;
+        let drained = self.start.serve_visual(
+            channel,
+            self.app,
+            compositor_timeout,
+            drain_timeout,
+            |finish| {
+                self.worker.require_live()?;
+                ready(pid, finish)
+            },
+        )?;
+        self.worker.stop_after_drain(drained)
     }
 }
 
@@ -789,6 +827,61 @@ mod tests {
         client.read_exact(&mut status)?;
         assert_eq!(i32::from_le_bytes(status), -libc::SIGTERM);
         monitor.join().unwrap()
+    }
+
+    #[test]
+    fn failed_activity_opening_reaps_the_worker_without_announcing_it() -> io::Result<()> {
+        use io::ErrorKind::{NotConnected, PermissionDenied, UnexpectedEof};
+        let timeout = Duration::from_secs(2);
+        let app = VisualFixture::Counter.app();
+        for (wrong_pid, seq, dead, expected) in [
+            (true, 11, false, PermissionDenied),
+            (false, 12, false, PermissionDenied),
+            (false, 11, true, NotConnected),
+            (false, 11, false, UnexpectedEof),
+        ] {
+            let mut worker = sleeper(11).spawn()?;
+            let pid = worker.child.0.id();
+            let queue = crate::platforms::fd_events::ReadQueue::new()?;
+            assert!(
+                process::watch_child(
+                    &queue,
+                    &mut worker.child.0,
+                    std::time::Instant::now(),
+                    timeout
+                )?
+                .is_none()
+            );
+            if dead {
+                worker.child.0.kill()?;
+                worker.child.0.wait()?;
+            }
+            let mut start = crate::android::activity::authority::captured_start();
+            start.pid = pid + u32::from(wrong_pid);
+            start.start_seq = seq;
+            start.bind.services.clear();
+            let mut display =
+                crate::display::private_display(DisplayConfiguration::new(1080, 2400, 420)?)?;
+            start.prepare_windows(app, &mut display, false)?;
+            let (channel, mut peer) = UnixStream::pair()?;
+            peer.shutdown(std::net::Shutdown::Write)?;
+            peer.set_read_timeout(Some(timeout))?;
+            let running = RunningActivity { worker, start, app };
+            let error = running
+                .serve(channel, timeout, timeout, |_, _| panic!("not ready"))
+                .unwrap_err();
+            assert_eq!(error.kind(), expected, "{error:?}");
+            if expected == UnexpectedEof {
+                let mut identity = [0; 4];
+                std::io::Read::read_exact(&mut peer, &mut identity)?;
+                assert_eq!(u32::from_le_bytes(identity), std::process::id());
+            } else {
+                assert_eq!(std::io::Read::read(&mut peer, &mut [0])?, 0);
+            }
+            assert!(display.windows.take().unwrap().registered.send(()).is_err());
+            assert_eq!(queue.wait(1, Some(timeout))?[0].exit_pid, Some(pid));
+        }
+        Ok(())
     }
 
     #[test]
