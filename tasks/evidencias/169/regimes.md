@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 80
+
+[CLI e dashboard](../043/cli.md) em 0.10.3. Inclui a autorização de mapeamentos do índice do AppSearch em G11.13b/c, a resposta de display sob demanda em G10.3af e as contagens por sessão do --bench (G12.2ai). Sem mudança de regime ou concessão de prioridade.
+
 ## Build 79
 
 [CLI e dashboard](../043/cli.md) em 0.10.2. Correção PATCH da inicialização gerenciada do 78, INetd 14 sem upstream e fstatfs do APEX AppSearch. [G11.12c e G11.13a](../169/hibrido-g11.md). Icing ainda encontra EBADF ao mapear o índice. Sem aceite funcional.
