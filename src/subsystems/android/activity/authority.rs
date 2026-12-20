@@ -136,6 +136,33 @@ pub(crate) struct Start {
 }
 
 impl Start {
+    /// Information available before spawning the app or issuing endpoints.
+    pub(crate) fn check_visual(
+        app: AdmittedApp,
+        bind: &BindApplication,
+        launch: &LaunchActivity,
+        provider: &ProviderInfo,
+        permissions: &Permissions,
+    ) -> io::Result<()> {
+        let uid = FixturePrincipal::VisualProbe(app).uid();
+        if !bind.services.is_empty() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if bind.package_name != app.package()
+            || !valid_application(uid, bind, launch)
+            || !permissions.installed_for(uid, app.package())
+            || bind.info.target_sdk_version != i32::from(app.target_sdk())
+            || launch.info.component.application.target_sdk_version != bind.info.target_sdk_version
+            || launch.info.component.item.name.as_deref() != Some(app.launcher())
+            || !launch.info.component.enabled
+            || !launch.info.component.exported
+            || provider.authority.as_deref() != Some("settings")
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
     /// Hosted visual worker with the pinned preinstalled font assets. r1
     /// Typeface.setSystemFontMap(null) constructs the map in the app. Do
     /// not import a reference FD or Binder handles from another domain.
@@ -149,15 +176,10 @@ impl Start {
         permissions: Permissions,
     ) -> io::Result<Self> {
         let start_seq = i64::try_from(sequence).map_err(|_| io::ErrorKind::InvalidInput)?;
-        if start_seq == 0 || pid == 0 || !bind.services.is_empty() {
+        if start_seq == 0 || pid == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        if bind.info.target_sdk_version != i32::from(app.target_sdk())
-            || launch.info.component.item.name.as_deref() != Some(app.launcher())
-            || settings.0.authority.as_deref() != Some("settings")
-        {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+        Self::check_visual(app, &bind, &launch, &settings.0, &permissions)?;
         let start = Self {
             uid: FixturePrincipal::VisualProbe(app).uid(),
             pid,
@@ -291,29 +313,30 @@ impl Start {
     }
 
     pub(crate) fn valid_target(&self) -> bool {
-        // This launch profile has no isolated or SDK sandbox process. Do
-        // not deliver an ordinary app's cached services to another identity.
-        let bind = &self.bind;
-        let launch = &self.launch;
-        let component = &launch.info.component;
-        let same_target = launch
-            .intent
-            .component
-            .as_ref()
-            .is_some_and(|(pkg, class)| {
-                pkg == &bind.package_name
-                    && !class.is_empty()
-                    && component.item.name.as_ref() == Some(class)
-            });
-        self.pid != 0
-            && app_info::APPLICATION_UIDS.contains(&self.uid)
-            && u32::try_from(bind.info.uid).ok() == Some(self.uid)
-            && bind.info.item.package_name.as_deref() == Some(&bind.package_name)
-            && component.application.uid == bind.info.uid
-            && component.application.item.package_name == bind.info.item.package_name
-            && component.item.package_name == bind.info.item.package_name
-            && same_target
+        self.pid != 0 && valid_application(self.uid, &self.bind, &self.launch)
     }
+}
+
+// This profile has no isolated or SDK sandbox process. Check the application
+// before acquiring a PID as well as when serving the live process.
+fn valid_application(uid: u32, bind: &BindApplication, launch: &LaunchActivity) -> bool {
+    let component = &launch.info.component;
+    let same_target = launch
+        .intent
+        .component
+        .as_ref()
+        .is_some_and(|(pkg, class)| {
+            pkg == &bind.package_name
+                && !class.is_empty()
+                && component.item.name.as_ref() == Some(class)
+        });
+    app_info::APPLICATION_UIDS.contains(&uid)
+        && u32::try_from(bind.info.uid).ok() == Some(uid)
+        && bind.info.item.package_name.as_deref() == Some(&bind.package_name)
+        && component.application.uid == bind.info.uid
+        && component.application.item.package_name == bind.info.item.package_name
+        && component.item.package_name == bind.info.item.package_name
+        && same_target
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

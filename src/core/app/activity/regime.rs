@@ -227,6 +227,7 @@ pub(super) fn quickcore(
         session,
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
+    initial.check_worker(app)?;
     code.check_path(&lease.root, &state.code_path)?;
     if logs == LaunchLogs::Full {
         initial.log_plan();

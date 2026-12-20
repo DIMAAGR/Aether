@@ -179,10 +179,6 @@ pub(super) struct VisualProfile {
 
 /// The worker PID is unknown until spawn. No handles are valid before the
 /// activity endpoint is registered in this session.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "AET-169 G12 visual composition")
-)]
 pub(super) struct InitialActivity {
     bind: BindApplication,
     launch: LaunchActivity,
@@ -298,9 +294,20 @@ impl InitialActivity {
         );
     }
 
+    pub(super) fn check_worker(&self, app: AdmittedApp) -> io::Result<()> {
+        Start::check_visual(
+            app,
+            &self.bind,
+            &self.launch,
+            &self.settings.0,
+            &self.permissions,
+        )
+    }
+
     fn spawn(self, prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
         let app = prepared.app;
-        if self.bind.package_name != app.package() || !(1..1 << 63).contains(&prepared.sequence) {
+        self.check_worker(app)?;
+        if !(1..1 << 63).contains(&prepared.sequence) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let mut worker = prepared.spawn()?;
@@ -559,6 +566,26 @@ mod tests {
         assert!(
             (elapsed..=now(process::Clock::BootTime)?).contains(&initial.bind.start_elapsed_millis)
         );
+        // An invalid executable path would produce a spawn error if the check
+        // were delayed until Start::visual had an actual child PID.
+        for change in [
+            (|s: &mut InitialActivity| s.bind.info.uid += 1) as fn(&mut InitialActivity),
+            |s| s.launch.info.component.exported = false,
+            |s| s.launch.info.component.application.target_sdk_version += 1,
+            |s| s.launch.intent.component = None,
+            |s| s.settings.0.authority = None,
+            |s| s.permissions = Permissions::default(),
+        ] {
+            let mut invalid = prepare(original)?;
+            change(&mut invalid);
+            let command = PreparedWorker {
+                command: Command::new("/dev/null/app"),
+                ..sleeper(17)
+            };
+            assert!(
+                matches!(invalid.spawn(command), Err(e) if e.kind() == io::ErrorKind::PermissionDenied)
+            );
+        }
         let mut wrong = sleeper(17);
         wrong.app = VisualFixture::Input.app();
         assert!(prepare(original)?.spawn(wrong).is_err());

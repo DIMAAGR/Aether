@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Worker identity before spawn G12.2e (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Checked binding and launch identities before spawn, then the live PID at handoff. Invalid plans were rejected before command execution. 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
 ### AET-169 · Direct storage admission G12.2d (20/12/2026)
 
 [Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Kept the verified APK pinned and checked direct storage admission with a local installd witness. The managed proof remains required. The old dashboard orphan was stopped separately after rechecking its revoked terminal and absence of children (075011.cpEtOnyD). 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.

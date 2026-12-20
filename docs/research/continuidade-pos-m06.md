@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.2e** sobre `bd2c8201`. [Identidade antes da criação do processo](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.2f · consumir o plano com a admissão de dados e compor os endpoints privados sob demanda.
+
 20/12 · **G12.2d** sobre `418aba30`. [Admissão direta de armazenamento](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.2e · conferir a identidade completa antes do spawn e compor admissão, projeção e canais do worker.
 
 20/12 · **G12.4aa** sobre e4e13afa, [build 63](../../tasks/evidencias/169/regimes.md#build-63). Counter e Calculadora chegam ao plano sem processo. 643 testes de biblioteca, oito ignorados, mais um perfil e 29 do painel. Segue G12.2d para reaproveitar o testemunho de installd e as verificações de dados do app no caminho direto.

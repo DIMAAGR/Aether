@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G12.2e](../../tasks/evidencias/169/vinculo-g12.md) · A mesma verificação de identidade protege a preparação instalada, a fronteira anterior ao spawn e a construção da autoridade com PID real.
+
 [AET-169 · G12.2d](../../tasks/evidencias/169/vinculo-g12.md) · O APK fixado permanece aberto até o plano e a admissão direta exige o testemunho privado de installd além das identidades e rótulos de CE e DE.
 
 [G12.4aa](../../tasks/evidencias/169/regimes.md#build-63) · Alias com destino privado projetado para Calculadora. Counter direto preservado. Entrega e comparação em D.
