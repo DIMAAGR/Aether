@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 79 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.2 build 79. Managed startup fixes for tethering statistics and the AppSearch mount. 765 library tests passed with 18 skipped. CLI, dashboard, terminal and Clippy checks passed. No integrated validation.
+
 ### AET-169 · Publish the measured AppSearch mount for authenticated managed libraries (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The three verified native libraries now expose the same 120-byte statfs result as the checked reference. The managed collector reached frame submission but macOS was locked. Icing still failed to map the document index.

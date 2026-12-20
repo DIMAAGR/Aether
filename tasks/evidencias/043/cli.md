@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 79
+
+20/12/2026 · 0.10.2+79, ADR 078. Correção PATCH da inicialização gerenciada do 78, INetd 14 sem upstream e fstatfs do APEX AppSearch. [G11.12c e G11.13a](../169/hibrido-g11.md). Icing ainda encontra EBADF ao mapear o índice. Sem aceite funcional.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 190726.6viUnW0R (formatação), 190727.0woImZks (CLI 8), 190807.vIqh3CHT (AppSearch offline), 190807.jQeVdKMP e 190812.T9qVrjFH (build), 190819.hVD8N7VZ e Nmq16I1n (versões), 190820.xcS7RDae (PTY inclusive compacto e atualização ao vivo), 190827.BVsRB7FD (765 passaram, 18 ignorados), 190912.pgH1rXyb (perfil instalado), 190913.4ZwOCKwL e 190927.wV2qjwbZ (Clippy), 190935.WR8CeV8Y e 190939.VThLpoYG (dashboard 13 + 16 e Clippy). Sem boot ou medição de desempenho.
+
 ## Build 78
 
 20/12/2026 · 0.10.1+78, ADR 078. Correções compatíveis após 9d4bf036. G12.5ad.3 admite um diálogo central com foco e recibo de apresentação no QuickCore. G11.11–13 no servidor gerenciado, incluindo o provisionamento local do AppSearch. Limites de transição depois do desenho e prioridade de thread preservados. Pendente observar em D.

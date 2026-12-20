@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 79
+
+[CLI e dashboard](../043/cli.md) em 0.10.2. Correção PATCH da inicialização gerenciada do 78, INetd 14 sem upstream e fstatfs do APEX AppSearch. [G11.12c e G11.13a](../169/hibrido-g11.md). Icing ainda encontra EBADF ao mapear o índice. Sem aceite funcional.
+
 ## Build 78
 
 [CLI e dashboard](../043/cli.md) em 0.10.1. Correções compatíveis após 9d4bf036. G12.5ad.3 admite um diálogo central com foco e recibo de apresentação no QuickCore. G11.11–13 no servidor gerenciado, incluindo o provisionamento local do AppSearch. Limites de transição depois do desenho e prioridade de thread preservados. Pendente observar em D.
