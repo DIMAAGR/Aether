@@ -15,7 +15,8 @@ class Storage(unittest.TestCase):
             root = Path(folder).resolve()
             paths = []
             for i in range(13):
-                path = store.destination(root, "m06" if i % 2 else "m05", f"{i:010x}")
+                group = ("m05", "m06", "aet-169")[i % 3]
+                path = store.destination(root, group, f"{i:010x}")
                 path.mkdir()
                 paths.append(path)
                 if i == 1:
@@ -36,6 +37,8 @@ class Storage(unittest.TestCase):
             store.prune(root)
             self.assertTrue(paths[0].exists() and paths[1].exists() and other.exists())
             self.assertEqual(len(store.runs(root)), 13)
+            self.assertFalse(paths[2].exists())  # oldest eligible AET-169 run
+            self.assertTrue(paths[11].exists())
             self.assertEqual(store.failures(root), ["v6-counter"])
             (paths[-1] / "results.jsonl").write_text('{"name":"v6-input","status":"APPROVED"}\n')
             self.assertEqual(store.failures(root), [])

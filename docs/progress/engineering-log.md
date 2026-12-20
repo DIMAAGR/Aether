@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Record foreground HandlerThread behavior under a dedicated Android app UID (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). A standalone Android 15 app observed foreground nice 0 to −2 to 0, a Java child at 0 and the instrumentation creator unchanged at −8. Three parser tests and three retention tests passed. No Aether scheduling permission changed.
+
 ### AET-169 · Check managed offers against secondary service failures (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed manifest covers 17 B2 components. The offline checker now distinguishes publication, asynchronous AppSearch pruning failure and ADR 084 log failures. Five Rust tests, eight Python tests and both Clippy profiles passed.

@@ -226,3 +226,13 @@ Repetição seletiva 175710.0xZ0SqBB, 20261220-205710-keyboard-reference/keyboar
 192006.5fHF16Wv · Em cada captura G5 e G9, seis argumentos distintos em package 104. Em display 1, 13 chamadas para o display padrão com variação do primeiro campo de política e uma resposta de 476 bytes idêntica, sem objetos. DisplayManager mantém a configuração lógica imutável na sessão. O resize em surface_flinger/presentation.rs 548 altera a extensão apresentada. Materializar somente a primeira resposta válida e liberar junto dos callbacks. Toda solicitação continua validando interface, objetos, argumentos e fim. Cada Parcel de saída mantém sua própria cópia. Sem alteração de permissões ou promessa de ganho.
 
 Mac ARM64 192029.qonqerCH rustfmt, pmY2iUED 4/4 incluindo as 17 transações da captura e geometria alternativa, Clippy 192054.9R7rj9Am e 192059.f39XYqRw. Em D conferir contagem, apresentação, resize, tempo e memória. Se o display lógico passar a mudar, invalidar na mudança ou remover a retenção.
+
+## G10.3ag · Prioridade da própria HandlerThread
+
+20/12 · 220708, activity-probe.stderr 417–419. O r1 cria a thread em QueuedWork.java 107–108. HandlerThread.java 74–86 publica o Looper antes de android_util_Process.cpp 555, que encaminha a solicitação ao escalonador. No Aether threads/scheduling.rs 170–191 aceita no app só a própria prioridade padrão inalterada. Preservados ADR 021 e o controle EACCES de scheduler_probe.c 55.
+
+[Coletor](priority_reference.py) e [reprodução](../../../tests/differential/README.md#referência-de-prioridade-por-thread-aet-169-g103ag). JDK 25, build-tools 36.1.0, API 35 e referência de 16 KiB. APK próprio sem permissões, alinhado antes da assinatura temporária, SHA-256 272ed27e4c026f8b61463148505dcac301a4904a35f00583ea9fd4360f887368. O nome de teste não é queued-work-looper. Não usar nome como concessão.
+
+192557.JQRIF33R e 192614.QlYTB0bd iniciaram e conferiram a referência. 192640.oUhS842q expôs grupo ausente na rotação. 192653.inBgWEBz falhou antes da instalação, AVD já encerrado. Registrar os novos IDs canônicos de aet-169 nos dez lotes globais. Storage 3/3 192717.9gO5MzFU, controles do leitor 192735.4wbCrtjt e 192818.WD6LBc3K 3/3. Coleta única com AVD na mesma sessão de comando 192709.oz1heFv0, 192726.ILXNT4wD hashes, 192749.U18xzBLD, 192755.4o6FsAaL retirada. Confirmação offline com critérios de instalação, prioridade inicial e remoção 192818.1Of6XW8E.
+
+20261220-222749-267343f7d7, priority/probe.stdout, UID 10207, PID 3291. Criadora 3307 nice −8 antes e depois, HandlerThread 3308 0 → −2 → 0, filha Java 3309 em 0. CPU e cpuset foreground nas seis amostras. Não extrapolar para clone nativo nem confundir instrumentação com estado visual. Somente referência Android aprovada. A política de produção não mudou.

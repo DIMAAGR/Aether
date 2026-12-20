@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.probes.priority">
+    <application android:allowBackup="false" />
+    <instrumentation android:name=".PriorityProbe"
+        android:targetPackage="dev.aether.probes.priority" />
+</manifest>
