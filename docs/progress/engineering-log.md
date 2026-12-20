@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 76 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.3 build 76. 742 library tests passed with 17 ignored. One separately selected offline check, 7 CLI and 29 dashboard tests, PTY updates, formatting and Clippy passed. Keyboard, managed JNI and VINTF changes await D.
+
 ### AET-169 · Declare the managed altitude service in the framework VINTF inventory (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Added only Android r1’s altitude v2 declaration to managed framework inventories. Confirmed upstream XML, seven owner checks, 742 passing library tests with 17 ignored, formatting and both Clippy runs. Publication awaits D.

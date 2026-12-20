@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 76](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.9.3. Etapa C, 66/86. Sobre bc305a08. Teclado e G11.5–7 incluídos. Seguir na resolução dos módulos de rede e preservar os controles de entrada, janela e Activity.
+
 20/12 · **G11.7 · Declaração de altitude**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Inventário VINTF gerenciado agora declara altitude v2. Permanecem Network Stack e tethering, ambos com falha de resolução de módulo. Conferir pacotes antes de mudar o perfil.
 
 20/12 · **G11.6 · Propriedades sem HAL térmica**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). JNI canônico atualizado sem substituir o artefato de A0. Conferir a oferta em D. Próximo ponto é o fragmento VINTF de altitude r1.

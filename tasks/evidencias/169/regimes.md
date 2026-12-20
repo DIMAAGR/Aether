@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 76
+
+[CLI e dashboard](../043/cli.md) em 0.9.3. [Identidade e mapa do teclado](../169/operacoes-g10.md) no QuickCore. [Perfil gerenciado](../169/hibrido-g11.md) com JNI canônico 06b555c7 para SDR e propriedades sem HAL térmica, altitude v2 em VINTF. Boot real pendente em D.
+
 ## Build 75
 
 [CLI e dashboard](../043/cli.md) em 0.9.2. Registro do listener de dispositivos, observação do snapshot público de Settings e consulta de rastreamento sem IME no QuickCore. Verificar em D a abertura do menu do Fossify, a entrega de entrada e a limpeza nos três regimes.

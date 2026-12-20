@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 76
+
+20/12/2026 · 0.9.3+76, ADR 078. [Identidade e mapa do teclado](../169/operacoes-g10.md) no QuickCore. [Perfil gerenciado](../169/hibrido-g11.md) com JNI canônico 06b555c7 para SDR e propriedades sem HAL térmica, altitude v2 em VINTF. Boot real pendente em D.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 174839.3lrjbGNt (rustfmt), 174839.6Hqgt14e (7 CLI), 174901.jdUB1OZD e 174903.i6TSmSgY (dashboard e CLI), 174906.pdWUm1SY e 174906.FjXYIrvt (versões), 174907.A22UuDvk (PTY e atualizações), 174914.qphsAtdG (742 aprovados e 17 ignorados), 174947.jpCGCrSm (perfil de permissões offline entre os ignorados), 174948.1KPHOdQH e 175000.siARPLol (Clippy nos dois perfis), 175006.0zkBtijH (dashboard 13 + 16), 175009.VUioMOsA (Clippy dashboard). Sem boot ou medição de desempenho.
+
 ## Build 75
 
 20/12/2026 · 0.9.2+75, correção compatível pelo ADR 078. [Fachadas](../169/operacoes-g10.md) de input 24, content 1 e 2 e input_method 36. Permanecem em aberto o dispositivo virtual, a segunda janela e a transição após o desenho.
