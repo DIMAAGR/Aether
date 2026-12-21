@@ -282,3 +282,7 @@ No Darwin a solicitação da criadora não elevou a filha em G10.3ah. Não copia
 Oferta local vibrator_manager distinta de vibrator, fora do mapa comum. A autoridade exige sessão ativa, UID, SID e PID zerado do oneway. A fachada confere a atribuição contra o vínculo, sem reter a razão. No perfil sem atuador não há efeito físico, objeto, callback, resposta síncrona, thread, permissão ou HAL. Consultas de hardware e outros efeitos continuam sem suporte. Rever antes de expor um atuador. FirstUse distingue consulta de despacho.
 
 Rustfmt 214705.0BXpMqPw, release keystore --lib 214705.hjbKxz9B (788 passaram, 23 ignorados). Reprodução separada 214742.JCOFV6wt, AETHER_HAPTIC_REFERENCE no captures.txt fixado, teste captured_virtual_key_feedback -- --ignored. Clippy release --all-targets -D warnings com e sem keystore 214742.crUBU8yo e 214753.nBpnkeC7. Integração e comparação pendentes.
+
+## G7.5a · Descoberta por consumidor de AppOps
+
+20/12 · [Permissões G7](permissoes-g7.md). Dez sessões QuickCore com 20 consultas sem Binder; seis SystemServer com oferta. Nenhum despacho do Counter ou da Calculator para IAppOpsService nas dezesseis sessões selecionadas pelo contador completo. FirstUse agora reconhece appops, sem oferta nem concessão. 220646.rDuD6GmB, 220851.rMYyacXA; lote local 221533.ukc8EPIx com 795 aprovados, 25 ignorados e Clippy 221645.d36MBfuD e 221656.6BtQlAHE. G7.5 permanece aberta para o primeiro consumidor efetivo.

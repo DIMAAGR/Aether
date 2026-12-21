@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Observe AppOps discovery without admitting an operation (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Added consumer-scoped AppOps discovery after inspecting the retained transaction counters. No AppOps policy or operation was enabled. Grouped release tests and both Clippy profiles passed.
+
 ### AET-169 · Match the QuickCore facade profile to the benchmark build (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Benchmark ownership checks now use the recorded build to require the current vibrator_manager facade while retaining historical profiles. All 44 local instrumentation tests passed.
