@@ -147,7 +147,7 @@ def reference(path, client=CLIENT, queries=QUERIES):
         require("Success" in run("uninstall", *adb, "uninstall", PACKAGE).splitlines(), "fixture removal failed")
 
 
-def hosted(path, store, query_capture=False, client=CLIENT, pin=PIN, queries=QUERIES):
+def hosted(path, store, query_capture=False, client=CLIENT, pin=PIN, queries=QUERIES, recovery=False):
     path.mkdir(mode=0o700)
     require(not store.exists(), "fresh own fixture volume expected")
     provision = [sys.executable, HERE / "binder-domain.py", *(ROOT / "src/core/app/activity.args").read_text().split(),
@@ -165,6 +165,13 @@ def hosted(path, store, query_capture=False, client=CLIENT, pin=PIN, queries=QUE
             break
     else:
         raise ValueError("unstable preparation")
+    if recovery:
+        require(custody(store) == initial, "own volume changed before recovery control")
+        command(path / "recovery-stage", ["env", "AETHER_TEST_OWN_RECOVERY_LOT=" + path.parent.name,
+                "cargo", "test", "--features", "counter-audit", "--lib", "stage_owned_restrictions_recovery",
+                "--", "--ignored", "--nocapture"])
+        require("own restrictions interrupted: backup only" in (path / "recovery-stage/stdout.log").read_text(),
+                "missing interruption proof")
     case = path / "direct"
     capture = ["AETHER_TEST_BINDER_CAPTURE=android.ui.ISurfaceComposer:8"]
     if query_capture:
@@ -184,6 +191,10 @@ def hosted(path, store, query_capture=False, client=CLIENT, pin=PIN, queries=QUE
     pid, = [e["pid"] for e in events if e["event"] == "worker.activity-probe.started"]
     report((logs / "activity-probe.stderr").read_text(), pid, queries)
     require(not batch.fatal(case), "fatal hosted case")
+    if recovery:
+        require("Need to read from backup package restrictions file" in (logs / "managed.stderr").read_text(),
+                "original PackageManager did not report backup recovery")
+        require(any(e["event"] == "user.login.committed" for e in events), "protected records not committed")
     if query_capture:
         print(f"{verify_query_wire((logs / 'authority.stderr').read_text())} own read-only wire pairs verified", flush=True)
 
@@ -191,11 +202,14 @@ def hosted(path, store, query_capture=False, client=CLIENT, pin=PIN, queries=QUE
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("reference", "hosted"))
+    parser.add_argument("--recovery-control", action="store_true", help="stage an interrupted write on a new own denials volume")
     parser.add_argument("--variant", choices=("services", "denials"), default="services")
     parser.add_argument("--query-capture", action="store_true", help="capture only the own historical Activity SDK queries")
     args = parser.parse_args()
     if args.query_capture and (args.mode != "hosted" or args.variant != "services"):
         parser.error("query capture requires the own hosted services variant")
+    if args.recovery_control and (args.mode != "hosted" or args.variant != "denials"):
+        parser.error("recovery control requires a new own hosted denials volume")
     client = WORK / f"aet169-{args.variant}-own-client"
     pins = dict((name, digest) for digest, name in map(str.split,
                 (ROOT / f"tests/fixtures/activity-probe-{args.variant}/sha256.lock").read_text().splitlines()))
@@ -204,12 +218,14 @@ if __name__ == "__main__":
     if args.mode == "hosted":
         require(hashlib.sha256((client / "classes.dex").read_bytes()).hexdigest() == INSTALLER_PIN, "installer client differs")
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
-    store = WORK / (f"aet169-{args.variant}-volume-" + directory.name)
+    kind = "denials-recovery" if args.recovery_control else args.variant
+    store = WORK / (f"aet169-{kind}-volume-" + directory.name)
     def collect(path):
-        (path.parent / ".keep").write_text(f"AET-169 own ActivityProbe SDK {args.variant} queries\n")
+        label = "denials recovery control" if args.recovery_control else f"{args.variant} queries"
+        (path.parent / ".keep").write_text(f"AET-169 own ActivityProbe SDK {label}\n")
         if args.mode == "reference":
             reference(path, client, queries)
         else:
-            hosted(path, store, args.query_capture, client, pin, queries)
-    case = batch.Case(f"{args.variant}-activity-{args.mode}", "AET-169", "Own historical ActivityProbe SDK queries", collect)
+            hosted(path, store, args.query_capture, client, pin, queries, args.recovery_control)
+    case = batch.Case("denials-recovery-hosted" if args.recovery_control else f"{args.variant}-activity-{args.mode}", "AET-169", "Own historical ActivityProbe SDK queries", collect)
     sys.exit(batch.run([[case]], directory, workers=1))

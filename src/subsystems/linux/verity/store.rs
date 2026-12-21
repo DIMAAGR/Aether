@@ -397,6 +397,24 @@ impl IntegrityEnvironment {
         Ok(())
     }
 
+    /// The original PackageManager can read this authenticated backup on a
+    /// cold boot. It is not a committed primary/reserve pair.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn has_only_backup(
+        &self,
+        name: &[u8],
+        reserve: &[u8],
+        backup: &[u8],
+        mode: u32,
+    ) -> bool {
+        !self.entries.contains_key(name)
+            && !self.entries.contains_key(reserve)
+            && self
+                .entries
+                .get(backup)
+                .is_some_and(|record| record.mode == mode)
+    }
+
     /// Replace an existing, consistent pair in one generation. The owner
     /// must hold the volume lease and authorize the namespace. Never create
     /// a missing replica or disturb an in-flight recovery.
@@ -466,6 +484,116 @@ mod tests {
         }
     }
 
+    // The runner creates this exact own LAB volume and reaches this step only
+    // after preparation has released its lease. Never accept an external path
+    // or a completed lot as the target of this interruption control.
+    #[cfg(feature = "keystore")]
+    #[test]
+    #[ignore = "own uncached historical recovery lot only"]
+    fn stage_owned_restrictions_recovery() -> io::Result<()> {
+        use std::{io::Read, path::Path};
+        let lot = std::env::var("AETHER_TEST_OWN_RECOVERY_LOT").map_err(|_| invalid())?;
+        let stamp = lot.as_bytes();
+        assert!(stamp.len() == 26 && stamp[8] == b'-' && stamp[15] == b'-');
+        assert!(stamp[..8].iter().all(u8::is_ascii_digit));
+        assert!(stamp[9..15].iter().all(u8::is_ascii_digit));
+        assert!(
+            stamp[16..]
+                .iter()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        );
+        let work = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/differential");
+        assert_eq!(work.canonicalize()?, work);
+        let lot_dir = work.join("suites/aet-169").join(&lot);
+        assert_eq!(lot_dir.canonicalize()?, lot_dir);
+        assert_eq!(
+            fs::read_to_string(lot_dir.join(".keep"))?,
+            "AET-169 own ActivityProbe SDK denials recovery control\n"
+        );
+        let case = lot_dir.join("denials-recovery-hosted");
+        assert_eq!(case.canonicalize()?, case);
+        assert_eq!(fs::read_to_string(case.join("provision/exit.txt"))?, "0\n");
+        assert!(case.join("recovery-stage").is_dir() && !case.join("direct").exists());
+        let root = native::open_directory(
+            &File::open(&work)?,
+            format!("aet169-denials-recovery-volume-{lot}").as_bytes(),
+        )?;
+        memory::file::lock_exclusive(root.as_fd())?;
+        let data = native::open_directory(&root, b"data")?;
+        let apps = native::open_directory(&data, b"app")?;
+        let mut own_apk = None;
+        for (bucket, directory) in native::entries(&apps)? {
+            if !directory || !bucket.starts_with(b"~~") {
+                continue;
+            }
+            let bucket = native::open_directory(&apps, &bucket)?;
+            for (name, directory) in native::entries(&bucket)? {
+                if !name.starts_with(b"dev.aether.activityprobe-") {
+                    continue;
+                }
+                assert!(directory && own_apk.is_none());
+                let package = native::open_directory(&bucket, &name)?;
+                own_apk = Some(native::open(&package, b"base.apk", true, false, false)?);
+            }
+        }
+        let mut apk = Vec::new();
+        let file = own_apk.ok_or_else(invalid)?;
+        assert!(file.metadata()?.is_file() && file.metadata()?.len() <= 16 * 1024 * 1024);
+        file.take(16 * 1024 * 1024 + 1).read_to_end(&mut apk)?;
+        let pin = include_str!("../../../../tests/fixtures/activity-probe-denials/sha256.lock")
+            .lines()
+            .find_map(|line| line.strip_suffix(" signed"))
+            .ok_or_else(invalid)?;
+        assert_eq!(hex(&Sha256::digest(&apk)), pin.as_bytes());
+        let (identity, _) = read_object(&root, b"identity", 16)?;
+        let id = identity.try_into().map_err(|_| invalid())?;
+        let mut store = IntegrityEnvironment::open(
+            native::open_directory(&root, b"anchor")?,
+            native::open_directory(&root, b"objects")?,
+            id,
+        )?;
+        const PACKAGES: &[u8] = b"/data/system/packages.xml";
+        const MAIN: &[u8] = b"/data/system/users/0/package-restrictions.xml";
+        const RESERVE: &[u8] = b"/data/system/users/0/package-restrictions.xml.reservecopy";
+        const BACKUP: &[u8] = b"/data/system/users/0/package-restrictions-backup.xml";
+        let check_packages = |store: &IntegrityEnvironment| {
+            store.check_replicas(
+                PACKAGES,
+                b"/data/system/packages.xml.reservecopy",
+                b"/data/system/packages-backup.xml",
+                0o660,
+            )
+        };
+        check_packages(&store)?;
+        store.check_replicas(MAIN, RESERVE, BACKUP, 0o660)?;
+        let old = store.read(MAIN)?;
+        let packages = store.read(PACKAGES)?;
+        assert!(old.starts_with(b"ABX\0") && packages.starts_with(b"ABX\0"));
+        let generation = store.generation;
+        // The same two committed name transitions as ResilientAtomicFile's
+        // startWrite. Do not write or change any record contents.
+        store.change_name(MAIN, Some(BACKUP))?;
+        store.change_name(RESERVE, None)?;
+        assert_eq!(store.generation, generation + 2);
+        assert_eq!(store.read(BACKUP)?, old);
+        assert_eq!(store.entries[BACKUP].mode, 0o660);
+        assert_eq!(
+            store.read(MAIN).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            store.read(RESERVE).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert!(store.check_replicas(MAIN, RESERVE, BACKUP, 0o660).is_err());
+        check_packages(&store)?;
+        assert_eq!(store.read(PACKAGES)?, packages);
+        println!(
+            "own restrictions interrupted: backup only; two generations; packages pair intact"
+        );
+        Ok(())
+    }
+
     #[cfg(feature = "keystore")]
     #[test]
     fn first_generation_requires_disjoint_pairs_and_clean_storage() -> io::Result<()> {
@@ -503,6 +631,32 @@ mod tests {
             .is_err()
         );
         assert!(native::entries(&dirty.dir("anchor"))?.is_empty());
+        Ok(())
+    }
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn only_backup_is_read_only_and_never_a_complete_pair() -> io::Result<()> {
+        let fixture = Fixture::new();
+        let mut store = fixture.create()?;
+        let (main, reserve, backup) = (
+            b"/test.xml".as_slice(),
+            b"/test.xml.reservecopy".as_slice(),
+            b"/test-backup.xml".as_slice(),
+        );
+        assert!(!store.has_only_backup(main, reserve, backup, 0o660));
+        store.replace(main, b"old", 0o660)?;
+        store.replace(reserve, b"old", 0o660)?;
+        store.check_replicas(main, reserve, backup, 0o660)?;
+        store.change_name(main, Some(backup))?;
+        assert!(!store.has_only_backup(main, reserve, backup, 0o660));
+        store.change_name(reserve, None)?;
+        let generation = store.generation;
+        assert!(store.has_only_backup(main, reserve, backup, 0o660));
+        assert!(store.check_replicas(main, reserve, backup, 0o660).is_err());
+        assert!(!store.has_only_backup(main, reserve, backup, 0o600));
+        assert_eq!(store.generation, generation);
+        assert_eq!(store.read(backup)?, b"old");
         Ok(())
     }
 

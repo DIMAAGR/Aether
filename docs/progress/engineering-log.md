@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-125 / AET-149 · Authenticated interrupted package restrictions and cold cache recovery (21/12/2026)
+
+[Recovery](../../tasks/evidencias/149/recuperacao-pm.md) `054643.vnz8CxRm` own historical 1/1 after verified backup-only staging; original PM read backup, SDK eight and seven lifecycle events, protected pairs committed, 42 reaped/fatal0. Original cache-only cold recovery route passes package-cache 8 plus store 6, exact archived Counter read-only `055447.B6jgUgdO` 1/1 authenticated, ABX/codePath match, framework cache cold, unchanged head; same archive rejected without original opening code. Clippy both, release `055457.73DgalBn`. Installed visual run and M00 pending.
+
 ### AET-169 · Historical permissioned-read SDK equivalence (21/12/2026)
 
 [R6b](../../tasks/evidencias/169/consumidores-g10.md#r6b--planejamento-de-comparação-histórica-com-o-mesmo-apk-2112) own signed ActivityProbe 0c4a65d1… reference `053734.txg1xdQS` and historical `053742.ZcRMaZQ1` both 1/1, eight equal observations, seven lifecycle events, five denied permissions/app-op3, Location and DropBox denied/UsageStats empty twice. Historical 42 reaped/zero SIGKILL/fatal, custody and withdrawal verified. Unsigned reproduced, R5 pin unchanged, tests 4+3. No new QuickCore offer.

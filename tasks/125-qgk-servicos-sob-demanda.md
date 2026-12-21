@@ -361,6 +361,8 @@ O lote local 28cebb004e passou 4/4 e o Rust 180815.rowKxVpD passou 13/13. O prim
 
 Hello temporário 181117.5jv5TZIu passou, 73,15 s totais com instalação, três preparações do usuário, execução e retenção de 3 s. Houve pedidos reais de gravação nas quatro retiradas diretas. A sessão 067cd9dfb8989e5e455d59dd0ca21e79 recebeu o desbloqueio, observou pausa, parada e destruição, concluiu a escrita e não deixou o diretório temporário. O custo de estabilização do primeiro usuário continua pendente.
 
+**21/12 · [Recuperação de escrita interrompida](evidencias/149/recuperacao-pm.md).** A releitura do manifesto do Counter preservado mostrou restrições backup-only; packages íntegro. Controle próprio histórico 1/1 recuperou ambos pares e sete eventos, 42 recolhidos/fatal0. Cache frio de abertura original implementado para estado autenticado e codePath fixado; exemplar arquivado 1/1 read-only, 8/6 testes. `check_replicas` permanece critério de pares; visual e M00 pendentes.
+
 ### Uma verificação de assinatura por instalação visual
 
 O Hello de 181117.5jv5TZIu executou quatro verificações completas do mesmo APK via apksigner, uma no ingresso e três na preparação sem worker. Mover as preparações hospedadas para o registro de código instalado verificado pelo Core. Nenhum canal de admissão ou geração nessa fase. Manter apksigner e a comparação ZIP no ingresso e controle LAB. Matriz antes da execução. Negar sem base.apk, com digest alterado, registro curto, tupla alheia ou byte adicional. Verificar CLI Hello temporária completa, identidade, desbloqueio, encerramento e número de verificações independentes. Confirmar M00 no fechamento do recorte.

@@ -131,7 +131,7 @@ impl Setup {
             &self.installed,
             &self.version,
         )?;
-        let result = decisions.cache_decision(&self.volume, self.owner, logs)?;
+        let result = decisions.cache_decision(&self.volume, self.owner, logs, None)?;
         verify_owner(store, &self.volume, &self.owner)?;
         let after = self.installed.metadata()?;
         if same_version(&current, &after).is_err() {
@@ -320,6 +320,7 @@ impl Pending {
         owner: [u8; 16],
         logs: &Path,
         cold: bool,
+        recovery_code: Option<&visual_request::InstalledCode>,
     ) -> io::Result<[u8; 2]> {
         self.check(logs)?;
         let cache = if cold {
@@ -327,10 +328,28 @@ impl Pending {
         } else {
             optional(cache_dir(volume).map(Some))?
         };
-        self.publish(logs, cache.as_ref(), || match &cache {
-            Some(cache) => framework_status(volume, owner, cache),
-            None => Ok(0),
-        })
+        let decision = match &cache {
+            Some(cache) => framework_status(volume, owner, cache, recovery_code)?,
+            None => FrameworkCache::Regular(0),
+        };
+        self.publish_decision(logs, cache.as_ref(), decision)
+    }
+
+    fn publish_decision(
+        self,
+        logs: &Path,
+        cache: Option<&File>,
+        decision: FrameworkCache,
+    ) -> io::Result<[u8; 2]> {
+        match decision {
+            FrameworkCache::Regular(status) => self.publish(logs, cache, || Ok(status)),
+            FrameworkCache::ColdRecovery => {
+                eprintln!(
+                    "package-cache: authenticated restrictions backup, original cold recovery"
+                );
+                self.publish(logs, None, || Ok(0))
+            }
+        }
     }
 
     fn publish(
@@ -397,30 +416,38 @@ fn optional<T: Default>(result: io::Result<T>) -> io::Result<T> {
     }
 }
 
-/// Verified package store, with the same replica and recovery constraints
-/// for both the original package cache and QuickCore admission.
-fn verified_store(volume: &File, owner: [u8; 16]) -> io::Result<IntegrityEnvironment> {
-    let store = IntegrityEnvironment::open(
+const PACKAGES: &[u8] = b"/data/system/packages.xml";
+const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
+const PACKAGE_REPLICAS: [(&[u8], &[u8], &[u8]); 2] = [
+    (
+        PACKAGES,
+        b"/data/system/packages.xml.reservecopy",
+        b"/data/system/packages-backup.xml",
+    ),
+    (
+        RESTRICTIONS,
+        b"/data/system/users/0/package-restrictions.xml.reservecopy",
+        b"/data/system/users/0/package-restrictions-backup.xml",
+    ),
+];
+
+fn open_store(volume: &File, owner: [u8; 16]) -> io::Result<IntegrityEnvironment> {
+    IntegrityEnvironment::open(
         private_files::open_directory(volume, b"anchor")?,
         private_files::open_directory(volume, b"objects")?,
         owner,
-    )?;
-    for base in [
-        "/data/system/packages",
-        "/data/system/users/0/package-restrictions",
-    ] {
-        store.check_replicas(
-            format!("{base}.xml").as_bytes(),
-            format!("{base}.xml.reservecopy").as_bytes(),
-            format!("{base}-backup.xml").as_bytes(),
-            0o660,
-        )?;
+    )
+}
+
+/// Verified package store, with the same replica constraints for QuickCore
+/// admission and reading a completed package transaction.
+fn verified_store(volume: &File, owner: [u8; 16]) -> io::Result<IntegrityEnvironment> {
+    let store = open_store(volume, owner)?;
+    for (name, reserve, backup) in PACKAGE_REPLICAS {
+        store.check_replicas(name, reserve, backup, 0o660)?;
     }
     Ok(store)
 }
-
-const PACKAGES: &[u8] = b"/data/system/packages.xml";
-const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
 
 /// On a new lease only. No path supplied by the CLI contributes a component
 /// of /data/app. The two random names are shared with the settings writer.
@@ -689,18 +716,51 @@ fn commit_component_use(
     )
 }
 
-fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result<bool> {
-    let time = settings::framework_time(
-        &verified_store(volume, owner)?.read(b"/data/system/packages.xml")?,
-    )?;
-    let millis = modified
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| INVALID)?
-        .as_millis();
-    Ok(time.map(u128::from) == Some(millis))
+enum FrameworkCache {
+    Regular(u8),
+    ColdRecovery,
 }
 
-fn framework_status(volume: &File, owner: [u8; 16], cache: &File) -> io::Result<u8> {
+fn cold_recovery_needed(
+    store: &IntegrityEnvironment,
+    recover_restrictions: bool,
+) -> io::Result<bool> {
+    let [
+        (packages, package_reserve, package_backup),
+        (restrictions, reserve, backup),
+    ] = PACKAGE_REPLICAS;
+    store.check_replicas(packages, package_reserve, package_backup, 0o660)?;
+    match store.check_replicas(restrictions, reserve, backup, 0o660) {
+        Ok(()) => Ok(false),
+        Err(_)
+            if recover_restrictions
+                && store.has_only_backup(restrictions, reserve, backup, 0o660) =>
+        {
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn recovery_launch_state(
+    store: &IntegrityEnvironment,
+    app: AdmittedApp,
+) -> io::Result<settings::LaunchState> {
+    settings::package_state(
+        &store.read(PACKAGES)?,
+        &store.read(PACKAGE_REPLICAS[1].2)?,
+        app.package(),
+        app.version(),
+        app.target_sdk(),
+    )
+}
+
+fn framework_status(
+    volume: &File,
+    owner: [u8; 16],
+    cache: &File,
+    recovery_code: Option<&visual_request::InstalledCode>,
+) -> io::Result<FrameworkCache> {
     let profiles = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-aosp-profile");
     let product = directory(&profiles.join(PRODUCT))?;
     let (_, file) = apk(&product, "system/framework/framework-res.apk")?;
@@ -711,18 +771,243 @@ fn framework_status(volume: &File, owner: [u8; 16], cache: &File) -> io::Result<
         "b57495e1b1b14fa2ed1d2635119bf0a8e04aaca42bc732356e5971c17ea3f47a",
         modified,
     ))?;
-    let status = if cached {
-        1 + u8::from(framework(volume, owner, modified)?)
-    } else {
-        0
-    };
-    Ok(status)
+    if !cached {
+        return Ok(FrameworkCache::Regular(0));
+    }
+    let store = open_store(volume, owner)?;
+    if cold_recovery_needed(&store, recovery_code.is_some())? {
+        let code = recovery_code.ok_or(INVALID)?;
+        let state = recovery_launch_state(&store, code.app())?;
+        code.check_path(volume, &state.package.code_path)?;
+        return Ok(FrameworkCache::ColdRecovery);
+    }
+    let time = settings::framework_time(&store.read(PACKAGES)?)?;
+    let millis = modified
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| INVALID)?
+        .as_millis();
+    Ok(FrameworkCache::Regular(
+        1 + u8::from(time.map(u128::from) == Some(millis)),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+
+    #[test]
+    fn cold_recovery_is_only_for_authenticated_restrictions_backup() -> io::Result<()> {
+        for fault in [
+            "stable",
+            "backup-only",
+            "reserve-equal",
+            "reserve-different",
+            "wrong-mode",
+            "main-backup",
+            "missing",
+            "packages-backup",
+            "packages-different",
+        ] {
+            let mut nonce = [0; 16];
+            process::entropy(&mut nonce)?;
+            let root = std::env::temp_dir()
+                .join(format!("cache-recovery-{:x}", u128::from_ne_bytes(nonce)));
+            for dir in [&root, &root.join("anchor"), &root.join("objects")] {
+                fs::DirBuilder::new().mode(0o700).create(dir)?;
+            }
+            let volume = directory(&root)?;
+            let mut store = IntegrityEnvironment::create(
+                directory(&root.join("anchor"))?,
+                directory(&root.join("objects"))?,
+            )?;
+            let owner = store.identity();
+            let [
+                (packages, package_reserve, package_backup),
+                (main, reserve, backup),
+            ] = PACKAGE_REPLICAS;
+            if fault == "packages-backup" {
+                store.replace(package_backup, b"packages", 0o660)?;
+            } else {
+                store.replace(packages, b"packages", 0o660)?;
+                store.replace(
+                    package_reserve,
+                    if fault == "packages-different" {
+                        b"different"
+                    } else {
+                        b"packages"
+                    },
+                    0o660,
+                )?;
+            }
+            match fault {
+                "stable" => {
+                    store.replace(main, b"users", 0o660)?;
+                    store.replace(reserve, b"users", 0o660)?;
+                }
+                "missing" => (),
+                _ => {
+                    store.replace(
+                        backup,
+                        b"users",
+                        if fault == "wrong-mode" { 0o600 } else { 0o660 },
+                    )?;
+                    match fault {
+                        "reserve-equal" => {
+                            store.replace(reserve, b"users", 0o660)?;
+                        }
+                        "reserve-different" => {
+                            store.replace(reserve, b"different", 0o660)?;
+                        }
+                        "main-backup" => {
+                            store.replace(main, b"users", 0o660)?;
+                        }
+                        _ => (),
+                    }
+                }
+            }
+            let before = fs::read(root.join("anchor/head"))?;
+            match fault {
+                "stable" => {
+                    assert!(!cold_recovery_needed(&store, true)?);
+                    assert!(!cold_recovery_needed(&store, false)?);
+                }
+                "backup-only" => {
+                    assert!(cold_recovery_needed(&store, true)?);
+                    assert!(cold_recovery_needed(&store, false).is_err());
+                }
+                _ => {
+                    assert!(cold_recovery_needed(&store, true).is_err(), "{fault}");
+                    assert!(cold_recovery_needed(&store, false).is_err(), "{fault}");
+                }
+            }
+            assert_eq!(fs::read(root.join("anchor/head"))?, before);
+            drop(store);
+            assert!(verified_store(&volume, [0; 16]).is_err());
+            assert_eq!(verified_store(&volume, owner).is_ok(), fault == "stable");
+            assert_eq!(fs::read(root.join("anchor/head"))?, before);
+            fs::remove_dir_all(root)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_backup_must_describe_the_admitted_package() -> io::Result<()> {
+        visual_request::with_installed_code(|_, lease, code| {
+            let app = code.app();
+            let volume = &lease.root;
+            for dir in [b"anchor".as_slice(), b"objects"] {
+                private_files::make_directory(volume, dir)?;
+            }
+            let mut store = IntegrityEnvironment::create(
+                private_files::open_directory(volume, b"anchor")?,
+                private_files::open_directory(volume, b"objects")?,
+            )?;
+            let (packages, users) = settings::stopped_installation(app, false);
+            store.replace(PACKAGES, &packages, 0o660)?;
+            store.replace(PACKAGE_REPLICAS[0].1, &packages, 0o660)?;
+            store.replace(PACKAGE_REPLICAS[1].2, &users, 0o660)?;
+            let expected = settings::package_state(
+                &packages,
+                &users,
+                app.package(),
+                app.version(),
+                app.target_sdk(),
+            )?;
+            assert_eq!(recovery_launch_state(&store, app)?, expected);
+            store.replace(PACKAGE_REPLICAS[1].2, b"invalid protected content", 0o660)?;
+            assert!(cold_recovery_needed(&store, true)?);
+            assert!(recovery_launch_state(&store, app).is_err());
+            Ok(())
+        })
+    }
+
+    #[test]
+    #[ignore = "read-only preserved own Counter recovery evidence"]
+    fn archived_counter_recovery_is_authentic_and_admitted() -> io::Result<()> {
+        use std::os::fd::AsFd;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/differential/broken-20261218-installed-dev.aether.probes.counter/volume");
+        assert_eq!(root.canonicalize()?, root);
+        let volume = directory(&root)?;
+        crate::platforms::memory::file::lock_exclusive(volume.as_fd())?;
+        let owner = identity(&volume)?;
+        let before = fs::read(root.join("anchor/head"))?;
+        let code = visual_request::InstalledCode::acquire(
+            &volume,
+            crate::android::visual_fixture::VisualFixture::Counter.app(),
+        )?;
+        let store = open_store(&volume, owner)?;
+        assert!(cold_recovery_needed(&store, true)?);
+        assert!(cold_recovery_needed(&store, false).is_err());
+        let state = recovery_launch_state(&store, code.app())?;
+        code.check_path(&volume, &state.package.code_path)?;
+        drop(store);
+        let cache = cache_dir(&volume)?;
+        assert!(matches!(
+            framework_status(&volume, owner, &cache, Some(&code))?,
+            FrameworkCache::ColdRecovery
+        ));
+        assert!(framework_status(&volume, owner, &cache, None).is_err());
+        assert_eq!(fs::read(root.join("anchor/head"))?, before);
+        println!(
+            "preserved own Counter backup authentic, package and code path bound, cold cache; no write"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_publication_drops_cache_preservation() -> io::Result<()> {
+        for (decision, expected) in [
+            (FrameworkCache::Regular(2), [1, 2]),
+            (FrameworkCache::ColdRecovery, [0, 0]),
+        ] {
+            let mut nonce = [0; 16];
+            process::entropy(&mut nonce)?;
+            let root =
+                std::env::temp_dir().join(format!("cache-cold-{:x}", u128::from_ne_bytes(nonce)));
+            fs::DirBuilder::new().mode(0o700).create(&root)?;
+            let manifest = root.join("session/manifest.txt");
+            let source = root.join("system/app/base.apk");
+            let dest = root.join("session/system/app/base.apk");
+            fs::create_dir_all(source.parent().unwrap())?;
+            fs::create_dir_all(dest.parent().unwrap())?;
+            fs::write(&manifest, b"original\n")?;
+            fs::write(&source, b"original")?;
+            let old = UNIX_EPOCH + Duration::from_secs(100);
+            File::open(&source)?.set_modified(old)?;
+            File::open(source.parent().unwrap())?.set_modified(old)?;
+            let cache = root.join("cache");
+            fs::DirBuilder::new().mode(0o700).create(&cache)?;
+            let cache = directory(&cache)?;
+            private_files::publish(&cache, b"entry", b"cached", false)?;
+            let pins = format!(
+                "system/app/base.apk {} entry {}",
+                sha256_hex(b"original"),
+                sha256_hex(b"cached")
+            );
+            let pending = Pending::bind(
+                &root,
+                &root,
+                &pins,
+                b"file /system/app/base.apk\n".to_vec(),
+                File::open(&manifest)?,
+            )?;
+            let result = pending.publish_decision(&root, Some(&cache), decision)?;
+            assert_eq!(result, expected);
+            assert_eq!(fs::read(&dest)?, b"original");
+            assert_eq!(
+                fs::read(&manifest)?,
+                b"original\nfile /system/app/base.apk\n"
+            );
+            assert_eq!(
+                dest.parent().unwrap().metadata()?.modified()? == old,
+                expected[0] != 0
+            );
+            fs::remove_dir_all(root)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn only_the_admitted_stopped_package_advances_its_user_replicas() -> io::Result<()> {
@@ -931,7 +1216,7 @@ mod tests {
                     continue;
                 }
                 "cold" => {
-                    assert_eq!(pending.prepare(&volume, id, &root, true)?, [0, 0]);
+                    assert_eq!(pending.prepare(&volume, id, &root, true, None)?, [0, 0]);
                     assert_eq!(fs::read(&dest)?, b"original");
                     fs::remove_dir_all(root)?;
                     continue;
@@ -940,7 +1225,7 @@ mod tests {
             }
             let decisions = visual_request::Decisions::default();
             decisions.bind_packages(pending)?;
-            let decision = decisions.cache_decision(&volume, id, &root);
+            let decision = decisions.cache_decision(&volume, id, &root, None);
             if fault == "absent" || fault == "manifest-metadata-only" {
                 assert_eq!(decision?, [0, 0]);
                 assert_eq!(
@@ -952,7 +1237,7 @@ mod tests {
                 assert!(decision.is_err(), "{fault}");
                 assert!(decisions.cache.get().is_none());
             }
-            assert!(decisions.cache_decision(&volume, id, &root).is_err());
+            assert!(decisions.cache_decision(&volume, id, &root, None).is_err());
             fs::remove_dir_all(root)?;
         }
         Ok(())
@@ -998,11 +1283,15 @@ mod tests {
             )?)?;
             let mut wrong = id;
             wrong[0] ^= 1;
-            assert!(decisions.cache_decision(&volume, wrong, &root).is_err());
+            assert!(
+                decisions
+                    .cache_decision(&volume, wrong, &root, None)
+                    .is_err()
+            );
             assert!(decisions.cache.get().is_none());
-            assert_eq!(decisions.cache_decision(&volume, id, &root)?, [0, 0]);
+            assert_eq!(decisions.cache_decision(&volume, id, &root, None)?, [0, 0]);
             assert_eq!(decisions.cache.get(), Some(&false));
-            assert!(decisions.cache_decision(&volume, id, &root).is_err());
+            assert!(decisions.cache_decision(&volume, id, &root, None).is_err());
         }
         fs::remove_dir_all(root)
     }
