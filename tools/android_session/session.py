@@ -4827,6 +4827,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if any(event not in history for event in required):
                         contract_errors.append(RuntimeError("incomplete IVold maintenance"))
                 if restore:
+                    activation_event(logs, "storaged.before_stop", history_service)
                     history_service.terminate()
                     check_status(history_service, -15, "storaged at shutdown")
                     usage = (logs / "storaged.stderr").read_text()
