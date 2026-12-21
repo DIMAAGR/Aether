@@ -47,7 +47,9 @@ Em 21/12/2026 o mantenedor abriu a Calculator pelo launcher instalado. O bundle 
 - **Reabrir.** Minimizar a janela e clicar novamente no ícone não a restaura. Verificar que o launcher encaminha a reabertura à própria sessão e que o apresentador restaura e focaliza a mesma janela, preservando o cálculo. Repetir com outro pacote aberto e conferir que não há nova sessão nem mudança de foco indevida.
 - **Encerrar.** O launcher exibe um aviso pedindo para fechar a janela. Trocar pelo pedido de fechamento ordenado no apresentador, aguardando retirada e revogação antes de encerrar o launcher. Cobrir janela minimizada, lançamento ainda sem quadro, comando repetido e sessão já encerrada. Não matar workers nem conceder controle por nome de processo ou pacote.
 
-Os relatos continuam abertos. A identidade do launcher e a propriedade da janela pertencem a processos diferentes no recorte atual.
+**Build 102 · implementação e controles dirigidos.** Cada launcher mantém um único escritor de pipe para o apresentador da sessão, via stdin herdada da CLI. Um byte pede restauração e EOF solicita a retirada normal, inclusive durante a inicialização. O launcher aguarda a saída do supervisor. A CLI direta usa o mesmo método de restauração no próprio AppKit. Nenhuma busca por processo ou concessão ao convidado.
+
+Em 21/12/2026, macOS ARM64, release 125600.WxdaGTRe. O [controle de encerramento](evidencias/079/launcher_close.swift) 125803.YmOfmPVE retirou o Counter de laboratório, apresentador e supervisor, enquanto a Calculator pessoal continuou aberta. O [teste AppKit](evidencias/079/dock_window.sh) 125914.SOaYK2Y1 confirmou restauração da mesma janela minimizada, conteúdo sintético preservado, foco e fechamento adiado sem quadro. O teste de assinatura 125920.4Laqh2q0 e Clippy 125946.snfHLNue passaram. Falta a prova visual do clique no Dock com um cálculo real. A automação de acessibilidade não respondeu. Não alterar permissões para esse controle.
 
 ## Riscos
 

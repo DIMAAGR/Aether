@@ -34,6 +34,7 @@ final class DockLoading: NSObject {
         let start = ProcessInfo.processInfo.systemUptime
         animation = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { _ in
             MainActor.assumeIsolated {
+                let tile = NSApp.dockTile
                 let t = ProcessInfo.processInfo.systemUptime - start
                 icon.setFrameOrigin(NSPoint(x: 0, y: abs(sin(t * 4.5)) * tile.size.height * 0.16))
                 tile.display()

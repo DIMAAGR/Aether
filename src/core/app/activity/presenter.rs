@@ -60,6 +60,9 @@ fn command(
         if let Some(icon) = crate::platforms::app_launcher::installed_icon(app.package()) {
             cmd.env("AETHER_PRESENTER_ICON", icon);
         }
+    } else if std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1") {
+        // Only the verified host presenter reads the private Finder pipe.
+        cmd.stdin(Stdio::inherit()).env("AETHER_DOCK_CONTROL", "1");
     }
     process::inherit_adapter_endpoint(&mut cmd, frames);
     let actions_fd = process::inherit_private_fd(&mut cmd, actions.into());

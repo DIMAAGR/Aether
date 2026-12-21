@@ -9,6 +9,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private var closing = false
     private let loading = DockLoading()
     private let progress = Pipe()
+    // The only writer belongs to this launcher. EOF requests orderly close,
+    // including if the launcher disappears during startup.
+    private let commands = Pipe()
+    private var quitting = false
 
     static func main() {
         let app = NSApplication.shared
@@ -31,8 +35,15 @@ final class Launcher: NSObject, NSApplicationDelegate {
         session.arguments = ["run", package, "--regime", "quickcore"]
         var environment = ProcessInfo.processInfo.environment
         environment["AETHER_LAUNCHER_PACKAGE"] = package
+        environment["AETHER_LAUNCHER_CONTROL"] = "1"
         session.environment = environment
-        session.standardInput = FileHandle.nullDevice
+        session.standardInput = commands
+        let fd = commands.fileHandleForWriting.fileDescriptor
+        guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0,
+              fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
+            finish("Não foi possível abrir o canal da janela.")
+            return
+        }
         session.standardOutput = progress
         loading.begin()
         session.terminationHandler = { [weak self] child in
@@ -59,13 +70,22 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !quitting, !closing, session.isRunning else { return false }
+        var reopen: UInt8 = 1
+        let fd = commands.fileHandleForWriting.fileDescriptor
+        // A full pipe already contains at least one identical request.
+        while Darwin.write(fd, &reopen, 1) == -1 && errno == EINTR {}
+        return false
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // Never abandon a running supervisor or signal workers directly.
         if closing || !session.isRunning { return .terminateNow }
-        let alert = NSAlert()
-        alert.messageText = "Feche a janela do aplicativo para encerrar a sessão."
-        alert.runModal()
-        return .terminateCancel
+        if !quitting {
+            quitting = true
+            try? commands.fileHandleForWriting.close()
+        }
+        return .terminateLater
     }
 
     private func finish(_ message: String?) {
@@ -78,6 +98,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
         }
-        NSApp.terminate(nil)
+        if quitting {
+            NSApp.reply(toApplicationShouldTerminate: true)
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 }

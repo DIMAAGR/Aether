@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · Dock session control (21/12/2026)
+
+[Build 102](../../tasks/079-launcher-macos.md). The launcher requests reactivation and orderly close through a private pipe. Counter exited while a second application stayed alive. The AppKit fixture restored a minimized window with its focus and value and deferred withdrawal before the first frame. A physical Dock click with live Calculator state remains unverified.
+
 ### M07 · Engineering work assigned to app milestones (21/12/2026)
 
 [Allocation and acceptance](../roadmap/decomposicao-169.md#distribuição-da-infraestrutura). All 22 former foundation tasks moved into M07–M16, preserving 20 open and two closed issues. M07 now has one closed task out of 25. Eighteen roadmap tests passed (124052.EhmsFJYo). The native tracker has 17 milestones with no assignment conflicts (124337.71ckNM7s). All 181 board items were checked before removing the unused field option (124331.pRJpwxnY). Final issue and project previews reported no pending writes (124357.gX71AmH2 and 124401.42gtbPF4). This changes planning and reporting only.

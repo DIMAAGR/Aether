@@ -395,6 +395,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["AETHER_TEST_PREPARE_HIDDEN"] == "1",
            !owner.prepareHidden() { owner.finish(false); return }
         #endif
+        #if AETHER_HOSTED_PRESENTATION
+        owner.observeDock()
+        #endif
         owner.observeActions()
         owner.observe()
         withExtendedLifetime(owner) { app.run() }
@@ -1022,6 +1025,46 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         (window?.contentView as? AndroidContent)?.cancel()
         print("window focus lost")
     }
+    private func restoreWindow() {
+        guard !closing, !ending, !closeDeferred, let window,
+              window.isVisible || window.isMiniaturized else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        restoreWindow()
+        return false
+    }
+
+    #if AETHER_HOSTED_PRESENTATION
+    private var dockSource: DispatchSourceRead?
+
+    private func observeDock() {
+        guard ProcessInfo.processInfo.environment["AETHER_DOCK_CONTROL"] == "1" else { return }
+        let input = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: .main)
+        input.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.ending else { return }
+                var bytes = [UInt8](repeating: 0, count: 64)
+                let n = Darwin.read(STDIN_FILENO, &bytes, bytes.count)
+                if n < 0 && (errno == EINTR || errno == EAGAIN) { return }
+                if n > 0 && bytes.prefix(n).allSatisfy({ $0 == 1 }) {
+                    self.restoreWindow()
+                    return
+                }
+                self.dockSource?.cancel()
+                // The hidden window already exists. The regular close path
+                // defers withdrawal until the first real presentation.
+                if let window = self.window { _ = self.windowShouldClose(window) }
+            }
+        }
+        dockSource = input
+        input.resume()
+    }
+    #endif
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if let window { _ = windowShouldClose(window) }
         return .terminateCancel
@@ -1060,6 +1103,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         if ending { return }
         ending = true
         #if AETHER_HOSTED_PRESENTATION
+        dockSource?.cancel()
         loading.end()
         #endif
         retryLink?.invalidate()
