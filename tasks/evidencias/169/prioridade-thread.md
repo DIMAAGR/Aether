@@ -66,4 +66,21 @@ Proposta: aceitar também 10, só para a própria thread, com a mesma concessão
 - **Medida relatada, sonda descartável neste Mac, na bateria:** `BACKGROUND` rende cerca de 27% de `DEFAULT` com o Mac livre. `UTILITY` rende igual a `DEFAULT` com o Mac livre e cerca de 10% sob 8 threads `DEFAULT` ocupadas, com paradas de até 388 ms. No Linux, o peso do nice 10 é 110 contra 1024.
 - **Proposta ampliada:** aceitar 1 a 19 só na própria thread. De 1 a 9, `DEFAULT` com prioridade relativa −n. De 10 a 19, `UTILITY` com −(n−10). `getpriority` devolve o nice pedido. Continuam recusados −1, abaixo de −2 e TID alheio.
 - **Risco:** o futex do convidado não propaga prioridade para quem segura uma trava. Uma thread `UTILITY` com a trava pode atrasar uma thread de interface.
-- **Falta:** a fixture no Android 15 com 0 → n → 0 e 10 → −2, e a autorização do mantenedor para ampliar o ADR 021.
+- **Falta:** a autorização do mantenedor para ampliar o ADR 021. A fixture no Android 15 foi feita, na seção seguinte.
+
+### Prova na referência (21/12/2026)
+
+`PriorityProbe` ganhou as mudanças da própria thread e o validador compara a amostra inteira: UID, TID, nice, prioridade Java e grupos. AVD `Aether_API35_16K`, sem janela, com os hashes da imagem conferidos. Lote `20261221-134039-acc7c77d29` (fixado), 1/1, APK alinhado SHA-256 `e0cd694c4fe220a9541b031871828cc9a47fc775156bb0dad594b5b2c9960d6d`, evidence-run `run-20261221-104039.OBYdCl3H`.
+
+| Pedido na própria thread (`HandlerThread`, UID 10207) | Nice lido | Volta a 0 | Filha Bionic |
+|---|---|---|---|
+| `Process.setThreadPriority` 1, 9, 10, 13, 16, 19 | igual ao pedido, nos seis | exata, nos seis | herda o nice, nos seis |
+| 10 e depois −2 | −2 | exata | não observada |
+| `Thread.setPriority` 1, 2, 3, 4 | 19, 16, 13, 10 | exata | não observada |
+
+- Nenhum pedido mudou `cpuset`, `cpu` nem outro grupo da thread.
+- **Fato:** no Android 15, qualquer valor de 1 a 19 pedido pelo app para a própria thread é aceito e reversível. A recusa do Aether diverge nesses valores, e não só no 10.
+- **Divergência que a proposta mantém:** a filha Bionic herda o nice na referência. No Aether ela nasce em `DEFAULT`.
+- A prova é da leitura do nice, não do tempo de CPU que cada valor recebe.
+
+Reprodução: `sh tests/differential/reference.sh start` e `python3 -B tasks/evidencias/169/priority_reference.py`.

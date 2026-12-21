@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-169 own-thread priority on the Android 15 reference](../../tasks/evidencias/169/prioridade-thread.md#prova-na-referência-21122026). An app thread asked for nice 1, 9, 10, 13, 16 and 19. All six were accepted and returned to 0 exactly. Going from 10 to −2 also works, and Java priorities 1 to 4 give 19, 16, 13 and 10. No request moved the thread to another control group. Aether still refuses 1 to 19, which is what fails `v6-input`. Extending ADR 021 is waiting for the maintainer. Batch `20261221-134039-acc7c77d29`, 1 of 1.
+
 - 2026-12-21 · [AET-130 artd wait and the 60 s install](../../tasks/evidencias/130/espera-artd.md). Idle `artd` threads held the Binder channel of the process while they polled, so its replies waited: 12 of 22 archived installs paused 4 to 32 s, and one hit the 60 s limit. Every Linux reader now waits outside the channel. With three idle readers, one call fell from 16.4 ms to 0.059 ms at the median. Two related defects are fixed: a futex in a writable private file page returned `EFAULT` and made Bionic spin, and a fast install could end the server in the middle of the user record write. Library suite: 726 passed, none ignored, and 895 with keystore. Real sessions before and after are still being repeated. M00 and M06 not rerun.
 
 - 2026-12-21 · [No ignored tests in the default profile](../research/consolidacao-pos-m06.md). The last six tests that needed the Calculator APK or Android libraries now use a synthetic manifest, versioned capture lines and an owned library. 796 of 796 passed, none ignored. The five Calculator tests also pass against the real APK. The full M00 run is still pending.

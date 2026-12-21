@@ -31,6 +31,10 @@ public final class PriorityProbe extends Instrumentation {
 
     private static native String nativeChild();
 
+    // AsyncTask asks for 10. The others bound the two host classes proposed for
+    // 1 to 19 and cover the values of Java priorities 1 to 4.
+    private static final int[] LOWERED = {1, 9, 10, 13, 16, 19};
+
     private static final class Worker extends HandlerThread {
         final Bundle states = new Bundle();
         int original;
@@ -72,7 +76,30 @@ public final class PriorityProbe extends Instrumentation {
             }
             states.putString("managedRestored", sample());
             states.putString("nativeRestored", nativeChild());
+            observeLowered();
             quit();
+        }
+
+        private void observeLowered() {
+            for (int nice : LOWERED) {
+                Process.setThreadPriority(nice);
+                states.putString("lowered" + nice, sample());
+                states.putString("nativeLowered" + nice, nativeChild());
+                Process.setThreadPriority(original);
+                states.putString("loweredRestored" + nice, sample());
+            }
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND);
+            states.putString("raised", sample());
+            Process.setThreadPriority(original);
+            states.putString("raisedRestored", sample());
+            int initial = getPriority();
+            for (int level = Thread.MIN_PRIORITY; level < Thread.NORM_PRIORITY; level++) {
+                setPriority(level);
+                states.putString("java" + level, sample());
+            }
+            setPriority(initial);
+            states.putString("javaRestored", sample());
         }
     }
 
