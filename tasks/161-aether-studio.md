@@ -67,7 +67,7 @@ Dezessete páginas: Graphics e Diagnostics são novas, e Benchmarks passou a med
 | Verificação | Resultado |
 | --- | --- |
 | Testes do Studio sem tela | 24 de 24 |
-| Testes do modelo e da TUI | 69 e 16 + 27 |
+| Testes do modelo e da TUI | 69 e 28 + 27, com 3 ignorados na TUI |
 | Clippy e formatação dos três crates | sem avisos |
 | Contraste | texto com 4,5:1 e marcas de regime com 3:1 nos dois temas, em teste |
 | Terminal real (PTY) | normal, compacto, inline, encerramento e atualização ao vivo |
@@ -82,3 +82,20 @@ Dezessete páginas: Graphics e Diagnostics são novas, e Benchmarks passou a med
 - **TUI.** 0,003% a 0,31% de CPU, com 6 a 13 MB. O despertar por segundo vem da vigia do terminal, incluída de propósito no build 62 para não deixar o painel órfão.
 
 Consumo com sessão viva não foi medido nesta etapa.
+
+#### M00 de 21/12/2026
+
+**Não aprovada.** `tests/verify.sh` sobre `8ce0b035`, que reúne esta branch e a `quickcore/aet-169` em `2525cea2` com a formatação de `155bc7c6`. O `src` é idêntico ao do QuickCore com essa formatação.
+
+| Etapa | Resultado | Evidência |
+| --- | --- | --- |
+| Formatação | falhou em dois arquivos do runtime, corrigida em `155bc7c6` | `run-20261221-081040.iCTTxZwa` |
+| Fixtures e seis hashes de referência | conferem | `run-20261221-081100.dKnohWCM` |
+| Clippy | sem avisos | `run-20261221-081108.T7ab8GkT` |
+| Testes convencionais | 776 de 776 executados passaram, mas há 796 planejados | `run-20261221-081225.r4HJ38gc` |
+| Receita Colab, 30 testes | passou, em execução separada | `run-20261221-081140.mXW1NshX` |
+| Armazém de artefatos | passou, em execução separada | `run-20261221-081141.AK8h8gfh` |
+
+`correctness.py` reprova quando há teste ignorado. São 20: 18 pedem capturas ou APKs locais, um pede bibliotecas do AppSearch e um é medição de custo. Mudar essa regra ou esses testes cabe ao dono do Core e, se enfraquecer a baseline, exige ADR.
+
+A regressão M06 não foi iniciada. Ela roda no checkout principal, que recebia commits de outro agente, e restavam 3,2 GB em disco. O último lote M06 ocupou 2,2 GB.
