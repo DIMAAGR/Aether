@@ -943,44 +943,44 @@ window.AETHER_DATA = {
   ],
   "commits": [
     {
-      "hash": "452d8eb",
-      "date": "2026-12-17",
-      "subject": "Align 147 engineering tasks with the roadmap and publish Post-M06 evidence"
+      "hash": "8c9735cb",
+      "date": "2026-12-21",
+      "subject": "Distribute all former foundation tasks across M07–M16 and make M07 current"
     },
     {
-      "hash": "8366388",
-      "date": "2026-12-16",
-      "subject": "Close M06 after 43 graphical cases, 32 M05 cases and the M00 baseline"
+      "hash": "dc6fd408",
+      "date": "2026-12-21",
+      "subject": "M07: compare Calculator startup across builds 100 and 101 and track Dock actions"
     },
     {
-      "hash": "ee07337",
-      "date": "2026-12-16",
-      "subject": "feat(engineering): add native dashboard, bounded journal views and selective requests"
+      "hash": "accbc9bb",
+      "date": "2026-12-21",
+      "subject": "M07: prepare private runtimes opportunistically and present APK icons in the Dock"
     },
     {
-      "hash": "f2f4752",
-      "date": "2026-12-16",
-      "subject": "Verify continuous resize, square and landscape layout and restored scrolling"
+      "hash": "4e972b66",
+      "date": "2026-12-21",
+      "subject": "M07: preserve authenticated native Settings across first launch and reopen"
     },
     {
-      "hash": "f8217d5",
-      "date": "2026-12-16",
-      "subject": "Resize the live Android Canvas and reclaim graphics quota after the final reference"
+      "hash": "92bb1fae",
+      "date": "2026-12-21",
+      "subject": "M07: separate desktop installation from guest preparation and organize application cohorts"
     },
     {
-      "hash": "e84f1c1",
-      "date": "2026-12-16",
-      "subject": "Document M06 Input composition and full hosted regression"
+      "hash": "e07ff0d6",
+      "date": "2026-12-21",
+      "subject": "AET-169: offer authenticated app language settings on demand and exercise web controls"
     },
     {
-      "hash": "2939138",
-      "date": "2026-12-16",
-      "subject": "Verify panel pixels, independent receipts and focused selection gestures"
+      "hash": "2328fcab",
+      "date": "2026-12-21",
+      "subject": "AET-169: exercise Contributors round trip and record denied browser handoff"
     },
     {
-      "hash": "10e430b",
-      "date": "2026-12-16",
-      "subject": "Composite the authorized Input selection panel over the retained Metal surface"
+      "hash": "1c7a408a",
+      "date": "2026-12-21",
+      "subject": "AET-169: require denied browser receipt before Calculator recovery"
     }
   ],
   "graphics": {
@@ -1122,162 +1122,6 @@ window.AETHER_DATA = {
       "drops": 1
     }
   ],
-  "postM06": [
-    [
-      "AET-119",
-      "Establish native window authority in Rust",
-      "In progress",
-      124,
-      "119-substituicao-seletiva-componentes.md"
-    ],
-    [
-      "AET-125",
-      "Apply QGK to environments, services and resources",
-      "In progress",
-      130,
-      "125-qgk-servicos-sob-demanda.md"
-    ],
-    [
-      "AET-130",
-      "Consolidate QGK across Core and M00–M06",
-      "In progress",
-      135,
-      "130-consolidacao-qgk.md"
-    ],
-    [
-      "AET-132",
-      "Separate public app launches from the test harness and measure each phase",
-      "In progress",
-      137,
-      "132-caminho-run.md"
-    ],
-    [
-      "AET-133",
-      "Trace installed Counter gestures through presentation and recovery",
-      "Completed",
-      138,
-      "133-correlacao-counter.md"
-    ],
-    [
-      "AET-134",
-      "Decouple application readiness from global Android boot",
-      "In progress",
-      139,
-      "134-prontidao.md"
-    ],
-    [
-      "AET-135",
-      "Remove the auxiliary ART instance from application launch",
-      "In progress",
-      140,
-      "135-cliente.md"
-    ],
-    [
-      "AET-138",
-      "Grant and revoke private SQLite WAL mappings",
-      "In progress",
-      143,
-      "138-wal.md"
-    ],
-    [
-      "AET-139",
-      "Verify protected storage readiness and Keystore authorization",
-      "In progress",
-      144,
-      "139-chaves.md"
-    ],
-    [
-      "AET-140",
-      "Extract services and capabilities from SystemServer",
-      "In progress",
-      145,
-      "140-servicos.md"
-    ],
-    [
-      "AET-148",
-      "Migrate session ownership to Rust",
-      "In progress",
-      153,
-      "148-sessao-rust.md"
-    ],
-    [
-      "AET-149",
-      "Confine the hosted Android worker",
-      "In progress",
-      154,
-      "149-confinamento-hospedado.md"
-    ],
-    [
-      "AET-150",
-      "Reduce Linux compatibility costs in ART",
-      "In progress",
-      155,
-      "150-camada-linux.md"
-    ],
-    [
-      "AET-151",
-      "Evaluate classpath prefetching",
-      "Closed without improvement",
-      156,
-      "151-leitura-antecipada-classpath.md"
-    ],
-    [
-      "AET-156",
-      "Unify framework JNI ownership per process",
-      "In progress",
-      161,
-      "156-binder-jni-canonico.md"
-    ],
-    [
-      "AET-157",
-      "Verify Rust architecture and QGK boundaries",
-      "In progress",
-      162,
-      "157-qualidade-arquitetural.md"
-    ],
-    [
-      "AET-168",
-      "Audit SystemServer responsibilities",
-      "Investigating",
-      171,
-      "168-auditoria-servicos-system-server.md"
-    ],
-    [
-      "AET-169",
-      "Make QuickCore the hosted runtime authority",
-      "In progress",
-      172,
-      "169-quickcore-autoridade.md"
-    ],
-    [
-      "AET-170",
-      "Configure compatibility per session",
-      "In progress",
-      173,
-      "170-configuracao-de-compatibilidade.md"
-    ],
-    [
-      "AET-171",
-      "Reopen installations across host volume renumbering",
-      "In progress",
-      174,
-      "171-volume-apos-reinicio.md"
-    ],
-    [
-      "AET-043",
-      "Measure startup, memory, CPU, IPC and frames",
-      "In progress",
-      46,
-      "043-bench-sessao.md"
-    ],
-    [
-      "AET-116",
-      "Coordinate measured optimizations in existing work",
-      "In progress",
-      119,
-      "116-coordenacao-otimizacoes.md"
-    ]
-  ],
   "cohorts": [
     {
       "id": "M07",
@@ -1416,6 +1260,48 @@ window.AETHER_DATA = {
           "Conditional",
           53,
           "050-flutter-apk-release.md"
+        ],
+        [
+          "AET-043",
+          "Measure startup, memory, CPU, IPC and frames",
+          "In progress",
+          46,
+          "043-bench-sessao.md"
+        ],
+        [
+          "AET-133",
+          "Trace installed Counter gestures through presentation and recovery",
+          "Completed",
+          138,
+          "133-correlacao-counter.md"
+        ],
+        [
+          "AET-135",
+          "Remove the auxiliary ART instance from application launch",
+          "In progress",
+          140,
+          "135-cliente.md"
+        ],
+        [
+          "AET-148",
+          "Migrate session ownership to Rust",
+          "In progress",
+          153,
+          "148-sessao-rust.md"
+        ],
+        [
+          "AET-149",
+          "Confine the hosted Android worker",
+          "In progress",
+          154,
+          "149-confinamento-hospedado.md"
+        ],
+        [
+          "AET-171",
+          "Reopen installations across host volume renumbering",
+          "In progress",
+          174,
+          "171-volume-apos-reinicio.md"
         ]
       ],
       "candidates": [
@@ -1530,6 +1416,13 @@ window.AETHER_DATA = {
           "In progress",
           148,
           "143-quadros.md"
+        ],
+        [
+          "AET-140",
+          "Extract services and capabilities from SystemServer",
+          "In progress",
+          145,
+          "140-servicos.md"
         ]
       ],
       "candidates": [
@@ -1651,6 +1544,20 @@ window.AETHER_DATA = {
           "Planned",
           74,
           "071-reuso-analise-apk.md"
+        ],
+        [
+          "AET-138",
+          "Grant and revoke private SQLite WAL mappings",
+          "In progress",
+          143,
+          "138-wal.md"
+        ],
+        [
+          "AET-139",
+          "Verify protected storage readiness and Keystore authorization",
+          "In progress",
+          144,
+          "139-chaves.md"
         ]
       ],
       "candidates": [
@@ -1786,6 +1693,20 @@ window.AETHER_DATA = {
           "Planned",
           167,
           "164-contrato-sessoes.md"
+        ],
+        [
+          "AET-132",
+          "Separate public app launches from the test harness and measure each phase",
+          "In progress",
+          137,
+          "132-caminho-run.md"
+        ],
+        [
+          "AET-134",
+          "Decouple application readiness from global Android boot",
+          "In progress",
+          139,
+          "134-prontidao.md"
         ]
       ],
       "candidates": [
@@ -1889,10 +1810,24 @@ window.AETHER_DATA = {
         ],
         [
           "AET-147",
-          "Connect post-M06 evidence to the dashboard and CLI",
+          "Connect milestone evidence to the dashboard and CLI",
           "In progress",
           152,
           "147-painel.md"
+        ],
+        [
+          "AET-150",
+          "Reduce Linux compatibility costs in ART",
+          "In progress",
+          155,
+          "150-camada-linux.md"
+        ],
+        [
+          "AET-151",
+          "Evaluate classpath prefetching",
+          "Closed without improvement",
+          156,
+          "151-leitura-antecipada-classpath.md"
         ]
       ],
       "candidates": [
@@ -2000,6 +1935,20 @@ window.AETHER_DATA = {
           "In progress",
           169,
           "166-contrato-benchmarks.md"
+        ],
+        [
+          "AET-119",
+          "Establish native window authority in Rust",
+          "In progress",
+          124,
+          "119-substituicao-seletiva-componentes.md"
+        ],
+        [
+          "AET-170",
+          "Configure compatibility per session",
+          "In progress",
+          173,
+          "170-configuracao-de-compatibilidade.md"
         ]
       ],
       "candidates": [
@@ -2121,6 +2070,13 @@ window.AETHER_DATA = {
           "Conditional",
           52,
           "049-logcat-e-portas.md"
+        ],
+        [
+          "AET-156",
+          "Unify framework JNI ownership per process",
+          "In progress",
+          161,
+          "156-binder-jni-canonico.md"
         ]
       ],
       "candidates": [
@@ -2228,6 +2184,13 @@ window.AETHER_DATA = {
           "Conditional",
           90,
           "087-ides.md"
+        ],
+        [
+          "AET-157",
+          "Verify Rust architecture and QGK boundaries",
+          "In progress",
+          162,
+          "157-qualidade-arquitetural.md"
         ]
       ],
       "candidates": [
@@ -2335,6 +2298,20 @@ window.AETHER_DATA = {
           "Conditional",
           91,
           "088-bench-ciclo-dev.md"
+        ],
+        [
+          "AET-125",
+          "Apply QGK to environments, services and resources",
+          "In progress",
+          130,
+          "125-qgk-servicos-sob-demanda.md"
+        ],
+        [
+          "AET-168",
+          "Audit SystemServer responsibilities",
+          "Investigating",
+          171,
+          "168-auditoria-servicos-system-server.md"
         ]
       ],
       "candidates": [
@@ -2435,6 +2412,27 @@ window.AETHER_DATA = {
           "Conditional",
           134,
           "129-substituicoes-apos-m06.md"
+        ],
+        [
+          "AET-116",
+          "Coordinate measured optimizations in existing work",
+          "In progress",
+          119,
+          "116-coordenacao-otimizacoes.md"
+        ],
+        [
+          "AET-130",
+          "Consolidate QGK across Core and M00–M06",
+          "In progress",
+          135,
+          "130-consolidacao-qgk.md"
+        ],
+        [
+          "AET-169",
+          "Make QuickCore the hosted runtime authority",
+          "In progress",
+          172,
+          "169-quickcore-autoridade.md"
         ]
       ],
       "candidates": [
