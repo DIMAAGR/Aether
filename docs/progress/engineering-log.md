@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Managed build 94 reaches lite hit buffer (21/12/2026)
+
+[Evidence](../../tasks/evidencias/169/hibrido-g11.md), 000218.zBTBTkkd, case failed. The 4 KiB deleted bitmap mapped. The next missing mmap is the actual 24-byte lite.hb header; original LiteIndex does not check Remap before Reset. SIGSEGV in the managed AppSearch thread precedes the dependent installer DeadObject. Plan preserves the original header and bounded offset data view. Managed modal remains blocked before Activity; no failure suppressed.
+
+- **21 Dec · Build 94 AET-062.** Signed own optional Java library fixture installed stopped and verify confirmed identity and pure binding prerequisites. CLI batch 7/10, selective expected mandatory-library refusals 3/3 after correcting diagnostic classification; original records retained. OpenCalc pinned source passed preflight/install/list with execution admission pending, binding refused launcher metadata (3/4). No external app executed. [Evidence](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md#build-94--comprovação-cli-em-21122026).
+
 ### AET-169 · Experimental build 94 (21/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.17 build 94. Build 94 completes the scoped managed modal projection, bounded lite bitmap, optional-library absence proof and pure Search contract model. 840 unit tests passed, 26 ignored; actual WindowInfo replay and Clippy both profiles passed. CLI, dashboard and audit presenter built. Explicit managed reference and stopped-package CLI controls pending.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **G11.13i** [nova referência](../../tasks/evidencias/169/hibrido-g11.md) 000218.zBTBTkkd. Build94 mapeia lite.lexicon.deleted, depois mmap de header do lite.hb recusado, SIGSEGV do PID38101, installer DeadObject; G11.16a ainda bloqueada antes da Activity. Plano de duas vistas (header24/dados offset PAGE) e limite raiz r1. Próximo recorte local. AET062 prova biblioteca opcional: fixture positiva e negativos seletivos, OpenCalc instalado inativo, launcher recusa. Agente executa referência Android própria.
+
 21/12 · [G9.8 observação positiva](../../tasks/evidencias/169/encerramento-g9.md). Benchmark build92 e cinco navegações build93 coletados, exit0, revogação; o supervisor exige também o recibo de vsync. Controles completos de morte e negativo continuam D/F.
 
 21/12 · [Build 94](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.17. Etapa C, 66/86. G11.16a/G11.13h aguardam coleta real gerenciada; AET062 biblioteca opcional aguarda prova CLI/OpenCalc e referência própria. Search permanece sem oferta até demanda. Manter os controles positivos QuickCore 5/5 e benchmark dirigido build92.
