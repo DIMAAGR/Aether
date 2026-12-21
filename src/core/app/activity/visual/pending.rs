@@ -223,11 +223,11 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
 // each directory against its named entry before traversing, and unlink
 // through pinned descriptors. No path-based recursive deletion can reach
 // an existing installed-<package> or follow a link to another volume.
-fn same_directory(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+pub(super) fn same_directory(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     a.is_dir() && b.is_dir() && (a.dev(), a.ino(), a.uid()) == (b.dev(), b.ino(), b.uid())
 }
 
-fn remove_staging(parent: &File, name: &[u8], directory: &File) -> io::Result<()> {
+pub(super) fn remove_staging(parent: &File, name: &[u8], directory: &File) -> io::Result<()> {
     let before = directory.metadata()?;
     let check_named = || -> io::Result<()> {
         let named = private_files::open_directory(parent, name)?;

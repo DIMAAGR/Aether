@@ -1,5 +1,7 @@
 # Aplicativos, modos de uso e integração com o host
 
+**Decisão de 21/12.** O [ADR 093](../decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos) atualiza as propostas abaixo. O build 99 publica o diretório em `~/Library/Application Support/Aether/Applications/<pacote>.aet` e o launcher em `~/Applications`. O volume Android, a revogação e a autorização continuam separados.
+
 **Proposta**, com as decisões aprovadas registradas nos ADRs [009](../decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host) e [010](../decisions/decisoes.md#adr-010--modos-de-uso-sobre-um-único-runtime). Este documento planeja como apps Android são instalados, guardados, executados e integrados ao host, para usuários finais, desenvolvedores e automação. Nada aqui está implementado. A prioridade de implementação continua sendo o marco atual ([MARCOS](../../MARCOS.md)).
 
 Os rótulos seguem as [decisões arquiteturais](../decisions/decisoes.md): **fato com fonte**, **decisão aprovada**, **proposta**, **hipótese** e **questão aberta**.

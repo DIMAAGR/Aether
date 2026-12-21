@@ -1,5 +1,7 @@
 # AET-169 — QuickCore como autoridade fundamental do ambiente hospedado
 
+**ADR 092 · 21/12.** [AET-172 a 181](../docs/roadmap/decomposicao-169.md) distribuem os fluxos de M07–M16. A coordenação, os gates e o aceite final continuam aqui.
+
 **Estado:** etapa C em `quickcore/aet-169`, revisão em 20/12/2026. Sessão visual direta composta com lançamento pelo catálogo e por APK temporário. [AET-170](170-configuracao-de-compatibilidade.md) prepara a nova referência. Integração parcial, sem aceite. Restam consumidores e donos em C e as etapas D–G. Decisão: [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado). Subordinada ao [ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk) e aplicada pelo método de transição do [ADR 077](../docs/decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação). Frente estrutural de longo prazo do Pós-M06. Não amplia o escopo de builds já em andamento.
 
 ## Pedido do mantenedor (19/12/2026)

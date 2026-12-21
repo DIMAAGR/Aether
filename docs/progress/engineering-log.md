@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · Desktop installation, host actions and roadmap (21/12/2026)
+
+[Build 99](../../tasks/evidencias/062/cli-isolada-e-launcher.md) (0.13.0) CLI 115007.eKgIM488 and dashboard 114728.qmi2bIHq built. Five APKs produced five verified directories and five signed launchers in isolated homes (115201.D1Y3aw6G). A storage-only v1 package still failed execution admission as expected. After a disk-full interruption, 51 Rust tests passed with five ignored, three CLI tests passed and both Clippy configurations passed in an isolated build. Finder, Dock and cold launch from a new container need functional evidence. [Calculator](../../tasks/evidencias/169/controles-calculator.md) passed five additional return paths with automatic cancellation or blocked external delivery in audit build 98.
+
+[Roadmap](../roadmap/roadmap.md) controls passed 18/18 (115203.X9F8vBSd). Eighteen native milestones, 122 assignments and 57 cross-cutting tasks verified (114912.aPgWb7Iq). The issue and Project previews found no outstanding edits after synchronization. Portal templates, 85 issue links and 100 candidates passed offline checks (114337.4Ppld04y).
+
 ### AET-169 · Package languages and Calculator controls (21/12/2026)
 
 [Calculator](../../tasks/evidencias/169/controles-calculator.md) GitHub and Contributors each returned to 15 (112615.emweAlup, 112713.9i6wxskz). Browser delivery remains untested. [LocaleConfig](../../tasks/evidencias/169/idiomas-calculator.md) matched all 83 AAPT2 entries (112435.0voKeB3I). Build 98 audit and release compiled (112854.3J0qEnYM, 113123.iOOmHsSz). Keystore and default Clippy passed (112954.0Vtf4fy4, 112959.4WnN40Yu) after fixing the save callback type. Directed Rust tests passed 43 with five ignored (113112.8TXHZ0yi). Three offline controls passed (113037.1A1MQQ5E). The native language sheet still needs a visual run.

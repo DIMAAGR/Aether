@@ -6,6 +6,8 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
 mod binding_check;
+mod container;
+pub use container::list_containers;
 mod installation_identity;
 mod pending;
 pub(super) use installation_identity::NativeFreshSettingsProof;
@@ -20,6 +22,10 @@ fn named(target: &str) -> Option<AdmittedApp> {
 pub(in crate::core::app) const SOURCE_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub(in crate::core::app) fn read_source(path: &Path) -> io::Result<Vec<u8>> {
+    read_bounded(path, SOURCE_LIMIT)
+}
+
+fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     if !path.symlink_metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -27,14 +33,17 @@ pub(in crate::core::app) fn read_source(path: &Path) -> io::Result<Vec<u8>> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
-    if !file.metadata()?.is_file() || file.metadata()?.len() > SOURCE_LIMIT {
+    if !file.metadata()?.is_file() || file.metadata()?.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "fora do perfil visual de arquivos regulares até 16 MiB",
+            format!("esperado arquivo regular até {} MiB", limit / (1024 * 1024)),
         ));
     }
     let mut bytes = Vec::new();
-    file.take(SOURCE_LIMIT + 1).read_to_end(&mut bytes)?;
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     Ok(bytes)
 }
 
@@ -43,7 +52,7 @@ fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
     let app = AdmittedApp::from_digest(&sha256_hex(&bytes)).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "APK sem linha revisada no registro de admissão (AET-062)",
+            "APK sem linha revisada no registro de admissão (AET-062). Para instalar sem executar use aether install <arquivo.apk>",
         )
     })?;
     Ok((app, bytes))
@@ -56,6 +65,7 @@ fn installed(root: &Path, app: AdmittedApp) -> PathBuf {
 /// Installation state of one admitted app, as `aether list apps` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Installation {
+    Container,
     Absent,
     /// A directory without the launcher record: an install never committed.
     Incomplete,
@@ -272,13 +282,19 @@ pub(super) fn launch(
         let root = workspace()?;
         let dir = installed(&root, app);
         if !dir.try_exists()? {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!(
-                    "{} não instalado. Use aether install <caminho.apk>",
-                    app.package()
+            let bytes = container::admitted_bytes(app).map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => io::Error::new(
+                    e.kind(),
+                    format!(
+                        "{} não instalado. Use aether install <caminho.apk>",
+                        app.package()
+                    ),
                 ),
-            ));
+                _ => e,
+            })?;
+            if !create_admitted(app, bytes, None, logs, regime)? {
+                return Ok(false);
+            }
         }
         let reservation = reserve(&dir)?;
         let lease = volume::Lease::acquire(&reservation.0, false)?;
@@ -291,20 +307,37 @@ pub(super) fn launch(
         };
         return open(&dir, &reservation, &lease, app, opening);
     }
+    if crate::android::admission::package_name(target)
+        && !Path::new(target).exists()
+        && list_containers()?.iter().any(|p| p == target)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "pacote instalado em .aet, execução ainda sem admissão (AET-062)",
+        ));
+    }
     create(Path::new(target), Some(hold), logs, regime)
 }
 
-/// Static preflight only. No grant, environment creation or worker startup.
-/// The installer always repeats the check on its own copy of the input.
+/// Registry lookup only. Absence is not a rejection by the stopped installer.
 pub fn check_visual_source(path: &Path) -> io::Result<&'static str> {
-    source(path).map(|(app, _)| app.package())
+    let bytes = read_source(path)?;
+    AdmittedApp::from_digest(&sha256_hex(&bytes))
+        .map(AdmittedApp::package)
+        .ok_or_else(|| io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "APK sem linha revisada no registro de admissão (AET-062). --check consulta apenas o registro de execução. Use aether install --preflight <apk> para autenticar o perfil e aether install <apk> para tentar a instalação inativa, sem concessão de execução.",
+        ))
 }
 
 pub fn install_visual(path: &Path) -> io::Result<bool> {
+    container::install(path)
+}
+
+/// Explicit laboratory operation for the stopped Android volume controls.
+/// Ordinary desktop installation never provisions a guest.
+pub fn prepare_stopped(path: &Path) -> io::Result<bool> {
     let bytes = read_source(path)?;
-    if let Some(app) = AdmittedApp::from_digest(&sha256_hex(&bytes)) {
-        return create_admitted(app, bytes, None, LaunchLogs::Off, super::Regime::default());
-    }
     pending::install(&bytes)
 }
 
@@ -413,9 +446,6 @@ fn create_admitted(
     logs: LaunchLogs,
     regime: super::Regime,
 ) -> io::Result<bool> {
-    if !regime.uses_system_server() && temporary.is_none() {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
     let root = workspace()?;
     let dir = if temporary.is_some() {
         let mut nonce = [0; 16];
@@ -462,7 +492,9 @@ fn create_admitted(
             };
             open(&dir, &reservation, &lease, app, opening)
         } else {
-            println!("{} instalado. Use aether run {}", app.package(), app.stem());
+            if logs == LaunchLogs::Full {
+                println!("{} · volume de execução preparado", app.package());
+            }
             Ok(true)
         }
     })();

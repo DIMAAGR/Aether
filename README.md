@@ -11,7 +11,7 @@
 *Between worlds. Beyond platforms.*
 
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
-![Version](https://img.shields.io/badge/0.12.0-build%2098-2a1e5c?style=flat-square)
+![Version](https://img.shields.io/badge/0.13.0-build%2099-2a1e5c?style=flat-square)
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3321d6?style=flat-square)](LICENSE)
@@ -156,13 +156,19 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ✅ | **M04** JNI | Java ↔ native calls |
 | ✅ | **M05** App lifecycle | Install, Activity lifecycle, SystemServer on macOS |
 | ✅ | **M06** Graphical apps | [43/43 graphical checks](tasks/evidencias/118/lote-m06.md): windows, Metal, pointer, keyboard, resize |
-| 🔧 | **Post-M06** | Startup, latency and app confinement. [Campaign plan](docs/research/consolidacao-pos-m06.md) |
-| ⏳ | **M07** Flutter | First Flutter release APK |
-| ⏳ | **M08** Real apps | Third-party admission and real app flows |
-| ⏳ | **M09** App management | `.aet` containers, install, update, macOS launchers |
-| ⏳ | **M10** Developer workflow | ADB, `flutter run`, hot reload, DevTools, CI |
+| 🔧 | **Post-M06** | Shared foundations |
+| 🔧 | **M07** | Installation and navigation |
+| ⏳ | **M08** | Audio playback |
+| ⏳ | **M09** | Files and documents |
+| ⏳ | **M10** | Editing and productivity |
+| ⏳ | **M11** | Networking and catalogues |
+| ⏳ | **M12** | Graphics, video and Flutter |
+| ⏳ | **M13** | Capture and sensors |
+| ⏳ | **M14** | Maps and location |
+| ⏳ | **M15** | Background work and communication |
+| ⏳ | **M16** | Web and integration |
 
-**Current focus.** The launch path still depends on the full SystemServer, Android user readiness and an auxiliary ART process. The campaign removes those dependencies while keeping storage, authorization and window ownership in Aether's hands. M07 waits for it. [Live milestone progress](MARCOS.md) · [Board](tasks/README.md) · [Engineering log](docs/progress/engineering-log.md)
+**Current focus.** Install APKs, restore Calculator navigation and measure the startup path. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization. Candidate apps still require admission and functional evidence.
 
 ## Numbers
 
@@ -211,9 +217,9 @@ cargo build --release --locked --features keystore
 ./target/release/aether list apps                  # app and pending-admission state
 ```
 
-On the QuickCore branch, `install --preflight path/to/app.apk` checks the static APK profile and signature. A compatible external package can be installed in a stopped state while awaiting execution admission. `install --verify <package>` reauthenticates that pending installation and checks its native Settings origin.
+`install --preflight path/to/app.apk` checks the static APK profile and signature. By default, installation places the original APK in a private `.aet` directory under `~/Library/Application Support/Aether/Applications` and a signed launcher in `~/Applications`. A verified v1-only APK is storage-only. Execution still requires a reviewed package and a compatible Android session. The first authorized run prepares the Android volume. The separate lab command `install --prepare-stopped <apk>` creates a stopped guest volume for `install --verify <package>`.
 
-On the QuickCore branch, `run` accepts `--regime systemserver` (default), `--regime hybrid` (the original core with existing host services), or `--regime quickcore` (experimental direct launch). QuickCore opens installed apps and can provision an admitted APK path on a temporary volume. It never starts SystemServer. Temporary installation, startup and presentation are still under validation. Add `-l` for the session manifest and diagnostics. With full logs, set `AETHER_BINDER_COUNT=1` to record Binder counts in `authority.stderr`.
+`run` accepts `--regime systemserver` (default), `--regime hybrid` (the original core with existing host services), or `--regime quickcore` (experimental direct launch). QuickCore opens installed apps and can provision an admitted APK path on a temporary volume. It never starts SystemServer. Temporary installation, startup and presentation are still under validation. Add `-l` for the session manifest and diagnostics. With full logs, set `AETHER_BINDER_COUNT=1` to record Binder counts in `authority.stderr`.
 
 In all three regimes, `run --bench` measures CLI entry to the first app frame presented by Metal. It waits ten seconds before closing the app automatically. Leave the window untouched. Input, live resizing, fullscreen transitions or manual closing invalidate the sample. The report separates idle time, memory inspection and shutdown. It samples the CLI process tree every 100 ms and reports peak and idle physical footprint, process and thread counts at both points, independent maxima for those counts, individual usage and an estimate of shared resident memory at idle. RSS and shared pages are reported separately. `--repeat N` starts N fresh CLI processes with no warmup and reports min, mean, median, nearest-rank p95 and max for valid runs, including each of the nine startup phases. A failed run makes the series fail. Use either `--bench` or `--hold`. See [timing boundaries](tasks/evidencias/043/cli.md).
 
@@ -230,7 +236,7 @@ tests/verify.sh --android    # differential suite against the Android reference
 
 ## Roadmap
 
-The goal is Android apps as ordinary Mac apps: each in its own window and worker, installed from a `.apk` or a portable `.aet` container, with an optional `.app` launcher. For developers, the goal is `flutter run`, hot reload and DevTools against Aether, with no changes to the Flutter SDK.
+The goal is Android apps as ordinary Mac apps: each in its own window and worker, installed from a `.apk` or a portable `.aet` container, with a native `.app` launcher. For developers, the goal is `flutter run`, hot reload and DevTools against Aether, with no changes to the Flutter SDK.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/multi-session-dark.svg">
@@ -247,9 +253,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 148 | 69 | 20 | 2 | 18 | 34 | 0 | 5 |
+| 179 | 70 | 37 | 5 | 27 | 33 | 0 | 7 |
 
-Overall `█████████░░░░░░░░░░░` 47% (69/148)
+Overall `████████░░░░░░░░░░░░` 39% (70/179)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -262,21 +268,27 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| Pós-M06 · Segunda campanha | `█░░░░░░░░░░░░░░░░░░░` 7% (2/29) |
-| M07 · Flutter Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/1) |
-| M08 · Real Application Compatibility | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
-| M09 · Application Management | `░░░░░░░░░░░░░░░░░░░░` 0% (0/11) |
-| M10 · Developer Workflow | `░░░░░░░░░░░░░░░░░░░░` 0% (0/12) |
-| Android Runtime | `██████████████░░░░░░` 69% (20/29) |
-| Architecture | `███████████████░░░░░` 73% (11/15) |
-| Compatibility | `███████████████████░` 93% (25/27) |
+| Pós-M06 · Base compartilhada | `██░░░░░░░░░░░░░░░░░░` 9% (2/22) |
+| M07 · Instalação e navegação local | `░░░░░░░░░░░░░░░░░░░░` 0% (0/19) |
+| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/5) |
+| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
+| M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/8) |
+| M11 · Conectividade e catálogos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
+| M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
+| M13 · Captura e sensores | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
+| M14 · Mapas e localização | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
+| M15 · Comunicação e segundo plano | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
+| M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
+| Android Runtime | `█████████████░░░░░░░` 67% (20/30) |
+| Architecture | `███████████░░░░░░░░░` 55% (11/20) |
+| Compatibility | `██████████████░░░░░░` 68% (25/37) |
 | Desktop Integration | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
-| Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/16) |
-| Performance | `████░░░░░░░░░░░░░░░░` 18% (5/28) |
-| Security | `████████████░░░░░░░░` 58% (7/12) |
+| Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/25) |
+| Performance | `████░░░░░░░░░░░░░░░░` 19% (6/32) |
+| Security | `█████████░░░░░░░░░░░` 47% (7/15) |
 
 <details>
-<summary>Android Runtime · 29 tasks</summary>
+<summary>Android Runtime · 30 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -309,11 +321,12 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-128](tasks/128-keystore-locksettings.md) · [#133](https://github.com/DIMAAGR/Aether/issues/133) | Protect the LockSettings key per environment | Completed |
 | [AET-129](tasks/129-substituicoes-apos-m06.md) · [#134](https://github.com/DIMAAGR/Aether/issues/134) | Evaluate further selective replacements | Conditional |
 | [AET-130](tasks/130-consolidacao-qgk.md) · [#135](https://github.com/DIMAAGR/Aether/issues/135) | Consolidate QGK across Core and M00–M06 | In progress |
+| [AET-153](tasks/153-mediaplayer-system-server.md) · [#158](https://github.com/DIMAAGR/Aether/issues/158) | Diagnose MediaPlayer startup in SystemServer | Investigating |
 
 </details>
 
 <details>
-<summary>Architecture · 15 tasks</summary>
+<summary>Architecture · 20 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -332,11 +345,16 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-135](tasks/135-cliente.md) · [#140](https://github.com/DIMAAGR/Aether/issues/140) | Remove the auxiliary ART instance from application launch | In progress |
 | [AET-140](tasks/140-servicos.md) · [#145](https://github.com/DIMAAGR/Aether/issues/145) | Extract services and capabilities from SystemServer | In progress |
 | [AET-144](tasks/144-compartilhamento.md) · [#149](https://github.com/DIMAAGR/Aether/issues/149) | Separate shared infrastructure from private app state | Investigating |
+| [AET-148](tasks/148-sessao-rust.md) · [#153](https://github.com/DIMAAGR/Aether/issues/153) | Migrate session ownership to Rust | In progress |
+| [AET-156](tasks/156-binder-jni-canonico.md) · [#161](https://github.com/DIMAAGR/Aether/issues/161) | Unify framework JNI ownership per process | In progress |
+| [AET-157](tasks/157-qualidade-arquitetural.md) · [#162](https://github.com/DIMAAGR/Aether/issues/162) | Verify Rust architecture and QGK boundaries | In progress |
+| [AET-168](tasks/168-auditoria-servicos-system-server.md) · [#171](https://github.com/DIMAAGR/Aether/issues/171) | Audit SystemServer responsibilities | Investigating |
+| [AET-169](tasks/169-quickcore-autoridade.md) · [#172](https://github.com/DIMAAGR/Aether/issues/172) | Make QuickCore the hosted runtime authority | In progress |
 
 </details>
 
 <details>
-<summary>Compatibility · 27 tasks</summary>
+<summary>Compatibility · 37 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -367,6 +385,16 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · [#73](https://github.com/DIMAAGR/Aether/issues/73) | Verify real Android application flows | Conditional |
 | [AET-091](tasks/091-x18-e-shadow-call-stack.md) · [#94](https://github.com/DIMAAGR/Aether/issues/94) | Preserve guest x18 and ShadowCallStack behavior | Completed |
 | [AET-118](tasks/118-android-native-stabilization.md) · [#121](https://github.com/DIMAAGR/Aether/issues/121) | Stabilize native Android application compatibility before Flutter | In progress |
+| [AET-172](tasks/172-navegacao-local.md) · [#175](https://github.com/DIMAAGR/Aether/issues/175) | Local navigation and session lifecycle | Planned |
+| [AET-173](tasks/173-reproducao-audio.md) · [#176](https://github.com/DIMAAGR/Aether/issues/176) | Audio playback and focus | Planned |
+| [AET-174](tasks/174-documentos-grants.md) · [#177](https://github.com/DIMAAGR/Aether/issues/177) | Document providers and URI grants | Planned |
+| [AET-175](tasks/175-edicao-local.md) · [#178](https://github.com/DIMAAGR/Aether/issues/178) | Local editing and clipboard | Planned |
+| [AET-176](tasks/176-catalogos-rede.md) · [#179](https://github.com/DIMAAGR/Aether/issues/179) | Network and catalogue operations | Planned |
+| [AET-177](tasks/177-graficos-video.md) · [#180](https://github.com/DIMAAGR/Aether/issues/180) | Graphics and video presentation | Planned |
+| [AET-178](tasks/178-captura-sensores.md) · [#181](https://github.com/DIMAAGR/Aether/issues/181) | Capture and sensor permissions | Planned |
+| [AET-179](tasks/179-localizacao-mapas.md) · [#182](https://github.com/DIMAAGR/Aether/issues/182) | Location and map sessions | Planned |
+| [AET-180](tasks/180-segundo-plano.md) · [#183](https://github.com/DIMAAGR/Aether/issues/183) | Background work and notifications | Planned |
+| [AET-181](tasks/181-web-integracao.md) · [#184](https://github.com/DIMAAGR/Aether/issues/184) | Web integration and cross-regime validation | Planned |
 
 </details>
 
@@ -381,16 +409,16 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-059](tasks/059-launcher-flutter-desktop.md) · [#62](https://github.com/DIMAAGR/Aether/issues/62) | Evaluate a Flutter desktop launcher | Deferred |
 | [AET-060](tasks/060-processo-de-servicos.md) · [#63](https://github.com/DIMAAGR/Aether/issues/63) | Evaluate a daemon for concrete consumers | Conditional |
 | [AET-061](tasks/061-compatibilidade-4k.md) · [#64](https://github.com/DIMAAGR/Aether/issues/64) | Investigate a real 4 KiB-only ELF | Conditional |
-| [AET-062](tasks/062-admissao-apks-terceiros.md) · [#65](https://github.com/DIMAAGR/Aether/issues/65) | Verify third-party APK admission | Conditional |
+| [AET-062](tasks/062-admissao-apks-terceiros.md) · [#65](https://github.com/DIMAAGR/Aether/issues/65) | Verify third-party APK admission | In progress |
 | [AET-063](tasks/063-proveniencia-upstream.md) · [#66](https://github.com/DIMAAGR/Aether/issues/66) | Record provenance of integrated components | Completed |
-| [AET-072](tasks/072-especificacao-aet.md) · [#75](https://github.com/DIMAAGR/Aether/issues/75) | Specify the AET v1 container | Planned |
+| [AET-072](tasks/072-especificacao-aet.md) · [#75](https://github.com/DIMAAGR/Aether/issues/75) | Specify the AET v1 container | In progress |
 | [AET-073](tasks/073-assinatura-apk.md) · [#76](https://github.com/DIMAAGR/Aether/issues/76) | Verify APK signatures and extract signer identity | In progress |
-| [AET-074](tasks/074-instalacao-aet.md) · [#77](https://github.com/DIMAAGR/Aether/issues/77) | Install, list and remove an owned APK in an AET container | Planned |
+| [AET-074](tasks/074-instalacao-aet.md) · [#77](https://github.com/DIMAAGR/Aether/issues/77) | Install, list and remove an owned APK in an AET container | In progress |
 | [AET-075](tasks/075-atualizacao-aet.md) · [#78](https://github.com/DIMAAGR/Aether/issues/78) | Update an installed application atomically | Planned |
 | [AET-076](tasks/076-execucao-instalada.md) · [#79](https://github.com/DIMAAGR/Aether/issues/79) | Run an installed application from its container | Planned |
 | [AET-077](tasks/077-tipos-e-instalador-macos.md) · [#80](https://github.com/DIMAAGR/Aether/issues/80) | Associate APK and AET files on macOS and confirm installs | Planned |
 | [AET-078](tasks/078-abertura-aet.md) · [#81](https://github.com/DIMAAGR/Aether/issues/81) | Run an AET container by double-clicking | Planned |
-| [AET-079](tasks/079-launcher-macos.md) · [#82](https://github.com/DIMAAGR/Aether/issues/82) | Generate an optional macOS app launcher | Planned |
+| [AET-079](tasks/079-launcher-macos.md) · [#82](https://github.com/DIMAAGR/Aether/issues/82) | Generate an optional macOS app launcher | In progress |
 | [AET-080](tasks/080-exportacao-importacao-aet.md) · [#83](https://github.com/DIMAAGR/Aether/issues/83) | Export and import AET containers | Planned |
 | [AET-081](tasks/081-migracao-aet.md) · [#84](https://github.com/DIMAAGR/Aether/issues/84) | Migrate containers between schema versions | Conditional |
 | [AET-082](tasks/082-ambientes-de-execucao.md) · [#85](https://github.com/DIMAAGR/Aether/issues/85) | Compose disposable, reusable and persistent environments | Planned |
@@ -399,7 +427,7 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 </details>
 
 <details>
-<summary>Developer Tools · 16 tasks</summary>
+<summary>Developer Tools · 25 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -418,21 +446,21 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-087](tasks/087-ides.md) · [#90](https://github.com/DIMAAGR/Aether/issues/90) | Verify Flutter workflows in VS Code and Android Studio | Conditional |
 | [AET-089](tasks/089-testes-flutter-e-ci.md) · [#92](https://github.com/DIMAAGR/Aether/issues/92) | Run Flutter and Aether tests in CI | Conditional |
 | [AET-131](tasks/131-dashboard.md) · [#136](https://github.com/DIMAAGR/Aether/issues/136) | Build the Rust engineering dashboard | In progress |
-| [AET-147](tasks/147-painel.md) · [#152](https://github.com/DIMAAGR/Aether/issues/152) | Connect post-M06 evidence to the dashboard and CLI | Planned |
-| [AET-148](tasks/148-sessao-rust.md) | Migrate Android session supervision to Rust | In progress |
-| [AET-160](tasks/160-modelo-administrativo.md) | Share one administrative model between the dashboard and Studio | In progress |
-| [AET-161](tasks/161-aether-studio.md) | Build Aether Studio for macOS | In progress |
-| [AET-162](tasks/162-evolucao-tui.md) | Extend the terminal dashboard with Runtime and QGK views | In progress |
-| [AET-163](tasks/163-contrato-instalacoes.md) | Define the contract for listing, resetting and removing installed apps | Planned |
-| [AET-164](tasks/164-contrato-sessoes.md) | Define the contract for publishing and stopping sessions | Planned |
-| [AET-165](tasks/165-contrato-gates.md) | Define the contract for inspecting runtime gates | Planned |
-| [AET-166](tasks/166-contrato-benchmarks.md) | Run one benchmark series from the CLI | Planned |
-| [AET-167](tasks/167-distribuicao-studio.md) | Sign, notarize and distribute Aether Studio | Planned |
+| [AET-147](tasks/147-painel.md) · [#152](https://github.com/DIMAAGR/Aether/issues/152) | Connect post-M06 evidence to the dashboard and CLI | In progress |
+| [AET-154](tasks/154-catalogo-de-compatibilidade.md) · [#159](https://github.com/DIMAAGR/Aether/issues/159) | Maintain a progressive compatibility catalogue | In progress |
+| [AET-160](tasks/160-modelo-administrativo.md) · [#163](https://github.com/DIMAAGR/Aether/issues/163) | Share the administrative model across interfaces | In progress |
+| [AET-161](tasks/161-aether-studio.md) · [#164](https://github.com/DIMAAGR/Aether/issues/164) | Create Aether Studio | In progress |
+| [AET-162](tasks/162-evolucao-tui.md) · [#165](https://github.com/DIMAAGR/Aether/issues/165) | Evolve the terminal dashboard | In progress |
+| [AET-163](tasks/163-contrato-instalacoes.md) · [#166](https://github.com/DIMAAGR/Aether/issues/166) | Expose installed application operations | Planned |
+| [AET-164](tasks/164-contrato-sessoes.md) · [#167](https://github.com/DIMAAGR/Aether/issues/167) | Expose session operations | Planned |
+| [AET-165](tasks/165-contrato-gates.md) · [#168](https://github.com/DIMAAGR/Aether/issues/168) | Inspect capability gates | Planned |
+| [AET-166](tasks/166-contrato-benchmarks.md) · [#169](https://github.com/DIMAAGR/Aether/issues/169) | Run benchmark series from the CLI | In progress |
+| [AET-167](tasks/167-distribuicao-studio.md) · [#170](https://github.com/DIMAAGR/Aether/issues/170) | Distribute Aether Studio | Planned |
 
 </details>
 
 <details>
-<summary>Performance · 28 tasks</summary>
+<summary>Performance · 32 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -463,12 +491,16 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-142](tasks/142-janelas.md) · [#147](https://github.com/DIMAAGR/Aether/issues/147) | Reduce input and window resize latency | In progress |
 | [AET-143](tasks/143-quadros.md) · [#148](https://github.com/DIMAAGR/Aether/issues/148) | Control frame queues, synchronization and idle work | In progress |
 | [AET-145](tasks/145-transporte.md) · [#150](https://github.com/DIMAAGR/Aether/issues/150) | Compare graphics buffer transport and presentation paths | Investigating |
-| [AET-146](tasks/146-escala.md) · [#151](https://github.com/DIMAAGR/Aether/issues/151) | Measure scaling, responsiveness and memory pressure | Planned |
+| [AET-146](tasks/146-escala.md) · [#151](https://github.com/DIMAAGR/Aether/issues/151) | Measure scaling, responsiveness and memory pressure | Investigating |
+| [AET-150](tasks/150-camada-linux.md) · [#155](https://github.com/DIMAAGR/Aether/issues/155) | Reduce Linux compatibility costs in ART | In progress |
+| [AET-151](tasks/151-leitura-antecipada-classpath.md) · [#156](https://github.com/DIMAAGR/Aether/issues/156) | Evaluate classpath prefetching | Completed |
+| [AET-152](tasks/152-latencia-de-interacao.md) · [#157](https://github.com/DIMAAGR/Aether/issues/157) | Measure click and typing latency | Deferred |
+| [AET-155](tasks/155-latencia-continua.md) · [#160](https://github.com/DIMAAGR/Aether/issues/160) | Measure continuous interaction latency | Deferred |
 
 </details>
 
 <details>
-<summary>Security · 12 tasks</summary>
+<summary>Security · 15 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -484,6 +516,9 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-117](tasks/117-diagnostico-teste-map-jit.md) · [#120](https://github.com/DIMAAGR/Aether/issues/120) | Clarify child exit status in the MAP_JIT protection test | Completed |
 | [AET-138](tasks/138-wal.md) · [#143](https://github.com/DIMAAGR/Aether/issues/143) | Grant and revoke private SQLite WAL mappings | In progress |
 | [AET-139](tasks/139-chaves.md) · [#144](https://github.com/DIMAAGR/Aether/issues/144) | Verify protected storage readiness and Keystore authorization | In progress |
+| [AET-149](tasks/149-confinamento-hospedado.md) · [#154](https://github.com/DIMAAGR/Aether/issues/154) | Confine the hosted Android worker | In progress |
+| [AET-170](tasks/170-configuracao-de-compatibilidade.md) · [#173](https://github.com/DIMAAGR/Aether/issues/173) | Configure compatibility per session | In progress |
+| [AET-171](tasks/171-volume-apos-reinicio.md) · [#174](https://github.com/DIMAAGR/Aether/issues/174) | Reopen installations across host volume renumbering | In progress |
 
 </details>
 

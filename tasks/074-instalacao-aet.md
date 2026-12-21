@@ -1,8 +1,10 @@
 # AET-074 — Instalar, listar e remover um APK próprio em container AET
 
-**Estado** — Planejada.  
+[Build 99 · pasta, launcher e separação da execução](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
+
+**Estado** — Em andamento.
 **Dependências** — [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md).  
-**Marco** — [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 

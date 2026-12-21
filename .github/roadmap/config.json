@@ -2,14 +2,41 @@
   "repository": "DIMAAGR/Aether",
   "project_title": "Aether Roadmap",
   "project_number": 1,
-  "help_wanted": ["AET-041"],
-  "priorities": {"AET-134": "Next", "AET-135": "Next", "AET-138": "Next", "AET-139": "Next", "AET-140": "Next"},
+  "help_wanted": [
+    "AET-041"
+  ],
+  "priorities": {
+    "AET-062": "Next",
+    "AET-074": "Next",
+    "AET-079": "Next",
+    "AET-149": "Next",
+    "AET-169": "Next",
+    "AET-172": "Next"
+  },
   "views": {
-    "Kanban": {"layout": "BOARD_LAYOUT", "group": "Roadmap status"},
-    "Roadmap": {"layout": "ROADMAP_LAYOUT", "group": "Roadmap milestone"},
-    "Performance": {"layout": "TABLE_LAYOUT", "filter": "component:Performance"},
-    "Architecture": {"layout": "TABLE_LAYOUT", "filter": "component:Architecture"},
-    "Compatibility": {"layout": "TABLE_LAYOUT", "filter": "component:Compatibility"},
-    "Community": {"layout": "TABLE_LAYOUT", "filter": "label:\"help wanted\",\"good first issue\""}
+    "Kanban": {
+      "layout": "BOARD_LAYOUT",
+      "group": "Roadmap status"
+    },
+    "Roadmap": {
+      "layout": "ROADMAP_LAYOUT",
+      "group": "Roadmap milestone"
+    },
+    "Performance": {
+      "layout": "TABLE_LAYOUT",
+      "filter": "component:Performance"
+    },
+    "Architecture": {
+      "layout": "TABLE_LAYOUT",
+      "filter": "component:Architecture"
+    },
+    "Compatibility": {
+      "layout": "TABLE_LAYOUT",
+      "filter": "component:Compatibility"
+    },
+    "Community": {
+      "layout": "TABLE_LAYOUT",
+      "filter": "label:\"help wanted\",\"good first issue\""
+    }
   }
 }

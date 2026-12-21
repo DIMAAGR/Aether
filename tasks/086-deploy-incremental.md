@@ -2,7 +2,7 @@
 
 **Estado** — Condicional.  
 **Dependências** — [AET-048](048-instalacao-adb.md), [AET-075](075-atualizacao-aet.md), [AET-071](071-reuso-analise-apk.md).  
-**Marco** — [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M14 · Mapas e localização](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 

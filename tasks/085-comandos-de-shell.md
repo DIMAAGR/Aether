@@ -2,7 +2,7 @@
 
 **Estado** — Condicional.  
 **Dependências** — [AET-084](084-inventario-adb-flutter.md), [AET-047](047-descoberta-adb.md), [AET-031](031-activity-headless.md).  
-**Marco** — [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M13 · Captura e sensores](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 

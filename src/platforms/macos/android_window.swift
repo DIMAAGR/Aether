@@ -279,7 +279,7 @@ enum DropRetry: Equatable {
 @main
 #endif
 @MainActor
-final class AndroidWindow: NSObject, NSWindowDelegate {
+final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private let channel = Int32(CommandLine.arguments[1])!
     private let producer = UInt32(CommandLine.arguments[2])!
     private let hold = Int(CommandLine.arguments[4])!
@@ -359,9 +359,19 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
               CommandLine.arguments[4] == "25", CommandLine.arguments[5].hasPrefix("/") else { exit(2) }
         #endif
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
-        app.finishLaunching()
         let owner = AndroidWindow()
+        #if AETHER_HOSTED_PRESENTATION && !AETHER_APP_SCRIPT && !AETHER_COUNTER_CLICKS && !AETHER_DRAWABLE_EVIDENCE
+        if ProcessInfo.processInfo.environment["AETHER_PRESENTER_DOCK"] == "1" {
+            ProcessInfo.processInfo.processName = CommandLine.arguments[3]
+            app.delegate = owner
+            app.setActivationPolicy(.regular)
+        } else {
+            app.setActivationPolicy(.accessory)
+        }
+        #else
+        app.setActivationPolicy(.accessory)
+        #endif
+        app.finishLaunching()
         // Only the admitted graphical session starts this presenter. Overlap
         // its pipeline with Canvas, keeping the window gated on the first packet.
         let start = CACurrentMediaTime()
@@ -999,6 +1009,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         (window?.contentView as? AndroidContent)?.cancel()
         print("window focus lost")
     }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let window { _ = windowShouldClose(window) }
+        return .terminateCancel
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         // Stop accepting input, but keep presenting until WMS withdraws
         // the channel. Otherwise a blocked Canvas can never process finish.

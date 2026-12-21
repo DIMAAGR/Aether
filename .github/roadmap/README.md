@@ -19,6 +19,25 @@ The generator changes only the marked README block. The preview reads every page
 
 Review the action JSON before enabling the apply step. Publishing the initial catalogue is a separate decision from exposing the repository or merging the workflow.
 
+## Native GitHub milestones
+
+Use the authenticated GitHub CLI and the same checkout as the issue sync. Preview the two phases separately. The first inspects every issue and creates missing milestones after review. M00 through M06 start closed only when every assigned task is completed and its managed issue is verified closed. Later milestones start open. A conflicting title or state requires review.
+
+```sh
+python3 -B .github/roadmap/milestones.py
+python3 -B .github/roadmap/milestones.py --apply
+```
+
+After issue synchronization has finished, use its complete `--links-output` file. Check the plan before applying. The second phase updates only the milestone field of unassigned issues with a matching number, AET title and managed block. Tasks with zero or multiple milestones stay untouched. Existing assignments to a different milestone halt the plan. There are no project board writes.
+
+```sh
+python3 -B .github/roadmap/milestones.py --links target/roadmap/links.json
+python3 -B .github/roadmap/milestones.py --links target/roadmap/links.json --apply
+python3 -B .github/roadmap/milestones.py --links target/roadmap/links.json
+```
+
+Expect zero creates, assignments and conflicts on the final preview. If interrupted, inspect a fresh preview before resuming. Each write is checked against the GitHub REST response and a new inventory verifies the final state. See [milestones](https://docs.github.com/en/rest/issues/milestones) and [updating an issue](https://docs.github.com/en/rest/issues/issues#update-an-issue).
+
 ## Issues and README links
 
 GitHub Actions runs the local checks on pull requests with contents read. Dispatch the workflow on the default branch with an empty digest to download a preview. Dispatch again with the reviewed digest to apply the Issue plan. The apply job uses the repository-scoped workflow token with Issues write and contents read. For a local write invocation, supply only an Issues-write credential for this repository as `AETHER_ISSUES_TOKEN` and pass `--apply REVIEWED_SHA256`.

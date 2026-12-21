@@ -1,5 +1,7 @@
 # Consolidação arquitetural e operacional entre M06 e M07
 
+**Atualização de 21/12, ADR 092.** A base acompanha M07–M16. Os requisitos técnicos de saída continuam ativos. A precedência global sobre M07 abaixo é histórica. Ver [marcos e coortes](../roadmap/roadmap.md).
+
 [ADR 077](../decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação) · [Mapa do caminho atual, recortes e medições](../../tasks/evidencias/125/README.md).
 
 **Plano aberto · 15 dez. 2026.** [ADR 073](../decisions/decisoes.md#adr-073--execução-por-aplicativo) e [ADR 072](../decisions/decisoes.md#adr-072--m06-com-autoridade-composta). Preservar o aplicativo original e a possibilidade de escolher outra implementação por contrato. O Aether é a camada de compatibilidade. O hospedeiro fornece o usuário real e os recursos físicos. A admissão, autorização, posse e retirada de cada capacidade cabem ao Aether. ART, serviços Java e políticas upstream continuam onde a paridade justificar. A prova atual valida um recorte e não congela a composição.

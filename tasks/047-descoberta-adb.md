@@ -2,7 +2,7 @@
 
 **Estado** — Condicional.  
 **Dependências** — [AET-039](039-identidade-e-isolamento-ipc.md), [AET-046](046-logs-reset-e-estados.md), [AET-083](083-politica-de-modos.md), [AET-084](084-inventario-adb-flutter.md).  
-**Marco** — [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M13 · Captura e sensores](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Entrega
 

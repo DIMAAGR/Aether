@@ -145,3 +145,35 @@
 145	Compare graphics buffer transport and presentation paths
 146	Measure scaling, responsiveness and memory pressure
 147	Connect post-M06 evidence to the dashboard and CLI
+148	Migrate session ownership to Rust
+149	Confine the hosted Android worker
+150	Reduce Linux compatibility costs in ART
+151	Evaluate classpath prefetching
+152	Measure click and typing latency
+153	Diagnose MediaPlayer startup in SystemServer
+154	Maintain a progressive compatibility catalogue
+155	Measure continuous interaction latency
+156	Unify framework JNI ownership per process
+157	Verify Rust architecture and QGK boundaries
+160	Share the administrative model across interfaces
+161	Create Aether Studio
+162	Evolve the terminal dashboard
+163	Expose installed application operations
+164	Expose session operations
+165	Inspect capability gates
+166	Run benchmark series from the CLI
+167	Distribute Aether Studio
+168	Audit SystemServer responsibilities
+169	Make QuickCore the hosted runtime authority
+170	Configure compatibility per session
+171	Reopen installations across host volume renumbering
+172	Local navigation and session lifecycle
+173	Audio playback and focus
+174	Document providers and URI grants
+175	Local editing and clipboard
+176	Network and catalogue operations
+177	Graphics and video presentation
+178	Capture and sensor permissions
+179	Location and map sessions
+180	Background work and notifications
+181	Web integration and cross-regime validation

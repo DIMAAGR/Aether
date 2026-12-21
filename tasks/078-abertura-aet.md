@@ -2,7 +2,7 @@
 
 **Estado** — Planejada.  
 **Dependências** — [AET-076](076-execucao-instalada.md), [AET-077](077-tipos-e-instalador-macos.md).  
-**Marco** — [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 

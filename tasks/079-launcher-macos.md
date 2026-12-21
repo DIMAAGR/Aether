@@ -1,12 +1,14 @@
-# AET-079 — Gerar um launcher .app opcional para um app instalado
+# AET-079 — Gerar um launcher .app para um app instalado
 
-**Estado** — Planejada.  
+[Build 99 · pasta, launcher e separação da execução](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
+
+**Estado** — Em andamento.
 **Dependências** — [AET-078](078-abertura-aet.md), [AET-033](033-entrada-e-foco.md).  
-**Marco** — [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 
-Gerar, sob pedido, um `.app` que inicia o app instalado com nome, ícone e identidade próprios no Finder, Dock, Spotlight e Launchpad.
+Gerar por padrão um `.app` que inicia o app instalado com nome, ícone e identidade próprios no Finder, Dock, Spotlight e Launchpad.
 
 ## Contexto
 
@@ -19,7 +21,7 @@ O launcher é integração, não execução ([ADR 009](../docs/decisions/decisoe
 - **Ícone:** convertido do app.
 - **Assinatura ad-hoc local.**
 - **Ciclo de vida:** regenerado na atualização e removido na desinstalação.
-- **Opção no instalador.**
+- **Publicação padrão no instalador.**
 - **Decisão do processo dono da janela (QA7).**
 
 ## Fora de escopo

@@ -6,7 +6,9 @@
 
 **Aceite e reversão** — Anexar ABI, licença, chamadas, métricas de criação e repouso. Comparar erros e operações negadas com o controle, incluindo ausência de hardware. Reverter um adaptador sem alterar o APK ou desativar a política. Aplicar os controles comuns de segurança, lote e evidência do plano.
 
-**Estado** — Condicional, entre M06 e M07. Escopo posterior desmembrado da AET-119.
+**Estado** — Condicional. Escopo posterior desmembrado da AET-119.
+
+**Marco** — [M16 · Web e integração final](../docs/roadmap/roadmap.md#provas-incrementais)
 
 
 A decisão de autoridade de janelas foi tomada no ADR 066. Esta tarefa cobre outros candidatos e extensões motivadas por custo. Manter os precedentes de serviços ligados ao kernel dos ADRs 027 a 029. Registrar ABI, licenças, dependências, custo de manutenção, recuperação e retorno ao upstream por candidato.

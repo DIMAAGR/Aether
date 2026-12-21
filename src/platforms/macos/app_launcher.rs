@@ -1,0 +1,229 @@
+//! Optional local AppKit launcher. The bundle contains only host code and
+//! an invocation of the same CLI used from the terminal, never APK bytes.
+use super::{private_files, process};
+use crate::shared::algorithms::digest::sha256_hex;
+use std::{
+    fs::{self, File},
+    io::{self, ErrorKind},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const STUB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/aether-launcher"));
+
+fn codesign(path: &Path, args: &[&str]) -> io::Result<()> {
+    let output = Command::new("/usr/bin/codesign")
+        .env_clear()
+        .args(args)
+        .arg(path)
+        .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn info(package: &str, cli: &Path, identifier: &str) -> io::Result<String> {
+    let executable = cli
+        .to_str()
+        .filter(|s| !s.chars().any(char::is_control))
+        .ok_or(ErrorKind::InvalidInput)?
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    Ok(format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleExecutable</key><string>AetherLauncher</string>
+<key>CFBundleIdentifier</key><string>{identifier}</string>
+<key>CFBundleName</key><string>{package}</string>
+<key>CFBundleDisplayName</key><string>{package}</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>AetherPackage</key><string>{package}</string>
+<key>AetherCLI</key><string>{executable}</string>
+</dict></plist>
+"#
+    ))
+}
+
+fn build(path: &Path, plist: &str) -> io::Result<()> {
+    let contents = path.join("Contents");
+    let macos = contents.join("MacOS");
+    fs::create_dir(&contents)?;
+    fs::create_dir(&macos)?;
+    fs::write(contents.join("Info.plist"), plist)?;
+    let stub = macos.join("AetherLauncher");
+    fs::write(&stub, STUB)?;
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755))?;
+    codesign(path, &["--force", "--sign", "-", "--timestamp=none"])?;
+    codesign(path, &["--verify", "--strict"])
+}
+
+// A valid ad hoc signature alone cannot identify our launcher. Compare
+// against a freshly signed build, including the CLI path and package.
+fn same_launcher(installed: &File, expected: &File) -> io::Result<bool> {
+    let compare = |left: &File, right: &File, name: &[u8]| -> io::Result<bool> {
+        let a = private_files::open(left, name, true, false, false)?;
+        let b = private_files::open(right, name, true, false, false)?;
+        let metadata = a.metadata()?;
+        if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() != b.metadata()?.len() {
+            return Ok(false);
+        }
+        let mut a = io::BufReader::new(a);
+        let mut b = io::BufReader::new(b);
+        let mut remaining = metadata.len();
+        let mut first = [0; 4096];
+        let mut second = [0; 4096];
+        while remaining != 0 {
+            use io::Read;
+            let n = remaining.min(first.len() as u64) as usize;
+            a.read_exact(&mut first[..n])?;
+            b.read_exact(&mut second[..n])?;
+            if first[..n] != second[..n] {
+                return Ok(false);
+            }
+            remaining -= n as u64;
+        }
+        Ok(true)
+    };
+    let a = private_files::open_directory(installed, b"Contents")?;
+    let b = private_files::open_directory(expected, b"Contents")?;
+    if !compare(&a, &b, b"Info.plist")? {
+        return Ok(false);
+    }
+    compare(
+        &private_files::open_directory(&a, b"MacOS")?,
+        &private_files::open_directory(&b, b"MacOS")?,
+        b"AetherLauncher",
+    )
+}
+
+pub(crate) fn publish(applications: &Path, package: &str, cli: &Path) -> io::Result<PathBuf> {
+    if !applications.is_absolute()
+        || !cli.is_absolute()
+        || package.len() > 255
+        || !package.contains('.')
+        || !package
+            .split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
+    {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let cli = cli.canonicalize()?;
+    let meta = cli.metadata()?;
+    if !meta.is_file() || meta.mode() & 0o111 == 0 || meta.mode() & 0o022 != 0 {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    // Preserve identity even on case-insensitive volumes and for long names.
+    let digest = sha256_hex(package.as_bytes());
+    let name = format!(
+        "Aether {}-{}.app",
+        &package[..package.len().min(224)],
+        &digest[..12]
+    );
+    let identifier = format!("dev.aether.launcher.{digest}");
+    let plist = info(package, &cli, &identifier)?;
+    match fs::DirBuilder::new().mode(0o700).create(applications) {
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+        result => result?,
+    }
+    let parent = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(applications)?;
+    let meta = parent.metadata()?;
+    // SAFETY: geteuid takes no arguments and transfers no ownership.
+    if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o022 != 0 {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let mut nonce = [0; 16];
+    process::entropy(&mut nonce)?;
+    let stage = format!(".aether-{:032x}.app", u128::from_be_bytes(nonce));
+    let temp = applications.join(&stage);
+    let destination = applications.join(&name);
+    private_files::make_directory(&parent, stage.as_bytes())?;
+    let staging = private_files::open_directory(&parent, stage.as_bytes())?;
+    let pinned = staging.metadata()?;
+    let check_stage = || {
+        let current = temp.symlink_metadata()?;
+        if (pinned.dev(), pinned.ino()) != (current.dev(), current.ino()) {
+            return Err(io::Error::from(ErrorKind::PermissionDenied));
+        }
+        Ok(())
+    };
+    let result = (|| {
+        check_stage()?;
+        build(&temp, &plist)?;
+        check_stage()?;
+        match private_files::rename(&parent, stage.as_bytes(), &parent, name.as_bytes(), false) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                let existing = private_files::open_directory(&parent, name.as_bytes())?;
+                if !same_launcher(&existing, &staging)? {
+                    return Err(e);
+                }
+                codesign(&destination, &["--verify", "--strict"])?;
+                Ok(false)
+            }
+            result => result.map(|_| true),
+        }
+    })();
+    if !matches!(result, Ok(true)) {
+        check_stage()?;
+        fs::remove_dir_all(&temp)?;
+    }
+    result.map(|_| destination)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn native_bundle_is_signed_unique_and_exclusive() -> io::Result<()> {
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let temp =
+            std::env::temp_dir().join(format!("aet-launch-{:032x}", u128::from_be_bytes(nonce)));
+        fs::DirBuilder::new().mode(0o700).create(&temp)?;
+        let result = (|| {
+            let folder = temp.join("Applications");
+            let cli = temp.join("aether & test");
+            fs::copy(std::env::current_exe()?, &cli)?;
+            fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
+            let package = "org.example.aet_062";
+            let first = publish(&folder, package, &cli)?;
+            assert_eq!(publish(&folder, package, &cli)?, first);
+            assert_ne!(first, publish(&folder, "org.example.AET_062", &cli)?);
+            assert_eq!(fs::read_dir(&folder)?.count(), 2);
+            let info = first.join("Contents/Info.plist");
+            let value = |name: &str| -> io::Result<String> {
+                let out = Command::new("/usr/bin/plutil")
+                    .args(["-extract", name, "raw", "-o", "-"])
+                    .arg(&info)
+                    .output()?;
+                assert!(out.status.success());
+                Ok(String::from_utf8(out.stdout).unwrap().trim_end().to_owned())
+            };
+            assert_eq!(value("AetherCLI")?, cli.canonicalize()?.to_str().unwrap());
+            assert_eq!(value("AetherPackage")?, package);
+            assert_eq!(value("CFBundleExecutable")?, "AetherLauncher");
+            assert!(value("CFBundleIdentifier")?.starts_with("dev.aether.launcher."));
+            fs::write(&info, b"another application")?;
+            assert!(publish(&folder, package, &cli).is_err());
+            assert_eq!(fs::read(&info)?, b"another application");
+            let alias = temp.join("alias");
+            symlink(&folder, &alias)?;
+            assert!(publish(&alias, package, &cli).is_err());
+            assert!(publish(&folder, "../escape", &cli).is_err());
+            assert!(publish(&folder, package, Path::new("aether")).is_err());
+            Ok(())
+        })();
+        fs::remove_dir_all(temp)?;
+        result
+    }
+}

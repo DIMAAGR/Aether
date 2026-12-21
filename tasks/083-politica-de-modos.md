@@ -2,7 +2,7 @@
 
 **Estado** — Planejada.  
 **Dependências** — [AET-073](073-assinatura-apk.md).  
-**Marco** — [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 

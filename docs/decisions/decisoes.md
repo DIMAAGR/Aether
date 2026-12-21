@@ -1373,3 +1373,17 @@ A coleta segue o QGK. A página aberta é o consumidor, adquire suas fontes e as
 **Consequências.** O crate tem Cargo.lock próprio, e suas dependências não entram no runtime. A versão exibida vem do manifesto da raiz (ADR 078). O bundle local recebe assinatura ad hoc. Developer ID, notarização e instalador ficam na AET-167. GPUI ainda muda entre versões, por isso a versão está fixada no lock. A suavização de fontes do macOS é desligada só no domínio de preferências do Studio, para respeitar o peso tipográfico do design, e um valor definido pela pessoa prevalece.
 
 **Revisão.** Reavaliar se GPUI deixar de ser mantido, se o consumo em repouso regredir em relação à [medição da AET-161](../../tasks/161-aether-studio.md#consumo) ou ao portar para Windows.
+
+## ADR 092 — Compatibilidade e otimização por coorte
+
+**Decisão do mantenedor em 21/12/2026.** A partir de M06 aprovado, o [roadmap](../roadmap/roadmap.md) combina os fluxos de aplicativos, a otimização dos recursos que consomem e a publicação dos resultados. Substitui a fila única de expansão dos ADRs 072 e 076 e a precedência global de todas as otimizações. Os critérios de segurança, autorização, eficiência e preservação continuam obrigatórios. A base compartilhada permanece aberta em paralelo. A passagem pela main publica trabalho em desenvolvimento e não declara suporte.
+
+A alternativa anterior adiava a descoberta de operações até o fim da campanha. Cada um dos dez marcos incorpora dez [candidatos](../roadmap/coortes-pos-m06.md). Uma linha de catálogo, a presença no F-Droid ou uma instalação não demonstram compatibilidade. Usar cenários reproduzíveis, separar bloqueios de reprovações e comparar custo antes e depois nas mesmas condições. Reavaliar a distribuição quando um candidato se tornar indisponível ou uma dependência exigir outra ordem. Registrar substituições sem apagar os resultados anteriores.
+
+A [AET-169](../../tasks/169-quickcore-autoridade.md) conserva a integração, o diferencial e o aceite dos três regimes. As [AET-172 a 181](../roadmap/decomposicao-169.md) repartem o trabalho por consumidor. Manter as fases dos ADRs 075, 084 e 085. Repetir seletivamente a falha e seus dependentes, executar a matriz acumulada no fechamento de cada lote e reservar M00 à consolidação autorizada. Nenhum marco dispensa as provas de isolamento do host. O histórico M00–M06 permanece inalterado.
+
+## ADR 093 — Instalação local em pasta e launcher no macOS
+
+**Decisão do mantenedor em 21/12/2026.** Instalação explícita pela CLI cria por padrão uma pasta .aet privada com o APK original e um launcher .app por pacote em ~/Applications. Complementa ADR 009 e altera o caráter opcional do launcher. O Dock acompanha a sessão, sem modificar a lista de aplicativos fixados. A autorização de execução permanece separada conforme ADR 079.
+
+O custo de armazenar um pacote não exige iniciar Android, entregar chaves, provisionar serviços ou admitir o APK no registro. Um APK autenticado pelo SDK para API 35 apenas com v1 pode ser armazenado sem obter identidade de signatário para execução. O diagnóstico, a admissão e a validação criptográfica v2/v3 existentes permanecem estritos. Recusar integridade inválida, nomes reservados e colisões. O Mac usa um diretório de usuário e um launcher assinado localmente. A sessão ainda usa o volume privado anterior até concluir a AET-076. Rever ao integrar índice, atualização, remoção, ícones e distribuição fora do checkout.

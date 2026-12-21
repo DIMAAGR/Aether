@@ -97,7 +97,7 @@ def install(path, cli, source, package, destination):
     before = sha256(source.read_bytes()).hexdigest()
     preflight, _ = command(path / "preflight", [cli, "install", "--preflight", source])
     assert f"SHA256={before}" in preflight and "registro de admissão: pendente" in preflight
-    command(path / "install", [cli, "install", source])
+    command(path / "install", [cli, "install", "--prepare-stopped", source])
     assert destination.is_dir() and not destination.is_symlink()
     assert not (destination / "launcher-v1").exists()
     assert sha256(source.read_bytes()).hexdigest() == before
@@ -126,7 +126,7 @@ def snapshot_installation(directory):
 
 def duplicate(path, cli, directory, source):
     before = snapshot_installation(directory)
-    command(path / "duplicate", [cli, "install", source], 3)
+    command(path / "duplicate", [cli, "install", "--prepare-stopped", source], 3)
     assert before == snapshot_installation(directory)
 
 
@@ -145,7 +145,7 @@ def refusal_controls(path, cli, fixture_path, destination):
     command(path / "damaged", [cli, "install", damaged], 3)
     assert not destination.exists()
     unavailable = dict(os.environ, ANDROID_HOME=str(path / "sdk-ausente"))
-    command(path / "missing-sdk", [cli, "install", source], 3, env=unavailable)
+    command(path / "missing-sdk", [cli, "install", "--prepare-stopped", source], 3, env=unavailable)
     assert not destination.exists()
     # A symlink is created only at a unique new installation name and must
     # remain untouched. Its private target has no preexisting data.
@@ -155,7 +155,7 @@ def refusal_controls(path, cli, fixture_path, destination):
     marker.write_bytes(b"preservar\n")
     destination.symlink_to(sentinel, target_is_directory=True)
     try:
-        command(path / "destination-symlink", [cli, "install", source], 3)
+        command(path / "destination-symlink", [cli, "install", "--prepare-stopped", source], 3)
         assert destination.is_symlink() and destination.resolve() == sentinel
         assert list(sentinel.iterdir()) == [marker] and marker.read_bytes() == b"preservar\n"
     finally:

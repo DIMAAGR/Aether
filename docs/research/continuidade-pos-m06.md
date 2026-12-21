@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **ADR 092 e 093, build 99**. Base compartilhada e M07 em paralelo. [Decomposição](../roadmap/decomposicao-169.md) e [coortes](../roadmap/coortes-pos-m06.md). [Instalação](../../tasks/evidencias/062/cli-isolada-e-launcher.md) independente de Android 5/5. Próximo controle em ambiente isolado, primeiro run admitido pelo launcher e encerramento do Dock. Sem trocar o volume pessoal do mantenedor. [Calculator](../../tasks/evidencias/169/controles-calculator.md) mais 5/5 retornos. Entrega externa manual, idioma persistente e demais preferências seguem sem aceite. AET-169 C segue aberta. Preservar a política de execução e avançar Gate 10 por consumidor. Acompanhar espaço livre antes de compilar.
+
 21/12 · **AET-169 C, build 98**. [Idioma](../../tasks/evidencias/169/idiomas-calculator.md) integrado para a próxima abertura. [Controles](../../tasks/evidencias/169/controles-calculator.md) GitHub e Contributors voltaram a 15. Agora 13 retornos duplos mais o retorno de GitHub. Com desktop livre por 60 s coletar --back language issues reddit telegram privacy e inspecionar cada recibo. Não interferir com a digitação do mantenedor. Persistência somente em volume de teste. Pendentes entrega web manual, preferências, compartilhamento, contatos e equivalência.
 
 21/12 · **C, build 98**. [G12.4bn](../../tasks/evidencias/169/vinculo-g12.md). Doze voltas duplas com 15, widget aberto, aviso nativo e resolução do GitHub no Mac. Falta entrega externa manual, Idioma por aplicativo, controles internos e equivalência. Ligar o parser de localeConfig à autoridade e repetir Clippy com keystore. Preservar o bloqueio de abertura externa na automação.

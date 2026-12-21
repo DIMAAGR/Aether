@@ -1,6 +1,8 @@
 # AET-071 — Analisar o APK uma vez entre inventário e extração
 
-**Estado** — Planejada. Tarefa técnica sem marco. Não bloqueia o M01.
+**Estado** — Condicional. Não bloqueia o M01.
+
+**Marco** — [M09 · Arquivos e documentos](../docs/roadmap/roadmap.md#provas-incrementais)
 
 **Dependências** — [AET-066](066-native-probe-apk.md).
 

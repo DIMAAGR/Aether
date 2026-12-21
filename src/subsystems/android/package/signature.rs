@@ -157,14 +157,34 @@ pub fn diagnose_file(path: &Path) -> io::Result<SignatureStatus> {
 /// Verify the exact snapshot already read by the caller. The digest in the
 /// response must bind it to the same bytes before any identity is returned.
 pub fn verify_bytes(bytes: &[u8]) -> Result<VerifiedSignature, SignatureError> {
+    verify_snapshot(bytes, false)?
+        .ok_or_else(|| SignatureError::Rejected("somente v1, fora do perfil v2/v3".into()))
+}
+
+/// A verified legacy JAR can only be stored. It has no Android signing
+/// identity in this product and cannot become a VerifiedSignature.
+#[cfg(feature = "keystore")]
+pub(crate) fn verify_for_storage(
+    bytes: &[u8],
+) -> Result<Option<VerifiedSignature>, SignatureError> {
+    verify_snapshot(bytes, true)
+}
+
+fn verify_snapshot(
+    bytes: &[u8],
+    storage: bool,
+) -> Result<Option<VerifiedSignature>, SignatureError> {
     if bytes.is_empty() || bytes.len() as u64 > MAX_APK_SIZE {
         return Err(SignatureError::Rejected(
             "APK fora do limite de assinatura".into(),
         ));
     }
     let (_scratch, mut command) = verifier()?;
+    command.arg(bytes.len().to_string());
+    if storage {
+        command.arg("storage");
+    }
     let mut child = command
-        .arg(bytes.len().to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -188,7 +208,11 @@ pub fn verify_bytes(bytes: &[u8]) -> Result<VerifiedSignature, SignatureError> {
         .into()),
         SignatureStatus::Verified => {
             written?;
-            Ok(parse_verified(&output.stdout, &sha256_hex(bytes))?)
+            let digest = sha256_hex(bytes);
+            if storage && output.stdout == format!("STORAGE-V1 {digest}\n").as_bytes() {
+                return Ok(None);
+            }
+            Ok(Some(parse_verified(&output.stdout, &digest)?))
         }
     }
 }

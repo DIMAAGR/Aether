@@ -23,7 +23,7 @@ generate() {
     }
     function trim(s) { gsub(/^ +| +$/, "", s); return s }
     # Concluída, ou encerrada com a hipótese medida e refutada.
-    function closed(id) { return state[id] == "Concluída" || state[id] ~ /^Encerrada/ }
+    function closed(id) { return state[id] ~ /^Concluída([.]|$)/ || state[id] ~ /^Encerrada/ }
     # Subtarefas de uma tarefa: caixas de seleção em qualquer nível do arquivo.
     function subtasks(id,    path, line) {
         sub_count = 0; sub_checked = 0
@@ -108,7 +108,7 @@ generate() {
             printf "## %s · %d%%\n\n", ms_name[m], pct[m]
             if (ms_name[m] ~ /^Pós-M06 /) {
                 printf "Subtarefas marcadas: %d de %d (%d%%).\n\n", sub_done[m], sub_total[m], sub_total[m] ? int(100 * sub_done[m] / sub_total[m] + 0.5) : 0
-                print "[Plano de consolidação](docs/research/consolidacao-pos-m06.md) · [Medição](tasks/043-bench-sessao.md), [coordenação](tasks/116-coordenacao-otimizacoes.md) e [auditoria de abertura](tasks/132-caminho-run.md) orientam a campanha. AET-133 fixa a referência. AET-134 a AET-147 são obrigatórias aqui. [Cache](tasks/044-ativacao-e-cache.md) e [substituições](tasks/129-substituicoes-apos-m06.md) dependem de evidência. Ampliar os apps da [AET-118](tasks/118-android-native-stabilization.md) após a otimização."
+                print "[ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · A base evolui em paralelo às [coortes](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md)."
                 print ""
             }
             print "| Tarefa | Estado | Dependências ainda abertas |"

@@ -53,6 +53,11 @@ fn command(
     }
     let mut cmd = Command::new(binary);
     cmd.env_clear().stdin(Stdio::null());
+    // A Finder launcher already owns the Dock entry. This hint carries
+    // no authority and is never forwarded to the Android worker.
+    if std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(app.package()) {
+        cmd.env("AETHER_PRESENTER_DOCK", "1");
+    }
     process::inherit_adapter_endpoint(&mut cmd, frames);
     let actions_fd = process::inherit_private_fd(&mut cmd, actions.into());
     cmd.env("AETHER_WINDOW_ACTIONS_FD", actions_fd.to_string());

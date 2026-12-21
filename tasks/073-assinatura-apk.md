@@ -2,7 +2,7 @@
 
 **Estado** — Em andamento no checkout. [Lote de assinatura com SDK fixado](evidencias/073-assinatura.md).
 **Dependências** — [AET-020](020-inventario-apk.md).  
-**Marco** — [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 

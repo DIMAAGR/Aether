@@ -1,5 +1,7 @@
 //! Backend Darwin.
 
+#[cfg(feature = "keystore")]
+pub(crate) mod app_launcher;
 // Only the Core's hosted workers compose and apply a profile.
 #[cfg(feature = "keystore")]
 pub(crate) mod confinement;

@@ -35,10 +35,12 @@ AREAS = {
     "Modos": "Developer Tools",
     "Expansão": "Desktop Integration",
     "Aether Probe": "Compatibility",
+    "Interfaces administrativas": "Developer Tools",
+    "Fluxos por aplicativo": "Compatibility",
     "Migração": "Architecture",
     "Pendência": "Security",
 }
-PERFORMANCE = {42, 43, 44, 64, 71, 86, 88, 90, 103, 115, 116, 132, 133, 136, 137, 141, 142, 143, 145, 146}
+PERFORMANCE = {42, 43, 44, 64, 71, 86, 88, 90, 103, 115, 116, 132, 133, 136, 137, 141, 142, 143, 145, 146, 150, 151, 152, 155}
 ADVANCED = {"Security", "Architecture", "Android Runtime"}
 START = "<!-- aether-roadmap:start -->"
 END = "<!-- aether-roadmap:end -->"
@@ -97,11 +99,13 @@ def load():
         component = next(value for prefix, value in AREAS.items() if section.startswith(prefix))
         if int(number) in PERFORMANCE:
             component = "Performance"
-        if int(number) in {131, 147}:
+        if int(number) == 153:
+            component = "Android Runtime"
+        elif int(number) in {131, 147, 154}:
             component = "Developer Tools"
-        elif int(number) in {138, 139}:
+        elif int(number) in {138, 139, 149}:
             component = "Security"
-        elif int(number) in {134, 135, 140, 144}:
+        elif int(number) in {134, 135, 140, 144, 148, 156, 157, 168, 169}:
             component = "Architecture"
         state = next((value for prefix, value in STATUS.items() if source_state.startswith(prefix)), None)
         if state is None:

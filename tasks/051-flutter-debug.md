@@ -2,7 +2,7 @@
 
 **Estado** — Condicional.  
 **Dependências** — [AET-049](049-logcat-e-portas.md), [AET-050](050-flutter-apk-release.md), [AET-026](026-jit-memoria-executavel.md).  
-**Marco** — [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M14 · Mapas e localização](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Entrega
 

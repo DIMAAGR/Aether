@@ -2,7 +2,7 @@
 
 **Estado** — Condicional.  
 **Dependências** — [AET-033](033-entrada-e-foco.md), [AET-047](047-descoberta-adb.md), [AET-082](082-ambientes-de-execucao.md), [AET-085](085-comandos-de-shell.md).  
-**Marco** — [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M13 · Captura e sensores](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Entrega
 

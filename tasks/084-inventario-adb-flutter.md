@@ -2,7 +2,7 @@
 
 **Estado** — Planejada.  
 **Dependências** — [AET-004](004-referencia-android-16k.md).  
-**Marco** — [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M13 · Captura e sensores](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 

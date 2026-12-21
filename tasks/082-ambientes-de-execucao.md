@@ -2,7 +2,7 @@
 
 **Estado** — Planejada.  
 **Dependências** — [AET-030](030-inicializacao-sessao.md).  
-**Marco** — [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incrementais)
+**Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
 ## Objetivo
 

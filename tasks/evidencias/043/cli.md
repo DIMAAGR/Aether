@@ -1,5 +1,9 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 99
+
+21/12/2026 · 0.13.0+99, MINOR. [Pasta e launcher](../062/cli-isolada-e-launcher.md). Preparo no primeiro run autorizado. Distinguir nos benchmarks sessões com e sem volume anterior.
+
 ## Build 98
 
 21/12/2026 · 0.12.0+98, MINOR. CLI e dashboard. QuickCore ganha navegação aninhada, avisos nativos e ações web sob gesto. Medição inalterada.

@@ -27,11 +27,14 @@ class CatalogueTests(unittest.TestCase):
     def test_post_m06_membership_and_public_fields(self):
         tasks, _ = catalog.load()
         active = {k for k, v in tasks.items() if "Pós-M06" in v["milestones"]}
-        self.assertEqual(active, {f"AET-{i}" for i in (119, 125, 130, *range(132, 148))})
+        self.assertEqual(active, {f"AET-{i:03}" for i in (119, 125, 130, 132, 133, 134, 135, 138, 139, 140, 148, 149, 150, 151, 156, 157, 168, 169, 170, 171, 43, 116)})
         schema = sync.project_schema(tasks)
         self.assertIn("Pós-M06", schema["Roadmap milestone"])
         self.assertEqual(len(schema["Roadmap status"]), len(set(schema["Roadmap status"])))
-        self.assertEqual(tasks["AET-138"]["status"], "Investigating")
+        self.assertEqual(tasks["AET-138"]["status"], "In progress")
+        for i in range(10):
+            self.assertEqual(tasks[f"AET-{172+i}"]["milestones"], [f"M{7+i:02}"])
+        self.assertEqual(tasks["AET-079"]["milestones"], ["M07"])
         self.assertEqual(tasks["AET-138"]["component"], "Security")
         self.assertEqual(tasks["AET-147"]["component"], "Developer Tools")
         self.assertEqual(tasks["AET-135"]["component"], "Architecture")

@@ -6,6 +6,7 @@ use aether::android::admission::AdmittedApp;
 
 fn state(installation: Installation) -> &'static str {
     match installation {
+        Installation::Container => "container-only",
         Installation::Installed => "installed",
         Installation::Incomplete => "incomplete",
         Installation::Absent => "absent",
@@ -86,6 +87,7 @@ fn table(apps: &[(AdmittedApp, Installation)], pending: &[PendingApp]) -> String
             app.version(),
             origin(app),
             match installation {
+                Installation::Container => "instalado em .aet",
                 Installation::Installed => "instalado",
                 Installation::Incomplete => "instalação incompleta",
                 Installation::Absent => "não instalado",
@@ -107,10 +109,21 @@ pub(super) fn run(args: &[String]) -> i32 {
         [flag] if flag == "--json" => true,
         _ => return super::usage_error("aether list apps [--json]"),
     };
-    match aether::activity::list_apps()
-        .and_then(|apps| Ok((apps, aether::activity::list_pending_apps()?)))
-    {
-        Ok((apps, pending)) => {
+    match aether::activity::list_apps().and_then(|apps| {
+        Ok((
+            apps,
+            aether::activity::list_pending_apps()?,
+            aether::activity::list_containers()?,
+        ))
+    }) {
+        Ok((mut apps, pending, containers)) => {
+            for (app, state) in &mut apps {
+                if *state == Installation::Absent
+                    && containers.iter().any(|name| name == app.package())
+                {
+                    *state = Installation::Container;
+                }
+            }
             print!(
                 "{}",
                 if as_json {
@@ -119,6 +132,22 @@ pub(super) fn run(args: &[String]) -> i32 {
                     table(&apps, &pending)
                 }
             );
+            for name in containers {
+                if pending.iter().any(|app| app.package == name)
+                    || apps.iter().any(|(app, _)| app.package() == name)
+                {
+                    continue;
+                }
+                if as_json {
+                    println!(
+                        "{{\"name\":{},\"package\":{},\"state\":\"container-only\"}}",
+                        quoted(&name),
+                        quoted(&name)
+                    );
+                } else {
+                    println!("{name}  instalado em .aet, preparo Android pendente");
+                }
+            }
             super::exit::OK
         }
         Err(error) => {

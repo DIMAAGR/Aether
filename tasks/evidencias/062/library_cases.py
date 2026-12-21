@@ -55,7 +55,7 @@ def refusal(path, cli, source, destination, message):
     before = sha256(source.read_bytes()).hexdigest()
     out, _ = command(path / "preflight", [cli, "install", "--preflight", source])
     assert f"SHA256={before}" in out and "registro de admissão: pendente" in out
-    _, err = command(path / "refused", [cli, "install", source], 3)
+    _, err = command(path / "refused", [cli, "install", "--prepare-stopped", source], 3)
     assert message in err, err
     assert not destination.exists() and not destination.is_symlink()
     assert sha256(source.read_bytes()).hexdigest() == before

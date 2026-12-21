@@ -1,0 +1,215 @@
+//! The persistent desktop installation is independent of the Android
+//! execution volume. A directory, even one with a valid receipt, is never
+//! sufficient authority to enter a worker.
+use super::*;
+use crate::android::{admission::package_name, package};
+use crate::core::app::admission_check;
+use crate::platforms::{app_launcher, private_files as files};
+use std::io::ErrorKind;
+
+fn home() -> io::Result<PathBuf> {
+    std::env::home_dir()
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| ErrorKind::NotFound.into())
+}
+
+fn root(home: &Path, create: bool) -> io::Result<File> {
+    let mut parent = package_cache::directory(home)?;
+    let owner = parent.metadata()?.uid();
+    for name in [
+        b"Library".as_slice(),
+        b"Application Support",
+        b"Aether",
+        b"Applications",
+    ] {
+        if create {
+            match files::make_directory(&parent, name) {
+                Ok(()) => (),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+                Err(e) => return Err(e),
+            }
+        }
+        parent = files::open_directory(&parent, name)?;
+        let m = parent.metadata()?;
+        if m.uid() != owner || m.mode() & 0o022 != 0 {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+    }
+    Ok(parent)
+}
+
+fn manifest(name: &str, digest: &str) -> String {
+    // Both inputs are validated ASCII identifiers. No APK string is
+    // interpolated as a path or JSON value outside that grammar.
+    format!(
+        "{{\"schema\":\"1.0\",\"package\":\"{name}\",\"sha256\":\"{digest}\",\"base\":\"package/base.apk\"}}\n"
+    )
+}
+
+fn publish(parent: &File, name: &str, bytes: &[u8], digest: &str) -> io::Result<()> {
+    if !package_name(name) || name.len() > 230 || digest != sha256_hex(bytes) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let filename = format!("{name}.aet");
+    let record = manifest(name, digest);
+    match files::open_directory(parent, filename.as_bytes()) {
+        Ok(existing) => {
+            let (saved, _) = files::read_object(&existing, b"manifest.json", 1024)?;
+            if saved != record.as_bytes() {
+                return Err(ErrorKind::AlreadyExists.into());
+            }
+            let code = files::open_directory(&existing, b"package")?;
+            let (apk, _) = files::read_object(&code, b"base.apk", bytes.len())?;
+            if apk != bytes {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            return Ok(());
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => (),
+        Err(e) => return Err(e),
+    }
+    let mut nonce = [0; 16];
+    process::entropy(&mut nonce)?;
+    let stage = format!(".install-{:032x}", u128::from_ne_bytes(nonce));
+    files::make_directory(parent, stage.as_bytes())?;
+    let pinned = files::open_directory(parent, stage.as_bytes())?;
+    let result = (|| {
+        files::make_directory(&pinned, b"package")?;
+        let code = files::open_directory(&pinned, b"package")?;
+        files::publish(&code, b"base.apk", bytes, false)?;
+        code.sync_all()?;
+        files::publish(&pinned, b"manifest.json", record.as_bytes(), false)?;
+        pinned.sync_all()?;
+        let current = files::open_directory(parent, stage.as_bytes())?;
+        if !pending::same_directory(&pinned.metadata()?, &current.metadata()?) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        files::rename(parent, stage.as_bytes(), parent, filename.as_bytes(), false)
+    })();
+    if result.is_err() {
+        pending::remove_staging(parent, stage.as_bytes(), &pinned)?;
+    }
+    result?;
+    parent.sync_all()
+}
+
+pub(super) fn install(path: &Path) -> io::Result<bool> {
+    let bytes = read_bounded(path, package::MAX_APK_SIZE)?;
+    let digest = sha256_hex(&bytes);
+    let admitted = AdmittedApp::from_digest(&digest);
+    let name = if let Some(app) = admitted {
+        app.package().to_owned()
+    } else {
+        let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+        let name = inventory.manifest.package;
+        if inventory.sha256 != digest || admission_check::reserved_install_package(&name) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        if package::signature::verify_for_storage(&bytes)
+            .map_err(io::Error::other)?
+            .is_none()
+        {
+            eprintln!("Assinatura v1 verificada somente para armazenamento");
+        }
+        name
+    };
+    let home = home()?;
+    let parent = root(&home, true)?;
+    publish(&parent, &name, &bytes, &digest)?;
+    println!(
+        "Pasta instalada · {}",
+        home.join("Library/Application Support/Aether/Applications")
+            .join(format!("{name}.aet"))
+            .display()
+    );
+    let launcher =
+        app_launcher::publish(&home.join("Applications"), &name, &std::env::current_exe()?)?;
+    println!("Launcher · {}", launcher.display());
+    if admitted.is_none() {
+        println!("{name} instalado em .aet · execução pendente de admissão");
+    }
+    Ok(true)
+}
+
+// The registry decides which exact digest can enter the runtime. Never
+// take a digest supplied by a container as a launch grant.
+pub(super) fn admitted_bytes(app: AdmittedApp) -> io::Result<Vec<u8>> {
+    let parent = root(&home()?, false)?;
+    let dir = files::open_directory(&parent, format!("{}.aet", app.package()).as_bytes())?;
+    let (receipt, _) = files::read_object(&dir, b"manifest.json", 1024)?;
+    if receipt != manifest(app.package(), app.digest()).as_bytes() {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let code = files::open_directory(&dir, b"package")?;
+    let (bytes, _) = files::read_object(&code, b"base.apk", SOURCE_LIMIT as usize)?;
+    if sha256_hex(&bytes) != app.digest() {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
+}
+
+pub fn list_containers() -> io::Result<Vec<String>> {
+    let parent = match root(&home()?, false) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        other => other?,
+    };
+    let mut names = Vec::new();
+    for (entry, is_dir) in files::entries(&parent)? {
+        if !is_dir {
+            continue;
+        }
+        let Some(name) = std::str::from_utf8(&entry)
+            .ok()
+            .and_then(|s| s.strip_suffix(".aet"))
+            .filter(|s| package_name(s))
+        else {
+            continue;
+        };
+        let dir = files::open_directory(&parent, &entry)?;
+        let (bytes, _) = files::read_object(&dir, b"manifest.json", 1024)?;
+        let Some(hash) = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|s| s.split("\"sha256\":\"").nth(1))
+            .and_then(|s| s.split('"').next())
+        else {
+            continue;
+        };
+        if hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            && manifest(name, hash).as_bytes() == bytes
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn atomic_directory_install_rejects_substitution_and_never_grants_launch() -> io::Result<()> {
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let temp = std::env::temp_dir().join(format!("aet-{:x}", u128::from_ne_bytes(nonce)));
+        fs::DirBuilder::new().mode(0o700).create(&temp)?;
+        let parent = root(&temp, true)?;
+        let data = b"fixture";
+        let digest = sha256_hex(data);
+        assert!(publish(&parent, "../escape", data, &digest).is_err());
+        for _ in 0..2 {
+            publish(&parent, "org.example", data, &digest)?;
+        }
+        let path = temp.join("Library/Application Support/Aether/Applications/org.example.aet");
+        assert!(path.is_dir() && !path.join("launcher-v1").exists());
+        let base = path.join("package/base.apk");
+        assert_eq!(fs::read(&base)?, data);
+        assert!(publish(&parent, "org.example", b"new", &sha256_hex(b"new")).is_err());
+        fs::write(&base, b"changed")?;
+        assert!(publish(&parent, "org.example", data, &digest).is_err());
+        std::os::unix::fs::symlink(&path, path.with_file_name("com.other.aet"))?;
+        assert!(publish(&parent, "com.other", data, &digest).is_err());
+        fs::remove_dir_all(temp)
+    }
+}

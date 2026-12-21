@@ -2,7 +2,7 @@
 
 **Estado** — Condicional.  
 **Dependências** — [AET-072](072-especificacao-aet.md), [AET-074](074-instalacao-aet.md).  
-**Marco** — Nenhum. Tarefa técnica condicional, sem marco, como a [AET-071](071-reuso-analise-apk.md).
+**Marco** — Nenhum. Tarefa técnica condicional, sem marco.
 
 ## Objetivo
 

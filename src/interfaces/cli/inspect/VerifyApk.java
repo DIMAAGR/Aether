@@ -32,6 +32,11 @@ class VerifyApk {
                     result.isVerifiedUsingV3Scheme() ? "v3" :
                     result.isVerifiedUsingV2Scheme() ? "v2" : "v1";
             if (scheme.equals("v1")) {
+                // Inert storage gets no signer identity or launch grant.
+                if (args.length == 2 && args[1].equals("storage") && result.isVerifiedUsingV1Scheme()) {
+                    System.out.println("STORAGE-V1 " + digest(bytes));
+                    return;
+                }
                 System.err.println("somente v1, fora do perfil v2/v3");
                 System.exit(3);
             }

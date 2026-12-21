@@ -12,6 +12,23 @@ fn main() {
     println!("cargo:rerun-if-changed={source}");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mac = "src/platforms/macos";
+    let launcher = format!("{mac}/app_launcher.swift");
+    println!("cargo:rerun-if-changed={launcher}");
+    let status = Command::new("xcrun")
+        .args([
+            "--sdk",
+            "macosx",
+            "swiftc",
+            "-Osize",
+            "-warnings-as-errors",
+            "-parse-as-library",
+        ])
+        .arg(launcher)
+        .arg("-o")
+        .arg(out.join("aether-launcher"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "AppKit launcher build failed");
     let header = format!("{mac}/frame_reader.h");
     let presenter = format!("{mac}/android_window.swift");
     println!("cargo:rerun-if-changed={header}");
