@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 88](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.11. Etapa C, 66/86. Settings e About aguardam coleta dos destinos. Retomar G7.5 por consumidor. AET-062 preflight genérico em frente independente.
+
 20/12 · [Fossify Music Player](../../tasks/evidencias/153/fossify.md). A arquitetura de reprodução usa Media3 e AudioTrack. O serviço de referência media.player por si só não cobre esse consumidor. Conferir o plano de operações; AET-153 M5 pendente. AET-169 prossegue em C.
 
 20/12 · **G12.4bg–bh · Settings e About**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C, 66/86. Build 88 em preparação. Após tela livre, coletar separadamente Settings e About e conferir retorno. G12.4 precisa revisar visitas adicionais.

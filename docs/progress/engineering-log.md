@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 88 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.11 build 88. Settings and About Activity contracts integrated in source. Both release binaries and the instrumented build succeeded. Nine CLI tests passed. Full graphical validation remains pending.
+
 ### AET-153 · Fossify Music Player contract inspection (20/12/2026)
 
 [Evidence](../../tasks/evidencias/153/fossify.md). Verified the signed APK and traced its Media3, AudioTrack, MediaCodec and metadata paths statically. Playback and API-level contract tests remain pending.

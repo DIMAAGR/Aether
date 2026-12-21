@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 88
+
+[CLI e dashboard](../043/cli.md) em 0.10.11. Correção de Settings e About para visitas explícitas do próprio processo, extras opacos com limite Binder, projeção de atributos do manifesto, além de G10.3aj e G11.13f. Foram incluídos os controles locais de G12.4bg–bh. A navegação visual aguarda coleta com a tela disponível e validação D.
+
 ## Build 87
 
 [CLI e dashboard](../043/cli.md) em 0.10.10. Pacotes ausentes por inventário, configuração BLAST, ordem de quadros, opacidade, callback sem superfície e devolução no encerramento. Capturas instrumentadas be7a04ff e c2aa0b13 sem recusas de camada. Menu aberto e 7+8 preservado no retorno do conversor. Sessões ainda reprovadas pela prioridade. Primeira passagem 213037.xwAePoPW até 213234.FEmKCvTK com zero, 213258.Z9fBH8cT falhou sem keystore, corrigida a dependência do inventário em 60d23e04.
