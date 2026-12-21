@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 G11.8g JNI**. [Investigação](../../tasks/evidencias/169/hibrido-g11.md#g118g--registro-jni-dependências-de-build-e-fronteira-de-kernel-2112-investigação) seis arquivos AOSP r1 pinados `052220.x5NuLVum`, build Apache-2.0, quatro métodos/4 classes JNI e operações Linux fora do perfil. Execução condicionada a identidade/grupo/isolamento AET-149. Próxima frente independente AET-146 S4, disponibilidade do contador de energia por processo Darwin V6, prova própria.
+
 21/12 · **AET-169 G11.8f símbolos**. [Resultado](../../tasks/evidencias/169/hibrido-g11.md#g118f--candidatos-de-símbolos-dinâmicos-na-projeção-android-2112-planejamento) `052115.d8rQ74NO` exit0, parser2/2, quatro tabelas JNI/helper, 149 fortes e 3 fracos com candidato. Nenhum carregamento. Próxima investigação fontes r1 JNI/build/licença e fronteira de kernel; identidade AET-149 pendente.
 
 21/12 · **AET-169 R5 aprovado (05:18)**. [Resultado](../../tasks/evidencias/169/consumidores-g10.md#r5--consumidor-próprio-histórico-de-consultas-sdk-sem-janela-host-planejamento-2112) `051526.imykEpjf` 1/1, lote fixado `20261221-081526-9e7a059f03`, PID1786, cinco grupos iguais ao AVD, id15/16 confirmados (textclassifier/ e overrides, tracker), resposta normal 332/obj196, 42 recolhidos, fatal0. Testes/Clippy/release, replay dez pares `051805.7YNc4dv4` e parser3/3. Nenhuma oferta QuickCore nova. Próxima investigação G11.8e dependências nativas e limites, frente independente; M07 e integração D–G pendentes.
