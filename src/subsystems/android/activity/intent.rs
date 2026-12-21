@@ -47,9 +47,10 @@ impl Intent {
         // over NEW_DOCUMENT on this first launch into an empty session.
         let flags = match (info.launch_mode, info.document_launch_mode) {
             (2, 0..=3) => NEW_TASK,
-            (0, 0 | 1) => NEW_TASK | NEW_DOCUMENT,
-            (0, 2) => NEW_TASK | NEW_DOCUMENT | MULTIPLE_TASK,
-            (0, 3) => NEW_TASK,
+            // singleTop only matters with a live instance on top.
+            (0 | 1, 0 | 1) => NEW_TASK | NEW_DOCUMENT,
+            (0 | 1, 2) => NEW_TASK | NEW_DOCUMENT | MULTIPLE_TASK,
+            (0 | 1, 3) => NEW_TASK,
             _ => return Err(io::Error::from(ErrorKind::Unsupported)),
         };
         Ok(Self {

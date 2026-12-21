@@ -191,13 +191,9 @@ impl PackageAuthority {
         app: &parcel_info::ApplicationInfo,
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
-        let info = self.direct_activity(app, class)?;
-        // A singleTask destination may be exported. The caller already owns
-        // the identical package and UID and has no live target to reuse.
-        if info.component.exported && info.launch_mode != 2 {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        Ok(info)
+        // checkComponentPermission admits the owner before exported. The
+        // caller has the identical package and UID and no live target.
+        self.direct_activity(app, class)
     }
 
     // ActivityManager.checkComponentPermission r1 checks ownership before
@@ -1030,9 +1026,10 @@ mod tests {
                 assert_eq!(child.component.item.label_res, label);
                 assert_eq!(child.parent_activity_name.as_deref(), Some(main));
                 assert_eq!(child.config_changes, 0x83);
-                assert_eq!(owner.initial_destination(app, class).is_err(), exported);
+                assert_eq!(owner.initial_destination(app, class).unwrap(), child);
                 let mut foreign = app.clone();
                 foreign.uid += 1;
+                assert!(owner.initial_destination(&foreign, class).is_err());
                 assert!(owner.own_activity(&foreign, class).is_err());
             }
             let widget = owner
@@ -1114,9 +1111,9 @@ mod tests {
         );
         assert!(!info.component.exported);
         let offered =
-            app_info::binding_provider(&owner.packages[0].manifest, &info.component.application)
+            app_info::binding_providers(&owner.packages[0].manifest, &info.component.application)
                 .unwrap()
-                .unwrap();
+                .remove(0);
         assert_eq!(offered.authority, info.authority);
         assert_eq!(offered.component.item.name, info.component.item.name);
         assert!(offered.component.item.metadata.is_none());

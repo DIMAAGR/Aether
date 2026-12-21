@@ -790,9 +790,32 @@ pub(crate) struct ComponentInfo {
 impl ComponentInfo {
     #[cfg(test)]
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        Self::read_squashed(r, &mut None)
+    }
+
+    #[cfg(test)]
+    fn read_squashed(
+        r: &mut In<'_, '_>,
+        first: &mut Option<(usize, ApplicationInfo)>,
+    ) -> io::Result<Self> {
+        let item = ItemInfo::read(r)?;
+        let position = r.0.position() as usize;
+        let application = match first {
+            Some((start, application)) => {
+                if r.int()? as usize != position - *start {
+                    return Err(bad());
+                }
+                application.clone()
+            }
+            None => {
+                let application = ApplicationInfo::read(r)?;
+                *first = Some((position, application.clone()));
+                application
+            }
+        };
         Ok(Self {
-            item: ItemInfo::read(r)?,
-            application: ApplicationInfo::read(r)?,
+            item,
+            application,
             process_name: r.s8()?,
             split_name: r.s8()?,
             attribution_tags: r.s8_array()?,
@@ -804,8 +827,22 @@ impl ComponentInfo {
     }
 
     fn write(&self, w: &mut Out<'_>) {
+        self.write_squashed(w, &mut None);
+    }
+
+    /// `Parcel.maybeWriteSquashed` between `allowSquashing` and its restore:
+    /// a repeated application is the distance back to its first marker.
+    /// The caller guarantees that every entry has the same application.
+    fn write_squashed(&self, w: &mut Out<'_>, first: &mut Option<usize>) {
         self.item.write(w);
-        self.application.write(w);
+        let position = w.0.bytes.len();
+        match *first {
+            Some(start) => w.int((position - start) as i32),
+            None => {
+                *first = Some(position);
+                self.application.write(w);
+            }
+        }
         w.s8(self.process_name.as_deref());
         w.s8(self.split_name.as_deref());
         w.s8_array(self.attribution_tags.as_deref());
@@ -974,6 +1011,11 @@ impl ProviderInfo {
     #[cfg(test)]
     fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
         let component = ComponentInfo::read(r)?;
+        Self::read_tail(r, component)
+    }
+
+    #[cfg(test)]
+    fn read_tail(r: &mut In<'_, '_>, component: ComponentInfo) -> io::Result<Self> {
         let authority = r.s8()?;
         let read_permission = r.s8()?;
         let write_permission = r.s8()?;
@@ -1003,7 +1045,11 @@ impl ProviderInfo {
     }
 
     fn write(&self, w: &mut Out<'_>) {
-        self.component.write(w);
+        self.write_squashed(w, &mut None);
+    }
+
+    fn write_squashed(&self, w: &mut Out<'_>, first: &mut Option<usize>) {
+        self.component.write_squashed(w, first);
         w.s8(self.authority.as_deref());
         w.s8(self.read_permission.as_deref());
         w.s8(self.write_permission.as_deref());
@@ -1016,6 +1062,32 @@ impl ProviderInfo {
         w.int(self.init_order);
         w.int(self.flags);
         w.flag(self.syncable);
+    }
+
+    /// `ProviderInfoList.writeToParcel`, a typed list that allows squashing.
+    pub(crate) fn write_list(providers: &[Self], writer: &mut Writer) {
+        let mut w = Out(writer);
+        let mut first = None;
+        w.int(providers.len() as i32);
+        for provider in providers {
+            w.int(1);
+            provider.write_squashed(&mut w, &mut first);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn read_list(reader: &mut Reader<'_>) -> io::Result<Vec<Self>> {
+        let mut r = In(reader);
+        let mut first = None;
+        (0..r.int()?)
+            .map(|_| {
+                if r.int()? != 1 {
+                    return Err(bad());
+                }
+                let component = ComponentInfo::read_squashed(&mut r, &mut first)?;
+                Self::read_tail(&mut r, component)
+            })
+            .collect()
     }
 
     /// `ProviderInfo.writeToParcel` inside a larger parcel.

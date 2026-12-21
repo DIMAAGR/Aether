@@ -7,6 +7,9 @@ const PARENT_ACTIVITY: AndroidAttr = attr("parentActivityName", 0x0101_03a7);
 const SCREEN_ORIENTATION: AndroidAttr = attr("screenOrientation", 0x0101_001e);
 const CONFIG_CHANGES: AndroidAttr = attr("configChanges", 0x0101_001f);
 const LAUNCH_MODE: AndroidAttr = attr("launchMode", 0x0101_001d);
+const SOFT_INPUT_MODE: AndroidAttr = attr("windowSoftInputMode", 0x0101_022b);
+const SHOW_ON_LOCK_SCREEN: AndroidAttr = attr("showOnLockScreen", 0x0101_03c9);
+const TURN_SCREEN_ON: AndroidAttr = attr("turnScreenOn", 0x0101_056a);
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
 
 fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr]) -> io::Result<()> {
@@ -112,8 +115,12 @@ fn project(
             NAME,
             ENABLED,
             EXPORTED,
+            LABEL,
             LAUNCH_MODE,
             DOCUMENT_MODE,
+            SOFT_INPUT_MODE,
+            SHOW_ON_LOCK_SCREEN,
+            TURN_SCREEN_ON,
             THEME,
             HARDWARE_ACCELERATED,
         ],
@@ -150,6 +157,7 @@ fn project(
                     ENABLED,
                     LABEL,
                     LAUNCH_MODE,
+                    SOFT_INPUT_MODE,
                     CONFIG_CHANGES,
                     PARENT_ACTIVITY,
                     THEME,
@@ -172,7 +180,7 @@ fn project(
         return Err(invalid("screenOrientation"));
     }
     let launch_mode = element.int(0, LAUNCH_MODE)?;
-    if !matches!(launch_mode, 0 | 2) {
+    if !matches!(launch_mode, 0..=2) {
         return Err(unsupported("launchMode"));
     }
     let document_launch_mode = element.int(0, DOCUMENT_MODE)?;
@@ -197,6 +205,12 @@ fn project(
     }
     if app.flags & FLAG_ALLOW_TASK_REPARENTING != 0 {
         flags |= 0x0040;
+    }
+    if element.bool(false, SHOW_ON_LOCK_SCREEN)? {
+        flags |= 0x0400; // FLAG_SHOW_FOR_ALL_USERS
+    }
+    if element.bool(false, TURN_SCREEN_ON)? {
+        flags |= 0x0100_0000;
     }
     Ok(ActivityInfo {
         component: ComponentInfo {
@@ -229,6 +243,7 @@ fn project(
         private_flags: 1 << 1, // PRIVATE_FLAG_HOME_TRANSITION_SOUND
         screen_orientation,
         parent_activity_name: class_name(&manifest.package, element.string(PARENT_ACTIVITY)?),
+        soft_input_mode: element.int(0, SOFT_INPUT_MODE)?,
         config_changes: element.int(0, CONFIG_CHANGES)? | 1 | 2, // CONFIG_MCC | CONFIG_MNC
         ui_options: app.ui_options,
         max_recents: (if low_ram { 36 } else { 48 }) / 6,

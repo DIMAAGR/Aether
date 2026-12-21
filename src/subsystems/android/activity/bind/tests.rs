@@ -16,13 +16,12 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
     for expected in [-1, -1, 0, 1] {
         assert_eq!(word(&mut r), expected);
     }
-    let provider = match word(&mut r) {
-        -1 => None,
-        1 => {
-            assert_eq!(word(&mut r), 1);
-            Some(Box::new(ProviderInfo::read_from(&mut r).unwrap()))
-        }
-        count => panic!("unhandled provider count {count}"),
+    let mut ahead = Reader::new(&bytes[r.position() as usize..]);
+    let providers = if word(&mut ahead) == -1 {
+        r.take(4).unwrap();
+        Vec::new()
+    } else {
+        ProviderInfo::read_list(&mut r).unwrap()
     };
     for expected in [0, 0, 0] {
         assert_eq!(word(&mut r), expected);
@@ -74,7 +73,7 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
     let start_uptime_millis = r.i64().unwrap();
     assert!(r.is_empty());
     BindApplication {
-        provider,
+        providers,
         package_name,
         info,
         config,

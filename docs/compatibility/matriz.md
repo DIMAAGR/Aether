@@ -1,8 +1,10 @@
 # Matriz de compatibilidade
 
+[AET-172](../../tasks/172-navegacao-local.md#resultado-de-21122026) · Sobre o build 106. Providers privados múltiplos e bibliotecas Java opcionais ausentes no vínculo do QuickCore. Sete APKs passaram a executar código próprio e param em contratos nomeados. Sem promoção de compatibilidade.
+
 [AET-077](../../tasks/077-tipos-e-instalador-macos.md) · Build 106. Calculator e Notes em revisão simultânea. APK inválido e troca após análise recusados. Abertura padrão pelo macOS verificada.
 
-Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. [AET-062](../../tasks/062-admissao-apks-terceiros.md) · [Aether Crash](../../tasks/079-launcher-macos.md) verificado com pilha sintética.
+Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Fechamento com a janela coberta [corrigido](../../tasks/172-navegacao-local.md#fechamento-com-a-janela-coberta--plano-de-21122026), 3/3 em sessão real. [AET-062](../../tasks/062-admissao-apks-terceiros.md) · [Aether Crash](../../tasks/079-launcher-macos.md) verificado com pilha sintética.
 
 [AET-062 · Notes 13](../../tasks/062-admissao-apks-terceiros.md) · identidade e vínculo inicial singleTask conferidos no volume parado em 21/12. Reuso, entrada no worker e apresentação pendentes.
 

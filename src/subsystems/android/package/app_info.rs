@@ -1011,7 +1011,7 @@ mod app_provider;
 #[path = "launcher.rs"]
 mod launcher;
 #[cfg(any(test, feature = "keystore"))]
-pub(crate) use app_provider::binding_provider;
+pub(crate) use app_provider::binding_providers;
 pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_info};
 
 #[path = "settings_provider.rs"]
@@ -1021,6 +1021,7 @@ pub(crate) use launcher::{activity_info, launcher_info};
 pub(crate) use settings_provider::{SETTINGS_APK, settings_provider};
 
 /// `IPackageManager.getApplicationInfo` for user 0.
+#[cfg(test)]
 pub(crate) fn application_info(
     manifest: &Manifest,
     state: &PackageState,

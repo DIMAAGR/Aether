@@ -811,6 +811,8 @@ fn visual_intent_applies_the_document_mode_before_delivery() {
     assert!(Intent::launcher(&info).is_err());
     info.document_launch_mode = 0;
     info.launch_mode = 1;
+    assert_eq!(Intent::launcher(&info).unwrap().flags, 0x1008_0000);
+    info.launch_mode = 3;
     assert!(Intent::launcher(&info).is_err());
 }
 
@@ -1369,28 +1371,36 @@ fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
     provider.component.item.name = Some("dev.fixture.Init".into());
     provider.component.enabled = true;
     provider.authority = Some("dev.fixture.init".into());
-    plan.bind.provider = Some(Box::new(provider.clone()));
+    let mut second = provider.clone();
+    second.component.item.name = Some("dev.fixture.Files".into());
+    second.authority = Some("dev.fixture.files".into());
+    second.grant_uri_permissions = true;
+    plan.bind.providers = vec![provider.clone(), second.clone()];
     let seq = plan.start_seq;
     let recorder = Recorder::default();
     let mut owner = ActivityAuthority::new(&recorder, plan);
-    let request = |caller, token, info: &ProviderInfo| {
+    let publish = |caller, holders: &[(u32, &ProviderInfo)]| {
         let mut writer = Writer::default();
         let mut offsets = Vec::new();
         writer.interface(ACTIVITY_MANAGER);
         writer.handle(&mut offsets, caller);
-        writer.i32(1).i32(1);
-        info.write_to(&mut writer);
-        writer.handle(&mut offsets, token);
-        writer
-            .i32(TYPE_BINDER as i32)
-            .i32(0)
-            .i64(0)
-            .i64(0)
-            .i32(0)
-            .i32(1)
-            .i32(0);
+        writer.i32(holders.len() as i32);
+        for (token, info) in holders {
+            writer.i32(1);
+            info.write_to(&mut writer);
+            writer.handle(&mut offsets, *token);
+            writer
+                .i32(TYPE_BINDER as i32)
+                .i32(0)
+                .i64(0)
+                .i64(0)
+                .i32(0)
+                .i32(1)
+                .i32(0);
+        }
         Parcel::new(writer.bytes, offsets)
     };
+    let request = |caller, token, info| publish(caller, &[(token, info), (13, &second)]);
     let valid = request(THREAD, 12, &provider);
     let call = Call {
         node: ACTIVITY_MANAGER_NODE,
@@ -1428,8 +1438,8 @@ fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
         .find(|(_, code, _)| *code == bind::BIND_APPLICATION)
         .unwrap();
     assert_eq!(
-        bind::tests::read(&parcel.bytes).provider.as_deref(),
-        Some(&provider)
+        bind::tests::read(&parcel.bytes).providers,
+        [provider.clone(), second.clone()]
     );
     drop(sent);
     let mut finish = Writer::default();
@@ -1470,6 +1480,11 @@ fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
         request(THREAD, THREAD, &provider),
         request(THREAD, 0, &provider),
         request(THREAD, 12, &other),
+        // Both holders, in binding order, with their own binders.
+        request(THREAD, 13, &provider),
+        publish(THREAD, &[(12, &provider)]),
+        publish(THREAD, &[(13, &second), (12, &provider)]),
+        publish(THREAD, &[(12, &provider), (13, &second), (14, &second)]),
         trailing,
     ] {
         assert_ne!(
@@ -1483,7 +1498,7 @@ fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
             ),
             0
         );
-        assert!(!owner.provider_published);
+        assert!(!owner.providers_published);
     }
     assert_eq!(status(&mut owner, &call), 0);
     assert_ne!(status(&mut owner, &call), 0);

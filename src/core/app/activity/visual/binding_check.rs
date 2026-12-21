@@ -116,7 +116,7 @@ pub(super) fn failures(manifest: &Manifest, app: &ApplicationInfo, expected: &st
     note(
         &mut result,
         "provider",
-        app_info::binding_provider(manifest, app),
+        app_info::binding_providers(manifest, app),
     );
     let changes = system_profile::compat_changes(app.target_sdk_version);
     match system_profile::visual_properties() {
@@ -223,10 +223,10 @@ mod tests {
         let expected = manifest.launcher_activity.as_deref().unwrap();
         launcher(&manifest, &info, false, expected)?;
         assert!(launcher(&manifest, &info, false, "org.example.Other").is_err());
-        app_info::binding_provider(&manifest, &info)?;
+        app_info::binding_providers(&manifest, &info)?;
         let mut unsupported = manifest.clone();
         unsupported.providers = 2;
-        assert!(app_info::binding_provider(&unsupported, &info).is_err());
+        assert!(app_info::binding_providers(&unsupported, &info).is_err());
         Ok(())
     }
 }

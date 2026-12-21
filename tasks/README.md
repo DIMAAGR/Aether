@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-M07 · [AET-062](062-admissao-apks-terceiros.md), [079](079-launcher-macos.md) e [172](172-navegacao-local.md) em andamento. Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Aether Crash local integrado ao launcher.
+M07 · [AET-062](062-admissao-apks-terceiros.md), [079](079-launcher-macos.md) e [172](172-navegacao-local.md) em andamento. Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Fechamento com a janela coberta [corrigido](172-navegacao-local.md#fechamento-com-a-janela-coberta--plano-de-21122026), 3/3 em sessão real. Aether Crash local integrado ao launcher.
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 

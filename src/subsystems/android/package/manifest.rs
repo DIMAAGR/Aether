@@ -109,8 +109,9 @@ pub struct Manifest {
 pub(super) struct Declared {
     pub(super) manifest: Vec<Attribute>,
     pub(super) application: Option<Vec<Attribute>>,
-    /// Only an unambiguous, direct launcher with a plain MAIN/LAUNCHER
-    /// filter. Inventory still records the first candidate in other cases.
+    /// Only an unambiguous, direct launcher whose children are filters and
+    /// whose MAIN/LAUNCHER filter has no data. Inventory still records the
+    /// first candidate in other cases.
     pub(super) launcher: Option<Vec<Attribute>>,
     /// Export policy belongs to the alias, theme and launch policy to
     /// its earlier, direct target. Keep only the selected pair.
@@ -138,8 +139,8 @@ pub(super) struct Declared {
     pub(super) provider_filter: bool,
     /// Only unambiguous literal names. Missing entries prevent a negative lookup.
     pub(super) service_names: Vec<String>,
-    /// Only a single provider with leaf metadata can be projected.
-    pub(super) private_provider: Option<ProviderDeclaration>,
+    /// Every declared provider, in manifest order.
+    pub(super) private_providers: Vec<ProviderDeclaration>,
     /// `<uses-permission>`, `<uses-permission-sdk-23>` and
     /// `<uses-permission-sdk-m>`, in manifest order, with the tag.
     pub(super) uses_permissions: Vec<(String, Vec<Attribute>)>,
@@ -232,6 +233,8 @@ impl Manifest {
 pub(super) struct ProviderDeclaration {
     pub(super) attributes: Vec<Attribute>,
     pub(super) metadata: Vec<Vec<Attribute>>,
+    /// A child other than leaf metadata, which the projection refuses.
+    pub(super) other_children: bool,
 }
 
 /// `<manifest>` and `<application>` children that would change a package
@@ -318,8 +321,8 @@ fn parse_as(
     let mut explicit_attrs = None;
     // Borrow candidates from the parsed AXML only until launcher selection.
     let mut targets: Vec<&[Attribute]> = Vec::new();
-    let mut seen_filter = false;
     let mut explicit_action = false;
+    let mut filter_data = false;
     let mut filter = (false, false);
 
     for event in &events {
@@ -356,20 +359,21 @@ fn parse_as(
                     if stack.len() == 3 && name == "intent-filter" {
                         manifest.declared.provider_filter = true;
                     }
-                    if stack.len() == 3 && name == "meta-data" {
-                        if let Some(declaration) = &mut manifest.declared.private_provider {
+                    if let Some(declaration) = manifest.declared.private_providers.last_mut() {
+                        if stack.len() == 3 && name == "meta-data" {
                             declaration.metadata.push(attributes.clone());
+                        } else {
+                            declaration.other_children = true;
                         }
-                    } else {
-                        manifest.declared.private_provider = None;
                     }
                 }
                 if activity.is_some() {
-                    // A simple intent filter does not change ActivityInfo for
-                    // an explicit component. No URI matching or implicit routing.
+                    // Intent filters do not change ActivityInfo, and makeAlias
+                    // does not inherit them. No URI matching or implicit routing.
                     let simple = match (stack.len(), parent, name.as_str()) {
-                        (3, Some("activity"), "intent-filter") => {
+                        (3, Some("activity" | "activity-alias"), "intent-filter") => {
                             explicit_action = false;
+                            filter_data = false;
                             attributes.is_empty()
                         }
                         (4, Some("intent-filter"), "action" | "category") => {
@@ -377,44 +381,15 @@ fn parse_as(
                             attributes.len() == 1 && string(attributes, NAME).is_some()
                         }
                         (4, Some("intent-filter"), "data") => {
-                            // MIME declarations do not participate in an explicit
+                            // Data declarations do not participate in an explicit
                             // same-UID launch. URI grants and matching stay separate.
-                            let mime = AndroidAttr {
-                                name: "mimeType",
-                                id: 0x0101_0026,
-                            };
-                            attributes.len() == 1
-                                && string(attributes, mime).is_some_and(|v| {
-                                    v.split_once('/').is_some_and(|(kind, subtype)| {
-                                        !kind.is_empty()
-                                            && !subtype.is_empty()
-                                            && !subtype.contains('/')
-                                    })
-                                })
+                            filter_data = true;
+                            !attributes.is_empty()
                         }
                         _ => false,
                     };
                     if !simple {
                         explicit_attrs = None;
-                    }
-                    let plain = match (stack.len(), parent, name.as_str()) {
-                        (3, Some("activity" | "activity-alias"), "intent-filter")
-                            if !seen_filter =>
-                        {
-                            seen_filter = true;
-                            attributes.is_empty()
-                        }
-                        (4, Some("intent-filter"), "action") => {
-                            attributes.len() == 1
-                                && string(attributes, NAME).as_deref() == Some(ACTION_MAIN)
-                        }
-                        (4, Some("intent-filter"), "category") => {
-                            attributes.len() == 1
-                                && string(attributes, NAME).as_deref() == Some(CATEGORY_LAUNCHER)
-                        }
-                        _ => false,
-                    };
-                    if !plain {
                         launcher_attrs = None;
                     }
                 }
@@ -546,10 +521,12 @@ fn parse_as(
                             "provider" => {
                                 manifest.providers += 1;
                                 if !capture_provider {
-                                    manifest.declared.private_provider = (manifest.providers == 1)
-                                        .then(|| ProviderDeclaration {
+                                    manifest
+                                        .declared
+                                        .private_providers
+                                        .push(ProviderDeclaration {
                                             attributes: attributes.clone(),
-                                            metadata: Vec::new(),
+                                            ..Default::default()
                                         });
                                 }
                                 if let Some(out) = provider.take() {
@@ -581,7 +558,6 @@ fn parse_as(
                         activity_is_launcher = false;
                         launcher_attrs = Some(attributes);
                         explicit_attrs = Some(attributes);
-                        seen_filter = false;
                     }
                     (Some("activity" | "activity-alias"), "meta-data") if stack.len() == 3 => {
                         activity_search.observe(attributes);
@@ -617,6 +593,10 @@ fn parse_as(
                 match name.as_str() {
                     "intent-filter" if stack.len() == 3 && filter == (true, true) => {
                         activity_is_launcher = true;
+                        // MAIN without data does not match a filter with it.
+                        if filter_data {
+                            launcher_attrs = None;
+                        }
                     }
                     "activity" | "activity-alias" if stack.len() == 2 => {
                         if let Some(declaration) = activity.take() {
@@ -648,7 +628,6 @@ fn parse_as(
                                     .push((manifest.activity_declarations.len(), attrs.clone()));
                             }
                             if !declaration.is_alias
-                                && !seen_filter
                                 && let Some(attrs) = launcher_attrs
                                 && manifest.launcher_activity.is_none()
                             {
@@ -1337,6 +1316,7 @@ mod tests {
         assert!(provider_info(&single, app.clone(), "other", 0).is_err());
         for entries in [
             vec![provider(true, vec![])],
+            // Same class and authority twice.
             vec![provider(false, vec![]), provider(false, vec![])],
             vec![provider(false, vec![item(), item()])],
             vec![provider(
@@ -1345,6 +1325,100 @@ mod tests {
             )],
         ] {
             assert!(lookup(&manifest(entries), GET_META_DATA).is_err());
+        }
+    }
+
+    #[test]
+    fn several_private_providers_follow_the_resolver_order_and_share_the_application() {
+        use crate::android::binder::wire::{Reader, Writer};
+        use crate::android::package::{
+            app_info::{binding_providers, provider_info},
+            parcel_info::{ApplicationInfo, ItemInfo, ProviderInfo},
+        };
+        const GRANT: &str = "grantUriPermissions";
+        let provider = |name: &str, authority: &str, extra: Vec<(&'static str, V)>, children| {
+            let mut attributes = vec![
+                ("name", V::S(name.to_owned().leak())),
+                ("authorities", V::S(authority.to_owned().leak())),
+                ("exported", V::B(false)),
+            ];
+            attributes.extend(extra);
+            E("provider", attributes, children)
+        };
+        let manifest = |children| {
+            parse(&compile(
+                &E("manifest", vec![], vec![E("application", vec![], children)]),
+                "dev.calc",
+            ))
+            .unwrap()
+        };
+        let app = ApplicationInfo {
+            enabled: true,
+            item: ItemInfo {
+                package_name: Some("dev.calc".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let paths = || {
+            E(
+                "meta-data",
+                vec![("name", V::S("paths")), ("resource", V::R(7))],
+                vec![],
+            )
+        };
+        let declared = manifest(vec![
+            provider(".A", "dev.calc.a", vec![(GRANT, V::B(true))], vec![paths()]),
+            provider(".C", "dev.calc.c", vec![], vec![]),
+            provider(".B", "dev.calc.b", vec![], vec![]),
+        ]);
+        let list = binding_providers(&declared, &app).unwrap();
+        // ArrayMap order is ascending by hash and the resolver walks it back.
+        let names = |list: &[ProviderInfo]| -> Vec<String> {
+            list.iter()
+                .map(|p| p.component.item.name.clone().unwrap())
+                .collect()
+        };
+        assert_eq!(names(&list), ["dev.calc.C", "dev.calc.B", "dev.calc.A"]);
+        assert!(list[2].grant_uri_permissions && !list[0].grant_uri_permissions);
+        // The metadata resource is not modelled, only its absence at bind.
+        assert!(list[2].component.item.metadata.is_none());
+        assert!(provider_info(&declared, app.clone(), "dev.calc.A", 0x80).is_err());
+        assert!(provider_info(&declared, app.clone(), "dev.calc.B", 0x80).is_ok());
+        let mut writer = Writer::default();
+        ProviderInfo::write_list(&list, &mut writer);
+        let mut reader = Reader::new(&writer.bytes);
+        assert_eq!(ProviderInfo::read_list(&mut reader).unwrap(), list);
+        assert!(reader.is_empty());
+        // Only the first entry carries the application.
+        let mut single = Writer::default();
+        ProviderInfo::write_list(&list[..1], &mut single);
+        assert!(writer.bytes.len() < 2 * single.bytes.len());
+        for entries in [
+            // One refused declaration refuses the whole process binding.
+            vec![
+                provider(".A", "dev.calc.a", vec![], vec![]),
+                provider(".B", "dev.calc.b", vec![("initOrder", V::I(1))], vec![]),
+            ],
+            vec![
+                provider(".A", "dev.calc.a", vec![], vec![]),
+                provider(".B", "dev.calc.a", vec![], vec![]),
+            ],
+            vec![
+                provider(".A", "dev.calc.a", vec![], vec![]),
+                provider(".A", "dev.calc.b", vec![], vec![]),
+            ],
+            vec![
+                provider(
+                    ".A",
+                    "dev.calc.a",
+                    vec![],
+                    vec![E("grant-uri-permission", vec![], vec![])],
+                ),
+                provider(".B", "dev.calc.b", vec![], vec![]),
+            ],
+        ] {
+            assert!(binding_providers(&manifest(entries), &app).is_err());
         }
     }
 
@@ -1435,9 +1509,28 @@ mod tests {
         assert_eq!(private.target_activity, None);
         assert_eq!((private.theme, private.component.item.icon), (42, 0));
         assert_eq!(private.permission, app.permission);
+        // The filters of the target are not inherited, and the launcher
+        // filter can declare more categories.
+        let filter = |children| E("intent-filter", vec![], children);
+        let named = |tag, name| E(tag, vec![("name", V::S(name))], vec![]);
+        let mut public = target();
+        public.2.push(filter(vec![
+            named("action", "android.intent.action.SET_TIMER"),
+            E("data", vec![("scheme", V::S("id"))], vec![]),
+        ]));
+        let mut calendar = alias(true);
+        calendar.2[0]
+            .2
+            .push(named("category", "android.intent.category.APP_CALENDAR"));
+        assert_eq!(project(vec![public, calendar]).unwrap(), info);
+        let mut with_data = alias(true);
+        with_data.2[0]
+            .2
+            .push(E("data", vec![("scheme", V::S("id"))], vec![]));
         let mut complex = target();
         complex.2.push(E("meta-data", vec![], vec![]));
         for entries in [
+            vec![target(), with_data],
             vec![alias(true)],
             vec![target(), alias(false)],
             vec![alias(true), target()],
@@ -1542,6 +1635,16 @@ mod tests {
             ));
         }
         assert_eq!(project(vec![filtered]).unwrap().unwrap().launch_mode, 2);
+        let mut attributes = direct();
+        attributes
+            .1
+            .extend([("launchMode", V::I(1)), ("windowSoftInputMode", V::I(0x12))]);
+        // A scheme or host changes no field of an explicit component.
+        attributes.2[0]
+            .2
+            .push(E("data", vec![("scheme", V::S("content"))], vec![]));
+        let info = project(vec![attributes]).unwrap().unwrap();
+        assert_eq!((info.launch_mode, info.soft_input_mode), (1, 0x12));
         let mut foreign_process = direct();
         foreign_process.1.push(("process", V::S(":other")));
         let mut custom = direct();

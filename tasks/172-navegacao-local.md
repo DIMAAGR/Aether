@@ -20,6 +20,99 @@ Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 
 
 A primeira barreira do Notes 13 com o SDK presente é a autorização de execução. O instalador publicou o pacote e o launcher. A resolução por nome devolvia erro de argumento (130233.gZIDSMtd), divergindo da resolução pela pasta. A consulta dirigida agora usa a instalação solicitada sem varrer outros pacotes. [Prova de recusa nos três regimes](076-execucao-instalada.md#evidência-dirigida-de-21122026). A sessão para antes de PID convidado, vínculo ou Metal. Não atribuir ao Notes uma ausência de serviços sem alcançar o consumidor. Prosseguir pela prova de identidade e primeira utilização da AET-062. No [Dock](079-launcher-macos.md), o fechamento do Counter preservou a sessão da Calculator.
 
+## Fechamento com a janela coberta · plano de 21/12/2026
+
+**Fatos medidos.** activity-53421747… e activity-95ce2f08… terminaram com EOF no domínio e NotConnected no apresentador. A coleta ocorreu cerca de 6 s depois do hold (10 s e 5 s contados do primeiro quadro), o limite de `windowShouldClose`. Os quadros haviam parado antes do pedido. Nenhum worker registrou falha fatal.
+
+**Leitura de código.** Depois do primeiro quadro, `DropRetry` espera a janela voltar a ser visível quando o Metal descarta um drawable. `Queue::ready_to_finish` exige fila vazia e nenhum quadro em voo. Ao fechar uma janela coberta, um lado espera a visibilidade e o outro espera o recibo. A fila cheia também pode bloquear a thread principal do app em dequeueBuffer. O diagnóstico some porque `finish` fecha o canal antes de gravar a saída, e o supervisor encerra o processo.
+
+**Hipótese a provar.** A cobertura por outra janela explica a parada dos quadros nas duas sessões. Os logs originais não registraram a oclusão.
+
+**Mudança.** Mensagem 10 do apresentador, aceita somente após o fechamento e com o número exato da oferta (zero para o painel). O compositor devolve os buffers do produtor sem declarar apresentação e envia o encerramento normal. O apresentador grava o motivo antes de fechar o canal. Donos: `presentation.rs`, `panel.rs` e `android_window.swift`.
+
+**Alternativas recusadas.** Recibo fictício, que declararia um quadro não exibido. Limite maior, que só adia a falha. Encerrar sem retirada, que pula onPause e onStop.
+
+**Controles.** Mensagem antes do fechamento, número trocado, repetição e oferta ausente são recusados. Buffer devolvido uma vez. AppKit com janela coberta antes e depois do pedido. Sessão real coberta e descoberta. Reversão restrita à mensagem 10.
+
+**Resultado de 21/12/2026.** macOS ARM64, Notes 13 em HOME descartável, sobre o build 105. A hipótese foi confirmada pelo [roteiro de sessão](evidencias/172/covered_session.py), que cobre a janela com outra opaca e pede o fechamento em 5 s.
+
+| Caso | Sem a mudança | Com a mudança |
+| --- | --- | --- |
+| Descoberta | saída 0 · 201007.Oce0vVY1 | saída 0, 3/3 |
+| Coberta | saída 3, 14,5 s, sem motivo gravado · 201007.Oce0vVY1 | saída 0, 3/3, 8,2 a 8,9 s, um quadro devolvido e não contado · 201132.8IWzKZSu, 201153.7EYPnSMy, 201924.I7cwggOP |
+
+O [controle AppKit](evidencias/172/covered_close.sh) passou nos seis casos (201336.sJHcLR7X). Counter encerrou normalmente em QuickCore e Híbrido (201948.cDWfjgiR, 201953.bvmaMaoU). Dois testes locais cobrem número trocado, mensagem antes do fechamento e devolução única. Clippy nos dois perfis (201358.t1DNOEVF, 201412.ASsAItsc). A suíte local em série passou 914 de 914. Em paralelo há falha intermitente em `cold_recovery_is_only_for_authenticated_restrictions_backup`, também presente em 7b4510aa sem a mudança (3 de 12), e em `user_unlock_query_requires_the_admitted_process_and_a_live_ce_grant`, ainda sem comparação válida na base. Causa das duas em aberto.
+
+Seguem sem prova a troca de Activity e o painel modal cobertos em sessão real, o regime SystemServer e a sessão activity-ffe36ebc…, que expirou em 20 s antes do primeiro quadro. M00 não executada.
+
+**Fora do recorte.** App com a janela coberta por muito tempo continua sem novos quadros até ela reaparecer.
+
+## Abertura de APKs AndroidX · plano de 21/12/2026
+
+**Fatos medidos.** Build 106 em HOME descartável pelo [levantamento](evidencias/172/cohort_open.py). Dos 29 APKs em target/compat, 13 passam no preflight visual. Só o Notes abriu (202753.meBJeRh8, 202818.8Zo9pEWx). Os outros 12 pararam em recusas próprias, antes de executar o app.
+
+| Primeira causa | APKs |
+| --- | --- |
+| Prova de bibliotecas Java opcionais ausente | Clock, OpenCalculator, Markor, Material Files, AntennaPod, Wikipedia |
+| Mais de um provider no vínculo | Calendar, Contacts, File Manager, Gallery, Music Player |
+| Filtro do launcher | Open Camera |
+
+**Leitura de código.** A instalação inativa calcula `AbsentOptionalLibraries`. A primeira preparação do volume (`visual.rs`, `stage_code`) e a sessão (`regime.rs`) montam o pacote sem ela. O vínculo aceita um único provider.
+
+**Contrato r1.** `ComputerEngine.queryContentProviders` ordena por initOrder decrescente, estável. O empate segue `ComponentResolverBase.queryProviders`, do último para o primeiro em um ArrayMap ordenado pelo hash de ComponentName. `ProviderInfoList` compacta o ApplicationInfo repetido em um deslocamento relativo. A publicação devolve todos os holders, na mesma ordem e sem compactação.
+
+**Mudança.** Levar a prova existente à preparação e à sessão, sem ampliar o que ela aceita. Trocar o provider único por lista em `manifest.rs`, `app_provider.rs`, `bind.rs` e `authority.rs`. Aceitar `grantUriPermissions` como declaração, sem emitir concessão de URI.
+
+**Alternativas recusadas.** Ignorar o provider não suportado, que esconderia do app um componente declarado. Lista por nome de aplicativo. Dispensar a prova quando a biblioteca é opcional, que afirmaria ausência sem consultar a imagem.
+
+**Continua recusado.** Biblioteca obrigatória ou presente na imagem. Provider exportado, com permissão, processo próprio, initOrder, autoridade múltipla ou por recurso, autoridade ou classe repetida, e filho diferente de meta-data. Por isso Contacts, Material Files, AntennaPod e Wikipedia devem parar em uma causa posterior. Open Camera depende de câmera e fica no M13.
+
+**Controles.** Ordem e deslocamento do parcel lidos de volta. Publicação incompleta, fora de ordem, com handle repetido ou autoridade trocada recusada. Notes e Counter preservados. Custo da prova medido na sessão, pois só apps que declaram bibliotecas pagam por ela. Reversão restrita aos arquivos citados.
+
+### Segunda causa · complemento do plano
+
+Com o primeiro recorte compilado (203457.kH4ArhcX), os sete APKs passaram pelas duas recusas. File Manager, Gallery e Music Player executaram código próprio.
+
+| Causa seguinte | APKs | Destino |
+| --- | --- | --- |
+| Filtro do launcher ou do alvo do alias além de MAIN/LAUNCHER | Clock, Calendar, Markor | Este lote |
+| windowSoftInputMode, showOnLockScreen, turnScreenOn e singleTop | OpenCalculator, Markor, Clock | Este lote |
+| Destino inicial exportado do próprio pacote | File Manager | Este lote |
+| Metadados de Application em getApplicationInfo | Gallery | M12 |
+| Consulta de MediaSessionService | Music Player | M08 |
+| Queda antes do primeiro quadro só percebida pelo limite de 20 s do apresentador | todos | Este lote |
+
+**Contrato r1.** Filtros não entram em ActivityInfo, e `makeAlias` não herda os do alvo. `checkComponentPermission` admite o mesmo UID antes de olhar exported. `RuntimeInit.KillApplicationHandler` encerra o processo na primeira exceção não capturada, em qualquer thread. Aqui a thread termina e o processo fica vivo sem ela.
+
+**Mudança.** `manifest.rs` e `launcher.rs` aceitam filtros de ação, categoria e dados e projetam os quatro atributos. `authority.rs` do pacote deixa de recusar o destino próprio exportado. `presenter.rs` acompanha o log do worker por kqueue e encerra a sessão quando aparece a exceção não capturada.
+
+**Alternativa adiada.** Instalar o tratador no FrameworkProbe segue o Android mais de perto, mas troca a imagem base e seus digests. Rever quando ela for refeita.
+
+**Controles.** Filtro com MAIN, LAUNCHER e dados não projeta launcher. meta-data, processo próprio e atributo desconhecido continuam recusados. UID alheio continua recusado. Log comum e linha incompleta não encerram a sessão.
+
+### Resultado de 21/12/2026
+
+macOS ARM64, sobre o build 106, HOME descartável. Release 204400.TdNR08PS.
+
+| APK | Antes | Agora |
+| --- | --- | --- |
+| Notes 13 | abre | abre, 30 quadros, saída 0 |
+| Clock | recusado | processo executa. Ringtone exige libmedia_jni, ausente do perfil (M08). Também lê Settings.System |
+| File Manager | recusado | chega ao onCreate de MainActivity. Falta ler Settings.System pelo provider (GET_system) |
+| Markor, Gallery | recusados | falta GET_META_DATA de Application |
+| OpenCalculator | recusado | chega ao onCreate. Falta a classe SdkExtensions no boot classpath |
+| Calendar | recusado | NullPointerException na inicialização do androidx.startup, causa em aberto |
+| Music Player | recusado | consulta de MediaSessionService (M08) |
+| Contacts, Material Files, AntennaPod, Wikipedia, Open Camera | recusados | não repetidos com o binário final. Pela leitura do manifesto, continuam fora do perfil |
+
+Execuções 203457.kH4ArhcX e 204020.D1byX0LX. **Nenhum aplicativo novo abriu.** O ganho é retirar as recusas próprias e chegar à primeira dependência real de cada um. A coorte do M07 tem dez aplicativos e só Calculator e Clock estão disponíveis localmente.
+
+**Queda do app.** A sessão termina em 3 a 4 s contra 23 s, com o motivo do app na mensagem. O log de supervisão mantém os dois lados.
+
+**Custo.** A prova de bibliotecas acrescenta cerca de 230 ms por abertura a quem as declara (mediana 234,3 ms, 223,1 a 318,0, n=5). Sem declaração, 4,5 ms no mesmo intervalo ([medição](evidencias/172/library_cost.py), 204608.ctQijBF8). Reaproveitar os nomes declarados pela imagem fixada é a otimização candidata.
+
+**Regressão.** Suíte local em série 917/917 (204315.KEswZ1EE), CLI 21/21 (204148.BoDPl0J6, antes da última mudança de mensagem), Clippy nos dois perfis (204345.SpsQSGzB, 204352.aCpxIY4c). Counter em QuickCore e Híbrido (204437.VvoZuiAZ, 204443.NLeMpY4d), Calculator (204550.HakbYChd) e Notes coberto e descoberto (204455.06shqA1d) com saída 0 e sem falha fatal. SystemServer e M00 não executados.
+
 ## Evidência para aceite
 
 Vincular os casos por pacote, versão, regime e operação no [catálogo](154-catalogo-de-compatibilidade.md). Registrar a primeira divergência, os controles negativos e a medição antes e depois. Aplicar os [critérios comuns](../docs/roadmap/decomposicao-169.md#critérios-comuns) no lote de M07. A prova desta tarefa cobre somente seus contratos.

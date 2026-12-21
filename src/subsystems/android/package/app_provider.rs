@@ -1,11 +1,13 @@
-//! A single private provider in the admitted process. This query neither
-//! starts a provider nor publishes an IContentProvider endpoint.
+//! Private providers in the admitted process. This query neither starts a
+//! provider nor publishes an IContentProvider endpoint.
 use super::super::parcel_info::{ComponentInfo, ProviderInfo};
 use super::*;
+use crate::android::package::manifest::ProviderDeclaration;
 
 const AUTHORITIES: AndroidAttr = attr("authorities", 0x0101_0018);
 const EXPORTED: AndroidAttr = attr("exported", 0x0101_0010);
 const VALUE: AndroidAttr = attr("value", 0x0101_0024);
+const GRANT_URI_PERMISSIONS: AndroidAttr = attr("grantUriPermissions", 0x0101_001b);
 pub(crate) const GET_URI_PERMISSION_PATTERNS: i64 = 0x800;
 
 pub(crate) fn provider_info(
@@ -14,33 +16,77 @@ pub(crate) fn provider_info(
     class: &str,
     flags: i64,
 ) -> io::Result<Option<ProviderInfo>> {
-    project(manifest, app, Some(class), flags)
+    let mut matches = declarations(manifest)?
+        .iter()
+        .filter(|declaration| declared_name(manifest, declaration).as_deref() == Some(class));
+    match (matches.next(), matches.next()) {
+        (Some(declaration), None) => project(manifest, app, declaration, flags),
+        _ => Err(unsupported("provider absent or declared twice")),
+    }
 }
 
-/// The process receives its own provider, without GET_META_DATA. Only
-/// query flags can request metadata separately after installation.
+/// The process receives its own providers, without GET_META_DATA. Only
+/// query flags can request metadata separately after installation. One
+/// declaration outside the profile refuses the binding, never the entry.
 #[cfg(any(test, feature = "keystore"))]
-pub(crate) fn binding_provider(
+pub(crate) fn binding_providers(
     manifest: &Manifest,
     app: &ApplicationInfo,
-) -> io::Result<Option<Box<ProviderInfo>>> {
-    if manifest.providers == 0 {
-        return Ok(None);
+) -> io::Result<Vec<ProviderInfo>> {
+    use crate::android::binder::bundle::java_hash;
+    let mut providers = declarations(manifest)?
+        .iter()
+        .filter_map(|declaration| {
+            project(
+                manifest,
+                app.clone(),
+                declaration,
+                GET_URI_PERMISSION_PATTERNS,
+            )
+            .transpose()
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    for (i, provider) in providers.iter().enumerate() {
+        if providers[..i].iter().any(|other| {
+            other.authority == provider.authority
+                || other.component.item.name == provider.component.item.name
+        }) {
+            return Err(unsupported("repeated provider class or authority"));
+        }
     }
-    project(manifest, app.clone(), None, GET_URI_PERMISSION_PATTERNS).map(|p| p.map(Box::new))
+    // ComponentResolverBase.queryProviders walks an ArrayMap keyed by
+    // ComponentName from its last entry. initOrder is refused by the
+    // profile, so sProviderInitOrderSorter keeps that order.
+    let package = java_hash(&manifest.package);
+    providers.sort_by_key(|provider| {
+        let class = provider.component.item.name.as_deref().unwrap_or_default();
+        std::cmp::Reverse(package.wrapping_add(java_hash(class)))
+    });
+    Ok(providers)
+}
+
+fn declarations(manifest: &Manifest) -> io::Result<&[ProviderDeclaration]> {
+    let declared = &manifest.declared.private_providers;
+    if declared.len() != manifest.providers {
+        return Err(unsupported("incomplete provider inventory"));
+    }
+    Ok(declared)
+}
+
+fn declared_name(manifest: &Manifest, declaration: &ProviderDeclaration) -> Option<String> {
+    let provider = Element {
+        tag: "provider",
+        attributes: &declaration.attributes,
+    };
+    class_name(&manifest.package, provider.string(NAME).ok()?)
 }
 
 fn project(
     manifest: &Manifest,
     app: ApplicationInfo,
-    class: Option<&str>,
+    declaration: &ProviderDeclaration,
     flags: i64,
 ) -> io::Result<Option<ProviderInfo>> {
-    let declaration = manifest
-        .declared
-        .private_provider
-        .as_ref()
-        .ok_or_else(|| unsupported("requires a single simple provider"))?;
     let provider = Element {
         tag: "provider",
         attributes: &declaration.attributes,
@@ -49,12 +95,15 @@ fn project(
     let authority = provider
         .string(AUTHORITIES)?
         .ok_or_else(|| invalid("provider authority"))?;
-    if manifest.providers != 1
-        || provider.attributes.len() != 3
+    // Declaring grants is not a grant: this session has no URI permission
+    // owner and publishes no endpoint to another process.
+    let grants = provider.value(GRANT_URI_PERMISSIONS).is_some();
+    let grant_uri_permissions = provider.bool(false, GRANT_URI_PERMISSIONS)?;
+    if declaration.other_children
+        || provider.attributes.len() != 3 + usize::from(grants)
         || provider.value(EXPORTED).is_none()
         || provider.bool(true, EXPORTED)?
         || name.is_none()
-        || class.is_some_and(|requested| name.as_deref() != Some(requested))
         || authority.is_empty()
         || authority.contains([';', '\0'])
         || authority == "settings"
@@ -63,7 +112,10 @@ fn project(
         || app.item.package_name.as_deref() != Some(&manifest.package)
         || app.private_flags & PRIVATE_FLAG_DIRECT_BOOT_AWARE != 0
     {
-        return Err(unsupported("private provider profile"));
+        return Err(unsupported(format!(
+            "provider outside the private profile: {}",
+            name.as_deref().unwrap_or("unnamed")
+        )));
     }
     if flags & (MATCH_DIRECT_BOOT_AWARE | MATCH_DIRECT_BOOT_UNAWARE) == MATCH_DIRECT_BOOT_AWARE {
         return Ok(None);
@@ -107,6 +159,7 @@ fn project(
             ..Default::default()
         },
         authority: Some(authority),
+        grant_uri_permissions,
         uri_permission_patterns: (flags & GET_URI_PERMISSION_PATTERNS != 0).then_some(()),
         path_permissions: Some(()),
         ..Default::default()

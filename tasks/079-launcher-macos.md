@@ -2,7 +2,7 @@
 
 Build 105 · Usar o rótulo padrão do application (literal ou recurso) no Finder e no Dock. Identidade pelo pacote, publicação exclusiva, nome alternativo em colisão e pacote quando faltar texto seguro. Verificados reinstalação, homônimos, travessia, assinatura e os nomes Calculator e Notes no Spotlight. Os rótulos coincidem com aapt. Conferência visual do Dock pendente.
 
-Build 104 · Aether Crash sob demanda no launcher. [Prova local](evidencias/079/crash.swift) com falha de abertura e pilha simulada, limites e fechamento. Conferir cópia, reabertura e relato manual com falha real. Nenhum envio automático.
+Build 104 · Aether Crash sob demanda no launcher. [Prova local](evidencias/079/crash.swift) com falha de abertura e pilha simulada, limites e fechamento. Cópia, reabertura e relato conferidos com [falha real](#aether-crash--falha-real-em-21122026). Nenhum envio automático.
 
 [Build 101 · pasta, ícone e lançamento pelo bundle](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
 
@@ -72,6 +72,10 @@ Identidade de processo e Dock. Selo de assinatura. Ícones adaptativos e vetoria
 No macOS ARM64 com sessão gráfica, executar `python3 tasks/evidencias/079/reopen.py` e repetir com `--window`. O [controle](evidencias/079/reopen.py) compila o launcher Swift, assina um bundle temporário com identidade única e usa duas aberturas pelo LaunchServices. A primeira modalidade contou um receptor, um byte de reabertura e EOF (132524.lFxG1SFq). A segunda usou o apresentador AppKit de teste, minimizou, restaurou a mesma janela com foco e texto sintético 7 + 8 = 15, minimizou novamente e confirmou a chegada do pedido de encerramento antes do quadro (132526.4u4BLlc0). O controle direto com dois bytes também passou (132534.W6Yt1Fcu).
 
 O receptor substitui a CLI no teste e não apresenta um quadro Android. A prova de retirada real do Counter continua separada. Resta confirmar a interação física no Dock e a expressão real da Calculator. Nenhum incremento de build por instrumentação.
+
+### Aether Crash · falha real em 21/12/2026
+
+[Prova](evidencias/079/crash_session.py) 204516.c7rvzMKO com o launcher de produção e o OpenCalculator, que cai no onCreate. Copiar entregou pacote, build e pilha sem a mensagem privada da exceção. Relatar pediu somente a página de novo relato, sem dados na URL. Reabrir iniciou outra sessão, o que demonstra a liberação da instalação depois da queda. Fechar encerrou com saída 0 e sem processo restante. A área de transferência e a abertura de URL foram desviadas no teste. Falta o clique físico.
 
 ### Aether Crash · plano M07
 

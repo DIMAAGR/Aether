@@ -397,8 +397,10 @@ fn provision_quickcore(
 ) -> io::Result<volume::SettingsTables> {
     use crate::android::package;
     let inventory = package::inspect(bytes).map_err(io::Error::other)?;
-    let staged = package_cache::stage_code(lease, store, app, &inventory, bytes)?;
+    // The same pinned image proves the absent libraries and seals the state.
     let system = system_profile::installation_image()?;
+    let libraries = system_profile::resolve_optional_libraries(&inventory.manifest, &system)?;
+    let staged = package_cache::stage_code(lease, store, app, &inventory, bytes, libraries)?;
     provision_native(root, store, lease, app.into(), staged, logs, &system)
 }
 

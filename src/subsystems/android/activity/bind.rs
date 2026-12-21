@@ -1,6 +1,6 @@
 //! `IApplicationThread.bindApplication` (code 5, one-way) as the r1 AIDL
 //! proxy writes it. Only the shape an ordinary app start produces is
-//! written: at most one private provider, no instrumentation, profiler, backup,
+//! written: only private providers, no instrumentation, profiler, backup,
 //! autofill or content capture.
 use super::configuration::{CompatibilityInfo, Configuration};
 use crate::subsystems::android::{
@@ -62,7 +62,8 @@ pub(crate) enum CoreSetting {
 pub(crate) struct BindApplication {
     pub(crate) package_name: String,
     pub(crate) info: ApplicationInfo,
-    pub(crate) provider: Option<Box<ProviderInfo>>,
+    /// In the order the process installs and publishes them.
+    pub(crate) providers: Vec<ProviderInfo>,
     pub(crate) config: Configuration,
     pub(crate) compat: CompatibilityInfo,
     /// Binder objects already visible to this app, held through delivery by the
@@ -126,10 +127,9 @@ impl BindApplication {
             .string(&self.package_name)
             .i32(1);
         self.info.write_to(&mut writer);
-        // No sandbox client. ProviderInfoList.writeTypedList allows
-        // squashing, but a single provider cannot repeat an application.
+        // No sandbox client.
         writer.i32(-1).i32(-1).i32(0).i32(1);
-        if let Some(provider) = &self.provider {
+        for provider in &self.providers {
             let component = &provider.component;
             if component.application != self.info
                 || component.item.package_name != self.info.item.package_name
@@ -142,10 +142,12 @@ impl BindApplication {
             {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            writer.i32(1).i32(1);
-            provider.write_to(&mut writer);
-        } else {
+        }
+        if self.providers.is_empty() {
             writer.i32(-1);
+        } else {
+            // Checked above: every entry repeats this binding's application.
+            ProviderInfo::write_list(&self.providers, &mut writer);
         }
         // testName, profilerInfo, testArguments.
         writer.i32(0).i32(0).i32(0);

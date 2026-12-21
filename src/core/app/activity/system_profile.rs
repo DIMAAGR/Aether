@@ -727,13 +727,14 @@ mod tests {
         let parent = File::open(&root)?;
         let path = root.join("volume");
         let lease = volume::Lease::acquire(&parent, true)?;
-        let (app, modified) = package_cache::stage_code(&lease, &path, admitted, &inventory, &apk)?;
+        let (app, modified) =
+            package_cache::stage_code(&lease, &path, admitted, &inventory, &apk, None)?;
         assert!(
-            matches!(package_cache::stage_code(&lease,&path,admitted,&inventory,&apk),Err(e) if e.kind()==io::ErrorKind::DirectoryNotEmpty)
+            matches!(package_cache::stage_code(&lease,&path,admitted,&inventory,&apk,None),Err(e) if e.kind()==io::ErrorKind::DirectoryNotEmpty)
         );
         assert_ne!(
             app.code_path(),
-            Application::new(&inventory, &apk)?.code_path()
+            Application::new(&inventory, &apk, None)?.code_path()
         );
         let code = app.code_path().to_owned();
         let (s, ns) = process::clock_time(process::Clock::Realtime)?;
@@ -797,7 +798,7 @@ mod tests {
         assert!(
             product()?
                 .files(
-                    Application::new(&inventory, &apk)?,
+                    Application::new(&inventory, &apk, None)?,
                     modified,
                     now,
                     role_apex::active_names(),
@@ -807,7 +808,7 @@ mod tests {
                 .is_err()
         );
         let missing = product()?.files(
-            Application::new(&inventory, &apk)?,
+            Application::new(&inventory, &apk, None)?,
             modified,
             now,
             role_apex::active_names(),

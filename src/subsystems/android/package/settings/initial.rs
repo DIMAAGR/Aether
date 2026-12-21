@@ -311,6 +311,7 @@ impl<'a> Application<'a> {
     pub(crate) fn new(
         inventory: &'a crate::android::package::Inventory,
         apk: &'a [u8],
+        libraries: Option<AbsentOptionalLibraries>,
     ) -> io::Result<Self> {
         let app =
             AdmittedApp::for_process_digest(&inventory.sha256).ok_or(io::ErrorKind::InvalidData)?;
@@ -321,7 +322,7 @@ impl<'a> Application<'a> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let signing = signing::admitted(apk, app)?;
-        Self::with_signing(inventory, apk, signing, None)
+        Self::with_signing(inventory, apk, signing, libraries)
     }
 
     pub(crate) fn authenticated(

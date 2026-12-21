@@ -620,7 +620,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     window_drawn: bool,
     // Only the attached process can acquire this noReleaseNeeded holder.
     settings_issued: bool,
-    provider_published: bool,
+    providers_published: bool,
     storage: Option<&'a crate::android::vold::InternalStorage>,
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
@@ -696,7 +696,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             next_token: handoff::NEXT + 4,
             window_drawn: false,
             settings_issued: false,
-            provider_published: false,
+            providers_published: false,
             drain: None,
             storage: None,
             display: None,
@@ -1006,22 +1006,20 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
     }
 
-    // A private provider has no external consumers. The app owns its
-    // Binder and lifecycle. Do not keep the incoming handle after the call.
-    fn publish_provider(
+    // Private providers have no external consumers. The app owns each
+    // Binder and lifecycle. Do not keep an incoming handle after the call.
+    fn publish_providers(
         &mut self,
         call: &Call<'_>,
         request: &mut Reader<'_>,
     ) -> Result<(), Refusal> {
-        if self.state != State::Attached || self.provider_published {
+        if self.state != State::Attached || self.providers_published {
             return Err(out_of_order(self.state));
         }
-        let provider = self
-            .start
-            .bind
-            .provider
-            .as_ref()
-            .ok_or_else(|| unanswered("no provider selected for this process"))?;
+        let providers = &self.start.bind.providers;
+        if providers.is_empty() {
+            return Err(unanswered("no provider selected for this process"));
+        }
         let denied = || Refusal::Exception(EX_SECURITY, "unexpected provider publication".into());
         if !FixturePrincipal::matches_visual_context(call.security_context) {
             return Err(denied());
@@ -1029,31 +1027,39 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         let caller_offset = request.position();
         let caller = request.handle().map_err(malformed)?;
         if Some(caller) != self.thread
-            || request.i32().map_err(malformed)? != 1
-            || request.i32().map_err(malformed)? != 1
+            || request.i32().map_err(malformed)? as usize != providers.len()
         {
             return Err(denied());
         }
-        // ContentProviderHolder writes the selected ProviderInfo inline.
-        // Compare its entire canonical form before accepting either binder.
-        let mut expected = Writer::default();
-        provider.write_to(&mut expected);
-        if request.take(expected.bytes.len()).map_err(malformed)? != expected.bytes {
-            return Err(denied());
+        // ActivityThread.installContentProviders publishes every holder in
+        // binding order. ContentProviderHolder writes its ProviderInfo
+        // inline and unsquashed. Compare the entire canonical form before
+        // accepting any binder.
+        let mut offsets = vec![caller_offset];
+        let mut handles = vec![0, caller];
+        for provider in providers {
+            let mut expected = Writer::default();
+            expected.i32(1);
+            provider.write_to(&mut expected);
+            if request.take(expected.bytes.len()).map_err(malformed)? != expected.bytes {
+                return Err(denied());
+            }
+            offsets.push(request.position());
+            let handle = request.handle().map_err(malformed)?;
+            if handles.contains(&handle)
+                || request.nullable_handle().map_err(malformed)?.is_some()
+                || request.i32().map_err(malformed)? != 1
+                || request.i32().map_err(malformed)? != 0
+            {
+                return Err(denied());
+            }
+            handles.push(handle);
         }
-        let provider_offset = request.position();
-        let handle = request.handle().map_err(malformed)?;
-        if call.objects != [caller_offset, provider_offset]
-            || handle == 0
-            || handle == caller
-            || request.nullable_handle().map_err(malformed)?.is_some()
-            || request.i32().map_err(malformed)? != 1
-            || request.i32().map_err(malformed)? != 0
-        {
+        if call.objects != offsets {
             return Err(denied());
         }
         finish(request)?;
-        self.provider_published = true;
+        self.providers_published = true;
         Ok(())
     }
 
@@ -1125,7 +1131,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 request
                     .interface(ACTIVITY_MANAGER)
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
-                self.publish_provider(call, &mut request)?;
+                self.publish_providers(call, &mut request)?;
             }
             (ACTIVITY_MANAGER_NODE, FINISH_ATTACH_APPLICATION) => {
                 request
@@ -1136,7 +1142,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 finish(&request)?;
                 if self.state != State::Attached
                     || seq != self.start.start_seq
-                    || self.start.bind.provider.is_some() != self.provider_published
+                    || self.start.bind.providers.is_empty() == self.providers_published
                 {
                     return Err(out_of_order(self.state));
                 }

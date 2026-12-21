@@ -31,7 +31,6 @@ with tempfile.TemporaryDirectory(prefix="aether-pending-") as tmp:
         rows = invoke("list", "apps", "--json", expected=0).splitlines()
         return [json.loads(line) for line in rows]
 
-    before = inventory()
     invoke("install", apk, expected=0)
     root = home / "Library/Application Support/Aether/Applications"
     directory, = root.glob("*.aet")
@@ -46,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix="aether-pending-") as tmp:
     broken.mkdir()
 
     # Pending Android volumes are workspace-scoped even under a temporary HOME.
-    # Preserve the separate state if Notes already has one.
+    # The installed folder takes precedence over that laboratory record.
     def check_list(expected):
         rows = inventory()
 
@@ -54,11 +53,7 @@ with tempfile.TemporaryDirectory(prefix="aether-pending-") as tmp:
             return [r["state"] for r in rows if r["package"] == name]
 
         assert states("org.example.other") == ["incomplete"]
-        previous = [r for r in before if r["package"] == directory.stem]
-        if previous:
-            assert [r for r in rows if r["package"] == directory.stem] == previous
-        else:
-            assert states(directory.stem) == [expected]
+        assert states(directory.stem) == [expected]
         assert b"org.example.other  instala" in invoke("list", "apps", expected=0)
 
     check_list("container-only")

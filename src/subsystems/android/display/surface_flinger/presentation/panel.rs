@@ -99,6 +99,14 @@ impl Panel {
         self.flight.is_some()
     }
 
+    /// The covered window is closing, so no later receipt can name a panel.
+    pub(super) fn abandon(&mut self) {
+        self.active = None;
+        self.flight = None;
+        self.modal_base = None;
+        self.displayed = None;
+    }
+
     fn take_receipt(&mut self, receipt: i64) -> io::Result<Option<scene::LayerId>> {
         let (_, change) = self
             .flight

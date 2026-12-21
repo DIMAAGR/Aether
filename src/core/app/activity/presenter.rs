@@ -116,10 +116,15 @@ fn observe(
     mut worker: File,
     hold: u16,
     notify_launcher: bool,
+    mut guest: diagnostics::GuestLog,
 ) -> io::Result<()> {
+    const GUEST: usize = 7;
     let queue = fd_events::ReadQueue::new()?;
     events.set_nonblocking(true)?;
     queue.change(events.as_fd(), Some(1))?;
+    // A regular file is readable only while there is something after the
+    // offset, so an idle worker never wakes this thread.
+    queue.change(guest.file().as_fd(), Some(GUEST))?;
     let start = Instant::now();
     let startup = Duration::from_secs(25);
     if process::watch_child(&queue, &mut view.0, start, startup)?.is_some() {
@@ -134,7 +139,7 @@ fn observe(
         if timeout == Some(Duration::ZERO) {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let ready = match queue.wait(2, timeout) {
+        let ready = match queue.wait(3, timeout) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             other => other?,
         };
@@ -143,9 +148,28 @@ fn observe(
         }
         if ready
             .iter()
-            .any(|event| event.token != 1 || event.error || event.hangup)
+            .any(|event| !matches!(event.token, 1 | GUEST) || event.error || event.hangup)
         {
             return Err(io::ErrorKind::NotConnected.into());
+        }
+        if ready.iter().any(|event| event.token == GUEST)
+            && let Some(failure) = guest.read()?.map(str::to_owned)
+        {
+            // The trace is written line by line. Let it settle for the report.
+            let limit = Instant::now() + Duration::from_secs(2);
+            let mut size = 0;
+            while Instant::now() < limit {
+                let next = guest.file().metadata()?.len();
+                if next == size {
+                    break;
+                }
+                size = next;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            return Err(io::Error::other(failure));
+        }
+        if !ready.iter().any(|event| event.token == 1) {
+            continue;
         }
         match events.read(&mut packet[used..]) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
@@ -208,6 +232,7 @@ pub(in super::super::super) fn show(
             session,
             Some((endpoint, Some(control))),
             |pid, mut finish, worker| {
+                let guest = diagnostics::GuestLog::open(logs)?;
                 presenter = Some(scope.spawn(move || -> io::Result<FinishRequest> {
                     let mut view = app_worker::start_service(
                         command(
@@ -229,6 +254,7 @@ pub(in super::super::super) fn show(
                         worker,
                         hold.seconds(),
                         std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() == Ok(app.package()),
+                        guest,
                     )?;
                     if let Some(record) = hold.record() {
                         record.idle();
@@ -265,6 +291,12 @@ fn supervision_result(
     domain: io::Result<()>,
     window: io::Result<()>,
 ) -> io::Result<()> {
+    // A crash of the app explains the closed channels. The log keeps both.
+    let crash = window
+        .as_ref()
+        .err()
+        .map(ToString::to_string)
+        .filter(|text| text.starts_with(diagnostics::GuestLog::UNCAUGHT));
     let failure = match (domain, window) {
         (Ok(()), Ok(())) => return Ok(()),
         (Err(error), Ok(())) => io::Error::new(error.kind(), format!("domínio: {error}")),
@@ -281,7 +313,9 @@ fn supervision_result(
     {
         eprintln!("evidência da supervisão: {error}");
     }
-    Err(failure)
+    Err(crash.map_or(failure, |crash| {
+        io::Error::other(format!("o app encerrou · {crash}"))
+    }))
 }
 
 #[cfg(test)]
@@ -308,6 +342,17 @@ mod tests {
         let evidence = std::fs::read_to_string(temp.join("supervision.stderr"))?;
         assert!(evidence.contains("domínio: transfer"));
         assert!(evidence.contains("apresentador: retirada"));
+        let crash = format!(
+            "{} · java.lang.Error em main",
+            diagnostics::GuestLog::UNCAUGHT
+        );
+        let failure = supervision_result(
+            temp,
+            Err(io::ErrorKind::UnexpectedEof.into()),
+            Err(io::Error::other(crash.clone())),
+        )
+        .unwrap_err();
+        assert_eq!(failure.to_string(), format!("o app encerrou · {crash}"));
         // A failure to create a second log must not replace the underlying
         // operation's error or truncate the first record.
         let failure =
@@ -347,6 +392,35 @@ mod tests {
         }
     }
 
+    fn guest_log() -> io::Result<(diagnostics::Scratch, File, File, diagnostics::GuestLog)> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+        let (scratch, host) = diagnostics::Scratch::new(&dest)?;
+        std::fs::create_dir(&scratch.work)?;
+        let output = File::create(scratch.work.join("activity-probe.stderr"))?;
+        let guest = diagnostics::GuestLog::open(&scratch.work)?;
+        Ok((scratch, host, output, guest))
+    }
+
+    #[test]
+    fn an_uncaught_exception_ends_the_session_before_the_first_frame() -> io::Result<()> {
+        let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+        let (_tx, rx) = UnixStream::pair()?;
+        let [_read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
+        let (_scratch, _host, mut log, guest) = guest_log()?;
+        let start = Instant::now();
+        let writer = std::thread::spawn(move || -> io::Result<()> {
+            std::thread::sleep(Duration::from_millis(200));
+            log.write_all(b"Exception in thread \"main\" java.lang.Error\n\tat a.B.c(B.java:1)\n")
+        });
+        let error = observe(&mut child, rx, 41, File::from(write), 0, false, guest).unwrap_err();
+        writer.join().unwrap()?;
+        assert!(error.to_string().ends_with("java.lang.Error em main"));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        Ok(())
+    }
+
     #[test]
     fn control_transfers_only_presentation_and_resize_to_stdin() -> io::Result<()> {
         let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
@@ -357,7 +431,10 @@ mod tests {
         tx.write_all(&presented)?;
         tx.write_all(&resize)?;
         tx.write_all(&packet(9, 41, 0, 0))?;
-        observe(&mut child, rx, 41, File::from(write), 0, false)?;
+        let (_scratch, _host, mut log, guest) = guest_log()?;
+        // Ordinary output is consumed without ending the session.
+        log.write_all(b"I app: started\n")?;
+        observe(&mut child, rx, 41, File::from(write), 0, false, guest)?;
         let mut output = Vec::new();
         File::from(read).read_to_end(&mut output)?;
         assert_eq!(output, [presented, resize].concat());

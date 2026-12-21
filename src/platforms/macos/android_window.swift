@@ -313,10 +313,29 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var awaitingVisible = false
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
+        withdrawCovered()
         guard awaitingVisible, !ending, window?.occlusionState.contains(.visible) == true else { return }
         awaitingVisible = false
         print("window visible again")
         deferFrame(remaining)
+    }
+
+    // A closing window that is covered may never present again. Return the
+    // offered frame by name, without a receipt, so the producer can finish.
+    // The display link also stops while the window is off screen.
+    private func withdrawCovered() {
+        guard closing, !ending, let number = pending,
+              window?.occlusionState.contains(.visible) != true,
+              awaitingVisible || retryLink != nil else { return }
+        awaitingVisible = false
+        retryLink?.invalidate()
+        retryLink = nil
+        pending = nil
+        print("covered frame=\(number) withdrawn")
+        if revoked { finish(true); return }
+        var packet = (Int64.min | (10 << 32) | (number >= 1 << 62 ? 0 : number)).littleEndian
+        // A failed write means the producer already left. Its EOF decides.
+        _ = write(channel, &packet, 8)
     }
 
     private func deferFrame(_ attempts: Int) {
@@ -864,6 +883,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 print("drawable dropped frame=\(number) occluded")
                 remaining = attempts
                 awaitingVisible = true
+                withdrawCovered()
             case .fail: finish(false)
             }
         case .fail: finish(false)
@@ -1094,6 +1114,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard write(channel, &close, 8) == 8 else { finish(false); return false }
         print("close sent")
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.finish(false) }
+        withdrawCovered()
         return false
     }
 
@@ -1125,7 +1146,6 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         panel = nil
         retained = nil
         queue = nil
-        close(channel)
         if displayed > 0 {
             print("displayed=\(displayed) mean_map_ms=\(mapTotal * 1000 / Double(displayed + (pending == nil ? 0 : 1))) mean_receipt_to_display_ms=\(presentTotal * 1000 / Double(displayed))")
         }
@@ -1140,6 +1160,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         #endif
         print(ok ? "revoked" : "presentation failed or revoked at \(line)")
         fflush(stdout)
+        // EOF lets the supervisor stop this process. Record the cause first.
+        close(channel)
         #if AETHER_COUNTER_CLICKS && !AETHER_APP_SCRIPT
         exit(ok && clicks.completed ? 0 : 1)
         #else

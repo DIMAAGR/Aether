@@ -226,7 +226,22 @@ pub(super) fn quickcore(
     state.stopped = false;
     // Same source as guest CLOCK_MONOTONIC in linux::clock. A host
     // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
-    let info = package::app_info::application_info(&apk.manifest, &state, 0, uptime_millis()?)
+    let code_path = state.code_path.clone();
+    // Only a manifest that asks for a Java library pays for the image scan.
+    let libraries = if apk.manifest.has_requested_java_libraries() {
+        let image = system_profile::installation_image()?;
+        system_profile::resolve_optional_libraries(&apk.manifest, &image)
+            .map_err(|e| io::Error::new(e.kind(), format!("quickcore · bibliotecas: {e}")))?
+    } else {
+        None
+    };
+    let installed = package::authority::Installed {
+        manifest: apk.manifest,
+        state,
+        libraries,
+    };
+    let info = installed
+        .application_info(0, uptime_millis()?)
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · ApplicationInfo: {e}")))?;
     let changes = system_profile::compat_changes(info.target_sdk_version)
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · compatibilidade: {e}")))?;
@@ -260,7 +275,7 @@ pub(super) fn quickcore(
     permissions
         .install(
             u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?,
-            &apk.manifest,
+            &installed.manifest,
             None,
             || {
                 let mut platform = system_profile::platform_rules(low_ram)?;
@@ -327,18 +342,14 @@ pub(super) fn quickcore(
             .unwrap_or(&profile.inherited_locales);
         session.binding.system_locales = Some(super::app_languages::overlay(tag, base));
     }
-    code.check_path(&lease.root, &state.code_path)?;
+    code.check_path(&lease.root, &code_path)?;
     let initial = super::app_worker::InitialActivity::prepare(
         profile,
         permissions,
         package::authority::PackageAuthority {
             low_ram,
             single_app_image: record.single_app_image,
-            packages: vec![package::authority::Installed {
-                manifest: apk.manifest,
-                state,
-                libraries: None,
-            }],
+            packages: vec![installed],
             features: package::authority::FeatureTable::new(Box::new(move || {
                 system_profile::features(rules, low_ram)
             })),

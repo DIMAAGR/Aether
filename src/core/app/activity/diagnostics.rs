@@ -267,6 +267,96 @@ fn fatal_kind(line: &str) -> Option<&'static str> {
     None
 }
 
+/// `RuntimeInit.KillApplicationHandler` ends the process on the first
+/// uncaught exception of any thread. The hosted entry point has no such
+/// handler, so the process can outlive its main thread. The supervisor
+/// follows the worker log and applies the same rule.
+pub(super) struct GuestLog {
+    file: File,
+    line: Vec<u8>,
+    failure: Option<String>,
+}
+
+impl GuestLog {
+    pub(super) const UNCAUGHT: &str = "exceção Java não capturada";
+
+    pub(super) fn open(logs: &Path) -> io::Result<Self> {
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(logs.join("activity-probe.stderr"))?;
+        if !file.metadata()?.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self {
+            file,
+            line: Vec::new(),
+            failure: None,
+        })
+    }
+
+    pub(super) fn file(&self) -> &File {
+        &self.file
+    }
+
+    /// Consume what the worker wrote since the last call. An incomplete
+    /// line waits for its end.
+    pub(super) fn read(&mut self) -> io::Result<Option<&str>> {
+        let mut buffer = [0; 16 << 10];
+        loop {
+            let count = match self.file.read(&mut buffer) {
+                Ok(0) => return Ok(self.failure.as_deref()),
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
+            if self.failure.is_some() {
+                continue;
+            }
+            for part in buffer[..count].split_inclusive(|&byte| byte == b'\n') {
+                // Only the start of a line matters. Never grow with a long one.
+                let room = 4096usize.saturating_sub(self.line.len());
+                self.line.extend_from_slice(&part[..part.len().min(room)]);
+                if part.last() != Some(&b'\n') {
+                    continue;
+                }
+                if self.line.starts_with(b"Exception in thread \"") {
+                    let line = String::from_utf8_lossy(&self.line);
+                    let detail = java_failure_context(line.trim_end())
+                        .map_or_else(String::new, |detail| format!(" · {detail}"));
+                    self.failure = Some(format!("{}{detail}", Self::UNCAUGHT));
+                }
+                self.line.clear();
+            }
+        }
+    }
+}
+
+#[test]
+fn guest_log_reports_only_a_complete_uncaught_exception() -> io::Result<()> {
+    use crate::platforms::process;
+    let mut id = [0; 16];
+    process::entropy(&mut id)?;
+    let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+    let (scratch, _host) = Scratch::new(&dest)?;
+    std::fs::create_dir(&scratch.work)?;
+    let mut output = File::create(scratch.work.join("activity-probe.stderr"))?;
+    let mut log = GuestLog::open(&scratch.work)?;
+    assert_eq!(log.read()?, None);
+    output.write_all(b"java.lang.Exception: handled\n\tat a.B.c(B.java:1)\n")?;
+    output.write_all(b"W app: Exception in thread \"x\" quoted by the app\n")?;
+    output.write_all(&[b'x'; 40_000])?;
+    output.write_all(b"\nException in thread \"main\" java.lang.Ille")?;
+    assert_eq!(log.read()?, None);
+    output.write_all(b"galStateException: private\n\tat a.B.c(B.java:2)\n")?;
+    let expected = "exceção Java não capturada · java.lang.IllegalStateException em main";
+    assert_eq!(log.read()?, Some(expected));
+    // The first failure stays the reported one.
+    output.write_all(b"Exception in thread \"late\" java.lang.Error\n")?;
+    assert_eq!(log.read()?, Some(expected));
+    Ok(())
+}
+
 // Only expose the class of an uncaught exception and a known framework
 // priority refusal. Arbitrary application messages need the original log.
 fn java_failure_context(line: &str) -> Option<String> {

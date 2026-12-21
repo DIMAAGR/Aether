@@ -35,6 +35,15 @@ fn resize(message: i64, producer: u32, full: [i32; 2]) -> Option<([i32; 2], [u8;
     Some(([w, h], packet))
 }
 
+const CLOSE: i64 = i64::MIN | (9 << 32);
+
+/// After a close request, Metal dropped the offer because its window is
+/// covered. The low word names that base offer, or zero for a panel. This is
+/// a withdrawal and never evidence that the frame reached the display.
+fn covered(message: i64) -> Option<u32> {
+    (message as u64 >> 32 == 0x8000_000a).then_some(message as u32)
+}
+
 const FLAG_NOT_TOUCHABLE: i32 = 0x10;
 type Credit = Option<Arc<File>>;
 // The drawing parser admits 32 callbacks per transaction. Past that a newer
@@ -115,6 +124,7 @@ pub(super) struct Queue {
     gesture: Option<i64>,
     keys: Keys,
     closing: bool,
+    covered: bool,
     finish_sent: bool,
 }
 
@@ -203,6 +213,39 @@ impl Queue {
         !self.closing && self.previous.is_some()
     }
 
+    /// Whether a covered offer is exactly the one the presenter still holds.
+    fn holds_offer(&self, serial: u32, panel: bool) -> bool {
+        match self.in_flight {
+            Some(_) => serial != 0 && serial == self.serial && !self.frames.is_empty(),
+            None => serial == 0 && panel,
+        }
+    }
+
+    /// Return every buffer of a covered window to its producer. The offered
+    /// frame was latched, so its commit callbacks have already been sent.
+    fn discard(
+        &mut self,
+        id: scene::LayerId,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut last = self.previous.map_or(0, |(_, number)| number);
+        if let Some(latch) = self.in_flight.take() {
+            let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
+            self.charges.remove(&frame.buffer);
+            last = frame.number;
+            send(frame.listener, 2, release(&frame))?;
+            if let Some(parcel) = stats(id, &frame, None, false, latch, false) {
+                send(frame.listener, 1, parcel)?;
+            }
+            eprintln!(
+                "surfaceflinger: covered layer={} frame={last}",
+                id.sequence()
+            );
+        }
+        self.withdrawn_after = self.withdrawn_after.max(Some(last));
+        self.release_hidden(id, send)
+    }
+
     fn ready_to_finish(&self) -> bool {
         self.closing && !self.finish_sent && self.frames.is_empty() && self.in_flight.is_none()
     }
@@ -242,6 +285,7 @@ impl Queue {
                 Keys::Remote(0)
             },
             closing: false,
+            covered: false,
             finish_sent: false,
         }
     }
@@ -461,10 +505,10 @@ impl Queue {
             return Ok(None);
         };
         if message < 0 {
-            if message == (i64::MIN | (9 << 32)) {
+            if message == CLOSE {
                 self.closing = true;
             }
-            return Ok(None);
+            return Ok(covered(message).map(|_| message));
         }
         Ok(Some(message))
     }
@@ -536,6 +580,13 @@ fn drain_offer(
         let Some(receipt) = queue.drain_receipt(endpoint)? else {
             return Ok(DrainProgress::Waiting);
         };
+        if let Some(serial) = covered(receipt) {
+            if !queue.closing || !queue.holds_offer(serial, panel.busy()) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            discard_producer(queue.owner.1, queues, panel, send)?;
+            return Ok(DrainProgress::Complete);
+        }
         let removed = if receipt >= panel::TAG {
             panel.confirm(receipt, queues, &mut send)?
         } else {
@@ -566,6 +617,21 @@ fn drain_offer(
     }
     queue.release_hidden(id, &mut send)?;
     Ok(DrainProgress::Complete)
+}
+
+/// The window closes without being seen again. Its base, dialogs and any
+/// queued successors belong to one producer and leave together.
+fn discard_producer(
+    producer: u32,
+    queues: &mut BTreeMap<scene::LayerId, Queue>,
+    panel: &mut Panel,
+    mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+) -> io::Result<()> {
+    panel.abandon();
+    for (&id, queue) in queues.iter_mut().filter(|(_, q)| q.owner.1 == producer) {
+        queue.discard(id, &mut send)?;
+    }
+    Ok(())
 }
 
 /// AET-152 interaction timeline on the guest CLOCK_MONOTONIC, the clock of
@@ -712,6 +778,7 @@ impl SurfaceFlinger<'_> {
                     .as_mut()
                     .ok_or(io::ErrorKind::NotConnected)?
                     .write_all(&close)?;
+                self.finishing = true;
             }
             self.draining = None;
             self.retry_update = true;
@@ -758,11 +825,31 @@ impl SurfaceFlinger<'_> {
                 None => queue.receipt(endpoint)?,
             }
         {
+            if let Some(serial) = covered(message) {
+                // A close accepted from the preceding base covers its successor.
+                if !(queue.closing || self.finishing)
+                    || queue.finish_sent
+                    || !queue.holds_offer(serial, self.panel.busy())
+                {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                queue.closing = true;
+                queue.covered = true;
+                queue.finish_sent = self.finishing;
+                discard_producer(
+                    producer,
+                    &mut self.pending,
+                    &mut self.panel,
+                    |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel),
+                )?;
+                self.retry_update = true;
+                return Ok(());
+            }
             if message < 0 {
                 if queue.closing {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                if message == (i64::MIN | (9 << 32)) && queue.previous.is_some() {
+                if message == CLOSE && queue.previous.is_some() {
                     queue.closing = true;
                     // Let the outstanding drawable finish before WMS can
                     // revoke its window. A later receipt resumes this turn.
@@ -935,6 +1022,9 @@ impl SurfaceFlinger<'_> {
                 .ok_or(io::ErrorKind::NotConnected)?
                 .write_all(&close)?;
             queue.finish_sent = true;
+            return Ok(());
+        }
+        if queue.covered {
             return Ok(());
         }
         if events.is_some() && queue.previous.is_some() {
@@ -1711,6 +1801,104 @@ mod tests {
         assert!(q.ready_to_finish());
         q.finish_sent = true;
         assert!(!q.ready_to_finish());
+    }
+
+    #[test]
+    fn a_covered_close_returns_each_buffer_once_without_a_presentation() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let file = File::open("/dev/null").unwrap();
+        assert_eq!(covered(i64::MIN | (10 << 32) | 42), Some(42));
+        for other in [CLOSE, i64::MIN | (11 << 32) | 42, (10 << 32) | 42, 42] {
+            assert_eq!(covered(other), None);
+        }
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        q.previous = Some((1, 1));
+        q.released = true;
+        for n in 2..=3 {
+            q.enqueue(frame(n, n as i64), Some(&file)).unwrap();
+        }
+        assert!(!q.holds_offer(0, false) && q.holds_offer(0, true));
+        q.in_flight = Some(12);
+        q.serial = 42;
+        assert!(q.holds_offer(42, false));
+        for (serial, panel) in [(41, false), (0, false), (0, true)] {
+            assert!(!q.holds_offer(serial, panel));
+        }
+        q.closing = true;
+        assert!(!q.ready_to_finish());
+        let mut sent = Vec::new();
+        q.discard(layer, |listener, code, p| {
+            sent.push((listener, code, p.bytes.clone()));
+            Ok(())
+        })
+        .unwrap();
+        let released: Vec<_> = sent
+            .iter()
+            .filter(|(_, code, _)| *code == 2)
+            .map(|(_, _, bytes)| bytes.clone())
+            .collect();
+        assert_eq!(
+            released,
+            [2, 3].map(|n| release(&frame(n, n as i64)).bytes.clone())
+        );
+        // The display still names the last frame Metal confirmed.
+        assert_eq!(q.previous, Some((1, 1)));
+        assert!(q.ready_to_finish() && !q.holds_offer(42, false));
+        q.discard(layer, |_, _, _| panic!("duplicate")).unwrap();
+        // A late frame is accepted in order and returned without an offer.
+        assert!(q.check(&frame(4, 3)).is_err());
+        q.enqueue(frame(4, 4), Some(&file)).unwrap();
+        let mut returned = 0;
+        q.release_hidden(layer, |_, code, _| {
+            returned += u32::from(code == 2);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(returned, 1);
+    }
+
+    #[test]
+    fn a_covered_offer_ends_a_closing_transition_only() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let file = File::open("/dev/null").unwrap();
+        for (close, serial, accepted) in [(false, 42, false), (true, 41, false), (true, 42, true)] {
+            let (mut socket, mut presenter) = UnixStream::pair().unwrap();
+            socket.set_nonblocking(true).unwrap();
+            let mut q = Queue::new(&frame(1, 1), true, UID);
+            q.previous = Some((1, 1));
+            q.enqueue(frame(2, 2), Some(&file)).unwrap();
+            q.in_flight = Some(12);
+            q.serial = 42;
+            q.withdraw();
+            let mut queues = BTreeMap::from([(layer, q)]);
+            let mut panel = Panel::default();
+            if close {
+                presenter.write_all(&CLOSE.to_le_bytes()).unwrap();
+                assert!(matches!(
+                    drain_offer(
+                        layer,
+                        &mut queues,
+                        &mut panel,
+                        &mut socket,
+                        |_, _, _| Ok(())
+                    ),
+                    Ok(DrainProgress::Waiting)
+                ));
+            }
+            presenter
+                .write_all(&(i64::MIN | (10 << 32) | serial).to_le_bytes())
+                .unwrap();
+            let result = drain_offer(
+                layer,
+                &mut queues,
+                &mut panel,
+                &mut socket,
+                |_, _, _| Ok(()),
+            );
+            assert_eq!(matches!(result, Ok(DrainProgress::Complete)), accepted);
+            assert_eq!(result.is_err(), !accepted);
+            assert_eq!(queues[&layer].awaiting_receipt(), !accepted);
+        }
     }
 
     #[test]

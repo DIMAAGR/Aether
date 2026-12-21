@@ -112,6 +112,7 @@ pub(crate) fn serve(
         preview,
         offered: None,
         draining: None,
+        finishing: false,
         last_serial: 0,
         announced: false,
         disconnect: display.disconnection.upgrade(),
@@ -190,6 +191,8 @@ struct SurfaceFlinger<'a> {
     offered: Option<scene::LayerId>,
     // One presentation stream, potentially several independent producer queues.
     draining: Option<scene::LayerId>,
+    // The finish request was already sent for a preceding base.
+    finishing: bool,
     last_serial: u32,
     announced: bool,
     panel: presentation::Panel,

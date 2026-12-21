@@ -457,12 +457,13 @@ pub(super) fn stage_code<'a>(
     app: AdmittedApp,
     inventory: &'a crate::android::package::Inventory,
     apk: &'a [u8],
+    libraries: Option<crate::android::package::system_config::AbsentOptionalLibraries>,
 ) -> io::Result<(settings::initial::Application<'a>, i64)> {
     catalog::admit(app, inventory).map_err(io::Error::other)?;
     if sha256_hex(apk) != app.digest() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let application = settings::initial::Application::new(inventory, apk)?;
+    let application = settings::initial::Application::new(inventory, apk, libraries)?;
     stage_application(lease, path, application)
 }
 

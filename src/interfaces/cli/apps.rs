@@ -103,6 +103,12 @@ fn table(apps: &[(AdmittedApp, Installation)], pending: &[PendingApp]) -> String
     out
 }
 
+/// The installed folder is what `run` resolves. An older laboratory record
+/// of the same package must not hide it.
+fn supersede(pending: &mut Vec<PendingApp>, containers: &[(String, Installation)]) {
+    pending.retain(|app| !containers.iter().any(|(name, _)| *name == app.package));
+}
+
 pub(super) fn run(args: &[String]) -> i32 {
     let as_json = match args {
         [] => false,
@@ -116,7 +122,8 @@ pub(super) fn run(args: &[String]) -> i32 {
             aether::activity::container_states()?,
         ))
     }) {
-        Ok((mut apps, pending, containers)) => {
+        Ok((mut apps, mut pending, containers)) => {
+            supersede(&mut pending, &containers);
             for (app, state) in &mut apps {
                 if *state == Installation::Absent {
                     if let Some((_, receipt)) =
@@ -150,7 +157,7 @@ pub(super) fn run(args: &[String]) -> i32 {
                 } else if receipt == Installation::Incomplete {
                     println!("{name}  instalação incompleta");
                 } else {
-                    println!("{name}  instalado em .aet, preparo Android pendente");
+                    println!("{name}  instalado em .aet");
                 }
             }
             super::exit::OK
@@ -195,6 +202,17 @@ mod tests {
         assert!(text.contains("\"name\":\"org.example.external\""));
         assert!(text.contains("\"state\":\"installed-pending-admission\""));
         assert!(table(&[], &apps).contains("instalado, admissão pendente"));
+        let mut pending = Vec::from(apps);
+        supersede(
+            &mut pending,
+            &[("org.example.other".into(), Installation::Container)],
+        );
+        assert_eq!(pending.len(), 1);
+        for state in [Installation::Container, Installation::Incomplete] {
+            let mut pending = pending.clone();
+            supersede(&mut pending, &[("org.example.external".into(), state)]);
+            assert!(pending.is_empty());
+        }
     }
 
     #[test]
