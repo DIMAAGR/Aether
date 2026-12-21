@@ -1277,6 +1277,7 @@ def start_keystore(driver, logs, stack, peer, root, mode):
     await_line(service, logs / "keystore.stdout", "keystore: registered")
 
     def shutdown():
+        activation_event(logs, "keystore.before_stop", service)
         service.terminate()
         check_status(service, -15, "keystore at shutdown")
     return shutdown
@@ -1335,6 +1336,7 @@ def start_gatekeeper(driver, logs, stack, peers, volume):
         observe(system, "system_server", "gatekeeper-active", "found")
 
     def shutdown():
+        activation_event(logs, "gatekeeper.before_stop", service)
         service.terminate()
         check_status(service, -15, "gatekeeper at shutdown")
         if LAB:
@@ -4837,11 +4839,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             or history.count("vold: added user 0 serial=0") != 2
                             or history.count("vold: application storage retired") != 1):
                         contract_errors.append(RuntimeError("invalid storage replay"))
+                activation_event(logs, "vold.before_stop", volume_service)
                 volume_service.terminate()
                 check_status(volume_service, -15, "vold at session shutdown")
                 if LAB:
                     observe_vold("revoked", "system_server", 62, "None")
             if not installd_death:
+                activation_event(logs, "installd.before_stop", installd)
                 installd.terminate()
                 check_status(installd, -15, "installd at session shutdown")
             if LAB:
@@ -4849,6 +4853,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print("installd: refused to another role, hidden from shell, answered system_server "
                       "and withdrawn after its death")
         if apex_provider:
+            activation_event(logs, "provider.before_stop", apex_provider)
             apex_provider.terminate()
             check_status(apex_provider, -15, "APEX provider at session shutdown")
         if install_activity:

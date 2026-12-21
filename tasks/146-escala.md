@@ -129,6 +129,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
   - [Identidade da amostra](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem) (21/12): 6/6 controles locais e Clippy, app/reuso PID ligados por start do Child. Demais campos e custo na matriz G pendentes.
   - [Energia Darwin V6](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin): fixture própria confirmou ABI e contador atribuído crescente; transições Rust/Python, fallback e leitores implementados, real R5 9/42 pares (65 observações), replay legado sem valor. G pendente.
   - [Debug por PID próprio](evidencias/146/memoria-build90.md#observação-do-contrato-debug-por-pid-próprio-2112): getMemoryInfo false, PSS/privateDirty não preenchidos; sem smaps detalhado próprio. AET-156 verificou preservação do retorno na troca para o original.
+  - [Cobertura de cinco workers](evidencias/146/memoria-build90.md#recorte-c-de-2112--cobertura-no-término-explícito-de-cinco-workers-planejamento) own normal 9→14 pares CPU/energia de 42, com prova separada de storaged no restore. Custos por intervalo observado e indisponibilidade preservados.
 - [ ] S5. Dez execuções intercaladas por regime comparável.
 - [ ] S6. Contabilização sob demanda de memória e GPU pelas autoridades existentes.
 - [ ] S7. Comparar com as metas da tabela, com causa e custo removível de cada desvio.
