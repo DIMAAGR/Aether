@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Série manual de Calculator em 20/12 · 22h40
+
+O mantenedor enviou o terminal de cinco aberturas QuickCore com `--bench --repeat 5`, sem `-l`. Texto original de 23667 bytes, SHA-256 6c6cac6772951ba99168b3324cb5e58368b4ef4f64ed948a1216aea565cacb9e. Checagem do anexo em 224505.p5InfM5a confirmou cinco códigos 3 e nenhuma amostra válida. Houve apresentação de quadros, mas o detector de falha fatal em activity-probe.stderr recusou as cinco sessões. O resumo não fornece tempos nem memória comparáveis. n/d de memória compartilhada não significa zero.
+
+A execução manual anterior 3af752f4 do build 90 conserva a exceção de prioridade da queued-work-looper. O terminal abreviado das cinco amostras não traz a primeira linha fatal de cada uma, então não atribuir individualmente a causa sem os logs completos. Manter ADR 084 e os controles de prioridade do ADR 021. O recorte G12.4bl melhora diagnóstico da amostra inválida sem aceitar os números. As medições de fluidez entre Activities ficam no plano AET-155.
+
 ## Build 90
 
 20/12/2026 · 0.10.13+90, ADR 078. G12.4bi retirada modal com confirmação real e liberação de quadro pendente; G10.2e/f Clipboard e lista de acessibilidade; G9.8i coleta e recibo dos fios de vsync; G12.4bj/bk erros de supervisão e identificação independente da CLI/roteiro. Controle local de visita real no manifesto, não execução funcional. A validação de Settings e About será dirigida após a compilação.

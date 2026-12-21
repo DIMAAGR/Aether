@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Identify the first fatal log in invalid benchmark samples (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The five user-supplied benchmark samples were correctly rejected. Fatal diagnostics now identify the first matching line, category and recognized Java priority refusal while preserving the original failure criteria. Local controls passed.
+
 ### AET-169 · Authorize the modeled animation scale observer in the immutable settings session (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Added the exact public animation-scale observer after the manual SettingsActivity run identified its URI. The settings owner verifies modeled read access and fresh-session default behavior. All 809 grouped unit tests and both Clippy profiles passed.

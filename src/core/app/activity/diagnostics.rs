@@ -229,7 +229,10 @@ impl Scratch {
 // Mirror the fatal classes from tests/support/batch.py for the private
 // child streams. A normal supervisor exit cannot certify an aborted worker.
 fn fatal(line: &[u8]) -> bool {
-    let line = String::from_utf8_lossy(line);
+    fatal_kind(&String::from_utf8_lossy(line)).is_some()
+}
+
+fn fatal_kind(line: &str) -> Option<&'static str> {
     let mut fields = line.split_ascii_whitespace();
     let android_fatal = fields
         .next()
@@ -237,30 +240,68 @@ fn fatal(line: &[u8]) -> bool {
         && fields.next().is_some_and(|time| time.contains(':'))
         && (0..2).all(|_| fields.next().is_some_and(|id| id.parse::<u32>().is_ok()))
         && fields.next() == Some("F");
-    android_fatal
-        || [
-            "linux: SIGABRT thread=",
-            "linux: syscall pendente ",
-            "Exception in thread \"",
-        ]
-        .iter()
-        .any(|s| line.starts_with(s))
-        || [
-            "fora do perfil",
-            "JNI DETECTED ERROR",
-            "JNI FATAL",
-            "Runtime aborting",
-            "FATAL EXCEPTION",
-            "Fatal signal ",
-        ]
-        .iter()
-        .any(|s| line.contains(s))
+    if android_fatal {
+        return Some("log fatal Android");
+    }
+    for (prefix, category) in [
+        ("linux: SIGABRT thread=", "SIGABRT"),
+        ("linux: syscall pendente ", "syscall pendente"),
+        ("Exception in thread \"", "exceção Java não capturada"),
+    ] {
+        if line.starts_with(prefix) {
+            return Some(category);
+        }
+    }
+    for (marker, category) in [
+        ("fora do perfil", "operação fora do perfil"),
+        ("JNI DETECTED ERROR", "JNI fatal"),
+        ("JNI FATAL", "JNI fatal"),
+        ("Runtime aborting", "aborto do runtime"),
+        ("FATAL EXCEPTION", "exceção fatal Java"),
+        ("Fatal signal ", "sinal fatal"),
+    ] {
+        if line.contains(marker) {
+            return Some(category);
+        }
+    }
+    None
+}
+
+// Only expose the class of an uncaught exception and a known framework
+// priority refusal. Arbitrary application messages need the original log.
+fn java_failure_context(line: &str) -> Option<String> {
+    let tail = line.strip_prefix("Exception in thread \"")?;
+    let (thread, error) = tail.split_once("\" ")?;
+    let name = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 128
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._$-".contains(&b))
+    };
+    let (class, message) = error.split_once(": ").unwrap_or((error.trim(), ""));
+    if !name(class) {
+        return None;
+    }
+    let mut description = class.to_owned();
+    if name(thread) {
+        description = format!("{class} em {thread}");
+    }
+    if class == "java.lang.SecurityException"
+        && let Some(tid) = message
+            .strip_prefix("No permission to set the priority of ")
+            .and_then(|value| value.trim().parse::<u32>().ok())
+    {
+        description.push_str(&format!(" (prioridade recusada, TID {tid})"));
+    }
+    Some(description)
 }
 
 fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
     let mut line = Vec::new();
     let mut last = 0u64;
     let mut revoked = false;
+    let mut number = 0u64;
     loop {
         line.clear();
         if input.by_ref().take(1 << 20).read_until(b'\n', &mut line)? == 0 {
@@ -269,8 +310,14 @@ fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
         if line.len() == 1 << 20 || revoked {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if fatal(&line) {
-            return Err(io::Error::other("falha fatal no processo hospedado"));
+        number += 1;
+        let text = String::from_utf8_lossy(&line);
+        if let Some(kind) = fatal_kind(&text) {
+            let context = java_failure_context(&text)
+                .map_or_else(String::new, |detail| format!(" · {detail}"));
+            return Err(io::Error::other(format!(
+                "falha fatal no processo hospedado · linha {number} · {kind}{context}"
+            )));
         }
         if !preview {
             continue;
@@ -341,6 +388,21 @@ fn check_workers(logs: &Path, required: &[&str]) -> io::Result<()> {
         check("preview.stdout", true)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn first_fatal_diagnostic_keeps_the_category_without_copying_app_messages() {
+    let priority = b"startup\nException in thread \"queued-work-looper\" java.lang.SecurityException: No permission to set the priority of 11\n";
+    let error = check_stream(&priority[..], false).unwrap_err().to_string();
+    assert!(error.contains("linha 2"));
+    assert!(error.contains("java.lang.SecurityException em queued-work-looper"));
+    assert!(error.contains("prioridade recusada, TID 11"));
+    let arbitrary =
+        b"Exception in thread \"main\" java.lang.IllegalStateException: local private message\n";
+    let error = check_stream(&arbitrary[..], false).unwrap_err().to_string();
+    assert!(error.contains("java.lang.IllegalStateException"));
+    assert!(!error.contains("local private message"));
 }
 
 #[cfg(test)]
