@@ -57,7 +57,7 @@ pub(super) fn packages() -> Option<crate::android::package::authority::SystemPac
 
 fn reviewed_packages(pins: &[u8]) -> Option<crate::android::package::authority::SystemPackages> {
     // Regenerate only after reviewing every APK with the pinned image test.
-    (sha256_hex(pins) == "55796660a5af7846b891f0d91d47c6f2a7ce175fc478cfcf09572cf51bbae046")
+    (sha256_hex(pins) == "bab3cee1a7017bc3c72af24c0eb4910b34d33e11f3a0c0c941ac4edad63ec71b")
         .then_some(crate::android::package::authority::SystemPackages {
             sdk_sandbox: "com.android.sdksandbox",
             properties: &["android.internal.PROPERTY_NO_APP_DATA_STORAGE"],
