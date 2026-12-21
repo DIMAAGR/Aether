@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **G12.4 e G10.3**. [Navegação 3/3 e GitHub 0/2](../../tasks/evidencias/169/vinculo-g12.md#g124--calculator-navegação-e-github-2112). Confirmados VIEW com StringUri recusado por vaga privada e NPE em Toast.show. Próximos contratos independentes são resolução de abertura externa sob autorização e INotificationManager.enqueueTextToast sob demanda. Não confundir o binário de auditoria com o release 97. [Prompt portátil](prompt-continuacao.md).
+
 21/12 · **AET-169 C, após o bench**. [Resultado](../../tasks/evidencias/043/cli.md#comparação-intercalada-da-calculator-no-quickcore). Dez aberturas válidas, +7,4% na mediana sob Warning, repetir sob Normal. Diagnósticos de URI e callbacks testados localmente após o release 97. Próxima coleta com build de auditoria atualizado, sem concorrer com digitação. Separar consulta de resolução, startActivity e ação interna ao clicar GitHub. Em S registrar campo de completion que recusou a transação. [Prompt portátil](prompt-continuacao.md).
 
 21/12 · **AET-169 C, build 97**. [Prompt portátil](prompt-continuacao.md). [G11.18](../../tasks/evidencias/169/hibrido-g11.md#g1118--descritores-do-worker-art-sob-launchd-2112) removeu EMFILE nos casos observados com soft 256. Counter H/Q e Calculator Q apresentados. Em S repetir Counter (descarte Metal) e investigar Calculator (scene_wire.rs, read_completion, rejeição antes do timeout). Preservar o lote com falhas. Próximos passos em [G12.4, navegação interna](../../tasks/evidencias/169/vinculo-g12.md#navegação-interna-e-links-externos-2112). Não há aceite Perfect.

@@ -82,6 +82,16 @@ impl<A: App> ActivityAuthority<'_, A> {
             if self.start.packages.is_none()
                 || !matches!(self.handoff, Handoff::Initial | Handoff::Complete)
             {
+                // Classify a refused request without retaining its data or
+                // changing the reply, lifecycle or authorization decision.
+                #[cfg(feature = "counter-audit")]
+                if self.launch_caller(request).is_ok()
+                    && let Ok(Some(action)) = request.string8()
+                    && action == "android.intent.action.VIEW"
+                    && let Ok(tag @ 1..=3) = request.i32()
+                {
+                    eprintln!("activity-authority: refused ACTION_VIEW uri_tag={tag}");
+                }
                 return Err(unanswered("no available private Activity slot"));
             }
             let launch = self.private_launch(call, request)?;
@@ -111,13 +121,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(())
     }
 
-    // Resolve the private component against the live caller. No lifecycle
-    // or window state changes until the transition itself is admitted.
-    pub(super) fn private_launch(
-        &self,
-        call: &Call<'_>,
-        request: &mut Reader<'_>,
-    ) -> Result<Box<LaunchActivity>, Refusal> {
+    fn launch_caller(&self, request: &mut Reader<'_>) -> Result<u64, Refusal> {
         let caller = request.position();
         let bind = &self.start.bind;
         if Some(request.handle().map_err(malformed)?) != self.thread
@@ -127,6 +131,18 @@ impl<A: App> ActivityAuthority<'_, A> {
         {
             return Err(denied());
         }
+        Ok(caller)
+    }
+
+    // Resolve the private component against the live caller. No lifecycle
+    // or window state changes until the transition itself is admitted.
+    pub(super) fn private_launch(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<Box<LaunchActivity>, Refusal> {
+        let caller = self.launch_caller(request)?;
+        let bind = &self.start.bind;
         let mut intent = if self.window_drawn {
             Intent::read_private(request)
         } else {

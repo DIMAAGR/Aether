@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 Calculator navigation and external VIEW (21/12/2026)
+
+[Navigation evidence](../../tasks/evidencias/169/vinculo-g12.md#g124--calculator-navegação-e-github-2112). All three QuickCore round trips passed with the calculation intact (105806.0mItk78i). Two separate GitHub taps failed (105905.SPpHyTcM and 110030.EW58wlyh). The audit build observed VIEW with a StringUri before the private Activity slot rejection. A missing notification service then caused an uncaught exception in Toast.show. Formatting 110049.lEIvHk4A, Activity authority tests 110050.R691vdlX (30 passed, four ignored), audit Clippy 110058.jT7MOXuh. No browser handoff or Perfect acceptance.
+
 ### AET-169 Calculator startup and diagnostics (21/12/2026)
 
 [Interleaved QuickCore comparison](../../tasks/evidencias/043/cli.md#comparação-intercalada-da-calculator-no-quickcore), 105306.BRdeqiFC, 10/10 accepted. Median startup rose from 2346.57 to 2519.73 ms under Warning memory pressure. The last build 97 launch took 5290.17 ms, with 2014.47 ms in services before app spawn. No causal attribution. Separate soft-limit comparison 104652.7E4VbtDU had 8/10 valid runs, two rejected for interaction during idle.
