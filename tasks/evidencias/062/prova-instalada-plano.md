@@ -81,3 +81,20 @@ A leitura do código-fonte AOSP r1 já retido no laboratório em `target/g10-src
 Alternativas rejeitadas: adicionar apps a uma tabela compilada, criar catálogo global mutável de principals, reutilizar identificador de ActivityProbe ou HostedActivity por UID comum, usar o receipt como permissão permanente ou escolher o regime de referência automaticamente quando QuickCore recusar. A reversão do incremento de transporte futuro preserva os volumes inativos existentes e deve manter sua leitura diagnóstica; a migração do estado ativo exige formato/regra de reabertura revisada antes de escrever. Sem edição transversal simultânea ao G11.13. O lote 3D frio pode ser validado enquanto esses donos fecham o mapa de transporte e casos de launcher; a fronteira de execução não foi autorizada pelos resultados atuais.
 
 Lote C combinado em 21/12: `000815.KMlIdeit` (842 aprovados, 26 ignorados, 0 falhas, exit 0), `000817.CGYLYLwA` (Clippy keystore), `000829.D44zC6pr` (Clippy padrão), exit 0. `verified_stopped_code_rejects_another_physical_identity` aprovado na saída unitária. A prova CLI de reabertura do 3D ainda depende do build95 verificado; não antecipa a fronteira operacional descrita acima.
+
+Prova CLI seletiva preparada em [`stopped_proof_cases.py`](stopped_proof_cases.py) para o build95. Reabre o AETP1 legado e os ambientes próprios AETP2 já retidos nos builds 92–94, confirma resultado positivo e negativo separado do vínculo, opcional ausente, e os dois candidatos externos ainda recusados pelo launcher. Confere hashes e preservação dos volumes em todas as projeções. O controle `.aet` usa uma cópia local própria de APK dentro de diretório do lote e exige as recusas de `--check` e `resolve`. Nenhum candidato é iniciado, regenerado ou sobrescrito; a substituição física durante prova permanece coberta pelo teste unitário 3D. Após a prova seletiva, a regressão independente de Settings `identity_cases.py` poderá ser repetida se coordenada no mesmo build.
+
+## Build 95 · prova CLI seletiva 3D
+
+21/12/2026, CLI `0.10.18+95`, revisão `a86747084b83c69e03e79ff9c7ab7c87b166a4a5`, SHA-256 `374617a87509021519a2712589853473110682372786f3ab66a950d3c8688cf5`, Darwin 27 ARM64. `stopped_proof_cases.py` via evidence-run com umask restaurado. Lote `20261221-031103-df1492c7e1`, registro `001103.iZfNlMrs`, **8/8**, exit 0. Sem novo APK, volume ou boot.
+
+| Instalação/controle | Resultado observado |
+|---|---|
+| AETP1, fixture build91 | Listada, `--verify` exit 3, recibo legado exige migração explícita, arquivos preservados |
+| AETP2 fixture build92 | Identidade e Settings reautenticados, exit 0, arquivos preservados |
+| Fixtures de binding build93 | Positiva reaberta, negativa confirmou dois contratos recusados, ambas pendentes e volumes íntegros |
+| Fixture de bibliotecas build94 | `--verify` exit 0, identidade, origem Settings e pré-requisitos conferidos, permanece pendente, mesma listagem e digest |
+| Notes e OpenCalc externos | Identidade autenticada, launcher recusado exit 3 em ambos, listagem pendente e recusa `--check`/resolve, bytes e estado originais preservados |
+| Diretório `fixture.aet` com APK próprio | `install --check` e `resolve` exit 3, `invalid input parameter`, diretório/cópia preservados. Formato ainda não implementado; não houve importação/migração |
+
+Os resultados confirmam a reabertura consistente após a posse explícita do descritor e estado sob o lease. A substituição durante prova corrente permanece demonstrada pelo unitário 3D, e a prova CLI seletiva confirma os contratos anteriores nos volumes realmente persistidos. Não foi concedido principal de sessão nem iniciado worker. A próxima fase de identidade operacional 3E permanece dependente do lote coordenado com Binder/Activity/Display e da autorização dos perfis demonstrados. AET-062 oficial continua aberta.

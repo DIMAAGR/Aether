@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- **21 Dec · Build 95 AET-062.** Selective stopped-installation proof 8/8 (`001103.iZfNlMrs`), retained AETP1/AETP2 volumes, positive and refused binding, optional-library fixture, Notes/OpenCalc pending and launcher refused, unsupported `.aet` directory preserved after refusal. No app executed or volume rewritten. [Proof](../../tasks/evidencias/062/prova-instalada-plano.md#build-95--prova-cli-seletiva-3d).
+
 ### AET-169 · Experimental build 95 (21/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.18 build 95. The actual AppSearch hit buffer header and data ranges are bounded, six local index controls passed. AET-062 retains physical identity through stopped-code verification. 842 local unit tests and both Clippy profiles passed. Managed reference is still pending.
