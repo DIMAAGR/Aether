@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Explicit SystemServer reference on build 91 (20/12/2026)
+
+[Reference collection](../../tasks/evidencias/169/hibrido-g11.md), 225911.SoINXPl8, rejected (CLI exit 3). Original SoundPool loaded, six assets unavailable; AppSearch advanced through namespace and corpus mappers to the lite lexicon. NetworkStack/Tethering resolution and the independent android.anim transaction remain unresolved. Mapped and growth extents for the lite trie were reconstructed from the existing file and pinned r1 source. No comparative result.
+
 ### AET-169 · Consumer-level service inventory and catalog plan (20/12/2026)
 
 [Service inventory](../../tasks/evidencias/169/consumidores-g10.md), 9 APKs, 15 DEX files, 101 contracts, 210 operation/APK combinations and 61 static lookups. Five extraction controls passed (225344.kiZSSRJJ); full extraction 225349.kk1TBERk and r1 sources 225404.u6wc9gpa / 225444.2DKGYVhf succeeded. No new dispatch inferred from a static invoke. [Catalog plan](../../tasks/evidencias/154/plano-catalogo.md) and [provenance](../../tasks/evidencias/154/origens-catalogo.md), F-Droid artifact recheck 225225.fvjkDatw and AOSP Music investigation 225153.URIIlvrJ / 225249.kiE4BjQh succeeded. The old launchable reference remains outside the current admission profile. Functional coverage is pending D/F.
