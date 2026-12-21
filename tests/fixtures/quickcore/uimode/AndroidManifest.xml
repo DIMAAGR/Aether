@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.probes.uimode">
+    <application android:allowBackup="false" android:label="@string/probe_label" />
+    <instrumentation android:name=".UiModeProbe"
+        android:targetPackage="dev.aether.probes.uimode" />
+</manifest>

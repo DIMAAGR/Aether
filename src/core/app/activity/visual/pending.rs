@@ -36,7 +36,7 @@ fn reject_launcher(directory: &File) -> io::Result<()> {
 
 struct VerifiedInstallation {
     identity: InstallationIdentity,
-    state: crate::android::package::settings::LaunchState,
+    stopped: package_cache::StoppedInstallation,
 }
 
 fn verify_receipt(
@@ -67,8 +67,8 @@ fn verify_receipt(
         return Err(DENIED.into());
     }
     identity.check_installed(&app, &lease.root, owner, scheme, &signer)?;
-    let state = package_cache::check_pending_state(&lease.root, owner, app.identity())?;
-    Ok(VerifiedInstallation { identity, state })
+    let stopped = package_cache::check_pending_state(&lease.root, owner, app.identity())?;
+    Ok(VerifiedInstallation { identity, stopped })
 }
 
 /// Read only the installed-package directories. No scan of differential
@@ -145,8 +145,6 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     let (receipt, version) = private_files::read_versioned_object(pinned, RECEIPT, 1024)?;
     let installed = verify_receipt(pinned, &lease, package, &receipt)?;
     let bytes = read_source_copy(pinned, &installed.identity.app)?;
-    let (code, code_version) =
-        visual_request::verified_package(&lease.root, package, &installed.identity.app.digest)?;
     let report = admission_check::preflight_bytes(&bytes)
         .map_err(|(_, message)| io::Error::other(message))?;
     admission_check::install_profile(&report)?;
@@ -162,12 +160,15 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
             return Err(DENIED.into());
         }
         let current = verify_receipt(pinned, &lease, package, &current)?;
-        if current.identity != installed.identity || current.state != installed.state {
+        if current.identity != installed.identity
+            || current.stopped.state != installed.stopped.state
+        {
             return Err(DENIED.into());
         }
-        let (_, observed) = visual_request::verified_package(&lease.root, package, &app.digest)?;
-        private_files::same_version(&code_version, &observed)?;
-        private_files::same_version(&code_version, &code.metadata()?)?;
+        installed
+            .stopped
+            .code
+            .check_current(&current.stopped.code)?;
         let owner = identity(&lease.root)?;
         verify_owner(&dir, pinned, &owner)?;
         lease.binding.checked(&store)?;
@@ -183,7 +184,7 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     };
     let info = crate::android::package::app_info::application_info_with_libraries(
         &report.inventory.manifest,
-        &current.state.package,
+        &current.stopped.state.package,
         0,
         regime::uptime_millis()?,
         libraries.as_ref(),

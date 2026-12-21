@@ -149,6 +149,37 @@ pub(super) fn verified_package(
     Ok((installed, version))
 }
 
+/// A stopped package's physical code proof, held under its volume lease.
+/// It carries no launch principal or permission to dispatch a worker.
+pub(super) struct VerifiedPackage {
+    installed: File,
+    version: fs::Metadata,
+}
+
+impl VerifiedPackage {
+    pub(super) fn acquire(volume: &File, package: &str, digest: &str) -> io::Result<Self> {
+        let (installed, version) = verified_package(volume, package, digest)?;
+        Ok(Self { installed, version })
+    }
+
+    pub(super) fn check_path(&self, volume: &File, code_path: &str) -> io::Result<()> {
+        checked_package_path(volume, code_path, &self.installed, &self.version)
+    }
+
+    pub(super) fn data_inodes(&self, volume: &File, package: &str) -> io::Result<(u64, u64)> {
+        package_data_inodes(volume, package, &self.version)
+    }
+
+    /// Compare with another authenticated acquisition, checking both retained
+    /// descriptors. The caller has already checked the named code path and
+    /// stopped package state for the current acquisition.
+    pub(super) fn check_current(&self, current: &Self) -> io::Result<()> {
+        package_cache::same_version(&self.version, &current.version)?;
+        package_cache::same_version(&self.version, &self.installed.metadata()?)?;
+        package_cache::same_version(&current.version, &current.installed.metadata()?)
+    }
+}
+
 pub(super) fn checked_package_path(
     volume: &File,
     code_path: &str,
@@ -991,6 +1022,43 @@ mod tests {
             fs::remove_file(&path)?;
             fs::write(&path, b"private fixture")?;
             assert!(plan.check_storage(volume, proof).is_err());
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn verified_stopped_code_rejects_another_physical_identity() -> io::Result<()> {
+        fixture(|root, volume, plan| {
+            let package = plan.code.app.package();
+            let digest = sha256_hex(b"private fixture");
+            let first = VerifiedPackage::acquire(volume, package, &digest)?;
+            let current = VerifiedPackage::acquire(volume, package, &digest)?;
+            first.check_current(&current)?;
+            fixture(|_, other, _| {
+                let independent = VerifiedPackage::acquire(other, package, &digest)?;
+                assert!(first.check_current(&independent).is_err());
+                Ok(())
+            })?;
+            let directory = root.join("data/app/~~slot").join(format!("{package}-slot"));
+            let apk = directory.join("base.apk");
+            fs::rename(&apk, directory.join("retained.apk"))?;
+            private_files::publish(
+                &File::open(&directory)?,
+                b"base.apk",
+                b"private fixture",
+                false,
+            )?;
+            let replacement = installed_file(volume, package)?;
+            private_files::set_attribute(
+                &replacement,
+                INODE,
+                b"1000 1000 644 u:object_r:apk_data_file:s0",
+            )?;
+            let current = VerifiedPackage::acquire(volume, package, &digest)?;
+            assert_ne!(first.version.ino(), current.version.ino());
+            assert!(first.check_current(&current).is_err());
+            private_files::set_attribute(&replacement, INODE, b"wrong label")?;
+            assert!(VerifiedPackage::acquire(volume, package, &digest).is_err());
             Ok(())
         })
     }

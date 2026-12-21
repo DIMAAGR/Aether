@@ -51,6 +51,8 @@ pub(in crate::subsystems::linux) enum IndexFormat {
         backed: u64,
         requested: u64,
         max_file: u64,
+        offset: u64,
+        header: Option<u64>,
     },
 }
 

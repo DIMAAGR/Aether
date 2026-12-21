@@ -584,7 +584,7 @@ fn verify_stopped_installation(
     root: &File,
     app: PackageIdentity<'_>,
     state: &settings::LaunchState,
-) -> io::Result<()> {
+) -> io::Result<visual_request::VerifiedPackage> {
     // This single-app product's ordinary UID is the same fixed 10009 as
     // verified by package_list::check before publication and by installd.
     if !state.single_app_image
@@ -595,23 +595,28 @@ fn verify_stopped_installation(
     {
         return Err(INVALID.into());
     }
-    let (code, version) = visual_request::verified_package(root, app.package, app.digest)?;
-    visual_request::checked_package_path(root, &state.package.code_path, &code, &version)?;
-    let (ce, de) = visual_request::package_data_inodes(root, app.package, &version)?;
+    let code = visual_request::VerifiedPackage::acquire(root, app.package, app.digest)?;
+    code.check_path(root, &state.package.code_path)?;
+    let (ce, de) = code.data_inodes(root, app.package)?;
     if state.data != Some([ce, de]) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    Ok(())
+    Ok(code)
+}
+
+pub(super) struct StoppedInstallation {
+    pub(super) state: settings::LaunchState,
+    pub(super) code: visual_request::VerifiedPackage,
 }
 
 pub(super) fn check_pending_state(
     volume: &File,
     owner: [u8; 16],
     app: PackageIdentity<'_>,
-) -> io::Result<settings::LaunchState> {
+) -> io::Result<StoppedInstallation> {
     let state = read_installed_state(volume, owner, app)?;
-    verify_stopped_installation(volume, app, &state)?;
-    Ok(state)
+    let code = verify_stopped_installation(volume, app, &state)?;
+    Ok(StoppedInstallation { state, code })
 }
 
 pub(super) fn installed_state(

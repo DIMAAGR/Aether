@@ -4,6 +4,18 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · [Preparação de interação G](../../tasks/evidencias/169/matriz-validacao-d.md). Encontrada ausência de seleção do asset CounterClicks em Q e ausência de sequência reproduzível entre regimes. Plano C: composição comum do instrumento restrito e atrasos explícitos, preservar caminhos de produção; comparador depois da coleta real de Q. Tela ocupada adia modalidade visual, avanço independente.
+
+21/12 · **G10.3b UiMode R1** [referência SDK](../../tasks/evidencias/169/uimode-g10.md) 1/1 headless, configuração 0x11, tipo 1, night 1, contraste 0, listeners locais sem eventos no perfil fixo. AVD removido/encerrado; 3 controles offline. R2/bytes/demanda real pendentes. Coleta gerenciada build95 adiada 001117.lauQRS4k por tela ocupada; avançar instrumentos independentes. AET062 3D 8/8 CLI (001103.iZfNlMrs).
+
+21/12 · [Build 95](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.18. Etapa C, 66/86. G11.13i aguarda nova referência gerenciada, G11.16a permanece dependente. AET062 3D aguarda prova CLI seletiva de identidade instalada. 842 testes e Clippy aprovados.
+
+21/12 · **G11.13i implementada em C**. [Duas vistas delimitadas do hit buffer](../../tasks/evidencias/169/hibrido-g11.md). 6/6 controles locais e 842/26 no lote com AET062 3D, Clippy ambos. Próxima referência gerenciada no build95. G11.16a ainda aguardando apresentação; não inferir equivalência. AET062 referência API35 6/6 para bibliotecas opcionais, identidade parada física conferida em 3D.
+
+21/12 · **G10.2 verificada, releitura fatal de 19/12** [evidência](../../tasks/evidencias/169/operacoes-g10.md#verificação-da-descoberta-com-roteiro-21122026). A recontagem do lote b195eeb885 é idêntica. Entre as 12 fachadas, a calculadora com roteiro só chama audio 182 e 51. As 17 sessões citadas nos registros de 19/12 têm 7 ou 8 exceções não capturadas: AET-171 passo 3 reaberto e registros da AET-170 corrigidos. G10.2 segue aberta, à espera de um app que chame as outras 11.
+
+21/12 · **G11.13i** [nova referência](../../tasks/evidencias/169/hibrido-g11.md) 000218.zBTBTkkd. Build94 mapeia lite.lexicon.deleted, depois mmap de header do lite.hb recusado, SIGSEGV do PID38101, installer DeadObject; G11.16a ainda bloqueada antes da Activity. Plano de duas vistas (header24/dados offset PAGE) e limite raiz r1. Próximo recorte local. AET062 prova biblioteca opcional: fixture positiva e negativos seletivos, OpenCalc instalado inativo, launcher recusa. Agente executa referência Android própria.
+
 21/12 · [G9.8 observação positiva](../../tasks/evidencias/169/encerramento-g9.md). Benchmark build92 e cinco navegações build93 coletados, exit0, revogação; o supervisor exige também o recibo de vsync. Controles completos de morte e negativo continuam D/F.
 
 21/12 · [Build 94](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.17. Etapa C, 66/86. G11.16a/G11.13h aguardam coleta real gerenciada; AET062 biblioteca opcional aguarda prova CLI/OpenCalc e referência própria. Search permanece sem oferta até demanda. Manter os controles positivos QuickCore 5/5 e benchmark dirigido build92.
@@ -645,7 +657,7 @@ AET-170 em `b9f4fc45` e `30632fe8`. Parâmetros de largura e altura preservados 
 
 - **Feito:**
   - AET-171: as instalações voltam a abrir depois da reinicialização, que renumerou o volume.
-  - AET-170 4a: os perfis do zygote, o `packages.list` e o `session.py` seguem a configuração de compatibilidade, e o zygote aceita o `--disabled-compat-changes`. Calculadora e Counter abriram em 1080×2400, sem logs fatais (lote `20261219-215927-discover-g10`, fixado).
+  - AET-170 4a: os perfis do zygote, o `packages.list` e o `session.py` seguem a configuração de compatibilidade, e o zygote aceita o `--disabled-compat-changes`. Calculadora e Counter abriram em 1080×2400 (lote `20261219-215927-discover-g10`, fixado). [Releitura de 21/12](../../tasks/evidencias/169/operacoes-g10.md#verificação-da-descoberta-com-roteiro-21122026): 8 e 7 exceções não capturadas, sem aprovação pelo ADR 084.
   - G10.2, descoberta: na abertura, a calculadora não chama nenhuma das 12 fachadas. A contagem está em `tasks/evidencias/169/binder-count-discover-g10.tsv`.
 - **Pendente:**
   - G10.2: uma sessão com interação, pelo build `counter-audit` e o roteiro da calculadora, para achar chamadas às fachadas.

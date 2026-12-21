@@ -23,6 +23,10 @@ const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
 // IcingOptionsConfig.DEFAULT_INDEX_MERGE_SIZE. TermIdHitPair is nine bytes.
 const LITE_MERGE_BYTES: u64 = 1024 * 1024;
 const LITE_HIT_CAPACITY: u64 = 2 * (LITE_MERGE_BYTES / 9 + (u16::MAX as u64 / 5) * 10);
+const HIT_BUFFER: &[u8] = b"/data/system_ce/0/appsearch/icing/index_dir/idx/lite.hb";
+const HIT_HEADER_BYTES: u64 = 24;
+const HIT_BYTES: u64 = 9 * LITE_HIT_CAPACITY;
+const HIT_MAX_FILE: u64 = (PAGE + HIT_BYTES).next_multiple_of(GROW_ELEMENTS * 9);
 const LITE_NODE_BYTES: u64 = 2 * LITE_HIT_CAPACITY * 4;
 const LITE_SUFFIX_BYTES: u64 = (1024 * 1024 * LITE_HIT_CAPACITY) / (100 * 1024);
 const GROW_ELEMENTS: u64 = 1 << 14; // IcingArrayStorage::kGrowElts
@@ -119,7 +123,8 @@ impl Index {
             b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.";
         self.search_granted
             && (matches!(path.strip_prefix(PREFIX), Some(b"b" | b"e" | b"k" | b"m"))
-                || trie_file(path).is_some())
+                || trie_file(path).is_some()
+                || path == HIT_BUFFER)
     }
 
     pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
@@ -203,6 +208,7 @@ impl Volume {
                 Some(TrieFile::Deleted { max_bytes }) =>
                     metadata.len() == 0 || metadata.len() > max_bytes || metadata.len() % BITMAP_BLOCK != 0,
                 Some(TrieFile::Array { max_file, .. }) => metadata.len() > max_file || metadata.len() % PAGE != 0,
+                None if path == HIT_BUFFER => metadata.len() < PAGE || metadata.len() > HIT_MAX_FILE || metadata.len() % PAGE != 0,
                 None => metadata.len() == 0 && path != HEADER,
             }
             || entry.metadata.dev() != key.0
@@ -234,6 +240,21 @@ impl Volume {
             state.inode = key;
         }
         let lease = state.writer(&self.root)?;
+        if path == HIT_BUFFER {
+            let mapped = PAGE + HIT_BYTES.next_multiple_of(PAGE);
+            return Ok(state.pin(
+                key,
+                lease,
+                mapped,
+                IndexFormat::IcingArray {
+                    backed: metadata.len().min(mapped),
+                    requested: HIT_BYTES,
+                    max_file: HIT_MAX_FILE,
+                    offset: PAGE,
+                    header: Some(HIT_HEADER_BYTES),
+                },
+            ));
+        }
         if let Some(TrieFile::Array {
             requested,
             max_file,
@@ -248,6 +269,8 @@ impl Volume {
                     backed: metadata.len().min(mapped),
                     requested,
                     max_file,
+                    offset: 0,
+                    header: None,
                 },
             ));
         }
@@ -394,10 +417,9 @@ impl Descriptors {
 
     // Called under SPACE then FILES only after a successful ftruncate.
     pub(in crate::subsystems::linux) fn resized_search_array(&self, fd: i32) -> Option<(u64, u64)> {
-        if !matches!(
-            trie_file(&self.opened.get(&fd)?.name),
-            Some(TrieFile::Array { .. })
-        ) || !self.volume.as_ref()?.recovery.borrow().search_granted
+        let name = &self.opened.get(&fd)?.name;
+        if (name != HIT_BUFFER && !matches!(trie_file(name), Some(TrieFile::Array { .. })))
+            || !self.volume.as_ref()?.recovery.borrow().search_granted
         {
             return None;
         }
