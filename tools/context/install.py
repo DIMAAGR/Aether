@@ -31,6 +31,8 @@ for name in ([] if args.hooks_only else ["aether-context", "watch.mjs"]):
     shutil.copymode(source, temp.name)
     os.replace(temp.name, base / "bin" / name)
 for target in targets:
+    # Checkout, merge and rewrite must finish before a short-lived caller exits.
+    background = "</dev/null >/dev/null 2>&1 &" if target.name == "post-commit" else ""
     with tempfile.NamedTemporaryFile(dir=hooks, mode="w", delete=False) as temp:
         temp.write(f"""#!/bin/sh
 {marker}
@@ -49,7 +51,7 @@ if ! nice -n 10 "$tools/bin/aether-context" sync </dev/null >"$tools/logs/contex
 else
     mv "$tools/logs/context-sync-$$.tmp" "$tools/logs/context-last.log"
 fi
-) </dev/null >/dev/null 2>&1 &
+) {background}
 exit 0
 """)
     os.chmod(temp.name, 0o700)
