@@ -300,6 +300,8 @@
 
 [AET-169 · G10.3](../../tasks/evidencias/169/operacoes-g10.md) · Etapa C, Android 15 r1, macOS ARM64. Vínculo local com Build.UNKNOWN desde P ou em app instantâneo. Recusa do legado sem autoridade e de Intent fora do perfil de concessões. Captura e testes unitários, sem prova integrada ou diferencial.
 
+[AET-153 · Extração Vorbis limitada por FD](../../tasks/evidencias/153/extracao-pacotes.md#próximo-recorte--referência-sdk-por-fd-2112) · Android 15 API35 e leitor comprimido local macOS ARM64. Sete arquivos, 163 pacotes e 14 CSDs conferidos. Referência Android também confirma timestamps/i32 de amostras, 21 seeks, EOF e fontes curtas sem pistas. Integração do serviço e decoder no Aether pendentes.
+
 [AET-169 · UiMode R1/R2](../../tasks/evidencias/169/uimode-g10.md) · Android 15 API 35 de 16 KiB, Instrumentation própria sem janela. Configuração 0x11, modo normal/claro e contraste 0. Mudança de contraste para 0,5 entregou exatamente uma callback ao listener registrado, zero ao removido, repetição silenciosa, restauração e reabertura confirmadas. Evidência do SDK de referência, bytes Binder e Aether pendentes.
 
 [AET-170 · API oculta](../../tasks/evidencias/170/api-oculta.md) · Android 15 ARM64 de 16 KiB e macOS ARM64, mesmo DEX e mesmo ART 0004. Acesso por reflexão às listas `unsupported`, `max-target-o`, `max-target-q` e `blocked`: quatro combinações de política e target iguais. `target-36` com divergência conhecida do laboratório. Segundo recorte: Activity Probe headless target35/166236554, sete eventos e retirada confirmados. Home e android:ui confirmam especialização mas sessões reprovadas por falha fatal de cena.

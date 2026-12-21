@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Bounded FD Vorbis reference (21/12/2026)
+
+[MediaExtractor reference](../../tasks/evidencias/153/extracao-pacotes.md#próximo-recorte--referência-sdk-por-fd-2112). Android API 35 matched 163 compressed packets, 14 CSDs and 21 seeks for the seven pinned files (`015624.fonEa3mB`). The first run established that four-byte magic opens an extractor object. A source-informed second control found zero tracks and no samples for four bytes and IOException for three bytes in all seven files. No decoder or sound output was invoked. AVD stopped.
+
 ### AET-170 · Historical ART workers (21/12/2026)
 
 [Step 6](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab). Java builds reproduced the original framework and server DEX pins plus the new entrypoint. A stale LAB compatibility profile first prevented worker creation. After projecting the pinned XMLs, the headless direct Activity Probe passed with 42 processes reaped and no SIGKILL (`014327.3TjrVHex`). The Home and android:ui cases reached specialization but failed on an uncaught window animation exception. All three original logs are retained.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-153 G11.10d referência SDK**. [Evidência](../../tasks/evidencias/153/extracao-pacotes.md#próximo-recorte--referência-sdk-por-fd-2112) `015624.fonEa3mB`, lote fixado `20261221-045624-01de1f370e`: 7 Ogg, 163/163 pacotes, timestamps/i32, 14 CSDs, 21 seeks e EOF aprovados. Quatro bytes Magic retornam 0 pistas, três IOException, falha inicial preservada. APK removido e AVD encerrado. Próximo recorte contratos IMediaExtractor/IMediaSource e decoder host, sem serviço novo até plano.
+
 21/12 · **AET-170 passo 6 C, 1/3 headless após XML LAB**. [Evidência](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab), `014327.3TjrVHex`, lote fixado `20261221-044327-8071929525`. Direct Activity Probe aprovado, 42 processos retirados; event e window chegam à especialização target35/166236554 e falham na cena `android.anim`, config157 em HOME. [G11.16e/G11.13o](../../tasks/evidencias/169/hibrido-g11.md#g1113o--schematypemapper-temporário-2112). AppSearch confirma embedding metadata 1024 e expõe mapper schema temp. Capturar cena `historical_worker.py --case event --case window --capture-scene`.
 
 21/12 · **AET-169 UiMode R2 referência SDK 1/1**. [Evidência](../../tasks/evidencias/169/uimode-g10.md#r2--resultado-no-android-de-referência-2112) `014250.vxc2gzto` em lote fixado `20261221-044250-a628947e6e`. Listener 1/0, contraste 0→0,5, repetição 0,089553 s, restore e reabertura 0, AVD encerrado. 4/4 validação do oráculo. Próximo bytes Binder e consumidor de UiMode; tela continua sendo dependência visual.
