@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 86
+
+20/12/2026 · 0.10.9+86, ADR 078. Entrega o último layout da janela pausada e a conclusão dos quadros em trânsito na troca de Activity. Menu e ida e volta com 7+8 preservado observados separadamente em coletas instrumentadas. Sessões reprovadas pela SecurityException em queued-work-looper. O PTY em 210741.AMrY8snZ pediu d7801eed0a já fora da retenção. Repetição com o lote 46d02f8460.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 210712.CiAoKWcm (rustfmt), 210713.2ACz2weT (CLI 9), 210735.kEp0xkoc (AppSearch), 210736.lr4lnAKO e 210738.acbYfX60 (builds), 210741.3j6JsQtr e 210741.5g1iqEoU (versões), 210822.TacffUwR (PTY), 210830.GSDGhix1 (779 passaram, 21 ignorados), 210859.KxvAGU06 e 210859.TyNKSmqJ (4 Fossify e 1 Counter), 210900.VMoB1xCT e 210909.IP96Mm2d (Clippy), 210914.IG9ZpUgM e 210917.kIdbqUpM (dashboard). Sem boot ou medição de desempenho.
+
 ## Build 85
 
 20/12/2026 · 0.10.8+85, ADR 078. Uma visita privada no mesmo processo, com token próprio, preservação da origem, novo produtor gráfico no retorno e recibos entre superfícies. Implementação experimental. Não há aceite funcional.

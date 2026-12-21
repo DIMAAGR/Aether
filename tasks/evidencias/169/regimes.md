@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 86
+
+[CLI e dashboard](../043/cli.md) em 0.10.9. Entrega o último layout da janela pausada e a conclusão dos quadros em trânsito na troca de Activity. Menu e ida e volta com 7+8 preservado observados separadamente em coletas instrumentadas. Sessões reprovadas pela SecurityException em queued-work-looper. O PTY em 210741.AMrY8snZ pediu d7801eed0a já fora da retenção. Repetição com o lote 46d02f8460.
+
 ## Build 85
 
 [CLI e dashboard](../043/cli.md) em 0.10.8. Uma visita privada no mesmo processo, com token próprio, preservação da origem, novo produtor gráfico no retorno e recibos entre superfícies. Implementação experimental. Não há aceite funcional.

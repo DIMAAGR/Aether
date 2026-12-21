@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 86 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.9 build 86. The Calculator menu and return with 7+8 were visible in separate diagnostic captures. The priority exception still fails the sessions. Dashboard PTY passed with a retained suite after the previous one expired.
+
 ### AET-169 · Capture the Calculator return with an unfinished expression (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). QuickCore showed 7+8 before and after the converter. Both the expression and full-screen PNG pairs were byte-identical. Nine collector tests passed. The session failed due to a priority exception. Evaluation to 15 is reserved for D.
