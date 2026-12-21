@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-144 · Private COW on read-only regular backing (21/12/2026)
+
+[Owned APFS control](../../tasks/evidencias/144/projecao-vm.md#quarto-recorte-de-2112--cow-de-artefato-regular-somente-leitura-planejamento) `051111.UdTCGnNo` passed all four previous cases plus the COW control. Shared writable mmap and mprotect denied with EACCES, two private writes created two private resident pages; source bytes, identity, surviving and reopened readers unchanged. No production projection or footprint claim.
+
 ### AET-062 · Component first-use commit and handoff failure (21/12/2026)
 
 [Owned controls](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112) 3/3 and both Clippy profiles. Pre-commit rejection leaves the authenticated stopped state. A successful sealed commit followed by a genuine BrokenPipe leaves the expected active state, rejects a duplicate handoff and replay, and reopens verified replicas. Both owned children collected. Operational isolation/launch still pending.

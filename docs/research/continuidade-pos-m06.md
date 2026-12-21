@@ -4,6 +4,10 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-144 COW regular RO**. [Resultado](../../tasks/evidencias/144/projecao-vm.md#quarto-recorte-de-2112--cow-de-artefato-regular-somente-leitura-planejamento) `051111.UdTCGnNo` 5/5, shared-mmap/mprotect RW EACCES13, private-pages 0→2 e fonte/vizinho íntegros. R5 diagnóstico terminou com request próprio id15 LIST_config textclassifier/ e tracker, fatal reproduzido. Próxima correção delimitada conforme contrato.
+
+21/12 · **AET-169 R5 em validação C (05:09)**. [Planejamento/erros](../../tasks/evidencias/169/consumidores-g10.md#r5--consumidor-próprio-histórico-de-consultas-sdk-sem-janela-host-planejamento-2112): APK próprio d98d77f2… AVD 1/1 `050025.Dd7NJU4h`; primeira provisão ENOENT por DEX ausente corrigida (insumo pinado), segundo lote `20261221-080248-2938bd3e9c` teve 4 grupos iguais e fatal IPCThreadState na resposta após Power, suspeita DeviceConfig LIST_config. Filtro captura ActivityProbe implementado, E0369 corrigido com matches!, testes/Clippy/release passaram; novo lote diagnóstico `050817.zZ1hE3BF` em andamento. Não alterar autorização até conferir Parcel. AET-144 quarto recorte COW próprio preparado, executar depois do lote Android.
+
 21/12 · **AET-062 fronteira commit/handoff**. [Controle](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112) `045450.DQZugOzs` e dois testes existentes 3/3, Clippy ambos. Recusa pré-commit mantém stopped; commit selado e BrokenPipe real mantém active, reabertura e replay recusado. Child próprio recolhido. AET-149/operacional pendentes.
 
 21/12 · **AET-146 consumidor repeat**. [Resultado](../../tasks/evidencias/146/memoria-build90.md#recorte-c--consumo-da-nova-observação-em-repeat-2112) 7/8 CLI/Python, Clippy ambos. Par host validado, cobertura independente e deltas host-global. G pendente. Próximo recorte AET-062 falha após commit da primeira utilização com Child próprio.

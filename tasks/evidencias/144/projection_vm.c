@@ -150,6 +150,61 @@ static void measure(const char *label, const char *first, const char *second, si
     retire(&b);
 }
 
+// A private writable view is not a grant to modify the common object.
+static void cow(const char *path, size_t page) {
+    struct child reader = spawn(path, page, -1);
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) fail("COW source open");
+    struct stat before, after;
+    if (fstat(fd, &before) != 0) fail("COW source stat");
+    unsigned char *shared = mmap(NULL, FILE_BYTES, PROT_READ, MAP_SHARED, fd, 0);
+    if (shared == MAP_FAILED) fail("COW shared read map");
+    errno = 0;
+    int changed = mprotect(shared, FILE_BYTES, PROT_READ | PROT_WRITE);
+    int protection_errno = errno;
+    require(munmap(shared, FILE_BYTES) == 0, "COW shared unmap");
+    require(changed == -1 && (protection_errno == EACCES || protection_errno == EPERM),
+            "shared read view accepted write protection");
+    errno = 0;
+    void *denied = mmap(NULL, FILE_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    int map_errno = errno;
+    if (denied != MAP_FAILED) {
+        munmap(denied, FILE_BYTES);
+        require(0, "read-only descriptor accepted shared write map");
+    }
+    require(map_errno == EACCES || map_errno == EPERM, "unexpected shared write refusal");
+
+    volatile unsigned char *private = mmap(NULL, FILE_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    if (private == MAP_FAILED) fail("COW private map");
+    uint64_t baseline = checksum(private, page);
+    require(baseline == reader.observation.checksum, "COW baseline differs");
+    unsigned char first = private[0], last = private[FILE_BYTES - page];
+    struct proc_regioninfo prior, modified;
+    int count = proc_pidinfo(getpid(), PROC_PIDREGIONINFO, (uintptr_t)private, &prior, sizeof(prior));
+    require(count == sizeof(prior) && prior.pri_address == (uintptr_t)private && prior.pri_size == FILE_BYTES,
+            "COW prior region unavailable");
+    private[0] = (unsigned char)(first ^ 0xff);
+    private[FILE_BYTES - page] = (unsigned char)(last ^ 0xff);
+    require(private[0] != first && private[FILE_BYTES - page] != last, "COW writes missing");
+    count = proc_pidinfo(getpid(), PROC_PIDREGIONINFO, (uintptr_t)private, &modified, sizeof(modified));
+    require(count == sizeof(modified) && modified.pri_address == (uintptr_t)private && modified.pri_size == FILE_BYTES,
+            "COW modified region unavailable");
+    unsigned char observed[2];
+    require(pread(fd, &observed[0], 1, 0) == 1 && pread(fd, &observed[1], 1, FILE_BYTES - page) == 1,
+            "COW source reads unavailable");
+    require(observed[0] == first && observed[1] == last, "COW modified source bytes");
+    require(fstat(fd, &after) == 0 && before.st_dev == after.st_dev && before.st_ino == after.st_ino
+            && before.st_size == after.st_size && before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec
+            && before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec, "COW source identity changed");
+    printf("cow shared-map-denied=%d shared-protect-denied=%d private-pages=%u,%u source-unchanged=1\n",
+           map_errno, protection_errno, prior.pri_private_pages_resident, modified.pri_private_pages_resident);
+    require(munmap((void *)private, FILE_BYTES) == 0 && close(fd) == 0, "COW private release");
+    struct child reopened = spawn(path, page, reader.channel);
+    require(reopened.observation.checksum == baseline, "COW re-open content differs");
+    retire(&reopened);
+    retire(&reader);
+}
+
 int main(int argc, char **argv) {
     require(argc == 3, "usage: projection_vm own-file own-clone");
     size_t page = (size_t)sysconf(_SC_PAGESIZE);
@@ -176,6 +231,7 @@ int main(int argc, char **argv) {
     measure("clone-1", argv[1], argv[2], page);
     measure("clone-2", argv[2], argv[1], page);
     measure("reopen-2", argv[1], argv[1], page);
+    cow(argv[1], page);
     require(unlink(argv[1]) == 0 && unlink(argv[2]) == 0, "fixture cleanup");
     return 0;
 }

@@ -51,3 +51,5 @@ Para AET-119/145, comparar dois ambientes com o mesmo UID convidado e gerações
 ### Recorte independente de 21/12 · Identidade das projeções e dupla vista Darwin
 
 [Plano e investigação](evidencias/144/projecao-vm.md). S3/S4 permanecem abertos. Inventário Q: 67 arquivos públicos de digest declarado comum com inodes distintos (73.301.314 bytes). Fixture própria 4/4: duas vistas do mesmo inode compartilharam identidade VM e 512 páginas por vista; clones APFS apresentaram objetos distintos nas duas ordens. Sem executar APK nem alterar o produto. [Aquisição Artifact](evidencias/144/projecao-vm.md#segundo-recorte-de-2112--aquisição-da-mesma-versão-pelo-dono) 4/4, duas FDs RO do inode e troca de versão/links. Falta custódia imutável durante concessão e sua revogação, medição real de processos ART.
+
+**21/12:** [COW de artefato regular RO](evidencias/144/projecao-vm.md#quarto-recorte-de-2112--cow-de-artefato-regular-somente-leitura-planejamento), quatro casos anteriores preservados e quinto controle: MAP_SHARED/mprotect RW negados, duas páginas privadas, bytes/metadata e vizinho íntegros.
