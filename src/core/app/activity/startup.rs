@@ -36,7 +36,7 @@ impl<'a> Window<'a> {
 #[derive(Default, PartialEq)]
 pub(super) struct Record {
     services: OnceLock<i64>,
-    process: OnceLock<(i64, i64, u32)>,
+    process: OnceLock<(i64, i64, u32, u64)>,
     frames: OnceLock<[i64; 6]>,
     idle: OnceLock<Result<memory::Idle, String>>,
 }
@@ -51,9 +51,14 @@ impl Record {
     pub(super) fn services(&self) -> io::Result<()> {
         self.services.set(uptime_ns()?).map_err(|_| invalid())
     }
-    pub(super) fn spawned(&self, start: i64, pid: u32) -> io::Result<()> {
+    pub(super) fn spawned(&self, start: i64, child: &mut std::process::Child) -> io::Result<()> {
+        let after = uptime_ns()?;
+        let identity = process::child_usage(child)?.usage.ri_proc_start_abstime;
+        if identity == 0 {
+            return Err(invalid());
+        }
         self.process
-            .set((start, uptime_ns()?, pid))
+            .set((start, after, child.id(), identity))
             .map_err(|_| invalid())
     }
     pub(super) fn collect(&self, logs: &Path, broker: &str) -> io::Result<()> {
@@ -72,7 +77,7 @@ impl Record {
         pressure: String,
         observer: Observer,
     ) -> io::Result<Sample> {
-        let (before, after, pid) = *self.process.get().ok_or_else(invalid)?;
+        let (before, after, pid, identity) = *self.process.get().ok_or_else(invalid)?;
         let services = *self.services.get().ok_or_else(invalid)?;
         let [attach, bind, bound, schedule, received, presented] =
             *self.frames.get().ok_or_else(invalid)?;
@@ -91,7 +96,7 @@ impl Record {
             return Err(invalid());
         }
         let shutdown = end - idle.end;
-        let memory = observer.finish(idle, presented, pid)?;
+        let memory = observer.finish(idle, presented, pid, identity)?;
         Ok(Sample {
             memory,
             pressure,
@@ -252,7 +257,7 @@ mod tests {
         assert!(parse(7, &broker.replace("bind 60", "bind 71"), preview).is_err());
         let record = Record::default();
         record.services.set(20).unwrap();
-        record.process.set((30, 40, 7)).unwrap();
+        record.process.set((30, 40, 7, 1)).unwrap();
         record
             .frames
             .set(parse(7, broker, preview).unwrap())

@@ -384,9 +384,9 @@ impl PreparedWorker {
             )
         })?;
 
-        let child = Running(child);
+        let mut child = Running(child);
         if let (Some(record), Some(before)) = (record, before) {
-            record.spawned(before, child.0.id())?;
+            record.spawned(before, &mut child.0)?;
         }
         Ok(Worker {
             sequence: self.sequence,

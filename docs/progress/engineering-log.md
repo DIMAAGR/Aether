@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-146 · Benchmark process incarnation (21/12/2026)
+
+[Sampling identity](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem): 4 startup and 2 session-usage controls passed, Clippy both features passed. Idle measurement now requires the start timestamp obtained from the unreaped Activity child and rechecks the process incarnation across the Darwin sampling calls. No graphical benchmark or overhead inference.
+
 ### AET-169 · Read-only UiMode/Search Binder reference (21/12/2026)
 
 [Five captured Parcels](../../tasks/evidencias/169/uimode-g10.md#r3--planejamento-de-captura-de-leituras-2112) matched the SDK values and exact Rust wire codec (`024301.l2ZTnVyx`, `024420.8Ibx6woC`), app UID10207, API35 default ART policy. AVD stopped. Independent historical AppSearch reopen (`023951.f7y7fIix`) kept the mmap progress but reported dirty/invalid stored state, so persistence remains pending.

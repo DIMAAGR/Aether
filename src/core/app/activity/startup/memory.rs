@@ -129,17 +129,24 @@ impl Observer {
         })
     }
 
-    pub(super) fn finish(mut self, idle: Idle, presented: i64, pid: u32) -> io::Result<Memory> {
+    pub(super) fn finish(
+        mut self,
+        idle: Idle,
+        presented: i64,
+        pid: u32,
+        identity: u64,
+    ) -> io::Result<Memory> {
         if idle
             .at
             .checked_sub(presented)
             .is_none_or(|elapsed| elapsed < 10_000_000_000)
             || idle.end < idle.at
+            || identity == 0
             || !idle
                 .snapshot
                 .processes
                 .iter()
-                .any(|p| p.pid == pid && p.threads > 0)
+                .any(|p| p.pid == pid && p.start == identity && p.threads > 0)
             || self.samples == 0
         {
             return Err(io::Error::other("repouso incompleto ou processo ausente"));
@@ -186,7 +193,7 @@ pub(super) fn fixture(pid: u32) -> (Observer, Idle) {
 #[test]
 fn concurrent_peak_is_not_the_sum_of_process_peaks() {
     let (observer, idle) = fixture(7);
-    let m = observer.finish(idle, 100, 7).unwrap();
+    let m = observer.finish(idle, 100, 7, 1).unwrap();
     assert_eq!(
         m.individual.iter().map(|p| p.footprint).collect::<Vec<_>>(),
         [100, 120]
@@ -195,9 +202,9 @@ fn concurrent_peak_is_not_the_sum_of_process_peaks() {
         (m.peak.bytes, m.peak.threads, m.idle.bytes, m.shared_bytes),
         (150, 4, 90, Some(17))
     );
-    for (presented, pid) in [(101, 7), (100, 8)] {
+    for (presented, pid, identity) in [(101, 7, 1), (100, 8, 1), (100, 7, 2), (100, 7, 0)] {
         let (observer, idle) = fixture(7);
-        assert!(observer.finish(idle, presented, pid).is_err());
+        assert!(observer.finish(idle, presented, pid, identity).is_err());
     }
 }
 
@@ -218,7 +225,7 @@ fn concurrent_counts_can_peak_separately_from_memory_and_each_other() {
     ));
     app.threads = 8;
     idle.snapshot = Snapshot::new(idle.snapshot.processes);
-    let m = observer.finish(idle, 100, 7).unwrap();
+    let m = observer.finish(idle, 100, 7, 1).unwrap();
     assert_eq!((m.peak.processes.len(), m.peak.threads), (2, 4));
     assert_eq!((m.max_processes, m.max_threads), (3, 8));
 }

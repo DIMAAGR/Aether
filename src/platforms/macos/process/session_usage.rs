@@ -1,6 +1,6 @@
 //! Read-only accounting for the current CLI and its descendants. PID
 //! observations never confer authority to signal or control another process.
-use super::usage_for;
+use super::{rusage_for, usage_for};
 use std::{collections::BTreeMap, io, mem::MaybeUninit};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,7 +61,12 @@ fn process(pid: i32, parent: Option<u32>) -> io::Result<Process> {
     }
     // SAFETY: the exact size above initialized this integer-only structure.
     let info = unsafe { bsd.assume_init() };
-    if info.pbi_pid != pid as u32 || parent.is_some_and(|ppid| ppid != info.pbi_ppid) {
+    let start = usage.usage.ri_proc_start_abstime;
+    if info.pbi_pid != pid as u32
+        || parent.is_some_and(|ppid| ppid != info.pbi_ppid)
+        || start == 0
+        || rusage_for(pid)?.ri_proc_start_abstime != start
+    {
         return Err(io::ErrorKind::NotFound.into());
     }
     let name = info
@@ -76,7 +81,7 @@ fn process(pid: i32, parent: Option<u32>) -> io::Result<Process> {
     Ok(Process {
         pid: info.pbi_pid,
         name,
-        start: usage.usage.ri_proc_start_abstime,
+        start,
         footprint: usage.usage.ri_phys_footprint,
         resident: usage.usage.ri_resident_size,
         threads: usage
@@ -129,9 +134,9 @@ struct Region {
 }
 const _: () = assert!(size_of::<Region>() == 96);
 
-/// Conservative estimate. Count a VM object once, using at most the
-/// resident pages reported by both of its two largest distinct mappers.
-/// Aliases and disjoint views of one object never add a second charge.
+/// Estimate from matching VM object views and their two largest distinct
+/// mappers. The reported resident page counts do not identify which pages
+/// overlap. Aliases and disjoint views of one object never add a second charge.
 pub(crate) fn shared_bytes(tree: &[Process]) -> io::Result<u64> {
     // Close has a live watchdog in both supervisors. A failed or slow VM
     // walk must never hold up normal retirement or report a partial total.
@@ -170,7 +175,7 @@ pub(crate) fn shared_bytes(tree: &[Process]) -> io::Result<u64> {
                 *pages = (*pages).max(r.shared.min(r.resident));
             }
         }
-        if usage_for(p.pid as i32)?.usage.ri_proc_start_abstime != p.start {
+        if rusage_for(p.pid as i32)?.ri_proc_start_abstime != p.start {
             return Err(io::ErrorKind::NotFound.into());
         }
         for (view, pages) in mapped {
@@ -226,6 +231,8 @@ mod tests {
                 .ok_or(io::ErrorKind::NotFound)?
                 .clone();
             assert!(member.threads > 0 && member.start > 0);
+            let observed_child = super::super::child_usage(&mut child)?;
+            assert_eq!(member.start, observed_child.usage.ri_proc_start_abstime);
             assert_eq!(tree[0].pid, std::process::id());
             assert!(tree[0].footprint > 0);
             // Other parallel tests own transient children. Only the current

@@ -122,6 +122,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
   - Recorte C de 20/12: [investigação e protocolo de memória do build 90](evidencias/146/memoria-build90.md), com controles offline 6/6, identidade temporal dos processos, limites da heurística de páginas compartilhadas, custo comum/incremental e envelope da AET-147. Execução de escala e validação das condições permanecem pendentes.
 - [ ] S3. Escala com 1 e 2 apps, depois 4 e 8 com capacidade demonstrada.
 - [ ] S4. Memória por classe, FDs, threads, faltas, energia, wakeups e trocas de contexto.
+  - [Identidade da amostra](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem) (21/12): 6/6 controles locais e Clippy, app/reuso PID ligados por start do Child. Demais campos e custo na matriz G pendentes.
 - [ ] S5. Dez execuções intercaladas por regime comparável.
 - [ ] S6. Contabilização sob demanda de memória e GPU pelas autoridades existentes.
 - [ ] S7. Comparar com as metas da tabela, com causa e custo removível de cada desvio.

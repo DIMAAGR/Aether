@@ -568,15 +568,22 @@ pub(crate) fn current_usage() -> io::Result<ChildUsage> {
 }
 
 #[cfg(feature = "keystore")]
-fn usage_for(pid: libc::pid_t) -> io::Result<ChildUsage> {
-    let timebase = mach_scale()?;
+fn rusage_for(pid: libc::pid_t) -> io::Result<libc::rusage_info_v2> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
-    let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
-    let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
     // SAFETY: V2 writes a rusage_info_v2, not a pointer to another allocation.
     if unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, usage.as_mut_ptr().cast()) } != 0 {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: proc_pid_rusage returned success for this V2 buffer.
+    Ok(unsafe { usage.assume_init() })
+}
+
+#[cfg(feature = "keystore")]
+fn usage_for(pid: libc::pid_t) -> io::Result<ChildUsage> {
+    let timebase = mach_scale()?;
+    let usage = rusage_for(pid)?;
+    let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
+    let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
     // SAFETY: the exact byte count is checked before reading task information.
     let valid = unsafe {
         libc::proc_pidinfo(
@@ -589,8 +596,7 @@ fn usage_for(pid: libc::pid_t) -> io::Result<ChildUsage> {
     } == size;
     Ok(ChildUsage {
         timebase,
-        // SAFETY: proc_pid_rusage returned success for this V2 buffer.
-        usage: unsafe { usage.assume_init() },
+        usage,
         // SAFETY: valid requires exactly one complete proc_taskinfo.
         task: valid.then(|| unsafe { task.assume_init() }),
     })

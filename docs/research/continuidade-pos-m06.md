@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-146 identidade da amostra C**. [Resultado](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem), 4/4 startup `024601.pEOdbN35`, 2/2 session_usage `024620.SODpCIFw`, Clippy dois perfis. PID/start do Child e revalidação da amostra Darwin. G e outros campos abertos.
+
 21/12 · **AET-169 R3 UiMode/Search**. [Wire](../../tasks/evidencias/169/uimode-g10.md#r3--planejamento-de-captura-de-leituras-2112) 1/1 API35, cinco Parcels efetivos e codec 1/1 `024420.8Ibx6woC`. Mesma UID da fixture, sem alteração de ART, AVD encerrado. Callback objeto/admissão pendentes. AppSearch direct `023951.f7y7fIix` sem EBADF, reabertura ainda dirty/URI .b inválido, contrato de persistência e lifecycle na AET-157/062.
 
 21/12 · **AET-144 S3/S4, prova host**. [Evidência](../../tasks/evidencias/144/projecao-vm.md), `023813.EwUIiuM0` 4/4 e `023813.3uhmGVX9` inventário Q. Mesmo inode com obj_id comum e 512 páginas por vista, clone APFS objeto distinto, 67 caminhos públicos Q com inodes distintos (73.301.314 bytes). Próximo contrato de aquisição de objeto imutável por papel/versão/digest, controles de reposição e revogação. Sem inferência de footprint.

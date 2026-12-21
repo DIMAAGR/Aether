@@ -215,7 +215,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-143 | [Controlar filas, sincronização e repouso](143-quadros.md) | Em andamento | AET-137 |
 | AET-144 | [Separar infraestrutura comum de estado privado](144-compartilhamento.md) | Em investigação. [Projeções e vista VM](evidencias/144/projecao-vm.md) 67 caminhos públicos em inodes distintos na Q, 4/4 fixture host (mesmo inode vs clones APFS). Aquisição e medição ART pendentes. | AET-133, AET-136 |
 | AET-145 | [Comparar transporte e apresentação de buffers](145-transporte.md) | Em investigação | AET-137, AET-143 |
-| AET-146 | [Medir escala, responsividade e pressão de memória](146-escala.md) | Em investigação | AET-133, AET-144, AET-145 |
+| AET-146 | [Medir escala, responsividade e pressão de memória](146-escala.md) | Em investigação. [Identidade do benchmark](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem) 6/6 e Clippy, vínculo PID/start do Child e amostras; matriz G pendente. | AET-133, AET-144, AET-145 |
 | AET-147 | [Integrar evidências do Pós-M06 ao painel e à CLI](147-painel.md) | Em andamento. [Counter Q dirigido](evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido) por lote, 32 testes e replay real 1/1, métricas ausentes explícitas. S3/S4 e AET-146 pendentes | AET-133, AET-146 |
 | AET-148 | [Migrar a sessão para Rust](148-sessao-rust.md) | Em andamento | AET-135 |
 | AET-149 | [Confinar o worker hospedado](149-confinamento-hospedado.md) | Em andamento | AET-037, AET-038, AET-039, AET-148 |
