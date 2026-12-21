@@ -17,6 +17,8 @@ use std::{io, io::Write};
 
 const SYSTEM_SERVER_LAUNCHER: &str =
     "e709300bd0af3d93074689ae9fea698c6551c25ba259fc9f1a73a6ba7e48ffd2";
+const CANONICAL_SYSTEM_SERVER_LAUNCHER: &str =
+    "ca1fec2860c1bfbd84d19ebfc5d7a4c573b2824fbf7efe76162c86a3573a06eb";
 const FRAMEWORK_LAUNCHER: &str = "2a0d11e2a546f457c66d673c0236bf2c09b93c6a0286506d8ea9b3c3f38f07ec";
 const SESSION_POWER_DENIAL: &str =
     "d1890ac537fa00a55d23983635db00d84b9db7973e530dfd0f54bf5f2f6a8ffc";
@@ -238,6 +240,7 @@ unsafe fn probe_impl(
             | "9729138ce4e3bdcbcf6a8954d285179dd1b34378ddd9da8edd4795a36dd9ad9a" // APEX inventory query
             | "345823c54d6817cccdfe88b446c0c7572d26458438ea878c2c5a0c172e4ac2e3" // Framework bootstrap
             | SYSTEM_SERVER_LAUNCHER
+            | CANONICAL_SYSTEM_SERVER_LAUNCHER
             | FRAMEWORK_LAUNCHER // Selective launcher without TLS or SVC instructions
             | "d865fbfefd7130ed300bf4f9262e94080deb431038138c8e4c176fb2e1822b4d" // Binder RPC control
         )
@@ -260,7 +263,7 @@ unsafe fn probe_impl(
     let is_art = identity.as_deref() == Some(crate::platforms::thread_pointer::DALVIKVM);
     let is_framework_launcher = matches!(
         identity.as_deref(),
-        Some(FRAMEWORK_LAUNCHER | SYSTEM_SERVER_LAUNCHER)
+        Some(FRAMEWORK_LAUNCHER | SYSTEM_SERVER_LAUNCHER | CANONICAL_SYSTEM_SERVER_LAUNCHER)
     );
     let cooperative = name == PROBE_INTERP;
     let mode = match profile {

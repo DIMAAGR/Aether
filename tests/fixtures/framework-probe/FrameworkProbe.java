@@ -21,6 +21,17 @@ import java.security.MessageDigest;
 import java.util.Arrays;
 
 public final class FrameworkProbe {
+    private static boolean canonicalRuntimeLoaded;
+
+    // Called once by the canonical launcher, before Process registration and
+    // before either Java main. Keep the same caller and loader as the previous
+    // System.load in main, without crossing the linker's namespace boundary.
+    private static void loadCanonicalRuntime() {
+        if (canonicalRuntimeLoaded) throw new IllegalStateException("canonical runtime already loaded");
+        System.load("/system/lib64/libaether_framework_binder.so");
+        canonicalRuntimeLoaded = true;
+    }
+
     private static void checkCrypto() throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         if (!"AndroidOpenSSL".equals(digest.getProvider().getName())) {
@@ -337,8 +348,12 @@ public final class FrameworkProbe {
         } else if ((canonical && (args.length == 3 || args.length == 4))
                 || ((args.length == 5 || args.length == 6)
                 && (args[0].equals("server-bootstrap") || args[0].equals("server-rule-updates")))) {
-            System.load(args[1]);
-            if (!canonical) {
+            if (canonical) {
+                if (!canonicalRuntimeLoaded || !args[1].equals("/system/lib64/libaether_framework_binder.so")) {
+                    throw new IllegalStateException("canonical launcher preflight missing");
+                }
+            } else {
+                System.load(args[1]);
                 System.load(args[2]);
                 System.load(args[3]);
             }

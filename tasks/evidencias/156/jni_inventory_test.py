@@ -1,7 +1,7 @@
 import unittest
 from copy import deepcopy
 from jni_inventory import (BINDER_CONTEXT, OUTSIDE, REDUNDANT_HELPERS, REMOVED_ORIGINAL_METHODS, RETAINED_SERVER_METHODS,
-                           SERVER_CONTEXT, compare, inventory)
+                           SERVER_CONTEXT, LAUNCHER_PROCESS_METHODS, compare, inventory, verify_launcher_order)
 
 BINDER = "void android.os.Binder.init()"
 QUEUE = "long android.os.MessageQueue.nativeInit()"
@@ -45,6 +45,24 @@ class InventoryTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inventory("\n".join(lines), 42)
 
+
+    def test_launcher_process_order(self):
+        methods = sorted(LAUNCHER_PROCESS_METHODS)
+        original = [entry(name) for name in methods]
+        lines = [call(BINDER_CONTEXT), entry(BINDER), entry(QUEUE), *original,
+                 returned(BINDER_CONTEXT), *original]
+        text = "\n".join(lines)
+        report = inventory(text, 42)
+        self.assertEqual(verify_launcher_order(text, 42, report)["process_methods"], 7)
+        for wrong in ([*original, call(BINDER_CONTEXT), entry(BINDER), entry(QUEUE),
+                       *original, returned(BINDER_CONTEXT)],
+                      [call(BINDER_CONTEXT), entry(BINDER), entry(QUEUE), *original,
+                       returned(BINDER_CONTEXT), *original[:-1]],
+                      [call(BINDER_CONTEXT), entry(BINDER), entry(QUEUE), *original,
+                       returned(BINDER_CONTEXT), *original[:-1], entry(methods[-1], tid=43)]):
+            text = "\n".join(wrong)
+            with self.assertRaises(ValueError):
+                verify_launcher_order(text, 42, inventory(text, 42))
 
     def test_canonical_reduction_requires_same_methods_and_overrides(self):
         removed = {"void " + name + "()" for name in REMOVED_ORIGINAL_METHODS}

@@ -1221,7 +1221,7 @@ fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn st
     let probe = artifacts.join("framework-probe/classes.dex");
     let probe = verified_classpath_file(
         &probe,
-        "2dcab669f0997f8fb10e47f7709c992d92f2cdcdc027f5161904e739ffda9999",
+        "99d04bbdb7afee83fb0768fcb6f36579d456b112fbeb908f1e0b60c33541b74d",
     )?;
     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
     Ok(())
@@ -2788,12 +2788,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         "framework-probe/direct/classes.dex"
                     });
                     const SERVER: &str =
-                        "be914adbce47ac8bfd88768f84928945ead067a656f4481e069376a5c87e38fe";
+                        "d83cfc0cf08c5050b5f0d5237db1bb29db0e02e2a2637537a9d6dc39a7e2f4d4";
                     let pins: &[&str] = if visual || canonical_server {
                         &[SERVER]
                     } else {
                         &[
                             SERVER,
+                            "be914adbce47ac8bfd88768f84928945ead067a656f4481e069376a5c87e38fe",
                             "c83291809c8b33a39dc7e331ab501abdd9efd9a048932cf1f828090d0e31ce24",
                             "8cc8a4df3d18f06339cc8af50923f6871957f8013f126878afbce3e1f4c95306",
                             "8b96574a4c34df477ca5a5f073dd24356a366be6e41fa0fa61e98504f6f936eb",
@@ -3754,7 +3755,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 )?;
             }
             let executable = if framework_launcher {
-                let (name, digest) = if system_server_launcher {
+                let (name, digest) = if canonical_server {
+                    (
+                        "aether-system-server-launch-canonical",
+                        "ca1fec2860c1bfbd84d19ebfc5d7a4c573b2824fbf7efe76162c86a3573a06eb",
+                    )
+                } else if system_server_launcher {
                     (
                         "aether-system-server-launch",
                         "e709300bd0af3d93074689ae9fea698c6551c25ba259fc9f1a73a6ba7e48ffd2",

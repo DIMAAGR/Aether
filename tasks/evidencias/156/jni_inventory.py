@@ -142,3 +142,42 @@ def compare(before, after):
                 before_multi_context_methods=previous["multi_context_methods"],
                 after_multi_context_methods=current["multi_context_methods"],
                 managed_unique_methods=current["unique_methods"], app_unique_methods=after["activity-probe"]["unique_methods"])
+
+LAUNCHER_PROCESS_METHODS = {
+    "int android.os.Process.getThreadPriority(int)",
+    "void android.os.Process.setArgV0Native(java.lang.String)",
+    "void android.os.Process.setCanSelfBackground(boolean)",
+    "void android.os.Process.setThreadGroup(int, int)",
+    "void android.os.Process.setThreadGroupAndCpuset(int, int)",
+    "void android.os.Process.setThreadPriority(int)",
+    "void android.os.Process.setThreadPriority(int, int)",
+}
+
+
+def verify_launcher_order(text, pid, report):
+    """Require one original registration and one launcher override after OnLoad."""
+    for method in LAUNCHER_PROCESS_METHODS:
+        if report["method_contexts"].get(method) != {BINDER_CONTEXT: 1, OUTSIDE: 1}:
+            raise ValueError(f"unexpected launcher Process attempts for {method}")
+    returned = []
+    entries = defaultdict(list)
+    for index, line in enumerate(text.splitlines()):
+        header = HEADER.fullmatch(line)
+        if not header or int(header[1]) != pid:
+            continue  # inventory() has already validated every relevant ART event
+        thread, message = int(header[2]), header[3]
+        marker = ONLOAD.search(message)
+        if marker and marker.groups() == ("Returned successfully", BINDER_CONTEXT):
+            returned.append((index, thread))
+        if PREFIX in message:
+            method = message.split(PREFIX, 1)[1][:-1]
+            if method in LAUNCHER_PROCESS_METHODS:
+                entries[method].append((index, thread))
+    if len(returned) != 1:
+        raise ValueError("missing unique canonical runtime JNI_OnLoad return")
+    boundary, thread = returned[0]
+    for method in LAUNCHER_PROCESS_METHODS:
+        rows = entries[method]
+        if len(rows) != 2 or not rows[0][0] < boundary < rows[1][0] or any(tid != thread for _, tid in rows):
+            raise ValueError(f"launcher Process registration order differs: {method}")
+    return dict(process_methods=len(LAUNCHER_PROCESS_METHODS), original_before_return=True, launcher_after_return=True)

@@ -11,8 +11,10 @@ inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
 visual=
+canonical_launcher=
 case "$mode" in
     binder-visual-worker) visual=worker; mode=binder-activity ;;
+    system-server-canonical) canonical_launcher=1; mode=system-server ;;
 esac
 case "$mode" in alarm|queue|assets|binder|binder-system-server|binder-thread-pool|binder-activity|asset-manager|process|system-server|system-server-cpuset) ;; *) exit 2 ;; esac
 
@@ -372,12 +374,30 @@ extern "C" bool aether_capture_launch_arguments(int, char* const[]);\
   }\
 ' \
         "$art/dalvikvm/dalvikvm.cc" > "$work/activity_launch.cpp"
+    launcher_source="$work/activity_launch.cpp"
+    if [ -n "$canonical_launcher" ]; then
+        launcher=aether-system-server-launch-canonical
+        launcher_source="$work/activity_launch_canonical.cpp"
+        sed \
+            -e '/^namespace art {/i\
+#include "canonical_launch.h"\
+' \
+            -e '/^  if (!aether_register_process(env)) {/i\
+  if (!aetherLoadCanonicalRuntime(env, argc - arg_idx, &argv[arg_idx])) {\
+    env->ExceptionDescribe();\
+    vm->DestroyJavaVM();\
+    return EXIT_FAILURE;\
+  }\
+' \
+            "$work/activity_launch.cpp" > "$launcher_source"
+    fi
     "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIE -pie \
         -ffixed-x18 -fno-rtti -fno-exceptions -nostdlib++ -DNDEBUG \
         -I"$work/platform-libcxx" -I"$base/art" -I"$nativehelper/include" \
+        -Isrc/subsystems/android/runtime/native \
         -I"$nativehelper/include_platform" -I"$nativehelper/header_only_include" \
         -Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1 \
-        "$work/activity_launch.cpp" "$work/$library" \
+        "$launcher_source" "$work/$library" \
         "$inputs/system/lib64/libc++.so" "$inputs/apex/com.android.art/lib64/libnativehelper.so" \
         -o "$work/$launcher"
     shasum -a 256 "$work/$launcher"

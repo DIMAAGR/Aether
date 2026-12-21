@@ -122,6 +122,12 @@ def collect(path, mode="drain-count"):
             candidate = json.loads((path / "jni-inventory.json").read_text())
             summary["jni_startreg_comparison"] = jni_inventory.compare(baseline, candidate)
             print(json.dumps(summary["jni_startreg_comparison"], sort_keys=True), flush=True)
+            logs = path / "logs"
+            events = [json.loads(line) for line in (logs / "activation.jsonl").read_text().splitlines()]
+            managed, = [row["pid"] for row in events if row["event"] == "worker.managed.started"]
+            summary["jni_launcher_order"] = jni_inventory.verify_launcher_order(
+                (logs / "managed.stderr").read_text(), managed, candidate["managed"])
+            print(json.dumps(summary["jni_launcher_order"], sort_keys=True), flush=True)
     (path / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
