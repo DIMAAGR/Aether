@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **Organização paralela solicitada pelo mantenedor.** Principal GPT-6.2 Sol, com AET-169 e integração central. Agentes ativos Menu, Áudio/MIDI e Instalação em Sol High. A sessão limita a execução simultânea a quatro agentes incluindo o principal. Fila Sol Medium por dependência da AET-169: Shutdown (G9.8), Services (G10.2/3), Matrix (D–G), Dashboard (AET-147 S2–S4), Memory (AET-146, coordenar dados com dashboard), Quality (AET-157), Latency (AET-137/152), Catálogo (AET-154). [Matriz de trabalho](frentes-pos-m06.md). Preservar as responsabilidades dos agentes anteriores e rodar os controles locais em lote coordenado. A reativação de cada frente segue disponibilidade e dependências, sem iniciar D, benchmarks ou M00 antes das etapas previstas.
+
 20/12 · **G11.15a · Perfil de fachadas por build**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). C. Verificador de G11.15 compatível com build 88. Sem série G executada. Aguardar tela livre para coleta de referência de Calculator.
 
 20/12 · [Build 88](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.11. Etapa C, 66/86. Settings e About aguardam coleta dos destinos. Retomar G7.5 por consumidor. AET-062 preflight genérico em frente independente.
