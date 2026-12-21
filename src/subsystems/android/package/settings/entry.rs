@@ -37,10 +37,11 @@ pub(super) fn start_package(
     state: &PackageState,
     modified_ms: i64,
     domain: [u8; 36],
+    libraries: Option<&crate::android::package::system_config::AbsentOptionalLibraries>,
 ) -> io::Result<()> {
     let name = &manifest.package;
     let code = &state.code_path;
-    let info = app_info::scan_info(manifest)?;
+    let info = app_info::scan_info_with_libraries(manifest, libraries)?;
     let invalid = io::ErrorKind::InvalidData;
     if !is_package_name(name)
         || !app_info::APPLICATION_UIDS.contains(&(state.app_id as u32))
@@ -210,7 +211,7 @@ mod tests {
         let mut doc = Document::default();
         doc.bytes.extend(b"ABX\0\x10");
         doc.emit(0x32, b"packages", &[])?;
-        start_package(&mut doc, m, p, ft, crate::android::uuid::random_v4()?)?;
+        start_package(&mut doc, m, p, ft, crate::android::uuid::random_v4()?, None)?;
         doc.emit(0x33, b"package", &[])?;
         doc.emit(0x33, b"packages", &[])?;
         doc.bytes.push(0x11);

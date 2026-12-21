@@ -34,6 +34,11 @@ fn invalid(what: impl Into<String>) -> io::Error {
     io::Error::new(ErrorKind::InvalidData, what.into())
 }
 
+#[cfg(any(test, feature = "keystore"))]
+fn unsupported(what: impl Into<String>) -> io::Error {
+    io::Error::new(ErrorKind::Unsupported, what.into())
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Token {
     Start {
@@ -237,6 +242,21 @@ pub(crate) enum Partition {
     Device,
 }
 
+/// Proves the resolved result is empty for the exact optional Java-library
+/// declarations of a manifest. It is not a classloader or library grant.
+pub(crate) struct AbsentOptionalLibraries {
+    requests: Vec<super::manifest::UsesJavaLibrary>,
+}
+
+impl AbsentOptionalLibraries {
+    pub(super) fn check(&self, manifest: &super::Manifest) -> io::Result<()> {
+        if manifest.requested_java_libraries()? != self.requests {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+}
+
 /// Collects the files, then [`Collector::finish`] applies the device state
 /// and the unavailable features last, as r1 does.
 #[derive(Default)]
@@ -245,6 +265,10 @@ pub(crate) struct Collector {
     unavailable: BTreeSet<String>,
     splits: Vec<SplitPermission>,
     has_permission_groups: bool,
+    #[cfg(any(test, feature = "keystore"))]
+    library_names: BTreeSet<String>,
+    #[cfg(any(test, feature = "keystore"))]
+    incomplete_library_config: bool,
     low_ram: bool,
 }
 
@@ -293,6 +317,21 @@ impl Collector {
                         // Only the reviewed system partition supplies
                         // platform rules. APEX permissions do not set GIDs.
                         match (name.as_str(), get("name")) {
+                            #[cfg(any(test, feature = "keystore"))]
+                            ("library" | "apex-library", name) => {
+                                // Record every potentially available Java
+                                // library, even when a later SDK/path condition
+                                // would exclude it. Absence is only proved for
+                                // a name with no declaration anywhere.
+                                match (name, get("file")) {
+                                    (Some(name), Some(file))
+                                        if !name.is_empty() && !file.is_empty() =>
+                                    {
+                                        self.library_names.insert(name.to_owned());
+                                    }
+                                    _ => self.incomplete_library_config = true,
+                                }
+                            }
                             ("group", _) if partition == Partition::Platform => {
                                 self.has_permission_groups = true;
                             }
@@ -362,6 +401,39 @@ impl Collector {
             return Err(invalid("incomplete configuration"));
         }
         Ok(())
+    }
+
+    /// Only the compositor of the pinned product supplies the complete set
+    /// of its verified config XMLs and library declarations from system APKs.
+    /// A library that might be present still requires its own classpath
+    /// contract. Missing required libraries are never admitted here.
+    #[cfg(any(test, feature = "keystore"))]
+    pub(crate) fn resolve_absent_optional_libraries(
+        &self,
+        manifest: &super::Manifest,
+        provided_by_image: &[String],
+    ) -> io::Result<AbsentOptionalLibraries> {
+        let requests = manifest.requested_java_libraries()?;
+        if self.incomplete_library_config {
+            return Err(unsupported("inventário de bibliotecas Java incompleto"));
+        }
+        for request in &requests {
+            if request.required {
+                return Err(unsupported(format!(
+                    "biblioteca Java obrigatória fora do perfil: {}",
+                    request.name
+                )));
+            }
+            if self.library_names.contains(&request.name)
+                || provided_by_image.contains(&request.name)
+            {
+                return Err(unsupported(format!(
+                    "biblioteca Java opcional declarada pela imagem sem contrato de classloader: {}",
+                    request.name
+                )));
+            }
+        }
+        Ok(AbsentOptionalLibraries { requests })
     }
 
     /// Split rules do not depend on device features or the RAM class.

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-062 · Optional Java library absence proof (20/12/2026)
+
+[Plan and controls](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md). Build93 CLI binding fixture 8/8 (233554.D5oyeXiI); Notes authenticated and installed stopped, launcher singleTask remains outside the binding profile. OpenCalc preflight passed and installation was refused by manifest library declarations (233606.hGCc45mK, 4/8 including dependent cases blocked). Model now distinguishes optional absent libraries through the pinned product inventory, without granting a classloader or execution. Combined 840/26 and Clippy both profiles passed; directed build94 and Android reference checks pending.
+
 ### AET-169 · Managed popup projection and actual WindowInfo replay (20/12/2026)
 
 [Implementation and capture](../../tasks/evidencias/169/hibrido-g11.md). Same authenticated application/crop, current parent presentation, exact scoped modal geometry, original InputDispatcher listener/ack and panel receipt gating. Reused panel retains its image on bufferless updates. Scene and focus controls passed; actual captured WindowInfo replay 235722.p10lxNIa passed, combined 840/26 and Clippy both profiles passed. Next directed managed reference pending on build94.

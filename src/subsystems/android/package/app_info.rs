@@ -20,6 +20,7 @@ use super::{
     axml::{Attribute, Value},
     manifest::{AndroidAttr, DIRECT_BOOT_AWARE, find},
     parcel_info::{ApplicationInfo, ItemInfo, PackageInfo},
+    system_config::AbsentOptionalLibraries,
 };
 use std::io::{self, ErrorKind};
 
@@ -465,13 +466,32 @@ struct Parsed {
 }
 
 fn parse(manifest: &Manifest) -> io::Result<Parsed> {
+    parse_with_libraries(manifest, None)
+}
+
+fn parse_with_libraries(
+    manifest: &Manifest,
+    libraries: Option<&AbsentOptionalLibraries>,
+) -> io::Result<Parsed> {
     if manifest.shared_user_id.is_some() {
         return Err(unsupported("sharedUserId is not modelled"));
     }
-    parse_declarations(manifest)
+    parse_declarations_with_libraries(manifest, libraries)
 }
 
 fn parse_declarations(manifest: &Manifest) -> io::Result<Parsed> {
+    parse_declarations_with_libraries(manifest, None)
+}
+
+fn parse_declarations_with_libraries(
+    manifest: &Manifest,
+    libraries: Option<&AbsentOptionalLibraries>,
+) -> io::Result<Parsed> {
+    if let Some(libraries) = libraries {
+        libraries.check(manifest)?;
+    } else if manifest.has_requested_java_libraries() {
+        return Err(unsupported("Java shared-library resolution missing"));
+    }
     if manifest.declared.has_migration {
         return Err(unsupported("application migration"));
     }
@@ -904,9 +924,17 @@ pub(super) fn image_info(manifest: &Manifest) -> io::Result<ImageFields> {
 }
 
 /// PackageSetting flags precede user-specific installed and stopped flags.
-#[cfg(feature = "keystore")]
+#[cfg(all(test, feature = "keystore"))]
 pub(super) fn scan_info(manifest: &Manifest) -> io::Result<ApplicationInfo> {
-    Ok(parse(manifest)?.info)
+    scan_info_with_libraries(manifest, None)
+}
+
+#[cfg(feature = "keystore")]
+pub(super) fn scan_info_with_libraries(
+    manifest: &Manifest,
+    libraries: Option<&AbsentOptionalLibraries>,
+) -> io::Result<ApplicationInfo> {
+    Ok(parse_with_libraries(manifest, libraries)?.info)
 }
 
 /// The effective `targetSdkVersion` of a manifest, as the parser reads it.
@@ -1003,7 +1031,17 @@ pub(crate) fn application_info(
     flags: i64,
     create_timestamp: i64,
 ) -> io::Result<ApplicationInfo> {
-    let parsed = parse(manifest)?;
+    application_info_with_libraries(manifest, state, flags, create_timestamp, None)
+}
+
+pub(crate) fn application_info_with_libraries(
+    manifest: &Manifest,
+    state: &PackageState,
+    flags: i64,
+    create_timestamp: i64,
+    libraries: Option<&AbsentOptionalLibraries>,
+) -> io::Result<ApplicationInfo> {
+    let parsed = parse_with_libraries(manifest, libraries)?;
     check_flags(&parsed, flags)?;
     application(&parsed, state, create_timestamp)
 }
@@ -1085,6 +1123,97 @@ mod tests {
         inspection::inspect_file(std::path::Path::new(apk))
             .unwrap()
             .manifest
+    }
+
+    fn java_library(name: &str, required: Option<bool>) -> Vec<Attribute> {
+        let mut attributes = vec![Attribute {
+            namespace: Some("http://schemas.android.com/apk/res/android".into()),
+            name: "name".into(),
+            resource_id: Some(0x0101_0003),
+            value: Value::Str(name.into()),
+        }];
+        if let Some(required) = required {
+            attributes.push(Attribute {
+                namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                name: "required".into(),
+                resource_id: Some(0x0101_028e),
+                value: Value::Bool(required),
+            });
+        }
+        attributes
+    }
+
+    #[test]
+    fn optional_java_libraries_need_exact_absence_proof() -> io::Result<()> {
+        use super::super::system_config::{Collector, Partition};
+        let mut manifest = counter();
+        let baseline = application_info(&manifest, &reference_state(), 0, 0)?;
+        manifest.declared.requested_java_libraries =
+            vec![java_library("example.absent", Some(false))];
+        let mut config = Collector::new(false);
+        assert!(application_info(&manifest, &reference_state(), 0, 0).is_err());
+        let proof = config.resolve_absent_optional_libraries(&manifest, &[])?;
+        assert_eq!(
+            application_info_with_libraries(&manifest, &reference_state(), 0, 0, Some(&proof))?,
+            baseline
+        );
+        assert!(baseline.shared_library_files.is_none());
+        manifest.declared.has_library_process_or_property = true;
+        assert!(
+            application_info_with_libraries(&manifest, &reference_state(), 0, 0, Some(&proof))
+                .is_err()
+        );
+        manifest.declared.has_library_process_or_property = false;
+        manifest
+            .declared
+            .requested_java_libraries
+            .push(java_library("example.absent", None));
+        assert!(
+            config
+                .resolve_absent_optional_libraries(&manifest, &[])
+                .is_err()
+        );
+        assert!(
+            application_info_with_libraries(&manifest, &reference_state(), 0, 0, Some(&proof))
+                .is_err()
+        );
+        manifest.declared.requested_java_libraries =
+            vec![java_library("example.absent", Some(true))];
+        assert!(
+            config
+                .resolve_absent_optional_libraries(&manifest, &[])
+                .is_err()
+        );
+        manifest.declared.requested_java_libraries =
+            vec![java_library("example.absent", Some(false))];
+        assert!(
+            config
+                .resolve_absent_optional_libraries(&manifest, &["example.absent".into()])
+                .is_err()
+        );
+        config.read(r#"<permissions><apex-library name="example.absent" file="/apex/x/javalib/a.jar"/></permissions>"#, Partition::Device)?;
+        assert!(
+            config
+                .resolve_absent_optional_libraries(&manifest, &[])
+                .is_err()
+        );
+        let mut config = Collector::new(false);
+        config.read(
+            r#"<permissions><library name="other"/></permissions>"#,
+            Partition::Platform,
+        )?;
+        assert!(
+            config
+                .resolve_absent_optional_libraries(&manifest, &[])
+                .is_err()
+        );
+        manifest.declared.requested_java_libraries = vec![java_library("../unsafe", Some(false))];
+        assert!(
+            Collector::new(false)
+                .resolve_absent_optional_libraries(&manifest, &[])
+                .is_err()
+        );
+        Ok(())
     }
 
     /// The install the reference PackageManager made in the capture session.

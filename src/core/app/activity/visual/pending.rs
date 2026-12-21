@@ -175,11 +175,18 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     };
     let current = check_current()?;
     let tables = lease.native_fresh_settings(&store, &origin)?;
-    let info = crate::android::package::app_info::application_info(
+    let libraries = if report.inventory.manifest.has_requested_java_libraries() {
+        let image = system_profile::installation_image()?;
+        system_profile::resolve_optional_libraries(&report.inventory.manifest, &image)?
+    } else {
+        None
+    };
+    let info = crate::android::package::app_info::application_info_with_libraries(
         &report.inventory.manifest,
         &current.state.package,
         0,
         regime::uptime_millis()?,
+        libraries.as_ref(),
     )?;
     // Exercise the existing Settings binding and coverage without starting
     // a session, registering a URI observer, or publishing a service.
@@ -249,10 +256,6 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
         .map_err(|(_, message)| io::Error::other(message))?;
     admission_check::install_profile(&report)?;
     let app = PendingApp::from_inventory(&report.inventory)?;
-    // Reject representations the Settings writer cannot serialize before
-    // reserving a volume (including v3.1 and rotation).
-    let application = Application::authenticated(&report.inventory, bytes, &report.signature)?;
-    application.direct_libraries()?;
     let root = workspace()?;
     let workspace_dir = package_cache::directory(&root)?;
     let name = format!("installed-{}", app.package);
@@ -261,6 +264,14 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
         Err(e) => return Err(e),
         Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
     }
+    // Resolve against the same pinned image used to write the package state.
+    // Reject unsupported declarations before reserving a volume.
+    let system = system_profile::installation_image()?;
+    let libraries =
+        system_profile::resolve_optional_libraries(&report.inventory.manifest, &system)?;
+    let application =
+        Application::authenticated(&report.inventory, bytes, &report.signature, libraries)?;
+    application.direct_libraries()?;
     // The final install name is only published by an exclusive atomic
     // rename. Until then no listing, resolver or concurrent installer can
     // mistake this staging tree for a committed installation.
@@ -294,6 +305,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
             app.identity(),
             staged,
             LaunchLogs::Off,
+            &system,
         )?;
         let volume = lease.binding.checked(&store)?;
         let owner = identity(&volume)?;

@@ -321,7 +321,8 @@ fn install_temporary(
     use crate::android::package;
     let inventory = package::inspect(bytes).map_err(io::Error::other)?;
     let staged = package_cache::stage_code(lease, store, app, &inventory, bytes)?;
-    provision_native(root, store, lease, app.into(), staged, logs)
+    let system = system_profile::installation_image()?;
+    provision_native(root, store, lease, app.into(), staged, logs, &system)
 }
 
 fn provision_native(
@@ -334,10 +335,10 @@ fn provision_native(
         i64,
     ),
     logs: LaunchLogs,
+    system: &[crate::android::package::settings::ImageApk],
 ) -> io::Result<volume::SettingsTables> {
     use crate::android::package::settings::initial::Product;
     let (application, modified) = staged;
-    let system = system_profile::installation_image()?;
     if system
         .iter()
         .any(|p| p.name().eq_ignore_ascii_case(app.package))
@@ -348,7 +349,7 @@ fn provision_native(
         ));
     }
     let product = Product {
-        system: &system,
+        system,
         profile: system_profile::packages().ok_or(io::ErrorKind::InvalidData)?,
         rules: system_profile::platform_rules(false)?,
     };
@@ -364,6 +365,14 @@ fn provision_native(
         .map_or(dest.as_path(), |(s, _)| s.work.as_path());
     let result = (|| {
         snapshot::create(work, snapshot::Role::System)?;
+        if application
+            .inventory()
+            .manifest
+            .has_requested_java_libraries()
+        {
+            let session = package_cache::directory(&work.join("session"))?;
+            system_profile::check_library_config(&session)?;
+        }
         let properties = boot_files::install_properties(work)?;
         let (s, ns) = process::clock_time(process::Clock::Realtime)?;
         let files = product.files(

@@ -45,11 +45,15 @@ def verify(path, cli, package, destination):
 
 def main():
     cli = Path(sys.argv[1]).resolve(strict=True)
-    if sys.argv[2:]:
-        raise SystemExit("catalog_installation.py <aether>")
+    labels = [entry[0] for entry in CANDIDATES]
+    selection = sys.argv[2:]
+    if any(label not in labels for label in selection) or len(set(selection)) != len(selection):
+        raise SystemExit("catalog_installation.py <aether> [notes] [opencalc]")
     directory = suite_store.destination(suite_store.ROOT, "aet-169", uuid.uuid4().hex[:10])
     plan = []
     for label, package, source, signer in CANDIDATES:
+        if selection and label not in selection:
+            continue
         prefix = f"aet062-catalog-{label}-"
         destination = WORKSPACE / f"installed-{package}"
         def case(name, contract, action, needs=()):
