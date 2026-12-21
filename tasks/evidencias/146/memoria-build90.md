@@ -88,3 +88,5 @@ O script `memory_controls.py` usa parser existente, registro histórico `workers
 ```
 
 Resultado observado **6/6** em 0,001 s, código 0, `run-20261220-224750.PN73AIWi` (stdout vazio, relatório unittest em stderr original). Parser real preservou `na`/0 e recusou extremos inconsistentes. Os 96 registros históricos preservam seis sessões de 16 processos, dez com deltas por sessão; não carregam snapshots simultâneos. Os outros controles são exemplos sintéticos de pico, interseção de páginas, diferença pareada e orçamento. Não aferem comportamento Darwin, admissão de apps ou desempenho. Não houve alteração em runtime/CLI, execução de testes de integração, benchmarks ou M00.
+
+**21/12 · [Controle AET-144](../144/projecao-vm.md#resultado).** Fixture APFS 8 MiB com dois filhos próprios: 512 páginas residentes/shared por vista nos dois braços; mesmo inode tem obj_id comum e clones têm IDs distintos, estimativa de interseção 8 MiB e 0 respectivamente. Resultado 4/4, sem pressão ou ART. Este controle verifica por que a soma de shared por vista não é a contabilização comum e conserva o caveat de interseção de conjuntos parcialmente residentes.

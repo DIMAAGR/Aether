@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-144 · Read-only VM object identity and projection inventory (21/12/2026)
+
+[Host probe](../../tasks/evidencias/144/projecao-vm.md). Four cases confirmed identical content in independent own child mappings, including survivor after first retirement. Reopening one inode yielded the same object and 512 resident/shared pages per view. The APFS clones yielded distinct object IDs despite 512 shared pages per view. 67 common declared-digest paths in the pinned Counter Q system/app projections had distinct inodes. Build and probes passed (`023813.aGOuJiwy`, `023813.EwUIiuM0`, `023813.3uhmGVX9`). No ART footprint inference or runtime change.
+
 ### AET-169 · Read-only document log and AppSearch SDK reopen (21/12/2026)
 
 [Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113w--vista-somente-leitura-do-log-2112). 18 index tests and Clippy passed, direct historical case approved with a read-only private map of the 628-byte Icing document log. No subsequent mmap EBADF in that case. Recovery of dirty earlier state and maintenance remain unverified. Android API35 SDK reference approved three own-app processes with two documents written/reopened/removed and an empty third reopen (`023507.1orkSFTf`), 2/2 parser controls. AVD stopped.

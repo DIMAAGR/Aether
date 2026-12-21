@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-144 S3/S4, prova host**. [Evidência](../../tasks/evidencias/144/projecao-vm.md), `023813.EwUIiuM0` 4/4 e `023813.3uhmGVX9` inventário Q. Mesmo inode com obj_id comum e 512 páginas por vista, clone APFS objeto distinto, 67 caminhos públicos Q com inodes distintos (73.301.314 bytes). Próximo contrato de aquisição de objeto imutável por papel/versão/digest, controles de reposição e revogação. Sem inferência de footprint.
+
 21/12 · **AET-169 G11.13v–x**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1113w--vista-somente-leitura-do-log-2112). Direct `023156.H4sfEbkv` fixado com 18/18 index, log privado RO 628 bytes mapeado, EBADF solucionado naquele lote; recuperação/dirty de volume antigo e manutenção ainda não comprovadas. SDK CRUD/reopen `023507.1orkSFTf` lote fixado `20261221-053507-1950465db9`, 3 PIDs, 2/2/0 documentos, AVD encerrado. Continuar prova de persistência hospedada sem inferir sucesso por Activity, preparar inventário AET-144.
 
 21/12 · **AET-169 G11.13q–u/G11.16f em C**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1113r--documentassociatedscoredata-2112), 17/17 index `022417.Ru8HiIv2`, lib 858/30 `022630.TvMU3WzD`, Clippy audit e produção. Replays HOME reais 25/21 e 34/29. Lote fixado `20261221-052457-589f82e60c` direct aprovado, AppSearch mapeou score/filter/usage e prop.2; Icing recuperou magic inválido anterior. EBADF sem nome em managed.stderr:9686/9717. Próximo diagnóstico opt-in na recuperação de mapa, sem mudar autorização. Job maintenance ausente separado. 66/86, D–G e M00 pendentes; tela bloqueada.

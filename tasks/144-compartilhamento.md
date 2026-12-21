@@ -45,3 +45,7 @@ Para AET-119/145, comparar dois ambientes com o mesmo UID convidado e gerações
 17/12, 39f2702. O inventário de 368 vidas inclui oito sessões de pares de laboratório com 44 filhos por ambiente. Os diretórios dos pares saíram da rotação. Não estimar custo incremental a partir da subtração de picos nem atribuir memória comum por igualdade de digest. Comparar separadamente os papéis de managed, installer, activity-probe, autoridade e apresentador nas rotas da CLI. [Matriz](146-escala.md#atribuição-por-processo). A migração do orquestrador moveu exercise_readiness para tools/android_session/session.py.
 
 [Build 19 · 96 processos](146-escala.md#resultado-do-build-19) em seis sessões. Dez dos 16 filhos por sessão com pares observados. Próximo passo é ampliar a cobertura dos processos vivos antes da retirada.
+
+### Recorte independente de 21/12 · Identidade das projeções e dupla vista Darwin
+
+[Plano e investigação](evidencias/144/projecao-vm.md). S3/S4 permanecem abertos. Inventário Q: 67 arquivos públicos de digest declarado comum com inodes distintos (73.301.314 bytes). Fixture própria 4/4: duas vistas do mesmo inode compartilharam identidade VM e 512 páginas por vista; clones APFS apresentaram objetos distintos nas duas ordens. Sem executar APK nem alterar o produto. Falta aquisição imutável e sua revogação, medição real de processos ART.
