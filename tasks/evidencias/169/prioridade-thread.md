@@ -59,3 +59,11 @@ Build 92: CLI→Metal 2387,091 ms, encerramento após coleta 50,302 ms. Prepara�
 Fato: no lote M06 `20261221-121026-7c524a3a82`, `v6-input` reprovou por exceção não capturada em `AsyncTask #2` (`activity-probe.stderr`, sessão 635468983e2a…, linhas 213 a 230). `AsyncTask.java:392` pede `THREAD_PRIORITY_BACKGROUND` (10) para a própria thread, e o `own_priority` recusa com `EACCES`. O 11 da mensagem é o TID, não a prioridade. Dois casos ficaram bloqueados por este.
 
 Proposta: aceitar também 10, só para a própria thread, com a mesma concessão reversível e o mesmo readback. É uma redução de prioridade, sem ganho de recurso sobre outras threads. A classe do host a usar (`QOS_CLASS_UTILITY` ou `QOS_CLASS_BACKGROUND`) é hipótese: medir a volta a DEFAULT, a política de disco e a latência antes de escolher. Referência necessária: a fixture da G10.3ag no Android 15 com 0 → 10 → 0, e a transição 10 → −2. Controles: 1, 9, 11, 19 e TID alheio continuam recusados, filha sem herança e retirada no `Drop`. Aceite dirigido: `v6-input` sem exceção não capturada.
+
+### Levantamento de 21/12/2026 (outra sessão do projeto, ainda sem prova na referência)
+
+- **Contrato, por leitura do r1:** `init.rc` define `setrlimit nice 40 40` e `androidSetThreadPriority` só chama `setpriority`. O app pode pedir qualquer valor para a própria thread. As prioridades Java 1 a 4 viram 19, 16, 13 e 10. Portanto aceitar só o 10 deixaria a mesma exceção para 9, 13, 16 e 19.
+- **Medida relatada, sonda descartável neste Mac, na bateria:** `BACKGROUND` rende cerca de 27% de `DEFAULT` com o Mac livre. `UTILITY` rende igual a `DEFAULT` com o Mac livre e cerca de 10% sob 8 threads `DEFAULT` ocupadas, com paradas de até 388 ms. No Linux, o peso do nice 10 é 110 contra 1024.
+- **Proposta ampliada:** aceitar 1 a 19 só na própria thread. De 1 a 9, `DEFAULT` com prioridade relativa −n. De 10 a 19, `UTILITY` com −(n−10). `getpriority` devolve o nice pedido. Continuam recusados −1, abaixo de −2 e TID alheio.
+- **Risco:** o futex do convidado não propaga prioridade para quem segura uma trava. Uma thread `UTILITY` com a trava pode atrasar uma thread de interface.
+- **Falta:** a fixture no Android 15 com 0 → n → 0 e 10 → −2, e a autorização do mantenedor para ampliar o ADR 021.

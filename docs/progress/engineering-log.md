@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-130 artd wait and the 60 s install](../../tasks/evidencias/130/espera-artd.md). Idle `artd` threads held the Binder channel of the process while they polled, so its replies waited: 12 of 22 archived installs paused 4 to 32 s, and one hit the 60 s limit. Every Linux reader now waits outside the channel. With three idle readers, one call fell from 16.4 ms to 0.059 ms at the median. Two related defects are fixed: a futex in a writable private file page returned `EFAULT` and made Bionic spin, and a fast install could end the server in the middle of the user record write. Library suite: 726 passed, none ignored, and 895 with keystore. Real sessions before and after are still being repeated. M00 and M06 not rerun.
+
 - 2026-12-21 · [No ignored tests in the default profile](../research/consolidacao-pos-m06.md). The last six tests that needed the Calculator APK or Android libraries now use a synthetic manifest, versioned capture lines and an owned library. 796 of 796 passed, none ignored. The five Calculator tests also pass against the real APK. The full M00 run is still pending.
 
 ### Core follow-up to the build 96 M06 run (21/12/2026)
