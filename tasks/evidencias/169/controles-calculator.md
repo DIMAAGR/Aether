@@ -31,3 +31,9 @@ Em 21/12 os lotes 86ec6605f5 e d4f785e0e0 (111413.aHLMm1uA) produziram 12 destin
 Para os 12 destinos confirmados usar `python3 -B tasks/evidencias/169/calculator_controls.py --back length appearance faq` e, em outra coleta, substituir os três nomes pelos outros nove. A faixa superior de 1080×150 inclui seta e título. Hash RGBA obtido do PNG apresentado usando digest do app_script.swift (111457.046YPbZ2, 111549.6F4nWNub e 111617.AmkQvH1p). Após o toque em voltar, exigir nova apresentação que coincida com a tela inteira do pai. A segunda volta exige 7+8, seguida por = e 15 nos mesmos recortes das fixtures iniciais. Sem --back permanece disponível o modo de captura para diagnosticar novas telas.
 
 111712.8AM2sWZ1, 3/3 unitários offline, umask restaurada. Controles negativos para destino, pai, expressão, resultado e revogação ausentes. Não comprova o retorno no aplicativo.
+
+## GitHub e Widget
+
+No lote f5515d3fcf o destino de Widget apareceu sem seta de volta, apenas com controles de cor e OK. Não usar toques de confirmação num controle de navegação sem persistência. A volta requer outra entrada.
+
+Para o caso de navegador usar `python3 -B tasks/evidencias/169/calculator_controls.py --back github` exclusivamente com o binário de auditoria. O roteiro verifica a tela Sobre antes de tocar GitHub, exige um único recibo `web handoff resolved, automation denied` entre o toque e a volta, confirma 7+8 e calcula 15. A negativa automática ocorre no apresentador após resolver o manipulador do host. Não comprova abertura real do navegador. A tela Sobre pode permanecer sem novo quadro durante a recusa. Testes offline 112537.LAL6ev3c, 3/3 com umask restaurada.

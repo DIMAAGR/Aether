@@ -27,6 +27,7 @@ BUTTONS = {
     "energy": ("visit", 872, 1010),
     "appearance": ("settings", 280, 368),
     "faq": ("about", 310, 368),
+    "github": ("about", 210, 1510),
     "widget": ("settings", 280, 516),
     "language": ("settings", 200, 935),
     "licenses": ("about", 320, 2228),
@@ -65,6 +66,10 @@ def script(name, back=False):
     start = before + parent + marker + f"tap {x} {y}\nwait 2000\n"
     if not back:
         return start + "snapshot after\nclose\n"
+    if name == "github":
+        # Automation rejects the handoff in the presenter. About remains
+        # current and need not submit another buffer before Back.
+        return start + tail
     child = f"match 0 0 1080 150 {DESTINATIONS[name]}\nsnapshot after\n"
     return start + child + "tap 74 80\nwait 2000\n" + parent + "snapshot parent\n" + tail
 
@@ -89,6 +94,18 @@ def collect(name, path, *, back=False):
 def verify_back(name, session):
     output = (session / "preview.stdout").read_text()
     steps = [line for line in script(name, True).splitlines() if line and not line.startswith("#")]
+    if name == "github":
+        _, x, y = BUTTONS[name]
+        tap = steps.index(f"tap {x} {y}") + 1
+        back = steps.index("tap 74 80") + 1
+        marker = "web handoff resolved, automation denied"
+        lines = output.splitlines()
+        if lines.count(marker) != 1:
+            raise ValueError("missing or duplicate denied browser handoff")
+        i = lines.index(marker)
+        if not any(line.startswith(f"script step={tap} tap x={x} y={y} frame=") for line in lines[:i]) or not any(
+                line.startswith(f"script step={back} tap x=74 y=80 frame=") for line in lines[i+1:]):
+            raise ValueError("browser handoff outside the click interval")
     previous = 0
     matched = None
     for i, line in enumerate(steps, 1):
@@ -141,7 +158,9 @@ def main():
     parser.add_argument("--back", action="store_true", help="check destination, both returns and 7+8=15")
     args = parser.parse_args()
     names = dict.fromkeys(args.buttons)
-    if args.back and not names.keys() <= DESTINATIONS.keys():
+    if not args.back and "github" in names:
+        parser.error("github requires --back to check the denied handoff")
+    if args.back and not names.keys() <= DESTINATIONS.keys() | {"github"}:
         parser.error("missing destination reference for requested button")
     if idle() < 60:
         return 3

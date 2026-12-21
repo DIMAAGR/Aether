@@ -38,19 +38,25 @@ class Controls(unittest.TestCase):
     def test_two_returns_require_distinct_child_parent_expression_and_result(self):
         from calculator_controls import DESTINATIONS, verify_back
 
-        self.assertEqual(set(DESTINATIONS), set(BUTTONS) - {"widget", "language"})
+        self.assertEqual(set(DESTINATIONS), set(BUTTONS) - {"widget", "language", "github"})
         self.assertEqual(len(set(DESTINATIONS.values())), len(DESTINATIONS))
-        for name, title in DESTINATIONS.items():
+        for name, title in {**DESTINATIONS, "github": None}.items():
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
                 p = Path(tmp)
                 steps = [line for line in script(name, True).splitlines() if line and not line.startswith("#")]
-                self.assertEqual(steps.count("tap 74 80"), 2)
+                self.assertEqual(steps.count("tap 74 80"), 1 if name == "github" else 2)
                 self.assertEqual(steps.count("tap 944 2250"), 1)
-                self.assertIn(f"match 0 0 1080 150 {title}", steps)
+                if title:
+                    self.assertIn(f"match 0 0 1080 150 {title}", steps)
                 output = []
                 frame = 0
                 for step, line in enumerate(steps, 1):
                     op, *args = line.split()
+                    if name == "github" and line in ("tap 210 1510", "tap 74 80"):
+                        output.append(f"script step={step} tap x={args[0]} y={args[1]} frame={frame} at_ms=1")
+                        if line == "tap 210 1510":
+                            output.append("web handoff resolved, automation denied")
+                        continue
                     if op == "match":
                         frame = (1 << 62) + 1 if steps[step] == "snapshot menu" else step
                         marker, key = f"match={args[-1][:16]}", "match"
@@ -66,7 +72,9 @@ class Controls(unittest.TestCase):
                 good = "\n".join(output)
                 log.write_text(good)
                 verify_back(name, p)
-                for marker in ["snapshot=after", "snapshot=parent", "snapshot=returned", "snapshot=result", "revoked"]:
+                required = (["web handoff resolved, automation denied", "tap x=210", "tap x=74"]
+                            if name == "github" else ["snapshot=after", "snapshot=parent"])
+                for marker in required + ["snapshot=returned", "snapshot=result", "revoked"]:
                     log.write_text(good.replace(marker, "missing"))
                     with self.assertRaises(ValueError):
                         verify_back(name, p)
