@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-157 adapter initialization inputs](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--entradas-runtime-na-inicialização-do-adaptador-planejamento-2112). Read-only Python audit of real module import observed two checkout test inputs in hosted mode and 12 in LAB, matching repeated observation. Hosted exception checks and path/write controls 2/2; runtime boot and dependency direction still open.
+
 - 2026-12-21 · [AET-169 G7.5b](../../tasks/evidencias/169/permissoes-g7.md#g75b--consulta-appops-própria-antesdepois-das-recusas-planejamento-2112). Owned historical fixture 1/1, pinned 20261221-092946-06c426b6af, two AppOps checkOperation parcels for own UID10009, op43, mode3. Six denial pairs and eight SDK results preserved, 42 workers collected, fatal0, drain, complete 1489-call report. Parser 4/4. Catalogue and URI/QuickCore offer pending.
 
 - 2026-12-21 · [AET-144 S4/S6](../../tasks/evidencias/144/projecao-vm.md#quinto-recorte-de-2112--objeto-ro-anônimo-de-8-mib-entre-processos-planejamento). Three owned readers of an anonymous 8 MiB read-only shared backing, two at a time, shared VM object with 512 resident/shared pages per reader and zero private. First reader retired, replacement shared the same object and content. Writer released before fork, resize/shared RW refused, all children collected. Single observation 1.158 ms initial copy and 0.892 ms two reader acquisitions, no product-scale result. Five earlier fixture cases preserved.
