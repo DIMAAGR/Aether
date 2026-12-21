@@ -1,8 +1,10 @@
 # Continuidade do Pós-M06
 
-Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 20/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
+Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
 
 ## Ponto de retomada
+
+21/12 · [G9.8 observação positiva](../../tasks/evidencias/169/encerramento-g9.md). Benchmark build92 e cinco navegações build93 coletados, exit0, revogação; o supervisor exige também o recibo de vsync. Controles completos de morte e negativo continuam D/F.
 
 21/12 · [Build 94](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.17. Etapa C, 66/86. G11.16a/G11.13h aguardam coleta real gerenciada; AET062 biblioteca opcional aguarda prova CLI/OpenCalc e referência própria. Search permanece sem oferta até demanda. Manter os controles positivos QuickCore 5/5 e benchmark dirigido build92.
 
