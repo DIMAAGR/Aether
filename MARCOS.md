@@ -108,7 +108,7 @@ Subtarefas marcadas: 136 de 225 (60%).
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
-| [AET-172](tasks/172-navegacao-local.md) · Navegação local e ciclo da sessão | Planejada · M07 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
+| [AET-172](tasks/172-navegacao-local.md) · Navegação local e ciclo da sessão | Em andamento · M07 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
 | [AET-045](tasks/045-expansao-apks-proprios.md) · Ampliar o conjunto de APKs de referência | Condicional · 0/2 subtarefas | [AET-041](tasks/041-conformance-upstream.md) |
 | [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Em andamento. [Instalação inativa 7/7](tasks/evidencias/062/instalacao-persistente-c.md); [identidade AETP2/verify](tasks/evidencias/062/identidade-instalacao-c.md) em C; [seletor 3E.1](tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver) 1/1; [metadata 3E.2](tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote) 8/8 CLI; [commit/handoff](tasks/evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112) 3/3 controle de falha e reabertura · 1/5 subtarefas | [AET-040](tasks/040-perfis-e-limites.md), [AET-045](tasks/045-expansao-apks-proprios.md), [AET-073](tasks/073-assinatura-apk.md), [AET-083](tasks/083-politica-de-modos.md) |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional · 0/3 subtarefas | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
@@ -122,7 +122,7 @@ Subtarefas marcadas: 136 de 225 (60%).
 | [AET-074](tasks/074-instalacao-aet.md) · Instalar, listar e remover um APK próprio em container AET | Em andamento · 0/5 subtarefas | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md) |
 | [AET-082](tasks/082-ambientes-de-execucao.md) · Compor ambientes descartáveis, reutilizáveis e persistentes | Planejada · 0/3 subtarefas | — |
 | [AET-083](tasks/083-politica-de-modos.md) · Definir a política de autorização por modo de uso | Planejada · 0/4 subtarefas | [AET-073](tasks/073-assinatura-apk.md) |
-| [AET-076](tasks/076-execucao-instalada.md) · Executar um app instalado a partir do container | Planejada · 0/6 subtarefas | [AET-074](tasks/074-instalacao-aet.md), [AET-082](tasks/082-ambientes-de-execucao.md), [AET-083](tasks/083-politica-de-modos.md) |
+| [AET-076](tasks/076-execucao-instalada.md) · Executar um app instalado a partir do container | Em andamento · 0/6 subtarefas | [AET-074](tasks/074-instalacao-aet.md), [AET-082](tasks/082-ambientes-de-execucao.md), [AET-083](tasks/083-politica-de-modos.md) |
 | [AET-163](tasks/163-contrato-instalacoes.md) · Contrato administrativo de instalações | Planejada | [AET-074](tasks/074-instalacao-aet.md) |
 | [AET-078](tasks/078-abertura-aet.md) · Executar um .aet por duplo clique | Planejada · 0/4 subtarefas | [AET-076](tasks/076-execucao-instalada.md), [AET-077](tasks/077-tipos-e-instalador-macos.md) |
 | [AET-079](tasks/079-launcher-macos.md) · Gerar um launcher .app para um app instalado | Em andamento · 0/5 subtarefas | [AET-078](tasks/078-abertura-aet.md) |

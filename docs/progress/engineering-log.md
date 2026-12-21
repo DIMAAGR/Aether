@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · Managed directory launch and admission diagnostics (21/12/2026)
+
+[Build 102](../../tasks/076-execucao-instalada.md). Release CLI 130312.aOiNT9eD, dashboard 130403.Bp8gVud8, Clippy 130308.UFz7vE0W and formatting 130428.lgJeJydi passed. The managed Counter directory launched twice with clean withdrawal. The Notes package stayed installed while all three regimes correctly denied launch before binding. The original launcher matched the reference bundle and the signed Calculator launcher was replaced atomically (130146.b3yRVogF). The existing session was preserved.
+
 ### M07 · Dock session control (21/12/2026)
 
 [Build 102](../../tasks/079-launcher-macos.md). The launcher requests reactivation and orderly close through a private pipe. Counter exited while a second application stayed alive. The AppKit fixture restored a minimized window with its focus and value and deferred withdrawal before the first frame. A physical Dock click with live Calculator state remains unverified.

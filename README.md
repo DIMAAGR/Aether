@@ -212,11 +212,12 @@ cargo build --release --locked --features keystore
 ./target/release/aether run path/to/counter.apk    # disposable session
 ./target/release/aether install path/to/counter.apk
 ./target/release/aether run counter                # installed app
+./target/release/aether run "$HOME/Library/Application Support/Aether/Applications/dev.aether.probes.counter.aet" --regime quickcore
 ./target/release/aether run counter --regime quickcore --bench --repeat 5
 ./target/release/aether list apps                  # app and pending-admission state
 ```
 
-`install --preflight path/to/app.apk` checks the static APK profile and signature. By default, installation places the original APK in a private `.aet` directory under `~/Library/Application Support/Aether/Applications` and a signed launcher in `~/Applications`. A verified v1-only APK is storage-only. Execution still requires a reviewed package and a compatible Android session. Installation also tries to prepare a private runtime for reviewed packages. If preparation fails, the package stays installed and launch retries missing preparation. The separate lab command `install --prepare-stopped <apk>` creates a stopped guest volume for `install --verify <package>`.
+`install --preflight path/to/app.apk` checks the static APK profile and signature. By default, installation places the original APK in a private `.aet` directory under `~/Library/Application Support/Aether/Applications` and a signed launcher in `~/Applications`. Both `resolve` and `run` accept the registered directory. Copies, symlinks and modified packages are rejected. A verified v1-only APK is storage-only. Execution still requires a reviewed package and a compatible Android session. Installation also tries to prepare a private runtime for reviewed packages. If preparation fails, the package stays installed and launch retries missing preparation. The separate lab command `install --prepare-stopped <apk>` creates a stopped guest volume for `install --verify <package>`.
 
 `run` accepts `--regime systemserver` (default), `--regime hybrid` (the original core with existing host services), or `--regime quickcore` (experimental direct launch). QuickCore opens installed apps and can provision an admitted APK path on a temporary volume. It never starts SystemServer. Temporary installation, startup and presentation are still under validation. Add `-l` for the session manifest and diagnostics. With full logs, set `AETHER_BINDER_COUNT=1` to record Binder counts in `authority.stderr`.
 
@@ -252,7 +253,7 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 179 | 70 | 37 | 5 | 27 | 33 | 0 | 7 |
+| 179 | 70 | 39 | 5 | 25 | 33 | 0 | 7 |
 
 Overall `████████░░░░░░░░░░░░` 39% (70/179)
 
@@ -383,7 +384,7 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · [#73](https://github.com/DIMAAGR/Aether/issues/73) | Verify real Android application flows | Conditional |
 | [AET-091](tasks/091-x18-e-shadow-call-stack.md) · [#94](https://github.com/DIMAAGR/Aether/issues/94) | Preserve guest x18 and ShadowCallStack behavior | Completed |
 | [AET-118](tasks/118-android-native-stabilization.md) · [#121](https://github.com/DIMAAGR/Aether/issues/121) | Stabilize native Android application compatibility before Flutter | In progress |
-| [AET-172](tasks/172-navegacao-local.md) · [#175](https://github.com/DIMAAGR/Aether/issues/175) | Local navigation and session lifecycle | Planned |
+| [AET-172](tasks/172-navegacao-local.md) · [#175](https://github.com/DIMAAGR/Aether/issues/175) | Local navigation and session lifecycle | In progress |
 | [AET-173](tasks/173-reproducao-audio.md) · [#176](https://github.com/DIMAAGR/Aether/issues/176) | Audio playback and focus | Planned |
 | [AET-174](tasks/174-documentos-grants.md) · [#177](https://github.com/DIMAAGR/Aether/issues/177) | Document providers and URI grants | Planned |
 | [AET-175](tasks/175-edicao-local.md) · [#178](https://github.com/DIMAAGR/Aether/issues/178) | Local editing and clipboard | Planned |
@@ -413,7 +414,7 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | [AET-073](tasks/073-assinatura-apk.md) · [#76](https://github.com/DIMAAGR/Aether/issues/76) | Verify APK signatures and extract signer identity | In progress |
 | [AET-074](tasks/074-instalacao-aet.md) · [#77](https://github.com/DIMAAGR/Aether/issues/77) | Install, list and remove an owned APK in an AET container | In progress |
 | [AET-075](tasks/075-atualizacao-aet.md) · [#78](https://github.com/DIMAAGR/Aether/issues/78) | Update an installed application atomically | Planned |
-| [AET-076](tasks/076-execucao-instalada.md) · [#79](https://github.com/DIMAAGR/Aether/issues/79) | Run an installed application from its container | Planned |
+| [AET-076](tasks/076-execucao-instalada.md) · [#79](https://github.com/DIMAAGR/Aether/issues/79) | Run an installed application from its container | In progress |
 | [AET-077](tasks/077-tipos-e-instalador-macos.md) · [#80](https://github.com/DIMAAGR/Aether/issues/80) | Associate APK and AET files on macOS and confirm installs | Planned |
 | [AET-078](tasks/078-abertura-aet.md) · [#81](https://github.com/DIMAAGR/Aether/issues/81) | Run an AET container by double-clicking | Planned |
 | [AET-079](tasks/079-launcher-macos.md) · [#82](https://github.com/DIMAAGR/Aether/issues/82) | Generate an optional macOS app launcher | In progress |

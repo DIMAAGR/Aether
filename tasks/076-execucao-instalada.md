@@ -1,6 +1,6 @@
 # AET-076 — Executar um app instalado a partir do container
 
-**Estado** — Planejada.  
+**Estado** — Em andamento.
 **Dependências** — [AET-074](074-instalacao-aet.md), [AET-082](082-ambientes-de-execucao.md), [AET-083](083-politica-de-modos.md), [AET-031](031-activity-headless.md).  
 **Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
@@ -33,6 +33,16 @@ Janela (M06), duplo clique ([AET-078](078-abertura-aet.md)) e isolamento entre c
 - [ ] Um APK adulterado dentro do container é recusado antes de qualquer código do app.
 - [ ] Um container de terceiro é recusado até a admissão, com diagnóstico.
 - [ ] A mesma fixture também roda sem container, em ambiente descartável, com o mesmo resultado funcional.
+
+### Caminho da pasta no M07
+
+A CLI deve reconhecer uma pasta instalada pelo nome do pacote e confirmar sua identidade contra a entrada privada em Application Support. Rejeitar cópias externas, links finais, manifesto divergente, APK alterado e terceiros sem admissão antes de abrir uma sessão. Usar o mesmo caminho de lançamento nos três regimes, preservando a resolução por nome e o volume anterior. Validar com Counter instalado, controle de cópia e alteração em HOME temporário. A separação de dados e caches continua aberta. Não remover runtime de instalações atuais.
+
+### Evidência dirigida de 21/12/2026
+
+Build 102, macOS ARM64, Rust 1.100.1 e Android 15. [Controle de caminho](evidencias/076/managed_path.py) 130420.TKIlr75W. Resolver Counter por pacote e caminho devolveu a mesma Activity, inclusive com barra final. A pasta copiada, o link com e sem barra, o manifesto divergente e o APK adulterado foram recusados em HOME temporário. O pacote voltou a resolver após restaurar os bytes. [Controle de admissão](evidencias/076/pending.py) 130421.NZk1McIq. Notes permaneceu instalado e sem execução nos três regimes, por nome e por pasta, mesmo com outra pasta incompleta. A ausência do SDK agora identifica o pré-requisito antes de publicar arquivos.
+
+`run "<caminho registrado>.aet" --regime quickcore --hold 1 -l` abriu duas vezes o Counter com volume legado. 130422.Wvk3LQVS e 130425.7F4YlWBK apresentaram cinco e oito quadros, respectivamente, com filas drenadas e sem marcador fatal. Isso demonstra reabertura e liberação normal, sem demonstrar a persistência de um valor alterado. Continuam pendentes o stop, a separação entre dados e caches, o crash forçado e o diferencial.
 
 ## Estratégia de testes
 

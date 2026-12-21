@@ -102,7 +102,9 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
     let input = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(jar)?;
+        .open(jar)
+        .map_err(|error| io::Error::new(error.kind(),
+            format!("não foi possível abrir apksigner.jar do Android SDK Build-Tools 36.1.0 ({error}). Confira ANDROID_HOME")))?;
     if !input.metadata()?.is_file() || input.metadata()?.len() > MAX_JAR {
         return Err(io::Error::other("apksig fora do perfil de arquivo regular"));
     }

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **M07, build 102**. [AET-079](../../tasks/079-launcher-macos.md) trata reabertura e encerramento via pipe da sessão. O launcher instalado da Calculator foi trocado atomicamente após comparar o anterior com o original gerado, sem encerrar o processo do mantenedor. O processo antigo mantém seu código até sair. Provar o ciclo real com cálculo quando a sessão pessoal estiver livre. [AET-076](../../tasks/076-execucao-instalada.md) resolve e abre a pasta gerenciada. [AET-172](../../tasks/172-navegacao-local.md) iniciou pelo Notes, bloqueado antes do vínculo por admissão. Prosseguir pelo contrato de primeira utilização na AET-062, sem ampliar autorização. Não excluir runtime com dados de usuário. Sob carga baixa de bateria evitar bateria funcional longa.
+
 21/12 · **M07 é o marco atual**. O [ADR 092](../decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) distribui integralmente as 22 tarefas da antiga base pelos [dez marcos](../roadmap/decomposicao-169.md#distribuição-da-infraestrutura). Consultar [MARCOS](../../MARCOS.md). Priorizar restauração e encerramento do Dock na AET-079, admissão na AET-062 e navegação na AET-172. AET-169 continua em C, com integração incremental e aceite final no M16. As referências abaixo à campanha separada documentam o histórico.
 
 ## Histórico de retomadas

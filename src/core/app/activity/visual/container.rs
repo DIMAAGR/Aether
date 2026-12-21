@@ -177,12 +177,81 @@ pub(super) fn path(app: AdmittedApp) -> io::Result<PathBuf> {
         .join(format!("{}.aet", app.package())))
 }
 
+// The path selects a managed installation. It never becomes a new root
+// for the guest, even when a copied manifest and APK match the registry.
+pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
+    let name = request
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| package_name(s))
+        .ok_or(ErrorKind::InvalidInput)?;
+    // Strip trailing separators so O_NOFOLLOW applies to the last component.
+    let normalized: PathBuf = request.components().collect();
+    let requested = package_cache::directory(&normalized)?;
+    let parent = root(&home()?, false)?;
+    let managed = files::open_directory(&parent, format!("{name}.aet").as_bytes())?;
+    if !pending::same_directory(&requested.metadata()?, &managed.metadata()?) {
+        return Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            "pasta .aet fora da instalação registrada",
+        ));
+    }
+    AdmittedApp::all()
+        .find(|app| app.package() == name)
+        .ok_or_else(pending_admission)
+}
+
+fn pending_admission() -> io::Error {
+    io::Error::new(
+        ErrorKind::PermissionDenied,
+        "pacote instalado em .aet, execução ainda sem admissão (AET-062)",
+    )
+}
+
+// A lookup must not depend on the health or size of unrelated installations.
+pub(super) fn check_unregistered(name: &str) -> io::Result<()> {
+    if !package_name(name) || name.len() > 230 {
+        return Ok(());
+    }
+    let folder = root(&home()?, false)
+        .and_then(|parent| files::open_directory(&parent, format!("{name}.aet").as_bytes()));
+    let dir = match folder {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    };
+    if has_manifest(&dir, name)? {
+        Err(pending_admission())
+    } else {
+        Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "manifesto .aet inválido",
+        ))
+    }
+}
+
+fn has_manifest(dir: &File, name: &str) -> io::Result<bool> {
+    let (bytes, _) = files::read_object(dir, b"manifest.json", 1024)?;
+    let Some(hash) = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|s| s.split("\"sha256\":\"").nth(1))
+        .and_then(|s| s.split('"').next())
+    else {
+        return Ok(false);
+    };
+    Ok(hash.len() == 64
+        && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        && manifest(name, hash).as_bytes() == bytes)
+}
+
 pub(super) fn checked_directory(app: AdmittedApp) -> io::Result<File> {
     let parent = root(&home()?, false)?;
     let dir = files::open_directory(&parent, format!("{}.aet", app.package()).as_bytes())?;
     let (receipt, _) = files::read_object(&dir, b"manifest.json", 1024)?;
     if receipt != manifest(app.package(), app.digest()).as_bytes() {
-        return Err(ErrorKind::PermissionDenied.into());
+        return Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            "manifesto .aet não corresponde ao APK admitido",
+        ));
     }
     Ok(dir)
 }
@@ -192,7 +261,10 @@ pub(super) fn admitted_bytes(app: AdmittedApp) -> io::Result<Vec<u8>> {
     let code = files::open_directory(&dir, b"package")?;
     let (bytes, _) = files::read_object(&code, b"base.apk", SOURCE_LIMIT as usize)?;
     if sha256_hex(&bytes) != app.digest() {
-        return Err(ErrorKind::InvalidData.into());
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "integridade do APK em .aet não confere",
+        ));
     }
     Ok(bytes)
 }
@@ -215,18 +287,7 @@ pub fn list_containers() -> io::Result<Vec<String>> {
             continue;
         };
         let dir = files::open_directory(&parent, &entry)?;
-        let (bytes, _) = files::read_object(&dir, b"manifest.json", 1024)?;
-        let Some(hash) = std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(|s| s.split("\"sha256\":\"").nth(1))
-            .and_then(|s| s.split('"').next())
-        else {
-            continue;
-        };
-        if hash.len() == 64
-            && hash.bytes().all(|b| b.is_ascii_hexdigit())
-            && manifest(name, hash).as_bytes() == bytes
-        {
+        if has_manifest(&dir, name)? {
             names.push(name.to_owned());
         }
     }

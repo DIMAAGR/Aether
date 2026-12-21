@@ -19,6 +19,28 @@ fn named(target: &str) -> Option<AdmittedApp> {
         .find(|app| target == app.package() || target.eq_ignore_ascii_case(app.stem()))
 }
 
+fn has_container(app: AdmittedApp) -> io::Result<bool> {
+    match container::path(app)?.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn selection(target: &str) -> io::Result<Option<AdmittedApp>> {
+    if let Some(app) = named(target) {
+        return Ok(Some(app));
+    }
+    let path = Path::new(target);
+    if !path.try_exists()? {
+        container::check_unregistered(target)?;
+    }
+    if path.extension().is_some_and(|ext| ext == "aet") {
+        return container::from_path(path).map(Some);
+    }
+    Ok(None)
+}
+
 pub(in crate::core::app) const SOURCE_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub(in crate::core::app) fn read_source(path: &Path) -> io::Result<Vec<u8>> {
@@ -171,7 +193,10 @@ fn resolve_locked(
 /// Resolve an installed, approved launcher without starting Android or opening CE.
 /// No authority to launch, access user data or infer current enabled state.
 pub fn resolve_visual(target: &str) -> io::Result<String> {
-    let app = named(target).ok_or(io::ErrorKind::InvalidInput)?;
+    let app = selection(target)?.ok_or(io::ErrorKind::InvalidInput)?;
+    if has_container(app)? || named(target).is_none() {
+        container::admitted_bytes(app)?;
+    }
     let dir = installed(&workspace()?, app)?;
     let reservation = reserve(&dir)?;
     let store = dir.join("volume");
@@ -293,7 +318,7 @@ pub(super) fn launch(
     if matches!(hold, Window::Interactive(301..)) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    if let Some(app) = named(target) {
+    if let Some(app) = selection(target)? {
         let root = workspace()?;
         let dir = installed(&root, app)?;
         if installation(&dir)? == Installation::Absent {
@@ -310,6 +335,8 @@ pub(super) fn launch(
             if !prepare_runtime(app, bytes, logs, regime)? {
                 return Ok(false);
             }
+        } else if named(target).is_none() || has_container(app)? {
+            container::admitted_bytes(app)?;
         }
         let reservation = reserve(&dir)?;
         let lease = volume::Lease::acquire(&reservation.0, false)?;
@@ -321,15 +348,6 @@ pub(super) fn launch(
             regime,
         };
         return open(&dir, &reservation, &lease, app, opening);
-    }
-    if crate::android::admission::package_name(target)
-        && !Path::new(target).exists()
-        && list_containers()?.iter().any(|p| p == target)
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "pacote instalado em .aet, execução ainda sem admissão (AET-062)",
-        ));
     }
     create(Path::new(target), Some(hold), logs, regime)
 }
