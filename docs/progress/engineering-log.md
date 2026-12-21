@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Five directed Calculator repairs on build 93 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/vinculo-g12.md), 233446.A6KOkKW0 (5/5, all exit 0), replay 233555.kbq1v6i3. A real AppKit resize presented 1080×1640, popup opened and dismissed to the identical resized PNG. The original menu, converter, Settings and About cases preserved 7+8 and evaluated 15. All matched owner, PID collection and resource revocation; no fatal under ADR 084. Directed repair controls during C, with integrated matrix and comparisons still pending.
+
 ### AET-169 · Experimental build 93 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.16 build 93. Build 93 includes the owned resized-parent popup repair, bounded lite lexicon mappings, authenticated AudioFlinger identity, and stopped-installation binding diagnostics. 827 unit tests passed with 25 ignored; the selected audio controls and both Clippy profiles passed after the correction. The CLI, dashboard and audit presenter compiled, including the lab resize step. Directed Calculator and installation verification are pending separately.

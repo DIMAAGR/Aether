@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bm build93**. [Cinco controles dirigidos](../../tasks/evidencias/169/vinculo-g12.md) 233446.A6KOkKW0, 5/5 exit0 e replay de dono 233555.kbq1v6i3. Resize 1080×1640 e menu retirado com imagem idêntica, menu/conversor/Settings/About preservaram o cálculo. Nenhum fatal. AET-154 investigação de janelas secundárias marcada; aceite integrado D/F/G ainda pendente. Continuar coleta gerenciada para AppSearch, SoundPool e entrada modal do WMS original; AET-062 3C segue CLI.
+
 20/12 · [Build 93](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.16. Etapa C, 66/86. G12.4bm em coleta dirigida, G11.13g/G11.10c aguardam referência explícita, AET062 3C aguarda fixture CLI. Search aguarda AVD exclusivo. Prioridade build92 já tem diagnóstico válido antes/depois.
 
 20/12 · [Search G10.3b](../../tasks/evidencias/169/search-g10.md), fixture própria assinada e alinhada, build host 231721.B2w4vLLO e 8 controles offline (231905.flgOOeUN). AVD de referência aguarda janela exclusiva após prova CLI e resize; não publicar fachada por análise estática. [Frentes](frentes-pos-m06.md) atualizadas.

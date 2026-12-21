@@ -599,3 +599,17 @@ WindowSessions obtém o frame do dono ativo com layout top-left válido, sem exi
 Novo controle attached_dropdown_uses_the_resized_base_frame reproduz 1080×1640 pelo relayout assíncrono real, usa pedido 1002 com altura inicial zero, exige attachedFrame correto, recusa token alheio, geometria fora do pai no add e relayout e confere foco/restauração. Primeiro run 232528.WCNDXOGL reprovou por lifetime do canal da fixture: o Answer de add havia sido descartado antes de finishDrawing, broken pipe. Reter o canal conforme a fixture anterior. 232638.JAQ5Fbai, 2/2 (inclui controle original); 232822.1TFGGnlu, lote combinado 827 passaram, 25 ignorados. Clippy 232825.L5pb5uyw apontou identity_op no recorte independente de áudio; corrigido e Clippy ambos 233011.MskXcyU2 / 233018.ipmg7lMz saíram zero. O reparo da navegação segue fase C com prova dirigida real ainda a coletar.
 
 O app_script instrumentado ganha resize W H restrito à área original e uma dimensão integral. Usa setContentSize de AppKit e aguarda uma apresentação Metal real do tamanho novo antes de enviar input. O verificador aceita somente o recibo correspondente e frame novo; exige menu visível com recibo pós-tap e retorno ao mesmo PNG redimensionado. Roteiro calculator-resize-1080x2400.script. 233242.3qkRKvHv, controles offline aprovados, incluindo dimensões/recibo errado. Não há ramo de resize novo na produção; somente instrumentação compilada no audit.
+
+### G12.4bm · Prova dirigida integrada da Calculator build 93
+
+20/12, Mac ARM64, Android 15, 1080×2400 inicial. 233446.A6KOkKW0, lote 20261221-023446-ab62325938, cinco casos independentes APPROVED, executor exit0. Todos obtiveram o PID do aplicativo, a autoridade QuickCore, apresentação real, encerramento, coleta e revogação. Ausência de fatal ADR084, replay de hashes e donos 233555.kbq1v6i3 exit0. Casos e sessões:
+
+| Caso | ID de sessão, PID | Observação |
+|---|---|---|
+| resize | dfdda0b15a1916a05a191d499eb47eda, 22188 | 15 passos, resize apresentado 1080×1640 frame6; base e dismissed PNG SHA256 01d8e37a209185f5301176bd59bd37a1e57420196b12f4733da030b562d0ef4c, menu modal confirmado |
+| menu | 3b08d2a4cf383335c81515ddba0a8760, 22210 | 18 passos, abertura, retirada e 15 apresentado |
+| visit | e3fa45d908a10c36cf2f4b5dab38cde0, 22293 | 19 passos, conversor frame17 e volta 27 |
+| settings | d1bd497c426bb53850d989ae7b021eea, 22328 | 23 passos, Settings frame67 e volta 68 |
+| about | 694db0b5183cc69813b5b3560107677f, 22398 | 23 passos, About frame65 e volta 66 |
+
+Nos quatro casos de navegação/cálculo, a expressão 7+8 preservou o SHA256 063069c6314403d13de26600e45e7d71e0d73a5507e9be630b1abcb9fd8f3550; 15 apresentado com SHA256 6cdedcb8c50e4d7006e758cdb5ebaf895a764a0392039cde8392e926529cacd7. No caso de resize, a imagem do menu e o retorno ao base redimensionado são evidências separadas. Os quatro FAILED do build91 estão superados neste recorte dirigido, sem repetir nem antecipar a matriz íntegra D; teste diferencial completo, outros tamanhos/escala, regimes e regressão de marco pendentes. AET-155 conserva a investigação posterior da fluidez. O lote segue a retenção global de dez e as referências dos títulos anteriores continuam separadas.
