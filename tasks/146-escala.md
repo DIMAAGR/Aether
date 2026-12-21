@@ -119,6 +119,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 
 - [x] S1. Atribuição por processo (build 19) e cobertura da retirada (build 20).
 - [ ] S2. Matriz comum: frio, quente, segundo app, concorrente, 30 s, recuperação.
+  - Recorte C de 20/12: [investigação e protocolo de memória do build 90](evidencias/146/memoria-build90.md), com controles offline 6/6, identidade temporal dos processos, limites da heurística de páginas compartilhadas, custo comum/incremental e envelope da AET-147. Execução de escala e validação das condições permanecem pendentes.
 - [ ] S3. Escala com 1 e 2 apps, depois 4 e 8 com capacidade demonstrada.
 - [ ] S4. Memória por classe, FDs, threads, faltas, energia, wakeups e trocas de contexto.
 - [ ] S5. Dez execuções intercaladas por regime comparável.

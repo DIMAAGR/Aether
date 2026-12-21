@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [AET-146 memória](../../tasks/evidencias/146/memoria-build90.md). Investigação e seis controles offline. A heurística atual de compartilhamento não fornece limite garantido da memória compartilhada; S2–S7 seguem pendentes de recortes e lotes. Acordado envelope com AET-147, sem coeficientes inventados.
+
 20/12 · **G12.4bl · Diagnóstico de série recusada**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Nenhuma série G válida. Aguardando decisão sobre planejamento de concessão limitada de prioridade por thread; continuar frentes independentes.
 
 20/12 · **G10.2g · Observer de duração de animação**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). C. Build 91 em preparação. Testar novamente as telas com apresentação e retorno; recorte G12.4bl informa falha fatal com categoria.

@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-146 · Memory accounting and scale plan (20/12/2026)
+
+[Evidence](../../tasks/evidencias/146/memoria-build90.md). Reviewed the existing bench sampling, shared-resource heuristic and process generation risks. Planned paired progressive scale cases and explicit missing metrics with Dashboard. Six offline controls passed in 224750.PN73AIWi. No benchmark or scale-capacity claim.
+
+### AET-062 · Authenticated stopped-package installation (20/12/2026)
+
+[Implementation and local evidence](../../tasks/evidencias/062/instalacao-persistente-c.md). The new install path authenticates the APK, reuses the native package and private-volume owners, and commits a distinct pending-admission record. The final directory is published exclusively after verification. All 809 grouped library tests and both Clippy profiles passed. The integrated CLI installation control and session-admission criteria remain open.
+
 ### AET-169 · Identify the first fatal log in invalid benchmark samples (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The five user-supplied benchmark samples were correctly rejected. Fatal diagnostics now identify the first matching line, category and recognized Java priority refusal while preserving the original failure criteria. Local controls passed.
