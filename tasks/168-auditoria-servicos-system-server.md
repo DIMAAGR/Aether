@@ -157,3 +157,9 @@ Regra aplicada: nenhuma biblioteca Android nova entra antes da comparação com 
 ## Reavaliação pela AET-169 (19/12/2026)
 
 Absorvida pela etapa A da AET-169 (A2, A4 e A8). O custo do statsd fica como medida de referência. As fases restantes encerram como absorvidas. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).
+
+### Releitura dirigida G11.17 (21/12)
+
+[Auditoria em cinco sessões próprias aprovadas e referência restore](evidencias/169/hibrido-g11.md#g1117--reconectores-e-metadados-dos-dispositivos-virtuais-2112-investigação-e-plano). Contadores completos mostram 5–8 ausências storaged (retry ~1 s), 67–71 consultas media.camera e 4–8 avisos; restore existente com papel storaged uma carga e um start, zero rejeições/retries, mas modo diferente sem contador. EntropyMixer ainda falha no fstat do descritor virtual urandom, não na fonte Darwin, além da recusa intencional de escrita. G11.17 corrige metadata sem ampliar acesso. D–G/ablação e medidas temporais permanecem abertas.
+
+**G11.17 resultado:** fixture própria 1/1 sem erro de leitura EntropyMixer, duas atualizações e recusa explícita de escrita preservada, 42/fatal0/drain. Não adicionar bibliotecas ou capacitar host random write. A reconexão storaged/câmera continua no perfil histórico, fontes e contagens preservadas.

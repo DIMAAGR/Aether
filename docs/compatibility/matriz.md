@@ -516,6 +516,8 @@ LNX · A referência confirma a vida útil do mmap de dados após close, cópia 
 
 LNX · Recursos do processo de prova. `O_PATH`, aliases, metadados, leitura concorrente com cursores independentes, fechamento e relógio monotônico conferidos no diferencial. O linker usa um snapshot de arquivos e propriedades da mesma referência, com SHA-256 conferido. [AET-067](../../tasks/067-system-probe-recursos.md)
 
+LNX · [G11.17 dispositivos virtuais](../../tasks/evidencias/169/hibrido-g11.md#g1117--reconectores-e-metadados-dos-dispositivos-virtuais-2112-investigação-e-plano). fstat/fstatat/readlink de urandom/null, leitura urandom e EOF null aprovados no host ARM64, modo projetado somente leitura. EntropyMixer Android 15 r1 próprio atualiza semente no boot e shutdown sem erro de leitura e recusa escrita. Caso diferencial compilado, Android de referência ainda não executado.
+
 LNX · Relógio de CPU do processo. O DEX Probe usou o `svc` do vDSO no Android. A fixture com o Bionic original exercitou o fallback no Aether e confirmou retorno, `EFAULT`, avanço do relógio e retomada após SIGSEGV entre consultas. [AET-019](../../tasks/019-syscall-direta.md)
 
 LNX · Relógios no perfil ART. A mesma fixture ARM64 confirmou estrutura de 16 bytes, sentinelas e `EFAULT` nos IDs Linux 0, 1, 2, 3, 6 e 7 no Aether e no Android. O identificador inválido da fixture devolveu `EINVAL` no Android e encerrou o worker Aether com diagnóstico de syscall pendente. Os custos e a atribuição pelo chamador foram medidos à parte. [AET-096](../../tasks/096-clock-gettime.md#custo-e-atribuição-observados)

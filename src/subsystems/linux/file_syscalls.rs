@@ -1,6 +1,6 @@
 use super::{
     FILES, PAGE_SIZE, Pending, SPACE,
-    descriptors::{FileResource, VolumeStatus},
+    descriptors::{CharacterDevice, FileResource, VolumeStatus},
     procfs,
 };
 use crate::platforms::{
@@ -378,7 +378,7 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
             });
         }
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
-        let exists = matches!(name, b"/dev/urandom" | b"/dev/null")
+        let exists = CharacterDevice::at(name).is_some()
             || procfs::Node::at(name, &files).is_some()
             || files.has_path(name);
         if !exists {
@@ -390,6 +390,10 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(device) = files.character_device(fd) {
+        drop(files);
+        return write_stat_bytes(&device.metadata(), address);
+    }
     if let Some(node) = files.proc_node(fd) {
         drop(files);
         return write_stat_bytes(&node.metadata(), address);
@@ -480,6 +484,10 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
         }
         let resolved = files.data_lookup(name);
         let name = resolved.as_ref();
+        if let Some(device) = CharacterDevice::at(name) {
+            drop(files);
+            return write_stat_bytes(&device.metadata(), args[2] as usize);
+        }
         if let Some(node) = procfs::Node::at(name, &files) {
             drop(files);
             return write_stat_bytes(&node.metadata(), args[2] as usize);
@@ -510,7 +518,10 @@ pub(super) fn readlinkat(args: [u64; 6]) -> Result<i64, Pending> {
                 return Ok(status.map_or_else(|errno| errno, |_| -22));
             }
             return Ok(
-                if files.has_path(name) || procfs::Node::at(name, &files).is_some() {
+                if files.has_path(name)
+                    || procfs::Node::at(name, &files).is_some()
+                    || CharacterDevice::at(name).is_some()
+                {
                     -22
                 } else {
                     -2

@@ -14,6 +14,7 @@ from services_activity import (BOUNDARY, CHECK, DENIAL_QUERIES, FLAGS, HERE, INS
                                suite_store, verify_clean_shutdown)
 from binder_count import read
 import denials_wire
+from retry_audit import entropy_mixer
 sys.path.insert(0, str(ROOT / "tasks/evidencias/156"))
 import jni_inventory
 
@@ -138,6 +139,8 @@ def collect(path, mode="drain-count"):
             debug_before = json.loads((debug_previous / "summary.json").read_text())["jni_debug_memory"]
             summary["jni_debug_comparison"] = jni_inventory.compare_debug_memory(debug_before, summary["jni_debug_memory"])
             print(json.dumps(summary["jni_debug_comparison"], sort_keys=True), flush=True)
+            summary["entropy_device"] = entropy_mixer((logs / "managed.stderr").read_text(), managed)
+            print(json.dumps(summary["entropy_device"], sort_keys=True), flush=True)
     (path / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 

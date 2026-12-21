@@ -515,10 +515,12 @@ static int memory_script(const char *path) {
             last = r == -1 ? -errno : 0;
             if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
             else snprintf(out, LINE, "%s %ld", op, r);
-        } else if ((strcmp(op, "abre") == 0 || strcmp(op, "abre_path") == 0 || strcmp(op, "abre_rx") == 0 || strcmp(op, "fora") == 0) && args == 1) {
+        } else if ((strcmp(op, "abre") == 0 || strcmp(op, "abre_path") == 0 || strcmp(op, "abre_rx") == 0 || strcmp(op, "fora") == 0 || strcmp(op, "abre_urandom") == 0 || strcmp(op, "abre_null") == 0) && args == 1) {
             const char *name = path;
             if (strcmp(op, "fora") == 0) name = "/data/local/tmp/aether-diff/m02-nao-publicado";
             if (strcmp(op, "abre_rx") == 0) name = "/data/local/tmp/aether-diff/m02-native-probe.so";
+            if (strcmp(op, "abre_urandom") == 0) name = "/dev/urandom";
+            if (strcmp(op, "abre_null") == 0) name = "/dev/null";
             int flags = O_CLOEXEC | (strcmp(op, "abre_path") == 0 ? O_PATH : O_RDONLY);
             r = syscall(__NR_openat, AT_FDCWD, name, flags, 0);
             last = r == -1 ? -errno : 0;
@@ -558,11 +560,20 @@ static int memory_script(const char *path) {
                 if ((size_t)r != expected || memcmp((void *)(uintptr_t)a[2], path, expected)) return HOST;
                 snprintf(out, LINE, "link alvo da fixture");
             }
-        } else if (strcmp(op, "stat_path") == 0 && args == 2) {
-            r = syscall(__NR_newfstatat, AT_FDCWD, path, a[0], 0);
+        } else if ((strcmp(op, "readlink_urandom") == 0 || strcmp(op, "readlink_null") == 0) && args == 3) {
+            const char *name = strcmp(op, "readlink_urandom") == 0 ? "/dev/urandom" : "/dev/null";
+            r = syscall(__NR_readlinkat, AT_FDCWD, name, a[1], a[2]);
             last = r == -1 ? -errno : 0;
-            if (r == -1) snprintf(out, LINE, "stat_path erro %d", errno);
-            else snprintf(out, LINE, "stat_path %ld",r);
+            if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
+            else snprintf(out, LINE, "%s %ld", op, r);
+        } else if ((strcmp(op, "stat_path") == 0 || strcmp(op, "stat_urandom") == 0 || strcmp(op, "stat_null") == 0) && args == 2) {
+            const char *name = path;
+            if (strcmp(op, "stat_urandom") == 0) name = "/dev/urandom";
+            if (strcmp(op, "stat_null") == 0) name = "/dev/null";
+            r = syscall(__NR_newfstatat, AT_FDCWD, name, a[0], 0);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
+            else snprintf(out, LINE, "%s %ld", op, r);
         } else if (strcmp(op, "stat") == 0 && args == 2) {
             r = syscall(__NR_fstat, a[0], a[1]);
             last = r == -1 ? -errno : 0;
