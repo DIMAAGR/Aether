@@ -182,18 +182,26 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     } else {
         None
     };
-    let info = crate::android::package::app_info::application_info_with_libraries(
-        &report.inventory.manifest,
-        &current.stopped.state.package,
-        0,
-        regime::uptime_millis()?,
-        libraries.as_ref(),
-    )?;
+    let installed_metadata = crate::android::package::authority::Installed {
+        manifest: report.inventory.manifest,
+        state: current.stopped.state.package.clone(),
+        libraries,
+    };
+    let now = regime::uptime_millis()?;
+    let info = installed_metadata.application_info(0, now)?;
+    if installed_metadata
+        .package_info(0, now)?
+        .application_info
+        .as_ref()
+        != Some(&info)
+    {
+        return Err(io::Error::new(DENIED, "inconsistent package metadata"));
+    }
     // Exercise the existing Settings binding and coverage without starting
     // a session, registering a URI observer, or publishing a service.
     let settings = regime::SessionSettings::prepare(tables, &info);
     let mut failures =
-        super::binding_check::failures(&report.inventory.manifest, &info, &app.launcher);
+        super::binding_check::failures(&installed_metadata.manifest, &info, &app.launcher);
     if let Err(e) = settings {
         failures.push(format!("Settings: {e}"));
     }

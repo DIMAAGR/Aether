@@ -314,6 +314,7 @@ pub(super) fn quickcore(
             packages: vec![package::authority::Installed {
                 manifest: apk.manifest,
                 state,
+                libraries: None,
             }],
             features: package::authority::FeatureTable::new(Box::new(move || {
                 system_profile::features(rules, low_ram)

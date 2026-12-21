@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-062 · Consistent installed package metadata (21/12/2026)
+
+[3E.2](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote). 82 package controls passed, four ignored (`013056.JkMUXmGe`); audit Clippy and binary build passed. The stopped-installation CLI regression passed eight of eight (`013152.M3ZAx3dn`), preserving the two catalog launcher refusals and optional library fixture. Binary and logs are pinned in `20261221-043153-2e852d6148`.
+
 ### AET-169 · Managed popup cache and AppSearch embedding metadata (21/12/2026)
 
 [Directed references and local contracts](../../tasks/evidencias/169/hibrido-g11.md#g1113n--metadata-do-embedding-index-2112). The managed menu became visible but the second tap timed out (`010902.4xMVgg6U`). Local popup retirement, restricted buffer cache and navigation controls passed (145 display, five ignored, 16 batch and one menu test). The next reference was blocked by a locked screen (`012454.VmOCXrkq`) after materializing the qualified join mapper. The embedding metadata contract now passes the 11 local index controls (`012746.X2B6mqXT`). Combined local library test passed 850 tests with 28 ignored (`012854.MyC0YpS8`), and audit Clippy passed (`012825.2x9ss49U`). Visual navigation remains pending.

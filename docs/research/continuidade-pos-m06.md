@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-062 3E.2 C verificada**. [Projeção de metadata](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote) 82/4 package, Clippy e build audit95 debug. Oito instalações paradas/controles CLI (`013152.M3ZAx3dn`) aprovados, lote fixado `20261221-043153-2e852d6148`, prova/estado originais preservados. Transporte operacional e confinamento integrado ainda pendentes. Continuar AET-170 passo 6, compatibilidade headless.
+
 21/12 · **AET-169 G11.13m/n e G11.16c/d em C**. [Evidências](../../tasks/evidencias/169/hibrido-g11.md#g1113n--metadata-do-embedding-index-2112). Referência `20261221-040902-8c55890ecc` falhou no segundo toque e ANR, retirada passiva e cache RGBA restrito implementados, 145/5 display, 3/3 replays, 16 batch e 1 menu aprovados. Recaptura `20261221-042454-66abc30dc0` bloqueada pela tela, porém metadata do mapper qualificado agora 32 bytes e embedding metadata vazia. Contrato r1 deste último 1024 bytes, 11/11 index locais. Binário 034604c0… e lote anterior preservados; não executar a próxima prova visual enquanto a tela estiver bloqueada. Avançar frentes independentes. 66/86, M00 e integração no encerramento.
 
 21/12 · **AET-062 3E.1 C verificada**. [Seleção de perfil](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver) 1/1 no binário, Clippy e Python exit 0. A edição do driver herdada está íntegra após checkpoint `969a69ae` da AET-169, liberando o segundo recorte do passo 6 da AET-170. Identidade operacional segue aberta; próximo recorte local 3E.2.

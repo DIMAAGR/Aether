@@ -465,10 +465,6 @@ struct Parsed {
     application_metadata: bool,
 }
 
-fn parse(manifest: &Manifest) -> io::Result<Parsed> {
-    parse_with_libraries(manifest, None)
-}
-
 fn parse_with_libraries(
     manifest: &Manifest,
     libraries: Option<&AbsentOptionalLibraries>,
@@ -1054,7 +1050,17 @@ pub(crate) fn package_info(
     flags: i64,
     create_timestamp: i64,
 ) -> io::Result<PackageInfo> {
-    let parsed = parse(manifest)?;
+    package_info_with_libraries(manifest, state, flags, create_timestamp, None)
+}
+
+pub(crate) fn package_info_with_libraries(
+    manifest: &Manifest,
+    state: &PackageState,
+    flags: i64,
+    create_timestamp: i64,
+    libraries: Option<&AbsentOptionalLibraries>,
+) -> io::Result<PackageInfo> {
+    let parsed = parse_with_libraries(manifest, libraries)?;
     check_flags(&parsed, flags)?;
     let info = application(&parsed, state, create_timestamp)?;
     Ok(PackageInfo {
