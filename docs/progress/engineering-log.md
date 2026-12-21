@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-157 · Resolved production compile inputs (21/12/2026)
+
+[Architecture control](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção): default 3 and keystore 40 paths under tests in actual release dependency records. Reviewed per-profile lock matches both builds and 2/2 controls (`034205.v1G11cmV`, `034205.NEJZazHQ`, `034205.uNpnzX94`). New or retired entries require a lock review. Keystore distribution build restored. Runtime path and semantic dependency direction audits remain pending.
+
 ### AET-169 · Coalesced headless retirement and URI integrity (21/12/2026)
 
 [Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1116i--retirada-coalescida-com-pedido-de-foco-obsoleto-2112): 147 display tests, three actual Parcel replays, both Clippy profiles, release build and new hosted result (`033735.OPtEexmc`, 1/1, 171.503 s). Three app PIDs and 42 reaped processes each. A coalesced passive window and obsolete focus request recur successfully; no focus/presentation grant. URI bucket content CRC invalid after all three setup sessions and valid after all three own app sessions. Earlier failed diagnostic preserved; maintenance and integrated regime checks pending.
