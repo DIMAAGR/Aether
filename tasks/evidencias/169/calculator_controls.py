@@ -27,6 +27,7 @@ BUTTONS = {
     "energy": ("visit", 872, 1010),
     "appearance": ("settings", 280, 368),
     "faq": ("about", 310, 368),
+    "contributors": ("about", 295, 1086),
     "github": ("about", 210, 1510),
     "widget": ("settings", 280, 516),
     "language": ("settings", 200, 935),
@@ -36,6 +37,7 @@ BUTTONS = {
 
 # Visually inspected 1080 x 150 title strips, lots 86ec6605f5 and d4f785e0e0.
 DESTINATIONS = {
+    "contributors": "9fbf59bb50a48fd18907df7fde49093128f8de3495db204a43debf02b85426bc",
     "appearance": "e090f4b67ef3f685f7dafbe4a30acdefd7a8fef360dc3db1a17442fca4c6f49f",
     "area": "31fa190e9c91ebb34dadb63744fe40c1f1e70a3d426f0f3da7b945d8371fec64",
     "energy": "6797b8c188b403c2a8d74e33c8518a7fd829af9dc9e59a3cb011182412d1296e",

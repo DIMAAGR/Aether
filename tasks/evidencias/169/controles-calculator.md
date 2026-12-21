@@ -37,3 +37,11 @@ Para os 12 destinos confirmados usar `python3 -B tasks/evidencias/169/calculator
 No lote f5515d3fcf o destino de Widget apareceu sem seta de volta, apenas com controles de cor e OK. Não usar toques de confirmação num controle de navegação sem persistência. A volta requer outra entrada.
 
 Para o caso de navegador usar `python3 -B tasks/evidencias/169/calculator_controls.py --back github` exclusivamente com o binário de auditoria. O roteiro verifica a tela Sobre antes de tocar GitHub, exige um único recibo `web handoff resolved, automation denied` entre o toque e a volta, confirma 7+8 e calcula 15. A negativa automática ocorre no apresentador após resolver o manipulador do host. Não comprova abertura real do navegador. A tela Sobre pode permanecer sem novo quadro durante a recusa. Testes offline 112537.LAL6ev3c, 3/3 com umask restaurada.
+
+## Controle dirigido de GitHub e Contributors (21/12)
+
+No lote 6ec09eeb25, 112615.emweAlup, o controle --back github passou 1/1. About no quadro 67, recibo de resolução e recusa automática único, expressão restaurada no quadro 119 e resultado 15 no 129, revogação confirmada. O clique não produziu exceção fatal. A operação externa real permanece pendente.
+
+Em 71c385f6d3, 112650.xyDU7uJK, Contributors abriu com as seções de desenvolvimento e tradução. Faixa visual conferida em 112705.Wc8xFgTo. Em eefb33b808, 112713.9i6wxskz, --back contributors passou 1/1, About no quadro 65, Contributors no 67, About no 68, expressão preservada no 189 e resultado 15 no 199. Unitários 112739.MrkF2hEo, 3/3. Máscara original restaurada via evidence-run nas coletas.
+
+Inventário remanescente dos controles visíveis na referência 6ec0abcbdc. Settings inclui compra do Fossify Thank You e os dois interruptores de vibração e suspensão. About inclui Known issues, contato por e-mail, Invite friends, Donate to Fossify, Reddit, Telegram, Privacy policy e linha de versão. Não tocar itens com possíveis efeitos externos, estado persistente ou ação incerta neste conjunto. Planejar controles isolados por contrato. As telas de personalização apresentam tema, cor do ícone e fonte, que também exigem isolamento de preferências. Este inventário não aprova esses destinos.
