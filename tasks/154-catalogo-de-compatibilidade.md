@@ -105,7 +105,7 @@ Bateria estática (`tasks/evidencias/118/external_battery.sh`), sem executar có
 ## Subtarefas
 
 - [x] Catálogo e ficha registrados (18/12).
-- [ ] Fossify Calculator: investigação das janelas secundárias (só leitura).
+- [x] Fossify Calculator: investigação das janelas secundárias (só leitura), [origem e evidências](evidencias/169/vinculo-g12.md), menu/Settings/About, transferência e resize.
 - [ ] Fossify Calculator: plano e implementação genérica das janelas secundárias.
 - [ ] Fossify Calculator: recuperação do `packages.xml` (matriz da AET-125).
 - [ ] Fossify Calculator: bateria funcional completa e classificação.

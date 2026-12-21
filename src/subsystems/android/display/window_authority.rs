@@ -70,6 +70,20 @@ impl<'a> WindowAuthority<'a> {
         !self.revoked && self.scene.configure_blast(id, uid, size)
     }
 
+    pub(super) fn latch_managed_popup(
+        &mut self,
+        id: scene::LayerId,
+        extent: [i32; 2],
+        display: DisplayConfiguration,
+    ) -> Result<(), scene::Error> {
+        if self.revoked {
+            return Err(scene::Error::Owner);
+        }
+        self.scene.latch_managed_popup(id, extent, display)?;
+        self.focus.reconcile(&self.scene.windows);
+        Ok(())
+    }
+
     pub(super) fn scene(&self) -> &scene::Scene {
         &self.scene
     }
@@ -179,7 +193,7 @@ impl<'a> WindowAuthority<'a> {
         let staged_focus = focus
             .map(|request| {
                 self.focus
-                    .stage(request, &layers, listening)
+                    .stage(request, &layers, &self.scene.windows, listening)
                     .ok_or_else(|| {
                         eprintln!("surfaceflinger: unmatched focus request");
                         -38
@@ -431,6 +445,7 @@ mod tests {
                 extent: [1080, 2400],
                 panel: false,
                 dialog: None,
+                managed_popup: None,
                 occlusion: 0,
                 package: "dev.aether.probes.counter".into(),
                 handles: [1, 2, 3],

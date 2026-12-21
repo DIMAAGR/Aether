@@ -1,6 +1,7 @@
 //! Android 15 r1 IAudioPolicyService control plane, scoped to one Binder domain.
 //! No hardware, stream or capture authority. See frameworks/av/services/audiopolicy.
 mod dose;
+mod identity;
 mod parameters;
 mod strategies;
 
@@ -414,11 +415,20 @@ struct Client {
     handle: u32,
     ports: bool,
     volumes: bool,
+    sessions: identity::Sessions,
+}
+
+type Clients = BTreeMap<(u64, u32, u32), Client>;
+
+fn remove_clients_by_handle(clients: &mut Clients, cookie: u64) -> bool {
+    let before = clients.len();
+    clients.retain(|_, client| u64::from(client.handle) != cookie);
+    clients.len() != before
 }
 
 struct Policy<'a> {
     service: &'a HostService,
-    clients: BTreeMap<(u64, u32, u32), Client>,
+    clients: Clients,
     flinger: bool,
     capture_listener: Option<u32>,
     audio_manager: Option<HeldHandle<'a>>,
@@ -436,8 +446,9 @@ struct Policy<'a> {
     accessibility_uids: Vec<i32>,
     system_usages: Vec<i32>,
     screen_state: u32,
-    memory_error: bool,
+    status_error: bool,
     memory: Option<parameters::Memory>,
+    unique_ids: Option<identity::UniqueIds>,
 }
 
 // Each known group starts at zero for OUT_DEFAULT. Represent this implicit
@@ -595,6 +606,7 @@ impl Policy<'_> {
                             handle,
                             ports: false,
                             volumes: false,
+                            sessions: identity::Sessions::default(),
                         },
                     );
                     eprintln!(
@@ -862,7 +874,7 @@ impl Service for Policy<'_> {
     }
 
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
-        self.memory_error = false;
+        self.status_error = false;
         let mut reply = Writer::default();
         let mut offsets = Vec::new();
         let descriptor = if call.node > parameters::NODE {
@@ -872,7 +884,19 @@ impl Service for Policy<'_> {
         } else {
             DESCRIPTOR
         };
-        if call.node == parameters::NODE && !self.flinger {
+        if call.node == parameters::NODE && identity::handles(call.code) {
+            match identity::answer(call, self.unique_ids.as_mut(), &mut self.clients) {
+                Ok(result) => reply = result,
+                Err(status) => {
+                    eprintln!(
+                        "audio: rejected identity code={} status={status}",
+                        call.code
+                    );
+                    self.status_error = true;
+                    return Parcel::new(status.to_le_bytes().to_vec(), Vec::new());
+                }
+            }
+        } else if call.node == parameters::NODE && !self.flinger {
             reply.i32(EX_ILLEGAL_STATE).string(descriptor).i32(0);
         } else if call.node > parameters::NODE
             || (call.node == parameters::NODE && call.code == dose::GET)
@@ -894,7 +918,7 @@ impl Service for Policy<'_> {
                 }
                 Err(status) => {
                     eprintln!("audio: rejected code={} status={status}", call.code);
-                    self.memory_error = true;
+                    self.status_error = true;
                     return Parcel::new(status.to_le_bytes().to_vec(), Vec::new());
                 }
             }
@@ -927,12 +951,14 @@ impl Service for Policy<'_> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
-        if self.flinger
-            && node == parameters::NODE
-            && (matches!(
-                code,
-                parameters::SET_PARAMETERS | parameters::SET_BALANCE | parameters::SET_MIC_MUTE
-            ) || (code == parameters::SET_MEMORY && self.memory_error))
+        if node == parameters::NODE
+            && ((self.flinger
+                && matches!(
+                    code,
+                    parameters::SET_PARAMETERS | parameters::SET_BALANCE | parameters::SET_MIC_MUTE
+                ))
+                || (self.status_error
+                    && (code == parameters::SET_MEMORY || identity::handles(code))))
         {
             STATUS_CODE
         } else {
@@ -944,6 +970,8 @@ impl Service for Policy<'_> {
         if node == parameters::NODE {
             self.flinger = false;
             self.audio_manager = None;
+            self.unique_ids = None;
+            identity::revoke_node(&mut self.clients);
         }
     }
 
@@ -964,10 +992,7 @@ impl Service for Policy<'_> {
             eprintln!("audio: dose released handle={cookie}");
             return;
         }
-        let before = self.clients.len();
-        self.clients
-            .retain(|_, client| u64::from(client.handle) != cookie);
-        if self.clients.len() != before {
+        if remove_clients_by_handle(&mut self.clients, cookie) {
             if !self.clients.keys().any(|key| key.0 == parameters::NODE)
                 && self.audio_manager.take().is_some()
             {
@@ -984,6 +1009,13 @@ impl Service for Policy<'_> {
 
 #[doc(hidden)]
 pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
+    let unique_ids = if parameters {
+        use crate::platforms::process::{self, Clock};
+        let (seconds, _) = process::clock_time(Clock::Monotonic)?;
+        Some(identity::UniqueIds::new(seconds))
+    } else {
+        None
+    };
     let domain = Domain::remote(channel, FixturePrincipal::AudioServer)?;
     let service = HostService::register_with_security_context(domain, NAME, Stability::System)?;
     if parameters {
@@ -1012,8 +1044,9 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
         accessibility_uids: Vec::new(),
         system_usages: Vec::new(),
         screen_state: 0,
-        memory_error: false,
+        status_error: false,
         memory: None,
+        unique_ids,
     };
     println!("audio: registered");
     service.run(&mut policy)?;

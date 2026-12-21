@@ -11,7 +11,7 @@
 *Between worlds. Beyond platforms.*
 
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
-![Version](https://img.shields.io/badge/0.10.15-build%2092-2a1e5c?style=flat-square)
+![Version](https://img.shields.io/badge/0.10.17-build%2094-2a1e5c?style=flat-square)
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3321d6?style=flat-square)](LICENSE)
@@ -208,8 +208,10 @@ cargo build --release --locked --features keystore
 ./target/release/aether install path/to/counter.apk
 ./target/release/aether run counter                # installed app
 ./target/release/aether run counter --regime quickcore --bench --repeat 5
-./target/release/aether list apps                  # admitted apps and their state
+./target/release/aether list apps                  # app and pending-admission state
 ```
+
+On the QuickCore branch, `install --preflight path/to/app.apk` checks the static APK profile and signature. A compatible external package can be installed in a stopped state while awaiting execution admission. `install --verify <package>` reauthenticates that pending installation and checks its native Settings origin.
 
 On the QuickCore branch, `run` accepts `--regime systemserver` (default), `--regime hybrid` (the original core with existing host services), or `--regime quickcore` (experimental direct launch). QuickCore opens installed apps and can provision an admitted APK path on a temporary volume. It never starts SystemServer. Temporary installation, startup and presentation are still under validation. Add `-l` for the session manifest and diagnostics. With full logs, set `AETHER_BINDER_COUNT=1` to record Binder counts in `authority.stderr`.
 

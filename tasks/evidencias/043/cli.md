@@ -1,5 +1,17 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 94
+
+21/12/2026 · 0.10.17+94, ADR 078. Modal gerenciado liga WindowInfo do WMS à base autenticada, projeta região e transformação, usa recibo Metal e listener original. Bitmap obrigatório do lite lexicon limitado pelo volume e pin. AET-062 biblioteca Java opcional ausente com prova de inventário pinado, sem novo classloader, e modelo puro de Search por componente próprio, sem oferta.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 235726.ggg8edOr (840 unitários, 26 ignorados), 235721.OBgfHjRu, 235722.p10lxNIa (Scene e replay), 235728.y8rBDVUz e 235740.xgnfXTaM (Clippy), 235918.NQGvUDE5 (CLI), 235945.OFB9sYz4 (dashboard), 235947.AsfRgarY e 235948.PWCkQ6z7 (versões), 235948.MrWzedV5 (CLI), 235949.dh3iyOg5 (audit; terminou em 21/12). Sem boot ou medição de desempenho.
+
+## Build 93
+
+20/12/2026 · 0.10.16+93, ADR 078. Janela modal anexada usa frame real da base apresentada após resize e confere a geometria antes da troca de foco. AppSearch limita lite lexicon à VMA e ao crescimento real do arquivo. G11.10c registra IDs e referências CLIENT/SESSION autenticadas no domínio existente. AET-062 3C diagnostica contratos de vínculo e equivalência do registro de permissões sobre instalação parada. Instrumentação audit de resize disponível.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 232822.1TFGGnlu (827 unitários, 25 ignorados), 232945.6X2NM2tn (seis controles áudio), 233011.MskXcyU2 e 233018.ipmg7lMz (Clippy), 233242.3qkRKvHv (instrumentação Python), 233344.0SEeyNli (CLI), 233407.5LPwDmTa (dashboard), 233409.LBtacFEh e 233409.jUCpbsEp (versões), 233410.mFkEF7uu (CLI), 233411.93w6Z8vY (audit). Sem boot ou medição de desempenho.
+
 ## Build 92
 
 20/12/2026 · 0.10.15+92, ADR 078. Concessão experimental de nice -2/0 exclusivamente à própria thread de aplicativo autenticada, via QoS nativa reversível, revisão ADR 021 e controles negativos prévios. AET-062 3A/3B registra identidade AETP2, origem native-fresh-r1 e --verify para instalação parada sem conceder execução. O diagnóstico dirigido da Calculator depende de tela ociosa; referência build91 preservada.

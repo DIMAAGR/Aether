@@ -13,7 +13,10 @@ use std::{
 };
 
 use crate::android::{
-    package::{Manifest, app_info::APPLICATION_UIDS, inspection, manifest},
+    package::{
+        Manifest, app_info::APPLICATION_UIDS, inspection, manifest,
+        system_config::AbsentOptionalLibraries,
+    },
     permissions::Permissions,
 };
 
@@ -42,6 +45,10 @@ impl ImageApk {
             modified_ms,
         })
     }
+    pub(crate) fn provided_java_library_names(&self) -> io::Result<Vec<String>> {
+        self.manifest.provided_java_library_names()
+    }
+
     pub(crate) fn name(&self) -> &str {
         &self.manifest.package
     }
@@ -206,6 +213,24 @@ fn allocate<'a>(
     })
 }
 
+/// Build the permission projection using the same ordered, pinned product
+/// manifests as an installation. Diagnostics may compare it with a second
+/// projection, without publishing grants or creating a package.
+pub(crate) fn image_permissions(
+    system: &[ImageApk],
+    app: &Manifest,
+    uid: u32,
+    splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
+) -> io::Result<Permissions> {
+    let platform = system.first().ok_or(io::ErrorKind::InvalidData)?;
+    let mut registry = Permissions::new(&platform.manifest)?;
+    for apk in &system[1..] {
+        registry.register_image(&apk.manifest)?;
+    }
+    registry.install(uid, app, None, splits)?;
+    Ok(registry)
+}
+
 /// The caller authenticates the complete product inventory before scanning.
 /// No use of the installed package database to allocate IDs or order owners.
 fn scan<'a>(
@@ -214,11 +239,7 @@ fn scan<'a>(
     splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
 ) -> io::Result<Scan<'a>> {
     let ids = allocate(system.iter().map(|apk| &apk.manifest), app)?;
-    let mut registry = Permissions::new(&system[0].manifest)?;
-    for apk in &system[1..] {
-        registry.register_image(&apk.manifest)?;
-    }
-    registry.install(ids.app, app, None, splits)?;
+    let registry = image_permissions(system, app, ids.app, splits)?;
     let mut entries = Vec::new();
     let mut platform = None;
     for apk in system {
@@ -275,6 +296,7 @@ pub(crate) struct Application<'a> {
     apk: &'a [u8],
     signing: signing::Signing<'a>,
     code: String,
+    libraries: Option<AbsentOptionalLibraries>,
 }
 
 pub(crate) struct PackageFiles {
@@ -298,13 +320,14 @@ impl<'a> Application<'a> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let signing = signing::admitted(apk, app)?;
-        Self::with_signing(inventory, apk, signing)
+        Self::with_signing(inventory, apk, signing, None)
     }
 
     pub(crate) fn authenticated(
         inventory: &'a crate::android::package::Inventory,
         apk: &'a [u8],
         verified: &crate::android::package::signature::VerifiedSignature,
+        libraries: Option<AbsentOptionalLibraries>,
     ) -> io::Result<Self> {
         if inventory.sha256 != verified.sha256
             || !crate::android::admission::package_name(&inventory.manifest.package)
@@ -316,13 +339,14 @@ impl<'a> Application<'a> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let signing = signing::authenticated(apk, verified)?;
-        Self::with_signing(inventory, apk, signing)
+        Self::with_signing(inventory, apk, signing, libraries)
     }
 
     fn with_signing(
         inventory: &'a crate::android::package::Inventory,
         apk: &'a [u8],
         signing: signing::Signing<'a>,
+        libraries: Option<AbsentOptionalLibraries>,
     ) -> io::Result<Self> {
         use crate::platforms::process::entropy;
         let mut first = [0; 16];
@@ -335,6 +359,7 @@ impl<'a> Application<'a> {
             apk,
             signing,
             code,
+            libraries,
         })
     }
 
@@ -352,7 +377,8 @@ impl<'a> Application<'a> {
         let Some(abi) = app_abi(&self.inventory.abis())? else {
             return Ok(false);
         };
-        let info = app_info::scan_info(&self.inventory.manifest)?;
+        let info =
+            app_info::scan_info_with_libraries(&self.inventory.manifest, self.libraries.as_ref())?;
         if info.flags & app_info::FLAG_EXTRACT_NATIVE_LIBS != 0
             || self
                 .inventory
@@ -400,21 +426,22 @@ impl Product<'_> {
             app.signing.certificate,
             scan.entries.iter().map(|entry| entry.signing.certificate),
         )?;
-        let packages = scan.fresh_document(read, self.system, app, modules.clone(), |package| {
-            let modified_ms = if package == name {
-                modified_ms
-            } else {
-                self.system
-                    .iter()
-                    .find(|apk| apk.name() == package)
-                    .ok_or(bad)?
-                    .modified_ms
-            };
-            Ok(Stamp {
-                modified_ms,
-                updated_ms: installed_ms,
-            })
-        })?;
+        let packages =
+            scan.fresh_document(read, self.system, &app, modules.clone(), |package| {
+                let modified_ms = if package == name {
+                    modified_ms
+                } else {
+                    self.system
+                        .iter()
+                        .find(|apk| apk.name() == package)
+                        .ok_or(bad)?
+                        .modified_ms
+                };
+                Ok(Stamp {
+                    modified_ms,
+                    updated_ms: installed_ms,
+                })
+            })?;
         use crate::android::installd::DataRequest;
         let mut requests = Vec::with_capacity(self.system.len());
         for ((apk, &uid), entry) in self.system.iter().zip(&scan.ids.system).zip(&scan.entries) {
@@ -460,15 +487,15 @@ impl Product<'_> {
             first_install_ms: installed_ms,
             data: None,
         }));
-        let app = Installed {
+        let installed_app = Installed {
             name,
             first_install_ms: installed_ms,
             data: Some(pairs.next().ok_or(bad)?),
         };
-        let restrictions = restrictions(&system, &app)?;
+        let restrictions = restrictions(&system, &installed_app)?;
         // Reopen through the same parser used at launch before publication.
         let launch = super::package_state(&packages, &restrictions, name, version, target)?;
-        if launch.data != app.data
+        if launch.data != installed_app.data
             || !launch.package.stopped
             || launch.package.app_id as u32 != scan.ids.app
             || launch.package.first_install_time != installed_ms
@@ -476,7 +503,13 @@ impl Product<'_> {
         {
             return Err(bad.into());
         }
-        let info = app_info::application_info(manifest, &launch.package, 0, 0)?;
+        let info = app_info::application_info_with_libraries(
+            manifest,
+            &launch.package,
+            0,
+            0,
+            app.libraries.as_ref(),
+        )?;
         let list = super::package_list(&packages, &info, self.profile, &self.rules)?;
         Ok(PackageFiles {
             packages,
@@ -491,7 +524,7 @@ impl Scan<'_> {
         &self,
         read: impl FnMut(&str) -> io::Result<Option<String>>,
         system: &[ImageApk],
-        app: Application<'_>,
+        app: &Application<'_>,
         modules: impl Iterator<Item = &'static str>,
         stamp: impl FnMut(&str) -> io::Result<Stamp>,
     ) -> io::Result<Vec<u8>> {
@@ -505,7 +538,7 @@ impl Scan<'_> {
         &self,
         mut doc: Document,
         system: &[ImageApk],
-        app: Application<'_>,
+        app: &Application<'_>,
         modules: impl Iterator<Item = &'static str>,
         mut stamp: impl FnMut(&str) -> io::Result<Stamp>,
         mut domain_id: impl FnMut(&str) -> io::Result<[u8; 16]>,
@@ -568,7 +601,14 @@ impl Scan<'_> {
                     last_update_time: updated_ms,
                     stopped: true,
                 };
-                entry::start_package(&mut doc, m, &state, modified_ms, domain)?;
+                entry::start_package(
+                    &mut doc,
+                    m,
+                    &state,
+                    modified_ms,
+                    domain,
+                    app.libraries.as_ref(),
+                )?;
                 tables.package(&mut doc, identity)?;
             }
             doc.emit(0x33, b"package", &[])?;
@@ -687,11 +727,12 @@ pub(crate) fn compare_installation(
     let actual = scanned.document(
         version::start(&mut read)?,
         system,
-        Application {
+        &Application {
             inventory: &inventory,
             apk,
             signing: signing::admitted(apk, app)?,
             code: installed.code_path.to_owned(),
+            libraries: None,
         },
         modules.clone(),
         stamp,
@@ -707,11 +748,12 @@ pub(crate) fn compare_installation(
     let fresh = scanned.fresh_document(
         read,
         system,
-        Application {
+        &Application {
             inventory: &inventory,
             apk,
             signing: signing::admitted(apk, app)?,
             code: app_info::code_path(&m.package, &[1; 16], &[2; 16]),
+            libraries: None,
         },
         modules,
         stamp,

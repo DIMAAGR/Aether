@@ -19,17 +19,52 @@ const HEADER: &[u8] =
 const ARRAY_BYTES: u64 = 128 * 1024;
 const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
 
+// LiteIndexOptions of Icing r1 and the reference's default
+// IcingOptionsConfig.DEFAULT_INDEX_MERGE_SIZE. TermIdHitPair is nine bytes.
+const LITE_MERGE_BYTES: u64 = 1024 * 1024;
+const LITE_HIT_CAPACITY: u64 = 2 * (LITE_MERGE_BYTES / 9 + (u16::MAX as u64 / 5) * 10);
+const LITE_NODE_BYTES: u64 = 2 * LITE_HIT_CAPACITY * 4;
+const LITE_SUFFIX_BYTES: u64 = (1024 * 1024 * LITE_HIT_CAPACITY) / (100 * 1024);
+const GROW_ELEMENTS: u64 = 1 << 14; // IcingArrayStorage::kGrowElts
+
 const BITMAP_BLOCK: u64 = 4096; // IcingFlashBitmap::kGrowSize
 
 #[derive(Clone, Copy)]
 enum TrieFile {
     Header,
-    Array,
+    Array { requested: u64, max_file: u64 },
     Deleted { max_bytes: u64 },
 }
 
+impl TrieFile {
+    fn array(requested: u64, element_bytes: u64) -> Self {
+        Self::Array {
+            requested,
+            max_file: requested.next_multiple_of(GROW_ELEMENTS * element_bytes),
+        }
+    }
+
+    fn bitmap(bits: u64) -> Self {
+        // The four u32 header words precede complete u32 bitmap words.
+        Self::Deleted {
+            max_bytes: (16 + bits.div_ceil(32) * 4).next_multiple_of(BITMAP_BLOCK),
+        }
+    }
+}
+
 fn trie_file(path: &[u8]) -> Option<TrieFile> {
-    let path = path.strip_prefix(b"/data/system_ce/0/appsearch/icing/document_dir/")?;
+    let path = path.strip_prefix(b"/data/system_ce/0/appsearch/icing/")?;
+    if let Some(suffix) = path.strip_prefix(b"index_dir/idx/lite.lexicon.") {
+        return match suffix {
+            b"h" => Some(TrieFile::Header),
+            b"n" | b"x" => Some(TrieFile::array(LITE_NODE_BYTES, 4)),
+            b"s" => Some(TrieFile::array(LITE_SUFFIX_BYTES, 1)),
+            // Value size zero, including the index at the end of a suffix.
+            b"deleted" => Some(TrieFile::bitmap(LITE_SUFFIX_BYTES + 1)),
+            _ => None,
+        };
+    }
+    let path = path.strip_prefix(b"document_dir/")?;
     let (tail, id_bytes) = if let Some(tail) = path.strip_prefix(b"namespace_mapper/") {
         (tail, 2) // NamespaceId
     } else {
@@ -37,13 +72,12 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
     };
     match tail.strip_prefix(b"key_mapper_dir/key_mapper.")? {
         b"h" => Some(TrieFile::Header),
-        b"n" | b"x" | b"s" => Some(TrieFile::Array),
+        b"n" | b"x" => Some(TrieFile::array(ARRAY_BYTES, 4)),
+        b"s" => Some(TrieFile::array(ARRAY_BYTES, 1)),
         b"deleted" => {
             // One bit per value (terminated suffix plus id), after four u32s.
             let bits = ARRAY_BYTES / (id_bytes + 1);
-            Some(TrieFile::Deleted {
-                max_bytes: (16 + bits.div_ceil(8)).next_multiple_of(BITMAP_BLOCK),
-            })
+            Some(TrieFile::bitmap(bits))
         }
         _ => None,
     }
@@ -80,7 +114,7 @@ impl Index {
         if path == PATH {
             return self.recovery_granted;
         }
-        // Only the three mappers of the unlocked system user's document store.
+        // Only the observed mappers and lite lexicon of the unlocked user.
         const PREFIX: &[u8] =
             b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.";
         self.search_granted
@@ -100,10 +134,17 @@ impl Index {
             let Some(pin) = weak.upgrade() else {
                 continue;
             };
-            if matches!(pin.format, IndexFormat::IcingArray { .. }) {
+            if let IndexFormat::IcingArray { max_file, .. } = pin.format {
                 if length < file.metadata().map_err(host)?.len()
-                    || length > pin.end
+                    || length > max_file
                     || length % PAGE != 0
+                {
+                    return Err(EBUSY);
+                }
+            } else if let IndexFormat::IcingBitmap { max_file } = pin.format {
+                if length < file.metadata().map_err(host)?.len()
+                    || length > max_file
+                    || length % BITMAP_BLOCK != 0
                 {
                     return Err(EBUSY);
                 }
@@ -161,7 +202,7 @@ impl Volume {
                 Some(TrieFile::Header) => metadata.len() != PAGE,
                 Some(TrieFile::Deleted { max_bytes }) =>
                     metadata.len() == 0 || metadata.len() > max_bytes || metadata.len() % BITMAP_BLOCK != 0,
-                Some(TrieFile::Array) => metadata.len() > ARRAY_BYTES || metadata.len() % PAGE != 0,
+                Some(TrieFile::Array { max_file, .. }) => metadata.len() > max_file || metadata.len() % PAGE != 0,
                 None => metadata.len() == 0 && path != HEADER,
             }
             || entry.metadata.dev() != key.0
@@ -193,13 +234,20 @@ impl Volume {
             state.inode = key;
         }
         let lease = state.writer(&self.root)?;
-        if matches!(trie, Some(TrieFile::Array)) {
+        if let Some(TrieFile::Array {
+            requested,
+            max_file,
+        }) = trie
+        {
+            let mapped = requested.next_multiple_of(PAGE);
             return Ok(state.pin(
                 key,
                 lease,
-                ARRAY_BYTES,
+                mapped,
                 IndexFormat::IcingArray {
-                    backed: metadata.len(),
+                    backed: metadata.len().min(mapped),
+                    requested,
+                    max_file,
                 },
             ));
         }
@@ -208,6 +256,10 @@ impl Volume {
         }
         let format = if wal {
             IndexFormat::Wal
+        } else if let Some(TrieFile::Deleted { max_bytes }) = trie {
+            IndexFormat::IcingBitmap {
+                max_file: max_bytes,
+            }
         } else {
             IndexFormat::Icing
         };
@@ -344,7 +396,7 @@ impl Descriptors {
     pub(in crate::subsystems::linux) fn resized_search_array(&self, fd: i32) -> Option<(u64, u64)> {
         if !matches!(
             trie_file(&self.opened.get(&fd)?.name),
-            Some(TrieFile::Array)
+            Some(TrieFile::Array { .. })
         ) || !self.volume.as_ref()?.recovery.borrow().search_granted
         {
             return None;

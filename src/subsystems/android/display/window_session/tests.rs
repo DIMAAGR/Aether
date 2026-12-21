@@ -774,11 +774,11 @@ fn centered_dialog() -> LayoutParams {
 fn dialog_keeps_client_buffer_and_display_coordinates_separate() {
     let mut attrs = centered_dialog();
     let screen = DisplayConfiguration::new(801, 603, 240).unwrap();
-    let first = dialog::geometry(&attrs, screen, 1., None).unwrap();
+    let first = dialog::geometry(&attrs, screen, 1., None, None).unwrap();
     assert_eq!(first.frame, whole([801, 603]));
     assert_eq!(first.surface_origin, [-7, -4]);
     assert_eq!(first.buffer_size, [811, 609]);
-    let g = dialog::geometry(&attrs, screen, 0.75, Some([402, 201])).unwrap();
+    let g = dialog::geometry(&attrs, screen, 0.75, None, Some([402, 201])).unwrap();
     assert_eq!(
         g.frame,
         Rect {
@@ -803,7 +803,7 @@ fn dialog_keeps_client_buffer_and_display_coordinates_separate() {
     attrs.width = -1;
     attrs.y = -500;
     attrs.flags = 0;
-    let g = dialog::geometry(&attrs, screen, 1., Some([90, 101])).unwrap();
+    let g = dialog::geometry(&attrs, screen, 1., None, Some([90, 101])).unwrap();
     assert_eq!(g.frame, whole([801, 101]));
     assert_eq!(g.dim, 0.);
 }
@@ -811,10 +811,11 @@ fn dialog_keeps_client_buffer_and_display_coordinates_separate() {
 #[test]
 fn dialog_rejects_invalid_geometry_without_acquiring_a_surface() {
     let mut attrs = centered_dialog();
-    let valid = |a: &LayoutParams| dialog::geometry(a, display(), 1., Some([200, 301])).is_some();
+    let valid =
+        |a: &LayoutParams| dialog::geometry(a, display(), 1., None, Some([200, 301])).is_some();
     assert!(valid(&attrs));
-    assert!(dialog::geometry(&attrs, display(), f32::NAN, None).is_none());
-    assert!(dialog::geometry(&attrs, display(), 1., Some([0, 40])).is_none());
+    assert!(dialog::geometry(&attrs, display(), f32::NAN, None, None).is_none());
+    assert!(dialog::geometry(&attrs, display(), 1., None, Some([0, 40])).is_none());
     attrs.dim_amount = f32::NAN;
     assert!(!valid(&attrs));
     attrs.dim_amount = 1.1;
@@ -931,6 +932,86 @@ fn attached_dropdown_uses_its_parent_window_not_the_activity_token() {
     b.call(FINISH_DRAWING, &modal_request("64"));
     assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
     assert!(!b.windows.permits_input(&b.windows.scene().windows[1]));
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+}
+
+#[test]
+fn attached_dropdown_uses_the_resized_base_frame() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let base_channel = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    assert_eq!(exception(&base_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &received("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    let (mut bytes, objects) = received("70");
+    let attrs = objects[0] as usize + 28 + 4;
+    let tail = bytes.len() - 24;
+    for (at, value) in [
+        (attrs, 1080i32),
+        (attrs + 4, 1640),
+        (attrs + 36, 0x33),
+        (tail, 1080),
+        (tail + 4, 1640),
+        (tail + 16, 3),
+    ] {
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    assert!(
+        b.call(RELAYOUT_ASYNC, &(bytes, objects))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    assert_eq!(
+        b.sessions.windows[0].layout.unwrap().frame,
+        whole([1080, 1640])
+    );
+    assert_eq!(b.windows.scene().windows[0].region, [0, 0, 1080, 1640]);
+
+    let (mut outside, objects) = dropdown("54", WINDOW);
+    let start = objects[1] as usize - 76;
+    outside[start + 12..start + 16].copy_from_slice(&1700i32.to_le_bytes());
+    let next = b.next_node;
+    assert_eq!(
+        exception(&b.call(ADD_TO_DISPLAY_AS_USER, &(outside, objects))),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(b.next_node, next);
+    assert_ne!(
+        exception(&b.call(ADD_TO_DISPLAY_AS_USER, &dropdown("54", WINDOW + 1))),
+        0
+    );
+
+    let added = b.call(ADD_TO_DISPLAY_AS_USER, &dropdown("54", WINDOW));
+    assert_eq!(exception(&added), 0);
+    let bytes = &added.parcel.bytes;
+    assert_eq!(
+        bytes[bytes.len() - 24..bytes.len() - 8],
+        [0i32, 0, 1080, 1640].map(i32::to_le_bytes).concat()
+    );
+    let (mut outside, objects) = dropdown("61", WINDOW);
+    let start = objects[1] as usize - 76;
+    outside[start + 12..start + 16].copy_from_slice(&1500i32.to_le_bytes());
+    assert_eq!(
+        exception(&b.call(RELAYOUT, &(outside, objects))),
+        EX_UNSUPPORTED_OPERATION
+    );
+    let layout = b.call(RELAYOUT, &dropdown("61", WINDOW));
+    assert_eq!(exception(&layout), 0);
+    assert_eq!(
+        layout.parcel.bytes[64..80],
+        [0i32, 0, 1080, 1640].map(i32::to_le_bytes).concat()
+    );
+    assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [515, 294]);
+    b.call(FINISH_DRAWING, &modal_request("64"));
+    let scene = b.windows.scene();
+    let (top, _) = scene.dialog(&scene.windows[1]).unwrap();
+    assert!(b.windows.permits_input(top));
     assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
     assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
 }
@@ -1088,7 +1169,7 @@ fn anchored_geometry_limits_the_frame_and_offsets_the_shadow() {
         right: 21,
         bottom: 21,
     };
-    let geometry = |a: &LayoutParams| dialog::geometry(a, display(), 1., Some([515, 294]));
+    let geometry = |a: &LayoutParams| dialog::geometry(a, display(), 1., None, Some([515, 294]));
     let g = geometry(&a).unwrap();
     assert_eq!(g.buffer_size, [557, 336]);
     assert_eq!(g.surface_origin, [518, 104]);

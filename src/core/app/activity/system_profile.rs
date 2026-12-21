@@ -176,6 +176,85 @@ pub(super) fn platform_rules(
     Ok(collector)
 }
 
+/// Every additional configuration document would need its own reviewed
+/// product inventory. The base snapshot contains no configuration trees.
+fn base_without_library_config(manifest: &str) -> io::Result<()> {
+    fn config_path(path: &str) -> bool {
+        let segments: Vec<_> = path.split('/').collect();
+        !path.starts_with('/')
+            || segments
+                .iter()
+                .skip(1)
+                .any(|name| matches!(*name, "" | "." | ".."))
+            || segments
+                .windows(2)
+                .any(|pair| pair[0] == "etc" && matches!(pair[1], "permissions" | "sysconfig"))
+    }
+    if manifest.is_empty() {
+        return Err(BAD.into());
+    }
+    for row in manifest.lines() {
+        let fields: Vec<_> = row.split_ascii_whitespace().collect();
+        let paths = match fields.as_slice() {
+            ["dir", _]
+            | ["dir", _, _, _]
+            | ["dir", _, _, _, _]
+            | ["file", _, _]
+            | ["file", _, _, _, _]
+            | ["file", _, _, _, _, _]
+            | ["fs", _, _] => &fields[1..2],
+            ["alias", _, _] => &fields[1..3],
+            _ => return Err(BAD.into()),
+        };
+        if paths.iter().any(|path| config_path(path)) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "configuração de bibliotecas fora do inventário fixado",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn check_library_config(snapshot: &File) -> io::Result<()> {
+    let file = source(snapshot, "/manifest.txt")?;
+    let before = file.metadata()?;
+    let mut text = String::new();
+    (&file).take(1024 * 1024 + 1).read_to_string(&mut text)?;
+    if text.len() > 1024 * 1024 {
+        return Err(BAD.into());
+    }
+    private_files::same_version(&before, &file.metadata()?)?;
+    base_without_library_config(&text)
+}
+
+pub(super) fn resolve_optional_libraries(
+    manifest: &crate::android::package::Manifest,
+    image: &[crate::android::package::settings::ImageApk],
+) -> io::Result<Option<crate::android::package::system_config::AbsentOptionalLibraries>> {
+    use crate::android::package::system_config::Partition;
+    if !manifest.has_requested_java_libraries() {
+        return Ok(None);
+    }
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let snapshot = package_cache::directory(&base.join("differential/aet-029/property-snapshot"))?;
+    check_library_config(&snapshot)?;
+    packages().ok_or(BAD)?;
+    let mut rules = platform_rules(false)?;
+    for directory in ["/etc/permissions/", "/etc/sysconfig/"] {
+        for xml in role_apex::documents(&base.join("store"), directory)? {
+            rules.read(&xml, Partition::Device)?;
+        }
+    }
+    let mut provided = Vec::new();
+    for apk in image {
+        provided.extend(apk.provided_java_library_names()?);
+    }
+    rules
+        .resolve_absent_optional_libraries(manifest, &provided)
+        .map(Some)
+}
+
 // Only the first hasSystemFeature needs the device state and APEX XML.
 // Reuse the platform rules if permission installation already needed them.
 pub(super) fn features(
@@ -481,6 +560,23 @@ pub(super) fn installation_image() -> io::Result<Vec<crate::android::package::se
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optional_libraries_require_a_reviewed_configuration_inventory() {
+        assert!(
+            base_without_library_config("dir /system/lib64\nfile /system/lib64/a.so digest\n")
+                .is_ok()
+        );
+        for manifest in [
+            "dir /system/etc/permissions\n",
+            "file /vendor/etc/sysconfig/o.xml digest\n",
+            "alias /system/lib64/a /product/etc/permissions/a.xml\n",
+            "file /apex/x/etc/../etc/permissions/a.xml digest\n",
+            "unknown /system/lib64/a.so digest\n",
+            "",
+        ] {
+            assert!(base_without_library_config(manifest).is_err(), "{manifest}");
+        }
+    }
     #[test]
     #[ignore = "requires the pinned AOSP system image"]
     fn settings_provider_matches_the_captured_holder() -> io::Result<()> {

@@ -197,6 +197,15 @@ struct Layout {
 }
 
 impl Window {
+    fn dialog_parent_frame(&self) -> Option<Rect> {
+        let layout = self.layout?;
+        (self.shown
+            && self.background.is_none()
+            && self.dialog.is_none()
+            && layout.frame == whole(layout.extent))
+        .then_some(layout.frame)
+    }
+
     fn renew_surface(&mut self, compositor: &mut Compositor<'_, '_>) -> Result<(), Refusal> {
         let composer = compositor.node()?;
         let windows = &mut compositor.windows;
@@ -233,6 +242,7 @@ impl Window {
                 extent,
                 panel: self.dialog.is_some(),
                 dialog: self.dialog,
+                managed_popup: None,
                 package: self.package.clone(),
                 occlusion: 0,
                 // No WindowInfo listener holds handles in this regime: the
@@ -775,20 +785,21 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     })
             })
             .and_then(|base| {
-                if attached
-                    && (params.token != Binder::Handle(base.client)
-                        || base.layout?.frame
-                            != whole(scene::app_extent(compositor.display, 1. / process.factor)?))
-                {
+                let parent = base.dialog_parent_frame()?;
+                if attached && params.token != Binder::Handle(base.client) {
                     return None;
                 }
                 if !dialog::supported(&params) {
                     return None;
                 }
-                Some(
-                    dialog::geometry(&params, compositor.display, process.factor, None)?
-                        .projection(base.app.surface),
-                )
+                let geometry = dialog::geometry(
+                    &params,
+                    compositor.display,
+                    process.factor,
+                    Some(parent),
+                    None,
+                )?;
+                Some((geometry.projection(base.app.surface), parent))
             });
         if params.kind != TYPE_BASE_APPLICATION && dialog.is_none() {
             // Only numeric policy inputs. Never echo a window title, app
@@ -805,10 +816,16 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     params.format,
                     params.dim_amount,
                     params.surface_insets,
-                    dialog::geometry(&params, compositor.display, process.factor, None),
+                    dialog::geometry(&params, compositor.display, process.factor, None, None),
                 ),
             ));
         }
+        let attached_frame = if attached {
+            dialog.map(|(_, parent)| parent)
+        } else {
+            None
+        };
+        let dialog = dialog.map(|(dialog, _)| dialog);
         if self.windows.iter().any(|window| {
             window.client == client
                 || (window.pid == pid
@@ -896,7 +913,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 },
             &channel,
             &insets,
-            attached.then(|| scaled(whole([screen.width as i32, screen.height as i32]), inverse)),
+            attached_frame,
             1.0,
         );
         self.windows.push(window);
@@ -925,11 +942,27 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let _last_sync = request.i32().map_err(malformed)?;
         finish(request)?;
         let screen = compositor.display;
-        let window = self
+        let index = self
             .windows
-            .iter_mut()
-            .find(|w| w.session == session && w.client == client)
+            .iter()
+            .position(|w| w.session == session && w.client == client)
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+        let window = &self.windows[index];
+        let parent_frame = window
+            .dialog
+            .map(|dialog| {
+                self.windows
+                    .iter()
+                    .find(|base| {
+                        base.app.surface == dialog.base
+                            && (base.session, base.uid, base.pid)
+                                == (window.session, window.uid, window.pid)
+                    })
+                    .and_then(Window::dialog_parent_frame)
+                    .ok_or_else(|| refused(EX_ILLEGAL_STATE, "inactive parent layout"))
+            })
+            .transpose()?;
+        let window = &mut self.windows[index];
         let process = self
             .processes
             .iter()
@@ -1021,8 +1054,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         .as_ref()
                         .or(window.dialog_params.as_deref())
                         .ok_or_else(|| refused(EX_ILLEGAL_STATE, "missing dialog parameters"))?;
-                    let geometry = dialog::geometry(attrs, screen, window.factor, Some(requested))
-                        .ok_or_else(|| refused(EX_UNSUPPORTED_OPERATION, "dialog bounds"))?;
+                    let geometry = dialog::geometry(
+                        attrs,
+                        screen,
+                        window.factor,
+                        parent_frame,
+                        Some(requested),
+                    )
+                    .ok_or_else(|| refused(EX_UNSUPPORTED_OPERATION, "dialog bounds"))?;
                     let projected = geometry.projection(dialog.base);
                     let [w, h] = geometry.buffer_size;
                     if !(1..=16384).contains(&w)
@@ -1088,7 +1127,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 } else {
                     whole(full)
                 },
-                attached_frame: attached.then(|| whole(full)),
+                attached_frame: if attached { parent_frame } else { None },
                 parent_frame: Rect::default(),
                 compat_scale: 1.0,
             },
@@ -1132,6 +1171,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .iter_mut()
                     .find(|w| {
                         w.app.surface == dialog.base
+                            && (w.session, w.uid, w.pid) == (window.session, window.uid, window.pid)
+                            && w.dialog_parent_frame().is_some_and(|parent| {
+                                layout.frame.left >= parent.left
+                                    && layout.frame.top >= parent.top
+                                    && layout.frame.right <= parent.right
+                                    && layout.frame.bottom <= parent.bottom
+                            })
                             && compositor.presented_base == Some(dialog.base)
                             && compositor.windows.scene().latched == Some(dialog.base)
                             && compositor.windows.scene().windows.iter().any(|item| {

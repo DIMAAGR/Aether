@@ -5,6 +5,8 @@
 //! Android é usado.
 
 use super::axml::{self, Attribute, Event, Value};
+use super::search::{SearchDeclarations, SearchMetadata};
+use std::io;
 
 const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
 const MAX_DEPTH: usize = 64;
@@ -23,9 +25,13 @@ pub(super) const DIRECT_BOOT_AWARE: AndroidAttr = AndroidAttr {
     name: "directBootAware",
     id: 0x0101_0505,
 };
-const NAME: AndroidAttr = AndroidAttr {
+pub(super) const NAME: AndroidAttr = AndroidAttr {
     name: "name",
     id: 0x0101_0003,
+};
+const REQUIRED: AndroidAttr = AndroidAttr {
+    name: "required",
+    id: 0x0101_028e,
 };
 const VERSION_CODE: AndroidAttr = AndroidAttr {
     name: "versionCode",
@@ -118,8 +124,13 @@ pub(super) struct Declared {
     /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
     /// answers depend on it.
     pub(super) application_metadata: bool,
+    /// Exact search metadata, aligned with the parsed activity declarations.
+    /// An absent projection cannot establish the absence of a searchable.
+    pub(super) search: Option<SearchDeclarations>,
     pub(super) has_migration: bool,
     pub(super) has_library_process_or_property: bool,
+    pub(super) requested_java_libraries: Vec<Vec<Attribute>>,
+    pub(super) provided_java_libraries: Vec<Vec<Attribute>>,
     pub(super) auto_verify: bool,
     pub(super) permission_tree: bool,
     pub(super) partially_direct_boot_aware: bool,
@@ -135,6 +146,86 @@ pub(super) struct Declared {
     /// `<permission>` declarations.
     pub(super) permissions: Vec<Vec<Attribute>>,
     pub(super) unmodelled: Vec<String>,
+}
+
+/// Literal Java shared-library request from an application manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct UsesJavaLibrary {
+    pub(crate) name: String,
+    pub(crate) required: bool,
+}
+
+fn library_name(attributes: &[Attribute]) -> io::Result<String> {
+    let Some(Value::Str(name)) = find(attributes, NAME) else {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "nome literal de biblioteca Java ausente",
+        ));
+    };
+    if name.is_empty()
+        || name.len() > 255
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "nome de biblioteca Java fora do perfil",
+        ));
+    }
+    Ok(name.clone())
+}
+
+impl Manifest {
+    pub(crate) fn has_requested_java_libraries(&self) -> bool {
+        !self.declared.requested_java_libraries.is_empty()
+    }
+
+    /// ParsingPackageUtils defaults required to true and upgrades a duplicate
+    /// optional declaration to required. Preserve first declaration order.
+    pub(super) fn requested_java_libraries(&self) -> io::Result<Vec<UsesJavaLibrary>> {
+        let mut result: Vec<UsesJavaLibrary> = Vec::new();
+        for attributes in &self.declared.requested_java_libraries {
+            let name = library_name(attributes)?;
+            let required = match find(attributes, REQUIRED) {
+                None => true,
+                Some(Value::Bool(required)) => *required,
+                _ => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "atributo required de biblioteca Java inválido",
+                    ));
+                }
+            };
+            let count = 1 + usize::from(find(attributes, REQUIRED).is_some());
+            if attributes.len() != count {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "atributos de biblioteca Java não modelados",
+                ));
+            }
+            if let Some(existing) = result.iter_mut().find(|entry| entry.name == name) {
+                existing.required |= required;
+            } else {
+                result.push(UsesJavaLibrary { name, required });
+            }
+        }
+        Ok(result)
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(super) fn provided_java_library_names(&self) -> io::Result<Vec<String>> {
+        self.declared
+            .provided_java_libraries
+            .iter()
+            .map(|attributes| {
+                if attributes.len() != 1 {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                library_name(attributes)
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -221,6 +312,7 @@ fn parse_as(
     let mut package = None;
     let mut stack: Vec<String> = Vec::new();
     let mut activity: Option<ActivityDeclaration> = None;
+    let mut activity_search = SearchMetadata::empty();
     let mut activity_is_launcher = false;
     let mut launcher_attrs = None;
     let mut explicit_attrs = None;
@@ -363,6 +455,10 @@ fn parse_as(
                             return Err("mais de um <application>".into());
                         }
                         manifest.declared.application = Some(attributes.clone());
+                        manifest.declared.search = Some(SearchDeclarations {
+                            application: SearchMetadata::empty(),
+                            activities: Vec::new(),
+                        });
                         manifest.processes.extend(string(attributes, PROCESS));
                     }
                     (Some("manifest"), "supports-screens") => {
@@ -370,12 +466,35 @@ fn parse_as(
                     }
                     (Some("application"), "meta-data") if stack.len() == 2 => {
                         manifest.declared.application_metadata = true;
+                        manifest
+                            .declared
+                            .search
+                            .as_mut()
+                            .ok_or("metadata sem aplicação")?
+                            .application
+                            .observe(attributes);
                     }
-                    (
-                        Some("application"),
-                        "property" | "uses-library" | "library" | "processes",
-                    ) if stack.len() == 2 => {
+                    (Some("application"), "uses-library") if stack.len() == 2 => {
+                        manifest
+                            .declared
+                            .requested_java_libraries
+                            .push(attributes.clone());
+                    }
+                    (Some("application"), "library") if stack.len() == 2 => {
+                        manifest
+                            .declared
+                            .provided_java_libraries
+                            .push(attributes.clone());
                         manifest.declared.has_library_process_or_property = true;
+                    }
+                    (Some("application"), "property" | "processes") if stack.len() == 2 => {
+                        manifest.declared.has_library_process_or_property = true;
+                    }
+                    (Some("uses-library" | "library"), child) if stack.len() == 3 => {
+                        manifest
+                            .declared
+                            .unmodelled
+                            .push(format!("<shared-library>/<{child}>"));
                     }
                     (Some("application"), "profileable") if stack.len() == 2 => {
                         manifest.declared.profileable.push(attributes.clone());
@@ -439,10 +558,14 @@ fn parse_as(
                             enabled: !matches!(find(attributes, ENABLED), Some(Value::Bool(false))),
                             target_activity: string(attributes, TARGET_ACTIVITY),
                         });
+                        activity_search = SearchMetadata::empty();
                         activity_is_launcher = false;
                         launcher_attrs = Some(attributes);
                         explicit_attrs = Some(attributes);
                         seen_filter = false;
+                    }
+                    (Some("activity" | "activity-alias"), "meta-data") if stack.len() == 3 => {
+                        activity_search.observe(attributes);
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
                         let auto = AndroidAttr {
@@ -510,6 +633,16 @@ fn parse_as(
                                 targets.push(attrs);
                             }
                             manifest.activity_declarations.push(declaration);
+                            manifest
+                                .declared
+                                .search
+                                .as_mut()
+                                .ok_or("atividade sem aplicação")?
+                                .activities
+                                .push(std::mem::replace(
+                                    &mut activity_search,
+                                    SearchMetadata::empty(),
+                                ));
                         }
                     }
                     _ => {}
@@ -686,6 +819,191 @@ mod tests {
         assert_eq!(qualify("dev.app", "other.pkg.Main"), "other.pkg.Main");
     }
 
+    #[test]
+    fn search_metadata_is_projected_by_its_exact_name_and_component_scope() {
+        use super::super::search::SearchLookup;
+
+        let component = |name, children| {
+            E(
+                "activity",
+                vec![("name", V::S(name)), ("exported", V::B(false))],
+                children,
+            )
+        };
+        let root = E(
+            "manifest",
+            vec![],
+            vec![E(
+                "application",
+                vec![],
+                vec![
+                    E(
+                        "meta-data",
+                        vec![("name", V::S("unrelated.app")), ("value", V::B(true))],
+                        vec![],
+                    ),
+                    component(".Plain", vec![]),
+                    component(
+                        ".SearchWithoutMetadata",
+                        vec![E(
+                            "intent-filter",
+                            vec![],
+                            vec![E(
+                                "action",
+                                vec![("name", V::S("android.intent.action.SEARCH"))],
+                                vec![],
+                            )],
+                        )],
+                    ),
+                    component(
+                        ".Searchable",
+                        vec![E(
+                            "meta-data",
+                            vec![
+                                ("name", V::S("android.app.searchable")),
+                                ("resource", V::R(0x7f02_0000)),
+                            ],
+                            vec![],
+                        )],
+                    ),
+                    component(
+                        ".DefaultSearch",
+                        vec![E(
+                            "meta-data",
+                            vec![
+                                ("name", V::S("android.app.default_searchable")),
+                                ("value", V::S(".Searchable")),
+                            ],
+                            vec![],
+                        )],
+                    ),
+                    E(
+                        "activity-alias",
+                        vec![
+                            ("name", V::S(".Alias")),
+                            ("targetActivity", V::S(".Searchable")),
+                            ("exported", V::B(false)),
+                        ],
+                        vec![],
+                    ),
+                    component(
+                        ".Unknown",
+                        vec![E(
+                            "meta-data",
+                            vec![("name", V::R(0x7f01_0000)), ("value", V::S(".Searchable"))],
+                            vec![],
+                        )],
+                    ),
+                    E(
+                        "provider",
+                        vec![
+                            ("name", V::S(".Content")),
+                            ("authorities", V::S("dev.search.data")),
+                            ("exported", V::B(false)),
+                        ],
+                        vec![E(
+                            "meta-data",
+                            vec![
+                                ("name", V::S("android.app.default_searchable")),
+                                ("value", V::S(".Searchable")),
+                            ],
+                            vec![],
+                        )],
+                    ),
+                ],
+            )],
+        );
+        let manifest = parse(&compile(&root, "dev.search")).unwrap();
+        assert!(manifest.declared.application_metadata);
+        assert_eq!(manifest.activities, 6);
+        let declarations = manifest.declared.search.as_ref().unwrap();
+        for (class, expected) in [
+            ("Plain", SearchLookup::NoSearchable),
+            ("SearchWithoutMetadata", SearchLookup::NoSearchable),
+            ("Searchable", SearchLookup::RequiresMetadata),
+            ("DefaultSearch", SearchLookup::RequiresMetadata),
+            ("Alias", SearchLookup::NoSearchable),
+            ("Unknown", SearchLookup::Unknown),
+            ("Missing", SearchLookup::MissingComponent),
+        ] {
+            assert_eq!(
+                declarations.lookup(&manifest, &format!("dev.search.{class}")),
+                expected,
+                "{class}"
+            );
+        }
+        assert!(Manifest::default().declared.search.is_none());
+    }
+
+    #[test]
+    fn application_search_default_and_local_metadata_keep_distinct_scope() {
+        use super::super::search::SearchLookup;
+
+        let meta = |name, value| {
+            E(
+                "meta-data",
+                vec![("name", V::S(name)), ("value", V::S(value))],
+                vec![],
+            )
+        };
+        let activity = |name, metadata| {
+            E(
+                "activity",
+                vec![("name", V::S(name)), ("exported", V::B(false))],
+                metadata,
+            )
+        };
+        let root = E(
+            "manifest",
+            vec![],
+            vec![E(
+                "application",
+                vec![],
+                vec![
+                    meta("android.app.default_searchable", ".Target"),
+                    activity(
+                        ".Target",
+                        vec![E(
+                            "meta-data",
+                            vec![
+                                ("name", V::S("android.app.searchable")),
+                                ("resource", V::R(0x7f02_0000)),
+                            ],
+                            vec![],
+                        )],
+                    ),
+                    activity(".Inherited", vec![]),
+                    activity(
+                        ".Deprecated",
+                        vec![meta("android.app.default_searchable", "*")],
+                    ),
+                    activity(
+                        ".Duplicate",
+                        vec![
+                            meta("android.app.default_searchable", ".Target"),
+                            meta("android.app.default_searchable", ".Missing"),
+                        ],
+                    ),
+                ],
+            )],
+        );
+        let manifest = parse(&compile(&root, "dev.search")).unwrap();
+        assert!(manifest.declared.application_metadata);
+        let declarations = manifest.declared.search.as_ref().unwrap();
+        assert_eq!(
+            declarations.lookup(&manifest, "dev.search.Inherited"),
+            SearchLookup::RequiresMetadata
+        );
+        assert_eq!(
+            declarations.lookup(&manifest, "dev.search.Deprecated"),
+            SearchLookup::NoSearchable
+        );
+        assert_eq!(
+            declarations.lookup(&manifest, "dev.search.Duplicate"),
+            SearchLookup::Unknown
+        );
+    }
+
     enum V {
         S(&'static str),
         B(bool),
@@ -696,7 +1014,7 @@ mod tests {
     // A tree element: name, android: attributes, children.
     struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
 
-    const IDS: [(&str, u32); 15] = [
+    const IDS: [(&str, u32); 16] = [
         ("theme", 0x0101_0000),
         ("label", 0x0101_0001),
         ("configChanges", 0x0101_001f),
@@ -711,6 +1029,7 @@ mod tests {
         ("versionCode", 0x0101_021b),
         ("authorities", 0x0101_0018),
         ("value", 0x0101_0024),
+        ("resource", 0x0101_0025),
         ("package", 0),
     ];
 

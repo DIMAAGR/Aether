@@ -15,6 +15,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+pub(crate) use super::search::SearchLookup;
 use super::{
     Manifest,
     app_info::{self, PackageState},
@@ -123,6 +124,34 @@ fn unanswered(reason: impl Into<String>) -> Refusal {
 }
 
 impl PackageAuthority {
+    /// Classify search metadata of the admitted caller's own component.
+    /// The activity authority must verify the live process and its CE grant
+    /// before projecting a Binder response. No Search service is offered yet.
+    #[allow(
+        dead_code,
+        reason = "model of G10.3b; Search is not offered before a measured consumer"
+    )]
+    pub(crate) fn own_searchability(
+        &self,
+        uid: u32,
+        package: &str,
+        class: &str,
+    ) -> io::Result<SearchLookup> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        if !(FIRST_APPLICATION_UID..20_000).contains(&uid) {
+            return Err(denied());
+        }
+        let installed = self.own(uid, package).map_err(|_| denied())?;
+        Ok(installed
+            .manifest
+            .declared
+            .search
+            .as_ref()
+            .map_or(SearchLookup::Unknown, |search| {
+                search.lookup(&installed.manifest, class)
+            }))
+    }
+
     pub(crate) fn private_activity(
         &self,
         app: &parcel_info::ApplicationInfo,
@@ -643,6 +672,44 @@ mod tests {
             .collect();
         // G5 excludes notifyDexLoad (oneway). G10 counts component lookups without payloads.
         assert_eq!(answered, expected);
+    }
+
+    #[test]
+    fn own_search_model_refuses_foreign_identities_and_preserves_absence() {
+        let mut owner = authority(Default::default());
+        let manifest = &owner.packages[0].manifest;
+        let package = manifest.package.clone();
+        let class = manifest.launcher_activity.clone().unwrap();
+        assert_eq!(
+            owner.own_searchability(UID, &package, &class).unwrap(),
+            SearchLookup::NoSearchable
+        );
+        assert_eq!(
+            owner
+                .own_searchability(UID, &package, "dev.aether.probes.counter.Missing")
+                .unwrap(),
+            SearchLookup::MissingComponent
+        );
+        for (uid, name) in [
+            (UID, "dev.other.app"),
+            (UID + 1, package.as_str()),
+            (UID + 100_000, package.as_str()),
+        ] {
+            assert_eq!(
+                owner
+                    .own_searchability(uid, name, &class)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::PermissionDenied
+            );
+        }
+        owner.packages[0].manifest.declared.search = None;
+        assert_eq!(
+            owner.own_searchability(UID, &package, &class).unwrap(),
+            SearchLookup::Unknown
+        );
+        // Without an offer, the pure model does not add a package Binder transaction.
+        assert_eq!(owner.reply_flags(NODE, 1), STATUS_CODE);
     }
 
     #[test]

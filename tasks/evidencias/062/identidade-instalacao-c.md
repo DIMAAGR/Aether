@@ -46,3 +46,30 @@ A projeção prepara apenas os contratos já disponíveis e não é uma prova de
 | `231042.wsLmKU0G` | `cargo clippy --release --all-targets -- -D warnings` | exit 0 |
 
 Os quatro testes novos de schema, metadata física, igualdade de modelo de sessão e `fresh_settings_origin_requires_the_exact_volume_and_no_competing_xml` constam individualmente como `ok`. A prova CLI aguarda build 92.
+
+## Build 92 · Prova CLI integrada dos recortes 3A e 3B
+
+Revisão `02fb849e`, CLI `0.10.15`, SHA-256 `e71ca19cb20107b3d70e2a4e7a16273c59f4152d48b178fda9b43f5c4baed389`. Darwin 27.0 ARM64, JDK 25, SDK Build Tools 36.1.0. A fixture legada do build 91 continua intacta; nova fixture própria `org.example.aet062.p8d00e4d37e`, APK SHA-256 `497974f0419a38e1255b1a5e3a0d5ee120645a219d306c92513470d594116193`, certificado v3 `a6932c42c4c833fc9668a1c92ad3f4d01974c561b9e72b7a7df4fa4ae259b3de`. A identidade nova, distinta do AETP1, tem volume próprio e `AETP2` com `10009 v3 native-fresh-r1` constatados no controle. Nenhum APK guest foi lançado.
+
+```sh
+aet062_mask=$(umask)
+~/.local/share/aether-context-tools/bin/evidence-run /bin/sh -c 'umask "$1"; shift; exec "$@"' sh "$aet062_mask" python3 -B tasks/evidencias/062/identity_cases.py target/release/aether
+```
+
+Lote fixado `20261221-021422-8d00e4d37e` em `target/differential/suites/aet-169/`, evidence-run `231422.Tysbl36n`, **9/9**, exit 0. A fixação conserva a segunda fixture própria para próximos recortes. Resultados de subcomandos nos arquivos originais de stdout/stderr/exit do lote:
+
+| Caso | Resultado observado |
+|---|---|
+| Legado AETP1 | Lista 0, mesma linha pendente; `--verify` 3, `recibo legado requer migração explícita da origem de Settings`; instalação sem alterações. |
+| Segunda fixture | Duas versões e signatários próprios gerados e assinados. |
+| Instalação AETP2 | Preflight 0 (registro pendente), instalação 0, código/CE/DE/volume ligados, sem `launcher-v1`. |
+| Listagem/recusa | Listagem 0, `check` 3 e `resolve` 3, estado `installed-pending-admission`. |
+| Reautenticação | `--verify` 0, identidade autenticada e origem de Settings conferida; snapshot de arquivos idêntico, launcher ausente. |
+| Origens concorrentes | `settings_global.xml`, `settings_secure.xml.bak`, `settings_system.xml.new`, `settings_config.xml.fallback` introduzidos na fixture própria: cada verify 3 com diagnóstico de tabela/recuperação concorrente, arquivo preservado. Após retirada dos controles, verify 0, snapshot idêntico ao anterior. |
+| Origem alterada | `native-fresh-r2` no recibo da segunda fixture: verify 3 com invalid data, conteúdo alterado não reescrito pelo comando. Restaurado o insumo exato do teste, verify 0 e snapshot original. |
+| Pacote ausente/caminho | verify 3 em ambos e nenhuma nova instalação. |
+| Duplicata | install 3, snapshot da instalação existente intacto. |
+
+A regressão seletiva do recorte anterior (`installation_cases.py` com a mesma CLI 92) também passou **7/7**, lote `20261221-021458-df81f78fe5`, evidence-run `231458.d0Hrujvk`, exit 0. Recusas unsigned, digest adulterado, SDK ausente, symlink e duplicatas/conflitos mantidas, commit/listagem e recusa de admissão aprovados. Lote sujeito à retenção normal. Os controles verificaram a instalação e o diagnóstico, sem iniciar workers de aplicativo, SystemServer ou GUI.
+
+O recorte seguinte de [contratos estáticos de vínculo](contratos-vinculo-plano.md) prepara pré-requisitos de launcher/provider/compatibilidade com os mesmos produtores de QuickCore e investiga equivalência de permissões. A admissão operacional e isolamento integrado, as validações D/F e a baseline M00 continuam abertos.

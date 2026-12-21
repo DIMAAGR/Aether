@@ -68,9 +68,29 @@ pub(super) fn geometry(
     attrs: &LayoutParams,
     display: DisplayConfiguration,
     factor: f32,
+    parent: Option<Rect>,
     measured: Option<[i32; 2]>,
 ) -> Option<Geometry> {
     let inverse = 1. / factor;
+    let full = scene::app_extent(display, inverse)?;
+    let parent = parent.unwrap_or_else(|| super::whole(full));
+    // A modal borrows its owner's current top-left layout. The logical
+    // display remains unchanged, including its density and compat scale.
+    if parent.left != 0
+        || parent.top != 0
+        || !(1..=full[0]).contains(&parent.right)
+        || !(1..=full[1]).contains(&parent.bottom)
+    {
+        return None;
+    }
+    let mut physical = scaled(parent, factor);
+    physical.right = physical.right.min(display.width as i32);
+    physical.bottom = physical.bottom.min(display.height as i32);
+    let round_trip = scaled(physical, inverse);
+    // When compatibility scaling rounds a fractional physical edge up,
+    // keep only complete display pixels inside the granted client frame.
+    let width = physical.right - i32::from(round_trip.right > parent.right);
+    let height = physical.bottom - i32::from(round_trip.bottom > parent.bottom);
     let anchored = attrs.kind == TYPE_APPLICATION_SUB_PANEL;
     let placement = match attrs.kind {
         TYPE_APPLICATION => attrs.gravity == CENTER && attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0,
@@ -98,7 +118,7 @@ pub(super) fn geometry(
         return None;
     }
     let (left, right) = axis(
-        display.width as i32,
+        width,
         attrs.width,
         measured.map(|m| m[0]),
         attrs.x,
@@ -107,7 +127,7 @@ pub(super) fn geometry(
         anchored,
     )?;
     let (top, bottom) = axis(
-        display.height as i32,
+        height,
         attrs.height,
         measured.map(|m| m[1]),
         attrs.y,

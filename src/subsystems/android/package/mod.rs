@@ -31,6 +31,7 @@ mod manifest;
 pub(crate) use manifest::review_product_apk;
 pub(crate) mod parcel_info;
 pub(crate) mod permission_decl;
+mod search;
 
 /// The probe APK manifests the authority tests start from.
 #[cfg(test)]

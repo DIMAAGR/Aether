@@ -26,6 +26,10 @@ class Navigation(unittest.TestCase):
                 frame += 1
                 if args in (["120", "600"], ["660", "210"], ["660", "338"]):
                     frame = 30
+            elif op == "resize":
+                frame += 1
+                lines.append(f"resize presented={args[0]}x{args[1]} frame={frame}")
+                message = f"resize={args[0]}x{args[1]} frame={frame}"
             elif op == "wait":
                 message = f"wait={args[0]}"
             elif op == "close":
@@ -35,7 +39,8 @@ class Navigation(unittest.TestCase):
                     lines.append("panel receipt=2305843009213693970 alpha=1.0 time=13")
                     frame = 6917529027641081874
                 name = op if op in ("match", "expect") else args[0]
-                image = name.encode()
+                image = (b"resized base" if case == "resize" and name in ("base", "dismissed")
+                         else name.encode())
                 (self.session / f"{i}-{name}.png").write_bytes(image)
                 marker = args[-1][:16] if op == "match" else args[-1]
                 message = f"{op}={marker} frame={frame} sha256={hashlib.sha256(image).hexdigest()}"
@@ -66,6 +71,16 @@ class Navigation(unittest.TestCase):
         verify(self.session, "menu")
         lines.insert(receipt + 2, repeated.replace("alpha=1.0", "alpha=0.0"))
         self.reject("menu", lines)
+
+    def test_resize_requires_its_actual_new_presentation(self):
+        lines = self.make_log("resize")
+        at = next(i for i, line in enumerate(lines) if line.startswith("resize presented="))
+        self.reject("resize", lines[:at] + lines[at+1:])
+        self.reject("resize", lines[:at] + [lines[at].replace("1640", "1650")] + lines[at+1:])
+        self.reject("resize", lines[:at] + [lines[at].replace("frame=2", "frame=1")] + lines[at+1:])
+        dismissed, = self.session.glob("*-dismissed.png")
+        dismissed.write_bytes(b"different")
+        self.reject("resize", lines)
 
     def test_destination_requires_fresh_base_and_the_preserved_expression(self):
         for case in ("settings", "about"):

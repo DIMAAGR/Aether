@@ -1,8 +1,40 @@
 # Continuidade do Pós-M06
 
-Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 20/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
+Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
 
 ## Ponto de retomada
+
+21/12 · [G9.8 observação positiva](../../tasks/evidencias/169/encerramento-g9.md). Benchmark build92 e cinco navegações build93 coletados, exit0, revogação; o supervisor exige também o recibo de vsync. Controles completos de morte e negativo continuam D/F.
+
+21/12 · [Build 94](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.17. Etapa C, 66/86. G11.16a/G11.13h aguardam coleta real gerenciada; AET062 biblioteca opcional aguarda prova CLI/OpenCalc e referência própria. Search permanece sem oferta até demanda. Manter os controles positivos QuickCore 5/5 e benchmark dirigido build92.
+
+20/12 · **Search G10.3b** [referência e modelo](../../tasks/evidencias/169/search-g10.md). AVD próprio 1/1 aprovado e retirado; modelo do dono Package integrado, tri-state de metadata, alias/default e identidade, nove controles locais no lote 840/26 + Clippy. Sem oferta até consumidor admitido, sem alterar GET_META_DATA. Manifesto compartilhado com recorte AET062 anterior; este commit completa a revisão verificada.
+
+20/12 · **AET-062** [bibliotecas opcionais](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md). Build93 3C fixture 8/8; Notes instalado inativo, launcher singleTask pendente; OpenCalc recusado por uses-library. Prova tipada por inventário pinado de biblioteca opcional ausente implementada, negativos locais e lote 840/26/Clippy. Próxima CLI build94 e referência Android headless própria. Propriedades lockscreen/turnScreenOn não foram concedidas.
+
+20/12 · **G11.13h/G11.16a**. [Bitmap e modal gerenciado implementados em C](../../tasks/evidencias/169/hibrido-g11.md). 5 controles índice, Scene/Focus e replay id45 aprovados, lote 840/26 e Clippy ambos. O dono da cena resolve vínculo, region/input transform e recibo, mantendo InputDispatcher r1 nos regimes gerenciados. Build94 em preparação, recoleta necessária sem aceite D–G. Serviços Search modelo puro verificado localmente, AET-062 biblioteca opcional em composição C.
+
+20/12 · [AET-153 G11.10c/d](../../tasks/evidencias/153/extracao-pacotes.md). Build93 35/36 capturados com IDs/refcount reais, sem 37. Extrator nativo offline 7 Ogg/163 pacotes e CSD0/1 iguais, diferenças de timestamp, trimming e truncamento documentadas. Instrumentos locais; próximos recortes r1 de pacote/página e fronteira Binder. Sem publicação ou saída.
+
+20/12 · [G11.13h/G11.16 build93](../../tasks/evidencias/169/hibrido-g11.md), referência explícita 233704.u0k2iaF0 rejeitada. Mapas lite h/n/x/s confirmados, próxima falta bitmap .deleted; áudio 35/36 reais confirmados. Captura id45 decodificada, modal WMS tipo1002/inset21/região local. Implementar limite bitmap e investigar autorização/composição gerenciada. AVD Search em prova isolada, AET062 3C 8/8 e catálogo Notes instalado inativo, OpenCalc recusa optional uses-library em investigação.
+
+20/12 · **G12.4bm build93**. [Cinco controles dirigidos](../../tasks/evidencias/169/vinculo-g12.md) 233446.A6KOkKW0, 5/5 exit0 e replay de dono 233555.kbq1v6i3. Resize 1080×1640 e menu retirado com imagem idêntica, menu/conversor/Settings/About preservaram o cálculo. Nenhum fatal. AET-154 investigação de janelas secundárias marcada; aceite integrado D/F/G ainda pendente. Continuar coleta gerenciada para AppSearch, SoundPool e entrada modal do WMS original; AET-062 3C segue CLI.
+
+20/12 · [Build 93](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.16. Etapa C, 66/86. G12.4bm em coleta dirigida, G11.13g/G11.10c aguardam referência explícita, AET062 3C aguarda fixture CLI. Search aguarda AVD exclusivo. Prioridade build92 já tem diagnóstico válido antes/depois.
+
+20/12 · [Search G10.3b](../../tasks/evidencias/169/search-g10.md), fixture própria assinada e alinhada, build host 231721.B2w4vLLO e 8 controles offline (231905.flgOOeUN). AVD de referência aguarda janela exclusiva após prova CLI e resize; não publicar fachada por análise estática. [Frentes](frentes-pos-m06.md) atualizadas.
+
+20/12 · **AET-062 3B/3C**. Provas CLI build92 9/9, regressão instalação 7/7, matriz atualizada. [Contratos de vínculo](../../tasks/evidencias/062/contratos-vinculo-c.md) em C, diagnóstico launcher/provider/SDK e comparação das definições/grants entre registro próprio de instalação e QuickCore atual. Unitários/Clippy aprovados. Prova CLI build93 pendente, depois catálogo Notes/OpenCalc inativo. [3D](../../tasks/evidencias/062/prova-instalada-plano.md) plano de identidade possuída sob lease, sem admissão.
+
+20/12 · **G11.10c** [identidade lógica AudioFlinger](../../tasks/evidencias/153/identidade-logica.md) C implementada e seis controles aprovados. Reusar referência gerenciada para confirmar operações 35/36/37, sem criar rota ou mixer e sem publicar media.extractor pela dependência estática. MIDI estático sem consumidor comprovado.
+
+20/12 · **G12.4bm** [correção](../../tasks/evidencias/169/vinculo-g12.md) implementada, usa frame real do pai redimensionado. Dois controles locais aprovados, lote combinado 827/25 e Clippy após ajuste independente. Roteiro de resize real preparado na instrumentação audit, executar no build93 quando tela ociosa.
+
+20/12 · **G10.3ak prova dirigida**. [Build91/92](../../tasks/evidencias/169/prioridade-thread.md) cotejo 232731.tLxXMKC5, lote fixado. 91 reproduz fatal da prioridade linha421, 92 grant próprio, 10 s repouso e coleta confirmados, exit0, CLI–Metal 2387,091 ms. Uma amostra válida dirigida, série G não iniciada. Histórico das cinco amostras sem logs individuais continua indeterminado. Implementação G12.4bm após resize e frentes AET062/AET153 em verificação local.
+
+20/12 · **G12.4bm** [nova falha após resize](../../tasks/evidencias/169/vinculo-g12.md). Três sessões manuais build92 confirmaram grant QoS da thread. Em 60a644e7, após resize a 1080×1640, PopupWindow recusada em add. Geometria zero inicial já válida; hipótese igualdade com extent completo da base. Priorizar controle dirigido e correção do frame pai sem relaxar token/foco/sessão. Recoleta de benchmark e referência segue condicionada a GUI livre.
+
+20/12 · **G11.13g** [lite lexicon](../../tasks/evidencias/169/hibrido-g11.md), C implementada e cinco controles, lote 818/25 e Clippy aprovados. Recoleta gerenciada pendente enquanto mantenedor usa build92. Próximo recorte em investigação: input de TYPE_APPLICATION_SUB_PANEL na referência (surfaceInset não zero, configuração e região originadas do WMS) em android.anim; não alargar allowlist antes de reproduzir a autorização e transformação upstream.
 
 20/12 · [Build 92](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.15. Etapa C, 66/86. G10.3ak disponível experimentalmente, AET030 aprovado, AET062 3B aguardando prova CLI dirigida. A coleta do benchmark antes/depois está pendente por tela ocupada; continuar G11 e 3C.
 

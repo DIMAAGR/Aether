@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.probes.search">
+    <application android:allowBackup="false" android:label="@string/probe_label">
+        <activity android:name=".SearchProbe$PlainActivity" android:exported="false" />
+        <activity android:name=".SearchProbe$SearchWithoutMetadataActivity"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".SearchProbe$SearchableActivity"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.searchable" android:resource="@xml/searchable" />
+        </activity>
+        <activity android:name=".SearchProbe$DefaultSearchActivity"
+            android:exported="false">
+            <meta-data android:name="android.app.default_searchable"
+                android:value=".SearchProbe$SearchableActivity" />
+        </activity>
+    </application>
+    <instrumentation android:name=".SearchProbe"
+        android:targetPackage="dev.aether.probes.search" />
+</manifest>

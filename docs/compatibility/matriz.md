@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-169 · G10.3ak/G12.4bm](../../tasks/evidencias/169/vinculo-g12.md) · QuickCore, Calculator 1.4.0 build93. Cinco controles dirigidos passaram, incluindo resize 1080×1640, menu, conversor, Settings e About, recibos, retorno do cálculo e vida da sessão sem fatal. [QoS da própria thread](../../tasks/evidencias/169/prioridade-thread.md) com recorte nice 0/−2, negativa AET-030 e prova antes/depois do benchmark em build92. Validação diferencial e aceitação dos regimes pendentes.
+
 [AET-169 · G11.5–6](../../tasks/evidencias/169/hibrido-g11.md) · Perfis gerenciados SDR, sem HAL térmica. Declaração da capacidade de conversão e métodos nativos de propriedades com autorização Java preservada. ABI e donos conferidos localmente, prontidão, negativa por UID e retorno autorizado em D.
 
 [AET-169 · G10.3ab–ad](../../tasks/evidencias/169/operacoes-g10.md) · QuickCore. Observadores do snapshot público de Settings e consulta sem rastreador de IME no build 75. Após o build, dispositivo virtual da sessão em input 3 e 2. Controles locais de ABI, autorização e ciclo de vida. Pendentes comparação Binder, menu e teclado nos três regimes.
@@ -367,6 +369,8 @@
 [Counter · AET-133](../../tasks/133-correlacao-counter.md) · Aplicativo assinado instalado. Dois eventos DOWN/UP por gesto, quatro entregas e valores 0, 1 e 2 verificados na própria camada. [Fronteiras da prova](../research/auditoria-entrada.md). Sem conclusão sobre credenciais, terceiros ou latência de cliques físicos.
 
 [Controles pós-M06](../../tasks/evidencias/043/README.md) · M06 mantém o resultado da revisão de controle. A frente posterior verifica identidade exata dos inodes, espera por evento, propriedade da resposta e recorte do alvo gráfico. Não estender a aprovação a outras gerações sem repetir os fluxos.
+
+[AET-062 · instalação autenticada inativa](../../tasks/evidencias/062/instalacao-persistente-c.md) · Build 91, macOS 27 ARM64, SDK API 35/Build Tools 36.1.0, APK assinado próprio fora da tabela revisada. 7/7 controles CLI de instalação parada, integridade de código/volume/CE/DE, lista `installed-pending-admission`, recusa de `resolve`/`--check`, duplicata, atualização, conflito de signatário, alteração autenticada e destino por symlink. No [build 92](../../tasks/evidencias/062/identidade-instalacao-c.md#build-92--prova-cli-integrada-dos-recortes-3a-e-3b), 9/9 de reautenticação da segunda identidade, origem de Settings nativa explícita e projeção parcial, preservação de recibo legado e recusa de estado concorrente, mais 7/7 da regressão seletiva de instalação. Nenhum worker de APK foi iniciado nesses lotes. Evidência local de instalação/diagnóstico, sem teste diferencial de execução. Admissão operacional por contratos e isolamento integrado permanecem pendentes.
 
 [M06 · quatro APKs próprios e 27 inspeções externas](../../tasks/evidencias/118/README.md) · AET-062 bloqueia a execução externa. A [inspeção de assinaturas](../../tasks/evidencias/073-assinatura.md) conferiu certificados e rotação no recorte API 35.
 

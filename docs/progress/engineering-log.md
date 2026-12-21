@@ -95,6 +95,76 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 94 (21/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.17 build 94. Build 94 completes the scoped managed modal projection, bounded lite bitmap, optional-library absence proof and pure Search contract model. 840 unit tests passed, 26 ignored; actual WindowInfo replay and Clippy both profiles passed. CLI, dashboard and audit presenter built. Explicit managed reference and stopped-package CLI controls pending.
+
+### AET-169 · Android SearchManager fixture and pure owner model (20/12/2026)
+
+[Search contract and evidence](../../tasks/evidencias/169/search-g10.md). Initial AVD disappeared after boot; no fixture installed. Recovery start→probe→stop succeeded (233920.enicVlaT, 233938.Nzy257GD, 233950.ucG8JY8i), one case approved, own fixture withdrawn, reference stopped. Nine local controls for exact metadata, own-component retrieval and identity, positive and negative states, combined 840/26 and both Clippy profiles passed. No service publication or acquisition inferred. The manifest edits are shared with the immediately preceding optional-library commit; this commit completes that verified tree.
+
+### AET-062 · Optional Java library absence proof (20/12/2026)
+
+[Plan and controls](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md). Build93 CLI binding fixture 8/8 (233554.D5oyeXiI); Notes authenticated and installed stopped, launcher singleTask remains outside the binding profile. OpenCalc preflight passed and installation was refused by manifest library declarations (233606.hGCc45mK, 4/8 including dependent cases blocked). Model now distinguishes optional absent libraries through the pinned product inventory, without granting a classloader or execution. Combined 840/26 and Clippy both profiles passed; directed build94 and Android reference checks pending.
+
+### AET-169 · Managed popup projection and actual WindowInfo replay (20/12/2026)
+
+[Implementation and capture](../../tasks/evidencias/169/hibrido-g11.md). Same authenticated application/crop, current parent presentation, exact scoped modal geometry, original InputDispatcher listener/ack and panel receipt gating. Reused panel retains its image on bufferless updates. Scene and focus controls passed; actual captured WindowInfo replay 235722.p10lxNIa passed, combined 840/26 and Clippy both profiles passed. Next directed managed reference pending on build94.
+
+- **20 Dec · AET-062 optional Java libraries.** Cold installation now requires an exact absence proof against the pinned product before accepting optional Java library declarations. Combined local batch 840 passed, 26 ignored, both Clippy profiles passed (`235726.ggg8edOr`, `235728.y8rBDVUz`, `235740.xgnfXTaM`). CLI and Android reference observations pending. [Contract and controls](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md).
+
+### AET-169 · Mandatory lite lexicon deleted bitmap (20/12/2026)
+
+[Implementation](../../tasks/evidencias/169/hibrido-g11.md), build93 real reference identified the 4 KiB bitmap after successfully mapping header/arrays. Five focused index controls passed (234231.LoGZoJBT), including exact final growth bound, pinned shrink/overflow denial and remap. Combined 840 passed with 26 ignored, both Clippy profiles succeeded. Reference proof of continued initialization is pending.
+
+### AET-153 · Managed audio identity capture and native packet extraction controls (20/12/2026)
+
+[Identity evidence](../../tasks/evidencias/153/identidade-logica.md), build93 capture 233930.jF4ZxJb3. Real r1 requests 35 CLIENT/SESSION and 36 acquire returned the observed IDs/refcount; no 37 dispatched, reference case still failed. [Native packet extraction](../../tasks/evidencias/153/extracao-pacotes.md), 235110.1eaeQzCC and 235126.0h707C9j exit0, 7/7 Ogg and 163/163 compressed packets, CSD0/1 match. Priming/trimming, two comments and truncated-tail divergence preserved. Bounded file reads and six negative CLI controls, no output, codec acceptance or Android publication.
+
+### AET-169 · Explicit managed build 93 reference and actual modal transaction (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/hibrido-g11.md), 233704.u0k2iaF0, CLI exit 3, case failed. Mapped lite header and arrays confirmed, next missing mandatory deleted bitmap. Original AudioFlinger client/session allocation and acquire observed. WindowInfo in actual transaction 45 shows the WMS modal inset and task-local region; its rejection causes the android.anim exception. NetworkStack/Tethering remain unresolved. No comparative acceptance.
+
+### AET-062 · Build 93 static binding and external stopped installations (20/12/2026)
+
+[Evidence](../../tasks/evidencias/062/contratos-vinculo-c.md). Eight owned-fixture checks passed, including a requested permission comparison and independent launcher/provider refusals. Fossify Notes installed in a stopped private volume and remains pending admission; its launcher projection is unsupported. OpenCalc passed static preflight and its installation was refused at the unmodeled optional shared-library declarations. No guest app was started.
+
+### AET-169 · Five directed Calculator repairs on build 93 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/vinculo-g12.md), 233446.A6KOkKW0 (5/5, all exit 0), replay 233555.kbq1v6i3. A real AppKit resize presented 1080×1640, popup opened and dismissed to the identical resized PNG. The original menu, converter, Settings and About cases preserved 7+8 and evaluated 15. All matched owner, PID collection and resource revocation; no fatal under ADR 084. Directed repair controls during C, with integrated matrix and comparisons still pending.
+
+### AET-169 · Experimental build 93 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.16 build 93. Build 93 includes the owned resized-parent popup repair, bounded lite lexicon mappings, authenticated AudioFlinger identity, and stopped-installation binding diagnostics. 827 unit tests passed with 25 ignored; the selected audio controls and both Clippy profiles passed after the correction. The CLI, dashboard and audit presenter compiled, including the lab resize step. Directed Calculator and installation verification are pending separately.
+
+### AET-169 · Prepared SearchManager reference fixture (20/12/2026)
+
+[Fixture and plan](../../tasks/evidencias/169/search-g10.md). Own signed APK built on host (231721.B2w4vLLO), eight offline checks 231905.flgOOeUN, authenticated manifest/XML and 16 KiB alignment verified (232123.VMx28RNj, 232123.t3Vuisq6, 232123.TaHRkm76). Exact prepared artifact can be rerun on the reference AVD. No installation, dispatch or new service offer on Aether.
+
+### AET-062 · Stopped-package identity and binding contract controls (20/12/2026)
+
+[Identity verification](../../tasks/evidencias/062/identidade-instalacao-c.md). Build 92 passed 9/9 directed CLI controls (231422.Tysbl36n) and installation regression 7/7 (231458.d0Hrujvk). [Binding contract diagnostic](../../tasks/evidencias/062/contratos-vinculo-c.md) prepares launcher, provider, compatibility and a comparison of the permission registries, without publishing capabilities or executing the APK. Included in the 827/25 unit test lot and both Clippy profiles; directed CLI control pending build 93.
+
+### AET-153 · Logical AudioFlinger client and session identities (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/153/identidade-logica.md). Bounded allocation in the existing Policy, authenticated registration for session references, death/node cleanup. Six controls passed 232945.6X2NM2tn after the identity_op correction; combined 827/25 and both Clippy profiles passed. Real 35–37 parcels and codec/route chain remain pending. [MIDI catalog review](../../tasks/evidencias/153/fossify.md) found format classification but no demonstrated synthesis consumer.
+
+### AET-169 · Popup layout uses the presented resized parent (20/12/2026)
+
+[Resize regression](../../tasks/evidencias/169/vinculo-g12.md). The manual build 92 failure was traced to the full-display equality required for a popup's current parent. The actual owned frame now bounds admission and relayout and is checked before focus transfer. The lab regression uses 1080×1640, including exact attachedFrame and out-of-bounds/token controls. Two focused unit tests and 827 combined tests passed (232638.JAQ5Fbai, 232822.1TFGGnlu); Clippy both profiles passed after the independent audio lint correction. Lab resize script and offline validation prepared (233242.3qkRKvHv). Actual directed capture remains pending.
+
+### AET-169 · Directed priority benchmark before/after (20/12/2026)
+
+[Paired causal evidence](../../tasks/evidencias/169/prioridade-thread.md), 232731.tLxXMKC5. Build 91 rejected by ADR 084 (queued-work-looper, exact line 421, exit 3); build 92 granted the caller's own QoS, confirmed Metal presentation, ten-second idle observation, collected PID and revocation, owner check, exit 0. 2387.091 ms to Metal, 50.302 ms shutdown, 289.52 MiB peak physical footprint, 148.62 MiB at rest, 7 processes, 42/36 threads, 42.58 MiB estimated shared bytes kept separate. Normal initial memory pressure, low-power mode off at completion. One directed valid sample; full integrated and comparative acceptance remains pending.
+
+### AET-169 · Bounded lite lexicon mapping on the existing AppSearch volume grant (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The observed r1 lite lexicon maps an unaligned raw extent and grows the file by element units. The existing writer lease bounds the rounded mapping separately from file growth without exposing adjacent pages, including reopen. Five focused index controls, combined 818 passed/25 ignored, both Clippy profiles passed (231723.oMSrOWYT, 231811.GBFXzTmm, 231814.fpsRnYDF, 231827.oZ4kUTg3). The managed reference remains pending a subsequent directed collection.
+
+### AET-062 · Build 92 installed-identity verification (20/12/2026)
+
+[CLI evidence](../../tasks/evidencias/062/identidade-instalacao-c.md#build-92--prova-cli-integrada-dos-recortes-3a-e-3b). The two owned package identities stay pending admission in separate volumes. The nine-case reauthentication and native Settings origin batch and the seven-case selective install regression passed. Legacy metadata, conflicting Settings files, altered origin and identity collisions remain refused. No guest app was started.
+
 ### AET-169 · Experimental build 92 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.15 build 92. Build 92 contains the experimental scoped QoS capability, with the existing AET-030 negative fixture and two concurrent scheduler sessions preserved. The AET-062 receipt and stopped-package verification are included. 817 unit tests passed and 25 ignored, Clippy both profiles, CLI, dashboard and counter audit succeeded. The screen remains busy for the directed before/after benchmark; no new valid performance series claimed.

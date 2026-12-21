@@ -744,11 +744,7 @@ impl SurfaceFlinger<'_> {
                     self.retry_update = true;
                     return Ok(());
                 }
-                let dialog = if self.managed.is_some() {
-                    scene.dialog(window)
-                } else {
-                    None
-                };
+                let dialog = scene.dialog(window);
                 if !self.panel.accepts_input(dialog.map(|(w, _)| w.layer)) {
                     eprintln!("surfaceflinger: input refused during modal transition");
                     return Ok(());
@@ -832,7 +828,11 @@ impl SurfaceFlinger<'_> {
                             (message & !0xffffffff) | (y << 16) | x,
                             producer,
                             display,
-                            window.region,
+                            if local.is_none() && dialog.is_some() {
+                                target.region
+                            } else {
+                                window.region
+                            },
                             &mut queue.gesture,
                             time,
                         )
@@ -862,6 +862,20 @@ impl SurfaceFlinger<'_> {
                         })?;
                 if let Some(dialog) = removed {
                     self.release_retired_dialog(dialog)?;
+                }
+                if let Some(popup) = self.panel.displayed_modal()
+                    && self.windows.scene().windows.iter().any(|w| {
+                        w.layer == popup
+                            && w.sink
+                                .endpoint
+                                .channel()
+                                .is_some_and(|c| c.managed_popup.is_some())
+                    })
+                    && let Some(queue) = self.pending.get(&popup)
+                {
+                    self.windows
+                        .latch_managed_popup(popup, queue.full, display)
+                        .map_err(|_| io::ErrorKind::PermissionDenied)?;
                 }
                 self.retry_update = true;
                 return Ok(());
@@ -893,10 +907,25 @@ impl SurfaceFlinger<'_> {
         }
         if events.is_some() && queue.previous.is_some() {
             let idle = queue.frames.is_empty();
-            let overlay = if matches!(self.managed, Some(WindowSlot::Ready(_)))
-                && let Some((top, dialog)) = scene.dialog(window)
-            {
-                Some(panel::Overlay::dialog(window, top, dialog, factor))
+            let overlay = if let Some((top, dialog)) = scene.dialog(window) {
+                let channel = top
+                    .sink
+                    .endpoint
+                    .channel()
+                    .ok_or(io::ErrorKind::InvalidData)?;
+                let bounds = if channel.managed_popup.is_some() {
+                    if let Some(popup) = self.pending.get(&top.layer) {
+                        if !scene.accepts_managed_popup_extent(top.layer, popup.full) {
+                            return Err(io::ErrorKind::PermissionDenied.into());
+                        }
+                        popup.full
+                    } else {
+                        [0; 2]
+                    }
+                } else {
+                    channel.extent
+                };
+                Some(panel::Overlay::dialog(window, top, dialog, factor, bounds))
             } else if self.panel.modal() {
                 Some(panel::Overlay {
                     geometry: None,

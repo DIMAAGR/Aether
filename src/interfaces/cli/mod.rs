@@ -204,7 +204,7 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
         }
         ("install", [flag, package]) if flag == "--verify" => {
             aether::activity::verify_pending_app(package).map(|app| {
-                println!("{} · identidade autenticada e origem de Settings conferida, admissão de execução pendente", app.package);
+                println!("{} · identidade autenticada, origem de Settings e pré-requisitos de vínculo conferidos, admissão de execução pendente", app.package);
                 true
             })
         }
