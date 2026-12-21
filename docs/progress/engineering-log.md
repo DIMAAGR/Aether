@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Fossify Music Player contract inspection (20/12/2026)
+
+[Evidence](../../tasks/evidencias/153/fossify.md). Verified the signed APK and traced its Media3, AudioTrack, MediaCodec and metadata paths statically. Playback and API-level contract tests remain pending.
+
 ### AET-169 · Carry same process Activity extras and project declared menu destinations (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Implemented bounded same-process extras relay and explicit ActivityInfo projection for Settings and About. Real-manifest controls passed. 790 unit tests passed, 24 ignored, both Clippy profiles passed. No full functional validation yet.

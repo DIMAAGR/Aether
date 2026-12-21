@@ -152,4 +152,6 @@ Consequência: começar pelo `MediaPlayer` está certo para o JNI, para o AOSP M
 
 ## Reavaliação pela AET-169 (19/12/2026)
 
+20/12 · A inspeção estática do Fossify Music Player 1.8.6 localizou PlaybackService, ExoPlayerImpl, AudioTrack.Builder, escrita e relógio, foco, MediaCodec e MediaMetadataRetriever em fluxos distintos. A seleção do app no catálogo exige observar os pedidos por ação, sem presumir que media.player seja o primeiro consumidor. [Mapa e plano de controles](evidencias/153/fossify.md).
+
 A multimídia evolui na autoridade nativa definitiva. Os passos que só corrigem o caminho do SystemServer ficam restritos ao necessário para mantê-lo como referência. A lacuna do contrato de volume (AET-169 A5) vai para a etapa E. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).
