@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Historical ART workers (21/12/2026)
+
+[Step 6](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab). Java builds reproduced the original framework and server DEX pins plus the new entrypoint. A stale LAB compatibility profile first prevented worker creation. After projecting the pinned XMLs, the headless direct Activity Probe passed with 42 processes reaped and no SIGKILL (`014327.3TjrVHex`). The Home and android:ui cases reached specialization but failed on an uncaught window animation exception. All three original logs are retained.
+
 ### AET-169 · UiModeManager listener reference (21/12/2026)
 
 [R2](../../tasks/evidencias/169/uimode-g10.md#r2--resultado-no-android-de-referência-2112). The dedicated Android API 35 AVD passed the listener cycle (`014250.vxc2gzto`), four offline report controls passed. The active listener received one callback and the removed listener received zero. Repeating the setting within 90 ms caused no callback, restoration to the absent setting and a different process were confirmed. The AVD was stopped. The result is reference SDK behavior. The historical worker build also exposed an audit-only call in the keystore profile (`013759.X8dwpAVT`); the corrected release differential build passed (`013816.2nbvvxu5`).

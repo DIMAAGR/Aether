@@ -302,7 +302,7 @@
 
 [AET-169 · UiMode R1/R2](../../tasks/evidencias/169/uimode-g10.md) · Android 15 API 35 de 16 KiB, Instrumentation própria sem janela. Configuração 0x11, modo normal/claro e contraste 0. Mudança de contraste para 0,5 entregou exatamente uma callback ao listener registrado, zero ao removido, repetição silenciosa, restauração e reabertura confirmadas. Evidência do SDK de referência, bytes Binder e Aether pendentes.
 
-[AET-170 · API oculta](../../tasks/evidencias/170/api-oculta.md) · Android 15 ARM64 de 16 KiB e macOS ARM64, mesmo DEX e mesmo ART 0004. Acesso por reflexão às listas `unsupported`, `max-target-o`, `max-target-q` e `blocked`: quatro combinações de política e target iguais. `target-36` com divergência conhecida do laboratório. App em sessão pendente.
+[AET-170 · API oculta](../../tasks/evidencias/170/api-oculta.md) · Android 15 ARM64 de 16 KiB e macOS ARM64, mesmo DEX e mesmo ART 0004. Acesso por reflexão às listas `unsupported`, `max-target-o`, `max-target-q` e `blocked`: quatro combinações de política e target iguais. `target-36` com divergência conhecida do laboratório. Segundo recorte: Activity Probe headless target35/166236554, sete eventos e retirada confirmados. Home e android:ui confirmam especialização mas sessões reprovadas por falha fatal de cena.
 
 [AET-170 · geometria](../../tasks/evidencias/170/geometria.md) · Etapa C, macOS ARM64. Preview avulso com stride alinhado, controles locais de Canvas em 1080×2400 e 1200×2667. A comparação com Android, os recibos nas duas escalas e a validação do OCR permanecem pendentes.
 

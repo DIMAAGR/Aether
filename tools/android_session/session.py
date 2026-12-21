@@ -1121,6 +1121,18 @@ def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=Fals
     if fused_location:
         staged.update(FUSED["LIBRARIES"])
         staged[FUSED["DEST"]] = FUSED["SIGNED"]
+    # AET-170: use the very same pinned platform and ART XMLs as the Core.
+    # The historical LAB did not publish them, so CompatConfig enabled
+    # changes that the reference product disables.
+    art_compat = {}
+    compat_lock = ROOT / "src/core/app/activity/compat_config.lock"
+    for row in compat_lock.read_text().splitlines():
+        relative, digest = row.split()
+        if (not re.fullmatch(r"(?:system/etc|apex/com\.android\.art/etc)/compatconfig/[\w.-]+\.xml", relative, re.ASCII)
+                or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or relative in staged or relative in packages or relative in art_compat):
+            raise RuntimeError("invalid pinned compatibility configuration")
+        (art_compat if relative.startswith("apex/") else staged)[relative] = digest
     packages = packages | staged
     # The alternate signed product supplies only framework resources and
     # the matching MAC policy. All installed packages retain the original pins.
@@ -1149,6 +1161,16 @@ def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=Fals
             if (len(parent.parts) > 1 or parent == Path("product")) and row not in lines:
                 lines += [row, f"fs /{parent} {system_fs}"]
         lines += [f"file /{relative} {digest} 0 0 0644", f"fs /{relative} {system_fs}"]
+    if art_compat:
+        [art_fs] = [row.split()[2] for row in manifest if row.startswith("fs /apex/com.android.art/lib64/libart.so ")]
+        art_etc = "/apex/com.android.art/etc"
+        if any(row.split()[1].startswith(art_etc) for row in manifest if len(row.split()) > 1):
+            raise RuntimeError("ART compatibility configuration already published")
+        for directory in (art_etc, art_etc + "/compatconfig"):
+            lines += [f"dir {directory} 0 2000 0755", f"fs {directory} {art_fs}"]
+        for relative, digest in art_compat.items():
+            ARTIFACTS["Store"]().materialize(digest, snapshot / relative)
+            lines += [f"file /{relative} {digest} 1000 1000 0644", f"fs /{relative} {art_fs}"]
     with (snapshot / "manifest.txt").open("a") as manifest:
         manifest.write("".join(f"{line}\n" for line in lines))
     # init, apexd and vold prepare these before SystemServer starts. The session

@@ -1,0 +1,70 @@
+"""Directed step-6 checks using the already provisioned own M05 fixtures."""
+import argparse
+import hashlib
+import secrets
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tests/differential"))
+from m05_suite import APK, BOUNDARY, CHECK, DIGEST, FLAGS, HERE, WORK, command, custody
+from batch import Blocked, Case, run
+import suite_store
+
+HOME = WORK / "home-ab-119"
+HOME_SHA = "f560e6d9c79dd9b91f4dd333bb7ae1a65dab85c9d5b26221fabc4aa5e26001ae"
+
+
+def check_profile(path, name, profile):
+    lines = (path / f"{name}.stdout").read_text().splitlines()
+    specialization = f"art: historical profile={profile} target=35 disabled=[166236554]"
+    entry = "framework: entering upstream ActivityThread.main"
+    if lines.count(specialization) != 1 or lines.count(entry) != 1 or lines.index(specialization) >= lines.index(entry):
+        raise ValueError(f"missing specialization before ActivityThread in {name}")
+
+
+def collect(path, mode, capture_scene=False):
+    own_home = mode == "window"
+    store, client = (HOME / "volume", HOME / "client") if own_home else (WORK / "m05-close-b", APK)
+    if not (store / "data").is_dir() or not (client / "activity-probe.apk").is_file():
+        raise Blocked("missing prepared own fixture volume")
+    if hashlib.sha256((client / "activity-probe.apk").read_bytes()).hexdigest() != DIGEST:
+        raise ValueError("unexpected Activity Probe")
+    if own_home and hashlib.sha256((client / "home.apk").read_bytes()).hexdigest() != HOME_SHA:
+        raise ValueError("unexpected Home Probe")
+    before = custody(store)
+    flags = FLAGS + (("HOME_PROFILE",) if own_home else ())
+    argv = [sys.executable, HERE / "binder-domain.py",
+            *(ROOT / "src/core/app/activity.args").read_text().split(),
+            "--logs", path / "logs", "--reopen-users", "--keystore", "reopen",
+            "--user-store", store, "--window-manager-boundary", BOUNDARY,
+            "--launch-mode", mode, "--launch-activity", client, DIGEST]
+    if capture_scene:
+        argv = ["env", "AETHER_TEST_BINDER_CAPTURE=android.ui.ISurfaceComposer:8", *argv]
+        (path.parent / ".keep").write_text("AET-170 · referência dirigida de cena histórica\n")
+    command(path, argv, flags)
+    if custody(store) != before:
+        raise ValueError("fixture volume custody changed")
+    logs = path / "logs"
+    check_profile(logs, "activity-probe", "probe-app")
+    if own_home:
+        check_profile(logs, "home-probe", "home-app")
+    elif mode == "event":
+        check_profile(logs, "android-ui", "system-ui")
+    CHECK(logs / "activation.jsonl", "normal", True, "original" if mode == "event" else mode)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", action="append", choices=("direct", "event", "window"))
+    parser.add_argument("--capture-scene", action="store_true", help="pin original managed scene transactions")
+    args = parser.parse_args()
+    directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
+    cases = [[Case(mode, "AET-170", mode + " · especialização ART histórica",
+                   lambda path, mode=mode: collect(path, mode, args.capture_scene))]
+             for mode in dict.fromkeys(args.case or ("direct", "event", "window"))]
+    return run(cases, directory, workers=1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

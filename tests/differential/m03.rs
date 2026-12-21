@@ -138,6 +138,7 @@ fn role_apexes() -> impl Iterator<Item = (&'static str, &'static str)> {
 const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
 const BINDER_RPC_ENTRY: &str = "/data/local/tmp/aether-diff/binder-rpc";
 const FRAMEWORK_ENTRY: &str = "/data/local/tmp/aether-diff/m05-framework.dex";
+const HISTORICAL_APP_ENTRY: &str = "/data/local/tmp/aether-diff/m05-app-specialization.dex";
 const FRAMEWORK_JAR: &str = "/system/framework/framework.jar";
 const SERVER_JAR: &str = "/system/framework/services.jar";
 const SERVER_ART_JAR: &str = "/apex/com.android.art/javalib/service-art.jar";
@@ -2169,10 +2170,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         server_classpath.push(':');
         server_classpath.push_str(SERVER_PERMISSION_JAR);
     }
+    let historical_app = ui_start.is_some() && visual.is_none();
     let boot_class_path = if class == "FrameworkProbe" {
         // SystemServiceRegistry eagerly resolves the same framework wrappers
         // in the child. This is the boot class path, without services.jar.
-        framework_bcp = if system_server_launcher || ui_start.is_some() {
+        framework_bcp = if historical_app {
+            format!("-Xbootclasspath:{}:{HISTORICAL_APP_ENTRY}", server_bcp())
+        } else if system_server_launcher || ui_start.is_some() {
             format!("-Xbootclasspath:{}", server_bcp())
         } else if activity_thread_probe || server_bootstrap_probe {
             let class_path = ACTIVITY_MAINLINE
@@ -2215,23 +2219,23 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let direct_server = server_bootstrap_probe
         && std::env::var_os("AETHER_TEST_DIRECT_SERVER").as_deref()
             == Some(std::ffi::OsStr::new("1"));
-    // AET-170 step 6: an admitted user app receives in its ART what r1's
+    // AET-170 step 6: a supervised app receives in its ART what r1's
     // nativePostForkChild and applicationInit give it, before any app code.
     // FrameworkProbe is on the boot class path, in the platform domain.
-    let specialization = visual
-        .filter(|_| probe_app && ui_start.is_some())
-        .map(|app| {
-            let target = app.target_sdk();
-            let disabled = aether::android::runtime::art_disabled_changes(target)
-                .iter()
-                .map(u64::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
-            (
-                format!("target-sdk={target}"),
-                format!("art-disabled={disabled}"),
-            )
-        });
+    let specialization = ui_start.as_ref().map(|_| {
+        // The historical ActivityProbe, Home and android:ui all target 35.
+        // The signed visual admission table supplies the other targets.
+        let target = visual.map_or(35, |app| app.target_sdk());
+        let disabled = aether::android::runtime::art_disabled_changes(target)
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        (
+            format!("target-sdk={target}"),
+            format!("art-disabled={disabled}"),
+        )
+    });
     let mut art_argv = vec![
         art_entry,
         "-Xint",
@@ -2247,6 +2251,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             "InstallActivityProbe"
         } else if direct_server {
             "HeadlessServer"
+        } else if historical_app {
+            "HistoricalAppProbe"
         } else {
             class
         },
@@ -2336,7 +2342,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         seq.as_str(),
                     ]);
                     if let Some((target, disabled)) = &specialization {
-                        art_argv.insert(1, aether::android::runtime::USER_APP_HIDDEN_API_POLICY);
+                        if probe_app {
+                            art_argv
+                                .insert(1, aether::android::runtime::USER_APP_HIDDEN_API_POLICY);
+                        }
                         art_argv.extend([target.as_str(), disabled.as_str()]);
                     }
                 } else {
@@ -2785,6 +2794,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {
                     publish_framework_probe(&artifacts)?;
+                    if historical_app {
+                        let probe = verified_classpath_file(
+                            &artifacts.join("framework-probe/app-specialization/classes.dex"),
+                            "5643b9f102c6aedfd2185120b877c21b43b34f23e084c70ff1a0d816435f9f56",
+                        )?;
+                        aether::linux::publish_readonly_file(
+                            HISTORICAL_APP_ENTRY.as_bytes(),
+                            probe,
+                        )?;
+                    }
                 }
                 if standalone || probe_app {
                     let (library, digest) = if canonical_runtime {
