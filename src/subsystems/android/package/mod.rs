@@ -11,9 +11,15 @@ use crate::core::constants::units::MIB;
 use crate::shared::codecs::zip::{ZipError, ZipErrorKind};
 
 mod axml;
+#[cfg(feature = "keystore")]
+mod icon;
+#[cfg(feature = "keystore")]
+pub(crate) use icon::launcher_icon;
 mod dex;
 mod inspection;
 mod inventory;
+#[cfg(any(feature = "keystore", test))]
+mod resource_table;
 pub mod signature;
 pub(crate) use inspection::inspect_with_native;
 #[cfg(feature = "keystore")]

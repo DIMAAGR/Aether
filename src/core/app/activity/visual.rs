@@ -58,8 +58,17 @@ fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
     Ok((app, bytes))
 }
 
-fn installed(root: &Path, app: AdmittedApp) -> PathBuf {
-    root.join(format!("installed-{}", app.package()))
+fn installed(root: &Path, app: AdmittedApp) -> io::Result<PathBuf> {
+    let legacy = root.join(format!("installed-{}", app.package()));
+    let runtime = container::path(app)?.join("runtime");
+    if installation(&runtime)? != Installation::Absent {
+        container::checked_directory(app)?;
+        return Ok(runtime);
+    }
+    if installation(&legacy)? != Installation::Absent {
+        return Ok(legacy);
+    }
+    Ok(runtime)
 }
 
 /// Installation state of one admitted app, as `aether list apps` reports it.
@@ -78,7 +87,7 @@ pub enum Installation {
 pub fn list_apps() -> io::Result<Vec<(AdmittedApp, Installation)>> {
     let root = workspace()?;
     AdmittedApp::all()
-        .map(|app| Ok((app, installation(&installed(&root, app))?)))
+        .map(|app| Ok((app, installation(&installed(&root, app)?)?)))
         .collect()
 }
 
@@ -163,7 +172,7 @@ fn resolve_locked(
 /// No authority to launch, access user data or infer current enabled state.
 pub fn resolve_visual(target: &str) -> io::Result<String> {
     let app = named(target).ok_or(io::ErrorKind::InvalidInput)?;
-    let dir = installed(&workspace()?, app);
+    let dir = installed(&workspace()?, app)?;
     let reservation = reserve(&dir)?;
     let store = dir.join("volume");
     let lease = volume::Lease::acquire(&reservation.0, false)?;
@@ -286,8 +295,8 @@ pub(super) fn launch(
     }
     if let Some(app) = named(target) {
         let root = workspace()?;
-        let dir = installed(&root, app);
-        if !dir.try_exists()? {
+        let dir = installed(&root, app)?;
+        if installation(&dir)? == Installation::Absent {
             let bytes = container::admitted_bytes(app).map_err(|e| match e.kind() {
                 io::ErrorKind::NotFound => io::Error::new(
                     e.kind(),
@@ -298,7 +307,7 @@ pub(super) fn launch(
                 ),
                 _ => e,
             })?;
-            if !create_admitted(app, bytes, None, logs, regime)? {
+            if !prepare_runtime(app, bytes, logs, regime)? {
                 return Ok(false);
             }
         }
@@ -341,7 +350,7 @@ pub fn install_visual(path: &Path) -> io::Result<bool> {
 }
 
 /// Explicit laboratory operation for the stopped Android volume controls.
-/// Ordinary desktop installation never provisions a guest.
+/// This lab path is independent of the desktop launcher.
 pub fn prepare_stopped(path: &Path) -> io::Result<bool> {
     let bytes = read_source(path)?;
     pending::install(&bytes)
@@ -442,7 +451,55 @@ fn create(
     regime: super::Regime,
 ) -> io::Result<bool> {
     let (app, bytes) = source(path)?;
-    create_admitted(app, bytes, temporary, logs, regime)
+    let root = workspace()?;
+    let mut nonce = [0; 16];
+    process::entropy(&mut nonce)?;
+    let dir = root.join(format!("temporary-{:032x}", u128::from_ne_bytes(nonce)));
+    fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let reservation = reserve(&dir)?;
+    let result = create_admitted(app, bytes, temporary, logs, regime, &dir, &reservation);
+    pending::remove_staging(
+        &package_cache::directory(&root)?,
+        dir.file_name().unwrap().as_encoded_bytes(),
+        &reservation.0,
+    )?;
+    result
+}
+
+// New durable volumes only become visible once all receipts are sealed.
+// Concurrent creators cannot replace a volume or expose half-built state.
+fn prepare_runtime(
+    app: AdmittedApp,
+    bytes: Vec<u8>,
+    logs: LaunchLogs,
+    regime: Regime,
+) -> io::Result<bool> {
+    let parent = container::checked_directory(app)?;
+    let mut nonce = [0; 16];
+    process::entropy(&mut nonce)?;
+    let name = format!(".prepare-{:032x}", u128::from_ne_bytes(nonce));
+    let dir = container::path(app)?.join(&name);
+    private_files::make_directory(&parent, name.as_bytes())?;
+    let reservation = reserve(&dir)?;
+    let pinned = &reservation.0;
+    let result = (|| {
+        if !create_admitted(app, bytes, None, logs, regime, &dir, &reservation)? {
+            return Ok(false);
+        }
+        let current = private_files::open_directory(&parent, name.as_bytes())?;
+        if !pending::same_directory(&pinned.metadata()?, &current.metadata()?) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        pinned.sync_all()?;
+        private_files::rename(&parent, name.as_bytes(), &parent, b"runtime", false)?;
+        Ok(true)
+    })();
+    if !matches!(result, Ok(true)) {
+        pending::remove_staging(&parent, name.as_bytes(), pinned)?;
+    } else {
+        parent.sync_all()?;
+    }
+    result
 }
 
 fn create_admitted(
@@ -451,73 +508,55 @@ fn create_admitted(
     temporary: Option<Window<'_>>,
     logs: LaunchLogs,
     regime: super::Regime,
+    dir: &Path,
+    reservation: &Reservation,
 ) -> io::Result<bool> {
     let root = workspace()?;
-    let dir = if temporary.is_some() {
-        let mut nonce = [0; 16];
-        process::entropy(&mut nonce)?;
-        root.join(format!("temporary-{:032x}", u128::from_ne_bytes(nonce)))
-    } else {
-        installed(&root, app)
-    };
-    fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    let reservation = reserve(&dir)?;
     let pinned = &reservation.0;
-    let result = (|| {
-        let filename = format!("{}.apk", app.stem());
-        private_files::publish(pinned, filename.as_bytes(), &bytes, false)?;
-        let store = dir.join("volume");
-        let lease = volume::Lease::acquire(pinned, true)?;
-        let fresh = if regime.uses_system_server() {
-            if !provision(
-                &root,
-                &store,
-                &dir.join(filename),
-                app.digest(),
-                logs,
-                Some(&lease),
-            )? {
-                return Ok(false);
-            }
-            None
-        } else {
-            Some(provision_quickcore(
-                &root, &store, &lease, app, &bytes, logs,
-            )?)
-        };
-        let volume = lease.binding.checked(&store)?;
-        visual_request::verified_code(&volume, app)?;
-        let owner = identity(&volume)?;
-        private_files::publish(pinned, b"identity", &owner, false)?;
-        let entry = catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
-        if temporary.is_none() && fresh.is_some() {
-            NativeFreshSettingsProof::publish(pinned, &volume, entry)?;
+    let filename = format!("{}.apk", app.stem());
+    private_files::publish(pinned, filename.as_bytes(), &bytes, false)?;
+    let store = dir.join("volume");
+    let lease = volume::Lease::acquire(pinned, true)?;
+    let fresh = if regime.uses_system_server() {
+        if !provision(
+            &root,
+            &store,
+            &dir.join(filename),
+            app.digest(),
+            logs,
+            Some(&lease),
+        )? {
+            return Ok(false);
         }
-        if let Some(hold) = temporary {
-            let opening = Opening {
-                fresh,
-                hold,
-                logs,
-                start: None,
-                regime,
-            };
-            open(&dir, &reservation, &lease, app, opening)
-        } else {
-            if logs == LaunchLogs::Full {
-                println!("{} · volume de execução preparado", app.package());
-            }
-            Ok(true)
-        }
-    })();
-    if temporary.is_some() || !matches!(result, Ok(true)) {
-        let original = pinned.metadata()?;
-        let current = dir.symlink_metadata()?;
-        if (original.dev(), original.ino()) != (current.dev(), current.ino()) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        fs::remove_dir_all(&dir)?;
+        None
+    } else {
+        Some(provision_quickcore(
+            &root, &store, &lease, app, &bytes, logs,
+        )?)
+    };
+    let volume = lease.binding.checked(&store)?;
+    visual_request::verified_code(&volume, app)?;
+    let owner = identity(&volume)?;
+    private_files::publish(pinned, b"identity", &owner, false)?;
+    let entry = catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
+    if temporary.is_none() && fresh.is_some() {
+        NativeFreshSettingsProof::publish(pinned, &volume, entry)?;
     }
-    result
+    if let Some(hold) = temporary {
+        let opening = Opening {
+            fresh,
+            hold,
+            logs,
+            start: None,
+            regime,
+        };
+        open(dir, reservation, &lease, app, opening)
+    } else {
+        if logs == LaunchLogs::Full {
+            println!("{} · volume de execução preparado", app.package());
+        }
+        Ok(true)
+    }
 }
 
 #[test]
@@ -554,7 +593,7 @@ fn sealed_app_data_matches_the_installed_directories() -> io::Result<()> {
         if !matches!(state, Installation::Installed) {
             continue;
         }
-        let dir = installed(&root, app);
+        let dir = installed(&root, app)?;
         let reservation = reserve(&dir)?;
         let lease = volume::Lease::acquire(&reservation.0, false)?;
         lease.binding.checked(&dir.join("volume"))?;

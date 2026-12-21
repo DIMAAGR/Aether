@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-062 · build 101](../../tasks/evidencias/062/cli-isolada-e-launcher.md) · macOS ARM64, cinco instalações locais e cinco launchers assinados com ícones. QuickCore Calculator recuperou a preparação após a reposição do perfil, reabriu no mesmo volume e fechou pelo apresentador. Sem aceite de outros regimes, associação de arquivos ou execução geral.
+
 [AET-169 · Counter Q](../../tasks/evidencias/169/matriz-validacao-d.md#implementação-c-e-coleta-dirigida-do-counter-2112) · QuickCore, build 95 debug, APK próprio, 1080×2400. 40/40 cliques com pares DOWN/UP, sequência fixa, conteúdo de 0 a 40, recibos Metal, dono e retirada verificados. Comparação Android, demais regimes e desempenho ainda pendentes.
 
 [AET-169 · G10.3ak/G12.4bm](../../tasks/evidencias/169/vinculo-g12.md) · QuickCore, Calculator 1.4.0 build93. Cinco controles dirigidos passaram, incluindo resize 1080×1640, menu, conversor, Settings e About, recibos, retorno do cálculo e vida da sessão sem fatal. [QoS da própria thread](../../tasks/evidencias/169/prioridade-thread.md) com recorte nice 0/−2, negativa AET-030 e prova antes/depois do benchmark em build92. Validação diferencial e aceitação dos regimes pendentes.

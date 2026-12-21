@@ -57,6 +57,9 @@ fn command(
     // no authority and is never forwarded to the Android worker.
     if std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(app.package()) {
         cmd.env("AETHER_PRESENTER_DOCK", "1");
+        if let Some(icon) = crate::platforms::app_launcher::installed_icon(app.package()) {
+            cmd.env("AETHER_PRESENTER_ICON", icon);
+        }
     }
     process::inherit_adapter_endpoint(&mut cmd, frames);
     let actions_fd = process::inherit_private_fd(&mut cmd, actions.into());
@@ -106,6 +109,7 @@ fn observe(
     pid: u32,
     mut worker: File,
     hold: u16,
+    notify_launcher: bool,
 ) -> io::Result<()> {
     let queue = fd_events::ReadQueue::new()?;
     events.set_nonblocking(true)?;
@@ -156,6 +160,11 @@ fn observe(
         match control(&packet, pid, presented)? {
             Control::Presented => {
                 presented = true;
+                if notify_launcher {
+                    // Presentation is already confirmed. The Dock hint is advisory.
+                    let mut pipe = io::stdout().lock();
+                    let _ = writeln!(pipe, "AETHER_FIRST_FRAME").and_then(|_| pipe.flush());
+                }
                 deadline = (hold != 0)
                     .then(|| Instant::now() + Duration::from_secs(u64::from(hold)) + startup);
                 // The first receipt necessarily follows the worker release byte.
@@ -207,7 +216,14 @@ pub(in super::super::super) fn show(
                         logs,
                         "preview",
                     )?;
-                    observe(&mut view, events, pid, worker, hold.seconds())?;
+                    observe(
+                        &mut view,
+                        events,
+                        pid,
+                        worker,
+                        hold.seconds(),
+                        std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() == Ok(app.package()),
+                    )?;
                     if let Some(record) = hold.record() {
                         record.idle();
                     }
@@ -330,7 +346,7 @@ mod tests {
         tx.write_all(&presented)?;
         tx.write_all(&resize)?;
         tx.write_all(&packet(9, 41, 0, 0))?;
-        observe(&mut child, rx, 41, File::from(write), 0)?;
+        observe(&mut child, rx, 41, File::from(write), 0, false)?;
         let mut output = Vec::new();
         File::from(read).read_to_end(&mut output)?;
         assert_eq!(output, [presented, resize].concat());

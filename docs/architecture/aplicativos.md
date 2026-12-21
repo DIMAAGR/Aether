@@ -144,6 +144,10 @@ Instalação e execução concorrentes são coordenadas por uma trava por contai
 
 ## 5. Integração com o macOS
 
+No [ADR 093](../decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos), a CLI publica o APK autenticado e o manifesto em `~/Library/Application Support/Aether/Applications/<pacote>.aet/` e o launcher em `~/Applications/`. O perfil comum continua sob propriedade do núcleo. A preparação local de um pacote admitido cria o volume e os registros de identidade em uma pasta temporária privada, publicando `runtime/` dentro de `.aet` somente ao final. A abertura pode repetir uma preparação ausente. Reutiliza volumes anteriores e preserva conflitos para diagnóstico. A instalação não inicia ART, não antecipa serviços nem concede autorização de execução.
+
+O ícone é extraído do APK na instalação e faz parte da assinatura do launcher. Somente o launcher ou o apresentador da CLI assume o Dock. O recibo de apresentação de conteúdo pelo Metal encerra o indicador de carregamento. A associação de APKs a um instalador gráfico permanece futura.
+
 **Decisão aprovada.** O macOS não precisa tratar o `.aet` como `.app`. Ele precisa saber que o Aether é o app que abre `.apk` e `.aet`.
 
 | Ação do usuário | Comportamento |

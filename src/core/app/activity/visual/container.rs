@@ -122,10 +122,48 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
             .join(format!("{name}.aet"))
             .display()
     );
-    let launcher =
-        app_launcher::publish(&home.join("Applications"), &name, &std::env::current_exe()?)?;
+    let artwork = package::launcher_icon(&bytes)
+        .map_err(|error| {
+            eprintln!("Ícone do APK indisponível ({error}), usando o padrão do macOS");
+        })
+        .ok();
+    let launcher = app_launcher::publish(
+        &home.join("Applications"),
+        &name,
+        &std::env::current_exe()?,
+        artwork.as_deref(),
+    )?;
     println!("Launcher · {}", launcher.display());
-    if admitted.is_none() {
+    if let Some(app) = admitted {
+        drop(bytes);
+        let result = (|| -> io::Result<&str> {
+            match installation(&installed(&workspace()?, app)?)? {
+                Installation::Installed => {
+                    resolve_visual(app.package())?;
+                    Ok("volume de execução existente conferido")
+                }
+                Installation::Absent => {
+                    if prepare_runtime(
+                        app,
+                        admitted_bytes(app)?,
+                        LaunchLogs::Off,
+                        Regime::QuickCore,
+                    )? {
+                        Ok("volume de execução preparado")
+                    } else {
+                        Err(io::Error::other("preparação incompleta"))
+                    }
+                }
+                _ => Err(io::Error::other("volume existente incompleto, preservado")),
+            }
+        })();
+        match result {
+            Ok(status) => println!("{name} instalado · {status}"),
+            Err(error) => eprintln!(
+                "{name} instalado · preparação pendente ({error}) · nova tentativa na abertura"
+            ),
+        }
+    } else {
         println!("{name} instalado em .aet · execução pendente de admissão");
     }
     Ok(true)
@@ -133,13 +171,24 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
 
 // The registry decides which exact digest can enter the runtime. Never
 // take a digest supplied by a container as a launch grant.
-pub(super) fn admitted_bytes(app: AdmittedApp) -> io::Result<Vec<u8>> {
+pub(super) fn path(app: AdmittedApp) -> io::Result<PathBuf> {
+    Ok(home()?
+        .join("Library/Application Support/Aether/Applications")
+        .join(format!("{}.aet", app.package())))
+}
+
+pub(super) fn checked_directory(app: AdmittedApp) -> io::Result<File> {
     let parent = root(&home()?, false)?;
     let dir = files::open_directory(&parent, format!("{}.aet", app.package()).as_bytes())?;
     let (receipt, _) = files::read_object(&dir, b"manifest.json", 1024)?;
     if receipt != manifest(app.package(), app.digest()).as_bytes() {
         return Err(ErrorKind::PermissionDenied.into());
     }
+    Ok(dir)
+}
+
+pub(super) fn admitted_bytes(app: AdmittedApp) -> io::Result<Vec<u8>> {
+    let dir = checked_directory(app)?;
     let code = files::open_directory(&dir, b"package")?;
     let (bytes, _) = files::read_object(&code, b"base.apk", SOURCE_LIMIT as usize)?;
     if sha256_hex(&bytes) != app.digest() {

@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("apks", nargs="+", type=Path)
+    parser.add_argument("--require-icons", action="store_true")
     args = parser.parse_args()
     sdk = os.environ.get("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
     with tempfile.TemporaryDirectory(prefix="aet-install-") as temp:
@@ -40,6 +41,16 @@ def main():
             assert record["base"] == "package/base.apk"
             assert original == record["sha256"] == digest(folder / record["base"]) == digest(apk)
             assert not (folder / "volume").exists()
+            assert not list(folder.glob(".prepare-*"))
+            runtime = folder / "runtime"
+            if runtime.exists():
+                assert b"volume de execu" in result.stdout
+                assert (runtime / "volume").is_dir()
+                assert (runtime / "launcher-v1").is_file()
+                assert (runtime / "native-settings-v1").is_file()
+                print(f"case {n}: sealed runtime prepared")
+            elif b"pendente" not in result.stdout + result.stderr:
+                assert b"existente conferido" in result.stdout
             packages.add(folder.stem)
             print(f"case {n}: directory and APK digest verified")
         launchers = list((home / "Applications").glob("*.app"))
@@ -48,6 +59,13 @@ def main():
             info = plistlib.loads((launcher / "Contents/Info.plist").read_bytes())
             assert info["AetherCLI"] == str(args.cli.resolve())
             packages.remove(info["AetherPackage"])
+            if args.require_icons or "CFBundleIconFile" in info:
+                assert info["CFBundleIconFile"] == "AppIcon.icns"
+                icon = (launcher / "Contents/Resources/AppIcon.icns").read_bytes()
+                assert icon[:4] == b"icns" and int.from_bytes(icon[4:8], "big") == len(icon)
+                assert icon[8:12] == b"ic10" and icon[16:24] == b"\x89PNG\r\n\x1a\n"
+                assert icon[32:40] == (1024).to_bytes(4, "big") * 2
+                print("Retina icon verified")
             subprocess.run(["/usr/bin/codesign", "--verify", "--strict", launcher], check=True)
         assert not packages
         print(f"{len(launchers)} unique signed launchers")

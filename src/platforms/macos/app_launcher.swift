@@ -7,6 +7,8 @@ import AppKit
 final class Launcher: NSObject, NSApplicationDelegate {
     private let session = Process()
     private var closing = false
+    private let loading = DockLoading()
+    private let progress = Pipe()
 
     static func main() {
         let app = NSApplication.shared
@@ -31,6 +33,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
         environment["AETHER_LAUNCHER_PACKAGE"] = package
         session.environment = environment
         session.standardInput = FileHandle.nullDevice
+        session.standardOutput = progress
+        loading.begin()
         session.terminationHandler = { [weak self] child in
             let success = child.terminationReason == .exit && child.terminationStatus == 0
             DispatchQueue.main.async {
@@ -40,6 +44,16 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
         do {
             try session.run()
+            let output = progress.fileHandleForReading
+            Task { [weak self] in
+                do {
+                    for try await line in output.bytes.lines where line == "AETHER_FIRST_FRAME" {
+                        self?.loading.end()
+                    }
+                } catch {
+                    self?.loading.end()
+                }
+            }
         } catch {
             finish("Não foi possível iniciar o Aether. Reinstale o launcher a partir da CLI.")
         }
@@ -55,6 +69,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     private func finish(_ message: String?) {
+        loading.end()
         closing = true
         if let message {
             let alert = NSAlert()

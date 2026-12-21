@@ -1,6 +1,6 @@
 # AET-062 — Validar a admissão de APKs de terceiros
 
-[Build 99 · pasta, launcher e separação da execução](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
+[Build 101 · pasta, launcher e separação da execução](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
 
 [Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
 
@@ -34,3 +34,8 @@ A implementação por perfil e identidade acompanha o Pós-M06. Começar pelo pr
 **Controle de primeira utilização:** [commit e handoff](evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112), 3/3 e Clippy. Recusa pré-commit mantém stopped; falha BrokenPipe após commit preserva estado ativo íntegro e impede replay. Operação visual pendente.
 
 [Referência de escopo](../docs/foundation/estrategia.md#sequência-de-investimento)
+
+### Preparação oportunista e apresentação no Dock
+
+- [x] Conferir publicação isolada pelo instalador, falha recuperável sem perda do APK e nova tentativa pela CLI, reabertura com a mesma identidade e preservação de instalações anteriores.
+- [ ] Conferir ícone no bundle assinado e apresentação pelo Finder até o primeiro quadro, falha e encerramento. Manter instalação sem execução em perfil inadmitido. Não duplicar a imagem comum nem promover uma preparação a aceite funcional.

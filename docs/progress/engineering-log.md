@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · Recoverable preparation and Dock ownership (21/12/2026)
+
+[Build 101](../../tasks/evidencias/062/cli-isolada-e-launcher.md) (0.13.1). Release CLI 122039.ClV6RJwx, dashboard 122137.pR6Hmhft and formatting 122148.kXpzlpjU passed. Five APKs retained their original digests and produced signed launchers with icons. An unavailable shared profile left the Calculator installed. QuickCore prepared it on launch and reopened the same volume. The bundle executable retained one regular Dock owner and closed cleanly. 19 focused tests passed, two ignored. Both Clippy configurations passed. Finder interaction, animation appearance, cross-regime use and performance remain unverified. An earlier lab build was interrupted by a host hibernation failure and excluded.
+
 ### M07 · First QuickCore launch from a directory (21/12/2026)
 
 [Build 100](../../tasks/evidencias/062/cli-isolada-e-launcher.md) (0.13.1). CLI 115854.6gQoQsol and dashboard 115924.96KsOhxj built. The first launch lost the native Settings origin when reopening the provisioned volume. The fix binds that origin to the owner, inode and admitted APK. Fresh and repeat Calculator runs presented six and five frames, revoked and had no fatal errors. An exchanged origin was refused. Final isolated build installed without creating a guest volume, presented five frames on first run and registered a regular Dock presenter (120001.IeoY6WX2, 120001.K87pyK7M). Keystore Clippy and 18 focused tests passed. Finder activation and cross-regime migration remain pending. The portal build 3e4a4b3b is live and its app.js matches the local artifact.

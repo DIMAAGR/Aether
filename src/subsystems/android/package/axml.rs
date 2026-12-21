@@ -40,6 +40,8 @@ pub(super) enum Value {
     Int(i64),
     Bool(bool),
     Reference(u32),
+    FloatBits(u32),
+    Color(u32),
     Other,
 }
 
@@ -65,6 +67,18 @@ pub(super) enum Event {
 
 /// Lê o documento inteiro e devolve os eventos de elemento em ordem.
 pub(super) fn parse(bytes: &[u8]) -> AxmlResult<Vec<Event>> {
+    parse_xml(bytes, false)
+}
+
+#[cfg(feature = "keystore")]
+pub(super) fn drawable(bytes: &[u8]) -> AxmlResult<Vec<Event>> {
+    parse_xml(bytes, true)
+}
+
+fn parse_xml(bytes: &[u8], drawable: bool) -> AxmlResult<Vec<Event>> {
+    // A small drawable can reference the same large pooled string many
+    // times. Limit expanded strings before building the entire event list.
+    let mut budget = if drawable { Some(512usize << 10) } else { None };
     if bytes.len() < CHUNK_HEADER {
         return Err(format!(
             "{} bytes; o XML binário exige ao menos 8",
@@ -92,7 +106,17 @@ pub(super) fn parse(bytes: &[u8]) -> AxmlResult<Vec<Event>> {
                 let pool = strings
                     .as_ref()
                     .ok_or("elemento antes do pool de strings")?;
-                events.push(element(chunk, header, kind, pool, resource_map)?);
+                if drawable && events.len() >= 512 {
+                    return Err("drawable com eventos demais".into());
+                }
+                events.push(element(
+                    chunk,
+                    header,
+                    kind,
+                    pool,
+                    resource_map,
+                    &mut budget,
+                )?);
             }
             RES_XML_START_NAMESPACE_TYPE | RES_XML_END_NAMESPACE_TYPE | RES_XML_CDATA_TYPE => {}
             other => return Err(format!("chunk {other:#06x} inesperado no XML")),
@@ -131,12 +155,23 @@ fn element(
     kind: u16,
     pool: &StringPool<'_>,
     resource_map: &[u8],
+    budget: &mut Option<usize>,
 ) -> AxmlResult<Event> {
+    let drawable = budget.is_some();
+    let mut string = |index| {
+        let value = pool.get(index)?;
+        if let Some(left) = budget.as_mut() {
+            *left = left
+                .checked_sub(value.len())
+                .ok_or("drawable excede limite de texto")?;
+        }
+        Ok::<_, String>(value)
+    };
     if header != NODE_HEADER || chunk.len() < NODE_HEADER + 8 {
         return Err("nó XML com cabeçalho inválido".into());
     }
     let ext = NODE_HEADER;
-    let name = pool.get(u32_at(chunk, ext + 4))?;
+    let name = string(u32_at(chunk, ext + 4))?;
     if kind == RES_XML_END_ELEMENT_TYPE {
         return Ok(Event::End { name });
     }
@@ -158,25 +193,27 @@ fn element(
         let a = &chunk[start + i * size..start + i * size + ATTRIBUTE_SIZE];
         let namespace = match u32_at(a, 0) {
             NO_INDEX => None,
-            index => Some(pool.get(index)?),
+            index => Some(string(index)?),
         };
         let name_index = u32_at(a, 4);
         let raw = u32_at(a, 8);
         let data_type = a[15];
         let data = u32_at(a, 16);
         let value = match data_type {
-            TYPE_STRING => Value::Str(pool.get(data)?),
+            TYPE_STRING => Value::Str(string(data)?),
             TYPE_INT_DEC | TYPE_INT_HEX => Value::Int(data as i32 as i64),
             TYPE_INT_BOOLEAN => Value::Bool(data != 0),
             TYPE_REFERENCE => Value::Reference(data),
-            _ if raw != NO_INDEX => Value::Str(pool.get(raw)?),
+            0x04 if drawable => Value::FloatBits(data),
+            0x1c..=0x1f if drawable => Value::Color(data),
+            _ if raw != NO_INDEX => Value::Str(string(raw)?),
             _ => Value::Other,
         };
         let map_at = name_index as usize * 4;
         let resource_id = (map_at + 4 <= resource_map.len()).then(|| u32_at(resource_map, map_at));
         attributes.push(Attribute {
             namespace,
-            name: pool.get(name_index)?,
+            name: string(name_index)?,
             resource_id,
             value,
         });

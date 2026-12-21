@@ -1,5 +1,6 @@
 //! Optional local AppKit launcher. The bundle contains only host code and
 //! an invocation of the same CLI used from the terminal, never APK bytes.
+mod icon;
 use super::{private_files, process};
 use crate::shared::algorithms::digest::sha256_hex;
 use std::{
@@ -50,11 +51,27 @@ fn info(package: &str, cli: &Path, identifier: &str) -> io::Result<String> {
     ))
 }
 
-fn build(path: &Path, plist: &str) -> io::Result<()> {
+fn build(path: &Path, mut plist: String, artwork: Option<&[u8]>) -> io::Result<()> {
     let contents = path.join("Contents");
     let macos = contents.join("MacOS");
     fs::create_dir(&contents)?;
     fs::create_dir(&macos)?;
+    if let Some(image) = artwork {
+        let resources = contents.join("Resources");
+        fs::create_dir(&resources)?;
+        match icon::write(image, &resources.join("AppIcon.icns")) {
+            Ok(()) => {
+                plist = plist.replace(
+                    "</dict>",
+                    "<key>CFBundleIconFile</key><string>AppIcon.icns</string></dict>",
+                )
+            }
+            Err(error) => {
+                fs::remove_dir_all(resources)?;
+                eprintln!("Ícone indisponível ({error}), usando o padrão do macOS");
+            }
+        }
+    }
     fs::write(contents.join("Info.plist"), plist)?;
     let stub = macos.join("AetherLauncher");
     fs::write(&stub, STUB)?;
@@ -95,6 +112,16 @@ fn same_launcher(installed: &File, expected: &File) -> io::Result<bool> {
     if !compare(&a, &b, b"Info.plist")? {
         return Ok(false);
     }
+    match private_files::open_directory(&b, b"Resources") {
+        Ok(expected) => {
+            let actual = private_files::open_directory(&a, b"Resources")?;
+            if !compare(&actual, &expected, b"AppIcon.icns")? {
+                return Ok(false);
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => (),
+        Err(error) => return Err(error),
+    }
     compare(
         &private_files::open_directory(&a, b"MacOS")?,
         &private_files::open_directory(&b, b"MacOS")?,
@@ -102,7 +129,30 @@ fn same_launcher(installed: &File, expected: &File) -> io::Result<bool> {
     )
 }
 
-pub(crate) fn publish(applications: &Path, package: &str, cli: &Path) -> io::Result<PathBuf> {
+fn bundle_name(package: &str, digest: &str) -> String {
+    format!(
+        "Aether {}-{}.app",
+        &package[..package.len().min(224)],
+        &digest[..12]
+    )
+}
+
+pub(crate) fn installed_icon(package: &str) -> Option<PathBuf> {
+    let name = bundle_name(package, &sha256_hex(package.as_bytes()));
+    let file = std::env::home_dir()?
+        .join("Applications")
+        .join(name)
+        .join("Contents/Resources/AppIcon.icns");
+    let metadata = file.symlink_metadata().ok()?;
+    (metadata.is_file() && metadata.len() <= (8 << 20) + 16).then_some(file)
+}
+
+pub(crate) fn publish(
+    applications: &Path,
+    package: &str,
+    cli: &Path,
+    artwork: Option<&[u8]>,
+) -> io::Result<PathBuf> {
     if !applications.is_absolute()
         || !cli.is_absolute()
         || package.len() > 255
@@ -120,11 +170,7 @@ pub(crate) fn publish(applications: &Path, package: &str, cli: &Path) -> io::Res
     }
     // Preserve identity even on case-insensitive volumes and for long names.
     let digest = sha256_hex(package.as_bytes());
-    let name = format!(
-        "Aether {}-{}.app",
-        &package[..package.len().min(224)],
-        &digest[..12]
-    );
+    let name = bundle_name(package, &digest);
     let identifier = format!("dev.aether.launcher.{digest}");
     let plist = info(package, &cli, &identifier)?;
     match fs::DirBuilder::new().mode(0o700).create(applications) {
@@ -157,7 +203,7 @@ pub(crate) fn publish(applications: &Path, package: &str, cli: &Path) -> io::Res
     };
     let result = (|| {
         check_stage()?;
-        build(&temp, &plist)?;
+        build(&temp, plist, artwork)?;
         check_stage()?;
         match private_files::rename(&parent, stage.as_bytes(), &parent, name.as_bytes(), false) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
@@ -196,9 +242,9 @@ mod tests {
             fs::copy(std::env::current_exe()?, &cli)?;
             fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
             let package = "org.example.aet_062";
-            let first = publish(&folder, package, &cli)?;
-            assert_eq!(publish(&folder, package, &cli)?, first);
-            assert_ne!(first, publish(&folder, "org.example.AET_062", &cli)?);
+            let first = publish(&folder, package, &cli, None)?;
+            assert_eq!(publish(&folder, package, &cli, None)?, first);
+            assert_ne!(first, publish(&folder, "org.example.AET_062", &cli, None)?);
             assert_eq!(fs::read_dir(&folder)?.count(), 2);
             let info = first.join("Contents/Info.plist");
             let value = |name: &str| -> io::Result<String> {
@@ -214,13 +260,13 @@ mod tests {
             assert_eq!(value("CFBundleExecutable")?, "AetherLauncher");
             assert!(value("CFBundleIdentifier")?.starts_with("dev.aether.launcher."));
             fs::write(&info, b"another application")?;
-            assert!(publish(&folder, package, &cli).is_err());
+            assert!(publish(&folder, package, &cli, None).is_err());
             assert_eq!(fs::read(&info)?, b"another application");
             let alias = temp.join("alias");
             symlink(&folder, &alias)?;
-            assert!(publish(&alias, package, &cli).is_err());
-            assert!(publish(&folder, "../escape", &cli).is_err());
-            assert!(publish(&folder, package, Path::new("aether")).is_err());
+            assert!(publish(&alias, package, &cli, None).is_err());
+            assert!(publish(&folder, "../escape", &cli, None).is_err());
+            assert!(publish(&folder, package, Path::new("aether"), None).is_err());
             Ok(())
         })();
         fs::remove_dir_all(temp)?;

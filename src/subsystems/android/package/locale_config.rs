@@ -2,13 +2,10 @@
 //! unqualified XML file. It never guesses among configuration variants.
 use super::{
     MAX_ENTRY_SIZE,
-    axml::{self, Event, StringPool, Value},
+    axml::{self, Event, Value},
     manifest,
 };
-use crate::shared::codecs::{
-    binary::little_endian::{u16_at, u32_at},
-    zip::ZipArchive,
-};
+use crate::shared::codecs::{binary::little_endian::u32_at, zip::ZipArchive};
 use std::{
     collections::BTreeSet,
     io::{self, ErrorKind::InvalidData},
@@ -100,58 +97,14 @@ fn valid_tag(tag: &str) -> bool {
     }) && parts.next().is_none()
 }
 
-fn chunk<'a>(input: &mut &'a [u8]) -> io::Result<(u16, usize, &'a [u8])> {
-    let (kind, header, size) =
-        axml::chunk_header(input, 0, input.len()).map_err(|_| InvalidData)?;
-    let (bytes, tail) = input.split_at(size);
-    *input = tail;
-    Ok((kind, header, bytes))
-}
-
-fn xml_path(mut bytes: &[u8], resource: u32) -> io::Result<String> {
-    let (kind, header, table) = chunk(&mut bytes)?;
-    if kind != 2 || header < 12 || !bytes.is_empty() || u32_at(table, 8) != 1 {
-        return Err(InvalidData.into());
-    }
-    let mut children = &table[header..];
-    let (1, header, strings) = chunk(&mut children)? else {
-        return Err(InvalidData.into());
-    };
-    let pool = StringPool::parse(strings, header).map_err(|_| InvalidData)?;
-    let (0x0200, header, package) = chunk(&mut children)? else {
-        return Err(InvalidData.into());
-    };
-    if header < 284 || !children.is_empty() || u32_at(package, 8) != resource >> 24 {
-        return Err(InvalidData.into());
-    }
-    let offset = if header >= 288 {
-        u32_at(package, 284)
-    } else {
-        0
-    };
-    let type_id = ((resource >> 16) & 0xff)
-        .checked_sub(offset)
-        .filter(|id| *id != 0)
-        .ok_or(InvalidData)?;
-    let mut contents = &package[header..];
+fn xml_path(bytes: &[u8], resource: u32) -> io::Result<String> {
     let mut index = None;
-    while !contents.is_empty() {
-        let (kind, header, ty) = chunk(&mut contents)?;
-        if kind != 0x0201 {
-            continue;
-        }
-        if header < 24 {
+    let pool = super::resource_table::lookup(bytes, resource, |config, kind, value| {
+        if kind != 3 || index.replace(value).is_some() || config[4..].iter().any(|b| *b != 0) {
             return Err(InvalidData.into());
         }
-        if ty[8] as u32 != type_id {
-            continue;
-        }
-        if let Some(value) = file_value(ty, header, resource as u16)? {
-            if index.replace(value).is_some() || ty[24..header].iter().any(|b| *b != 0) {
-                return Err(InvalidData.into());
-            }
-        }
-    }
+        Ok(())
+    })?;
     let path = pool
         .get(index.ok_or(InvalidData)?)
         .map_err(|_| InvalidData)?;
@@ -159,72 +112,6 @@ fn xml_path(mut bytes: &[u8], resource: u32) -> io::Result<String> {
         return Err(InvalidData.into());
     }
     Ok(path)
-}
-
-// ResTable_type. Dense 32-bit offsets are bytes. Dense 16-bit and
-// sparse offsets count four-byte words, relative to entriesStart.
-fn file_value(ty: &[u8], header: usize, key: u16) -> io::Result<Option<u32>> {
-    let count = u32_at(ty, 12) as usize;
-    let start = u32_at(ty, 16) as usize;
-    let flags = ty[9];
-    let stride = if flags == 2 { 2 } else { 4 };
-    let offsets = ty.get(header..start).ok_or(InvalidData)?;
-    if count > 65536
-        || count * stride > offsets.len()
-        || start % 4 != 0
-        || u32_at(ty, 20) as usize != header - 20
-    {
-        return Err(InvalidData.into());
-    }
-    let key_at = key as usize;
-    let offset = match flags {
-        1 => {
-            let mut found = None;
-            let mut previous = None;
-            for pair in offsets[..count * 4].chunks_exact(4) {
-                let id = u16_at(pair, 0);
-                if previous.is_some_and(|p| p >= id) {
-                    return Err(InvalidData.into());
-                }
-                previous = Some(id);
-                if id == key {
-                    found = Some(u16_at(pair, 2) as usize * 4);
-                }
-            }
-            found
-        }
-        0 | 2 if key_at >= count => None,
-        0 => {
-            let value = u32_at(offsets, key_at * 4);
-            (value != u32::MAX).then_some(value as usize)
-        }
-        2 => {
-            let value = u16_at(offsets, key_at * 2);
-            (value != u16::MAX).then_some(value as usize * 4)
-        }
-        _ => return Err(InvalidData.into()),
-    };
-    let Some(offset) = offset else {
-        return Ok(None);
-    };
-    let entry = ty[start..]
-        .get(offset..)
-        .filter(|s| s.len() >= 8 && offset % 4 == 0)
-        .ok_or(InvalidData)?;
-    let flags = u16_at(entry, 2);
-    if flags & 1 != 0 {
-        return Err(InvalidData.into());
-    }
-    if flags & 8 != 0 {
-        if flags >> 8 != 3 {
-            return Err(InvalidData.into());
-        }
-        return Ok(Some(u32_at(entry, 4)));
-    }
-    if entry.len() < 16 || u16_at(entry, 0) != 8 || u16_at(entry, 8) != 8 || entry[11] != 3 {
-        return Err(InvalidData.into());
-    }
-    Ok(Some(u32_at(entry, 12)))
 }
 
 #[cfg(test)]
@@ -299,6 +186,8 @@ mod tests {
         assert!(parse(incomplete).is_err());
     }
 
+    use super::super::resource_table::entry_value;
+
     fn ty(flags: u8) -> Vec<u8> {
         let mut t = vec![0; 24];
         t[9] = flags;
@@ -314,14 +203,14 @@ mod tests {
     fn dense_sparse_and_compact_indices_are_relative_to_entry_data() {
         for encoding in [0, 1, 2] {
             let mut bytes = ty(encoding);
-            assert_eq!(file_value(&bytes, 24, 0).unwrap(), Some(42));
-            assert_eq!(file_value(&bytes, 24, 1).unwrap(), None);
+            assert_eq!(entry_value(&bytes, 24, 0).unwrap(), Some((3, 42)));
+            assert_eq!(entry_value(&bytes, 24, 1).unwrap(), None);
             bytes[28..36].copy_from_slice(&[4, 0, 8, 3, 17, 0, 0, 0]);
-            assert_eq!(file_value(&bytes, 24, 0).unwrap(), Some(17));
+            assert_eq!(entry_value(&bytes, 24, 0).unwrap(), Some((3, 17)));
             bytes[30] = 1;
-            assert!(file_value(&bytes, 24, 0).is_err());
+            assert!(entry_value(&bytes, 24, 0).is_err());
             bytes[24..28].fill(0x7f);
-            assert!(file_value(&bytes, 24, if encoding == 1 { 0x7f7f } else { 0 }).is_err());
+            assert!(entry_value(&bytes, 24, if encoding == 1 { 0x7f7f } else { 0 }).is_err());
         }
     }
 
@@ -373,7 +262,7 @@ mod tests {
         assert!(languages(&[], 0).unwrap().is_empty());
         assert!(languages(&[], 1).is_err());
         for end in 24..44 {
-            assert!(file_value(&ty(0)[..end], 24, 0).is_err());
+            assert!(entry_value(&ty(0)[..end], 24, 0).is_err());
         }
     }
 }

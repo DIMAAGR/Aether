@@ -12,6 +12,8 @@ fn main() {
     println!("cargo:rerun-if-changed={source}");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mac = "src/platforms/macos";
+    let dock = format!("{mac}/dock_loading.swift");
+    println!("cargo:rerun-if-changed={dock}");
     let launcher = format!("{mac}/app_launcher.swift");
     println!("cargo:rerun-if-changed={launcher}");
     let status = Command::new("xcrun")
@@ -24,6 +26,7 @@ fn main() {
             "-parse-as-library",
         ])
         .arg(launcher)
+        .arg(&dock)
         .arg("-o")
         .arg(out.join("aether-launcher"))
         .status()
@@ -44,6 +47,7 @@ fn main() {
             "-import-objc-header",
             &header,
             &presenter,
+            &dock,
         ]);
         let window = swift
             .args(extra)

@@ -282,6 +282,9 @@ enum DropRetry: Equatable {
 final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private let channel = Int32(CommandLine.arguments[1])!
     private let producer = UInt32(CommandLine.arguments[2])!
+    #if AETHER_HOSTED_PRESENTATION
+    private let loading = DockLoading()
+    #endif
     private let hold = Int(CommandLine.arguments[4])!
     private var window: NSWindow?
     private var layer: CAMetalLayer?
@@ -361,10 +364,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         let app = NSApplication.shared
         let owner = AndroidWindow()
         #if AETHER_HOSTED_PRESENTATION && !AETHER_APP_SCRIPT && !AETHER_COUNTER_CLICKS && !AETHER_DRAWABLE_EVIDENCE
+        app.delegate = owner
         if ProcessInfo.processInfo.environment["AETHER_PRESENTER_DOCK"] == "1" {
             ProcessInfo.processInfo.processName = CommandLine.arguments[3]
-            app.delegate = owner
             app.setActivationPolicy(.regular)
+            if let path = ProcessInfo.processInfo.environment["AETHER_PRESENTER_ICON"],
+               let icon = NSImage(contentsOfFile: path) {
+                app.applicationIconImage = icon
+            }
         } else {
             app.setActivationPolicy(.accessory)
         }
@@ -372,6 +379,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         app.setActivationPolicy(.accessory)
         #endif
         app.finishLaunching()
+        #if AETHER_HOSTED_PRESENTATION
+        owner.loading.begin()
+        #endif
         // Only the admitted graphical session starts this presenter. Overlap
         // its pipeline with Canvas, keeping the window gated on the first packet.
         let start = CACurrentMediaTime()
@@ -900,6 +910,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         print("frame id=\(number) received_ns=\(UInt64(receivedAt * 1e9)) submit_ns=\(UInt64(submitTime * 1e9)) presented_ns=\(UInt64(when * 1e9)) receipt_ns=\(UInt64(acknowledged * 1e9))")
         #endif
         displayed += 1
+        #if AETHER_HOSTED_PRESENTATION
+        if displayed == 1 { loading.end() }
+        #endif
         let presentation = when - receivedAt
         if displayed == 1 && hold == -1 {
             print("startup pid=\(producer) frame=\(number) received=\(UInt64(receivedAt * 1e9)) presented=\(UInt64(when * 1e9))")
@@ -1046,6 +1059,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private func finish(_ ok: Bool, line: Int = #line) {
         if ending { return }
         ending = true
+        #if AETHER_HOSTED_PRESENTATION
+        loading.end()
+        #endif
         retryLink?.invalidate()
         retryLink = nil
         source?.cancel()
