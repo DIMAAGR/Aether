@@ -233,6 +233,31 @@ fn scan<'a>(
     })
 }
 
+/// Reconstruct the public certificate metadata of an already bound APK.
+/// This parser alone never authenticates a signature.
+pub(crate) fn certificate_digest(apk: &[u8]) -> io::Result<String> {
+    use crate::shared::{algorithms::digest::sha256_hex, codecs::zip::ZipArchive};
+    let zip = ZipArchive::parse(apk).map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(sha256_hex(
+        signing::metadata(zip.trailing_data())?.certificate,
+    ))
+}
+
+/// The native permission and seinfo profile only represents ordinary apps
+/// whose signing identity does not match the installed system packages.
+fn check_external_certificate<'a>(
+    certificate: &[u8],
+    mut image_certificates: impl Iterator<Item = &'a [u8]>,
+) -> io::Result<()> {
+    if image_certificates.any(|known| known == certificate) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "certificado do aplicativo coincide com pacote da imagem de plataforma",
+        ));
+    }
+    Ok(())
+}
+
 struct Stamp {
     modified_ms: i64,
     updated_ms: i64,
@@ -241,6 +266,7 @@ struct Stamp {
 pub(crate) struct Application<'a> {
     inventory: &'a crate::android::package::Inventory,
     apk: &'a [u8],
+    signing: signing::Signing<'a>,
     code: String,
 }
 
@@ -257,6 +283,40 @@ impl<'a> Application<'a> {
         inventory: &'a crate::android::package::Inventory,
         apk: &'a [u8],
     ) -> io::Result<Self> {
+        let app = AdmittedApp::from_digest(&inventory.sha256).ok_or(io::ErrorKind::InvalidData)?;
+        if app.package() != inventory.manifest.package
+            || inventory.manifest.version_code != Some(app.version())
+            || app_info::target_sdk(&inventory.manifest)? != i32::from(app.target_sdk())
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let signing = signing::admitted(apk, app)?;
+        Self::with_signing(inventory, apk, signing)
+    }
+
+    pub(crate) fn authenticated(
+        inventory: &'a crate::android::package::Inventory,
+        apk: &'a [u8],
+        verified: &crate::android::package::signature::VerifiedSignature,
+    ) -> io::Result<Self> {
+        if inventory.sha256 != verified.sha256
+            || !crate::android::admission::package_name(&inventory.manifest.package)
+            || !inventory
+                .manifest
+                .version_code
+                .is_some_and(|version| version > 0)
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let signing = signing::authenticated(apk, verified)?;
+        Self::with_signing(inventory, apk, signing)
+    }
+
+    fn with_signing(
+        inventory: &'a crate::android::package::Inventory,
+        apk: &'a [u8],
+        signing: signing::Signing<'a>,
+    ) -> io::Result<Self> {
         use crate::platforms::process::entropy;
         let mut first = [0; 16];
         let mut second = [0; 16];
@@ -266,9 +326,19 @@ impl<'a> Application<'a> {
         Ok(Self {
             inventory,
             apk,
+            signing,
             code,
         })
     }
+
+    pub(crate) fn inventory(&self) -> &'a crate::android::package::Inventory {
+        self.inventory
+    }
+
+    pub(crate) fn apk(&self) -> &'a [u8] {
+        self.apk
+    }
+
     /// NativeLibraryHelper creates lib/<isa> even for direct loads.
     /// Never claim direct loading for an extraction request or unaligned data.
     pub(crate) fn direct_libraries(&self) -> io::Result<bool> {
@@ -314,9 +384,15 @@ impl Product<'_> {
     ) -> io::Result<PackageFiles> {
         let bad = io::ErrorKind::InvalidData;
         let manifest = &app.inventory.manifest;
-        let admitted = AdmittedApp::from_digest(&app.inventory.sha256).ok_or(bad)?;
-        let name = admitted.package();
+        let name = manifest.package.as_str();
+        let version = manifest.version_code.ok_or(bad)?;
+        let sdk = app_info::target_sdk(manifest)?;
+        let target = u16::try_from(sdk).map_err(|_| bad)?;
         let scan = scan(self.system, manifest, || Ok(self.rules.take_splits()))?;
+        check_external_certificate(
+            app.signing.certificate,
+            scan.entries.iter().map(|entry| entry.signing.certificate),
+        )?;
         let packages = scan.fresh_document(read, self.system, app, modules.clone(), |package| {
             let modified_ms = if package == name {
                 modified_ms
@@ -347,7 +423,6 @@ impl Product<'_> {
             );
             requests.push(DataRequest::new(apk.name(), uid, target, &seinfo)?);
         }
-        let sdk = i32::from(admitted.target_sdk());
         requests.push(DataRequest::new(
             name,
             scan.ids.app,
@@ -385,13 +460,7 @@ impl Product<'_> {
         };
         let restrictions = restrictions(&system, &app)?;
         // Reopen through the same parser used at launch before publication.
-        let launch = super::package_state(
-            &packages,
-            &restrictions,
-            name,
-            admitted.version(),
-            admitted.target_sdk(),
-        )?;
+        let launch = super::package_state(&packages, &restrictions, name, version, target)?;
         if launch.data != app.data
             || !launch.package.stopped
             || launch.package.app_id as u32 != scan.ids.app
@@ -436,14 +505,10 @@ impl Scan<'_> {
     ) -> io::Result<Vec<u8>> {
         let bad = io::ErrorKind::InvalidData;
         let m = &app.inventory.manifest;
-        let admitted = AdmittedApp::from_digest(&app.inventory.sha256).ok_or(bad)?;
-        if admitted.package() != m.package
-            || m.declared.auto_verify
-            || system.len() != self.entries.len()
-        {
+        if m.declared.auto_verify || system.len() != self.entries.len() {
             return Err(bad.into());
         }
-        let identity = signing::admitted(app.apk, admitted)?;
+        let identity = &app.signing;
         let abi = app_abi(&app.inventory.abis())?;
         entry::permissions(&mut doc, &self.registry)?;
         let mut tables = signing::Tables::default();
@@ -454,7 +519,7 @@ impl Scan<'_> {
                 return Err(bad.into());
             }
         }
-        tables.install(&identity)?;
+        tables.install(identity)?;
         if rows.insert(java_hash(&m.package), None).is_some() {
             return Err(bad.into());
         }
@@ -490,14 +555,14 @@ impl Scan<'_> {
                 let state = app_info::PackageState {
                     code_path: app.code.clone(),
                     app_id: self.ids.app as i32,
-                    se_info: app_info::default_se_info(admitted.target_sdk().into()),
+                    se_info: app_info::default_se_info(app_info::target_sdk(m)?),
                     primary_cpu_abi: abi.clone(),
                     first_install_time: updated_ms,
                     last_update_time: updated_ms,
                     stopped: true,
                 };
                 entry::start_package(&mut doc, m, &state, modified_ms, domain)?;
-                tables.package(&mut doc, &identity)?;
+                tables.package(&mut doc, identity)?;
             }
             doc.emit(0x33, b"package", &[])?;
         }
@@ -618,6 +683,7 @@ pub(crate) fn compare_installation(
         Application {
             inventory: &inventory,
             apk,
+            signing: signing::admitted(apk, app)?,
             code: installed.code_path.to_owned(),
         },
         modules.clone(),
@@ -637,6 +703,7 @@ pub(crate) fn compare_installation(
         Application {
             inventory: &inventory,
             apk,
+            signing: signing::admitted(apk, app)?,
             code: app_info::code_path(&m.package, &[1; 16], &[2; 16]),
         },
         modules,
@@ -727,6 +794,21 @@ pub(crate) fn restrictions(system: &[Installed<'_>], app: &Installed<'_>) -> io:
 mod tests {
     use super::super::{named_records, on_component_use, time, user_state};
     use super::*;
+
+    #[test]
+    fn ordinary_installation_refuses_certificates_of_the_platform_image() -> io::Result<()> {
+        let image = [b"platform".as_slice(), b"other-system-app".as_slice()];
+        check_external_certificate(b"own-test-certificate", image.into_iter())?;
+        for certificate in image {
+            assert_eq!(
+                check_external_certificate(certificate, image.into_iter())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::Unsupported,
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn only_reviewed_shared_users_skip_ordinary_allocation() -> io::Result<()> {

@@ -135,9 +135,55 @@ fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<fs::Metada
 }
 
 pub(super) fn verified_code(volume: &File, app: AdmittedApp) -> io::Result<(File, fs::Metadata)> {
-    let installed = installed_file(volume, app.package())?;
-    let version = verify_apk(&installed, volume, app.digest())?;
+    verified_package(volume, app.package(), app.digest())
+}
+
+/// Check code on disk without conferring the authority of InstalledCode.
+pub(super) fn verified_package(
+    volume: &File,
+    package: &str,
+    digest: &str,
+) -> io::Result<(File, fs::Metadata)> {
+    let installed = installed_file(volume, package)?;
+    let version = verify_apk(&installed, volume, digest)?;
     Ok((installed, version))
+}
+
+pub(super) fn checked_package_path(
+    volume: &File,
+    code_path: &str,
+    installed: &File,
+    version: &fs::Metadata,
+) -> io::Result<()> {
+    let named = app_snapshot::source(volume, &format!("{code_path}/base.apk"))?;
+    package_cache::same_version(version, &named.metadata()?)?;
+    package_cache::same_version(version, &installed.metadata()?)
+}
+
+pub(super) fn package_data_inodes(
+    volume: &File,
+    package: &str,
+    pinned: &fs::Metadata,
+) -> io::Result<(u64, u64)> {
+    let data = private_files::open_directory(volume, b"data")?;
+    let users = private_files::open_directory(&data, b"user_de")?;
+    let inode = |parent: &File| -> io::Result<u64> {
+        let dir = private_files::open_directory(parent, package.as_bytes())?;
+        let meta = dir.metadata()?;
+        if meta.dev() != pinned.dev()
+            || meta.uid() != pinned.uid()
+            || private_files::attribute(&dir, INODE)?.as_deref() != Some(DATA_LABEL)
+        {
+            return Err(DENIED.into());
+        }
+        Ok(meta.ino())
+    };
+    let ce = inode(&private_files::open_directory(&data, b"data")?)?;
+    let de = inode(&private_files::open_directory(&users, b"0")?)?;
+    if ce == de || ce == 0 || de == 0 {
+        return Err(DENIED.into());
+    }
+    Ok((ce, de))
 }
 
 // A setup pass grants no worker. Discard any stale status time only after
@@ -189,9 +235,7 @@ impl InstalledCode {
     }
 
     pub(super) fn check_path(&self, volume: &File, code_path: &str) -> io::Result<()> {
-        let named = app_snapshot::source(volume, &format!("{code_path}/base.apk"))?;
-        package_cache::same_version(&self.version, &named.metadata()?)?;
-        package_cache::same_version(&self.version, &self.installed.metadata()?)
+        checked_package_path(volume, code_path, &self.installed, &self.version)
     }
 
     pub(super) fn app(&self) -> AdmittedApp {
@@ -219,25 +263,7 @@ impl InstalledCode {
     }
 
     fn data_inodes(&self, volume: &File, pinned: &fs::Metadata) -> io::Result<(u64, u64)> {
-        let data = private_files::open_directory(volume, b"data")?;
-        let users = private_files::open_directory(&data, b"user_de")?;
-        let inode = |parent: &File| -> io::Result<u64> {
-            let dir = private_files::open_directory(parent, self.app.package().as_bytes())?;
-            let meta = dir.metadata()?;
-            if meta.dev() != pinned.dev()
-                || meta.uid() != pinned.uid()
-                || private_files::attribute(&dir, INODE)?.as_deref() != Some(DATA_LABEL)
-            {
-                return Err(DENIED.into());
-            }
-            Ok(meta.ino())
-        };
-        let ce = inode(&private_files::open_directory(&data, b"data")?)?;
-        let de = inode(&private_files::open_directory(&users, b"0")?)?;
-        if ce == de || ce == 0 || de == 0 {
-            return Err(DENIED.into());
-        }
-        Ok((ce, de))
+        package_data_inodes(volume, self.app.package(), pinned)
     }
 
     /// The direct worker has no adapter proof. Require the separate
@@ -252,20 +278,20 @@ impl InstalledCode {
         prepare: impl FnOnce(&File) -> io::Result<T>,
     ) -> io::Result<T> {
         self.verify_dispatch_target(root, volume, owner)?;
-        let (ce, de) = self.data_inodes(volume, &self.version)?;
+        let (ce, de) = self.direct_roots(volume)?;
         if [ce, de] != sealed {
             return Err(DENIED.into());
         }
         witness.open(volume, self.app, ce, de)?;
         self.verify_dispatch_target(root, volume, owner)?;
-        if self.data_inodes(volume, &self.version)? != (ce, de) {
+        if self.direct_roots(volume)? != (ce, de) {
             return Err(DENIED.into());
         }
         // Projection can take time. Reject replacement during preparation
         // and drop the command, including its inherited descriptors.
         let prepared = prepare(&self.installed)?;
         self.verify_dispatch_target(root, volume, owner)?;
-        if self.data_inodes(volume, &self.version)? != (ce, de) {
+        if self.direct_roots(volume)? != (ce, de) {
             return Err(DENIED.into());
         }
         Ok(prepared)

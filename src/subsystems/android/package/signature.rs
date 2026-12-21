@@ -5,8 +5,8 @@ use super::MAX_APK_SIZE;
 use crate::shared::algorithms::digest::sha256_hex;
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
@@ -77,37 +77,71 @@ impl From<io::Error> for SignatureError {
     }
 }
 
-fn verifier() -> io::Result<Command> {
+// Keep the exact authenticated tool bytes for the whole invocation. The APK
+// supplies only stdin, and never a classpath entry or a Java option.
+struct VerifierDirectory(PathBuf);
+
+impl Drop for VerifierDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn verifier() -> io::Result<(VerifierDirectory, Command)> {
+    const MAX_JAR: u64 = 32 << 20;
     let sdk = std::env::var_os("ANDROID_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Android/sdk")))
         .ok_or_else(|| io::Error::other("Android SDK ausente"))?;
     let jar = sdk.join("build-tools/36.1.0/lib/apksigner.jar");
-    if !jar.is_absolute()
-        || jar.as_os_str().as_encoded_bytes().contains(&b':')
-        || jar.metadata()?.len() > 32 << 20
-        || sha256_hex(&fs::read(&jar)?) != APKSIG
-    {
+    if !jar.is_absolute() {
+        return Err(io::Error::other(
+            "Android SDK deve usar um caminho absoluto",
+        ));
+    }
+    let input = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(jar)?;
+    if !input.metadata()?.is_file() || input.metadata()?.len() > MAX_JAR {
+        return Err(io::Error::other("apksig fora do perfil de arquivo regular"));
+    }
+    let mut jar = Vec::new();
+    input.take(MAX_JAR + 1).read_to_end(&mut jar)?;
+    if jar.len() as u64 > MAX_JAR || sha256_hex(&jar) != APKSIG {
         return Err(io::Error::other("apksig diferente do SDK fixado"));
     }
+    let mut nonce = [0; 16];
+    crate::platforms::process::entropy(&mut nonce)?;
+    let path = Path::new("/private/tmp")
+        .join(format!("aether-apksig-{:032x}", u128::from_ne_bytes(nonce)));
+    fs::DirBuilder::new().mode(0o700).create(&path)?;
+    let scratch = VerifierDirectory(path);
+    let dir = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(&scratch.0)?;
+    crate::platforms::private_files::publish(&dir, b"apksigner.jar", &jar, false)?;
+    crate::platforms::private_files::publish(
+        &dir,
+        b"VerifyApk.java",
+        include_bytes!("../../../interfaces/cli/inspect/VerifyApk.java"),
+        false,
+    )?;
     let mut command = Command::new("/usr/bin/java");
-    command
-        .env_remove("JDK_JAVA_OPTIONS")
-        .env_remove("JAVA_TOOL_OPTIONS")
-        .env_remove("_JAVA_OPTIONS")
-        .args(["-Xmx768m", "--class-path"])
-        .arg(jar)
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/src/interfaces/cli/inspect/VerifyApk.java"
-        ));
-    Ok(command)
+    command.env_clear().current_dir(&scratch.0).args([
+        "-Xmx768m",
+        "--class-path",
+        "apksigner.jar",
+        "VerifyApk.java",
+    ]);
+    Ok((scratch, command))
 }
 
 /// Preserve the original signature diagnostic's streamed output and status.
 pub fn diagnose_file(path: &Path) -> io::Result<SignatureStatus> {
     // Keep the existing SDK validation before inspecting the input file.
-    let mut command = verifier()?;
+    let (_scratch, mut command) = verifier()?;
     let input = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -128,7 +162,8 @@ pub fn verify_bytes(bytes: &[u8]) -> Result<VerifiedSignature, SignatureError> {
             "APK fora do limite de assinatura".into(),
         ));
     }
-    let mut child = verifier()?
+    let (_scratch, mut command) = verifier()?;
+    let mut child = command
         .arg(bytes.len().to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

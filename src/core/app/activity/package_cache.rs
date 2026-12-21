@@ -431,12 +431,22 @@ pub(super) fn stage_code<'a>(
     inventory: &'a crate::android::package::Inventory,
     apk: &'a [u8],
 ) -> io::Result<(settings::initial::Application<'a>, i64)> {
-    use crate::android::inode::Identity;
     catalog::admit(app, inventory).map_err(io::Error::other)?;
     if sha256_hex(apk) != app.digest() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let application = settings::initial::Application::new(inventory, apk)?;
+    stage_application(lease, path, application)
+}
+
+pub(super) fn stage_application<'a>(
+    lease: &volume::Lease,
+    path: &Path,
+    application: settings::initial::Application<'a>,
+) -> io::Result<(settings::initial::Application<'a>, i64)> {
+    use crate::android::inode::Identity;
+    let apk = application.apk();
+    let inventory = application.inventory();
     let native = application.direct_libraries()?;
     let (bucket, leaf) = application
         .code_path()
@@ -474,7 +484,11 @@ pub(super) fn stage_code<'a>(
         return Err(INVALID.into());
     }
     identity(0o644).record(&base)?;
-    let (_, version) = visual_request::verified_code(&lease.binding.checked(path)?, app)?;
+    let (_, version) = visual_request::verified_package(
+        &lease.binding.checked(path)?,
+        &inventory.manifest.package,
+        &inventory.sha256,
+    )?;
     same_version(&version, &base.metadata()?)?;
     Ok((
         application,
@@ -482,12 +496,45 @@ pub(super) fn stage_code<'a>(
     ))
 }
 
+/// Public package identity used only to verify a stopped installation. A
+/// different type is still required for all worker/admission operations.
+#[derive(Clone, Copy)]
+pub(super) struct PackageIdentity<'a> {
+    pub(super) package: &'a str,
+    pub(super) digest: &'a str,
+    pub(super) version: i64,
+    pub(super) target: u16,
+    pub(super) uid: u32,
+}
+
+impl From<AdmittedApp> for PackageIdentity<'_> {
+    fn from(app: AdmittedApp) -> Self {
+        Self {
+            package: app.package(),
+            digest: app.digest(),
+            version: app.version(),
+            target: app.target_sdk(),
+            uid: crate::android::binder::FixturePrincipal::VisualProbe(app).uid(),
+        }
+    }
+}
+
 /// The private volume is unpublished until its owner is visible. packages.list
 /// is a separate session projection, never a verity record or a launch grant.
+#[cfg(test)]
 pub(super) fn publish_initial(
     lease: &volume::Lease,
     path: &Path,
     app: AdmittedApp,
+    files: &settings::initial::PackageFiles,
+) -> io::Result<[u8; 16]> {
+    publish_checked(lease, path, app.into(), files)
+}
+
+pub(super) fn publish_checked(
+    lease: &volume::Lease,
+    path: &Path,
+    app: PackageIdentity<'_>,
     files: &settings::initial::PackageFiles,
 ) -> io::Result<[u8; 16]> {
     let root = lease.binding.checked(path)?;
@@ -496,33 +543,15 @@ pub(super) fn publish_initial(
         Err(e) => return Err(e),
         Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
     }
-    package_list::check(
-        files.list.as_bytes(),
-        app.package(),
-        app.version(),
-        app.target_sdk(),
-    )?;
+    package_list::check(files.list.as_bytes(), app.package, app.version, app.target)?;
     let state = settings::package_state(
         &files.packages,
         &files.restrictions,
-        app.package(),
-        app.version(),
-        app.target_sdk(),
+        app.package,
+        app.version,
+        app.target,
     )?;
-    if !state.package.stopped
-        || state.data.is_none()
-        || state.package.first_install_time != state.package.last_update_time
-        || state.package.app_id as u32
-            != crate::android::binder::FixturePrincipal::VisualProbe(app).uid()
-    {
-        return Err(INVALID.into());
-    }
-    let code = visual_request::InstalledCode::acquire(&root, app)?;
-    code.check_path(&root, &state.package.code_path)?;
-    let (ce, de) = code.direct_roots(&root)?;
-    if state.data != Some([ce, de]) {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
+    verify_stopped_installation(&root, app, &state)?;
     let store = IntegrityEnvironment::create_replicas(
         private_files::open_directory(&root, b"anchor")?,
         private_files::open_directory(&root, b"objects")?,
@@ -549,18 +578,61 @@ pub(super) fn publish_initial(
     Ok(owner)
 }
 
+/// Reopen a stopped installation through its committed Settings state and
+/// original code/data identities. It is not a dispatch grant.
+fn verify_stopped_installation(
+    root: &File,
+    app: PackageIdentity<'_>,
+    state: &settings::LaunchState,
+) -> io::Result<()> {
+    // This single-app product's ordinary UID is the same fixed 10009 as
+    // verified by package_list::check before publication and by installd.
+    if !state.single_app_image
+        || !state.package.stopped
+        || state.data.is_none()
+        || state.package.first_install_time != state.package.last_update_time
+        || state.package.app_id as u32 != app.uid
+    {
+        return Err(INVALID.into());
+    }
+    let (code, version) = visual_request::verified_package(root, app.package, app.digest)?;
+    visual_request::checked_package_path(root, &state.package.code_path, &code, &version)?;
+    let (ce, de) = visual_request::package_data_inodes(root, app.package, &version)?;
+    if state.data != Some([ce, de]) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+
+pub(super) fn check_pending_state(
+    volume: &File,
+    owner: [u8; 16],
+    app: PackageIdentity<'_>,
+) -> io::Result<()> {
+    let state = read_installed_state(volume, owner, app)?;
+    verify_stopped_installation(volume, app, &state)
+}
+
 pub(super) fn installed_state(
     volume: &File,
     owner: [u8; 16],
     app: AdmittedApp,
 ) -> io::Result<settings::LaunchState> {
+    read_installed_state(volume, owner, app.into())
+}
+
+fn read_installed_state(
+    volume: &File,
+    owner: [u8; 16],
+    app: PackageIdentity<'_>,
+) -> io::Result<settings::LaunchState> {
     let store = verified_store(volume, owner)?;
     settings::package_state(
         &store.read(PACKAGES)?,
         &store.read(RESTRICTIONS)?,
-        app.package(),
-        app.version(),
-        app.target_sdk(),
+        app.package,
+        app.version,
+        app.target,
     )
 }
 

@@ -1,7 +1,7 @@
 //! `aether list apps`: the admitted apps and whether each is installed.
 //! A view over the Core registry and install records, for people and for
 //! interfaces (Studio, launchers) that must not parse the locks themselves.
-use aether::activity::Installation;
+use aether::activity::{Installation, PendingApp};
 use aether::android::admission::AdmittedApp;
 
 fn state(installation: Installation) -> &'static str {
@@ -36,8 +36,8 @@ fn quoted(text: &str) -> String {
 }
 
 /// One JSON object per line, in registry order.
-fn json(apps: &[(AdmittedApp, Installation)]) -> String {
-    apps.iter()
+fn json(apps: &[(AdmittedApp, Installation)], pending: &[PendingApp]) -> String {
+    let mut out: String = apps.iter()
         .map(|&(app, installation)| {
             format!(
                 "{{\"name\":{},\"package\":{},\"version\":{},\"target_sdk\":{},\"origin\":{},\"state\":{},\"sha256\":{},\"launcher\":{}}}\n",
@@ -51,13 +51,21 @@ fn json(apps: &[(AdmittedApp, Installation)]) -> String {
                 quoted(app.launcher()),
             )
         })
-        .collect()
+        .collect();
+    for app in pending {
+        out.push_str(&format!(
+            "{{\"name\":{},\"package\":{},\"version\":{},\"target_sdk\":{},\"origin\":\"third-party\",\"state\":\"installed-pending-admission\",\"sha256\":{},\"launcher\":{}}}\n",
+            quoted(&app.package), quoted(&app.package), app.version, app.target_sdk, quoted(&app.digest), quoted(&app.launcher),
+        ));
+    }
+    out
 }
 
-fn table(apps: &[(AdmittedApp, Installation)]) -> String {
+fn table(apps: &[(AdmittedApp, Installation)], pending: &[PendingApp]) -> String {
     let width = |f: fn(AdmittedApp) -> &'static str, title: &str| {
         apps.iter()
             .map(|&(a, _)| f(a).len())
+            .chain(pending.iter().map(|app| app.package.len()))
             .chain([title.len()])
             .max()
             .unwrap_or(0)
@@ -84,6 +92,12 @@ fn table(apps: &[(AdmittedApp, Installation)]) -> String {
             }
         ));
     }
+    for app in pending {
+        out.push_str(&format!(
+            "{:name$}  {:package$}  {:>6}  {:11}  instalado, admissão pendente\n",
+            app.package, app.package, app.version, "third-party",
+        ));
+    }
     out
 }
 
@@ -93,9 +107,18 @@ pub(super) fn run(args: &[String]) -> i32 {
         [flag] if flag == "--json" => true,
         _ => return super::usage_error("aether list apps [--json]"),
     };
-    match aether::activity::list_apps() {
-        Ok(apps) => {
-            print!("{}", if as_json { json(&apps) } else { table(&apps) });
+    match aether::activity::list_apps()
+        .and_then(|apps| Ok((apps, aether::activity::list_pending_apps()?)))
+    {
+        Ok((apps, pending)) => {
+            print!(
+                "{}",
+                if as_json {
+                    json(&apps, &pending)
+                } else {
+                    table(&apps, &pending)
+                }
+            );
             super::exit::OK
         }
         Err(error) => {
@@ -114,7 +137,7 @@ mod tests {
         let apps: Vec<_> = AdmittedApp::all()
             .map(|a| (a, Installation::Absent))
             .collect();
-        let text = json(&apps);
+        let text = json(&apps, &[]);
         assert_eq!(text.lines().count(), apps.len());
         for (line, &(app, _)) in text.lines().zip(&apps) {
             assert!(line.starts_with('{') && line.ends_with('}'));
@@ -125,12 +148,31 @@ mod tests {
     }
 
     #[test]
+    fn pending_installations_have_a_distinct_state_without_a_registered_alias() {
+        let app = PendingApp {
+            package: "org.example.external".into(),
+            version: 1,
+            target_sdk: 35,
+            digest: "a".repeat(64),
+            launcher: "org.example.external.Main".into(),
+        };
+        let apps = [app];
+        let text = json(&[], &apps);
+        assert!(text.contains("\"name\":\"org.example.external\""));
+        assert!(text.contains("\"state\":\"installed-pending-admission\""));
+        assert!(table(&[], &apps).contains("instalado, admissão pendente"));
+    }
+
+    #[test]
     fn table_names_the_state_of_each_app() {
         let app = AdmittedApp::all().next().unwrap();
-        let text = table(&[
-            (app, Installation::Installed),
-            (app, Installation::Incomplete),
-        ]);
+        let text = table(
+            &[
+                (app, Installation::Installed),
+                (app, Installation::Incomplete),
+            ],
+            &[],
+        );
         assert!(text.starts_with("NOME"));
         assert!(text.contains("instalado\n") && text.contains("instalação incompleta\n"));
     }

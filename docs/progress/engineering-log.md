@@ -105,7 +105,7 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ### AET-062 · Authenticated stopped-package installation (20/12/2026)
 
-[Implementation and local evidence](../../tasks/evidencias/062/instalacao-persistente-c.md). The new install path authenticates the APK, reuses the native package and private-volume owners, and commits a distinct pending-admission record. The final directory is published exclusively after verification. All 809 grouped library tests and both Clippy profiles passed. The integrated CLI installation control and session-admission criteria remain open.
+[Implementation and local evidence](../../tasks/evidencias/062/instalacao-persistente-c.md). The new install path authenticates the APK, reuses the native package and private-volume owners, and commits a distinct pending-admission record. The final directory is published exclusively after verification. All 810 grouped library tests and both Clippy profiles passed, including refusal of the system-image signing certificates. The integrated CLI installation control and session-admission criteria remain open.
 
 ### AET-169 · Identify the first fatal log in invalid benchmark samples (20/12/2026)
 

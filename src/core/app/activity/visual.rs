@@ -5,6 +5,9 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
+mod pending;
+pub use pending::{PendingApp, list_pending_apps};
+
 fn named(target: &str) -> Option<AdmittedApp> {
     AdmittedApp::all()
         .find(|app| target == app.package() || target.eq_ignore_ascii_case(app.stem()))
@@ -135,6 +138,7 @@ fn resolve_locked(
     lease: &volume::Lease,
     app: AdmittedApp,
 ) -> io::Result<(catalog::Entry, Vec<u8>)> {
+    pending::reject_pending(&reservation.0)?;
     let name = format!("{}.apk", app.stem());
     let (bytes, _) = private_files::read_object(&reservation.0, name.as_bytes(), 16 * 1024 * 1024)?;
     let entry = catalog::Entry::resolve(&reservation.0, &lease.root, app, &bytes)?;
@@ -293,7 +297,11 @@ pub fn check_visual_source(path: &Path) -> io::Result<&'static str> {
 }
 
 pub fn install_visual(path: &Path) -> io::Result<bool> {
-    create(path, None, LaunchLogs::Off, super::Regime::default())
+    let bytes = read_source(path)?;
+    if let Some(app) = AdmittedApp::from_digest(&sha256_hex(&bytes)) {
+        return create_admitted(app, bytes, None, LaunchLogs::Off, super::Regime::default());
+    }
+    pending::install(&bytes)
 }
 
 /// A disposable installation owns its data until the same opening path as
@@ -306,10 +314,35 @@ fn install_temporary(
     bytes: &[u8],
     logs: LaunchLogs,
 ) -> io::Result<volume::SettingsTables> {
-    use crate::android::package::{self, settings::initial::Product};
+    use crate::android::package;
     let inventory = package::inspect(bytes).map_err(io::Error::other)?;
-    let (application, modified) = package_cache::stage_code(lease, store, app, &inventory, bytes)?;
+    let staged = package_cache::stage_code(lease, store, app, &inventory, bytes)?;
+    provision_native(root, store, lease, app.into(), staged, logs)
+}
+
+fn provision_native(
+    root: &Path,
+    store: &Path,
+    lease: &volume::Lease,
+    app: package_cache::PackageIdentity<'_>,
+    staged: (
+        crate::android::package::settings::initial::Application<'_>,
+        i64,
+    ),
+    logs: LaunchLogs,
+) -> io::Result<volume::SettingsTables> {
+    use crate::android::package::settings::initial::Product;
+    let (application, modified) = staged;
     let system = system_profile::installation_image()?;
+    if system
+        .iter()
+        .any(|p| p.name().eq_ignore_ascii_case(app.package))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "pacote da imagem de plataforma",
+        ));
+    }
     let product = Product {
         system: &system,
         profile: system_profile::packages().ok_or(io::ErrorKind::InvalidData)?,
@@ -338,7 +371,7 @@ fn install_temporary(
             |requests| lease.initial_data(store, work, requests),
         )?;
         diagnostics::check_installation(work)?;
-        package_cache::publish_initial(lease, store, app, &files)?;
+        package_cache::publish_checked(lease, store, app, &files)?;
         Ok::<_, io::Error>(volume::SettingsTables::fresh())
     })();
     if let Some((scratch, mut host)) = scratch {
@@ -357,6 +390,16 @@ fn create(
     regime: super::Regime,
 ) -> io::Result<bool> {
     let (app, bytes) = source(path)?;
+    create_admitted(app, bytes, temporary, logs, regime)
+}
+
+fn create_admitted(
+    app: AdmittedApp,
+    bytes: Vec<u8>,
+    temporary: Option<Window<'_>>,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
     if !regime.uses_system_server() && temporary.is_none() {
         return Err(io::ErrorKind::Unsupported.into());
     }

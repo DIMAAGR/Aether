@@ -149,8 +149,8 @@ mod visual_request;
 mod volume;
 pub use regime::Regime;
 pub use visual::{
-    Installation, LaunchLogs, check_visual_source, install_visual, launch_visual,
-    launch_visual_with_logs, list_apps, resolve_visual,
+    Installation, LaunchLogs, PendingApp, check_visual_source, install_visual, launch_visual,
+    launch_visual_with_logs, list_apps, list_pending_apps, resolve_visual,
 };
 
 fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {

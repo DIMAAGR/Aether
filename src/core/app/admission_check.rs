@@ -1,5 +1,5 @@
 //! Authenticated static preflight for the visual APK profile (AET-062).
-//! A report is diagnostic evidence only, and never participates in admission.
+//! A report conveys static verification only; no grant to start a worker.
 
 use std::io;
 use std::path::Path;
@@ -30,12 +30,16 @@ pub fn preflight(path: &Path) -> Result<Preflight, (FailureClass, String)> {
         };
         (class, error.to_string())
     })?;
+    preflight_bytes(&bytes)
+}
+
+pub(super) fn preflight_bytes(bytes: &[u8]) -> Result<Preflight, (FailureClass, String)> {
     if bytes.len() as u64 > visual::SOURCE_LIMIT {
         return Err((FailureClass::Rejected, "arquivo maior que 16 MiB".into()));
     }
     let (inventory, checks) =
-        doctor::check_bytes(&bytes).map_err(|error| (FailureClass::Rejected, error.to_string()))?;
-    let signature = signature::verify_bytes(&bytes).map_err(|error| {
+        doctor::check_bytes(bytes).map_err(|error| (FailureClass::Rejected, error.to_string()))?;
+    let signature = signature::verify_bytes(bytes).map_err(|error| {
         let class = match &error {
             signature::SignatureError::Rejected(_) => FailureClass::Rejected,
             signature::SignatureError::Host(_) => FailureClass::Host,
@@ -50,6 +54,54 @@ pub fn preflight(path: &Path) -> Result<Preflight, (FailureClass, String)> {
         ));
     }
     Ok(report(inventory, checks, signature))
+}
+
+/// Additional constraints of the stopped, native installation product.
+/// A static or cryptographic pass alone never conveys this contract.
+pub(super) fn install_profile(report: &Preflight) -> io::Result<()> {
+    let refused = |reason: &str| io::Error::new(io::ErrorKind::InvalidInput, reason.to_owned());
+    if !report.incompatibilities.is_empty() {
+        return Err(refused(&report.incompatibilities.join("; ")));
+    }
+    let manifest = &report.inventory.manifest;
+    if reserved_install_package(&manifest.package) {
+        return Err(refused("namespace ou identidade reservada"));
+    }
+    // The code directory appends a hyphen and 24 Base64 characters
+    // (including padding), so it must fit the host's 255-byte component.
+    if manifest.package.len() > 230 {
+        return Err(refused("nome de pacote excede componente do volume"));
+    }
+    if !matches!(
+        report.signature.scheme,
+        signature::Scheme::V2 | signature::Scheme::V3
+    ) || !report.signature.lineage.is_empty()
+        || report.signature.signers.len() != 1
+    {
+        return Err(refused(
+            "assinatura fora do perfil de instalação sem rotação",
+        ));
+    }
+    if manifest
+        .target_sdk
+        .as_deref()
+        .and_then(sdk_level)
+        .is_none_or(|sdk| sdk < 28)
+    {
+        return Err(refused("targetSdkVersion fora do perfil de rótulo privado"));
+    }
+    Ok(())
+}
+
+pub(super) fn reserved_install_package(package: &str) -> bool {
+    let name = package.to_ascii_lowercase();
+    matches!(name.as_str(), "dev.aether" | "android" | "com.android")
+        || name.starts_with("dev.aether.")
+        || name.starts_with("android.")
+        || name.starts_with("com.android.")
+        || AdmittedApp::all().any(|app| {
+            package.eq_ignore_ascii_case(app.package()) || package.eq_ignore_ascii_case(app.stem())
+        })
 }
 
 fn report(
@@ -255,6 +307,39 @@ mod tests {
             })),
             "código nativo sem arm64-v8a"
         );
+    }
+
+    #[test]
+    fn stopped_installation_has_a_stricter_profile_than_preflight() {
+        let (inventory, signature) = candidate();
+        let mut accepted = report(inventory, vec![], signature);
+        assert!(install_profile(&accepted).is_ok());
+        for package in [
+            "Dev.Aether.other",
+            "Dev.Aether",
+            "Com.Android",
+            "Com.Android.other",
+            "Android.other",
+            "org.fossify.math",
+        ] {
+            let saved = std::mem::replace(&mut accepted.inventory.manifest.package, package.into());
+            assert!(install_profile(&accepted).is_err());
+            accepted.inventory.manifest.package = saved;
+        }
+        let original_package = std::mem::replace(
+            &mut accepted.inventory.manifest.package,
+            format!("org.{}", "a".repeat(227)),
+        );
+        assert!(install_profile(&accepted).is_err());
+        accepted.inventory.manifest.package = original_package;
+        accepted.inventory.manifest.target_sdk = Some("27".into());
+        assert!(install_profile(&accepted).is_err());
+        accepted.inventory.manifest.target_sdk = Some("35".into());
+        accepted.signature.scheme = signature::Scheme::V31;
+        assert!(install_profile(&accepted).is_err());
+        accepted.signature.scheme = signature::Scheme::V3;
+        accepted.signature.lineage.push("c".repeat(64));
+        assert!(install_profile(&accepted).is_err());
     }
 
     #[test]

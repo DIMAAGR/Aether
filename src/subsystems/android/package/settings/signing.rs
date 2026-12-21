@@ -4,7 +4,10 @@ use super::entry::Document;
 use crate::{
     android::{
         admission::AdmittedApp,
-        package::{DEVICE_SDK, MAX_APK_SIZE},
+        package::{
+            DEVICE_SDK, MAX_APK_SIZE,
+            signature::{Scheme, VerifiedSignature},
+        },
     },
     shared::{algorithms::digest::sha256_hex, codecs::zip::ZipArchive},
 };
@@ -26,6 +29,35 @@ pub(super) fn admitted(apk: &[u8], app: AdmittedApp) -> io::Result<Signing<'_>> 
     let zip = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
     let signing = metadata(zip.trailing_data())?;
     if sha256_hex(signing.certificate) != app.signer() {
+        return Err(PermissionDenied.into());
+    }
+    Ok(signing)
+}
+
+/// The Settings serializer supports only one current certificate, without
+/// rotation. Match its interpretation of the verified APK to the apksig
+/// result before serializing any public-key or certificate metadata.
+pub(super) fn authenticated<'a>(
+    apk: &'a [u8],
+    verified: &VerifiedSignature,
+) -> io::Result<Signing<'a>> {
+    if apk.len() as u64 > MAX_APK_SIZE || sha256_hex(apk) != verified.sha256 {
+        return Err(PermissionDenied.into());
+    }
+    let [signer] = verified.signers.as_slice() else {
+        return Err(Unsupported.into());
+    };
+    if !verified.lineage.is_empty() {
+        return Err(Unsupported.into());
+    }
+    let scheme = match verified.scheme {
+        Scheme::V2 => 2,
+        Scheme::V3 => 3,
+        Scheme::V31 => return Err(Unsupported.into()),
+    };
+    let zip = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
+    let signing = metadata(zip.trailing_data())?;
+    if signing.scheme != scheme || sha256_hex(signing.certificate) != *signer {
         return Err(PermissionDenied.into());
     }
     Ok(signing)
