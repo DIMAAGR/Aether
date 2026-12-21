@@ -1055,6 +1055,11 @@ fn a_dialog_only_borrows_focus_from_its_latched_activity() {
         assert_ne!(exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)), 0);
         let layout = bench.call(RELAYOUT, &modal_request("61"));
         assert_eq!(exception(&layout), 0, "{:?}", layout.parcel.bytes);
+        let panel = bench.sessions.windows[1].app.surface;
+        assert_eq!(bench.sessions.opacity(base, UID, PID), Some(true));
+        assert_eq!(bench.sessions.opacity(panel, UID, PID), Some(false));
+        assert_eq!(bench.sessions.opacity(panel, UID + 1, PID), None);
+        assert_eq!(bench.sessions.opacity(panel, UID, PID + 1), None);
         let frame = bench.sessions.windows[1].layout.unwrap().frame;
         assert!(frame.left > 0 && frame.top > 0);
         assert_eq!(

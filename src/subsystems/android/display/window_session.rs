@@ -586,6 +586,21 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
     }
 
+    // The local compositor admits RGBX bases and RGBA overlays only.
+    // A producer cannot use setOpaque to change either composition path.
+    pub(super) fn opacity(&self, id: scene::LayerId, uid: u32, pid: u32) -> Option<bool> {
+        self.windows
+            .iter()
+            .find(|w| {
+                w.app.surface == id
+                    && w.uid == uid
+                    && w.pid == pid
+                    && w.layout.is_some()
+                    && w.background.is_none()
+            })
+            .map(|w| w.dialog.is_none())
+    }
+
     pub(super) fn process(&self, uid: u32, pid: u32) -> Option<&Process> {
         self.processes
             .iter()

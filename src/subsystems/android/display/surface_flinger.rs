@@ -719,12 +719,14 @@ impl SurfaceFlinger<'_> {
                 call.uid,
                 call.security_context,
             )
-            && matches!(&self.managed, Some(WindowSlot::Ready(manager)) if manager.has_session(call.uid, call.pid))
+            && let Some(WindowSlot::Ready(manager)) = &self.managed
+            && manager.has_session(call.uid, call.pid)
             && self.display.configuration().is_some()
         {
             let mut r = Reader::with_objects(call.parcel, call.objects);
             r.interface(LEGACY).map_err(|_| -1)?;
-            scene_wire::drawing::empty_submission(&mut r).map_err(|_| {
+            use scene_wire::drawing::Synchronous;
+            let request = scene_wire::drawing::synchronous(&mut r).map_err(|_| {
                 eprintln!(
                     "surfaceflinger: refused synchronous producer at {} bytes={}",
                     r.position(),
@@ -732,10 +734,20 @@ impl SurfaceFlinger<'_> {
                 );
                 -1
             })?;
-            return if call.objects.len() == 1 {
-                Ok(())
-            } else {
-                Err(-1)
+            return match request {
+                Synchronous::Empty if call.objects.len() == 1 => Ok(()),
+                Synchronous::Opacity(id, opaque)
+                    if call.objects.len() == 2
+                        && self.windows.scene().may_submit(id, call.uid, call.pid)
+                        && manager.opacity(id, call.uid, call.pid) == Some(opaque) =>
+                {
+                    eprintln!(
+                        "surfaceflinger: verified layer={} opaque={opaque}",
+                        id.sequence()
+                    );
+                    Ok(())
+                }
+                _ => Err(-1),
             };
         }
         if call.objects.len() == 2
@@ -775,12 +787,13 @@ impl SurfaceFlinger<'_> {
                 }
             };
             let producer = (buffer >> 32) as u32;
-            let mut owners = self.cached_layers().into_iter().flatten().filter(|&id| {
-                self.windows.scene().may_submit(id, call.uid, producer)
-                    && self
-                        .pending
-                        .get(&id)
-                        .is_some_and(|q| q.listener == listener && q.cached(buffer).is_some())
+            // An outgoing surface can release a cached allocation after
+            // another one has been offered. This grants no right to draw.
+            let mut owners = self.pending.iter().filter_map(|(&id, q)| {
+                (q.listener == listener
+                    && q.cached(buffer).is_some()
+                    && self.windows.scene().may_submit(id, call.uid, producer))
+                .then_some(id)
             });
             let id = owners.next().ok_or(-1)?;
             if owners.next().is_some()

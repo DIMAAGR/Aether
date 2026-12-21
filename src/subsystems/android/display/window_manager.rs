@@ -207,6 +207,10 @@ impl<'a, A: App> WindowManager<'a, A> {
         self.windows.target_connection(target)
     }
 
+    pub(super) fn opacity(&self, id: super::scene::LayerId, uid: u32, pid: u32) -> Option<bool> {
+        self.windows.opacity(id, uid, pid)
+    }
+
     pub(super) fn has_session(&self, uid: u32, pid: u32) -> bool {
         self.sessions
             .iter()

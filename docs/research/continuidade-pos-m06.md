@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bc · Opacidade e referências de saída**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Próximo consumidor ON_COMPLETE sem camada. Verificar a origem do listener antes de traduzir o handle e não sintetizar fence. Investigar retirada separadamente.
+
 20/12 · **G12.4bb · Destino inicial sem BufferData**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). G12.4bb confirmou a configuração da fila. Separar opacidade, ON_COMPLETE sem camada e expulsão ao retirar a superfície. Continuam pendentes o erro de prioridade e D.
 
 20/12 · **G12.4ba · Transação síncrona sem alterações**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Identificar as transações na próxima coleta do retorno. Confirmar a ordem dos quadros e o pacote opcional sem alterar os bloqueios de escalonamento.

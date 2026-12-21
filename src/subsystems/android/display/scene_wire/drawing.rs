@@ -62,7 +62,7 @@ fn configure(r: &mut Reader<'_>) -> io::Result<Control> {
         return Err(invalid());
     }
     empty(r)?; // no BufferData
-    transaction_end(r, true)?;
+    transaction_end(r, End::Setup)?;
     Ok(Control::Configure(id, [w, h]))
 }
 
@@ -99,11 +99,17 @@ pub(in crate::subsystems::android::display) fn control(r: &mut Reader<'_>) -> io
     Ok(Control::Evict(listener, buffer))
 }
 
+#[derive(Debug, PartialEq)]
+pub(in crate::subsystems::android::display) enum Synchronous {
+    Empty,
+    Opacity(LayerId, bool),
+}
+
 // r1 ISurfaceComposer::setTransactionState. No display, input, wakeup,
 // timing, cache or listener effects. The apply token is borrowed only.
-pub(in crate::subsystems::android::display) fn empty_submission(
+pub(in crate::subsystems::android::display) fn synchronous(
     r: &mut Reader<'_>,
-) -> io::Result<()> {
+) -> io::Result<Synchronous> {
     if r.i32()? != 44
         || r.i64()? != -1
         || r.i32()? != 0
@@ -118,14 +124,22 @@ pub(in crate::subsystems::android::display) fn empty_submission(
         0 => (),
         1 => {
             let (id, what) = layer_header(r)?;
+            if what != FLAGS {
+                return Err(unsupported());
+            }
             r.take(16)?;
             let flags = r.i32()?;
-            let mask = r.i32()?;
-            eprintln!(
-                "surfaceflinger: synchronous layer={} changes={what:#x} flags={flags:#x} mask={mask:#x}",
-                id.sequence()
-            );
-            return Err(unsupported());
+            const OPAQUE: i32 = 2;
+            if flags & !OPAQUE != 0 || r.i32()? != OPAQUE {
+                return Err(unsupported());
+            }
+            r.take(32)?;
+            drawing_fields(r)?;
+            empty(r)?;
+            frame_rects(r)?;
+            empty(r)?;
+            transaction_end(r, End::Opacity)?;
+            return Ok(Synchronous::Opacity(id, flags != 0));
         }
         _ => return Err(unsupported()),
     }
@@ -160,7 +174,7 @@ pub(in crate::subsystems::android::display) fn empty_submission(
     if !r.is_empty() {
         return Err(invalid());
     }
-    Ok(())
+    Ok(Synchronous::Empty)
 }
 
 fn drawing_fields(r: &mut Reader<'_>) -> io::Result<(i32, i32)> {
@@ -195,7 +209,14 @@ fn frame_rects(r: &mut Reader<'_>) -> io::Result<([i32; 4], [i32; 4])> {
     Ok((crop, destination))
 }
 
-fn transaction_end(r: &mut Reader<'_>, setup: bool) -> io::Result<()> {
+#[derive(Clone, Copy)]
+enum End {
+    Setup,
+    Opacity,
+    Frame,
+}
+
+fn transaction_end(r: &mut Reader<'_>, kind: End) -> io::Result<()> {
     expect(r, 1)?;
     if blob_with_size(r)?.len() != 12 {
         return Err(invalid());
@@ -207,13 +228,19 @@ fn transaction_end(r: &mut Reader<'_>, setup: bool) -> io::Result<()> {
     r.take(16)?;
     empty(r)?; // displays
     let flags = r.i32()?;
-    if flags & !0x20 != 0 || setup && flags != 0x20 {
+    if !matches!(
+        (kind, flags),
+        (End::Setup, 0x20) | (End::Opacity, 0) | (End::Frame, 0 | 0x20)
+    ) {
         return Err(unsupported());
     }
-    r.handle()?; // apply token
+    if r.handle()? == 0 && matches!(kind, End::Opacity) {
+        return Err(invalid());
+    } // apply token
     empty(r)?;
     empty(r)?;
-    if r.i64()? < 0 {
+    let desired = r.i64()?;
+    if desired < 0 || matches!(kind, End::Opacity) && desired != 0 {
         return Err(invalid());
     }
     expect(r, 1)?; // automatic timestamp
@@ -221,7 +248,7 @@ fn transaction_end(r: &mut Reader<'_>, setup: bool) -> io::Result<()> {
     expect(r, 1)?;
     empty(r)?;
     r.i64()?;
-    if setup {
+    if !matches!(kind, End::Frame) {
         empty(r)?;
     } else {
         r.list(|r| r.i64())?;
@@ -348,7 +375,7 @@ pub(in crate::subsystems::android::display) fn parse(
     r.i64()?; // no barrier
     let producer_id = r.i32()?;
     r.i64()?; // dequeue timestamp
-    transaction_end(r, false)?;
+    transaction_end(r, End::Frame)?;
     Ok(Frame {
         listener,
         callbacks,
@@ -386,9 +413,9 @@ mod tests {
             .i32(0)
             .i64(42)
             .i32(0);
-        let parse = |bytes: &[u8]| empty_submission(&mut Reader::with_objects(bytes, &offsets));
+        let parse = |bytes: &[u8]| synchronous(&mut Reader::with_objects(bytes, &offsets));
         parse(&w.bytes).unwrap();
-        assert!(empty_submission(&mut Reader::new(&w.bytes)).is_err());
+        assert!(synchronous(&mut Reader::new(&w.bytes)).is_err());
         for n in 0..w.bytes.len() {
             assert!(parse(&w.bytes[..n]).is_err());
         }
@@ -449,6 +476,30 @@ mod tests {
         );
         for n in 0..w.bytes.len() {
             assert!(parse(&w.bytes[..n]).is_err());
+        }
+        // Same LayerState layout for a synchronous opacity update.
+        // FrameTimelineInfo has two invalid vsync ids and no input event.
+        let mut opacity = w.bytes.clone();
+        opacity[4..12].copy_from_slice(&(-1i64).to_le_bytes());
+        opacity[28..36].copy_from_slice(&(-1i64).to_le_bytes());
+        opacity[80..88].copy_from_slice(&FLAGS.to_le_bytes());
+        opacity[flags + 4..flags + 8].copy_from_slice(&2i32.to_le_bytes());
+        let token = objects[1] as usize;
+        opacity[token - 4..token].fill(0);
+        opacity[token + 36..token + 44].fill(0);
+        let sync = |bytes: &[u8]| synchronous(&mut Reader::with_objects(bytes, &objects));
+        for value in [0i32, 2] {
+            opacity[flags..flags + 4].copy_from_slice(&value.to_le_bytes());
+            assert_eq!(
+                sync(&opacity).unwrap(),
+                Synchronous::Opacity(LayerId::from_binder(id as u64).unwrap(), value == 2)
+            );
+            assert!(parse(&opacity).is_err());
+        }
+        for offset in [flags, flags + 4, has_buffer, token - 4, token + 36] {
+            let mut invalid = opacity.clone();
+            invalid[offset..offset + 4].copy_from_slice(&1i32.to_le_bytes());
+            assert!(sync(&invalid).is_err());
         }
         let mut extra = w.bytes.clone();
         extra.splice(has_buffer..has_buffer, 1i32.to_le_bytes());
