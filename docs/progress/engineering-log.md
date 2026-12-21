@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Own NotificationManager SDK queries (21/12/2026)
+
+[Notification R1](../../tasks/evidencias/169/consumidores-g10.md#notification--r1-consulta-do-próprio-pacote-planejamento-2112) passed on the dedicated API35 AVD (`042021.fmCgPYET`, 1/1) with the fresh own target35 app, PID2361/UID10207. Permission remained denied, enabled=false, importance=0, missing own channel and empty channel list on two rounds. Parser controls passed, APK removed and AVD stopped. QuickCore consumer and service contract remain pending.
+
 ### AET-146 · Darwin memory ABI and benchmark endpoints (21/12/2026)
 
 [Host fixture and directed controls](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--revisões-e-unidades-de-memória-darwin) `041310.OrkdtAaf` verified 24/38/104 words for REV0/REV1/latest, 16 KiB pages and 32-byte swap structure. Host-global compressor, swap and cumulative page counters are now sampled before and after the benchmark. 3/4/6 Rust and 8/6 Python tests passed, both Clippy profiles passed after documenting the test FFI. Non-speculative free memory in the passive sample was 78,036,992 B, below the proposed 2 GiB reserve. Scale, continuous pressure and overhead measurements remain pending.
