@@ -136,6 +136,17 @@ class OwnerTests(unittest.TestCase):
             log.write_text(records + new_offer + new_offer)
             with self.assertRaisesRegex(ValueError, "ambiguous service generation"):
                 check_bench(session, new_plan, 8, 9, 88)
+            log.write_text(records + new_offer)
+            with self.assertRaisesRegex(ValueError, "unexpected direct facade profile"):
+                check_bench(session, new_plan, 8, 9, 90)
+            clipboard_plan = dict(new_plan, facade_offers=new_plan["facade_offers"] + ["clipboard"])
+            clipboard_offer = "binder-offer us=1 pid=8 name=clipboard\n"
+            log.write_text(records + new_offer + clipboard_offer)
+            check_bench(session, clipboard_plan, 8, 9, 90)
+            for altered in (records + new_offer, records + new_offer + clipboard_offer.replace("pid=8", "pid=7")):
+                log.write_text(altered)
+                with self.assertRaisesRegex(ValueError, "clipboard"):
+                    check_bench(session, clipboard_plan, 8, 9, 90)
             log.write_text(records)
             for name in ("tethering", "reboot_readiness", "netstats"):
                 offer = f"binder-offer us=1 pid=8 name={name}\n"

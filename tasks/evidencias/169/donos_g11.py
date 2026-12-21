@@ -145,6 +145,8 @@ def check_bench(session, plan, cli_pid, app_pid, build):
         required = {"network_management", "audio", "input", "content"}
         if build >= 88:
             required.add("vibrator_manager")
+        if build >= 90:
+            required.add("clipboard")
         declared = set(plan["facade_offers"])
         if (not required <= declared <= required | optional
                 or len(declared) != len(plan["facade_offers"])):

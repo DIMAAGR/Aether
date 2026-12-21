@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.15b · Oferta de Clipboard na série G**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). C. Compilar build 90 e testar reparos dirigidos quando houver disponibilidade gráfica.
+
 20/12 · **G9.8i · Recibo de coleta do vsync**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. G9.8i recorte implementado; encerramento funcional e recursos em D.
 
 20/12 · **G12.4bi–bk · Retirada modal e duas seleções do menu**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Construir build 90, depois testar Settings e About separadamente após os cliques e voltar ao valor 15, mantendo ADR084.

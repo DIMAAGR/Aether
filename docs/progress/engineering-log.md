@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Require the Clipboard facade in build 90 benchmark profiles (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Updated the build-specific facade ownership check to include Clipboard in build 90. All 45 offline instrumentation controls passed.
+
 ### AET-169 · Require the direct display to revoke and join its vsync workers (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Joined the direct session vsync workers after revocation and required a successful collection receipt. Three shutdown controls and both Clippy profiles passed, while preserving managed behavior.
