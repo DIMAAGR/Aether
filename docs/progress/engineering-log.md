@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-144 · Read-only unnamed shared object lifetime (21/12/2026)
+
+[Host control](../../tasks/evidencias/144/projecao-vm.md#terceiro-recorte-de-2112--vista-ro-de-backing-anônimo) 2/2 (`040735.DhwykoC6`) and both Clippy profiles. After the owned writer and mapping retire, read-only unnamed views reject resize and shared writable mapping; remaining view survives first retirement and permits another read-only acquisition. No projection change or footprint estimate.
+
 ### AET-169 · Reference connectivity module identity (21/12/2026)
 
 [G11.8c](../../tasks/evidencias/169/hibrido-g11.md#g118c--fronteira-de-identidade-e-ativação-dos-módulos-de-rede-2112-investigação) read-only dedicated AVD reference 1/1 (`040316.BLRRodcw`), UID1073, stable process `com.android.networkstack.process`, correct two connector components and third shared-UID CellBroadcastService package. AVD stopped. Runtime admission, process isolation and API dependencies remain open.

@@ -253,6 +253,91 @@ mod tests {
     use std::os::unix::fs::MetadataExt;
 
     #[test]
+    fn unnamed_read_only_views_survive_writer_retirement_and_reacquisition() -> io::Result<()> {
+        use super::super::Reservation;
+
+        let page = page_size();
+        let (writer, reader) = shared_memory(page as u64, true)?;
+        let reader = reader.unwrap();
+        let written = Reservation::new(page)?;
+        // SAFETY: written owns the complete aligned range. This is the sole
+        // writable mapping, and the test has not exposed any read view yet.
+        unsafe {
+            assert_eq!(
+                map(
+                    writer.as_fd(),
+                    Some(written.base()),
+                    page,
+                    0,
+                    true,
+                    Protection::ReadWrite
+                )?,
+                written.base()
+            );
+            (written.base() as *mut u8).write(0x27);
+            (written.base() as *mut u8).add(page - 1).write(0x91);
+        }
+        drop(written);
+        drop(writer);
+        assert!(readonly_shm(&reader, page as u64)?);
+        assert!(reader.set_len(page as u64 + 1).is_err());
+        // SAFETY: no fixed address is requested. If the kernel incorrectly
+        // allows a shared write view, release that new mapping before failing.
+        let writable = unsafe { map(reader.as_fd(), None, page, 0, true, Protection::ReadWrite) };
+        match writable {
+            Ok(address) => {
+                // SAFETY: the test owns this unexpected writable range.
+                unsafe { super::super::anonymous::unmap(address, page)? };
+                panic!("read-only shared object accepted a writable shared view");
+            }
+            Err(error) => assert!(matches!(
+                error.raw_os_error(),
+                Some(libc::EACCES | libc::EPERM)
+            )),
+        }
+        let view = |file: &File| -> io::Result<Reservation> {
+            let reservation = Reservation::new(page)?;
+            // SAFETY: each reservation is exclusive and completely covers
+            // the requested read-only mapping. All writer views are retired.
+            let mapped = unsafe {
+                map(
+                    file.as_fd(),
+                    Some(reservation.base()),
+                    page,
+                    0,
+                    true,
+                    Protection::Read,
+                )?
+            };
+            assert_eq!(mapped, reservation.base());
+            Ok(reservation)
+        };
+        let verify = |reservation: &Reservation| {
+            // SAFETY: this read-only mapping remains owned by reservation and
+            // there are no writable descriptors or mappings in this fixture.
+            unsafe {
+                assert_eq!((reservation.base() as *const u8).read(), 0x27);
+                assert_eq!((reservation.base() as *const u8).add(page - 1).read(), 0x91);
+            }
+        };
+        let second = reader.try_clone()?;
+        let first_view = view(&reader)?;
+        let second_view = view(&second)?;
+        verify(&first_view);
+        verify(&second_view);
+        drop(first_view);
+        drop(reader);
+        verify(&second_view);
+        let reacquired = second.try_clone()?;
+        assert!(readonly_shm(&reacquired, page as u64)?);
+        let third_view = view(&reacquired)?;
+        drop(second_view);
+        drop(second);
+        verify(&third_view);
+        Ok(())
+    }
+
+    #[test]
     fn binder_backing_has_no_name_content_or_exec_inheritance() {
         let file = empty_backing().unwrap();
         let meta = file.metadata().unwrap();

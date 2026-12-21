@@ -34,6 +34,8 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [ ] S5. Item 3: serviço comum só no mesmo domínio, com concessões por consumidor.
 - [ ] S6. Item 4: duas aquisições, cancelamento, falha, saída nas duas ordens, morte, pressão, expiração e reativação.
 
+**21/12:** [vista RO de backing anônimo](evidencias/144/projecao-vm.md#terceiro-recorte-de-2112--vista-ro-de-backing-anônimo), 2/2 em Darwin. Writer retirado, mudança de tamanho e mapa RW negados, sobrevivência e reaquisição RO comprovadas. Avaliação S4/S6 de projeções efetivas e custo segue aberta.
+
 ## Limite de confiança do alocador
 
 Em 0828d3f, graphics_allocator.rs:11–14,83–108,149–198 distingue o produtor visual por UID 10009 e contexto SELinux. Mantém saldo e sockets pendentes na instância e recupera créditos por EOF na próxima aquisição visual. display/window_authority.rs:104–129 também verifica 10009, pacote do canal, PID autorizado, camada e fila. O mesmo UID local pode ocorrer nos dois ambientes. Preservar a fronteira de domínio atual até que cada operação seja ligada à identidade admitida, geração do domínio e proprietário da concessão. Não ampliar a lista de UIDs para compartilhar o worker.

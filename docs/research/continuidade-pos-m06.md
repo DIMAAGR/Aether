@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-144 terceiro recorte**. [Vista anônima RO](../../tasks/evidencias/144/projecao-vm.md#terceiro-recorte-de-2112--vista-ro-de-backing-anônimo) 2/2 `040735.DhwykoC6`, Clippy nos dois perfis. Writer/mapa retirados, resize e MAP_SHARED RW negados, sobrevivente e reaquisição preservados; nenhum custo ou projeção de produção alterado.
+
 21/12 · **AET-169 G11.8c**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g118c--fronteira-de-identidade-e-ativação-dos-módulos-de-rede-2112-investigação) `040316.BLRRodcw` 1/1 AVD dedicado e stop `040320.QVYUNJXe`; UID1073, dois componentes corretos, PID865/SID network_stack, terceiro membro CellBroadcastService. Fontes r1 e fronteiras Zigote/Package/SELinux mapeadas; próximo inventário do terceiro membro e plano de domínio sem novas concessões.
 
 21/12 · **AET-169 UiMode R4**. [Referência](../../tasks/evidencias/169/uimode-g10.md#r4--objeto-binder-de-callback-e-parcel-oneway-real-planejamento-2112) `035828.Yw84hhTG` 1/1, lote fixado `20261221-065828-ad4d8cb74b`, own Binder callback code1 flags0x11 UID1000, bits 0,5 uma vez, object span28 e restore. R3/R4 codec 2/2, Clippy, AVD stop `035847.i0dXmR5v`. Captura inicial falhou por flag 17 em vez de 1, mantida. Oferta e consumidor QuickCore ainda pendentes. Próximo recorte G11.8b dependências de NetworkStack/Tethering sem concessão, outras frentes independentes.
