@@ -100,9 +100,44 @@ pub(in crate::core::app::activity) fn launcher_name(app: AdmittedApp) -> Option<
     (name.ends_with(".app") && !name.starts_with('.') && !name.contains('/')).then_some(name)
 }
 
-pub(super) fn install(path: &Path) -> io::Result<bool> {
+pub struct InstallPreview {
+    pub inventory: package::Inventory,
+    pub label: Option<String>,
+    pub icon: Option<Vec<u8>>,
+    pub signature: Option<package::signature::VerifiedSignature>,
+    pub permissions: Vec<String>,
+}
+
+pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
+    let bytes = read_bounded(path, package::MAX_APK_SIZE)?;
+    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+    let signature = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
+    let (label, icon) = package::launcher_metadata(&bytes)
+        .map(|(label, icon)| (label, icon.ok()))
+        .unwrap_or_default();
+    let permissions = inventory.manifest.declared_permission_names();
+    Ok(InstallPreview {
+        inventory,
+        label,
+        icon,
+        signature,
+        permissions,
+    })
+}
+
+pub fn install_confirmed(path: &Path, digest: &str) -> io::Result<bool> {
+    install(path, Some(digest))
+}
+
+pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> {
     let bytes = read_bounded(path, package::MAX_APK_SIZE)?;
     let digest = sha256_hex(&bytes);
+    if confirmed.is_some_and(|expected| expected != digest) {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "O APK mudou após a análise. Abra o arquivo novamente.",
+        ));
+    }
     let admitted = AdmittedApp::from_digest(&digest);
     let mut verified = None;
     let name = if let Some(app) = admitted {

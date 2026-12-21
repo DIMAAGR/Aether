@@ -10,7 +10,9 @@ mod external;
 pub use external::bind_installed_worker;
 mod container;
 pub(super) use container::launcher_name;
-pub use container::{container_states, list_containers};
+pub use container::{
+    InstallPreview, container_states, install_confirmed, list_containers, preview_install,
+};
 mod installation_identity;
 mod pending;
 pub(super) use installation_identity::NativeFreshSettingsProof;
@@ -373,7 +375,7 @@ pub fn check_visual_source(path: &Path) -> io::Result<&'static str> {
 }
 
 pub fn install_visual(path: &Path) -> io::Result<bool> {
-    container::install(path)
+    container::install(path, None)
 }
 
 /// Explicit laboratory operation for the stopped Android volume controls.

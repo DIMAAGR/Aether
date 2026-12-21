@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-21 · [AET-077](../../tasks/077-tipos-e-instalador-macos.md) · Build 106.** Local evidence-run IDs. Release 202023.MykZmWMj and Clippy 202239.LgM7Fw3c passed. Native test bundle 202315.iDzN12E4, welcome panel and two independent reviews 202323.0mvxxhUO. Invalid input and changed bytes rejected, confirmed install isolated in 202355.uKqgNxqk. Signed Installer 202357.8VWdeRX6, APK association 202402.wDeYPWLI and default open 202424.3q1ud30z verified. Physical drop and full manual install remain unverified.
+
 **2026-12-21 · [AET-079](../../tasks/079-launcher-macos.md) · Build 105.** Release 200601.zwAoenJY, Clippy 200625.s0BrtFEr, signed bundle unit test 200640.dGNNajGR. Desktop icon and launcher hint controls passed in 200759.VaKz7tPI. In 200730.EAQD2O6N two installs per APK produced two signed launchers with labels matching SDK 35 aapt. Upgraded the existing launchers after comparing build 104 copies, icons and identifiers. Spotlight returned Calculator and Notes in ~/Applications. Dock appearance not visually tested.
 
 **2026-12-21 · [Launcher discovery](../../tasks/079-launcher-macos.md).** Spotlight matched 17 Aether bundles. Archived 13 lab launchers and one byte-identical Studio build outside application discovery. A repeat query returned only the three installed apps. All three passed strict signature verification. No Android data changed.

@@ -11,6 +11,8 @@ mod call;
 mod doctor;
 mod exit;
 mod inspect;
+#[cfg(feature = "keystore")]
+mod installer;
 #[path = "../../release.rs"]
 mod release;
 
@@ -201,6 +203,8 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
             println!("{component}");
             true
         }),
+        ("install", [flag, apk]) if flag == "--preview" => installer::preview(std::path::Path::new(apk)),
+        ("install", [flag, digest, apk]) if flag == "--confirmed" => aether::activity::install_confirmed(std::path::Path::new(apk), digest),
         ("install", [flag, apk]) if flag == "--check" => {
             aether::activity::check_visual_source(std::path::Path::new(apk)).map(|package| {
                 println!("perfil visual reconhecido para {package}, sem concessão de execução");

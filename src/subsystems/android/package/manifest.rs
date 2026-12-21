@@ -786,6 +786,18 @@ pub(super) fn find(attributes: &[Attribute], attr: AndroidAttr) -> Option<&Value
         .map(|a| &a.value)
 }
 
+impl Manifest {
+    /// Direct declarations, including SDK-qualified tags. Not effective grants.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn declared_permission_names(&self) -> Vec<String> {
+        self.declared
+            .uses_permissions
+            .iter()
+            .filter_map(|(_, attrs)| string(attrs, NAME))
+            .collect()
+    }
+}
+
 fn string(attributes: &[Attribute], attr: AndroidAttr) -> Option<String> {
     match find(attributes, attr)? {
         Value::Str(s) => Some(s.clone()),
