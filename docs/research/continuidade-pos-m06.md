@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [G11.13h/G11.16 build93](../../tasks/evidencias/169/hibrido-g11.md), referência explícita 233704.u0k2iaF0 rejeitada. Mapas lite h/n/x/s confirmados, próxima falta bitmap .deleted; áudio 35/36 reais confirmados. Captura id45 decodificada, modal WMS tipo1002/inset21/região local. Implementar limite bitmap e investigar autorização/composição gerenciada. AVD Search em prova isolada, AET062 3C 8/8 e catálogo Notes instalado inativo, OpenCalc recusa optional uses-library em investigação.
+
 20/12 · **G12.4bm build93**. [Cinco controles dirigidos](../../tasks/evidencias/169/vinculo-g12.md) 233446.A6KOkKW0, 5/5 exit0 e replay de dono 233555.kbq1v6i3. Resize 1080×1640 e menu retirado com imagem idêntica, menu/conversor/Settings/About preservaram o cálculo. Nenhum fatal. AET-154 investigação de janelas secundárias marcada; aceite integrado D/F/G ainda pendente. Continuar coleta gerenciada para AppSearch, SoundPool e entrada modal do WMS original; AET-062 3C segue CLI.
 
 20/12 · [Build 93](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.16. Etapa C, 66/86. G12.4bm em coleta dirigida, G11.13g/G11.10c aguardam referência explícita, AET062 3C aguarda fixture CLI. Search aguarda AVD exclusivo. Prioridade build92 já tem diagnóstico válido antes/depois.

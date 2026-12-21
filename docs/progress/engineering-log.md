@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Explicit managed build 93 reference and actual modal transaction (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/hibrido-g11.md), 233704.u0k2iaF0, CLI exit 3, case failed. Mapped lite header and arrays confirmed, next missing mandatory deleted bitmap. Original AudioFlinger client/session allocation and acquire observed. WindowInfo in actual transaction 45 shows the WMS modal inset and task-local region; its rejection causes the android.anim exception. NetworkStack/Tethering remain unresolved. No comparative acceptance.
+
+### AET-062 · Build 93 static binding and external stopped installations (20/12/2026)
+
+[Evidence](../../tasks/evidencias/062/contratos-vinculo-c.md). Eight owned-fixture checks passed, including a requested permission comparison and independent launcher/provider refusals. Fossify Notes installed in a stopped private volume and remains pending admission; its launcher projection is unsupported. OpenCalc passed static preflight and its installation was refused at the unmodeled optional shared-library declarations. No guest app was started.
+
 ### AET-169 · Five directed Calculator repairs on build 93 (20/12/2026)
 
 [Evidence](../../tasks/evidencias/169/vinculo-g12.md), 233446.A6KOkKW0 (5/5, all exit 0), replay 233555.kbq1v6i3. A real AppKit resize presented 1080×1640, popup opened and dismissed to the identical resized PNG. The original menu, converter, Settings and About cases preserved 7+8 and evaluated 15. All matched owner, PID collection and resource revocation; no fatal under ADR 084. Directed repair controls during C, with integrated matrix and comparisons still pending.
