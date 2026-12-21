@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Matriz D–G](../../tasks/evidencias/169/matriz-validacao-d.md) preparada pela frente Matrix, quatro controles locais aprovados. Usar o replay após a coleta dirigida. D–G e M00 pendentes. O mantenedor relatou abertura funcional mais recente no build 90. Uma execução preservada de Settings ainda registrou ContentObserver fora da sessão; a correção G10.2g segue em C.
+
 20/12 · O mantenedor pediu registrar a fluidez da troca entre Activities para otimização posterior, na [AET-155](../../tasks/155-latencia-continua.md). Agente Latency Sol Medium investiga instrumentos e intervalos sem executar baterias gráficas. Primeiro estabilizar ida/volta, depois comparar a apresentação e custos. AET-155 continua fora dos critérios de saída atuais.
 
 20/12 · [Build 90](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.13. Etapa C, 66/86. Conferir Settings e About, expressão 7+8 e retorno. AET-062 Sol Medium prossegue com instalação persistente; Matrix e Dashboard ativos.

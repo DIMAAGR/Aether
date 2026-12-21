@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Prepare the integrated validation matrix (20/12/2026)
+
+[Matrix](../../tasks/evidencias/169/matriz-validacao-d.md) and offline replay. Four local tests passed in 223710.Bpl5kwQd. The replay checks the independently recorded executable, PID, script, presentation, retirement and fatal logs. The matrix retains D–G prerequisites, identifies missing selective-replay metadata and describes acceptance for each regime. No integrated validation was run.
+
 ### AET-169 · Experimental build 90 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.13 build 90. Build 90 contains the separate fixes for the Calculator popup retirement race and the SettingsActivity clipboard consumer, plus the direct vsync collection receipt. Builds and local tests succeeded; visual verification remains pending.
