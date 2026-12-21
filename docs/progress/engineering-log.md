@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Directed priority benchmark before/after (20/12/2026)
+
+[Paired causal evidence](../../tasks/evidencias/169/prioridade-thread.md), 232731.tLxXMKC5. Build 91 rejected by ADR 084 (queued-work-looper, exact line 421, exit 3); build 92 granted the caller's own QoS, confirmed Metal presentation, ten-second idle observation, collected PID and revocation, owner check, exit 0. 2387.091 ms to Metal, 50.302 ms shutdown, 289.52 MiB peak physical footprint, 148.62 MiB at rest, 7 processes, 42/36 threads, 42.58 MiB estimated shared bytes kept separate. Normal initial memory pressure, low-power mode off at completion. One directed valid sample; full integrated and comparative acceptance remains pending.
+
 ### AET-169 · Bounded lite lexicon mapping on the existing AppSearch volume grant (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The observed r1 lite lexicon maps an unaligned raw extent and grows the file by element units. The existing writer lease bounds the rounded mapping separately from file growth without exposing adjacent pages, including reopen. Five focused index controls, combined 818 passed/25 ignored, both Clippy profiles passed (231723.oMSrOWYT, 231811.GBFXzTmm, 231814.fpsRnYDF, 231827.oZ4kUTg3). The managed reference remains pending a subsequent directed collection.

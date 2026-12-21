@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3ak prova dirigida**. [Build91/92](../../tasks/evidencias/169/prioridade-thread.md) cotejo 232731.tLxXMKC5, lote fixado. 91 reproduz fatal da prioridade linha421, 92 grant próprio, 10 s repouso e coleta confirmados, exit0, CLI–Metal 2387,091 ms. Uma amostra válida dirigida, série G não iniciada. Histórico das cinco amostras sem logs individuais continua indeterminado. Implementação G12.4bm após resize e frentes AET062/AET153 em verificação local.
+
 20/12 · **G12.4bm** [nova falha após resize](../../tasks/evidencias/169/vinculo-g12.md). Três sessões manuais build92 confirmaram grant QoS da thread. Em 60a644e7, após resize a 1080×1640, PopupWindow recusada em add. Geometria zero inicial já válida; hipótese igualdade com extent completo da base. Priorizar controle dirigido e correção do frame pai sem relaxar token/foco/sessão. Recoleta de benchmark e referência segue condicionada a GUI livre.
 
 20/12 · **G11.13g** [lite lexicon](../../tasks/evidencias/169/hibrido-g11.md), C implementada e cinco controles, lote 818/25 e Clippy aprovados. Recoleta gerenciada pendente enquanto mantenedor usa build92. Próximo recorte em investigação: input de TYPE_APPLICATION_SUB_PANEL na referência (surfaceInset não zero, configuração e região originadas do WMS) em android.anim; não alargar allowlist antes de reproduzir a autorização e transformação upstream.
