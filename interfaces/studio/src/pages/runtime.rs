@@ -6,11 +6,42 @@ use crate::{
     theme::{MONO, t},
     ui::*,
 };
-use aether_admin::{format, gates, sessions::Session};
+use aether_admin::{
+    format, gates,
+    meter::Live,
+    sessions::{APP, Session},
+};
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 fn percent(v: f32) -> String {
     format!("{v:.1}%")
+}
+/// Part of the system a worker belongs to.
+fn component(worker: &str) -> &'static str {
+    match worker {
+        APP => "App and ART",
+        "aether" => "Aether Core",
+        "managed" => "SystemServer",
+        "renderer" | "preview" | "aether-preview" | "graphics-allocator" => "Graphics",
+        "manager" | "servicemanager" => "Binder manager",
+        _ => "Native services",
+    }
+}
+/// `(component, CPU, physical memory, processes)`, largest first.
+fn components(l: &Live) -> Vec<(&'static str, f32, u64, usize)> {
+    let mut all: Vec<(&'static str, f32, u64, usize)> = Vec::new();
+    for p in &l.processes {
+        let name = component(&p.name);
+        let at = all.iter().position(|c| c.0 == name).unwrap_or_else(|| {
+            all.push((name, 0., 0, 0));
+            all.len() - 1
+        });
+        all[at].1 += p.cpu.unwrap_or(0.);
+        all[at].2 += p.usage.footprint;
+        all[at].3 += 1;
+    }
+    all.sort_by_key(|c| std::cmp::Reverse(c.2));
+    all
 }
 
 impl Studio {
@@ -50,7 +81,7 @@ impl Studio {
         let (mut cpu, mut memory, mut threads, mut files) = (0., 0, 0, 0);
         for l in usage {
             cpu += l.now().unwrap_or(0.);
-            memory += l.resident();
+            memory += l.footprint();
             threads += l.threads();
             files += l.descriptors();
         }
@@ -80,9 +111,12 @@ impl Studio {
             )
             .when(!live.is_empty(), |d| {
                 d.child(metric("CPU", percent(cpu)))
-                    .child(metric("Resident", format::bytes(memory)))
+                    .child(metric("Physical", format::bytes(memory)))
                     .child(metric("Threads", threads.to_string()))
                     .child(metric("Descriptors", files.to_string()))
+            })
+            .when_some(d.pressure, |el, p| {
+                el.child(metric("Memory pressure of the Mac", p.name()))
             })
             .child(grow())
             .child(small("Closing Studio never stops the runtime or its apps."));
@@ -90,6 +124,34 @@ impl Studio {
             return col().child(head).child(empty("No session recorded", "Open an installed app. Its session appears here while it runs and stays in the list when its journal is kept.")).into_any_element();
         };
         let mut rows: Vec<AnyElement> = Vec::new();
+        // A private run is listed by what the host shows and nothing else.
+        for x in &self.data.runs {
+            rows.push(
+                row()
+                    .named(SharedString::from(format!("run-{}", x.pid)))
+                    .h(tall(34.))
+                    .px(px(8.))
+                    .gap(px(8.))
+                    .child(div().w(px(18.)))
+                    .child(dot(t().cyan, 6.))
+                    .child(div().child(x.title()))
+                    .child(super::regime_tag(Some(x.regime)))
+                    .child(grow())
+                    .child(
+                        mono(format!(
+                            "{} · pid {} · up {}",
+                            super::diagnostics::plural(x.processes.len(), "process").replace("processs", "processes"),
+                            x.pid,
+                            format::clock(now().saturating_sub(x.at))
+                        ))
+                        .text_color(t().muted),
+                    )
+                    .when(x.private, |d| {
+                        d.tooltip(tip("Started with --no-evidence. Studio counts its processes and reads nothing else."))
+                    })
+                    .into_any_element(),
+            );
+        }
         for s in &live {
             rows.push(self.session_row(s, current.id == s.id, cx));
             // The selected live session opens by itself.
@@ -126,7 +188,7 @@ impl Studio {
                                 .text_right(),
                         )
                         .child(
-                            mono(format::bytes(p.usage.resident))
+                            mono(format::bytes(p.usage.footprint))
                                 .w(px(80.))
                                 .text_size(px(12.5))
                                 .text_color(t().muted)
@@ -186,13 +248,13 @@ impl Studio {
                     .px(px(8.))
                     .child(label("Session · process · thread").flex_1().pl(px(16.)))
                     .child(label("CPU").w(px(60.)).text_right())
-                    .child(label("Resident").w(px(80.)).text_right()),
+                    .child(label("Physical").w(px(80.)).text_right()),
             )
-            .when(live.is_empty(), |d| d.child(body("Nothing is running. No process stays behind between sessions.").px(px(24.)).py(px(12.))))
+            .when(live.is_empty() && self.data.runs.is_empty(), |d| d.child(body("Nothing is running. No process stays behind between sessions.").px(px(24.)).py(px(12.))))
             .children(rows)
             .child(label("Recent sessions").pt(px(28.)).pb(px(6.)).pl(px(24.)))
             .children(ended.iter().map(|s| self.session_row(s, current.id == s.id, cx)))
-            .child(small("Ended sessions show the processor time and the footprint their workers last reported.").pl(px(24.)).pt(px(12.)));
+            .child(small("Ended sessions show what their workers last reported. The runtime samples workers in the SystemServer and Hybrid regimes only (AET-165).").pl(px(24.)).pt(px(12.)));
         let side = self.session_detail(&current, cx);
         col()
             .child(head)
@@ -210,12 +272,11 @@ impl Studio {
         let (cpu, memory) = match usage {
             Some(u) if live => (
                 u.now().map_or("—".into(), percent),
-                format::bytes(u.resident()),
+                format::bytes(u.footprint()),
             ),
-            _ => (
-                format::millis(totals.cpu_ms),
-                format::bytes(totals.footprint),
-            ),
+            _ => totals.map_or(("not sampled".into(), String::new()), |t| {
+                (format::millis(t.cpu_ms), format::bytes(t.footprint))
+            }),
         };
         row()
             .named(SharedString::from(format!("session-{}", s.id)))
@@ -239,6 +300,7 @@ impl Studio {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(format!("{} · {}", s.short(), s.app())),
             )
+            .when(s.regime.is_some(), |d| d.child(super::regime_tag(s.regime)))
             .when(state != "Running" && state != "Ended", |d| {
                 d.child(mono(state.to_lowercase()).text_color(color))
             })
@@ -251,7 +313,8 @@ impl Studio {
             )
             .child(
                 mono(cpu)
-                    .w(px(64.))
+                    .flex_none()
+                    .min_w(px(64.))
                     .text_size(px(12.5))
                     .text_color(t().muted)
                     .text_right(),
@@ -290,31 +353,73 @@ impl Studio {
                 .child(label("CPU · last 60 s"))
                 .child(body("Collecting the first samples").py(px(26.))),
             None => {
-                let mut parts: Vec<_> = s.workers.iter().filter(|w| w.last.cpu_ms > 0.).collect();
-                parts.sort_by(|a, b| b.last.cpu_ms.total_cmp(&a.last.cpu_ms));
-                let most = parts.first().map_or(1., |w| w.last.cpu_ms);
+                let mut parts: Vec<(&str, f64)> = s
+                    .workers
+                    .iter()
+                    .filter_map(|w| Some((w.name.as_str(), w.last.as_ref()?.cpu_ms)))
+                    .filter(|w| w.1 > 0.)
+                    .collect();
+                parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let most = parts.first().map_or(1., |w| w.1);
+                let none = parts.is_empty();
                 col().child(label("Processor time by worker")).child(
                     col()
                         .pt(px(8.))
                         .gap(px(6.))
-                        .children(parts.into_iter().take(5).map(|w| {
+                        .when(none, |d| {
+                            d.child(body("The runtime sampled no worker of this session. That is missing data, not an idle session."))
+                        })
+                        .children(parts.into_iter().take(6).map(|(name, ms)| {
                             row()
                                 .gap(px(12.))
                                 .child(
-                                    mono(w.name.clone())
+                                    mono(name.to_string())
                                         .w(px(130.))
                                         .truncate()
                                         .text_color(t().muted),
                                 )
-                                .child(grow().child(progress(
-                                    (w.last.cpu_ms / most) as f32,
-                                    t().cyan,
-                                    5.,
-                                )))
-                                .child(mono(format::millis(w.last.cpu_ms)).w(px(64.)).text_right())
+                                .child(grow().child(progress((ms / most) as f32, t().cyan, 5.)))
+                                .child(mono(format::millis(ms)).w(px(64.)).text_right())
                         })),
                 )
             }
+        };
+        let parts = usage.map(|u| {
+            let all = components(u);
+            let most = all.first().map_or(1, |c| c.2).max(1);
+            col()
+                .pt(px(20.))
+                .child(label("Physical memory by component").pb(px(6.)))
+                .children(all.into_iter().map(|(name, cpu, bytes, n)| {
+                    row()
+                        .h(px(24.))
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .w(px(130.))
+                                .truncate()
+                                .text_color(t().muted)
+                                .child(name),
+                        )
+                        .child(grow().child(progress(bytes as f32 / most as f32, t().cyan, 5.)))
+                        .child(mono(format::bytes(bytes)).w(px(76.)).text_right())
+                        .child(
+                            mono(percent(cpu))
+                                .w(px(52.))
+                                .text_right()
+                                .text_color(t().muted),
+                        )
+                        .child(
+                            mono(format!("{n}×"))
+                                .w(px(24.))
+                                .text_right()
+                                .text_color(t().sub),
+                        )
+                }))
+        });
+        let absent = || "not sampled".to_string();
+        let sampled = |f: &dyn Fn(&aether_admin::sessions::Sample) -> String| {
+            totals.as_ref().map_or_else(absent, f)
         };
         let cells: Vec<(&str, String)> = match usage {
             Some(u) => vec![
@@ -341,18 +446,22 @@ impl Studio {
                 ),
             ],
             None => vec![
-                ("Processor time", format::millis(totals.cpu_ms)),
-                ("Physical", format::bytes(totals.footprint)),
-                ("Resident", format::bytes(totals.resident)),
+                ("Processor time", sampled(&|t| format::millis(t.cpu_ms))),
+                ("Physical", sampled(&|t| format::bytes(t.footprint))),
+                ("Resident", sampled(&|t| format::bytes(t.resident))),
                 ("Processes", s.workers.len().to_string()),
-                ("Disk read", format::bytes(totals.disk_read)),
-                ("Disk written", format::bytes(totals.disk_write)),
+                ("Disk read", sampled(&|t| format::bytes(t.disk_read))),
+                ("Disk written", sampled(&|t| format::bytes(t.disk_write))),
                 ("Lasted", format::seconds(s.duration / 1000.)),
                 ("Started", when(s.started)),
                 (
                     "Shutdown",
-                    s.at("session.stop.requested")
-                        .map_or("not recorded".into(), |_| "confirmed".into()),
+                    if s.at("session.stop.requested").is_some() || s.at("activity.reaped").is_some()
+                    {
+                        "in order".into()
+                    } else {
+                        "not recorded".into()
+                    },
                 ),
             ],
         };
@@ -361,6 +470,7 @@ impl Studio {
             .filter(|g| !matches!(g.state, gates::State::NotObserved))
             .collect();
         let (logs, inspect, window) = (s.id.clone(), s.id.clone(), s.id.clone());
+        let graphics = s.id.clone();
         col()
             .child(
                 row()
@@ -368,16 +478,18 @@ impl Studio {
                     .child(mono(state.to_uppercase()).text_color(color)),
             )
             .child(mono([s.package.as_str(), s.origin.as_str()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ")).truncate().text_color(t().sub))
+            .children(s.failure.clone().map(|f| notice(f).pt(px(12.))))
             .child(div().pt(px(24.)).child(chart))
+            .children(parts)
             .child(div().flex().flex_wrap().pt(px(24.)).children(cells.into_iter().map(|(k, v)| metric(k, v).w(gpui::relative(0.333)).pb(px(14.)))))
-            .child(label("Resources of this session").pt(px(8.)).pb(px(4.)))
+            .when(!held.is_empty(), |d| d.child(label("Resources of this session").pt(px(8.)).pb(px(4.))))
             .children(held.iter().take(8).map(|g| {
                 row()
                     .h(px(25.))
                     .child(grow().truncate().font_family(MONO).text_size(px(12.5)).child(g.definition.id))
                     .child(mono(g.state.name()).text_color(gate(g.state)))
             }))
-            .child(link("inspector", "Open in QGK Inspector").pt(px(8.)).on_click(cx.listener(move |this, _, _, cx| {
+            .child(link("inspector", "Services and gates").pt(px(8.)).on_click(cx.listener(move |this, _, _, cx| {
                 this.view.gate_session = Some(inspect.clone());
                 this.go(Page::Qgk, cx);
             })))
@@ -389,6 +501,10 @@ impl Studio {
                     .when(presenter::window(s).is_some(), |d| {
                         d.child(button("window", "Open window", Look::Plain).on_click(cx.listener(move |this, _, _, cx| this.show_window(&window, cx))))
                     })
+                    .child(button("to-graphics", "Windows and frames", Look::Plain).on_click(cx.listener(move |this, _, _, cx| {
+                        this.view.session = Some(graphics.clone());
+                        this.go(Page::Graphics, cx);
+                    })))
                     .child(button("logs", "Logs", Look::Plain).on_click(cx.listener(move |this, _, _, cx| this.logs_of(Scope::Session(logs.clone()), cx)))),
             )
             .child(small("Actions use authorized runtime contracts. Studio never signals host processes directly.").pt(px(20.)))

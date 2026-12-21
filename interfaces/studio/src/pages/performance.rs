@@ -404,14 +404,24 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let frames = self.frames_of(s);
-        let t0 = s.totals();
+        let sampled = s.totals();
+        if sampled.is_none() && tab != 4 {
+            return col()
+                .child(row().justify_end().child(self.session_picker("resource", s, cx)))
+                .child(empty(
+                    "The runtime sampled no worker of this session",
+                    "Only the SystemServer and Hybrid regimes publish worker samples (AET-165). Launch measurements of every regime are on the Benchmarks page.",
+                ))
+                .into_any_element();
+        }
+        let t0 = sampled.unwrap_or_default();
         let by = |f: &dyn Fn(&Sample) -> f64,
                   text: &dyn Fn(f64) -> String|
          -> Vec<(String, f64, String)> {
             let mut l: Vec<_> = s
                 .workers
                 .iter()
-                .map(|w| (w.name.clone(), f(&w.last)))
+                .filter_map(|w| Some((w.name.clone(), f(w.last.as_ref()?))))
                 .filter(|w| w.1 > 0.)
                 .map(|(n, v)| (n, v, text(v)))
                 .collect();
@@ -600,10 +610,13 @@ impl Studio {
             .as_ref()
             .and_then(|id| self.data.session(id))
             .or_else(|| {
-                self.data
-                    .sessions
-                    .iter()
-                    .find(|o| o.id != s.id && o.package == s.package && !o.package.is_empty())
+                let same =
+                    |o: &&Session| o.id != s.id && o.package == s.package && !o.package.is_empty();
+                let all = &self.data.sessions;
+                all.iter()
+                    .filter(same)
+                    .find(|o| o.regime == s.regime)
+                    .or_else(|| all.iter().find(same))
             })
             .cloned();
         let Some(o) = other else {
@@ -616,62 +629,69 @@ impl Studio {
         let now = timeline::stages(s, self.frames_of(s).first_frame_ms);
         let before = timeline::stages(&o, aether_admin::sessions::Frames::read(&o).first_frame_ms);
         let (a, b) = (s.totals(), o.totals());
-        let mut rows: Vec<(String, f64, f64, &str, bool)> = vec![(
-            "Time to first frame".into(),
-            timeline::total(&before),
-            timeline::total(&now),
-            "ms",
-            true,
-        )];
+        let mut rows: Vec<(String, f64, f64, &str, bool)> = Vec::new();
+        if !before.is_empty() && !now.is_empty() {
+            rows.push((
+                "Time to first frame".into(),
+                timeline::total(&before),
+                timeline::total(&now),
+                "ms",
+                true,
+            ));
+        }
         for x in &now {
             if let Some(y) = before.iter().find(|y| y.name == x.name) {
                 rows.push((x.name.into(), y.length(), x.length(), "ms", false));
             }
         }
-        rows.extend([
-            ("Processor time".into(), b.cpu_ms, a.cpu_ms, "ms", true),
-            (
-                "Physical footprint".into(),
-                b.footprint as f64,
-                a.footprint as f64,
-                "bytes",
-                true,
-            ),
-            (
-                "Threads".into(),
-                f64::from(b.threads),
-                f64::from(a.threads),
-                "",
-                true,
-            ),
-            (
-                "Unix system calls".into(),
-                b.unix_calls as f64,
-                a.unix_calls as f64,
-                "",
-                true,
-            ),
-            (
-                "Interrupt wakeups".into(),
-                b.interrupt_wakeups as f64,
-                a.interrupt_wakeups as f64,
-                "",
-                true,
-            ),
-        ]);
+        // Both sides need samples. A missing one is not a zero.
+        if let (Some(a), Some(b)) = (a, b) {
+            rows.extend([
+                ("Processor time".into(), b.cpu_ms, a.cpu_ms, "ms", true),
+                (
+                    "Physical footprint".into(),
+                    b.footprint as f64,
+                    a.footprint as f64,
+                    "bytes",
+                    true,
+                ),
+                (
+                    "Threads".into(),
+                    f64::from(b.threads),
+                    f64::from(a.threads),
+                    "",
+                    true,
+                ),
+                (
+                    "Unix system calls".into(),
+                    b.unix_calls as f64,
+                    a.unix_calls as f64,
+                    "",
+                    true,
+                ),
+                (
+                    "Interrupt wakeups".into(),
+                    b.interrupt_wakeups as f64,
+                    a.interrupt_wakeups as f64,
+                    "",
+                    true,
+                ),
+            ]);
+        }
         let released = |x: &Session| {
             gates::tree(x)
                 .iter()
                 .filter_map(|g| g.retention())
-                .fold(0f64, f64::max)
+                .reduce(f64::max)
         };
-        rows.push((
-            "Longest release".into(),
-            released(&o),
-            released(s),
-            "ms",
-            true,
-        ));
+        if let (Some(x), Some(y)) = (released(&o), released(s)) {
+            rows.push(("Longest release".into(), x, y, "ms", true));
+        }
+        let regimes = (o.regime != s.regime).then(|| {
+            notice(
+                "These sessions ran under different regimes, so the stages are not the same work.",
+            )
+        });
         let cell = |text: String, color| {
             mono(text)
                 .flex_none()
@@ -705,6 +725,10 @@ impl Studio {
                     .child(label(s.short().to_string()).w(px(110.)).text_right())
                     .child(label("Change").w(px(110.)).text_right()),
             )
+            .children(regimes.map(|n| n.py(px(8.))))
+            .when(rows.is_empty(), |d| {
+                d.child(body("Neither side published stages or samples that can be compared.").py(px(12.)))
+            })
             .children(rows.into_iter().map(|(name, x, y, unit, main)| {
                 let change = if x > 0. { (y - x) / x * 100. } else { 0. };
                 let color = if change > 10. { t().red } else if change < -10. { t().green } else { t().muted };

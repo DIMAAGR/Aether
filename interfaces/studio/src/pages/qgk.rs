@@ -63,13 +63,17 @@ impl Studio {
                 div()
                     .text_size(px(12.))
                     .text_color(t().muted)
-                    .child("Gates of"),
+                    .child("Session"),
             )
             .child(self.dropdown(
                 picker("gate-session", format!("{} · {}", s.app(), s.short())),
-                self.session_choices(Some(&s.id), |this, id, _| this.view.gate_session = Some(id)),
+                self.session_choices(Some(&s.id), |this, id, cx| {
+                    this.view.gate_session = Some(id);
+                    this.acquire(cx);
+                }),
                 cx,
             ))
+            .child(super::regime_tag(s.regime))
             .child({
                 let (c, text) = running(&s);
                 row()
@@ -81,28 +85,38 @@ impl Studio {
             })
             .child(grow())
             .child(
-                segments().children(["Tree", "Timeline", "Graph"].into_iter().enumerate().map(
-                    |(i, name)| {
-                        segment(name, name, i == mode).on_click(cx.listener(
-                            move |this, _, _, cx| {
-                                this.view.gates = i;
-                                cx.notify();
-                            },
-                        ))
-                    },
-                )),
+                segments().children(
+                    ["Services", "Gates", "Timeline", "Graph"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, name)| {
+                            segment(name, name, i == mode).on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.view.gates = i;
+                                    cx.notify();
+                                },
+                            ))
+                        }),
+                ),
             );
         let warning = notice(
             "States are derived from the events of the session journal. A component that publishes none reads “Not observed”. The runtime has no inspection contract yet (AET-165).",
         );
+        if mode == 0 {
+            let map = self.service_map(&s, &needle, narrow, cx);
+            return col()
+                .child(top)
+                .child(div().pt(px(18.)).child(map))
+                .into_any_element();
+        }
         let main = match mode {
-            1 => self.gate_timeline(&shown, &s, cx),
-            2 => self.gate_graph(&shown, cx),
+            2 => self.gate_timeline(&shown, &s, cx),
+            3 => self.gate_graph(&shown, cx),
             _ => self.gate_tree(&shown, &tree, cx),
         };
         let page = match current {
             None => main,
-            Some(g) if mode == 0 && !narrow => div()
+            Some(g) if mode == 1 && !narrow => div()
                 .flex()
                 .gap(px(32.))
                 .child(div().flex_none().w(px(372.)).child(main))

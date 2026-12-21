@@ -137,6 +137,45 @@ pub fn threads(pid: i32) -> Vec<Thread> {
         .collect()
 }
 
+/// Memory pressure macOS declares for the whole Mac. It is not caused by one
+/// process, and it is not a measure of free memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pressure {
+    Normal,
+    Warning,
+    Critical,
+}
+impl Pressure {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Warning => "warning",
+            Self::Critical => "critical",
+        }
+    }
+}
+pub fn pressure() -> Option<Pressure> {
+    let mut level: libc::c_int = 0;
+    let mut size = size_of::<libc::c_int>();
+    // SAFETY: the name is a valid C string and the buffer holds one c_int,
+    // the type of this value, for the whole call.
+    let ok = unsafe {
+        libc::sysctlbyname(
+            c"kern.memorystatus_vm_pressure_level".as_ptr(),
+            (&raw mut level).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        ) == 0
+    };
+    match level {
+        1 if ok => Some(Pressure::Normal),
+        2 if ok => Some(Pressure::Warning),
+        4 if ok => Some(Pressure::Critical),
+        _ => None,
+    }
+}
+
 /// A process of the same user.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
@@ -207,7 +246,7 @@ pub fn arguments(pid: i32) -> Option<Vec<String>> {
             ) == 0
         }
     };
-    if !read(std::ptr::null_mut(), &mut size) || size < 4 || size > 1 << 21 {
+    if !read(std::ptr::null_mut(), &mut size) || !(4..=1 << 21).contains(&size) {
         return None;
     }
     let mut data = vec![0u8; size];
@@ -256,5 +295,6 @@ mod tests {
         assert!(descriptors(pid) >= 3);
         assert!(!threads(pid).is_empty());
         assert!(usage(-1).is_none());
+        assert!(pressure().is_some());
     }
 }

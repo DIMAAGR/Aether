@@ -179,6 +179,49 @@ impl Services {
     }
 }
 
+/// Who the regime says answers each responsibility (`regime.json`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ownership {
+    pub default_owner: String,
+    /// Moved to an Aether authority in the hybrid regime.
+    pub transferred: Vec<String>,
+    pub eliminated: Vec<String>,
+    pub unavailable: Vec<String>,
+    /// Answered for the contracts that were proven and refused for the rest.
+    pub partial: Vec<String>,
+    /// Names published only so that a client can look them up.
+    pub facades: Vec<String>,
+    pub reasons: Vec<(String, String)>,
+}
+impl Ownership {
+    pub fn read(session: &Session) -> Option<Self> {
+        let v = crate::journal::json(&session.path.join("regime.json"));
+        v["regime"].as_str()?;
+        let list = |key: &str| -> Vec<String> {
+            v[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.as_str().map(clean))
+                .collect()
+        };
+        Some(Self {
+            default_owner: v["default_owner"].as_str().map(clean).unwrap_or_default(),
+            transferred: list("transferred"),
+            eliminated: list("eliminated"),
+            unavailable: list("unavailable"),
+            partial: list("partial"),
+            facades: list("facade_offers"),
+            reasons: v["reasons"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, x)| Some((clean(k), clean(x.as_str()?))))
+                .collect(),
+        })
+    }
+}
+
 /// Names of transaction codes, from the counts recorded with the AIDL of the
 /// pinned image. A code outside those counts stays a number.
 #[derive(Clone, Debug, Default, PartialEq)]

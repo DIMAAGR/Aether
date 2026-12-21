@@ -95,7 +95,6 @@ pub fn copy(text: &str) -> io::Result<String> {
 /// Starts a command detached from the interface, so closing it stops nothing.
 /// Output goes to a private log under `target/dashboard`.
 fn detached(program: &Path, args: &[&str], label: &str) -> io::Result<(Child, PathBuf)> {
-    use std::os::unix::process::CommandExt;
     let dir = Path::new("target/dashboard");
     fs::create_dir_all(dir)?;
     let at = SystemTime::now()
@@ -108,15 +107,18 @@ fn detached(program: &Path, args: &[&str], label: &str) -> io::Result<(Child, Pa
         .create_new(true)
         .mode(0o600)
         .open(&path)?;
-    let child = Command::new(program)
+    Ok((spawn(program, args, log)?, path))
+}
+fn spawn(program: &Path, args: &[&str], log: fs::File) -> io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+    Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log)
         // A separate process group keeps terminal and app signals away.
         .process_group(0)
-        .spawn()?;
-    Ok((child, path))
+        .spawn()
 }
 
 fn cli() -> io::Result<PathBuf> {
@@ -147,6 +149,36 @@ pub fn launch(target: &str, journal: bool) -> io::Result<(Child, PathBuf)> {
         args.push("-l");
     }
     detached(&cli()?, &args, "studio-run")
+}
+
+/// Launches `target` `samples` times under one regime and keeps the original
+/// output, valid or not, where [`crate::bench`] reads it.
+pub fn measure(
+    target: &str,
+    regime: crate::sessions::Regime,
+    samples: u32,
+) -> io::Result<(Child, PathBuf)> {
+    if !package(target) {
+        return Err(io::Error::other("invalid package"));
+    }
+    if !(1..=50).contains(&samples) {
+        return Err(io::Error::other("choose from 1 to 50 samples"));
+    }
+    let program = cli()?;
+    let at = unix(SystemTime::now());
+    let path = crate::bench::file(at)?;
+    let mut log = OpenOptions::new()
+        .append(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    log.write_all(crate::bench::title(target, regime, at).as_bytes())?;
+    let repeat = samples.to_string();
+    let mut args = vec!["run", target, "--bench", "--regime", regime.name()];
+    if samples > 1 {
+        args.extend(["--repeat", &repeat]);
+    }
+    Ok((spawn(&program, &args, log)?, path))
 }
 
 pub fn install(apk: &Path) -> io::Result<(Child, PathBuf)> {

@@ -3,16 +3,22 @@
 //! Each page names the feeds it consumes. Files wake the collector through
 //! one kernel queue. A timer exists only while a live session is on screen.
 use aether_admin::{
+    bench::{self, Report},
     board::{Agents, Board, Detail, Issues, Presence, Stage, detail},
+    builds,
     catalog::{self, App, Environment},
+    faults::{Faults, Group},
     history::{History, Planned},
     host,
     journal::{self, ROOT, Run, TASKS},
     library::{self, Document},
     meter::{Live, Meter},
     records::{self, Record},
+    runs,
     series::{self, Series},
+    services::{Methods, Ownership, Services},
     sessions::{self, Session, Sessions},
+    windows::{self, Presentation, Scene},
     workspace::{self, Build, Commit, Release},
 };
 use std::{
@@ -32,7 +38,9 @@ pub enum Page {
     Tests,
     Performance,
     Benchmarks,
+    Graphics,
     Qgk,
+    Diagnostics,
     Logs,
     Roadmap,
     Tasks,
@@ -47,7 +55,18 @@ impl Page {
             "Workspace",
             &[Overview, Applications, Runtime, Environments, Compatibility],
         ),
-        ("Engineering", &[Tests, Performance, Benchmarks, Qgk, Logs]),
+        (
+            "Engineering",
+            &[
+                Tests,
+                Performance,
+                Benchmarks,
+                Graphics,
+                Qgk,
+                Diagnostics,
+                Logs,
+            ],
+        ),
         (
             "Project",
             &[Roadmap, Tasks, Releases, Documentation, Settings],
@@ -73,7 +92,9 @@ impl Page {
             Tests => "Tests",
             Performance => "Performance",
             Benchmarks => "Benchmarks",
+            Graphics => "Graphics",
             Qgk => "QGK Inspector",
+            Diagnostics => "Diagnostics",
             Logs => "Logs",
             Roadmap => "Roadmap",
             Tasks => "Tasks",
@@ -92,7 +113,9 @@ impl Page {
             Tests => "vials",
             Performance => "chart-line",
             Benchmarks => "stopwatch",
+            Graphics => "image",
             Qgk => "diagram-project",
+            Diagnostics => "triangle-exclamation",
             Logs => "terminal",
             Roadmap => "route",
             Tasks => "list-check",
@@ -114,21 +137,24 @@ impl Page {
                 Environments,
                 Board,
                 History,
-                Series,
                 Build,
                 Commits,
+                Bench,
+                Builds,
+                Faults,
             ],
             Applications => &[Usage, Apps, Environments],
             Runtime => &[Usage],
             Page::Environments => &[Usage, Apps, Environments, Sizes],
-            Compatibility => &[Apps, History, Build],
+            Compatibility => &[Apps, History, Build, Faults],
             Tests => &[History, Plan],
             Performance => &[Series, Commits],
-            Benchmarks => &[Series, Build],
-            Qgk => &[],
+            Benchmarks => &[Series, Build, Bench, Apps],
+            Graphics | Qgk => &[Usage, Focus],
+            Diagnostics => &[Faults, Builds],
             Page::Logs => &[Agents, History, Logs],
             Roadmap | Tasks => &[Board, Commits, Issues],
-            Page::Releases => &[Build, Commits, History, Releases],
+            Page::Releases => &[Build, Commits, History, Releases, Builds],
             Documentation => &[Docs, Build],
             Settings => &[Own],
         }
@@ -155,6 +181,11 @@ pub enum Feed {
     Logs,
     Issues,
     Own,
+    /// Services, scene and presentation of one session.
+    Focus,
+    Faults,
+    Bench,
+    Builds,
 }
 impl Feed {
     pub fn name(self) -> &'static str {
@@ -177,6 +208,10 @@ impl Feed {
             Self::Logs => "log files",
             Self::Issues => "GitHub issues",
             Self::Own => "Studio usage",
+            Self::Focus => "services and windows",
+            Self::Faults => "failures",
+            Self::Bench => "launch measurements",
+            Self::Builds => "build history",
         }
     }
 }
@@ -196,6 +231,8 @@ pub struct Want {
     pub batch: Option<String>,
     pub threads: Vec<i32>,
     pub scope: Scope,
+    /// Session the person chose. Without one the collector takes the default.
+    pub session: Option<String>,
     pub github: bool,
     /// Incremented by the refresh command.
     pub epoch: u64,
@@ -222,6 +259,30 @@ impl Want {
         all.sort_by_key(|f| matches!(f, Feed::Sizes | Feed::Issues));
         all
     }
+}
+
+/// Session a page shows when the person has not chosen one: live first, then
+/// the newest with an application.
+pub fn default<'a>(all: &'a [Session], chosen: Option<&str>) -> Option<&'a Session> {
+    let live = || all.iter().filter(|s| s.is_live());
+    chosen
+        .and_then(|id| all.iter().find(|s| s.id.starts_with(id)))
+        .or_else(|| live().find(|s| !s.package.is_empty()))
+        .or_else(|| live().next())
+        .or_else(|| all.iter().find(|s| !s.package.is_empty()))
+        .or_else(|| all.first())
+}
+
+/// What one session recorded beyond its journal.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Focus {
+    pub id: String,
+    pub services: Services,
+    pub ownership: Option<Ownership>,
+    /// Absent when no compositor narrated the session.
+    pub scene: Option<Scene>,
+    pub presentation: Option<Presentation>,
+    pub lifecycle: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -273,6 +334,8 @@ pub struct Data {
     pub batches: Vec<String>,
     pub batch: Arc<Batch>,
     pub usage: HashMap<String, Live>,
+    /// Declared by macOS for the whole Mac, read with the usage.
+    pub pressure: Option<host::Pressure>,
     pub apps: Arc<Vec<App>>,
     pub environments: Arc<Vec<Environment>>,
     pub sizes: HashMap<PathBuf, (u64, usize)>,
@@ -290,6 +353,13 @@ pub struct Data {
     pub logs: Arc<Vec<Record>>,
     pub issues: Option<Result<Issues, String>>,
     pub own: Own,
+    pub focus: Arc<Focus>,
+    pub methods: Arc<Methods>,
+    pub faults: Arc<Vec<Group>>,
+    pub reports: Arc<Vec<Report>>,
+    pub evolution: Arc<Vec<builds::Build>>,
+    /// Runs no readable session describes, such as a private one.
+    pub runs: Vec<runs::Run>,
     pub watched: usize,
 }
 impl Data {
@@ -317,11 +387,15 @@ impl Data {
         if !keep.contains(&Feed::Usage) {
             self.usage.clear();
         }
+        if !keep.contains(&Feed::Focus) {
+            self.focus = Arc::default();
+            self.seen.remove(&Feed::Focus);
+        }
         self.loaded.retain(|f, _| {
             keep.contains(f)
                 || matches!(
                     f,
-                    Feed::Build | Feed::Commits | Feed::Issues | Feed::Releases
+                    Feed::Build | Feed::Commits | Feed::Issues | Feed::Releases | Feed::Builds
                 )
         });
     }
@@ -341,6 +415,10 @@ pub struct Collector {
     stamp: Option<std::time::SystemTime>,
     meter: Meter,
     own: Option<(host::Usage, Instant)>,
+    faults: Faults,
+    methods: Option<Arc<Methods>>,
+    /// Session on focus with the size of its logs when they were read.
+    focus: (u64, Arc<Focus>),
     /// Epoch in which each slow feed was read last, and when.
     done: HashMap<Feed, (u64, Instant)>,
     /// Acquisition that last received each feed.
@@ -372,7 +450,11 @@ impl Collector {
                 let first = self.first(feed, want);
                 (self.sessions.refresh(RECENT) || first).then(|| {
                     let items = Arc::new(self.sessions.items.clone());
-                    Box::new(move |d: &mut Data| d.sessions = items) as Change
+                    let runs: Vec<_> = self.sessions.unread().cloned().collect();
+                    Box::new(move |d: &mut Data| {
+                        d.sessions = items;
+                        d.runs = runs;
+                    }) as Change
                 })
             }
             Feed::Run => self.run(want),
@@ -451,7 +533,66 @@ impl Collector {
                 Box::new(move |d: &mut Data| d.issues = Some(i)) as Change
             }),
             Feed::Own => self.own(),
+            Feed::Focus => self.focus(want),
+            Feed::Faults => {
+                let first = self.first(feed, want);
+                (self.faults.refresh(&self.sessions.items) || first).then(|| {
+                    let groups = Arc::new(self.faults.groups.clone());
+                    Box::new(move |d: &mut Data| d.faults = groups) as Change
+                })
+            }
+            Feed::Bench => {
+                let reports = Arc::new(bench::reports());
+                Some(Box::new(move |d| d.reports = reports))
+            }
+            Feed::Builds => self.due(feed, want, 120).then(|| {
+                let all = Arc::new(builds::load());
+                Box::new(move |d: &mut Data| d.evolution = all) as Change
+            }),
         }
+    }
+
+    fn focus(&mut self, want: &Want) -> Option<Change> {
+        let first = self.first(Feed::Focus, want);
+        let methods = self
+            .methods
+            .get_or_insert_with(|| Arc::new(Methods::load()))
+            .clone();
+        let Some(s) = default(&self.sessions.items, want.session.as_deref()) else {
+            return first.then(|| Box::new(|d: &mut Data| d.focus = Arc::default()) as Change);
+        };
+        // The logs only grow, so their size tells whether to read them again.
+        let size = [
+            "authority.stderr",
+            "manager.stderr",
+            "preview.stdout",
+            "activity-probe.stdout",
+        ]
+        .iter()
+        .filter_map(|f| Some(s.path.join(f).metadata().ok()?.len()))
+        .sum();
+        let same = self.focus.0 == size && self.focus.1.id == s.id;
+        if same && !first {
+            return None;
+        }
+        if !same {
+            self.focus = (
+                size,
+                Arc::new(Focus {
+                    id: s.id.clone(),
+                    services: Services::read(s),
+                    ownership: Ownership::read(s),
+                    scene: Scene::read(s),
+                    presentation: Presentation::read(s),
+                    lifecycle: windows::lifecycle(s),
+                }),
+            );
+        }
+        let focus = self.focus.1.clone();
+        Some(Box::new(move |d| {
+            d.focus = focus;
+            d.methods = methods;
+        }))
     }
 
     fn run(&mut self, want: &Want) -> Option<Change> {
@@ -529,7 +670,11 @@ impl Collector {
     fn sample(&mut self, want: &Want) -> Change {
         self.meter.sample(self.sessions.live(), &want.threads);
         let all = self.meter.usage.clone();
-        Box::new(move |d| d.usage = all)
+        let pressure = host::pressure();
+        Box::new(move |d| {
+            d.usage = all;
+            d.pressure = pressure;
+        })
     }
 
     fn own(&mut self) -> Option<Change> {
@@ -596,6 +741,12 @@ impl Collector {
                 );
             }
         }
+        if feeds.contains(&Feed::Bench) {
+            // The store is created by the first measurement.
+            all.push("target/dashboard".into());
+            all.push(bench::STORE.into());
+            all.extend(self.measuring());
+        }
         if feeds
             .iter()
             .any(|f| matches!(f, Feed::Board | Feed::Agents))
@@ -615,10 +766,19 @@ impl Collector {
         }
         all
     }
+    /// Bench logs that can still grow.
+    fn measuring(&self) -> Option<PathBuf> {
+        let newest = bench::reports().into_iter().next()?.file;
+        newest
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|e| e.as_secs() < 300))
+            .then_some(newest)
+    }
     /// Period of the timer, or none when only files matter.
     pub fn period(&self, want: &Want) -> Option<Duration> {
         let feeds = want.feeds();
-        let live = self.sessions.live().next().is_some();
+        let live = self.sessions.live().next().is_some() || !self.sessions.runs.is_empty();
         if feeds.contains(&Feed::Own) {
             Some(Duration::from_secs(2))
         } else if live && feeds.contains(&Feed::Usage)
@@ -643,6 +803,7 @@ mod tests {
             batch: None,
             threads: vec![],
             scope: Scope::Any,
+            session: None,
             github: false,
             epoch: 0,
             turn: 1,
@@ -653,7 +814,13 @@ mod tests {
     fn pages_acquire_only_their_feeds() {
         assert_eq!(
             want(Page::Qgk).feeds(),
-            [Feed::Sessions, Feed::Run, Feed::Build]
+            [
+                Feed::Sessions,
+                Feed::Run,
+                Feed::Usage,
+                Feed::Focus,
+                Feed::Build
+            ]
         );
         assert!(!want(Page::Tasks).feeds().contains(&Feed::Issues));
         assert!(

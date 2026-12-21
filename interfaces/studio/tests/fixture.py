@@ -24,7 +24,9 @@ def start_ticks(pid):
 def session(root, argument):
     """What `aether run` publishes, with one real worker that can be observed."""
     name = os.urandom(16).hex()
-    folder = root / f"target/differential/activity-{name}"
+    # The runtime writes in a scratch directory and publishes it when it ends.
+    kept = root / f"target/differential/activity-{name}"
+    folder = kept.with_suffix(".scratch") / "session"
     folder.mkdir(parents=True)
     origin = time.monotonic_ns()
     journal = open(folder / "activation.jsonl", "a", buffering=1)
@@ -59,6 +61,47 @@ def session(root, argument):
                               "returncode": 0, "monotonic_ns": time.monotonic_ns()}) + "\n")
     event("session.readiness.withdrawn")
     (folder / "activity-probe.stdout").write_text(f"visual: observing {argument}\n")
+    folder.rename(kept)
+    folder.parent.rmdir()
+
+
+def bench(regime, samples):
+    """Output of `aether run --bench`. The second sample is refused."""
+    for n in range(1, samples + 1):
+        if samples > 1:
+            print(f"execução {n}/{samples}")
+        if n == 2:
+            print("erro: falha fatal no processo hospedado · linha 4 · exceção Java não capturada")
+            print("execução 2 inválida (exit status: 3)")
+            continue
+        phases = [(k + n) * 1_000_000 for k in range(1, 10)]
+        print(f"bench · {regime} · 0.6.2 (build 7) · PID 44 · pressão inicial Normal · energia ao fim AC Power")
+        print("     44     99.00           90.00       80.00         120.00           40/     38  aether (app)")
+        print("bench phases_ns", *phases)
+        print("bench maxima 7 90\nbench memory 300 200 na 7 90 6 80")
+        print(f"bench startup_ns={sum(phases)} shutdown_ns=5")
+
+
+def recorded(root):
+    """A kept session: services, layers and an uncaught exception."""
+    folder = root / "target/differential/activity-0123456789abcdef0123456789abcdef"
+    folder.mkdir(parents=True)
+    lines(folder / "activation.jsonl", [
+        {"event": "session.prepare", "monotonic_ns": 1_000_000},
+        {"event": "worker.authority.started", "monotonic_ns": 2_000_000, "pid": 7},
+        {"event": "session.core.collected", "monotonic_ns": 900_000_000}])
+    (folder / "regime.json").write_text('{"regime":"system-server"}')
+    (folder / "authority.stderr").write_text(
+        "binder-offer us=10 pid=1 name=activity\nbinder-offer us=11 pid=1 name=clipboard\n"
+        f"binder-first us=40 pid=7 role={PACKAGE} name=activity code=25 since_offer_us=30\n"
+        'surfaceflinger: created layer "Task=7#2" parent=None flags=0x80004 metadata=0\n'
+        'surfaceflinger: created layer "a1 org.a/org.a.Main#50" parent=Some(2) flags=0x4 metadata=0\n'
+        "surfaceflinger: queued layer=50 number=1 id=9\n")
+    (folder / "activity-probe.stderr").write_text(
+        'Exception in thread "main" java.lang.reflect.InvocationTargetException\n'
+        "\tat java.lang.reflect.Method.invoke(Native Method)\n"
+        "Caused by: java.lang.IllegalStateException: fixture cause\n"
+        "\tat org.a.Main.onCreate(Main.java:4)\n")
 
 
 def command(root, args):
@@ -67,6 +110,14 @@ def command(root, args):
     match args:
         case ["--version"]:
             print("aether 0.6.2 (build 7)")
+        case ["list", "apps", "--json"]:
+            for package, origin, state in (
+                    (PACKAGE, "fixture", "installed"),
+                    ("org.example.waiting", "third-party", "installed-pending-admission")):
+                print(json.dumps({"name": package, "package": package, "version": 1, "target_sdk": 35,
+                                  "origin": origin, "state": state, "sha256": "0" * 64, "launcher": "x"}))
+        case ["run", _, "--bench", "--regime", regime, *more]:
+            bench(regime, int(more[1]) if more else 1)
         case ["run", package, *_]:
             session(root, package)
         case ["doctor", apk]:
@@ -137,6 +188,7 @@ def build(root):
     batch(root, "20261202-100000-bbbbbbbbbb", [
         case(1, "v6-build", "APPROVED", 1.1), case(2, "v6-public", "FAILED", 31.0, "window never appeared"),
         case(3, "v6-temporary", "BLOCKED", 0.0, "needs v6-public")])
+    recorded(root)
     (root / "refused.apk").write_bytes(b"PK\5\6" + bytes(18))
     git = ["git", "-C", str(root), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
     for args in (["init", "-q", "-b", "main"], ["add", "Cargo.toml"], ["commit", "-qm", "Fixture commit"]):

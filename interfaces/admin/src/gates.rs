@@ -368,6 +368,20 @@ fn derive(definition: &'static Definition, session: &Session) -> Gate {
             last = e.sample.clone();
         }
     }
+    // Written after every child was reaped, so nothing outlives it.
+    if let Some(e) = session
+        .events
+        .iter()
+        .find(|e| e.name == "session.core.collected")
+        && marks.iter().any(|m| m.step == In)
+        && !marks.iter().any(|m| m.step == Free)
+    {
+        marks.push(Mark {
+            step: Free,
+            ms: e.ms,
+            event: e.name.clone(),
+        });
+    }
     marks.sort_by(|a, b| a.ms.total_cmp(&b.ms));
     let seen = |step| marks.iter().any(|m: &Mark| m.step == step);
     let consumer_gone = session.at("visual.preview.closed").is_some();
@@ -502,6 +516,20 @@ mod tests {
         let g = find(&s, "display.buffers");
         assert_eq!((g.state, g.retention()), (State::Released, Some(2.)));
         assert!(explain(&g, &s).contains("4.0 ms later"));
+    }
+
+    #[test]
+    fn a_collected_core_leaves_nothing_held() {
+        let text = format!(
+            "{OPEN}{}",
+            "{\"event\":\"session.core.collected\",\"monotonic_ns\":9000000}\n"
+        );
+        let s = session(&text, Run::Ended);
+        let g = find(&s, "display.buffers");
+        assert_eq!(g.state, State::Released);
+        assert_eq!(g.marks.last().unwrap().event, "session.core.collected");
+        // It proves nothing about a capability this session never acquired.
+        assert_eq!(find(&s, "audio.policy").state, State::NotObserved);
     }
 
     #[test]

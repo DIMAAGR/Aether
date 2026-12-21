@@ -5,7 +5,7 @@ use crate::{
     theme::{MONO, t},
     ui::*,
 };
-use aether_admin::board::{Detail, Milestone, Stage, Task, detail};
+use aether_admin::board::{Detail, Milestone, Progress, Stage, Task, detail};
 use gpui::{AnyElement, Context, Hsla, SharedString, div, prelude::*, px};
 
 impl Studio {
@@ -139,7 +139,7 @@ impl Studio {
                         .data
                         .details
                         .get(&task.id)
-                        .filter(|d| !d.criteria.is_empty());
+                        .filter(|d| !d.items.is_empty());
                     let (text, tint) = match task.stage {
                         Stage::Done => ("done".to_string(), t().sub),
                         Stage::Blocked => (
@@ -149,13 +149,7 @@ impl Studio {
                             t().red,
                         ),
                         Stage::Active => (
-                            criteria.map_or("in progress".into(), |d| {
-                                format!(
-                                    "{} / {}",
-                                    d.criteria.iter().filter(|c| c.0).count(),
-                                    d.criteria.len()
-                                )
-                            }),
+                            criteria.map_or("in progress".into(), |d| counted(d.tally(None))),
                             t().cyan,
                         ),
                         s => (
@@ -220,20 +214,16 @@ impl Studio {
             .child(strong(format!("{} · {}", m.code, m.title), 15.).line_height(px(21.)))
             .child(div().text_color(t().muted).child(format!("{} · {done} of {all} tasks done", if m.current { "underway" } else if done == all && all > 0 { "passed" } else { "planned" })))
             .when_some(focus.clone(), |d, task| {
-                let mut criteria = found.criteria.clone();
-                criteria.sort_by_key(|c| !c.0);
-                let total = criteria.len();
-                d.child(label(format!("Acceptance criteria · {}", task.id)).pt(px(24.)).pb(px(6.)))
-                    .when(criteria.is_empty(), |d| d.child(body("The task file lists its criteria as text.")))
-                    .children(criteria.into_iter().take(9).map(|(ok, text)| {
-                        div()
-                            .flex()
-                            .gap(px(10.))
-                            .py(px(4.))
-                            .child(div().pt(px(4.)).child(icon(if ok { "check" } else { "circle-outline" }, 11., if ok { t().green } else { t().sub })))
-                            .child(div().flex_1().min_w_0().line_height(px(18.)).text_size(px(12.5)).text_color(if ok { t().text } else { t().muted }).child(text))
-                    }))
-                    .when(total > 9, |d| d.child(small(format!("{} more in the task", total - 9)).pt(px(4.))))
+                d.child(label(format!("Open in {}", task.id)).pt(px(24.)).pb(px(6.)))
+                    .children(super::tasks::claims(&found))
+                    .children(
+                        found
+                            .items
+                            .iter()
+                            .filter(|i| !i.parent && i.progress != Progress::Done)
+                            .take(8)
+                            .map(super::tasks::item),
+                    )
             })
             .when(!blocked.is_empty(), |d| {
                 d.child(label("Waiting on other tasks").pt(px(22.)).pb(px(4.))).children(blocked.into_iter().take(6).map(|(a, b)| {

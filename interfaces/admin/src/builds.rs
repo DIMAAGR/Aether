@@ -80,8 +80,11 @@ pub fn history(text: &str) -> Vec<Build> {
     // Boxes of the current file change. A moved or reworded line that keeps
     // its state cancels out.
     let mut change = 0i64;
-    let flush = |all: &mut Vec<Build>, change: &mut i64, task: &str| {
-        let done = std::mem::take(change);
+    // Open boxes this change removed. Closing one replaces it, so a list
+    // written already ticked closes nothing.
+    let mut opened = 0i64;
+    let flush = |all: &mut Vec<Build>, change: &mut i64, opened: &mut i64, task: &str| {
+        let done = std::mem::take(change).min(std::mem::take(opened));
         if let Some(b) = all.last_mut()
             && done != 0
         {
@@ -99,20 +102,20 @@ pub fn history(text: &str) -> Vec<Build> {
         if let Some(h) = l.strip_prefix('@')
             && !l.starts_with("@@")
         {
-            flush(&mut all, &mut change, &task);
+            flush(&mut all, &mut change, &mut opened, &task);
             count(&mut all, commit);
             let (c, t) = h.split_once(' ').unwrap_or((h, ""));
             (commit, at) = (c, t.parse().unwrap_or(0));
             task.clear();
         } else if let Some(path) = l.strip_prefix("+++ b/") {
-            flush(&mut all, &mut change, &task);
+            flush(&mut all, &mut change, &mut opened, &task);
             task = path
                 .strip_prefix("tasks/")
                 .and_then(|p| p.get(..3))
                 .map(|n| format!("AET-{n}"))
                 .unwrap_or_default();
         } else if l.starts_with("diff --git") {
-            flush(&mut all, &mut change, &task);
+            flush(&mut all, &mut change, &mut opened, &task);
             task.clear();
         } else if let Some(v) = l.strip_prefix("+version = \"") {
             if let Some((version, number)) = v.trim_end_matches('"').split_once('+')
@@ -130,11 +133,15 @@ pub fn history(text: &str) -> Vec<Build> {
             }
         } else if let Some((true, _)) = l.strip_prefix('+').and_then(checkbox) {
             change += 1;
-        } else if let Some((true, _)) = l.strip_prefix('-').and_then(checkbox) {
-            change -= 1;
+        } else if let Some((done, _)) = l.strip_prefix('-').and_then(checkbox) {
+            if done {
+                change -= 1;
+            } else {
+                opened += 1;
+            }
         }
     }
-    flush(&mut all, &mut change, &task);
+    flush(&mut all, &mut change, &mut opened, &task);
     count(&mut all, commit);
     all.reverse();
     all
@@ -200,12 +207,12 @@ pub fn current(builds: &[Build], at: u64) -> Option<&Build> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const LOG: &str = "@aa1 100\ndiff --git a/tasks/169-x.md b/tasks/169-x.md\n+++ b/tasks/169-x.md\n@@ -1 +1 @@\n+- [x] before any build\n@aa2 200\ndiff --git a/Cargo.toml b/Cargo.toml\n+++ b/Cargo.toml\n@@ -3 +3 @@\n-version = \"0.1.0\"\n+version = \"0.1.1+7\"\n@aa3 300\ndiff --git a/tasks/169-x.md b/tasks/169-x.md\n+++ b/tasks/169-x.md\n-- [ ] A1. one\n+- [x] A1. one\n-- [x] A2. old words\n+- [x] A2. new words\n+    - [x] nested\n@aa4 400\ndiff --git a/Cargo.toml b/Cargo.toml\n+++ b/Cargo.toml\n+version = \"0.1.2+8\"\ndiff --git a/tasks/062-y.md b/tasks/062-y.md\n+++ b/tasks/062-y.md\n-- [x] reopened\n+- [ ] reopened\n";
+    const LOG: &str = "@aa1 100\ndiff --git a/tasks/169-x.md b/tasks/169-x.md\n+++ b/tasks/169-x.md\n@@ -1 +1 @@\n+- [x] before any build\n@aa2 200\ndiff --git a/Cargo.toml b/Cargo.toml\n+++ b/Cargo.toml\n@@ -3 +3 @@\n-version = \"0.1.0\"\n+version = \"0.1.1+7\"\n@aa3 300\ndiff --git a/tasks/169-x.md b/tasks/169-x.md\n+++ b/tasks/169-x.md\n-- [ ] A1. one\n+- [x] A1. one\n-- [x] A2. old words\n+- [x] A2. new words\n+    - [x] nested\ndiff --git a/tasks/170-z.md b/tasks/170-z.md\n--- /dev/null\n+++ b/tasks/170-z.md\n+- [x] ticked before\n@aa4 400\ndiff --git a/Cargo.toml b/Cargo.toml\n+++ b/Cargo.toml\n+version = \"0.1.2+8\"\ndiff --git a/tasks/062-y.md b/tasks/062-y.md\n+++ b/tasks/062-y.md\n-- [x] reopened\n+- [ ] reopened\n";
     #[test]
     fn subtasks_belong_to_the_build_that_was_current() {
         let b = history(LOG);
         assert_eq!(b.iter().map(|b| b.number).collect::<Vec<_>>(), [8, 7]);
-        assert_eq!((b[1].closed, b[1].reopened, b[1].commits), (2, 0, 2));
+        assert_eq!((b[1].closed, b[1].reopened, b[1].commits), (1, 0, 2));
         assert_eq!(b[1].tasks, ["AET-169"]);
         assert_eq!((b[0].closed, b[0].reopened, b[0].commits), (0, 1, 1));
         assert_eq!(

@@ -80,7 +80,10 @@ pub struct App {
     pub sdk: String,
     pub permissions: Vec<String>,
     pub limitation: String,
+    /// A committed install the runtime can open.
     pub installation: Option<Installation>,
+    /// Preserved by the installer, but not admitted by the current profile.
+    pub pending: bool,
     pub scenarios: Vec<Scenario>,
     pub screens: Vec<PathBuf>,
     pub verdict: Verdict,
@@ -233,6 +236,7 @@ fn fixtures(recent: &HashMap<String, String>) -> Vec<App> {
                 permissions: vec![],
                 limitation: "Audio plays on a logical output only. Persistence and rotation have no case yet.".into(),
                 installation: installation(package),
+                pending: false,
                 verdict: judge(&scenarios),
                 scenarios,
                 screens,
@@ -298,6 +302,7 @@ fn external() -> Vec<App> {
                     "Third-party code is not admitted until the host isolation of AET-062 is proven.".into()
                 },
                 installation: None,
+                pending: false,
                 scenarios: vec![],
                 screens: vec![],
                 verdict: if inspected { Verdict::Blocked } else { Verdict::NotTested },
@@ -308,9 +313,77 @@ fn external() -> Vec<App> {
         .collect()
 }
 
+/// One line of `aether list apps --json`. The Core owns admission and
+/// installation, so an interface repeats its answer instead of guessing it.
+fn registry() -> String {
+    // Older CLIs refuse the flag. The catalog then shows the files alone.
+    crate::workspace::output(crate::workspace::CLI, &["list", "apps", "--json"]).unwrap_or_default()
+}
+
+fn merge(apps: &mut Vec<App>, listed: &str) {
+    for v in listed
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+    {
+        let (package, state) = (field(&v, "package"), field(&v, "state"));
+        if package.is_empty() || field(&v, "origin") == "fixture" {
+            continue;
+        }
+        let pending = state == "installed-pending-admission";
+        let at = match apps.iter().position(|a| a.package == package) {
+            Some(i) => i,
+            None => {
+                apps.push(App {
+                    name: app_name(&package),
+                    package: package.clone(),
+                    version: String::new(),
+                    own: false,
+                    source: "Third party".into(),
+                    digest: String::new(),
+                    abi: String::new(),
+                    sdk: String::new(),
+                    permissions: vec![],
+                    limitation: String::new(),
+                    installation: None,
+                    pending,
+                    scenarios: vec![],
+                    screens: vec![],
+                    verdict: Verdict::Inspected,
+                    inspected: true,
+                });
+                apps.len() - 1
+            }
+        };
+        let app = &mut apps[at];
+        // The inventory may describe another build of the same package.
+        let digest = field(&v, "sha256");
+        if app.digest != digest {
+            app.digest = digest;
+            app.version = format!("code {}", v["version"]);
+            app.sdk = format!("target {}", v["target_sdk"]);
+        }
+        app.pending = pending;
+        if pending {
+            app.verdict = Verdict::Blocked;
+            app.limitation =
+                "Installed and preserved. The current profile does not admit it yet (AET-062)."
+                    .into();
+        } else {
+            app.installation = installation(&package);
+            app.verdict = Verdict::Inspected;
+            app.limitation = match state.as_str() {
+                "incomplete" => "The installation did not finish. Install it again.".into(),
+                _ => "Admitted by the current profile. No scenario of the test plan proves it yet."
+                    .into(),
+            };
+        }
+    }
+}
+
 pub fn load(recent: &HashMap<String, String>) -> Vec<App> {
     let mut apps = fixtures(recent);
     apps.extend(external());
+    merge(&mut apps, &registry());
     apps
 }
 
@@ -407,6 +480,33 @@ pub fn measure(path: &Path) -> (u64, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_core_registry_decides_what_is_admitted() {
+        let line = |package: &str, origin: &str, state: &str| {
+            format!(
+                "{{\"name\":\"x\",\"package\":\"{package}\",\"version\":10,\"target_sdk\":36,\"origin\":\"{origin}\",\"state\":\"{state}\",\"sha256\":\"ab\",\"launcher\":\"L\"}}\n"
+            )
+        };
+        let mut apps = Vec::new();
+        merge(
+            &mut apps,
+            &(line("org.a.calc", "third-party", "absent")
+                + &line("org.a.notes", "third-party", "installed-pending-admission")
+                + &line("dev.aether.probes.hello", "fixture", "installed")
+                + "not json\n"),
+        );
+        assert_eq!(apps.len(), 2);
+        assert_eq!(
+            (apps[0].verdict, apps[0].pending),
+            (Verdict::Inspected, false)
+        );
+        assert_eq!((apps[1].verdict, apps[1].pending), (Verdict::Blocked, true));
+        assert_eq!(apps[0].version, "code 10");
+        // The same package again updates the row that exists.
+        merge(&mut apps, &line("org.a.notes", "third-party", "absent"));
+        assert_eq!((apps.len(), apps[1].pending), (2, false));
+    }
     fn scenarios(list: &[Outcome]) -> Vec<Scenario> {
         plan("hello")
             .into_iter()

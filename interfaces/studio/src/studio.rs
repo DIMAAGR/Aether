@@ -93,7 +93,35 @@ pub struct View {
     pub evidence: Option<((String, String, String), aether_admin::history::Evidence)>,
     pub frames: Option<((String, usize), aether_admin::sessions::Frames)>,
     pub detail: Option<(String, aether_admin::board::Detail)>,
+    /// Boxes a task shows: all, or only what is still open.
+    pub open_only: bool,
+    /// Section of the Benchmarks page: launches or laboratory.
+    pub lab: bool,
+    pub bench_app: Option<String>,
+    pub bench_regime: Option<aether_admin::sessions::Regime>,
+    /// Groups of launch samples being compared, by position.
+    pub bench_group: Option<usize>,
+    pub bench_against: Option<usize>,
+    /// What the next measurement runs: app, regimes and samples.
+    pub plan: Option<Plan>,
+    pub fault: Option<String>,
+    pub fault_kind: Option<aether_admin::faults::Kind>,
+    pub fault_app: Option<String>,
+    pub fault_regime: Option<aether_admin::sessions::Regime>,
+    pub layers_all: bool,
+    pub layer: Option<u32>,
+    pub service: Option<String>,
+    pub service_use: Option<aether_admin::services::Use>,
+    pub build: Option<u32>,
     pub section: usize,
+}
+
+/// A launch measurement being prepared. Nothing runs before it is confirmed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub app: String,
+    pub regimes: Vec<aether_admin::sessions::Regime>,
+    pub samples: u32,
 }
 
 pub struct Inputs {
@@ -104,6 +132,7 @@ pub struct Inputs {
     pub gates: Entity<TextInput>,
     pub logs: Entity<TextInput>,
     pub docs: Entity<TextInput>,
+    pub faults: Entity<TextInput>,
 }
 
 /// Live sessions, and the last batch with whether it was running.
@@ -195,9 +224,10 @@ impl Studio {
             apps: field("Search apps"),
             tests: field("Filter tests"),
             benchmarks: field("Filter benchmarks"),
-            gates: field("Filter gates"),
+            gates: field("Filter services and gates"),
             logs: field("Search logs"),
             docs: field("Search docs"),
+            faults: field("Search failures"),
         };
         let mut subscriptions = Vec::new();
         for i in [
@@ -208,6 +238,7 @@ impl Studio {
             &inputs.gates,
             &inputs.logs,
             &inputs.docs,
+            &inputs.faults,
         ] {
             subscriptions.push(cx.subscribe(i, |this, _, _: &Changed, cx| {
                 this.chosen = 0;
@@ -290,6 +321,11 @@ impl Studio {
                 "task-view" => self.view.task_view = n,
                 "milestone" => self.view.milestone = text(),
                 "package" => self.view.package = text(),
+                "lab" => self.view.lab = true,
+                "fault" => self.view.fault = text(),
+                "service" => self.view.service = text(),
+                "layers" => self.view.layers_all = true,
+                "build" => self.view.build = value.parse().ok(),
                 "palette" => {
                     self.overlay = Some(Overlay::Palette);
                     let value = value.to_string();
@@ -339,12 +375,16 @@ impl Studio {
         Want {
             page: self.page,
             batch: self.view.batch.clone(),
-            threads: if self.page == Page::Runtime {
+            threads: if self.page == Page::Runtime || self.page == Page::Qgk {
                 threads
             } else {
                 vec![]
             },
             scope: self.view.scope.clone(),
+            session: match self.page {
+                Page::Qgk => self.view.gate_session.clone(),
+                _ => self.view.session.clone(),
+            },
             github: self.prefs.github,
             epoch: self.epoch,
             turn: self.turn,
@@ -488,6 +528,15 @@ impl Studio {
         started: std::io::Result<(std::process::Child, PathBuf)>,
         cx: &mut Context<Self>,
     ) {
+        self.follow_then(title, started, |_, _| (), cx);
+    }
+    fn follow_then(
+        &mut self,
+        title: String,
+        started: std::io::Result<(std::process::Child, PathBuf)>,
+        then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let (mut child, log) = match started {
             Ok(v) => v,
             Err(e) => return self.notify(Severity::Fail, title, e.to_string(), None, cx),
@@ -533,10 +582,66 @@ impl Studio {
                 };
                 this.notify(tone, title, detail, Some(log), cx);
                 this.acquire(cx);
+                then(this, cx);
             });
         })
         .detach();
         cx.notify();
+    }
+
+    /// Runs the regimes one after the other, so they never compete for the Mac.
+    /// Closing Studio lets the current one finish and starts no other.
+    pub fn measure(&mut self, plan: Plan, cx: &mut Context<Self>) {
+        let mut rest = plan.regimes.into_iter();
+        let Some(regime) = rest.next() else { return };
+        let next = Plan {
+            app: plan.app.clone(),
+            regimes: rest.collect(),
+            samples: plan.samples,
+        };
+        let title = format!(
+            "Measure {} · {}",
+            aether_admin::sessions::app_name(&plan.app),
+            regime.title()
+        );
+        let started = actions::measure(&plan.app, regime, plan.samples);
+        self.follow_then(title, started, move |this, cx| this.measure(next, cx), cx);
+    }
+    /// Copies a terminal log of `aether run --bench` into the store.
+    pub fn import_bench(&mut self, app: String, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                for p in paths {
+                    match aether_admin::bench::import(&p, &app) {
+                        Ok(kept) => this.notify(
+                            Severity::Pass,
+                            "Measurement imported",
+                            kept.display().to_string(),
+                            Some(kept),
+                            cx,
+                        ),
+                        Err(e) => this.notify(
+                            Severity::Fail,
+                            "Measurement not imported",
+                            e.to_string(),
+                            Some(p),
+                            cx,
+                        ),
+                    }
+                }
+                this.acquire(cx);
+            });
+        })
+        .detach();
     }
 
     pub fn open_app(&mut self, package: &str, cx: &mut Context<Self>) {
@@ -812,6 +917,7 @@ impl Studio {
             Page::Qgk => &self.inputs.gates,
             Page::Logs => &self.inputs.logs,
             Page::Documentation => &self.inputs.docs,
+            Page::Diagnostics => &self.inputs.faults,
             _ => return self.palette(window, cx),
         };
         let field = field.read(cx).focus_handle(cx);

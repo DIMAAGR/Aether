@@ -254,7 +254,7 @@ class Gui(unittest.TestCase):
         wait(lambda: self.calls("run") == [["run", fixture.PACKAGE, "-l"]], f"wrong request: {self.calls()}")
         s.go("Runtime")
         s.see("Runtime running", "activity-probe", "Counter", "RUNNING")
-        journal = wait(lambda: next(self.root.glob("target/differential/activity-*/activation.jsonl"), None), "no journal")
+        journal = wait(lambda: next(self.root.glob("target/differential/activity-*.scratch/session/activation.jsonl"), None), "no journal")
         worker = next(r["pid"] for r in map(json.loads, journal.read_text().splitlines()) if "pid" in r)
         wait(lambda: any(re.search(r"[1-9]\d?\.\d ?%", l["text"]) for l in s.lines()), "the processor time is not measured")
         # There is no contract to stop a session, so the control does nothing.

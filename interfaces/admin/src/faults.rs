@@ -276,7 +276,9 @@ pub fn read(session: &Session) -> Vec<Fault> {
             line: 1,
             times: 1,
         };
-        f.text.truncate(f.text.floor_char_boundary(400));
+        if let Some((at, _)) = f.text.char_indices().nth(400) {
+            f.text.truncate(at);
+        }
         out.push(f);
     }
     out.sort_by_key(|f| (f.kind, f.worker != APP));

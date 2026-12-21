@@ -1,4 +1,4 @@
-use super::{age, running, when};
+use super::{age, regime_tag, running, when};
 use crate::{
     collect::Page,
     studio::{Studio, now},
@@ -6,10 +6,12 @@ use crate::{
     ui::*,
 };
 use aether_admin::{
-    board::Stage,
-    catalog::Kind,
+    bench,
+    board::{Detail, Stage},
+    faults::Kind,
     format, history,
     records::{self, Tone},
+    sessions::Regime,
 };
 use gpui::{AnyElement, Context, Div, SharedString, div, prelude::*, px};
 
@@ -76,11 +78,8 @@ impl Studio {
         let (cpu, memory) = d.usage.values().fold((0f32, 0u64), |a, l| {
             (a.0 + l.now().unwrap_or(0.), a.1 + l.footprint())
         });
-        let installed = d
-            .environments
-            .iter()
-            .filter(|e| e.kind == Kind::Persistent)
-            .count();
+        let installed = d.apps.iter().filter(|a| a.installation.is_some()).count();
+        let waiting = d.apps.iter().filter(|a| a.pending).count();
 
         let caption = |text: &'static str| small(text);
         let top = div()
@@ -90,7 +89,7 @@ impl Studio {
             .child(
                 col()
                     .gap(px(4.))
-                    .child(caption("Installed"))
+                    .child(caption("Build in this checkout"))
                     .child(
                         row()
                             .items_end()
@@ -135,15 +134,12 @@ impl Studio {
                                 )
                             }),
                     )
-                    .child(
-                        mono("independent of Studio · closing it stops nothing")
-                            .text_color(t().muted),
-                    ),
+                    .child(mono("closing Studio stops nothing").text_color(t().muted)),
             );
         let count = |name: &str, value: String, unit: String| {
             col()
-                .w(px(110.))
-                .gap(px(2.))
+                .min_w(px(68.))
+                .gap(px(4.))
                 .child(small(name.to_string()))
                 .child(
                     row()
@@ -167,10 +163,20 @@ impl Studio {
         let counts = div()
             .flex()
             .flex_wrap()
-            .justify_end()
-            .gap(px(25.))
-            .pt(px(16.))
-            .child(count("Installed", installed.to_string(), String::new()))
+            .gap(px(16.))
+            .child(count(
+                "Installed",
+                if d.apps.is_empty() {
+                    "—".into()
+                } else {
+                    installed.to_string()
+                },
+                if waiting > 0 {
+                    format!("{waiting} pending")
+                } else {
+                    String::new()
+                },
+            ))
             .child(count(
                 "Running",
                 live.iter()
@@ -181,10 +187,10 @@ impl Studio {
             ))
             .child(count("Sessions", live.len().to_string(), String::new()))
             .child(if live.is_empty() {
-                count("Resources", "0".into(), "nothing running".into())
+                count("Physical memory", "—".into(), "nothing running".into())
             } else {
                 count(
-                    "Resources",
+                    "Physical memory",
                     amount.into(),
                     format!("{unit} · {cpu:.0}% CPU"),
                 )
@@ -193,14 +199,16 @@ impl Studio {
             (
                 col()
                     .gap(px(40.))
+                    .child(self.launch_card(cx))
+                    .child(self.failure_card(cx))
                     .child(self.last_batch(cx))
-                    .child(self.headline(cx))
                     .child(self.regressions(cx))
                     .into_any_element(),
                 col()
                     .gap(px(40.))
                     .child(self.milestone(cx))
                     .child(self.in_progress(cx))
+                    .child(self.evolution_card(cx))
                     .child(self.activity(cx))
                     .into_any_element(),
             )
@@ -223,8 +231,15 @@ impl Studio {
                 .child(div().flex_none().w(gpui::relative(0.396)).child(right))
         };
         col()
-            .child(top)
-            .child(counts)
+            .child(
+                row()
+                    .items_start()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap(px(24.))
+                    .child(top)
+                    .child(counts),
+            )
             .child(columns.pt(px(32.)))
             .child(rule().mt(px(48.)))
             .child(
@@ -350,103 +365,154 @@ impl Studio {
             }).pt(px(12.)))
     }
 
-    fn headline(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Newest launch measurements, one line per regime.
+    fn launch_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let groups = bench::groups(&self.data.reports);
         let head = row()
             .child(
-                heading("Performance", "time to Application, signed Activity Probe")
+                heading("Launch", "CLI to Metal, newest samples")
                     .flex_1()
                     .min_w_0(),
             )
-            .child(self.to("performance", "Performance", Page::Performance, cx));
-        let Some((s, st)) = self
-            .data
-            .series
+            .child(self.to("benchmarks", "Benchmarks", Page::Benchmarks, cx));
+        let app = groups
+            .first()
+            .map(|g| g.key.app.clone())
+            .unwrap_or_default();
+        let rows: Vec<_> = Regime::ALL
             .iter()
-            .find(|s| s.id == "local-codec/startup-time-to-application")
-            .and_then(|s| Some((s, s.stats()?)))
-        else {
-            return col().child(head).child(empty(
-                "No measurement",
-                "The laboratory journals are not in this checkout.",
-            ));
-        };
-        let base = s
-            .control
-            .as_ref()
-            .and_then(|c| aether_admin::series::stats(&c.1));
-        let points = s.samples.iter().map(|v| *v as f32).collect();
-        let marks = base
-            .iter()
-            .map(|b| {
-                (
-                    b.median as f32,
-                    SharedString::from(format!("baseline {}", format::millis(b.median))),
-                )
+            .filter_map(|r| {
+                groups.iter().find(|g| {
+                    g.key.app == app && g.key.regime == Some(*r) && !g.launches.is_empty()
+                })
             })
+            .filter_map(|g| Some((g, g.startup()?)))
             .collect();
-        let fact = |k: &str, v: String| {
-            row()
-                .h(px(24.))
-                .justify_between()
-                .font_family(crate::theme::MONO)
-                .text_size(px(11.5))
-                .child(div().text_color(t().sub).child(k.to_string()))
-                .child(v)
-        };
-        let goal = |k: &str, v: &str| {
-            row()
-                .h(px(24.))
-                .justify_between()
-                .font_family(crate::theme::MONO)
-                .text_size(px(11.5))
-                .child(div().text_color(t().sub).child(k.to_string()))
-                .child(
-                    row()
-                        .gap(px(6.))
-                        .child(div().text_color(t().violet).child(v.to_string()))
-                        .child(div().text_color(t().sub).child("target")),
-                )
-        };
+        if rows.is_empty() {
+            return col().child(head).child(
+                body(if groups.is_empty() {
+                    "No launch is measured in this checkout. Benchmarks can measure one, or import the output of aether run --bench."
+                } else {
+                    "Every recorded sample was refused. Benchmarks lists the reasons."
+                })
+                .pt(px(8.)),
+            );
+        }
+        let top = rows.iter().map(|r| r.1.median).fold(0., f64::max);
         col()
             .child(head)
+            .child(small(format!(
+                "{} · median, n and build of each regime",
+                aether_admin::sessions::app_name(&app)
+            )))
+            .children(rows.into_iter().map(|(g, s)| {
+                row()
+                    .h(px(40.))
+                    .gap(px(14.))
+                    .border_b_1()
+                    .border_color(t().line)
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(112.))
+                            .child(regime_tag(g.key.regime)),
+                    )
+                    .child(grow().child(progress(
+                        (s.median / top) as f32,
+                        g.key.regime.map_or(t().cyan, super::regime),
+                        8.,
+                    )))
+                    .child(
+                        strong(format!("{:.0} ms", s.median), 15.)
+                            .flex_none()
+                            .w(px(84.))
+                            .text_right(),
+                    )
+                    .child(
+                        mono(format!(
+                            "n {} · {}",
+                            s.n,
+                            g.key
+                                .build()
+                                .map_or("build unknown".into(), |b| format!("build {b}"))
+                        ))
+                        .flex_none()
+                        .text_color(t().muted),
+                    )
+            }))
+    }
+
+    /// Fatal causes of the recent sessions, the most repeated first.
+    fn failure_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let list: Vec<_> = self
+            .data
+            .faults
+            .iter()
+            .filter(|g| matches!(g.kind, Kind::Fatal | Kind::Supervision))
+            .collect();
+        let n = self.data.sessions.len();
+        col()
             .child(
                 row()
-                    .items_end()
-                    .gap(px(8.))
-                    .pt(px(8.))
-                    .child(strong(format!("{:.2}", st.median / 1000.), 30.))
-                    .child(div().text_size(px(16.)).under(30., 16.).text_color(t().muted).child("s"))
-                    .when_some(base.as_ref(), |d, b| {
-                        let delta = (st.median - b.median) / 1000.;
-                        d.child(
-                            mono(format!("{delta:+.2} s vs baseline"))
-                                .pl(px(4.))
-                                .under(30., 12.)
-                                .text_size(px(12.))
-                                .text_color(if delta <= 0. { t().green } else { t().red }),
-                        )
-                    }),
+                    .child(
+                        heading("Failures", &format!("last {n} sessions"))
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .child(self.to("diagnostics", "Diagnostics", Page::Diagnostics, cx)),
             )
-            .child(mono(format!("median · n = {} · P95 {} · spread ±{}", st.n, format::millis(st.p95), format::millis(st.spread))).pt(px(4.)).text_color(t().muted))
+            .when(list.is_empty(), |d| {
+                d.child(body("No fatal line in the logs that were kept.").pt(px(8.)))
+            })
+            .children(list.iter().take(4).enumerate().map(|(i, g)| {
+                let key = g.signature.clone();
+                row()
+                    .named(("overview-fault", i))
+                    .h(tall(40.))
+                    .gap(px(12.))
+                    .border_b_1()
+                    .border_color(t().line)
+                    .cursor_pointer()
+                    .child(dot(super::diagnostics::tint(g.kind), 6.))
+                    .child(grow().truncate().child(super::diagnostics::title(g)))
+                    .child(
+                        mono(super::diagnostics::plural(g.hits.len(), "session"))
+                            .flex_none()
+                            .text_color(t().muted),
+                    )
+                    .child(
+                        mono(when(g.last().at))
+                            .flex_none()
+                            .w(px(64.))
+                            .text_right()
+                            .text_color(t().sub),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.view.fault = Some(key.clone());
+                        this.go(Page::Diagnostics, cx);
+                    }))
+            }))
+            .when(list.len() > 4, |d| {
+                d.child(small(format!("{} more causes", list.len() - 4)).pt(px(8.)))
+            })
+    }
+
+    fn evolution_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        col()
+            .child(
+                row()
+                    .child(
+                        heading("Evolution", "subtasks closed in each build")
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .child(self.to("releases", "Releases", Page::Releases, cx)),
+            )
             .child(
                 div()
-                    .flex()
-                    .gap(px(24.))
-                    .pt(px(16.))
-                    .child(div().flex_1().min_w_0().pt(px(8.)).child(line(points, marks, t().cyan, 96.)))
-                    .child(
-                        col()
-                            .flex_none()
-                            .w(px(250.))
-                            .child(fact("Last sample", format::millis(st.last)))
-                            .child(fact("Best sample", format::millis(st.best)))
-                            .when_some(base.as_ref(), |d, b| d.child(fact("Baseline", format::millis(b.median))))
-                            .child(rule().my(px(4.)))
-                            .child(goal("Goal cold", "< 500 ms"))
-                            .child(goal("Goal warm", "< 100 ms")),
-                    ),
+                    .pt(px(12.))
+                    .child(self.closed_per_build("overview-builds", 30, 64.)),
             )
-            .child(small("Goals are targets, not results. Only measurements of the same scope are compared.").pt(px(14.)))
     }
 
     fn regressions(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -581,23 +647,41 @@ impl Studio {
                     .child(grow().child(progress(done as f32 / all.max(1) as f32, t().cyan, 6.)))
                     .child(mono(format!("{done} / {all} tasks")).text_color(t().muted)),
             )
+            .children({
+                let mut sum = Detail::default();
+                for x in &tasks {
+                    if let Some(d) = self.data.details.get(&x.id) {
+                        sum.items.extend(d.items.iter().cloned());
+                    }
+                }
+                (sum.tally(None).total() > 0).then(|| {
+                    col()
+                        .pt(px(14.))
+                        .child(small("Subtasks of the open tasks").pb(px(2.)))
+                        .children(super::tasks::claims(&sum))
+                })
+            })
             .child(
-                col()
-                    .pt(px(16.))
-                    .children(tasks.into_iter().take(5).map(|task| {
-                        let (name, color, text) = mark(task.stage);
-                        row()
-                            .h(px(24.))
-                            .gap(px(10.))
-                            .child(icon(name, 11., color))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(text)
-                                    .child(task.label().to_string()),
-                            )
-                    })),
+                col().pt(px(16.)).children(
+                    tasks
+                        .iter()
+                        .filter(|x| x.stage == Stage::Blocked)
+                        .take(3)
+                        .map(|task| {
+                            let (name, color, text) = mark(task.stage);
+                            row()
+                                .h(px(24.))
+                                .gap(px(10.))
+                                .child(icon(name, 11., color))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_color(text)
+                                        .child(task.label().to_string()),
+                                )
+                        }),
+                ),
             )
     }
 
@@ -614,7 +698,16 @@ impl Studio {
                 .iter()
                 .find(|p| p.task == id && !p.finished)
         };
-        tasks.sort_by_key(|t| std::cmp::Reverse(seen(&t.id).map_or(0, |p| p.at)));
+        // The task somebody worked on last comes first, by note or by commit.
+        let commit = |id: &str| {
+            self.data
+                .commits
+                .iter()
+                .find(|c| c.subject.contains(id))
+                .map_or(0, |c| c.at)
+        };
+        tasks
+            .sort_by_key(|t| std::cmp::Reverse(seen(&t.id).map_or(0, |p| p.at).max(commit(&t.id))));
         col()
             .child(
                 row()
@@ -627,16 +720,16 @@ impl Studio {
             .child(
                 col()
                     .pt(px(8.))
-                    .children(tasks.into_iter().take(4).map(|task| {
+                    .children(tasks.into_iter().take(6).map(|task| {
                         let id = task.id.clone();
                         let detail = self.data.details.get(&task.id);
-                        let ratio = detail.filter(|d| !d.criteria.is_empty()).map(|d| {
-                            d.criteria.iter().filter(|c| c.0).count() as f32
-                                / d.criteria.len() as f32
-                        });
-                        let who = seen(&task.id).map_or("no update".to_string(), |p| {
-                            format!("{} · {}", p.agent, age(p.at))
-                        });
+                        let counts = detail.map(|d| d.tally(None)).filter(|x| x.total() > 0);
+                        let worked = commit(&task.id);
+                        let who = match seen(&task.id) {
+                            Some(p) if p.at >= worked => format!("{} · {}", p.agent, age(p.at)),
+                            _ if worked > 0 => format!("commit {}", age(worked)),
+                            _ => "no recent commit".to_string(),
+                        };
                         col()
                             .named(SharedString::from(format!("active-{}", task.id)))
                             .py(px(9.))
@@ -656,7 +749,14 @@ impl Studio {
                                     .child(grow().truncate().child(task.label().to_string()))
                                     .child(mono(who).flex_none().text_color(t().muted)),
                             )
-                            .when_some(ratio, |d, r| d.child(progress(r, t().cyan, 4.)))
+                            .when_some(counts, |d, x| {
+                                d.child(
+                                    row()
+                                        .gap(px(12.))
+                                        .child(grow().child(tally(x, 4.)))
+                                        .child(mono(counted(x)).flex_none().text_color(t().muted)),
+                                )
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.view.task = Some(id.clone());
                                 this.go(Page::Tasks, cx);

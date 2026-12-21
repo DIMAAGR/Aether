@@ -2,6 +2,7 @@
 //! with known data and a stand-in for the `aether` command. See
 //! `tests/fixture.py`. `tests/gui.py` covers the same paths on the desktop.
 use crate::{Launch, collect::Page, overlay::Overlay, prefs::Appearance, studio::Studio};
+use aether_admin::sessions::Regime;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use serde_json::Value;
 use std::{
@@ -55,7 +56,12 @@ impl Desk {
                 let v: Vec<String> = serde_json::from_str(l).unwrap();
                 v.join(" ")
             })
-            .filter(|c| !matches!(c.as_str(), "--version" | "test m06 --list"))
+            .filter(|c| {
+                !matches!(
+                    c.as_str(),
+                    "--version" | "test m06 --list" | "list apps --json"
+                )
+            })
             .collect()
     }
     fn settings(&self) -> Value {
@@ -262,7 +268,7 @@ fn the_end_of_a_session_is_noticed_by_its_files(cx: &mut TestAppContext) {
     seat.until("a live session", |s| s.data.live().count() == 1);
     std::fs::write(desk.root.join("stop"), "").unwrap();
     seat.until("the end", |s| {
-        s.data.live().count() == 0 && s.data.sessions.len() == 1
+        s.data.live().count() == 0 && s.data.sessions.len() == 2
     });
     seat.until("the notice", |s| {
         s.notices.iter().any(|n| n.title == "Counter closed")
@@ -349,11 +355,81 @@ fn controls_without_a_contract_request_nothing(cx: &mut TestAppContext) {
     seat.click("uninstall");
     seat.keys("cmd-8");
     seat.until("the series", |s| !s.data.series.is_empty());
+    seat.click("laboratory");
     seat.click("run");
     seat.keys("cmd-4");
     seat.until("the environment", |s| !s.data.environments.is_empty());
     seat.click("reset");
     assert_eq!(desk.calls(), [""; 0]);
+}
+
+#[gpui::test]
+fn launches_are_measured_one_regime_at_a_time_after_the_confirmation(cx: &mut TestAppContext) {
+    let desk = Desk::new();
+    let mut seat = Seat::open(desk.launch(Page::Benchmarks), cx);
+    seat.until("the app", |s| {
+        s.data.apps.iter().any(|a| a.installation.is_some())
+    });
+    seat.click("bench-measure");
+    assert!(seat.read(|s| s.view.plan.is_some()));
+    seat.studio.update(seat.cx, |s, _| {
+        let p = s.view.plan.as_mut().unwrap();
+        p.app = PACKAGE.into();
+        p.samples = 5;
+        p.regimes = vec![Regime::Hybrid, Regime::QuickCore];
+    });
+    seat.click("plan-start");
+    seat.click("cancel");
+    assert_eq!(desk.calls(), [""; 0], "measured without the confirmation");
+    seat.click("plan-start");
+    seat.click("accept");
+    seat.until("both reports", |s| s.data.reports.len() == 2);
+    assert_eq!(
+        desk.calls(),
+        ["hybrid", "quickcore"].map(|r| format!("run {PACKAGE} --bench --regime {r} --repeat 5"))
+    );
+    // The refused sample stays with its reason, outside the statistics.
+    let kept = seat.read(|s| {
+        aether_admin::bench::groups(&s.data.reports)
+            .iter()
+            .map(|g| (g.launches.len(), g.invalid.values().sum::<usize>()))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(kept, [(4, 1); 2]);
+}
+
+#[gpui::test]
+fn a_kept_session_explains_its_failure_services_and_layers(cx: &mut TestAppContext) {
+    let desk = Desk::new();
+    let mut seat = Seat::open(desk.launch(Page::Diagnostics), cx);
+    seat.until("the failure", |s| !s.data.faults.is_empty());
+    assert_eq!(
+        seat.read(|s| s.data.faults[0].signature.clone()),
+        "main · IllegalStateException: fixture cause"
+    );
+    seat.click("fault-0");
+    for page in [Page::Qgk, Page::Graphics] {
+        seat.studio.update(seat.cx, |s, cx| s.go(page, cx));
+        seat.until("the session", |s| !s.data.focus.id.is_empty());
+    }
+    seat.read(|s| {
+        assert_eq!(s.data.focus.services.items.len(), 2);
+        assert_eq!(s.data.focus.scene.as_ref().unwrap().layers.len(), 2);
+    });
+    seat.cx.simulate_resize(size(px(820.), px(560.)));
+    assert!(seat.shows("page"));
+}
+
+#[gpui::test]
+fn an_app_waiting_for_admission_is_not_offered_to_open(cx: &mut TestAppContext) {
+    let desk = Desk::new();
+    let mut seat = Seat::open(desk.launch(Page::Applications), cx);
+    seat.until("the registry", |s| s.data.apps.iter().any(|a| a.pending));
+    seat.studio.update(seat.cx, |s, cx| {
+        s.view.app = Some("org.example.waiting".into());
+        cx.notify();
+    });
+    assert!(!seat.shows("open") && !seat.shows("uninstall"));
 }
 
 #[gpui::test]

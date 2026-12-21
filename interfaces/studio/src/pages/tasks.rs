@@ -4,7 +4,7 @@ use crate::{
     theme::{MONO, t},
     ui::*,
 };
-use aether_admin::board::{Stage, Task};
+use aether_admin::board::{Claim, Detail, Item, Progress, Stage, Task};
 use gpui::{AnyElement, Context, Hsla, SharedString, div, prelude::*, px};
 
 fn tint(s: Stage) -> Hsla {
@@ -14,6 +14,67 @@ fn tint(s: Stage) -> Hsla {
         Stage::Done => t().green,
         _ => t().sub,
     }
+}
+
+/// One bar per claim. Implementation, validation and acceptance never merge.
+pub fn claims(d: &Detail) -> Vec<gpui::AnyElement> {
+    Claim::ALL
+        .into_iter()
+        .map(|c| (c, d.tally(Some(c))))
+        .filter(|(_, x)| x.total() > 0)
+        .map(|(c, x)| {
+            row()
+                .h(px(24.))
+                .gap(px(12.))
+                .child(
+                    div()
+                        .w(px(104.))
+                        .flex_none()
+                        .text_color(t().muted)
+                        .child(c.name()),
+                )
+                .child(grow().child(tally(x, 5.)))
+                .child(mono(counted(x)).flex_none().text_color(t().muted))
+                .into_any_element()
+        })
+        .collect()
+}
+/// A subtask with its identifier, its depth and what is missing from it.
+pub fn item(i: &Item) -> gpui::AnyElement {
+    let (name, color, text) = match i.progress {
+        Progress::Done => ("check", t().green, t().muted),
+        Progress::Partial => ("circle-notch", t().amber, t().text),
+        Progress::Pending => ("circle-outline", t().sub, t().text),
+    };
+    let shown: String = i.text.chars().take(220).collect();
+    let cut = shown.len() < i.text.len();
+    div()
+        .flex()
+        .gap(px(10.))
+        .py(px(4.))
+        .pl(px(16. * i.depth.min(4) as f32))
+        .child(div().pt(px(4.)).child(icon(name, 11., color)))
+        .child(
+            col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .line_height(px(18.))
+                        .text_size(px(12.5))
+                        .text_color(text)
+                        .child(format!(
+                            "{}{}{shown}{}",
+                            i.key,
+                            if i.key.is_empty() { "" } else { " · " },
+                            if cut { "…" } else { "" }
+                        )),
+                )
+                .when(!i.missing.is_empty(), |d| {
+                    d.child(small(format!("Partial: {}", i.missing)).text_color(t().amber))
+                }),
+        )
+        .into_any_element()
 }
 
 impl Studio {
@@ -179,7 +240,7 @@ impl Studio {
         };
         col()
             .child(bar)
-            .child(div().pt(px(20.)).child(split(main, side, 360., narrow)))
+            .child(div().pt(px(20.)).child(split(main, side, 420., narrow)))
             .into_any_element()
     }
 
@@ -279,7 +340,7 @@ impl Studio {
             .data
             .details
             .get(&task.id)
-            .filter(|d| !d.criteria.is_empty());
+            .filter(|d| !d.items.is_empty());
         let agent = self
             .data
             .agents
@@ -315,13 +376,7 @@ impl Studio {
                     .child(task.label().to_string()),
             )
             .when(task.stage == Stage::Active, |d| {
-                d.when_some(detail, |d, x| {
-                    d.child(progress(
-                        x.criteria.iter().filter(|c| c.0).count() as f32 / x.criteria.len() as f32,
-                        t().cyan,
-                        4.,
-                    ))
-                })
+                d.when_some(detail, |d, x| d.child(tally(x.tally(None), 4.)))
             })
             .child(small(foot.0).truncate().text_color(foot.1))
             .on_click(self.pick_task(task.id.clone(), cx))
@@ -399,7 +454,17 @@ impl Studio {
             .cloned()
             .collect();
         let mismatch = matches!(&self.data.issues, Some(Ok(i)) if i.diverges(task));
-        let done = detail.criteria.iter().filter(|c| c.0).count();
+        let all = detail.tally(None);
+        let open_only = self.view.open_only;
+        // A finished group with open children stays, so the children keep
+        // their place.
+        let boxes: Vec<_> = detail
+            .items
+            .iter()
+            .filter(|i| !open_only || i.progress != Progress::Done || i.parent && i.depth == 0)
+            .take(120)
+            .map(item)
+            .collect();
         let unblocks = board.unblocks(&task.id);
         let file = task.file.clone();
         let edit = task.file.clone();
@@ -470,18 +535,23 @@ impl Studio {
                 row()
                     .pt(px(20.))
                     .pb(px(6.))
-                    .child(label("Acceptance criteria").flex_1())
-                    .when(!detail.criteria.is_empty(), |d| d.child(mono(format!("{done} / {}", detail.criteria.len())).text_color(t().muted))),
+                    .child(label("Subtasks").flex_1())
+                    .when(all.total() > 0, |d| {
+                        d.child(
+                            filter("open-only", if open_only { "Open only" } else { "All" }, open_only)
+                                .h(px(24.))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.view.open_only = !this.view.open_only;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(mono(counted(all)).text_color(t().muted))
+                    }),
             )
-            .when(detail.criteria.is_empty(), |d| d.child(body("The task file lists its criteria as text.")))
-            .children(detail.criteria.iter().take(24).map(|(ok, text)| {
-                div()
-                    .flex()
-                    .gap(px(10.))
-                    .py(px(4.))
-                    .child(div().pt(px(4.)).child(icon(if *ok { "check" } else { "circle-outline" }, 11., if *ok { t().green } else { t().sub })))
-                    .child(div().flex_1().min_w_0().line_height(px(18.)).text_size(px(12.5)).text_color(if *ok { t().text } else { t().muted }).child(text.clone()))
-            }))
+            .children(claims(&detail))
+            .child(div().h(px(8.)))
+            .when(all.total() == 0, |d| d.child(body("The task file has no checkbox. Its progress is described as text.")))
+            .children(boxes)
             .when(!deps.is_empty() || !next.is_empty(), |d| d.child(label("Dependencies").pt(px(20.)).pb(px(4.))).children(deps).children(next))
             .when(!detail.links.is_empty() || !commits.is_empty(), |d| d.child(label("Related").pt(px(20.)).pb(px(4.))))
             .children(detail.links.iter().take(8).enumerate().map(|(i, (name, path))| {

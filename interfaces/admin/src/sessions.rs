@@ -266,6 +266,16 @@ impl Session {
         } else {
             State::Interrupted
         };
+        let seen = |name: &str| events.iter().any(|e| e.name == name);
+        // With supervised workers the Core writes this event only for a run
+        // that failed. A good one ends with its readiness withdrawn.
+        let refused = seen("session.core.collected")
+            && !seen("session.readiness.withdrawn")
+            && events.iter().any(|e| e.name.starts_with("worker."));
+        let failure = failure(dir).or_else(|| {
+            refused
+                .then(|| "The Core collected this session after a worker or a check failed.".into())
+        });
         let (id, origin) = identity(dir)?;
         Some(Self {
             id,
@@ -279,7 +289,7 @@ impl Session {
             duration,
             regime: regime(dir),
             origin_ns,
-            failure: failure(dir),
+            failure,
         })
     }
     /// Adds the processes of the run that owns this session. A journal of the

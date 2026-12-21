@@ -98,7 +98,11 @@ fn capture() {
         .unwrap();
         let image = cx.capture_screenshot(window.into()).unwrap();
         image.save(out.join(format!("{file}.png"))).unwrap();
-        println!("{file} · {}x{} · data {took:?} ms", image.width(), image.height());
+        println!(
+            "{file} · {}x{} · data {took:?} ms",
+            image.width(),
+            image.height()
+        );
         window.update(&mut cx, |_, w, _| w.remove_window()).unwrap();
         cx.run_until_parked();
     }

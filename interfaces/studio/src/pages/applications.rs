@@ -306,6 +306,8 @@ impl Studio {
                             })
                             .child(if a.installation.is_some() {
                                 "Installed"
+                            } else if a.pending {
+                                "Pending"
                             } else if a.inspected {
                                 "Inspected"
                             } else {

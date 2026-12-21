@@ -491,7 +491,7 @@ pub fn line(points: Vec<f32>, marks: Vec<(f32, SharedString)>, color: Hsla, heig
         .map(|(v, text)| {
             div()
                 .absolute()
-                .left(px(8.))
+                .right(px(8.))
                 .top(px((height * (1. - v / top) - 14.).max(0.)))
                 .font_family(MONO)
                 .px(px(2.))
@@ -569,6 +569,129 @@ pub fn line(points: Vec<f32>, marks: Vec<(f32, SharedString)>, color: Hsla, heig
             .size_full(),
         )
         .children(labels)
+}
+
+/// Puts one invisible target per point over a chart. The pointer does not
+/// have to touch a thin mark, and the keyboard value is the same text.
+fn targets(id: &'static str, tips: Vec<SharedString>, centered: bool) -> Vec<AnyElement> {
+    let n = tips.len();
+    let step = if centered {
+        1. / n as f32
+    } else {
+        1. / (n.max(2) - 1) as f32
+    };
+    tips.into_iter()
+        .enumerate()
+        .map(|(i, text)| {
+            let mid = if centered { i as f32 + 0.5 } else { i as f32 } * step;
+            let (a, b) = ((mid - step / 2.).max(0.), (mid + step / 2.).min(1.));
+            div()
+                .id((id, i))
+                .absolute()
+                .top_0()
+                .h_full()
+                .left(relative(a))
+                .w(relative(b - a))
+                .hover(|s| s.bg(t().text.opacity(0.07)))
+                .tooltip(tip(text))
+                .into_any_element()
+        })
+        .collect()
+}
+/// [`line`] with the value of each point under the pointer.
+pub fn plot(
+    id: &'static str,
+    points: Vec<(f32, SharedString)>,
+    marks: Vec<(f32, SharedString)>,
+    color: Hsla,
+    height: f32,
+) -> Div {
+    let (values, tips) = points.into_iter().unzip();
+    line(values, marks, color, height).children(targets(id, tips, false))
+}
+/// One column per entry, each a stack of parts from the bottom up.
+pub struct Column {
+    pub parts: Vec<(f32, Hsla)>,
+    pub tip: SharedString,
+    pub label: SharedString,
+}
+pub fn columns(id: &'static str, all: Vec<Column>, height: f32) -> Div {
+    let top = all
+        .iter()
+        .map(|c| c.parts.iter().map(|p| p.0).sum::<f32>())
+        .fold(0f32, f32::max)
+        .max(f32::EPSILON);
+    let tips = all.iter().map(|c| c.tip.clone()).collect();
+    col()
+        .w_full()
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(height))
+                .border_b_1()
+                .border_color(t().line)
+                .child(
+                    div()
+                        .flex()
+                        .size_full()
+                        .items_end()
+                        .gap(px(2.))
+                        .children(all.iter().map(|c| {
+                            let sum: f32 = c.parts.iter().map(|p| p.0).sum();
+                            col()
+                                .flex_1()
+                                .min_w_0()
+                                .max_w(px(28.))
+                                .h(relative(sum / top))
+                                .flex_col_reverse()
+                                .gap(px(2.))
+                                .rounded_t(px(3.))
+                                .overflow_hidden()
+                                .children(c.parts.iter().filter(|p| p.0 > 0.).map(|(v, color)| {
+                                    div()
+                                        .w_full()
+                                        .min_h(px(2.))
+                                        .h(relative(v / sum.max(f32::EPSILON)))
+                                        .rounded_t(px(2.))
+                                        .bg(*color)
+                                }))
+                        })),
+                )
+                .children(targets(id, tips, true)),
+        )
+        .child(
+            row()
+                .pt(px(4.))
+                .justify_between()
+                .max_w(px(30. * all.len() as f32))
+                .font_family(MONO)
+                .text_size(px(10.))
+                .text_color(t().sub)
+                .children(all.into_iter().map(|c| c.label).filter(|l| !l.is_empty())),
+        )
+}
+/// Finished, partial and open subtasks. Partial never counts as finished.
+pub fn tally(x: aether_admin::board::Tally, height: f32) -> Div {
+    let all = x.total().max(1) as f32;
+    bar(
+        &[
+            (x.done as f32 / all, t().cyan),
+            (x.partial as f32 / all, t().cyan.opacity(0.42)),
+        ],
+        height,
+    )
+}
+/// The same counts in words.
+pub fn counted(x: aether_admin::board::Tally) -> String {
+    if x.total() == 0 {
+        return "no subtasks listed".into();
+    }
+    if x.partial > 0 {
+        format!("{} of {} · {} partial", x.done, x.total(), x.partial)
+    } else {
+        format!("{} of {}", x.done, x.total())
+    }
 }
 
 /// Samples in equal intervals, with the median and the 95th percentile.

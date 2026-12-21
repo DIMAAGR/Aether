@@ -14,6 +14,27 @@ const NO_RUN: &str = "Laboratory series are collected by their own scripts with 
 
 impl Studio {
     pub fn benchmarks(&mut self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
+        let lab = self.view.lab;
+        let choose = |id: &'static str, text: &'static str, on: bool| {
+            segment(id, text, on == lab).on_click(cx.listener(move |this, _, _, cx| {
+                this.view.lab = on;
+                cx.notify();
+            }))
+        };
+        let tabs = row().pb(px(20.)).child(
+            segments()
+                .child(choose("launches", "App launches", false))
+                .child(choose("laboratory", "Laboratory series", true)),
+        );
+        let page = if lab {
+            self.laboratory(narrow, cx)
+        } else {
+            self.launches(narrow, cx)
+        };
+        col().child(tabs).child(page).into_any_element()
+    }
+
+    fn laboratory(&mut self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
         let all = self.data.series.clone();
         let kind = Kind::ALL[self.view.kind.min(Kind::ALL.len() - 1)];
         let needle = self.inputs.benchmarks.read(cx).text().to_lowercase();

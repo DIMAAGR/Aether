@@ -1,8 +1,11 @@
 mod applications;
 mod benchmarks;
 mod compatibility;
+mod diagnostics;
 mod documentation;
 mod environments;
+mod graphics;
+mod launches;
 mod logs;
 mod overview;
 mod performance;
@@ -10,6 +13,7 @@ mod qgk;
 mod releases;
 mod roadmap;
 mod runtime;
+mod services;
 mod settings;
 mod tasks;
 mod tests;
@@ -25,7 +29,7 @@ use aether_admin::{
     catalog::Verdict,
     format,
     gates::State as Gate,
-    sessions::{Session, State},
+    sessions::{Regime, Session, State},
 };
 use gpui::{
     AnyElement, ClickEvent, Context, Div, Hsla, SharedString, Stateful, Window, prelude::*, px,
@@ -61,17 +65,30 @@ pub fn gate(s: Gate) -> Hsla {
         Gate::NotObserved => t().sub,
     }
 }
+pub fn regime(r: Regime) -> Hsla {
+    t().regimes[Regime::ALL.iter().position(|x| *x == r).unwrap_or(0)]
+}
+/// Name of a regime with its mark. Older records did not choose one.
+pub fn regime_tag(r: Option<Regime>) -> Div {
+    row()
+        .flex_none()
+        .gap(px(5.))
+        .child(dot(r.map_or(t().sub, regime), 6.))
+        .child(mono(r.map_or("regime not recorded", Regime::title)).text_color(t().muted))
+}
 pub fn running(s: &Session) -> (Hsla, &'static str) {
     match s.state {
         State::Live if s.at("visual.preview.closed").is_some() => (t().amber, "Closing"),
         State::Live
             if s.at("core.visual.attached").is_some()
+                || s.at("activity.spawn").is_some()
                 || s.package.is_empty() && s.at("managed.after.shell").is_some() =>
         {
             (t().green, "Running")
         }
         State::Live => (t().cyan, "Starting"),
         State::Closing => (t().amber, "Closing"),
+        State::Ended if s.failure.is_some() => (t().red, "Failed"),
         State::Ended => (t().muted, "Ended"),
         State::Interrupted => (t().red, "Interrupted"),
     }
@@ -148,7 +165,9 @@ impl Studio {
             }
             Page::Performance => "recorded measurements, nothing is sampled here".into(),
             Page::Benchmarks => "performance lab".into(),
-            Page::Qgk => "Observes the journal each session publishes".into(),
+            Page::Graphics => "windows, layers and frames of one session".into(),
+            Page::Qgk => "who owns, offers and uses each capability".into(),
+            Page::Diagnostics => "failures of the sessions kept in this checkout".into(),
             Page::Logs => {
                 if self.view.paused.is_some() {
                     "view paused".into()
@@ -195,7 +214,9 @@ impl Studio {
             Page::Tests => self.tests(narrow, cx),
             Page::Performance => self.performance(narrow, cx),
             Page::Benchmarks => self.benchmarks(narrow, cx),
+            Page::Graphics => self.graphics(narrow, cx),
             Page::Qgk => self.qgk(narrow, window, cx),
+            Page::Diagnostics => self.diagnostics(narrow, cx),
             Page::Logs => self.logs(narrow, cx),
             Page::Roadmap => self.roadmap(narrow, cx),
             Page::Tasks => self.tasks(narrow, cx),
@@ -230,21 +251,8 @@ impl Studio {
         }))
     }
 
-    /// Session shown when the person has not chosen one: live first, then the
-    /// newest with an application.
     pub fn default_session(&self, chosen: &Option<String>) -> Option<&Session> {
-        chosen
-            .as_ref()
-            .and_then(|id| {
-                self.data
-                    .sessions
-                    .iter()
-                    .find(|s| s.id.starts_with(id.as_str()))
-            })
-            .or_else(|| self.data.live().find(|s| !s.package.is_empty()))
-            .or_else(|| self.data.live().next())
-            .or_else(|| self.data.sessions.iter().find(|s| !s.package.is_empty()))
-            .or_else(|| self.data.sessions.first())
+        crate::collect::default(&self.data.sessions, chosen.as_deref())
     }
     /// Sessions as menu choices.
     pub fn session_choices(
@@ -259,7 +267,14 @@ impl Studio {
             .map(|s| {
                 let (id, set) = (s.id.clone(), set.clone());
                 choice(
-                    format!("{} · {} · {}", s.app(), s.short(), when(s.started)),
+                    format!(
+                        "{} · {} · {}{}",
+                        s.app(),
+                        s.short(),
+                        when(s.started),
+                        s.regime
+                            .map_or(String::new(), |r| format!(" · {}", r.title()))
+                    ),
                     current == Some(s.id.as_str()),
                     move |this, cx| set(this, id.clone(), cx),
                 )

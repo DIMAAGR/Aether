@@ -7,6 +7,7 @@ use crate::{
 };
 use aether_admin::{
     catalog::{self, App, Outcome, Verdict},
+    faults::Kind as Fault,
     format, history,
 };
 use gpui::{AnyElement, Context, ObjectFit, Window, div, img, prelude::*, px};
@@ -222,6 +223,36 @@ impl Studio {
                             }))
                         })
                 }))
+            })
+            .children({
+                let found: Vec<_> = self
+                    .data
+                    .faults
+                    .iter()
+                    .filter(|g| matches!(g.kind, Fault::Fatal | Fault::Supervision))
+                    .filter_map(|g| {
+                        let n = g.hits.iter().filter(|h| h.app == aether_admin::sessions::app_name(&a.package)).count();
+                        (n > 0).then_some((g, n))
+                    })
+                    .take(5)
+                    .collect();
+                (!found.is_empty() && self.prefs.developer).then(|| {
+                    col().child(label("Failures in recent sessions").pt(px(24.)).pb(px(4.))).children(found.into_iter().enumerate().map(|(i, (g, n))| {
+                        let key = g.signature.clone();
+                        row()
+                            .named(("app-fault", i))
+                            .h(px(26.))
+                            .gap(px(10.))
+                            .cursor_pointer()
+                            .child(dot(super::diagnostics::tint(g.kind), 6.))
+                            .child(grow().truncate().text_size(px(12.5)).child(super::diagnostics::title(g)))
+                            .child(mono(super::diagnostics::plural(n, "session")).text_color(t().muted))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.view.fault = Some(key.clone());
+                                this.go(Page::Diagnostics, cx);
+                            }))
+                    }))
+                })
             })
             .child(label("Known limitations").pt(px(24.)).pb(px(6.)))
             .child(body(a.limitation.clone()))

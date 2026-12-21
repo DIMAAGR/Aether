@@ -129,10 +129,9 @@ impl Scene {
         let (name, _) = l.split_once('"')?.1.rsplit_once('"')?;
         let id: u32 = name.rsplit_once('#')?.1.parse().ok()?;
         let name = clean(name);
-        self.layer(id).map(|x| {
-            x.name = name;
-            x
-        })
+        let layer = self.layer(id)?;
+        layer.name = name;
+        Some(layer)
     }
     fn layer(&mut self, id: u32) -> Option<&mut Layer> {
         let at = match self.layers.iter().rposition(|x| x.id == id) {

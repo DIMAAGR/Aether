@@ -24,6 +24,9 @@ pub struct Theme {
     pub amber: Hsla,
     pub red: Hsla,
     pub violet: Hsla,
+    /// One fixed color per regime, in the order of `Regime::ALL`. Checked for
+    /// color blindness on both backgrounds, and always next to its name.
+    pub regimes: [Hsla; 3],
     /// Text over the primary button.
     pub on_cyan: Hsla,
     pub note: Hsla,
@@ -50,12 +53,13 @@ pub fn t() -> &'static Theme {
             line: c(0xd5deea),
             text: c(0x152238),
             muted: c(0x43546a),
-            sub: c(0x5f6f86),
+            sub: c(0x54647a),
             green: c(0x087749),
-            cyan: c(0x007e93),
+            cyan: c(0x00748a),
             amber: c(0x996000),
             red: c(0xbf314a),
             violet: c(0x4d45cb),
+            regimes: [c(0x4d45cb), c(0xb8437f), c(0x0a8ea6)],
             on_cyan: c(0xffffff),
             note: c(0xfdf4e3),
             note_line: c(0xe2c48d),
@@ -70,15 +74,57 @@ pub fn t() -> &'static Theme {
             line: c(0x1a2640),
             text: c(0xe6edf7),
             muted: c(0x8a97ae),
-            sub: c(0x56637c),
+            sub: c(0x7a88a3),
             green: c(0x34d399),
             cyan: c(0x22b8d8),
             amber: c(0xf5b54a),
             red: c(0xf4607a),
             violet: c(0x818cf8),
+            regimes: [c(0x7c86f0), c(0xe0719c), c(0x1aa3c0)],
             on_cyan: c(0x061018),
             note: c(0x211f22),
             note_line: c(0x604c2d),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::Rgba;
+    fn light(c: Hsla) -> f32 {
+        let c = Rgba::from(c);
+        let f = |v: f32| {
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+    }
+    fn contrast(a: Hsla, b: Hsla) -> f32 {
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+    #[test]
+    fn every_text_color_is_legible_on_every_surface() {
+        for day in [false, true] {
+            set_light(day);
+            let t = t();
+            for (name, text) in [("text", t.text), ("muted", t.muted), ("sub", t.sub)] {
+                for back in [t.bg, t.sidebar, t.header, t.field, t.raised] {
+                    let c = contrast(text, back);
+                    assert!(c >= 4.5, "{name} light={day} {c}");
+                }
+            }
+            for state in [t.green, t.cyan, t.amber, t.red, t.violet] {
+                assert!(contrast(state, t.bg) >= 4.5, "light={day}");
+            }
+            for mark in t.regimes {
+                assert!(contrast(mark, t.bg) >= 3., "light={day}");
+            }
+        }
+        set_light(false);
     }
 }

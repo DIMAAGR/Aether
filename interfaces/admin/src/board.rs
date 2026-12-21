@@ -22,11 +22,13 @@ pub enum Stage {
 impl Stage {
     pub fn of(state: &str) -> Self {
         let s = state.trim_start_matches(['[', '*']).to_lowercase();
-        if s.starts_with("concluída") {
+        let any = |words: &[&str]| words.iter().any(|w| s.starts_with(w));
+        // A task delivered in stages names the stage it is in.
+        if any(&["concluída", "encerrada"]) {
             Self::Done
         } else if s.starts_with("bloqueada") {
             Self::Blocked
-        } else if s.starts_with("em ") {
+        } else if any(&["em ", "etapa ", "fase ", "build ", "aberta"]) {
             Self::Active
         } else if s.starts_with("planejada") {
             Self::Next
@@ -671,6 +673,18 @@ mod tests {
         );
         assert_eq!(d.tally(Some(Claim::Acceptance)).total(), 1);
         assert!(items("no boxes\n- [link](a)\n").is_empty());
+    }
+    #[test]
+    fn a_task_delivered_in_stages_is_in_progress() {
+        for (state, stage) in [
+            ("Etapa C (implementação integral)", Stage::Active),
+            ("Fase 1: entregue", Stage::Active),
+            ("Encerrada sem mudança", Stage::Done),
+            ("Adiada. Fases seguintes", Stage::Later),
+            ("Condicional", Stage::Later),
+        ] {
+            assert_eq!(Stage::of(state), stage, "{state}");
+        }
     }
     #[test]
     fn markdown_is_reduced_to_words() {
