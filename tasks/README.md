@@ -242,7 +242,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
 | AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
-| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento · [CLI no build 95](evidencias/043/cli.md), validação em lote pendente | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
+| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento · [CLI no build 96](evidencias/043/cli.md), validação em lote pendente | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
 | AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | AET-039, AET-043 gráfica e capacidades isoladas e validadas na AET-125. |
 | AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |
 | AET-090 | [Otimizar o hot path de TLS do convidado](090-otimizacao-tls.md) | Concluída | [AET-014](014-tls-e-registros.md) |
