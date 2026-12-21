@@ -38,6 +38,10 @@ Não vem da API oculta. A partir do target 29, `OatFileManager::RunBackgroundVer
 
 Em um app real, esse caminho só vale para DEX secundário carregado do próprio diretório de dados. Não foi exercitado em sessão. A conferir quando houver um consumidor.
 
+## Sessões arquivadas com a especialização ativa
+
+Releitura de 21/12 dos lotes ainda retidos. Em 14 sessões, 11 da calculadora (target 36) e três do Counter (target 35), o worker registrou o target e `disabled=[166236554]`. Nenhuma tem linha `hidden_api.cc … Accessing hidden`: os dois apps não tocaram em membro negado. Isso mostra que a política não causou regressão visível neles, e não que a negação ocorre na sessão. Só uma delas não tem linha fatal pelo ADR 084 (`20261221-022731-1429cf12cc/priority-after`, calculadora em QuickCore).
+
 ## O que falta
 
 - O `target-36` do app real na sessão, que hoje só tem a linha `visual: art target=36`, e a lista de mudanças desabilitadas entregue por `setDisabledCompatChanges`.
