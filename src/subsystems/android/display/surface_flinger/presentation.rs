@@ -106,6 +106,7 @@ pub(super) struct Queue {
     released: bool,
     in_flight: Option<i64>,
     serial: u32,
+    withdrawn_after: Option<i64>,
     receipt: [u8; 8],
     filled: usize,
     gesture: Option<i64>,
@@ -125,6 +126,50 @@ fn next_serial(last: u32, frame: i64) -> io::Result<u32> {
 }
 
 impl Queue {
+    pub(super) fn withdraw(&mut self) {
+        self.withdrawn_after = self.previous.map(|(_, number)| number);
+    }
+
+    pub(super) fn withdrawn(&self) -> bool {
+        self.withdrawn_after.is_some()
+    }
+
+    // r1 Layer::releasePreviousBuffer and setTransactionCompletedListeners:
+    // the producer still needs its buffers and completion callbacks when a
+    // hidden layer is never latched. An offered frame must finish first.
+    pub(super) fn release_hidden(
+        &mut self,
+        id: scene::LayerId,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if !self.withdrawn() || self.awaiting_receipt() {
+            return Ok(());
+        }
+        if let Some((buffer, number)) = self.previous
+            && !self.released
+        {
+            send(self.listener, 2, release_id(buffer, number))?;
+            self.released = true;
+            self.held = None;
+        }
+        while let Some((frame, _)) = self.frames.pop_front() {
+            self.charges.remove(&frame.buffer);
+            self.withdrawn_after = Some(frame.number);
+            send(frame.listener, 2, release(&frame))?;
+            for commit in [true, false] {
+                if let Some(parcel) = stats(id, &frame, None, false, -1, commit) {
+                    send(frame.listener, 1, parcel)?;
+                }
+            }
+            eprintln!(
+                "surfaceflinger: released hidden layer={} frame={}",
+                id.sequence(),
+                frame.number
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn awaiting_receipt(&self) -> bool {
         self.in_flight.is_some()
     }
@@ -181,6 +226,7 @@ impl Queue {
             released: false,
             in_flight: None,
             serial: 0,
+            withdrawn_after: None,
             receipt: [0; 8],
             filled: 0,
             gesture: None,
@@ -210,7 +256,10 @@ impl Queue {
             .back()
             .map(|(f, _)| f.number)
             .or(self.previous.map(|(_, n)| n));
-        if last.is_some_and(|n| frame.number <= n) {
+        if last
+            .max(self.withdrawn_after)
+            .is_some_and(|n| frame.number <= n)
+        {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if self.frames.len() >= 3 {
@@ -517,10 +566,15 @@ impl SurfaceFlinger<'_> {
             .ok_or(io::ErrorKind::NotConnected)?;
         if let Some(id) = self.draining {
             let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
-            if !queue.drain_receipt(endpoint)? {
-                return Ok(());
+            if queue.awaiting_receipt() {
+                if !queue.drain_receipt(endpoint)? {
+                    return Ok(());
+                }
+                queue.confirm_frame(id, self.binder)?;
             }
-            queue.confirm_frame(id, self.binder)?;
+            queue.release_hidden(id, |listener, code, parcel| {
+                self.binder.notify_parcel(listener, code, parcel)
+            })?;
             let producer = (queue.previous.ok_or(io::ErrorKind::InvalidData)?.0 >> 32) as u32;
             if queue.closing {
                 let mut close = [0u8; 13];
@@ -1434,6 +1488,44 @@ mod tests {
         q.gesture = None;
         q.filled = 1;
         assert!(!q.can_switch());
+    }
+
+    #[test]
+    fn hidden_frames_release_once_without_a_display_receipt_or_replay() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1), true);
+        q.previous = Some((1, 1));
+        q.enqueue(frame(2, 2), Some(&file)).unwrap();
+        q.enqueue(frame(3, 3), Some(&file)).unwrap();
+        q.in_flight = Some(1);
+        q.withdraw();
+        q.release_hidden(layer, |_, _, _| panic!("must wait"))
+            .unwrap();
+        q.in_flight = None;
+        q.frames.pop_front();
+        q.previous = Some((2, 2));
+        let mut sent = Vec::new();
+        q.release_hidden(layer, |listener, code, p| {
+            sent.push((listener, code, p));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[0].2.bytes, release(&frame(2, 2)).bytes);
+        assert_eq!(sent[1].2.bytes, release(&frame(3, 3)).bytes);
+        assert_eq!(sent[2].1, 1);
+        assert_eq!(
+            sent[2].2.bytes,
+            stats(layer, &frame(3, 3), None, false, -1, false)
+                .unwrap()
+                .bytes
+        );
+        assert!(q.frames.is_empty() && q.released);
+        assert!(q.check(&frame(3, 3)).is_err());
+        assert!(q.check(&frame(3, 4)).is_ok());
+        q.release_hidden(layer, |_, _, _| panic!("duplicate"))
+            .unwrap();
     }
 
     #[test]

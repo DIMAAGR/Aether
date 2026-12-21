@@ -299,11 +299,14 @@ impl Service for SurfaceFlinger<'_> {
             );
             // Only an authenticated, committed change can withdraw the
             // previous offer. Retain each queue with its own Android numbers.
-            if transition && answer.parcel.bytes == 0i32.to_le_bytes() {
-                self.draining = self
-                    .offered
-                    .take()
-                    .filter(|id| self.pending.get(id).is_some_and(Queue::awaiting_receipt));
+            if transition
+                && answer.parcel.bytes == 0i32.to_le_bytes()
+                && let Some(id) = self.offered.take()
+                && let Some(queue) = self.pending.get_mut(&id)
+            {
+                self.draining = Some(id);
+                queue.withdraw();
+                self.retry_update = true;
             }
             return answer.parcel;
         }
@@ -622,13 +625,17 @@ impl SurfaceFlinger<'_> {
         let (id, mask) = scene_wire::drawing_target(&mut r)?;
         let (producer, size, reader) = match source {
             Some((pid, size, file)) if call.objects.len() == 7 => (pid, Some(size), Some(file)),
-            None if call.objects.len() == 6 && self.cached_layers().contains(&Some(id)) => {
+            None if call.objects.len() == 6 => {
+                let withdrawn = self.pending.get(&id).is_some_and(Queue::withdrawn);
+                if !withdrawn && !self.cached_layers().contains(&Some(id)) {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
                 let window = self
                     .windows
                     .scene()
                     .windows
                     .iter()
-                    .find(|w| w.layer == id && !w.hidden && w.sink.uid == call.uid)
+                    .find(|w| w.layer == id && w.hidden == withdrawn && w.sink.uid == call.uid)
                     .ok_or(io::ErrorKind::PermissionDenied)?;
                 (window.sink.pid, None, None)
             }
@@ -663,7 +670,13 @@ impl SurfaceFlinger<'_> {
             frame.height
         );
         let dropped = if let Some(queue) = self.pending.get_mut(&id) {
-            queue.enqueue_charged(frame, reader, credit)?
+            let dropped = queue.enqueue_charged(frame, reader, credit)?;
+            if queue.withdrawn() {
+                queue.release_hidden(id, |listener, code, parcel| {
+                    self.binder.notify_parcel(listener, code, parcel)
+                })?;
+            }
+            dropped
         } else {
             let mut queue = Queue::new(&frame, self.managed.is_some());
             let dropped = queue.enqueue_charged(frame, reader, credit)?;

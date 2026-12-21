@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Complete outgoing buffer transactions without claiming presentation (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). QuickCore presented the converter after the hidden queue released frames 8–10. One activityStopped arrived. The session still failed on the independent priority exception. 45 tests and both Clippy profiles passed after cleanup.
+
 ### AET-169 · Allow a final layout on the existing paused surface (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests, four Calculator replays and both Clippy profiles passed. The converter reached its window add. No image yet. An outgoing cached buffer submission was rejected.
