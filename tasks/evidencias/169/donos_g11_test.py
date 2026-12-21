@@ -90,6 +90,17 @@ class OwnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "1 fatal"):
             check(self.plan, 7, self.offers, [], [("JNI fatal", "managed.stderr", 2)])
 
+    def test_appsearch_maintenance_failure_is_bound_to_the_managed_pid(self):
+        logs = ["12-20 01:00:00.001 7 7 I SystemServer: System now ready",
+                "12-20 01:00:00.002 6 9 E AppSearchManagerService: Unable to schedule fully persist job for 0",
+                "12-20 01:00:00.003 7 9 I AppSearchManagerService: Unable to schedule fully persist job for 0",
+                "12-20 01:00:00.004 7 9 E AppSearchManagerService: Unable to schedule fully persist job for 0"]
+        self.assertEqual(failures(logs[:3], 7), [])
+        errors = failures(logs, 7)
+        self.assertEqual(errors, [(4, 9, "AppSearch: maintenance scheduling failed")])
+        with self.assertRaisesRegex(ValueError, "1 failures"):
+            check(self.plan, 7, self.offers, errors, [])
+
     def test_series_needs_attach_from_the_same_managed_app(self):
         for offer in self.offers:
             if offer["name"] == "activity":

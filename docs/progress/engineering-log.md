@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-168/AET-169 · AppSearch maintenance health replay (21/12/2026)
+
+[G11.14b](../../tasks/evidencias/169/hibrido-g11.md#g1114b--falha-assíncrona-de-manutenção-no-verificador-2112) 11/11 and three real managed-log replays (`033005.MGOjJRbX`, `033005.d4F0OwC2`). Each identifies one maintenance scheduling error from its own SystemServer PID alongside three existing captured boot errors. The directed AppSearch lifecycle case remains approved; the managed service-health comparison now reports the maintenance failure.
+
 ### AET-146 · Bench descriptor gauges and sampled coverage (21/12/2026)
 
 [Local evidence](../../tasks/evidencias/146/memoria-build90.md#recorte-c--coleta-de-fds-na-árvore-de-benchmark): 3 Darwin, 4 startup, 5 CLI, 7 regime-parser and 6 memory controls passed, plus both Clippy profiles. Descriptor totals count only complete tree samples, with separately observed maxima and explicit missing values. The four machine lines remain readable; an optional line supplies descriptor gauges and complete/total sample counts. Integrated overhead and visual series G pending.

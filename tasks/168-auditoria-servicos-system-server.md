@@ -97,6 +97,10 @@ A coluna "r1" separa o que foi lido no código do Android 15 r1 do que ainda é 
 
 Regra aplicada: nenhuma biblioteca Android nova entra antes da comparação com o contrato de "indisponível" e com um dono em Rust. As decisões finais vão para o plano integral da fase 2, com controle negativo por item.
 
+## Recorte 21/12 · AppSearch no SystemServer original
+
+[AET-169 G11.13y/z e G11.16h](evidencias/169/hibrido-g11.md#g1116h--retirada-do-canal-histórico-headless-2112) comprovam consumidor próprio LAB de persistência por três processos (mesmo SDK Android API35). A categoria anterior libicing/JNI ausente não se reproduziu no caso positivo, zero fatal, mas a inicialização da manutenção registra exceção capturada: `AppSearchMaintenanceService` não declarado no manifesto da imagem e do r1 consultados. O destino por consumidor continua sob demanda. Manter separada a oferta, saúde de manutenção e o caso positivo próprio, e a recuperação de derivados após prepare. [G11.14b](evidencias/169/hibrido-g11.md#g1114b--falha-assíncrona-de-manutenção-no-verificador-2112) planeja registrar o marcador de falha assíncrona na comparação G11, preservando as recusas anteriores. Nenhum novo módulo nem estimativa de CPU/FD por serviço. Replays 11/11 e três managed PIDs (`033005.MGOjJRbX`, `033005.d4F0OwC2`): quatro falhas capturadas por fase (AltitudeService, Network Stack, Tethering e AppSearch maintenance). Diferentes das sete exceções não capturadas da linha de base. O marcador de manutenção entra no controle G11, sem reprovar retroativamente o contrato SDK próprio.
+
 ## Hipóteses
 
 - H1. Parte dos serviços acima não tem consumidor nos aplicativos do catálogo (AET-154). Eles podem ser iniciados sob demanda pelo QGK (Gate IN no primeiro consumidor) sem mudar a compatibilidade externa.

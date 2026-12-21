@@ -55,8 +55,11 @@ def failures(lines, managed):
             seen = True
             if match[5].startswith(("BOOT FAILURE", "Failure starting ")):
                 result.append((number, int(match[2]), match[5]))
-        elif match[3] == "E" and match[5].startswith("Unable to prune packages for "):
-            result.append((number, int(match[2]), "AppSearch: package pruning failed"))
+        elif match[3] == "E":
+            if match[5].startswith("Unable to prune packages for "):
+                result.append((number, int(match[2]), "AppSearch: package pruning failed"))
+            elif match[5].startswith("Unable to schedule fully persist job for "):
+                result.append((number, int(match[2]), "AppSearch: maintenance scheduling failed"))
     if not seen:
         raise ValueError("missing SystemServer log for the managed PID")
     return result
