@@ -1,6 +1,7 @@
 """G10.3b: observe the ordinary app UiModeManager SDK on the dedicated API 35 AVD."""
 import argparse
 import queue
+import re
 import secrets
 import struct
 import subprocess
@@ -19,9 +20,24 @@ FIELDS = (
     "secondCallbacks", "finalConfiguration", "finalMode", "finalNight",
     "finalContrastBits", "finalPid", "finalUid",
 )
+WIRE_FIELDS = ("objectOffset", "requestSize", "headerHex", "replyHex", "rawCalls", "rawCode", "rawFlags",
+               "callerUid", "rawBits", "callbackHex")
+HEX_FIELDS = {"headerHex", "replyHex", "callbackHex"}
 
 
-def validate(output, cycle=False):
+def parcel_tail(value, descriptor):
+    if not re.fullmatch(r"(?:[0-9a-f]{2})+", value):
+        raise ValueError("invalid reference Parcel hex")
+    data = bytes.fromhex(value)
+    name = descriptor.encode("utf-16-le")
+    end = (16 + len(name) + 2 + 3) & ~3
+    if (len(data) < end or data[8:12] != b"TSYS" or struct.unpack_from("<i", data, 12)[0] != len(descriptor)
+            or data[16:16+len(name)] != name or any(data[16+len(name):end])):
+        raise ValueError("unexpected reference Parcel descriptor")
+    return data[end:]
+
+
+def validate(output, cycle=False, wire=False):
     lines = output.splitlines()
     if any(pattern.search(line.encode()) for line in lines for _, pattern in batch.FATAL):
         raise ValueError("fatal Android instrumentation output")
@@ -34,13 +50,13 @@ def validate(output, cycle=False):
             or not lines[results[0]].startswith(PREFIX)):
         raise ValueError("incomplete or ambiguous instrumentation")
     pairs = [field.split("=", 1) for field in lines[results[0]][len(PREFIX):].split("|")]
-    fields = FIELDS + (("targetBits", "callbackBits") if cycle else ())
+    fields = FIELDS + (("targetBits", "callbackBits") if cycle else ()) + (WIRE_FIELDS if wire else ())
     if any(len(pair) != 2 for pair in pairs) or tuple(key for key, _ in pairs) != fields:
         raise ValueError("unexpected or incomplete UI mode report")
     report = dict(pairs)
     if report["package"] != PACKAGE or report["unlocked"] != "true" or report["sameManager"] != "true":
         raise ValueError("UI mode setup changed")
-    numeric = {key: value for key, value in pairs if key not in {"package", "unlocked", "sameManager"}}
+    numeric = {key: value for key, value in pairs if key not in {"package", "unlocked", "sameManager"} | HEX_FIELDS}
     if any(not value.isascii() or not value.isdecimal() or len(value) > 10 for value in numeric.values()):
         raise ValueError("invalid numeric observation")
     values = {key: int(value) for key, value in numeric.items()}
@@ -70,10 +86,23 @@ def validate(output, cycle=False):
             raise ValueError("missing or reordered contrast stages")
     elif values["firstCallbacks"] or values["secondCallbacks"]:
         raise ValueError("contrast changed or delivered an unsolicited callback")
+    if wire:
+        # IPCThreadState::transact sets TF_ACCEPT_FDS alongside TF_ONE_WAY.
+        if (not cycle or values["rawCalls"] != 1 or values["rawCode"] != 1 or values["rawFlags"] != 0x11
+                or values["callerUid"] != 1000 or values["rawBits"] != values["targetBits"]
+                or values["objectOffset"] != len(report["headerHex"]) // 2
+                or values["requestSize"] != values["objectOffset"] + 28
+                or report["replyHex"] != "00000000"
+                or parcel_tail(report["headerHex"], "android.app.IUiModeManager")
+                or parcel_tail(report["callbackHex"], "android.app.IUiModeManagerCallback") != struct.pack("<I", values["targetBits"])):
+            raise ValueError("reference callback wire contract diverged")
+        values.update({key: report[key] for key in HEX_FIELDS})
     return values
 
 
-def cycle_probe(path, run, adb, component):
+def cycle_probe(path, run, adb, component, wire=False):
+    if wire:
+        (path.parent / ".keep").write_text("AET-169 UiMode callback reference\n")
     settings = (*adb, "shell", "settings", "--user", "0")
     original = run("contrast-before", *settings, "get", "secure", "contrast_level").strip()
     # The pinned AVD is the sole writer here. Refuse an unmodelled prior value.
@@ -86,7 +115,7 @@ def cycle_probe(path, run, adb, component):
         raise ValueError("reference settings and SDK disagree")
     target = "-0.5" if bits == 1056964608 else "0.5"
     expected = struct.unpack(">I", struct.pack(">f", float(target)))[0]
-    argv = (*adb, "shell", "am", "instrument", "-w", "-e", "mode", "cycle", "-e", "target", target, component)
+    argv = (*adb, "shell", "am", "instrument", "-w", "-e", "mode", "wire" if wire else "cycle", "-e", "target", target, component)
     events = queue.Queue()
     changed = False
     try:
@@ -124,7 +153,7 @@ def cycle_probe(path, run, adb, component):
                     (path / "cycle.exit").write_text(f"{proc.returncode}\n")
                 if proc.returncode != 0:
                     raise RuntimeError("contrast instrumentation failed")
-        report = validate((path / "cycle.stdout").read_text(), cycle=True)
+        report = validate((path / "cycle.stdout").read_text(), cycle=True, wire=wire)
         if report["contrastBits"] != bits or report["targetBits"] != expected:
             raise ValueError("contrast cycle did not use the fixed values")
     finally:
@@ -139,17 +168,22 @@ def cycle_probe(path, run, adb, component):
     if (after["pid"] == report["pid"] or report["pid"] == before["pid"]
             or any(before[field] != after[field] for field in ("uid", "configuration", "mode", "night", "contrastBits"))):
         raise ValueError("reopened process diverged from the restored UI profile")
+    if wire:
+        (path / "wire.tsv").write_text("\t".join(WIRE_FIELDS) + "\n" + "\t".join(str(report[key]) for key in WIRE_FIELDS) + "\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cycle", action="store_true", help="change and restore contrast in the exclusive AVD")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--cycle", action="store_true", help="change and restore contrast in the exclusive AVD")
+    modes.add_argument("--wire", action="store_true", help="also observe an own callback Binder registration and delivery")
     args = parser.parse_args()
     folder = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
-    case = batch.Case("uimode-cycle" if args.cycle else "uimode", "AET-169",
-                      "Ciclo de listeners via UiModeManager" if args.cycle else "Perfil UI imutável via UiModeManager",
+    exercise = (lambda path, run, adb, component: cycle_probe(path, run, adb, component, wire=args.wire)) if args.cycle or args.wire else None
+    case = batch.Case("uimode-wire" if args.wire else "uimode-cycle" if args.cycle else "uimode", "AET-169",
+                      "Ciclo de listeners via UiModeManager" if exercise else "Perfil UI imutável via UiModeManager",
                       lambda path: instrument(path, SOURCE, PACKAGE, "UiModeProbe", validate,
-                                              exercise=cycle_probe if args.cycle else None))
+                                              exercise=exercise))
     return batch.run([[case]], folder, workers=1)
 
 

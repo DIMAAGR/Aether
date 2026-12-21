@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Actual UiMode callback registration and Parcel (21/12/2026)
+
+[R4 reference](../../tasks/evidencias/169/uimode-g10.md#r4--objeto-binder-de-callback-e-parcel-oneway-real-planejamento-2112) passed with own Binder callback (`035828.Yw84hhTG`, 1/1). Request header 72 bytes, 28-byte Binder object span, void reply, one ONEWAY callback code 1 flags 0x11 UID 1000 carrying 0.5. Original contrast restored and own APK removed. 5 parser controls and both R3/R4 Rust wire replays passed, both Clippy profiles. Initial flags-oracle failure preserved. QuickCore callback custody and admitted consumer pending.
+
 ### AET-169 · Reference maintenance absence and SDK classifier fallback (21/12/2026)
 
 [Maintenance](../../tasks/evidencias/169/hibrido-g11.md#g1114c--contrato-de-ausência-da-manutenção-na-imagem-fixada-2112): 1/1 API35 reference (`034922.58tTxkX7`), same missing job component and exact caught exception as LAB. Explicit managed reference component declaration, 12/4/5 controls, four hosted-log replays and five changed-reference refusals; both Clippy profiles. [TextClassifier](../../tasks/evidencias/169/consumidores-g10.md#textclassification--r1-sdk-de-fallback-local-planejamento-2112): 1/1 (`034925.RGzAha5X`) public NO_OP override and independent session destruction. AVD removed own APK and stopped. Fatal-line oracle strengthened and all retained nine AppSearch phase transcripts replayed. No new QuickCore service or integrated regime approval.

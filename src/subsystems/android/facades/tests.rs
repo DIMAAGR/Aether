@@ -1271,3 +1271,60 @@ fn android_reference_ui_mode_and_search_read_parcels_match_wire_codec() {
     }
     assert!(rows.next().is_none());
 }
+
+#[test]
+fn android_reference_ui_mode_callback_matches_translated_wire_codec() {
+    let captured = include_str!("../../../../tests/fixtures/quickcore/r1-uimode-callback.tsv");
+    let mut rows = captured.lines().filter(|line| !line.starts_with('#'));
+    assert_eq!(
+        rows.next(),
+        Some(
+            "objectOffset\trequestSize\theaderHex\treplyHex\trawCalls\trawCode\trawFlags\tcallerUid\trawBits\tcallbackHex"
+        )
+    );
+    let fields: Vec<_> = rows.next().unwrap().split('\t').collect();
+    assert_eq!(fields.len(), 10);
+    assert!(rows.next().is_none());
+    let offset = fields[0].parse::<u64>().unwrap();
+    let size = fields[1].parse::<usize>().unwrap();
+    let header = hex(fields[2]);
+    let reply = hex(fields[3]);
+    assert_eq!(&fields[4..9], &["1", "1", "17", "1000", "1056964608"]);
+    assert!(crate::subsystems::android::binder::valid_transaction_flags(
+        17, false
+    ));
+    let mut request = Writer::default();
+    request.interface("android.app.IUiModeManager");
+    assert_eq!(request.bytes, header);
+    // Only the observable header and object span were captured on Android.
+    // The broker supplies the translated handle here; no pointer from the
+    // reference process is recreated or accepted as a live identity.
+    let mut objects = Vec::new();
+    request.handle(&mut objects, FIRST_HANDLE);
+    assert_eq!(objects, [offset]);
+    assert_eq!(request.bytes.len(), size);
+    let mut reader = Reader::with_objects(&request.bytes, &objects);
+    reader.interface("android.app.IUiModeManager").unwrap();
+    assert_eq!(reader.handle().unwrap(), FIRST_HANDLE);
+    assert!(reader.is_empty());
+    let mut unlisted = Reader::new(&request.bytes);
+    unlisted.interface("android.app.IUiModeManager").unwrap();
+    assert!(unlisted.handle().is_err());
+    let mut expected = Writer::default();
+    expected.i32(0);
+    assert_eq!(expected.bytes, reply);
+    let callback = hex(fields[9]);
+    let mut reader = Reader::new(&callback);
+    reader
+        .interface("android.app.IUiModeManagerCallback")
+        .unwrap();
+    assert_eq!(reader.i32().unwrap() as u32, 0.5f32.to_bits());
+    assert!(reader.is_empty());
+    let mut encoded = Writer::default();
+    encoded
+        .interface("android.app.IUiModeManagerCallback")
+        .f32(0.5);
+    // WorkSource 2000 belongs to the AVD shell's setting mutation. The
+    // callback descriptor and float have exactly the same wire layout.
+    assert_eq!(&encoded.bytes[8..], &callback[8..]);
+}
