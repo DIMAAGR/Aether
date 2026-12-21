@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Reference shared-UID image inventory (21/12/2026)
+
+[G11.8d](../../tasks/evidencias/169/hibrido-g11.md#g118d--terceiro-membro-do-grupo-e-dependências-da-imagem-2112) verified all three APKs, signer and native member lists from the pinned image (`040816.i5YcpVFc`, exit 0). Two ARM64 ELF members each in NetworkStack and Tethering; CellBroadcastService has none. Identity, ABI dependencies and host confinement remain open.
+
 ### AET-144 · Read-only unnamed shared object lifetime (21/12/2026)
 
 [Host control](../../tasks/evidencias/144/projecao-vm.md#terceiro-recorte-de-2112--vista-ro-de-backing-anônimo) 2/2 (`040735.DhwykoC6`) and both Clippy profiles. After the owned writer and mapping retire, read-only unnamed views reject resize and shared writable mapping; remaining view survives first retirement and permits another read-only acquisition. No projection change or footprint estimate.
