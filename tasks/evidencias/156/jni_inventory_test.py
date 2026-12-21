@@ -1,7 +1,7 @@
 import unittest
 from copy import deepcopy
 from jni_inventory import (BINDER_CONTEXT, OUTSIDE, REDUNDANT_HELPERS, REMOVED_ORIGINAL_METHODS, RETAINED_SERVER_METHODS,
-                           SERVER_CONTEXT, LAUNCHER_PROCESS_METHODS, compare, inventory, verify_launcher_order)
+                           SERVER_CONTEXT, LAUNCHER_PROCESS_METHODS, compare, inventory, verify_launcher_order, verify_debug_memory, compare_debug_memory)
 
 BINDER = "void android.os.Binder.init()"
 QUEUE = "long android.os.MessageQueue.nativeInit()"
@@ -45,6 +45,26 @@ class InventoryTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inventory("\n".join(lines), 42)
 
+
+    def test_own_debug_memory_report(self):
+        row = "headless: debug-memory pid=42 count=26 total_kb=8192 short_rejected=true own_ok=true pss_kb=0 private_dirty_kb=0"
+        self.assertEqual(verify_debug_memory(row, 42)["pss_kb"], 0)
+        self.assertTrue(verify_debug_memory(row, 42)["own_ok"])
+        self.assertFalse(verify_debug_memory(row.replace("own_ok=true", "own_ok=false"), 42)["own_ok"])
+        for wrong in ("", row + "\n" + row, row.replace("pid=42", "pid=43"),
+                      row.replace("count=26", "count=25"), row.replace("total_kb=8192", "total_kb=0"),
+                      row.replace("short_rejected=true", "short_rejected=false"), row.replace("pss_kb=0", "pss_kb=-1")):
+            with self.assertRaises(ValueError):
+                verify_debug_memory(wrong, 42)
+
+    def test_compare_debug_memory_does_not_infer_pss_from_failure(self):
+        before = dict(pid=1, count=26, total_kb=8192, short_rejected=True, own_ok=False,
+                      pss_kb=0, private_dirty_kb=0)
+        after = dict(before, pid=2)
+        self.assertFalse(compare_debug_memory(before, after)["own_ok"])
+        for update in (dict(own_ok=True), dict(total_kb=16384), dict(short_rejected=False), dict(pss_kb=1)):
+            with self.assertRaises(ValueError):
+                compare_debug_memory(before, dict(after, **update))
 
     def test_launcher_process_order(self):
         methods = sorted(LAUNCHER_PROCESS_METHODS)

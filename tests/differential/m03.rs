@@ -2274,6 +2274,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     {
         art_argv.insert(1, "-Daether.counter.text=true");
     }
+    if direct_server && verbose == "-verbose:gc,image,heap,jni" {
+        art_argv.insert(1, "-Daether.own.debug.memory=true");
+    }
     if direct_server
         && std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some()
         && std::env::var_os("AETHER_TEST_COUNTER_CLICKS").as_deref()
@@ -2788,12 +2791,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         "framework-probe/direct/classes.dex"
                     });
                     const SERVER: &str =
-                        "d83cfc0cf08c5050b5f0d5237db1bb29db0e02e2a2637537a9d6dc39a7e2f4d4";
+                        "885eabbd20b3933baaf1fdfcce19761334ee6ea330cfdf305e33b3e283930e68";
                     let pins: &[&str] = if visual || canonical_server {
                         &[SERVER]
                     } else {
                         &[
                             SERVER,
+                            "d83cfc0cf08c5050b5f0d5237db1bb29db0e02e2a2637537a9d6dc39a7e2f4d4",
                             "be914adbce47ac8bfd88768f84928945ead067a656f4481e069376a5c87e38fe",
                             "c83291809c8b33a39dc7e331ab501abdd9efd9a048932cf1f828090d0e31ce24",
                             "8cc8a4df3d18f06339cc8af50923f6871957f8013f126878afbce3e1f4c95306",

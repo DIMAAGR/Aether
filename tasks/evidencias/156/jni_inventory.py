@@ -86,6 +86,7 @@ REDUNDANT_HELPERS = {"/system/lib64/libaether_framework_asset_manager.so",
                      "/system/lib64/libaether_framework_queue.so",
                      "/system/lib64/libaether_classloader.so"}
 REMOVED_ORIGINAL_METHODS = {
+    "android.os.Debug.getMemInfo", "android.os.Debug.getMemoryInfo",
     "android.os.Process.readProcLines", "android.os.Process.readProcFile",
     "android.os.Process.freezeCgroupUid", "android.os.Process.getPids",
     "android.os.Process.getPidsForCommands",
@@ -181,3 +182,30 @@ def verify_launcher_order(text, pid, report):
         if len(rows) != 2 or not rows[0][0] < boundary < rows[1][0] or any(tid != thread for _, tid in rows):
             raise ValueError(f"launcher Process registration order differs: {method}")
     return dict(process_methods=len(LAUNCHER_PROCESS_METHODS), original_before_return=True, launcher_after_return=True)
+
+
+DEBUG_MEMORY = re.compile(r"headless: debug-memory pid=(\d+) count=(\d+) total_kb=(\d+) "
+                          r"short_rejected=true own_ok=(true|false) pss_kb=(\d+) private_dirty_kb=(\d+)")
+
+
+def verify_debug_memory(text, pid):
+    rows = [line for line in text.splitlines() if line.startswith("headless: debug-memory")]
+    if len(rows) != 1 or not (match := DEBUG_MEMORY.fullmatch(rows[0])):
+        raise ValueError("missing unique Debug memory observation")
+    owner, count, total, result, pss, dirty = match.groups()
+    if int(owner) != pid or int(count) != 26 or int(total) <= 0:
+        raise ValueError("unexpected Debug memory observation")
+    return dict(pid=pid, count=int(count), total_kb=int(total), short_rejected=True,
+                own_ok=result == "true", pss_kb=int(pss), private_dirty_kb=int(dirty))
+
+
+
+def compare_debug_memory(before, after):
+    keys = ("count", "total_kb", "short_rejected", "own_ok")
+    if any(before[key] != after[key] for key in keys):
+        raise ValueError("original Debug memory contract changed")
+    if not before["own_ok"] and any(report[key] != 0 for report in (before, after)
+                                    for key in ("pss_kb", "private_dirty_kb")):
+        raise ValueError("failed Debug memory reads must not be treated as measured values")
+    return dict(same_total=True, same_short_rejection=True, same_own_result=True,
+                own_ok=after["own_ok"])

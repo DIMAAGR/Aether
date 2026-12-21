@@ -128,6 +128,16 @@ def collect(path, mode="drain-count"):
             summary["jni_launcher_order"] = jni_inventory.verify_launcher_order(
                 (logs / "managed.stderr").read_text(), managed, candidate["managed"])
             print(json.dumps(summary["jni_launcher_order"], sort_keys=True), flush=True)
+            summary["jni_debug_memory"] = jni_inventory.verify_debug_memory(
+                (logs / "managed.stdout").read_text(), managed)
+            print(json.dumps(summary["jni_debug_memory"], sort_keys=True), flush=True)
+            debug_previous = WORK / "suites/aet-169/20261221-103901-20057fefd4/jni-startreg"
+            debug_approval = json.loads((debug_previous.parent / "results.jsonl").read_text())
+            require(debug_approval["name"] == "jni-startreg" and debug_approval["status"] == "APPROVED"
+                    and (debug_previous.parent / ".keep").is_file(), "missing own approved Debug baseline")
+            debug_before = json.loads((debug_previous / "summary.json").read_text())["jni_debug_memory"]
+            summary["jni_debug_comparison"] = jni_inventory.compare_debug_memory(debug_before, summary["jni_debug_memory"])
+            print(json.dumps(summary["jni_debug_comparison"], sort_keys=True), flush=True)
     (path / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 

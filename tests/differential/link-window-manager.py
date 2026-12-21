@@ -61,6 +61,8 @@ RUNTIME_COPIES = (
     *(f"target/differential/aet-030/native-server/{unit}.cpp"
       for unit in ("class-loader-factory", "memory-int-array", "selinux", "file-observer", "resource-timer")),
     "target/differential/framework-probe/upstream/android_net_LocalSocketImpl.cpp",
+    "tests/fixtures/system-server/register_meminfo.cpp",
+    "tests/fixtures/system-server/register_process_stats.cpp",
     # It defined AndroidRuntime::getJNIEnv over the copied Binder environment.
     "target/differential/aet-030-sensor-upstream/jni_env.cpp",
     *(f"target/differential/aet-030-input-upstream/{unit}.o"
@@ -218,12 +220,17 @@ def canonical_runtime(stage, system, arguments, registrar, original):
     subprocess.run([objcopy, "--redefine-sym",
                     "_ZN7android18binderFrameworkEnvEv=_ZN7android14AndroidRuntime9getJNIEnvEv",
                     stage / hosted], check=True)
-    # The hosted Debug.getMemoryInfo collector stays as an override under its own
-    # name, so the export no longer shadows the original registration.
-    arguments.append("-Dregister_android_os_Debug=register_hosted_debug_memory_info")
+    # Both Debug memory excerpts are byte-identical to r1. startReg registers
+    # their originals and initializes the one Debug.MemoryInfo field table.
+    # Keep the actual BatteryStats/LowMemDetector/OomConnection registrars.
+    arguments.remove("-DAETHER_MEMINFO")
     text = registrar.read_text()
-    text = text.replace(
-        "android::register_android_os_FileObserver(env) != 0 || env->ExceptionCheck() ||\n        ", "", 1)
+    meminfo = "#ifdef AETHER_MEMINFO\n    if (!register_meminfo(env)) {\n        return JNI_ERR;\n    }\n#endif\n"
+    debug_observer = ("    if (android::register_android_os_Debug(env) != 0 || env->ExceptionCheck() ||\n"
+                      "        android::register_android_os_FileObserver(env) != 0 || env->ExceptionCheck() ||\n        ")
+    if text.count(meminfo) != 1 or text.count(debug_observer) != 1:
+        raise ValueError("unexpected Debug and FileObserver registration sites")
+    text = text.replace(meminfo, "", 1).replace(debug_observer, "    if (", 1)
     for name in (*STARTREG_REGISTRATIONS, *original):
         pattern = re.compile(rf"^ *if \((?:android::)?{name}\(env\) != 0 \|\| env->ExceptionCheck\(\)\) "
                              r"return JNI_ERR;\n", re.M)
