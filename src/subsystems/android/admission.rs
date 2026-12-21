@@ -2,7 +2,8 @@
 //! then the reviewed third-party rows of admitted-apps.lock. A row pins the
 //! APK digest, signer, package, versionCode, launcher and, for a third
 //! party, targetSdkVersion. Admitting an app is
-//! a reviewed row, never code (AET-062, ADR 079). The host confinement of the
+//! either a reviewed row or a verified, process-local QuickCore identity.
+//! The host confinement of the
 //! worker, not this table, is the security boundary.
 use super::visual_fixture::VisualFixture;
 use std::sync::OnceLock;
@@ -38,7 +39,72 @@ fn registry() -> &'static [Row] {
     ROWS.get_or_init(|| parse(SIGNED, VERIFIED, THIRD_PARTY).expect("admitted visual apps"))
 }
 
+// A CLI invocation and its isolated worker each serve one application.
+// Keep the immutable external identity outside the enumerable catalog.
+// Its handle can never alias a fixture or be rebound within this process.
+#[cfg(feature = "keystore")]
+static SESSION: OnceLock<Row> = OnceLock::new();
+
 impl AdmittedApp {
+    #[cfg(feature = "keystore")]
+    pub(crate) fn bind_session(
+        digest: String,
+        signer: String,
+        package: String,
+        version: i64,
+        launcher: String,
+        target_sdk: u16,
+    ) -> std::io::Result<Self> {
+        let denied = std::io::ErrorKind::PermissionDenied;
+        if !hex(&digest)
+            || !hex(&signer)
+            || !package_name(&package)
+            || !class_name(&launcher)
+            || version <= 0
+            || !(28..=MAX_TARGET_SDK).contains(&target_sdk)
+            || Self::from_digest(&digest).is_some()
+        {
+            return Err(denied.into());
+        }
+        let candidate = Row {
+            digest,
+            file: format!("{package}.apk"),
+            signer,
+            package,
+            version,
+            launcher,
+            target_sdk,
+            fixture: None,
+        };
+        if let Err(other) = SESSION.set(candidate)
+            && SESSION.get() != Some(&other)
+        {
+            return Err(denied.into());
+        }
+        Ok(Self(LIMIT as u8))
+    }
+
+    pub(crate) fn external(self) -> bool {
+        usize::from(self.0) == LIMIT
+    }
+
+    /// Matching a session is distinct from looking up a reviewed APK.
+    pub fn for_process_digest(hash: &str) -> Option<Self> {
+        #[cfg(feature = "keystore")]
+        if SESSION.get().is_some_and(|row| row.digest == hash) {
+            return Some(Self(LIMIT as u8));
+        }
+        Self::from_digest(hash)
+    }
+
+    pub(crate) fn visual_package(package: &str) -> bool {
+        #[cfg(feature = "keystore")]
+        if SESSION.get().is_some_and(|row| row.package == package) {
+            return true;
+        }
+        Self::all().any(|app| app.package() == package)
+    }
+
     pub fn all() -> impl Iterator<Item = Self> {
         (0..registry().len()).map(|i| Self(i as u8))
     }
@@ -48,6 +114,10 @@ impl AdmittedApp {
     }
 
     fn row(self) -> &'static Row {
+        #[cfg(feature = "keystore")]
+        if self.external() {
+            return SESSION.get().expect("bound session handle");
+        }
         &registry()[usize::from(self.0)]
     }
 

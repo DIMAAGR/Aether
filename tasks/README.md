@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+M07 · [AET-062](062-admissao-apks-terceiros.md), [079](079-launcher-macos.md) e [172](172-navegacao-local.md) em andamento. Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Aether Crash local integrado ao launcher.
+
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
 [AET-152 · latência de interação](152-latencia-de-interacao.md) · Pedido do mantenedor: latência interna abaixo de 16 ms (de preferência 8), com perfil por componente e mediana, p95 e p99 de cliques e de digitação. Não há no repositório medida de clique até a tela abaixo de 84 ms. Plano com instrumentos e candidatos, mais a pesquisa do mantenedor. **Build 48 (instrumentos):** [decomposição de 160 cliques](152-latencia-de-interacao.md#decomposição-medida-build-48-cliques). Total mediano de 106 ms, Aether 57, app 46, macOS 32 ou 49. Sem vsync na layer, o macOS cai para cerca de 10 ms. **Build 49:** [vsync desligado em janela](152-latencia-de-interacao.md#build-49--lote-1-apresentação). Toque até a tela de 91 para 44,5 ms na mediana. C2a refutado. Matriz 52/52, auditorias 11/11. Achado novo na [AET-153](153-mediaplayer-system-server.md).

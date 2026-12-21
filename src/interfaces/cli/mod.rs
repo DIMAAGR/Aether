@@ -188,6 +188,14 @@ fn usage_error(message: &str) -> i32 {
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
     const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
+    let from_launcher = action == "run"
+        && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1")
+        && args
+            .first()
+            .is_some_and(|target| std::env::var("AETHER_LAUNCHER_PACKAGE").as_ref() == Ok(target));
+    if from_launcher {
+        println!("AETHER_BUILD {}", release::label(env!("CARGO_PKG_VERSION")));
+    }
     let result = match (action, args) {
         ("resolve", [target]) => aether::activity::resolve_visual(target).map(|component| {
             println!("{component}");
@@ -234,6 +242,16 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
         }
         _ => return usage_error(HELP),
     };
+    if from_launcher && let Err(error) = &result {
+        use std::io::Write;
+        let message: String = error
+            .to_string()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(512)
+            .collect();
+        let _ = writeln!(std::io::stdout().lock(), "AETHER_LAUNCH_ERROR {message}");
+    }
     match result {
         Ok(true) => exit::OK,
         Ok(false) => exit::CHILD_FAILED,

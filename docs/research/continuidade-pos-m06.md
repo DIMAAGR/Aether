@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Investigar encerramento do apresentador com quadros pendentes em activity-53421747f514e682e479b824f451f90d (41 apresentados, três em fila, EOF). Conferir também a precedência do inventário antigo sobre .aet em list apps e validar ações do painel Aether Crash. Launchers assinados do Notes e Calculator atualizados sem substituir dados. M00 reservada ao encerramento.
+
 21/12 · [AET-062](../../tasks/062-admissao-apks-terceiros.md) · Notes passou no vínculo inicial pelo alias singleTask. 8/8 controles inativos. Seguir com a identidade do volume na instalação comum e o transporte ao worker. Não confundir a verificação inativa com execução.
 
 21/12 · **M07, build 103**. [Inventário](../../tasks/074-instalacao-aet.md) tolera recibos incompletos e [consulta dirigida](../../tasks/076-execucao-instalada.md) separa manifesto inválido de admissão pendente. O Notes possui registro anterior no workspace mesmo com HOME temporário. Conservar esse estado nas provas da AET-062. [LaunchServices](../../tasks/079-launcher-macos.md) restaurou a mesma janela de teste pelo launcher e confirmou encerramento diferido. Seguem pendentes o clique físico na Calculator atualizada e a prova operacional de identidade.

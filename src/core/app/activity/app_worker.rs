@@ -165,6 +165,10 @@ impl WorkerSpec<'_> {
             .stdin(Stdio::piped())
             .stdout(log(logs, "activity-probe.stdout")?)
             .stderr(log(logs, "activity-probe.stderr")?);
+        if app.external() {
+            let code = process::inherit_private_fd(&mut command, installed.try_clone()?.into());
+            command.env("AETHER_HOST_INSTALLED_CODE_FD", code.to_string());
+        }
         if app.is(VisualFixture::Counter) && counter_text {
             command.env("AETHER_TEST_COUNTER_TEXT", "1");
         }
@@ -579,6 +583,7 @@ impl ReservedLaunch<'_> {
         ]);
         process::inherit_adapter_endpoint(&mut command, self.receipt.issue()?);
         command.arg(launch.code.app().digest());
+        launch.code.inherit_external_code(&mut command)?;
         Ok(command)
     }
 

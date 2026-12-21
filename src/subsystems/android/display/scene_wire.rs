@@ -158,7 +158,7 @@ fn input_sink(
         && config & !PAUSE_DISPATCHING == WATCH_OUTSIDE_TOUCH
         && matches!(occlusion, 0 | 1)
         && extent.is_some_and(|[w, h]| (0..=w.min(h) / 2).contains(&inset))
-        && crate::android::admission::AdmittedApp::all().any(|app| app.package() == package);
+        && crate::android::admission::AdmittedApp::visual_package(&package);
     let home_application =
         kind == 2 && home_window(uid as u32, &package, flags) && occlusion == 0 && config == 0;
     let historical_window = headless
@@ -177,8 +177,7 @@ fn input_sink(
                 && !(uid == 10009
                     && visual_flags(flags)
                     && matches!(occlusion, 0 | 1)
-                    && crate::android::admission::AdmittedApp::all()
-                        .any(|app| app.package() == package))
+                    && crate::android::admission::AdmittedApp::visual_package(&package))
             || (!panel && !managed_popup && !home_application && kind != 1)
             || timeout != 5_000_000_000
             || (!managed_popup && inset != 0)
@@ -288,7 +287,7 @@ fn input_sink(
     const PREVENT_SPLITTING: i32 = 16;
     let passive_modal = flags as u32 == MANAGED_MODAL_FLAGS
         && extent.is_some_and(|[w, h]| (0..=w.min(h) / 2).contains(&inset))
-        && crate::android::admission::AdmittedApp::all().any(|app| app.package() == package);
+        && crate::android::admission::AdmittedApp::visual_package(&package);
     let passive_config = SINK_CONFIG | NOT_TOUCHABLE | PREVENT_SPLITTING;
     let passive_home = config == (passive_config | PAUSE_DISPATCHING)
         && home_window(uid as u32, &package, flags)
@@ -302,8 +301,7 @@ fn input_sink(
                 && ((package == "dev.aether.probes.input" && flags == 0x41800208)
                     || (package == "dev.aether.activityprobe" && flags == 0)
                     || (visual_flags(flags)
-                        && crate::android::admission::AdmittedApp::all()
-                            .any(|app| app.package() == package)))));
+                        && crate::android::admission::AdmittedApp::visual_package(&package)))));
     if kind == 2
         && pid != 0
         && (passive_home || passive_app || passive_historical)

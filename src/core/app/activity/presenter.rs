@@ -198,7 +198,7 @@ pub(in super::super::super) fn show(
     launch.actions = Some(actions);
     let (frames, endpoint) = UnixStream::pair()?;
     let (events, control) = UnixStream::pair()?;
-    std::thread::scope(|scope| {
+    let result = std::thread::scope(|scope| {
         let mut presenter = None;
         let result = run(
             launch,
@@ -246,8 +246,13 @@ pub(in super::super::super) fn show(
             None => Ok(()),
         };
         supervision_result(logs, result, presented)
-    })?;
-    diagnostics::check_direct(logs)
+    })
+    .and_then(|()| diagnostics::check_direct(logs));
+    if result.is_err() {
+        // Advisory only. Never replace a supervision or ADR 084 failure.
+        let _ = diagnostics::report_stack(logs, app.package());
+    }
+    result
 }
 
 // Both supervisors have joined. Preserve both errors when withdrawal

@@ -6,6 +6,8 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
 mod binding_check;
+mod external;
+pub use external::bind_installed_worker;
 mod container;
 pub use container::{container_states, list_containers};
 mod installation_identity;
@@ -33,7 +35,9 @@ fn selection(target: &str) -> io::Result<Option<AdmittedApp>> {
     }
     let path = Path::new(target);
     if !path.try_exists()? {
-        container::check_unregistered(target)?;
+        if let Some(app) = container::external_by_name(target)? {
+            return Ok(Some(app));
+        }
     }
     if path.extension().is_some_and(|ext| ext == "aet") {
         return container::from_path(path).map(Some);
@@ -41,7 +45,7 @@ fn selection(target: &str) -> io::Result<Option<AdmittedApp>> {
     Ok(None)
 }
 
-pub(in crate::core::app) const SOURCE_LIMIT: u64 = 16 * 1024 * 1024;
+pub(in crate::core::app) const SOURCE_LIMIT: u64 = crate::android::package::MAX_APK_SIZE;
 
 pub(in crate::core::app) fn read_source(path: &Path) -> io::Result<Vec<u8>> {
     read_bounded(path, SOURCE_LIMIT)
@@ -71,19 +75,17 @@ fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 
 fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
     let bytes = read_source(path)?;
-    let app = AdmittedApp::from_digest(&sha256_hex(&bytes)).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "APK sem linha revisada no registro de admissão (AET-062). Para instalar sem executar use aether install <arquivo.apk>",
-        )
-    })?;
+    let app = match AdmittedApp::from_digest(&sha256_hex(&bytes)) {
+        Some(app) => app,
+        None => external::authenticate(&bytes)?,
+    };
     Ok((app, bytes))
 }
 
 fn installed(root: &Path, app: AdmittedApp) -> io::Result<PathBuf> {
     let legacy = root.join(format!("installed-{}", app.package()));
     let runtime = container::path(app)?.join("runtime");
-    if installation(&runtime)? != Installation::Absent {
+    if app.external() || installation(&runtime)? != Installation::Absent {
         container::checked_directory(app)?;
         return Ok(runtime);
     }
@@ -185,7 +187,8 @@ fn resolve_locked(
 ) -> io::Result<(catalog::Entry, Vec<u8>)> {
     pending::reject_pending(&reservation.0)?;
     let name = format!("{}.apk", app.stem());
-    let (bytes, _) = private_files::read_object(&reservation.0, name.as_bytes(), 16 * 1024 * 1024)?;
+    let (bytes, _) =
+        private_files::read_object(&reservation.0, name.as_bytes(), SOURCE_LIMIT as usize)?;
     let entry = catalog::Entry::resolve(&reservation.0, &lease.root, app, &bytes)?;
     Ok((entry, bytes))
 }
@@ -197,6 +200,10 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
     if has_container(app)? || named(target).is_none() {
         container::admitted_bytes(app)?;
     }
+    resolve_installed(app)
+}
+
+fn resolve_installed(app: AdmittedApp) -> io::Result<String> {
     let dir = installed(&workspace()?, app)?;
     let reservation = reserve(&dir)?;
     let store = dir.join("volume");
@@ -319,6 +326,7 @@ pub(super) fn launch(
         return Err(io::ErrorKind::InvalidInput.into());
     }
     if let Some(app) = selection(target)? {
+        external::check_regime(app, regime)?;
         let root = workspace()?;
         let dir = installed(&root, app)?;
         if installation(&dir)? == Installation::Absent {
@@ -469,6 +477,7 @@ fn create(
     regime: super::Regime,
 ) -> io::Result<bool> {
     let (app, bytes) = source(path)?;
+    external::check_regime(app, regime)?;
     let root = workspace()?;
     let mut nonce = [0; 16];
     process::entropy(&mut nonce)?;

@@ -1,5 +1,7 @@
 # AET-079 — Gerar um launcher .app para um app instalado
 
+Build 104 · Aether Crash sob demanda no launcher. [Prova local](evidencias/079/crash.swift) com falha de abertura e pilha simulada, limites e fechamento. Conferir cópia, reabertura e relato manual com falha real. Nenhum envio automático.
+
 [Build 101 · pasta, ícone e lançamento pelo bundle](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
 
 **Estado** — Em andamento.
@@ -68,3 +70,7 @@ Identidade de processo e Dock. Selo de assinatura. Ícones adaptativos e vetoria
 No macOS ARM64 com sessão gráfica, executar `python3 tasks/evidencias/079/reopen.py` e repetir com `--window`. O [controle](evidencias/079/reopen.py) compila o launcher Swift, assina um bundle temporário com identidade única e usa duas aberturas pelo LaunchServices. A primeira modalidade contou um receptor, um byte de reabertura e EOF (132524.lFxG1SFq). A segunda usou o apresentador AppKit de teste, minimizou, restaurou a mesma janela com foco e texto sintético 7 + 8 = 15, minimizou novamente e confirmou a chegada do pedido de encerramento antes do quadro (132526.4u4BLlc0). O controle direto com dois bytes também passou (132534.W6Yt1Fcu).
 
 O receptor substitui a CLI no teste e não apresenta um quadro Android. A prova de retirada real do Counter continua separada. Resta confirmar a interação física no Dock e a expressão real da Calculator. Nenhum incremento de build por instrumentação.
+
+### Aether Crash · plano M07
+
+Em 21/12 o alerta genérico confundia recusa, crash Java e perda do apresentador. Mostrar detalhes no próprio processo AppKit do launcher depois da retirada da sessão. O supervisor examina apenas o stderr do worker daquela sessão quando a abertura falha, antes de liberar o scratch, mantendo o erro original e as verificações ADR 084. Restringir a projeção local à primeira falha, classe, thread, causas e frames limitados, sem sair do Mac, sem persistir um segundo log. Compartilhamento só por ação explícita. Distinguir falha de lançamento, encerramento inesperado e fechamento limpo. Copiar detalhes, abrir página de relato sem dados e tentar de novo sob nova sessão. Cobrir exceção antes e depois do primeiro quadro, erro sem log, encerramento normal e cancelamento. Reversão restrita ao diagnóstico e à apresentação.

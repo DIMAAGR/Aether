@@ -97,6 +97,7 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
     let bytes = read_bounded(path, package::MAX_APK_SIZE)?;
     let digest = sha256_hex(&bytes);
     let admitted = AdmittedApp::from_digest(&digest);
+    let mut verified = None;
     let name = if let Some(app) = admitted {
         app.package().to_owned()
     } else {
@@ -105,10 +106,8 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
         if inventory.sha256 != digest || admission_check::reserved_install_package(&name) {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        if package::signature::verify_for_storage(&bytes)
-            .map_err(io::Error::other)?
-            .is_none()
-        {
+        verified = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
+        if verified.is_none() {
             eprintln!("Assinatura v1 verificada somente para armazenamento");
         }
         name
@@ -134,12 +133,29 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
         artwork.as_deref(),
     )?;
     println!("Launcher · {}", launcher.display());
-    if let Some(app) = admitted {
+    let app = match (admitted, verified) {
+        (Some(app), _) => Some(app),
+        (None, Some(signature)) => {
+            let result = admission_check::verified_profile(&bytes, signature)
+                .map_err(|(_, message)| io::Error::other(message))
+                .and_then(|report| external::from_profile(&bytes, report));
+            match result {
+                Ok(app) => Some(app),
+                Err(e) => {
+                    eprintln!("{name} instalado · preparação pendente ({e})");
+                    None
+                }
+            }
+        }
+        (None, None) => None,
+    };
+    if let Some(app) = app {
         drop(bytes);
         let result = (|| -> io::Result<&str> {
             match installation(&installed(&workspace()?, app)?)? {
                 Installation::Installed => {
-                    resolve_visual(app.package())?;
+                    admitted_bytes(app)?;
+                    resolve_installed(app)?;
                     Ok("volume de execução existente conferido")
                 }
                 Installation::Absent => {
@@ -164,7 +180,7 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
             ),
         }
     } else {
-        println!("{name} instalado em .aet · execução pendente de admissão");
+        println!("{name} instalado em .aet · nova tentativa de preparação na abertura");
     }
     Ok(true)
 }
@@ -198,33 +214,37 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
     }
     match AdmittedApp::all().find(|app| app.package() == name) {
         Some(app) => Ok(app),
-        None => Err(unregistered_error(&managed, name)),
+        None => external_app(&managed, name),
     }
 }
 
-fn unregistered_error(dir: &File, name: &str) -> io::Error {
-    match has_manifest(dir, name) {
-        Ok(true) => io::Error::new(
-            ErrorKind::PermissionDenied,
-            "pacote instalado em .aet, execução ainda sem admissão (AET-062)",
-        ),
-        Ok(false) => io::Error::new(ErrorKind::InvalidData, "manifesto .aet inválido"),
-        Err(error) => error,
+fn external_app(dir: &File, name: &str) -> io::Result<AdmittedApp> {
+    let (record, _) = files::read_object(dir, b"manifest.json", 1024)?;
+    let code = files::open_directory(dir, b"package")?;
+    let (bytes, _) = files::read_object(&code, b"base.apk", SOURCE_LIMIT as usize)?;
+    if record != manifest(name, &sha256_hex(&bytes)).as_bytes() {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "manifesto .aet inválido ou APK alterado",
+        ));
     }
+    let app = external::authenticate(&bytes)?;
+    if app.package() != name {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    Ok(app)
 }
 
-// A lookup must not depend on the health or size of unrelated installations.
-pub(super) fn check_unregistered(name: &str) -> io::Result<()> {
+pub(super) fn external_by_name(name: &str) -> io::Result<Option<AdmittedApp>> {
     if !package_name(name) || name.len() > 230 {
-        return Ok(());
+        return Ok(None);
     }
     let folder = root(&home()?, false)
         .and_then(|parent| files::open_directory(&parent, format!("{name}.aet").as_bytes()));
-    let dir = match folder {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        other => other?,
-    };
-    Err(unregistered_error(&dir, name))
+    match folder {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        other => external_app(&other?, name).map(Some),
+    }
 }
 
 fn has_manifest(dir: &File, name: &str) -> io::Result<bool> {

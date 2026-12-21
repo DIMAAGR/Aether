@@ -581,9 +581,23 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
                     if data == fd.parse::<i32>()? || data == channel.parse::<i32>()? {
                         return Err("descritor de dados duplicado".into());
                     }
+                    #[cfg(feature = "keystore")]
+                    if let Some(code) = std::env::var_os("AETHER_HOST_INSTALLED_CODE_FD") {
+                        let code = code.to_str().ok_or("invalid installed code descriptor")?;
+                        if [data, fd.parse::<i32>()?, channel.parse::<i32>()?]
+                            .contains(&code.parse::<i32>()?)
+                        {
+                            return Err("duplicate installed code descriptor".into());
+                        }
+                        aether::activity::bind_installed_worker(
+                            inherited_binder_fd(code)?.into(),
+                            target,
+                        )?;
+                    }
                     pinned = Some(fs::File::from(inherited_binder_fd(storage)?));
                     Receipt::Installed(
-                        AdmittedApp::from_digest(target).ok_or("aplicativo ausente do catálogo")?,
+                        AdmittedApp::for_process_digest(target)
+                            .ok_or("identidade de instalação ausente")?,
                     )
                 } else {
                     Receipt::Creation(target.clone())
@@ -1684,7 +1698,7 @@ fn probe_code<'a>(
     if !activity {
         return Err("installed visual APK without an Activity sequence");
     }
-    let app = AdmittedApp::from_digest(digest).ok_or("installed visual APK not admitted")?;
+    let app = AdmittedApp::for_process_digest(digest).ok_or("installed visual APK not admitted")?;
     Ok((Some(app), Some(digest)))
 }
 
@@ -1788,6 +1802,25 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let activity_probe = std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
     let installed = std::env::var_os("AETHER_TEST_INSTALLED_HASH");
     let legacy = std::env::var_os("AETHER_TEST_ACTIVITY_PROBE_INSTALLED_HASH");
+    #[cfg(feature = "keystore")]
+    if let Some(fd) = std::env::var_os("AETHER_HOST_INSTALLED_CODE_FD") {
+        if !activity_probe
+            || home_app
+            || legacy.is_some()
+            || !activity_thread_probe
+            || std::env::var_os("AETHER_HOST_WAIT_FOR_ACTIVITY").as_deref() != Some("1".as_ref())
+            || std::env::var_os("AETHER_HOST_CONFINEMENT").is_none()
+            || std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD").is_none()
+        {
+            return Err("unexpected installed code descriptor".into());
+        }
+        let digest = installed
+            .as_deref()
+            .and_then(|v| v.to_str())
+            .ok_or("missing installed hash")?;
+        let code = inherited_binder_fd(fd.to_str().ok_or("invalid installed code descriptor")?)?;
+        aether::activity::bind_installed_worker(code.into(), digest)?;
+    }
     let (visual, probe_digest) = probe_code(
         installed.as_deref(),
         legacy.as_deref(),

@@ -186,13 +186,15 @@ impl PackageAuthority {
             }))
     }
 
-    pub(crate) fn private_activity(
+    pub(crate) fn initial_destination(
         &self,
         app: &parcel_info::ApplicationInfo,
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
-        let info = self.own_activity(app, class)?;
-        if info.component.exported {
+        let info = self.direct_activity(app, class)?;
+        // A singleTask destination may be exported. The caller already owns
+        // the identical package and UID and has no live target to reuse.
+        if info.component.exported && info.launch_mode != 2 {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(info)
@@ -201,6 +203,18 @@ impl PackageAuthority {
     // ActivityManager.checkComponentPermission r1 checks ownership before
     // exported. This is an explicit same-process visit, never a public lookup.
     pub(crate) fn own_activity(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        class: &str,
+    ) -> io::Result<parcel_info::ActivityInfo> {
+        let info = self.direct_activity(app, class)?;
+        if info.launch_mode != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(info)
+    }
+
+    fn direct_activity(
         &self,
         app: &parcel_info::ApplicationInfo,
         class: &str,
@@ -226,7 +240,7 @@ impl PackageAuthority {
                 info.component.enabled
                     && info.component.process_name == app.process_name
                     && info.target_activity.is_none()
-                    && info.launch_mode == 0
+                    && matches!(info.launch_mode, 0 | 2)
                     && info.document_launch_mode == 0
             })
             .ok_or_else(denied)
@@ -1016,7 +1030,7 @@ mod tests {
                 assert_eq!(child.component.item.label_res, label);
                 assert_eq!(child.parent_activity_name.as_deref(), Some(main));
                 assert_eq!(child.config_changes, 0x83);
-                assert_eq!(owner.private_activity(app, class).is_err(), exported);
+                assert_eq!(owner.initial_destination(app, class).is_err(), exported);
                 let mut foreign = app.clone();
                 foreign.uid += 1;
                 assert!(owner.own_activity(&foreign, class).is_err());

@@ -1,4 +1,4 @@
-"""Separate an SDK prerequisite, an installed desktop package and launch admission."""
+"""Exercise managed, external APK admission without granting a legacy lab volume."""
 import json
 import os
 from pathlib import Path
@@ -18,7 +18,7 @@ def invoke(*args, expected):
     assert result.returncode == expected
     assert b"surfaceflinger:" not in result.stderr
     assert b"launcher dev." not in result.stdout
-    return result.stdout if args[0] == "list" else result.stderr
+    return result.stdout if expected == 0 else result.stderr
 
 
 with tempfile.TemporaryDirectory(prefix="aether-pending-") as tmp:
@@ -35,7 +35,12 @@ with tempfile.TemporaryDirectory(prefix="aether-pending-") as tmp:
     invoke("install", apk, expected=0)
     root = home / "Library/Application Support/Aether/Applications"
     directory, = root.glob("*.aet")
-    assert not (directory / "runtime").exists()
+    runtime = directory / "runtime"
+    receipt = runtime / "launcher-v1"
+    assert receipt.is_file() and not (runtime / "pending-install-v1").exists()
+    original = receipt.read_bytes()
+    invoke("install", apk, expected=0)
+    assert original == receipt.read_bytes()
     # An unrelated incomplete installation must not affect a targeted lookup.
     broken = root / "org.example.other.aet"
     broken.mkdir()
@@ -60,10 +65,15 @@ with tempfile.TemporaryDirectory(prefix="aether-pending-") as tmp:
     (broken / "manifest.json").write_bytes(b"{}")
     (broken / "manifest.json").chmod(0o600)
     for target in (directory, directory.stem):
-        assert b"AET-062" in invoke("resolve", target, expected=3)
-        for mode in ("quickcore", "hybrid", "systemserver"):
-            assert b"AET-062" in invoke("run", target, "--regime", mode, "--hold", "1", expected=3)
-    assert not (directory / "runtime").exists()
+        assert directory.stem.encode() in invoke("resolve", target, expected=0)
+        for mode in ("hybrid", "systemserver"):
+            assert b"--regime quickcore" in invoke("run", target, "--regime", mode, "--hold", "1", expected=3)
+    assert original == (runtime / "launcher-v1").read_bytes()
+    source = directory / "package/base.apk"
+    data = source.read_bytes()
+    source.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    assert b"APK alterado" in invoke("run", directory.stem, "--regime", "quickcore", expected=3)
+    source.write_bytes(data)
     receipt = directory / "manifest.json"
     receipt.write_bytes(b"{}")
     check_list("incomplete")
@@ -72,5 +82,5 @@ with tempfile.TemporaryDirectory(prefix="aether-pending-") as tmp:
             error = invoke(command, target, expected=3)
             assert "manifesto .aet inválido".encode() in error
             assert b"AET-062" not in error
-    assert not (directory / "runtime").exists()
-    print("Pending desktop installation, resolve and all three regimes verified")
+    assert original == (runtime / "launcher-v1").read_bytes()
+    print("External desktop preparation, resolution, regime separation and integrity verified")

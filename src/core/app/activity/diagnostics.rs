@@ -297,6 +297,91 @@ fn java_failure_context(line: &str) -> Option<String> {
     Some(description)
 }
 
+// Report only the first failure in the current worker. Messages may contain
+// user data. Preserve exception types and Java frames, not arbitrary log text.
+fn stack_trace(input: impl BufRead) -> io::Result<Vec<String>> {
+    let mut lines = input.take(32 << 20);
+    let mut trace = Vec::new();
+    let mut raw = Vec::new();
+    let mut frames = 0;
+    while trace.len() < 64 {
+        raw.clear();
+        let n = lines.by_ref().take(1 << 20).read_until(b'\n', &mut raw)?;
+        if n == 0 || n >= 1 << 20 {
+            break;
+        }
+        let text = String::from_utf8_lossy(&raw);
+        let line = text.trim();
+        if trace.is_empty() {
+            if let Some(kind) = fatal_kind(line) {
+                trace.push(java_failure_context(line).unwrap_or_else(|| kind.to_string()));
+            }
+        } else if let Some(cause) = line.strip_prefix("Caused by: ") {
+            let class = cause.split(':').next().unwrap_or("");
+            if class.is_empty()
+                || class.len() > 192
+                || !class
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._$".contains(&b))
+            {
+                break;
+            }
+            trace.push(format!("Caused by: {class}"));
+            frames = 0;
+        } else if line.starts_with("at ") && line.ends_with(')') && line.contains('(') {
+            if frames < 16
+                && line.len() <= 384
+                && line
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b" ._$():<>-".contains(&b))
+            {
+                trace.push(format!("  {line}"));
+            }
+            frames += 1;
+        } else if !(line.starts_with("... ") && line.ends_with(" more")) {
+            break;
+        }
+    }
+    Ok(trace)
+}
+
+pub(super) fn report_stack(logs: &Path, package: &str) -> io::Result<()> {
+    if std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() != Ok("1")
+        || std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(package)
+    {
+        return Ok(());
+    }
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(logs.join("activity-probe.stderr"))?;
+    if !file.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let trace = stack_trace(BufReader::new(file))?;
+    let mut output = io::stdout().lock();
+    for line in trace {
+        writeln!(output, "AETHER_STACK {line}")?;
+    }
+    output.flush()
+}
+
+#[test]
+fn crash_report_preserves_frames_and_causes_but_not_private_messages() {
+    let input = b"normal\nException in thread \"main\" java.lang.RuntimeException: private text\n\tat a.b.Main.onCreate(Main.java:9)\nCaused by: java.lang.IllegalArgumentException: private URI\n\tat a.b.Task.run(Unknown Source:4)\nother private log\n";
+    let trace = stack_trace(&input[..]).unwrap();
+    assert_eq!(
+        trace,
+        [
+            "java.lang.RuntimeException em main",
+            "  at a.b.Main.onCreate(Main.java:9)",
+            "Caused by: java.lang.IllegalArgumentException",
+            "  at a.b.Task.run(Unknown Source:4)"
+        ]
+    );
+    assert!(stack_trace(&b"nonfatal\n"[..]).unwrap().is_empty());
+}
+
 fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
     let mut line = Vec::new();
     let mut last = 0u64;

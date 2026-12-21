@@ -319,6 +319,7 @@ fn parse_as(
     // Borrow candidates from the parsed AXML only until launcher selection.
     let mut targets: Vec<&[Attribute]> = Vec::new();
     let mut seen_filter = false;
+    let mut explicit_action = false;
     let mut filter = (false, false);
 
     for event in &events {
@@ -368,10 +369,28 @@ fn parse_as(
                     // an explicit component. No URI matching or implicit routing.
                     let simple = match (stack.len(), parent, name.as_str()) {
                         (3, Some("activity"), "intent-filter") => {
-                            !seen_filter && attributes.is_empty()
+                            explicit_action = false;
+                            attributes.is_empty()
                         }
                         (4, Some("intent-filter"), "action" | "category") => {
+                            explicit_action |= name == "action";
                             attributes.len() == 1 && string(attributes, NAME).is_some()
+                        }
+                        (4, Some("intent-filter"), "data") => {
+                            // MIME declarations do not participate in an explicit
+                            // same-UID launch. URI grants and matching stay separate.
+                            let mime = AndroidAttr {
+                                name: "mimeType",
+                                id: 0x0101_0026,
+                            };
+                            attributes.len() == 1
+                                && string(attributes, mime).is_some_and(|v| {
+                                    v.split_once('/').is_some_and(|(kind, subtype)| {
+                                        !kind.is_empty()
+                                            && !subtype.is_empty()
+                                            && !subtype.contains('/')
+                                    })
+                                })
                         }
                         _ => false,
                     };
@@ -591,6 +610,9 @@ fn parse_as(
             Event::End { name } => {
                 if stack.pop().as_deref() != Some(name.as_str()) {
                     return Err(format!("fechamento de `{name}` fora de ordem"));
+                }
+                if name == "intent-filter" && stack.len() == 3 && !explicit_action {
+                    explicit_attrs = None;
                 }
                 match name.as_str() {
                     "intent-filter" if stack.len() == 3 && filter == (true, true) => {
@@ -1014,10 +1036,11 @@ mod tests {
     // A tree element: name, android: attributes, children.
     struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
 
-    const IDS: [(&str, u32); 17] = [
+    const IDS: [(&str, u32); 18] = [
         ("theme", 0x0101_0000),
         ("label", 0x0101_0001),
         ("launchMode", 0x0101_001d),
+        ("mimeType", 0x0101_0026),
         ("configChanges", 0x0101_001f),
         ("parentActivityName", 0x0101_03a7),
         ("icon", 0x0101_0002),
@@ -1494,6 +1517,19 @@ mod tests {
         assert_eq!(info.component.item.label_res, 7);
         assert_eq!(info.parent_activity_name.as_deref(), Some("dev.calc.Home"));
         assert_eq!(info.config_changes, 0x83);
+        let mut filtered = direct();
+        filtered.1.push(("launchMode", V::I(2)));
+        for action in ["android.intent.action.SEND", "android.intent.action.VIEW"] {
+            filtered.2.push(E(
+                "intent-filter",
+                vec![],
+                vec![
+                    E("action", vec![("name", V::S(action))], vec![]),
+                    E("data", vec![("mimeType", V::S("text/*"))], vec![]),
+                ],
+            ));
+        }
+        assert_eq!(project(vec![filtered]).unwrap().unwrap().launch_mode, 2);
         let mut foreign_process = direct();
         foreign_process.1.push(("process", V::S(":other")));
         let mut custom = direct();

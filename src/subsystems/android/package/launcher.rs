@@ -149,6 +149,7 @@ fn project(
                     EXPORTED,
                     ENABLED,
                     LABEL,
+                    LAUNCH_MODE,
                     CONFIG_CHANGES,
                     PARENT_ACTIVITY,
                     THEME,

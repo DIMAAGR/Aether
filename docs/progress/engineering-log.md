@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-21 · Build 104 · [Session admission](../../tasks/062-admissao-apks-terceiros.md) and [Aether Crash](../../tasks/079-launcher-macos.md).** Local evidence-run IDs (20261221) on Apple Silicon. Release 195209.fqBRAEUX, Clippy 195158.pcLrJUu6, 87 passed and 5 ignored 195300.DsNz4dOa, installation controls 195440.s98gMNYw. Native panel with synthetic stack and launcher checks 195231.qxPwrZpI / 195232.FacaeWYC. Signed launcher replacements 195914.xAadk51a / 195914.9WjfUnPO. Isolated QuickCore Calculator presented six frames (195343.4JQJIygZ). Notes reached MainActivity after MIME, singleTask and SQLite settings changes. 195412.h5Fj2eWb presented 34 frames and exited cleanly. 195327.bsuYGoql, 195503.DXqBbHnS and 195610.CV6dFHHX failed on shutdown despite presentation. No differential acceptance or M00 claim.
+
 ### M07 · Initial singleTask intent (21/12/2026)
 
 [AET-062](../../tasks/062-admissao-apks-terceiros.md). Notes stopped verification changed from exit 3 (140436.tP9iHDSQ) to 0 (140632.NbPlTS4h). Stopped controls 8/8 (140636.2rjYz5Uy), launcher 10/10 (140553.qPwBkhHl), alias and intent 1/1 each (140626.CTvn7pbt, 140617.yHt3JuMP). Debug CLI, formatting and Clippy passed (140617.4O1wvirH, 140659.qsvZ53di, 140700.yIhWqMM3). No guest launch.

@@ -14,6 +14,8 @@ fn main() {
     let mac = "src/platforms/macos";
     let dock = format!("{mac}/dock_loading.swift");
     println!("cargo:rerun-if-changed={dock}");
+    let crash = format!("{mac}/crash_report.swift");
+    println!("cargo:rerun-if-changed={crash}");
     let launcher = format!("{mac}/app_launcher.swift");
     println!("cargo:rerun-if-changed={launcher}");
     let status = Command::new("xcrun")
@@ -26,6 +28,7 @@ fn main() {
             "-parse-as-library",
         ])
         .arg(launcher)
+        .arg(crash)
         .arg(&dock)
         .arg("-o")
         .arg(out.join("aether-launcher"))

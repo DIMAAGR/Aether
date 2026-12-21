@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. [AET-062](../../tasks/062-admissao-apks-terceiros.md) · [Aether Crash](../../tasks/079-launcher-macos.md) verificado com pilha sintética.
+
 [AET-062 · Notes 13](../../tasks/062-admissao-apks-terceiros.md) · identidade e vínculo inicial singleTask conferidos no volume parado em 21/12. Reuso, entrada no worker e apresentação pendentes.
 
 [Build 103 · Notes 13](../../tasks/076-execucao-instalada.md) · Listagem com vizinha incompleta, diagnóstico de recibo inválido e recusa pré-execução nos três regimes. Sem promoção de compatibilidade.

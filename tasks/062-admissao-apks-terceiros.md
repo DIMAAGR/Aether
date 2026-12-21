@@ -1,5 +1,7 @@
 # AET-062 — Validar a admissão de APKs de terceiros
 
+Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. [Plano e controles](evidencias/062/prova-instalada-plano.md) · [ADR 094](../docs/decisions/decisoes.md#adr-094--tentativa-de-abertura-por-identidade-da-sessão).
+
 [Build 101 · pasta, launcher e separação da execução](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
 
 [Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.

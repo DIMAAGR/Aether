@@ -312,7 +312,8 @@ impl<'a> Application<'a> {
         inventory: &'a crate::android::package::Inventory,
         apk: &'a [u8],
     ) -> io::Result<Self> {
-        let app = AdmittedApp::from_digest(&inventory.sha256).ok_or(io::ErrorKind::InvalidData)?;
+        let app =
+            AdmittedApp::for_process_digest(&inventory.sha256).ok_or(io::ErrorKind::InvalidData)?;
         if app.package() != inventory.manifest.package
             || inventory.manifest.version_code != Some(app.version())
             || app_info::target_sdk(&inventory.manifest)? != i32::from(app.target_sdk())

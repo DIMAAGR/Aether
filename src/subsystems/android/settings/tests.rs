@@ -166,6 +166,12 @@ fn fresh_user_binds_defaults_and_refuses_unknown_global_values() {
         status(&get(&mut owner, UID, "unmodelled", false)),
         DB_UNSUPPORTED_OPERATION
     );
+    let wal = "sqlite_compatibility_wal_flags";
+    assert!(owner.can_observe_global(UID, wal));
+    assert!(owner.global.get(wal).is_none());
+    let reply = get(&mut owner, UID, wal, true);
+    assert_eq!(status(&reply), 0);
+    assert!(reply.file.is_some());
     assert!(owner.can_observe_global(UID, "animator_duration_scale"));
     assert!(!owner.can_observe_global(UID, "unmodelled"));
     assert!(owner.global.get("animator_duration_scale").is_none());

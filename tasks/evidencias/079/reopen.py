@@ -63,7 +63,7 @@ export AETHER_DOCK_CONTROL=1
                 CFBundleName="DockCheck", CFBundleVersion="1",
                 AetherPackage="dev.aether.dockcheck", AetherCLI=str(receiver))
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-    run("xcrun", "swiftc", "-parse-as-library", mac / "app_launcher.swift",
+    run("xcrun", "swiftc", "-parse-as-library", mac / "app_launcher.swift", mac / "crash_report.swift",
         mac / "dock_loading.swift", "-o", executable)
     run("xcrun", "swiftc", close, "-o", root / "close")
     run("codesign", "--sign", "-", bundle)

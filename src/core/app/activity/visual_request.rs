@@ -114,7 +114,7 @@ fn installed_file(volume: &File, package: &str) -> io::Result<File> {
 }
 
 fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<fs::Metadata> {
-    const MAX: u64 = 16 * 1024 * 1024;
+    const MAX: u64 = crate::android::package::MAX_APK_SIZE;
     let meta = file.metadata()?;
     let owner = volume.metadata()?;
     if !meta.is_file()
@@ -268,6 +268,14 @@ impl InstalledCode {
 
     pub(super) fn check_path(&self, volume: &File, code_path: &str) -> io::Result<()> {
         checked_package_path(volume, code_path, &self.installed, &self.version)
+    }
+
+    pub(super) fn inherit_external_code(&self, command: &mut Command) -> io::Result<()> {
+        if self.app.external() {
+            let fd = process::inherit_private_fd(command, self.installed.try_clone()?.into());
+            command.env("AETHER_HOST_INSTALLED_CODE_FD", fd.to_string());
+        }
+        Ok(())
     }
 
     pub(super) fn app(&self) -> AdmittedApp {

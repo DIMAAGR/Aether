@@ -5,14 +5,16 @@ import AppKit
 @main
 @MainActor
 final class Launcher: NSObject, NSApplicationDelegate {
-    private let session = Process()
+    private var session = Process()
     private var closing = false
     private let loading = DockLoading()
-    private let progress = Pipe()
+    private var progress = Pipe()
     // The only writer belongs to this launcher. EOF requests orderly close,
     // including if the launcher disappears during startup.
-    private let commands = Pipe()
+    private var commands = Pipe()
     private var quitting = false
+    private var outputTask: Task<Void, Never>?
+    private var report = CrashReport(package: "Aether")
 
     static func main() {
         let app = NSApplication.shared
@@ -23,6 +25,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        launch()
+    }
+
+    private func launch() {
         guard let cli = Bundle.main.object(forInfoDictionaryKey: "AetherCLI") as? String,
               cli.hasPrefix("/"),
               let package = Bundle.main.object(forInfoDictionaryKey: "AetherPackage") as? String,
@@ -31,6 +37,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             finish("Reinstale o launcher pelo Aether.")
             return
         }
+        report = CrashReport(package: package)
         session.executableURL = URL(fileURLWithPath: cli)
         session.arguments = ["run", package, "--regime", "quickcore"]
         var environment = ProcessInfo.processInfo.environment
@@ -48,18 +55,23 @@ final class Launcher: NSObject, NSApplicationDelegate {
         loading.begin()
         session.terminationHandler = { [weak self] child in
             let success = child.terminationReason == .exit && child.terminationStatus == 0
-            DispatchQueue.main.async {
-                self?.finish(success ? nil :
-                    "A execução pode estar pendente de admissão. Confira a instalação de \(package) e o diagnóstico na CLI do Aether.")
+            let status = child.terminationStatus
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.outputTask?.value
+                self.finish(success ? nil : self.report.message ?? "\(package) encerrou com código \(status).")
             }
         }
         do {
             try session.run()
             let output = progress.fileHandleForReading
-            Task { [weak self] in
+            outputTask = Task { [weak self] in
                 do {
-                    for try await line in output.bytes.lines where line == "AETHER_FIRST_FRAME" {
-                        self?.loading.end()
+                    for try await line in output.bytes.lines {
+                        self?.report.receive(line)
+                        if line == "AETHER_FIRST_FRAME" {
+                            self?.loading.end()
+                        }
                     }
                 } catch {
                     self?.loading.end()
@@ -91,12 +103,17 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private func finish(_ message: String?) {
         loading.end()
         closing = true
-        if let message {
-            let alert = NSAlert()
-            alert.messageText = "O Aether não conseguiu abrir o aplicativo."
-            alert.informativeText = message
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+        if let message, !quitting {
+            report.message = message
+            if report.show() {
+                session = Process()
+                commands = Pipe()
+                progress = Pipe()
+                outputTask = nil
+                closing = false
+                launch()
+                return
+            }
         }
         if quitting {
             NSApp.reply(toApplicationShouldTerminate: true)

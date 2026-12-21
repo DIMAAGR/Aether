@@ -35,10 +35,11 @@ pub fn preflight(path: &Path) -> Result<Preflight, (FailureClass, String)> {
 
 pub(super) fn preflight_bytes(bytes: &[u8]) -> Result<Preflight, (FailureClass, String)> {
     if bytes.len() as u64 > visual::SOURCE_LIMIT {
-        return Err((FailureClass::Rejected, "arquivo maior que 16 MiB".into()));
+        return Err((
+            FailureClass::Rejected,
+            "APK acima do limite de inspeção".into(),
+        ));
     }
-    let (inventory, checks) =
-        doctor::check_bytes(bytes).map_err(|error| (FailureClass::Rejected, error.to_string()))?;
     let signature = signature::verify_bytes(bytes).map_err(|error| {
         let class = match &error {
             signature::SignatureError::Rejected(_) => FailureClass::Rejected,
@@ -46,6 +47,15 @@ pub(super) fn preflight_bytes(bytes: &[u8]) -> Result<Preflight, (FailureClass, 
         };
         (class, error.to_string())
     })?;
+    verified_profile(bytes, signature)
+}
+
+pub(super) fn verified_profile(
+    bytes: &[u8],
+    signature: signature::VerifiedSignature,
+) -> Result<Preflight, (FailureClass, String)> {
+    let (inventory, checks) =
+        doctor::check_bytes(bytes).map_err(|error| (FailureClass::Rejected, error.to_string()))?;
     // Explicitly bind the two independent interpretations of the snapshot.
     if signature.sha256 != inventory.sha256 {
         return Err((

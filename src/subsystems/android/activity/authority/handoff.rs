@@ -290,9 +290,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut info = if self.window_drawn {
             packages.own_activity(&bind.info, &class)
         } else {
-            packages.private_activity(&bind.info, &class)
+            packages.initial_destination(&bind.info, &class)
         }
         .map_err(|e| unanswered(e.to_string()))?;
+        if info.launch_mode == 2 {
+            // ActivityStarter.computeLaunchingTaskFlags, before the first
+            // window and with no other instance in the private task.
+            intent.flags |= 0x1000_0000; // FLAG_ACTIVITY_NEW_TASK
+        }
         scope_affinity(&mut info, bind.info.uid);
         intent.component = Some((package, class));
         let mut launch = Box::new(first.clone());
