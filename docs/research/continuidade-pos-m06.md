@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bf · Dois controles da Calculator no executor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). D preparada, não executada. Menu e conversor observados em C continuam sem aceite. Prosseguir por operação nas fachadas G10.2 sem demanda artificial.
+
 20/12 · **G11.13f · Crescimento dos índices de namespaces e corpus**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Etapa C. 787 unitários, 22 ignorados. Confirmar o AppSearch em D. Próxima atividade independente é acoplar os controles separados de menu e retorno da Calculator ao executor.
 
 20/12 · [Build 87](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.10. Etapa C, 66/86. Coletas da Calculator distintas de D. Próximo recorte G11.13f no índice de namespaces do servidor de referência. Manter a restrição de prioridade.

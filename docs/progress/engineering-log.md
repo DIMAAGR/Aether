@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Run Calculator popup and Activity checks as independent batch cases (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Two independent QuickCore cases now check the Calculator popup and Activity round trip. 43 local controls and 14 batch tests passed. Neither shortened diagnostic qualifies as a functional pass.
+
 ### AET-169 · Back growing Icing trie arrays only after verified file extension (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Restricted managed Icing trie mappings to the two document mappers and verified file growth. Release library tests passed (787, 22 ignored). Both Clippy profiles passed after replacing calls newer than Rust 1.85. AppSearch startup remains unverified.

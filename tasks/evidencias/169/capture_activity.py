@@ -97,6 +97,15 @@ def launches(lines, *, picker=False):
     return found
 
 
+def modal_frame(line):
+    receipt = re.fullmatch(r"panel receipt=(\d+) alpha=(\S+) time=(\S+)", line)
+    if receipt and 0 < float(receipt[2]) <= 1 and float(receipt[3]) > 0:
+        serial = int(receipt[1])
+        if 1 << 61 < serial < 1 << 62:
+            return serial + (1 << 62)
+    return None
+
+
 def menu_presented(output):
     # Modal serials carry both the panel and modal bits. Require the same
     # serial in the presenter's receipt and the snapshot after our tap.
@@ -110,12 +119,7 @@ def menu_presented(output):
     for i in range(taps[0] + 1, len(lines)):
         line = lines[i]
         if line.startswith("panel receipt="):
-            active = None
-            receipt = re.fullmatch(r"panel receipt=(\d+) alpha=(\S+) time=(\S+)", line)
-            if receipt and 0 < float(receipt[2]) <= 1 and float(receipt[3]) > 0:
-                serial = int(receipt[1])
-                if 1 << 61 < serial < 1 << 62:
-                    active = serial + (1 << 62)
+            active = modal_frame(line)
         if active and line == f"script panel frame={active}" and i + 2 < len(lines):
             return (lines[i + 1].startswith(f"script step=5 snapshot=menu frame={active} ")
                     and lines[i + 2].startswith("script complete steps=6 "))
@@ -160,6 +164,17 @@ def return_image(output):
             and frames[4] == frames[5] and frames[7] == frames[8] and frames[10] == frames[11])
 
 
+def run_session(path, command, env):
+    with (path / "stdout.log").open("wb") as out, (path / "stderr.log").open("wb") as err:
+        result = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err, env=env)
+    (path / "exit.txt").write_text(str(result.returncode) + "\n")
+    result.check_returncode()
+    sessions = batch.sessions(path)
+    if len(sessions) != 2 or not (sessions[1] / "authority.stderr").is_file():
+        raise RuntimeError("missing reference session")
+    return sessions
+
+
 def collect(path, picker=False, menu=False, direct=False, back=False):
     path.mkdir(mode=0o700)
     interactive = picker or menu or back
@@ -189,13 +204,7 @@ def collect(path, picker=False, menu=False, direct=False, back=False):
             env["AETHER_BINDER_COUNT"] = "1"
         else:
             env["AETHER_BINDER_CAPTURE"] += ";android.view.IWindowSession:2,4,6,10"
-    with (path / "stdout.log").open("wb") as out, (path / "stderr.log").open("wb") as err:
-        result = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err, env=env)
-    (path / "exit.txt").write_text(str(result.returncode) + "\n")
-    result.check_returncode()
-    sessions = batch.sessions(path)
-    if len(sessions) != 2 or not (sessions[1] / "authority.stderr").is_file():
-        raise RuntimeError("missing reference session")
+    sessions = run_session(path, command, env)
     if direct:
         output = (sessions[1] / "preview.stdout").read_text()
         verify = return_image if back else menu_presented if menu else picker_image
