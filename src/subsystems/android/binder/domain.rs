@@ -1687,14 +1687,19 @@ fn settings_request(
     let Ok((method, tail)) = settings_method(bytes) else {
         return false;
     };
-    method == "GET_global"
-        || (hosted
-            && matches!(client, FixturePrincipal::VisualProbe(_))
+    if method == "GET_global" {
+        return true;
+    }
+    if hosted {
+        return matches!(client, FixturePrincipal::VisualProbe(_))
             && method == "LIST_config"
-            && crate::android::settings::tracked_config_request(tail))
-        || (!hosted
-            && (matches!(method.as_str(), "GET_secure" | "GET_system")
-                || (matches!(client, FixturePrincipal::VisualProbe(_)) && method == "LIST_config")))
+            && crate::android::settings::tracked_config_request(tail);
+    }
+    matches!(method.as_str(), "GET_secure" | "GET_system")
+        || (method == "LIST_config"
+            && (matches!(client, FixturePrincipal::VisualProbe(_))
+                || (matches!(client, FixturePrincipal::ActivityProbe)
+                    && crate::android::settings::tracked_textclassifier_request(tail))))
 }
 
 // IContentProvider.call writes AttributionSourceState as a sized Parcelable
@@ -1745,10 +1750,15 @@ fn generation_access_requires_the_provider_read_contract() {
     let valid = request("settings", "GET_global", 8);
     let listing = request("settings", "LIST_config", 8);
     assert!(reference(&listing, true));
-    for (prefix, track, allowed) in [
-        ("autofill/", true, true),
-        ("runtime/", false, false),
-        ("private/", true, false),
+    for (prefix, track, allowed, activity_allowed) in [
+        ("autofill/", true, true, false),
+        ("runtime/", true, true, false),
+        ("runtime/", false, false, false),
+        ("private/", true, false, false),
+        ("textclassifier/", true, true, true),
+        ("device_config_overrides/", true, true, true),
+        ("textclassifier/", false, false, false),
+        ("device_config_overrides/", false, false, false),
     ] {
         let mut w = Writer::default();
         w.bytes.extend_from_slice(&listing);
@@ -1762,8 +1772,45 @@ fn generation_access_requires_the_provider_read_contract() {
         write(&mut w, extras);
         let granted = |bytes: &[u8]| settings_request(client, owner, SETTINGS_NODE, 21, 0, bytes);
         assert_eq!(granted(&w.bytes), allowed);
+        assert_eq!(reference(&w.bytes, false), activity_allowed);
+        for role in [HomeProbe, SystemUi, Shell] {
+            assert!(!settings_request(role, SystemServer, 1, 21, 0, &w.bytes));
+        }
+        assert!(!settings_request(
+            ActivityProbe,
+            Keystore,
+            1,
+            21,
+            0,
+            &w.bytes
+        ));
+        assert!(!settings_request(
+            ActivityProbe,
+            owner,
+            SETTINGS_NODE,
+            21,
+            0,
+            &w.bytes
+        ));
+        assert!(!settings_request(
+            ActivityProbe,
+            SystemServer,
+            1,
+            20,
+            0,
+            &w.bytes
+        ));
+        assert!(!settings_request(
+            ActivityProbe,
+            SystemServer,
+            1,
+            21,
+            super::parcel::ONE_WAY,
+            &w.bytes
+        ));
         w.i32(0);
         assert!(!granted(&w.bytes));
+        assert!(!reference(&w.bytes, false));
     }
     assert!(!reference(&listing, false));
     assert!(reference(&valid, false));

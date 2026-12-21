@@ -1,0 +1,202 @@
+"""Own historical ActivityProbe service queries, on the dedicated reference or LAB."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import secrets
+import struct
+import subprocess
+import sys
+import time
+
+from probe_apk import ROOT, SDK, batch, suite_store
+from parcel_read_reference import string16
+from uimode_reference import parcel_tail
+from appsearch_activity import PACKAGE, COMPONENT, EXPECTED, require
+
+WORK = ROOT / "target/differential"
+CLIENT = WORK / "aet169-services-own-client"
+PINS = {name: digest for digest, name in map(str.split,
+        (ROOT / "tests/fixtures/activity-probe-services/sha256.lock").read_text().splitlines())}
+PIN = PINS["signed"]
+INSTALLER_PIN = "9c0cfcf6ac736a097e678008a931e1162f04f2bb25dbc68c4e007a7b948d7ec9"
+HERE = ROOT / "tests/differential"
+sys.path.insert(0, str(HERE))
+from m05_suite import BOUNDARY, CHECK, FLAGS, command, custody, prepare_args
+
+QUERIES = (
+    "notification|permission=-1|enabled=false|importance=0|absent=true|channels=0",
+    "uimode|type=1|night=1|contrast=0.0|configuration=17",
+    "search|absent=true",
+    "power|save=false|locationMode=0",
+    "text|defaultNoOp=false|selection=true|restored=true",
+)
+
+
+def report(text, pid):
+    require(not any(pattern.search(line.encode()) for line in text.splitlines() for _, pattern in batch.FATAL), "fatal app log")
+    events = list(re.finditer(rf"^\S+ +\S+ +{pid} +\d+ I AetherActivityProbe *: (.*)$", text, re.M))
+    rows = list(re.finditer(rf"^\S+ +\S+ +{pid} +\d+ I AetherServicesProbe *: (.*)$", text, re.M))
+    errors = re.findall(rf"^\S+ +\S+ +{pid} +\d+ E AetherServicesProbe *: (.*)$", text, re.M)
+    observations = tuple(row[1] for row in rows)
+    require([row[1] for row in events] == EXPECTED, "own lifecycle differs")
+    require(all(events[3].start() < row.start() < events[4].start() for row in rows), "query outside resumed Activity")
+    if errors or observations != QUERIES:
+        print(f"PID {pid} observed {observations}, errors {errors}", flush=True)
+        raise ValueError("SDK query contract differs from reference")
+    print(f"PID {pid} · five SDK query groups verified", flush=True)
+    return observations
+
+
+
+def query_wire_contract():
+    notification = "android.app.INotificationManager"
+    ui = "android.app.IUiModeManager"
+    search = "android.app.ISearchManager"
+    power = "android.os.IPowerManager"
+    pkg = string16(PACKAGE)
+    zero = bytes(4)
+    one = struct.pack("<i", 1)
+    return {
+        (notification, "20"): (pkg, zero * 2),
+        (notification, "21"): (pkg, zero * 2),
+        (notification, "43"): (pkg + zero + pkg + string16("aether.own.missing"), zero * 2),
+        (notification, "48"): (pkg + pkg + zero, zero + one + zero),
+        (ui, "27"): (b"", zero * 2),
+        (ui, "5"): (b"", zero + one),
+        (ui, "7"): (b"", zero + one),
+        (search, "1"): (one + pkg + string16(PACKAGE + ".ProbeActivity"), zero * 2),
+        (power, "20"): (b"", zero * 2),
+        (power, "21"): (one, zero + one + zero * 4 + struct.pack("<f", 0.5)),
+    }
+
+
+def verify_query_wire(text):
+    contract = query_wire_contract()
+    requests, replies, seen, all_requests = {}, set(), [], set()
+    for line in text.splitlines():
+        if not line.startswith("binder-capture "):
+            continue
+        items = [part.split("=", 1) for part in line.split()[1:]]
+        fields = dict(items)
+        require(len(fields) == len(items), "duplicate capture field")
+        key = fields["id"]
+        if fields["dir"] == "request":
+            require(key not in all_requests, "replayed capture request")
+            all_requests.add(key)
+            operation = fields["interface"], fields["code"]
+            if operation not in contract:
+                continue
+            require(fields["sender"] == PACKAGE and fields["target"] == "system_server", "wrong query identity")
+            require(key not in requests and fields["objects"] == "-", "ambiguous query request")
+            tail, reply = contract[operation]
+            require(parcel_tail(fields["hex"], operation[0]) == tail, "query arguments differ")
+            requests[key] = reply
+            seen.append(operation)
+        elif key in requests:
+            require(fields["dir"] == "reply" and key not in replies and fields["status"] == "0"
+                    and fields["objects"] == "-" and bytes.fromhex(fields["hex"]) == requests[key],
+                    "query reply differs")
+            replies.add(key)
+    require(seen == list(contract) and replies == requests.keys(), "incomplete or reordered query capture")
+    return len(replies)
+
+def reference(path):
+    path.mkdir(mode=0o700)
+
+    def run(label, *argv):
+        with (path / (label + ".stdout")).open("xb") as out, (path / (label + ".stderr")).open("xb") as err:
+            result = subprocess.run(argv, cwd=ROOT, stdout=out, stderr=err, timeout=45)
+        (path / (label + ".exit")).write_text(str(result.returncode) + "\n")
+        result.check_returncode()
+        return (path / (label + ".stdout")).read_text()
+
+    ref = HERE / "reference.sh"
+    run("reference", ref, "check")
+    serial = run("serial", ref, "serial").strip()
+    require(re.fullmatch(r"emulator-\d+", serial), "no dedicated reference")
+    adb = (SDK / "platform-tools/adb", "-s", serial)
+    if run("absent", *adb, "shell", "pm", "list", "packages", "-u", PACKAGE).strip():
+        raise batch.Blocked("Activity Probe preexists on reference")
+    require("Success" in run("install", *adb, "install", "--no-streaming", CLIENT / "activity-probe.apk").splitlines(), "fixture install failed")
+    try:
+        start = run("start", *adb, "shell", "am", "start", "-W", "-n", COMPONENT,
+                    "-a", PACKAGE + ".RUN", "-d", "aether-probe://activity/open", "--es", "probe", "first")
+        require("Status: ok" in start, "Activity start not accepted")
+        pid = int(run("pid", *adb, "shell", "pidof", PACKAGE).strip())
+        require(pid > 0, "invalid own process")
+        for attempt in range(40):
+            text = run(f"log-{attempt}", *adb, "logcat", "--pid=" + str(pid), "-d", "-v", "threadtime")
+            if "destroy finishing=true" in text:
+                report(text, pid)
+                break
+            require(not any(pattern.search(line.encode()) for line in text.splitlines() for _, pattern in batch.FATAL), "fatal reference log")
+            time.sleep(0.25)
+        else:
+            raise ValueError("missing Activity destruction")
+    finally:
+        require("Success" in run("uninstall", *adb, "uninstall", PACKAGE).splitlines(), "fixture removal failed")
+
+
+def hosted(path, store, query_capture=False):
+    path.mkdir(mode=0o700)
+    require(not store.exists(), "fresh own fixture volume expected")
+    provision = [sys.executable, HERE / "binder-domain.py", *(ROOT / "src/core/app/activity.args").read_text().split(),
+                 "--logs", path / "provision/logs", "--keystore", "create", "--user-store", store,
+                 "--window-manager-boundary", BOUNDARY, "--install-activity", CLIENT, PIN]
+    command(path / "provision", provision, FLAGS)
+    initial = custody(store)
+    secure = store / "data/system/users/0/settings_secure.xml"
+    for n in range(3):
+        previous = secure.read_bytes()
+        case = path / f"prepare-{n}"
+        command(case, prepare_args(case, store, CLIENT, PIN), FLAGS)
+        require(custody(store) == initial and not (case / "logs/activity-probe.stdout").exists(), "prepare identity or unexpected app launch")
+        if previous == secure.read_bytes():
+            break
+    else:
+        raise ValueError("unstable preparation")
+    case = path / "direct"
+    capture = ["AETHER_TEST_BINDER_CAPTURE=android.ui.ISurfaceComposer:8"]
+    if query_capture:
+        capture = ["AETHER_TEST_BINDER_CAPTURE_ACTIVITY_ONLY=1",
+                   "AETHER_TEST_BINDER_CAPTURE=android.app.INotificationManager:20,21,43,48;"
+                   "android.app.IUiModeManager:1,5,7,27;android.app.ISearchManager:1;"
+                   "android.os.IPowerManager:20,21;android.content.IContentProvider:21"]
+    args = ["env", *capture,
+            sys.executable, HERE / "binder-domain.py", *(ROOT / "src/core/app/activity.args").read_text().split(),
+            "--logs", case / "logs", "--reopen-users", "--keystore", "reopen", "--user-store", store,
+            "--window-manager-boundary", BOUNDARY, "--launch-mode", "direct", "--launch-activity", CLIENT, PIN]
+    command(case, args, FLAGS + ("FIRST_USE",))
+    require(custody(store) == initial, "fixture volume owner changed")
+    logs = case / "logs"
+    CHECK(logs / "activation.jsonl", "normal", True, "direct")
+    events = [json.loads(line) for line in (logs / "activation.jsonl").read_text().splitlines()]
+    pid, = [e["pid"] for e in events if e["event"] == "worker.activity-probe.started"]
+    report((logs / "activity-probe.stderr").read_text(), pid)
+    require(not batch.fatal(case), "fatal hosted case")
+    if query_capture:
+        print(f"{verify_query_wire((logs / 'authority.stderr').read_text())} own read-only wire pairs verified", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("reference", "hosted"))
+    parser.add_argument("--query-capture", action="store_true", help="capture only the own historical Activity SDK queries")
+    args = parser.parse_args()
+    if args.query_capture and args.mode != "hosted":
+        parser.error("query capture requires the own hosted volume")
+    require(hashlib.sha256((CLIENT / "activity-probe.apk").read_bytes()).hexdigest() == PIN, "signed fixture differs")
+    if args.mode == "hosted":
+        require(hashlib.sha256((CLIENT / "classes.dex").read_bytes()).hexdigest() == INSTALLER_PIN, "installer client differs")
+    directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
+    store = WORK / ("aet169-services-volume-" + directory.name)
+    def collect(path):
+        (path.parent / ".keep").write_text("AET-169 own ActivityProbe SDK service queries\n")
+        if args.mode == "reference":
+            reference(path)
+        else:
+            hosted(path, store, args.query_capture)
+    case = batch.Case("services-activity-" + args.mode, "AET-169", "Own historical ActivityProbe SDK service queries", collect)
+    sys.exit(batch.run([[case]], directory, workers=1))

@@ -19,12 +19,16 @@ const MAX_CAPTURES: u64 = 512;
 pub(super) struct ReferenceCapture {
     selected: BTreeMap<String, Vec<u32>>,
     next: AtomicU64,
+    activity_only: bool,
 }
 
 impl ReferenceCapture {
     pub(super) fn enabled() -> Option<Box<Self>> {
         let spec = std::env::var("AETHER_TEST_BINDER_CAPTURE").ok()?;
-        Self::parse(&spec).map(Box::new)
+        let mut capture = Self::parse(&spec)?;
+        capture.activity_only = std::env::var_os("AETHER_TEST_BINDER_CAPTURE_ACTIVITY_ONLY")
+            .is_some_and(|value| value == "1");
+        Some(Box::new(capture))
     }
 
     fn parse(spec: &str) -> Option<Self> {
@@ -53,6 +57,7 @@ impl ReferenceCapture {
         (!selected.is_empty() && selected.len() <= MAX_SELECTED).then_some(Self {
             selected,
             next: AtomicU64::new(1),
+            activity_only: false,
         })
     }
 
@@ -65,6 +70,9 @@ impl ReferenceCapture {
         objects: &[u64],
         code: u32,
     ) -> Option<u64> {
+        if self.activity_only && !matches!(sender, FixturePrincipal::ActivityProbe) {
+            return None;
+        }
         let descriptor = Reader::new(bytes).descriptor().ok()?;
         if !self.selected.get(&descriptor)?.contains(&code) {
             return None;
@@ -116,6 +124,34 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::subsystems::android::binder::wire::Writer;
+
+    #[test]
+    fn scoped_capture_records_only_the_own_historical_activity() {
+        use FixturePrincipal::*;
+        let mut capture = ReferenceCapture::parse("android.content.IContentProvider:21").unwrap();
+        capture.activity_only = true;
+        let mut request = Writer::default();
+        request.interface("android.content.IContentProvider");
+        assert!(
+            capture
+                .request(SystemServer, SystemServer, &request.bytes, &[], 21)
+                .is_none()
+        );
+        assert!(
+            capture
+                .request(HomeProbe, SystemServer, &request.bytes, &[], 21)
+                .is_none()
+        );
+        assert_eq!(
+            capture.request(ActivityProbe, SystemServer, &request.bytes, &[], 21),
+            Some(1)
+        );
+        assert!(
+            capture
+                .request(ActivityProbe, SystemServer, &request.bytes, &[], 20)
+                .is_none()
+        );
+    }
 
     #[test]
     fn selection_is_strict_and_bounded() {

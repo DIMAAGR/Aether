@@ -131,9 +131,20 @@ fn config_request(extras: &[(String, bundle::Value)]) -> Option<(&str, bool)> {
     Some((prefix?, tracking))
 }
 
-pub(crate) fn tracked_config_request(mut input: Reader<'_>) -> bool {
+fn tracked_config_request_for(mut input: Reader<'_>, allows: impl FnOnce(&str) -> bool) -> bool {
     matches!(input.nullable_string(), Ok(None))
-        && matches!(bundle::read(&mut input),Ok(Some(extras)) if input.is_empty() && matches!(config_request(&extras),Some((_,true))))
+        && matches!(bundle::read(&mut input), Ok(Some(extras)) if input.is_empty()
+            && matches!(config_request(&extras), Some((prefix, true)) if allows(prefix)))
+}
+
+pub(crate) fn tracked_config_request(input: Reader<'_>) -> bool {
+    tracked_config_request_for(input, |_| true)
+}
+
+pub(crate) fn tracked_textclassifier_request(input: Reader<'_>) -> bool {
+    tracked_config_request_for(input, |prefix| {
+        matches!(prefix, "textclassifier/" | OVERRIDES)
+    })
 }
 
 impl SettingsAuthority {

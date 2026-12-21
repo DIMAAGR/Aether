@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Historical own SDK consumer, five read contracts (21/12/2026)
+
+[R5](../../tasks/evidencias/169/consumidores-g10.md#r5--consumidor-próprio-histórico-de-consultas-sdk-sem-janela-host-planejamento-2112) API35 reference `050025.Dd7NJU4h` and historical SystemServer `051526.imykEpjf` both 1/1, pinned same own APK, all five SDK groups and seven lifecycle events equal. Diagnostic reproduced denied generation region reply/fatal; restricted tracked DeviceConfig request classification to the two observed prefixes for ActivityProbe. Both accepted replies and 42 reaped/zero SIGKILL/fatal. Domain 1/1, settings 9/9, capture 3/3, both Clippy and release, Python 3/3, ten no-object pairs replayed. Preserved failed lots; QuickCore/catalog consumer pending.
+
 ### AET-144 · Private COW on read-only regular backing (21/12/2026)
 
 [Owned APFS control](../../tasks/evidencias/144/projecao-vm.md#quarto-recorte-de-2112--cow-de-artefato-regular-somente-leitura-planejamento) `051111.UdTCGnNo` passed all four previous cases plus the COW control. Shared writable mmap and mprotect denied with EACCES, two private writes created two private resident pages; source bytes, identity, surviving and reopened readers unchanged. No production projection or footprint claim.
