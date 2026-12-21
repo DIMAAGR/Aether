@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-157 E6](../../tasks/evidencias/157/power-denial.md#e6--interrupção-viva-e-reabertura-planejamento-2112). Owned historical SystemServer interruption during original AppOps shutdown and reopening the same volume passed 1/1, pinned lot 20261221-091205-a70e6c9076. 42 workers collected in each case; expected managed SIGKILL, no power publication in the negative case, eight SDK observations and clean drain in the reopen. The first negative lot failed independently on LMKD reconnect and remains preserved. Shutdown parser 6/6, activity parser 5/5, both Clippy profiles passed. Integrated visual and M00 pending.
+
 ### AET-157 · Live Shell denial of session power command (21/12/2026)
 
 [Owned property domain](../../tasks/evidencias/157/power-denial.md) `060106.2RYcga4Q` 1/1, Shell status0x24, private 128 KiB area byte-identical, original manager remained alive until planned retirement, broker exit0. Separate diagnostic ELF and unchanged original probe pin after preliminary digest rejection; both Clippy profiles and shutdown parser passed. ShutdownThread interruption/reopen pending.
