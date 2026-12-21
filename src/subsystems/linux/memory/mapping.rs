@@ -44,12 +44,17 @@ pub(in crate::subsystems::linux) enum IndexFormat {
     Wal,
     Icing,
     EmptyIcingHeader,
-    IcingArray { backed: u64 },
+    IcingArray {
+        backed: u64,
+        requested: u64,
+        max_file: u64,
+    },
 }
 
 /// One admitted shared writable index view. Every fragment keeps the
 /// volume writer lease until the last fragment goes away. For a growing
-/// array, end bounds the reservation and shrink is forbidden at any size.
+/// array, end bounds the page-rounded reservation, the format bounds the
+/// separate file growth, and shrink is forbidden at any size.
 #[derive(Debug)]
 pub(in crate::subsystems::linux) struct IndexPin {
     pub(in crate::subsystems::linux) format: IndexFormat,

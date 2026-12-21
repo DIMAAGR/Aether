@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Bounded lite lexicon mapping on the existing AppSearch volume grant (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The observed r1 lite lexicon maps an unaligned raw extent and grows the file by element units. The existing writer lease bounds the rounded mapping separately from file growth without exposing adjacent pages, including reopen. Five focused index controls, combined 818 passed/25 ignored, both Clippy profiles passed (231723.oMSrOWYT, 231811.GBFXzTmm, 231814.fpsRnYDF, 231827.oZ4kUTg3). The managed reference remains pending a subsequent directed collection.
+
+### AET-062 · Build 92 installed-identity verification (20/12/2026)
+
+[CLI evidence](../../tasks/evidencias/062/identidade-instalacao-c.md#build-92--prova-cli-integrada-dos-recortes-3a-e-3b). The two owned package identities stay pending admission in separate volumes. The nine-case reauthentication and native Settings origin batch and the seven-case selective install regression passed. Legacy metadata, conflicting Settings files, altered origin and identity collisions remain refused. No guest app was started.
+
 ### AET-169 · Experimental build 92 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.15 build 92. Build 92 contains the experimental scoped QoS capability, with the existing AET-030 negative fixture and two concurrent scheduler sessions preserved. The AET-062 receipt and stopped-package verification are included. 817 unit tests passed and 25 ignored, Clippy both profiles, CLI, dashboard and counter audit succeeded. The screen remains busy for the directed before/after benchmark; no new valid performance series claimed.

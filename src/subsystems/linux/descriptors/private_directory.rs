@@ -1780,6 +1780,101 @@ mod module_state_tests {
     }
 
     #[test]
+    fn search_index_lite_trie_keeps_mapping_and_growth_extents_distinct() {
+        use crate::subsystems::linux::memory::AddressSpace;
+        const DIR: &str = "system_ce/0/appsearch/icing/index_dir/idx";
+        const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
+        let (root, mut table, _) = search_volume_for(DIR);
+        let mut space = AddressSpace::new();
+        let open = |table: &mut Descriptors, name: &str| {
+            let fd = table
+                .volume_open(format!("/data/{DIR}/{name}").as_bytes(), 0x42, 0o600)
+                .unwrap()
+                .unwrap();
+            assert!(fd >= 3);
+            fd as i32
+        };
+        let map = |space: &mut AddressSpace, table: &mut Descriptors, fd: i32, len| {
+            space
+                .map([0, len, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+                .unwrap()
+        };
+        let header = open(&mut table, "lite.lexicon.h");
+        assert_eq!(table.volume_truncate(header, PAGE as i64), Some(0));
+        assert!(table.recovery_mapping(header).is_none());
+        table.grant_search_index().unwrap();
+        let view = map(&mut space, &mut table, header, PAGE);
+        assert!(view > 0);
+        assert_eq!(space.munmap([view as u64, PAGE, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.close(header), 0);
+
+        for name in ["main.lexicon.h", "lite.lexicon.deleted", "lite.lexicon.nn"] {
+            let fd = open(&mut table, name);
+            assert_eq!(table.volume_truncate(fd, PAGE as i64), Some(0));
+            assert!(table.recovery_mapping(fd).is_none());
+            assert_eq!(table.close(fd), 0);
+        }
+
+        // The unaligned lengths come from the original r1 lite.lexicon
+        // header observed on build 91, independently of the Rust formula.
+        for (suffix, requested, mapped, max_file) in [
+            ("n", 3_961_248, 3_964_928, 3_997_696),
+            ("x", 3_961_248, 3_964_928, 3_997_696),
+            ("s", 5_070_397, 5_079_040, 5_079_040),
+        ] {
+            let fd = open(&mut table, &format!("lite.lexicon.{suffix}"));
+            assert_eq!(map(&mut space, &mut table, fd, requested - 1), -22);
+            assert_eq!(map(&mut space, &mut table, fd, mapped), -22);
+            let view = map(&mut space, &mut table, fd, requested);
+            assert!(view > 0);
+            let view = view as u64;
+            assert!(!space.accessible(view as usize, 1, true).unwrap());
+            let key = table.resized_search_array(fd).unwrap();
+            assert_eq!(table.volume_truncate(fd, PAGE as i64), Some(0));
+            space.materialize_array(key, PAGE).unwrap();
+            assert!(
+                space
+                    .accessible(view as usize, PAGE as usize, true)
+                    .unwrap()
+            );
+            assert!(!space.accessible((view + PAGE) as usize, 1, false).unwrap());
+            assert_eq!(
+                table.volume_truncate(fd, (max_file + PAGE) as i64),
+                Some(-16)
+            );
+            assert_eq!(table.volume_truncate(fd, max_file as i64), Some(0));
+            space.materialize_array(key, max_file).unwrap();
+            assert!(
+                space
+                    .accessible(view as usize, mapped as usize, true)
+                    .unwrap()
+            );
+            assert_eq!(space.msync_probe([view, mapped, 4, 0, 0, 0]), Ok(0));
+            assert_eq!(
+                space.msync_probe([view, mapped + PAGE, 4, 0, 0, 0]),
+                Ok(-12)
+            );
+            assert_eq!(
+                table.volume_truncate(fd, mapped as i64 - PAGE as i64),
+                Some(-16)
+            );
+
+            let reopened = map(&mut space, &mut table, fd, requested);
+            assert!(reopened > 0);
+            assert!(
+                space
+                    .accessible(reopened as usize, mapped as usize, true)
+                    .unwrap()
+            );
+            assert_eq!(space.munmap([view, mapped, 0, 0, 0, 0]), Ok(0));
+            assert_eq!(space.munmap([reopened as u64, mapped, 0, 0, 0, 0]), Ok(0));
+            assert_eq!(table.volume_truncate(fd, 0), Some(0));
+            assert_eq!(table.close(fd), 0);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn search_index_grows_from_the_end_and_reopens_both_views() {
         use crate::platforms::memory::copy;
         use crate::subsystems::linux::memory::AddressSpace;

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.13g** [lite lexicon](../../tasks/evidencias/169/hibrido-g11.md), C implementada e cinco controles, lote 818/25 e Clippy aprovados. Recoleta gerenciada pendente enquanto mantenedor usa build92. Próximo recorte em investigação: input de TYPE_APPLICATION_SUB_PANEL na referência (surfaceInset não zero, configuração e região originadas do WMS) em android.anim; não alargar allowlist antes de reproduzir a autorização e transformação upstream.
+
 20/12 · [Build 92](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.15. Etapa C, 66/86. G10.3ak disponível experimentalmente, AET030 aprovado, AET062 3B aguardando prova CLI dirigida. A coleta do benchmark antes/depois está pendente por tela ocupada; continuar G11 e 3C.
 
 20/12 · **AET-062 3A/3B**. [Identidade](../../tasks/evidencias/062/identidade-instalacao-c.md), [plano de contratos](../../tasks/evidencias/062/contratos-vinculo-plano.md). Recibo AETP2 vincula identidade, origem fresh-r1; --verify reautentica instalação parada e projeta Settings sem worker. Recibo AETP1 permanece legível e sem nova origem autenticada. Lote combinado e Clippy aprovados. Prova CLI build92 pendente; 3C segue preparação de contratos de vínculo e divergência de registro de permissões da imagem.

@@ -113,13 +113,16 @@ impl AddressSpace {
                     }
                     let backed = match pin.format {
                         IndexFormat::EmptyIcingHeader => 0,
-                        IndexFormat::IcingArray { backed } => backed,
+                        IndexFormat::IcingArray { backed, .. } => backed,
                         _ => pin.end,
                     };
                     let pending = backed < pin.end;
-                    if (pending || matches!(pin.format, IndexFormat::IcingArray { .. }))
-                        && (offset != 0 || len != pin.end)
-                    {
+                    let exact = match pin.format {
+                        IndexFormat::IcingArray { requested, .. } => Some(requested),
+                        _ if pending => Some(pin.end),
+                        _ => None,
+                    };
+                    if exact.is_some_and(|expected| offset != 0 || len != expected) {
                         return Ok(-EINVAL);
                     }
                     // SQLite maps its WAL index one region at a time.
@@ -682,15 +685,18 @@ impl AddressSpace {
             else {
                 continue;
             };
-            if *key != inode
-                || !matches!(pin.format, IndexFormat::IcingArray { .. })
-                || length <= backed
-            {
+            let IndexFormat::IcingArray { max_file, .. } = pin.format else {
+                continue;
+            };
+            if *key != inode || length <= backed {
                 continue;
             }
-            if length > pin.end || length % PAGE_SIZE as u64 != 0 {
+            if length > max_file || length % PAGE_SIZE as u64 != 0 {
                 return Err(Pending("extensão inválida do índice de pesquisa"));
             }
+            // The final growth unit may be larger than the VMA. Only pages
+            // in the original mapping may be materialized.
+            let length = length.min(pin.end);
             // A partial unmap may have split this view. Offsets are file
             // relative, so a removed or replaced page is never protected.
             let first = backed.saturating_sub(*offset) as usize;
