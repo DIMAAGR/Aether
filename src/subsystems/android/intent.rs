@@ -69,6 +69,12 @@ impl Intent {
         }
         let data = match tag {
             0 => None,
+            2 if action.as_deref() == Some("android.settings.APP_LOCALE_SETTINGS") => Some(
+                reader
+                    .string8()?
+                    .filter(|uri| uri.starts_with("package:") && uri.len() <= 263)
+                    .ok_or_else(unsupported)?,
+            ),
             1 | 3 if action.as_deref() == Some("android.intent.action.VIEW") => {
                 let value = reader.string8()?.ok_or_else(unsupported)?;
                 if value.len() > 4095 {

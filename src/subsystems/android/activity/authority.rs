@@ -211,8 +211,17 @@ impl VisualHost {
     }
 }
 
+type SaveLanguage = Box<dyn Fn(&str) -> io::Result<()> + Send>;
+
+pub(crate) struct AppLanguages {
+    pub(crate) choices: Box<dyn Fn() -> io::Result<Vec<String>> + Send>,
+    pub(crate) save: SaveLanguage,
+    pub(crate) selected: Option<String>,
+}
+
 /// The process the composition asked the zygote for, and what it will run.
 pub(crate) struct Start {
+    pub(crate) languages: Option<AppLanguages>,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(crate) profile: Option<facades::Profile>,
     pub(crate) packages: Option<crate::android::package::authority::PackageAuthority>,
@@ -332,6 +341,7 @@ impl Start {
             font_map: None,
             display: None,
             actions: None,
+            languages: None,
             compositor_registered: None,
             settings: Some(settings),
             permissions,
@@ -601,6 +611,7 @@ struct Drain {
 pub(crate) struct ActivityAuthority<'a, A: App> {
     app: &'a A,
     start: Start,
+    picker: Option<(Token, Vec<String>)>,
     state: State,
     thread: Option<u32>,
     handoff: handoff::Handoff,
@@ -677,6 +688,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         Self {
             app,
             start,
+            picker: None,
             state: State::Starting,
             thread: None,
             handoff: Default::default(),
@@ -1220,10 +1232,31 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 Err(error) => return Err(error),
             }
         }
+        if let Some(actions) = &mut self.start.actions
+            && let Some(index) = actions.selection()?
+        {
+            let (token, tags) = self.picker.take().ok_or(io::ErrorKind::InvalidData)?;
+            if index != u16::MAX
+                && self.state == State::Resumed
+                && self.token() == token
+                && self.drain.as_ref().is_some_and(|d| d.deadline.is_none())
+                && let Some(languages) = &mut self.start.languages
+            {
+                let tag = if index == 0 {
+                    ""
+                } else {
+                    tags.get(usize::from(index) - 1)
+                        .ok_or(io::ErrorKind::InvalidData)?
+                        .as_str()
+                };
+                (languages.save)(tag)?;
+                languages.selected = (!tag.is_empty()).then(|| tag.to_owned());
+            }
+        }
         let mut deadline = self.drain.as_ref().and_then(|drain| drain.deadline);
         if let Some(facades) = &mut self.facades
             && let Some(expiry) =
-                facades.toast_deadline(Instant::now(), || match &self.start.actions {
+                facades.toast_deadline(Instant::now(), || match &mut self.start.actions {
                     Some(actions) => actions.hide_toast(),
                     None => Ok(false),
                 })?
@@ -1238,6 +1271,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     display: disconnect.as_fd(),
                     finish: drain.reader.as_fd(),
                     deadline,
+                    choice: self.start.actions.as_ref().and_then(|a| a.pending()),
                     storage: self.storage.map(|lease| lease.signal()),
                 },
                 (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
@@ -1293,7 +1327,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                         &self.start.bind.package_name,
                         settings,
                         call,
-                        |action| match (&self.start.actions, action) {
+                        |action| match (&mut self.start.actions, action) {
                             (Some(actions), facades::ToastAction::Show(text, long))
                                 if self.state == State::Resumed =>
                             {

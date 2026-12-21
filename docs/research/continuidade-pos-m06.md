@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 C, build 98**. [Idioma](../../tasks/evidencias/169/idiomas-calculator.md) integrado para a próxima abertura. [Controles](../../tasks/evidencias/169/controles-calculator.md) GitHub e Contributors voltaram a 15. Agora 13 retornos duplos mais o retorno de GitHub. Com desktop livre por 60 s coletar --back language issues reddit telegram privacy e inspecionar cada recibo. Não interferir com a digitação do mantenedor. Persistência somente em volume de teste. Pendentes entrega web manual, preferências, compartilhamento, contatos e equivalência.
+
 21/12 · **C, build 98**. [G12.4bn](../../tasks/evidencias/169/vinculo-g12.md). Doze voltas duplas com 15, widget aberto, aviso nativo e resolução do GitHub no Mac. Falta entrega externa manual, Idioma por aplicativo, controles internos e equivalência. Ligar o parser de localeConfig à autoridade e repetir Clippy com keystore. Preservar o bloqueio de abertura externa na automação.
 
 21/12 · **G12.4 e G10.3**. [Navegação 3/3 e GitHub 0/2](../../tasks/evidencias/169/vinculo-g12.md#g124--calculator-navegação-e-github-2112). Confirmados VIEW com StringUri recusado por vaga privada e NPE em Toast.show. Próximos contratos independentes são resolução de abertura externa sob autorização e INotificationManager.enqueueTextToast sob demanda. Não confundir o binário de auditoria com o release 97. [Prompt portátil](prompt-continuacao.md).

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Package languages and Calculator controls (21/12/2026)
+
+[Calculator](../../tasks/evidencias/169/controles-calculator.md) GitHub and Contributors each returned to 15 (112615.emweAlup, 112713.9i6wxskz). Browser delivery remains untested. [LocaleConfig](../../tasks/evidencias/169/idiomas-calculator.md) matched all 83 AAPT2 entries (112435.0voKeB3I). Build 98 audit and release compiled (112854.3J0qEnYM, 113123.iOOmHsSz). Keystore and default Clippy passed (112954.0Vtf4fy4, 112959.4WnN40Yu) after fixing the save callback type. Directed Rust tests passed 43 with five ignored (113112.8TXHZ0yi). Three offline controls passed (113037.1A1MQQ5E). The native language sheet still needs a visual run.
+
 ### AET-169 · Calculator nested navigation and host actions (21/12/2026)
 
 [Build 98](../../tasks/evidencias/169/vinculo-g12.md) (0.12.0) CLI and dashboard built (112218.TUxSxTRV, 112245.KY1dIrZ4). Directed Rust tests passed 144 with four ignored (112250.hMzOKHyM). Default Clippy passed (111616.00zvdPTH). Keystore Clippy still found an unwired locale parser (112303.MaugdIzN). All twelve nested round trips preserved 15. Widget reached its destination. GitHub resolved to a host browser with delivery deliberately blocked in automation. Language selection pending. No differential acceptance.

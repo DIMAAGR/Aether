@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from calculator_controls import BUTTONS, SCREENS, script, verify_capture
+from calculator_controls import BUTTONS, NATIVE, SCREENS, WEB, script, verify_capture
 
 
 class Controls(unittest.TestCase):
@@ -38,24 +38,27 @@ class Controls(unittest.TestCase):
     def test_two_returns_require_distinct_child_parent_expression_and_result(self):
         from calculator_controls import DESTINATIONS, verify_back
 
-        self.assertEqual(set(DESTINATIONS), set(BUTTONS) - {"widget", "language", "github"})
+        self.assertEqual(set(DESTINATIONS), set(BUTTONS) - {"widget"} - NATIVE)
         self.assertEqual(len(set(DESTINATIONS.values())), len(DESTINATIONS))
-        for name, title in {**DESTINATIONS, "github": None}.items():
+        for name, title in {**DESTINATIONS, **dict.fromkeys(NATIVE)}.items():
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
                 p = Path(tmp)
                 steps = [line for line in script(name, True).splitlines() if line and not line.startswith("#")]
-                self.assertEqual(steps.count("tap 74 80"), 1 if name == "github" else 2)
+                self.assertEqual(steps.count("tap 74 80"), 1 if title is None else 2)
                 self.assertEqual(steps.count("tap 944 2250"), 1)
                 if title:
                     self.assertIn(f"match 0 0 1080 150 {title}", steps)
+                _, x, y = BUTTONS[name]
                 output = []
                 frame = 0
                 for step, line in enumerate(steps, 1):
                     op, *args = line.split()
-                    if name == "github" and line in ("tap 210 1510", "tap 74 80"):
+                    if title is None and line in (f"tap {x} {y}", "tap 200 935", "tap 74 80"):
                         output.append(f"script step={step} tap x={args[0]} y={args[1]} frame={frame} at_ms=1")
-                        if line == "tap 210 1510":
+                        if name in WEB and line == f"tap {x} {y}":
                             output.append("web handoff resolved, automation denied")
+                        elif line == "tap 200 935":
+                            output.extend(["locale picker shown choices=3", "locale picker cancelled"])
                         continue
                     if op == "match":
                         frame = (1 << 62) + 1 if steps[step] == "snapshot menu" else step
@@ -72,8 +75,8 @@ class Controls(unittest.TestCase):
                 good = "\n".join(output)
                 log.write_text(good)
                 verify_back(name, p)
-                required = (["web handoff resolved, automation denied", "tap x=210", "tap x=74"]
-                            if name == "github" else ["snapshot=after", "snapshot=parent"])
+                required = (["web handoff resolved, automation denied", f"tap x={x}", "tap x=74"]
+                            if name in WEB else ["locale picker shown", "locale picker cancelled"] if name == "language" else ["snapshot=after", "snapshot=parent"])
                 for marker in required + ["snapshot=returned", "snapshot=result", "revoked"]:
                     log.write_text(good.replace(marker, "missing"))
                     with self.assertRaises(ValueError):

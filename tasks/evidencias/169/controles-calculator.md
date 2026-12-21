@@ -45,3 +45,13 @@ No lote 6ec09eeb25, 112615.emweAlup, o controle --back github passou 1/1. About 
 Em 71c385f6d3, 112650.xyDU7uJK, Contributors abriu com as seções de desenvolvimento e tradução. Faixa visual conferida em 112705.Wc8xFgTo. Em eefb33b808, 112713.9i6wxskz, --back contributors passou 1/1, About no quadro 65, Contributors no 67, About no 68, expressão preservada no 189 e resultado 15 no 199. Unitários 112739.MrkF2hEo, 3/3. Máscara original restaurada via evidence-run nas coletas.
 
 Inventário remanescente dos controles visíveis na referência 6ec0abcbdc. Settings inclui compra do Fossify Thank You e os dois interruptores de vibração e suspensão. About inclui Known issues, contato por e-mail, Invite friends, Donate to Fossify, Reddit, Telegram, Privacy policy e linha de versão. Não tocar itens com possíveis efeitos externos, estado persistente ou ação incerta neste conjunto. Planejar controles isolados por contrato. As telas de personalização apresentam tema, cor do ícone e fonte, que também exigem isolamento de preferências. Este inventário não aprova esses destinos.
+
+### Controles de navegação externa · 21/12
+
+No apresentador de auditoria a resolução pelo Mac precede a recusa obrigatória da saída para o navegador. Aplicar a mesma prova de GitHub a issues, reddit, telegram e privacy. Exigir um único recibo no intervalo do toque até a volta e a preservação do cálculo. Se a operação real divergir, identificar a primeira chamada e separar o controle. Não incluir doação, compra, convite ou envio de e-mail nessa autorização. 113037.1A1MQQ5E, 3/3 controles offline.
+
+Três contratos separados para G10.3, sem serviço na inicialização.
+
+- VIEW web implícito. A janela pode entregar o endereço ao navegador padrão mediante gesto. Confirmar abertura manual em produção. A auditoria não transfere a URL.
+- [Custom Tabs](https://developer.chrome.com/docs/android/custom-tabs/overview). Investigar somente diante de um cliente observado. Verificar descoberta do serviço, sessão, callbacks, política do navegador, navegação, retorno e revogação. A resolução de VIEW isoladamente não demonstra essa capacidade.
+- [WebView](https://developer.android.com/develop/ui/views/layout/webapps/webview). Hipótese para estudo futuro com [WKWebView](https://developer.apple.com/documentation/webkit/wkwebview) criado sob demanda na janela do aplicativo. Validar a API e o provedor Android, composição com superfícies, foco, acessibilidade, cookies e armazenamento isolado por identidade, permissões, redirecionamentos, callbacks, isolamento de scripts e encerramento. Não conceder acesso a arquivos ou pontes nativas implícitas. Manter a capacidade indisponível até demonstrar o contrato requerido. Nenhuma dependência de Node ou Electron.

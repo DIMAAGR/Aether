@@ -284,7 +284,7 @@ pub(super) fn quickcore(
             format!("quickcore · tabelas de configurações: {e}"),
         )
     })?;
-    let session = SessionSettings::prepare(tables, &info).map_err(|e| {
+    let mut session = SessionSettings::prepare(tables, &info).map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("quickcore · configurações de vínculo: {e}"),
@@ -312,6 +312,21 @@ pub(super) fn quickcore(
                 .unwrap_or(0),
         },
     };
+    let languages =
+        super::app_languages::prepare(lease, store, owner, app, info.locale_config_res)?;
+    if let Some(tag) = languages
+        .as_ref()
+        .and_then(|languages| languages.selected.as_deref())
+    {
+        // Restrict the overlay to this process's binding. The settings
+        // provider and the host's global locale list remain untouched.
+        let base = session
+            .binding
+            .system_locales
+            .as_deref()
+            .unwrap_or(&profile.inherited_locales);
+        session.binding.system_locales = Some(super::app_languages::overlay(tag, base));
+    }
     code.check_path(&lease.root, &state.code_path)?;
     let initial = super::app_worker::InitialActivity::prepare(
         profile,
@@ -336,6 +351,7 @@ pub(super) fn quickcore(
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
     let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner, data)?;
+    launch.languages = languages;
     launch.record = hold.record();
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         launch.log_plan();

@@ -26,6 +26,7 @@ pub(crate) enum HostEvent<'a> {
     Activity {
         display: std::os::fd::BorrowedFd<'a>,
         finish: std::os::fd::BorrowedFd<'a>,
+        choice: Option<std::os::fd::BorrowedFd<'a>>,
         storage: Option<std::os::fd::BorrowedFd<'a>>,
         deadline: Option<Instant>,
     },

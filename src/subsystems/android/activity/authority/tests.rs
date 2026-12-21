@@ -193,6 +193,7 @@ fn start(conversation: &[Captured]) -> Start {
         permissions,
         display: None,
         actions: None,
+        languages: None,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -2482,14 +2483,20 @@ fn web_view_requires_the_active_token_and_never_pushes_a_private_activity() {
         launch: Box::new(owner.start.launch.clone()),
         phase: handoff::Visit::Stopped,
     };
-    let mut send = |caller, target, flags, appended| {
+    let mut send = |caller, target, flags, appended, locale: Option<&str>| {
         let mut w = Writer::default();
         let mut offsets = Vec::new();
         w.handle(&mut offsets, THREAD);
         w.string(&package).i32(-1).i32(1);
-        w.string8(Some("android.intent.action.VIEW"));
-        w.i32(1);
-        w.string8(Some("https://example.org/path"));
+        if let Some(pkg) = locale {
+            w.string8(Some("android.settings.APP_LOCALE_SETTINGS"));
+            w.i32(2);
+            w.string8(Some(&format!("package:{pkg}")));
+        } else {
+            w.string8(Some("android.intent.action.VIEW"));
+            w.i32(1);
+            w.string8(Some("https://example.org/path"));
+        }
         w.i32(-1).i32(-1).i32(flags).i32(0).i32(-1).i32(-1);
         w.i32(0).i32(0).i32(0).i32(0).i32(-2).i32(-1).i32(0);
         w.i32(-1);
@@ -2509,13 +2516,66 @@ fn web_view_requires_the_active_token_and_never_pushes_a_private_activity() {
         };
         owner.start_activity(&call, &mut Reader::with_objects(call.parcel, call.objects))
     };
-    assert!(send(PID + 1, token, 0, false).is_err());
-    assert!(send(PID, ACTIVITY_TOKEN, 0, false).is_err());
-    assert!(send(PID, token, 1, false).is_err());
-    assert!(send(PID, token, 0, true).is_err());
-    assert_eq!(send(PID, token, 0, false).ok(), Some(-91));
-    assert_eq!(send(PID, token, 0x1000_0000, false).ok(), Some(-91));
+    assert!(send(PID + 1, token, 0, false, None).is_err());
+    assert!(send(PID, ACTIVITY_TOKEN, 0, false, None).is_err());
+    assert!(send(PID, token, 1, false, None).is_err());
+    assert!(send(PID, token, 0, true, None).is_err());
+    assert_eq!(send(PID, token, 0, false, None).ok(), Some(-91));
+    assert_eq!(send(PID, token, 0x1000_0000, false, None).ok(), Some(-91));
+    assert!(send(PID, token, 0, false, Some("other.package")).is_err());
+    assert!(send(PID, token, 1, false, Some(&package)).is_err());
+    assert!(send(PID, ACTIVITY_TOKEN, 0, false, Some(&package)).is_err());
+    assert_eq!(send(PID, token, 0, false, Some(&package)).ok(), Some(-91));
     assert_eq!(owner.handoff.node(), token);
     assert_eq!(owner.state, State::Resumed);
     assert!(recorder.sent.borrow().is_empty());
+}
+
+#[cfg(feature = "keystore")]
+#[test]
+fn language_selection_is_bound_to_the_resumed_token_and_advertised_list() {
+    use crate::platforms::window_actions::WindowActions;
+    use std::sync::{Arc, Mutex};
+    for (index, stale, expected) in [
+        (1u16, false, Some("pt-BR")),
+        (0, false, Some("")),
+        (1, true, None),
+        (2, false, None),
+        (u16::MAX, false, None),
+    ] {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        let _finish = owner.arm_finish(Duration::from_secs(1)).unwrap();
+        owner.state = State::Resumed;
+        let saved = Arc::new(Mutex::new(None));
+        let result = saved.clone();
+        owner.start.languages = Some(AppLanguages {
+            selected: None,
+            choices: Box::new(|| panic!("must use the offered list")),
+            save: Box::new(move |tag| {
+                *result.lock().unwrap() = Some(tag.to_owned());
+                Ok(())
+            }),
+        });
+        let (mut actions, window) = WindowActions::pair().unwrap();
+        let choices = vec!["pt-BR".to_owned()];
+        window.send(&[1]).unwrap();
+        assert!(actions.choose_language(0, &choices).unwrap());
+        let token = if stale {
+            Token::Node(handoff::NEXT)
+        } else {
+            owner.token()
+        };
+        owner.picker = Some((token, choices));
+        owner.start.actions = Some(actions);
+        window.send(&index.to_be_bytes()).unwrap();
+        let receipt = owner.event_source();
+        if index == 2 {
+            assert!(matches!(receipt,Err(e) if e.kind()==io::ErrorKind::InvalidData));
+        } else {
+            receipt.unwrap();
+        }
+        assert_eq!(saved.lock().unwrap().as_deref(), expected);
+        assert!(owner.picker.is_none());
+    }
 }

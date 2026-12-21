@@ -67,6 +67,7 @@ fn denied() -> Refusal {
 enum Destination {
     Private(Box<LaunchActivity>),
     Web(String),
+    Languages,
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
@@ -101,9 +102,32 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let launch = match self.destination(call, request)? {
             Destination::Private(launch) => launch,
+            Destination::Languages => {
+                let (Some(languages), Some(actions)) =
+                    (&self.start.languages, &mut self.start.actions)
+                else {
+                    return Ok(-91);
+                };
+                if self.picker.is_some() {
+                    return Ok(START_ABORTED);
+                }
+                let tags = (languages.choices)().map_err(malformed)?;
+                let selected = tags
+                    .iter()
+                    .position(|tag| Some(tag) == languages.selected.as_ref())
+                    .map_or(0, |i| i + 1);
+                return Ok(match actions.choose_language(selected, &tags) {
+                    Ok(true) => {
+                        self.picker = Some((self.token(), tags));
+                        0
+                    }
+                    Ok(false) => START_ABORTED,
+                    Err(_) => -91,
+                });
+            }
             Destination::Web(url) => {
                 const START_INTENT_NOT_RESOLVED: i32 = -91;
-                let Some(actions) = &self.start.actions else {
+                let Some(actions) = &mut self.start.actions else {
                     return Ok(START_INTENT_NOT_RESOLVED);
                 };
                 // No pause, push, or token allocation for a host handoff.
@@ -173,7 +197,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     ) -> Result<Box<LaunchActivity>, Refusal> {
         match self.destination(call, request)? {
             Destination::Private(launch) => Ok(launch),
-            Destination::Web(_) => Err(denied()),
+            Destination::Web(_) | Destination::Languages => Err(denied()),
         }
     }
 
@@ -224,6 +248,19 @@ impl<A: App> ActivityAuthority<'_, A> {
             // never changes the hosted task or grants access to URI data.
             const NEW_TASK: i32 = 0x1000_0000;
             intent.flags &= !NEW_TASK;
+            if intent
+                == (Intent {
+                    action: Some("android.settings.APP_LOCALE_SETTINGS".into()),
+                    content_user_hint: -2,
+                    ..Default::default()
+                })
+            {
+                return if url.strip_prefix("package:") == Some(bind.package_name.as_str()) {
+                    Ok(Destination::Languages)
+                } else {
+                    Err(denied())
+                };
+            }
             if intent
                 != (Intent {
                     action: Some("android.intent.action.VIEW".into()),

@@ -7,7 +7,9 @@ use super::{
 };
 use crate::android::{
     activity::{
-        authority::{FinishRequest, Start, VisualHost, WindowReservation, initial_launch},
+        authority::{
+            AppLanguages, FinishRequest, Start, VisualHost, WindowReservation, initial_launch,
+        },
         bind::BindApplication,
         configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
         transaction::LaunchActivity,
@@ -434,6 +436,7 @@ impl Worker {
 /// One installed opening. The lease outlives worker admission. The
 /// supervisor supplies the endpoints only after installd has attested data.
 pub(super) struct DirectLaunch<'a> {
+    pub(super) languages: Option<AppLanguages>,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
     initial: InitialActivity,
@@ -457,6 +460,7 @@ impl<'a> DirectLaunch<'a> {
         }
         Ok(Self {
             actions: None,
+            languages: None,
             record: None,
             initial,
             code,
@@ -640,6 +644,7 @@ impl ReservedLaunch<'_> {
         // The hosted product currently has no animation disable policy.
         // Running reaps the child if the compositor disappeared meanwhile.
         start.actions = launch.actions;
+        start.languages = launch.languages;
         start.bind_windows(windows, false)?;
         Ok(RunningActivity {
             worker,

@@ -438,6 +438,45 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             #else
             return NSWorkspace.shared.open(url)
             #endif
+        case 5:
+            guard view.consumeClick(), window.attachedSheet == nil, toast == nil,
+                  let source = actionSource else { return false }
+            let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
+            guard parts.count > 1, let selected = Int(parts[0]), parts.indices.contains(selected)
+                else { return false }
+            let alert = NSAlert()
+            alert.messageText = "Idioma do aplicativo"
+            alert.informativeText = "A alteração será aplicada na próxima abertura do aplicativo."
+            alert.addButton(withTitle: "Salvar")
+            alert.addButton(withTitle: "Cancelar")
+            let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
+            menu.addItem(withTitle: "Padrão do sistema")
+            for value in parts.dropFirst() {
+                let tag = String(value)
+                let label = Locale.current.localizedString(forIdentifier: tag) ?? tag
+                menu.addItem(withTitle: "\(label) (\(tag))")
+            }
+            guard menu.numberOfItems == parts.count else { return false }
+            menu.selectItem(at: selected)
+            alert.accessoryView = menu
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard let self, !self.ending, !self.closing,
+                      let channel = self.actionSource, !channel.isCancelled else { return }
+                let save = response == .alertFirstButtonReturn && menu.indexOfSelectedItem >= 0
+                var choice = (save ? UInt16(menu.indexOfSelectedItem) : UInt16.max).bigEndian
+                if send(Int32(channel.handle), &choice, 2, MSG_DONTWAIT) != 2 { channel.cancel() }
+                if !save { print("locale picker cancelled") }
+            }
+            guard !source.isCancelled else { return false }
+            print("locale picker shown choices=\(parts.count - 1)")
+            #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                if window.attachedSheet === alert.window {
+                    window.endSheet(alert.window, returnCode: .alertSecondButtonReturn)
+                }
+            }
+            #endif
+            return true
         case 2, 3:
             guard toast == nil else { return false }
             let label = NSTextField(wrappingLabelWithString: text)

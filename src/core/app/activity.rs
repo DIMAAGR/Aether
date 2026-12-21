@@ -85,6 +85,7 @@ fn visual_environment(name: &str, app: AdmittedApp) -> bool {
         .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+mod app_languages;
 mod app_snapshot;
 mod app_worker;
 mod binder_domain;
