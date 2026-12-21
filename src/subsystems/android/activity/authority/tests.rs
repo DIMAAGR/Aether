@@ -1733,10 +1733,7 @@ fn private_extras_leave_the_authority_on_launch() {
 }
 
 fn calculator_plan() -> Start {
-    let path = std::env::var_os("AETHER_LIST_APK").unwrap();
-    let manifest = crate::android::package::inspect_file(std::path::Path::new(&path))
-        .unwrap()
-        .manifest;
+    let manifest = crate::android::package::inspection_for_tests::calculator();
     let mut plan = captured_start();
     let installed = &mut plan.packages.as_mut().unwrap().packages[0];
     installed.state.code_path = app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
@@ -1757,7 +1754,6 @@ fn calculator_plan() -> Start {
 }
 
 #[test]
-#[ignore = "requires the installed Calculator manifest"]
 fn private_extras_visit_only_the_same_app_after_draw() {
     let recorder = Recorder::default();
     let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
@@ -1861,7 +1857,6 @@ fn private_extras_visit_only_the_same_app_after_draw() {
 }
 
 #[test]
-#[ignore = "requires the installed Calculator manifest"]
 fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
     let recorder = Recorder::default();
     let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
@@ -2003,11 +1998,9 @@ fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
 }
 
 #[test]
-#[ignore = "requires the G12.4am picker reference and installed Calculator"]
 fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
-    let path = std::env::var_os("AETHER_PICKER_REFERENCE").expect("picker capture");
-    let raw = std::fs::read(path).unwrap();
-    let trace = String::from_utf8_lossy(&raw);
+    let trace =
+        include_str!("../../../../../tests/fixtures/quickcore/activity/calculator-picker.txt");
     let row = |id: &str| {
         let line = trace
             .lines()
@@ -2099,10 +2092,9 @@ fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
 }
 
 #[test]
-#[ignore = "requires the G12.4ad Binder reference and installed Calculator"]
 fn calculator_handoff_uses_original_requests_and_separate_tokens() {
     let trace =
-        std::fs::read_to_string(std::env::var_os("AETHER_HANDOFF_REFERENCE").unwrap()).unwrap();
+        include_str!("../../../../../tests/fixtures/quickcore/activity/calculator-handoff.txt");
     let row = |id: u32| {
         let line = trace
             .lines()

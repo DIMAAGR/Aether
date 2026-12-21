@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [No ignored tests in the default profile](../research/consolidacao-pos-m06.md). The last six tests that needed the Calculator APK or Android libraries now use a synthetic manifest, versioned capture lines and an owned library. 796 of 796 passed, none ignored. The five Calculator tests also pass against the real APK. The full M00 run is still pending.
+
 ### Core follow-up to the build 96 M06 run (21/12/2026)
 
 The reviewed package pin was stale after the Tethering config change, so `packages()` returned nothing in production. Every product APK was read again from the pinned image (`095943.CvezZvBu`, 3/3) and the pin was renewed. Fourteen of the 20 ignored tests that fail the M00 count now run by default, from versioned capture lines. Library suite: 718 passed and 5 ignored by default, 887 and 21 with keystore. M00 stays failed until the [remaining six](../research/consolidacao-pos-m06.md#saída-do-pós-m06) are decided. The `v6-input` failure is an app asking for nice 10 on its own thread, outside the range approved in ADR 021. [Proposal](../../tasks/evidencias/169/prioridade-thread.md)
