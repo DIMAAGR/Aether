@@ -95,13 +95,13 @@ class OwnerTests(unittest.TestCase):
             if offer["name"] == "activity":
                 offer["first"] = [dict(app=True, sender_pid=9, code=25)]
         with patch("donos_g11.observed", return_value=(7, self.offers, [])):
-            check_bench(None, self.plan, 8, 9)
+            check_bench(None, self.plan, 8, 9, 88)
             for cli, app in ((8, 10), (7, 9), (8, 8)):
                 with self.assertRaises(ValueError):
-                    check_bench(None, self.plan, cli, app)
+                    check_bench(None, self.plan, cli, app, 88)
         with patch("donos_g11.observed", return_value=(7, self.offers, ["BOOT FAILURE"])):
             with self.assertRaises(ValueError):
-                check_bench(None, self.plan, 8, 9)
+                check_bench(None, self.plan, 8, 9, 88)
 
     def test_direct_offers_must_belong_to_cli_and_match_the_manifest(self):
         profile = ["input", "network_management", "audio", "content"]
@@ -120,21 +120,37 @@ class OwnerTests(unittest.TestCase):
             events.write_text(valid)
             log = session / "authority.stderr"
             log.write_text(records)
-            check_bench(session, plan, 8, 9)
+            check_bench(session, plan, 8, 9, 87)
+            with self.assertRaisesRegex(ValueError, "unexpected direct facade profile"):
+                check_bench(session, plan, 8, 9, 88)
+            new_plan = dict(plan, facade_offers=profile + ["vibrator_manager"])
+            new_offer = "binder-offer us=1 pid=8 name=vibrator_manager\n"
+            log.write_text(records + new_offer)
+            check_bench(session, new_plan, 8, 9, 88)
+            with self.assertRaisesRegex(ValueError, "unexpected direct facade profile"):
+                check_bench(session, new_plan, 8, 9, 87)
+            for altered in (records, records + new_offer.replace("pid=8", "pid=7")):
+                log.write_text(altered)
+                with self.assertRaisesRegex(ValueError, "vibrator_manager"):
+                    check_bench(session, new_plan, 8, 9, 88)
+            log.write_text(records + new_offer + new_offer)
+            with self.assertRaisesRegex(ValueError, "ambiguous service generation"):
+                check_bench(session, new_plan, 8, 9, 88)
+            log.write_text(records)
             for name in ("tethering", "reboot_readiness", "netstats"):
                 offer = f"binder-offer us=1 pid=8 name={name}\n"
                 log.write_text(offer + records)
                 with self.assertRaisesRegex(ValueError, "premature"):
-                    check_bench(session, plan, 8, 9)
+                    check_bench(session, plan, 8, 9, 87)
                 log.write_text(records + offer.replace("us=1", "us=3"))
-                check_bench(session, plan, 8, 9)
+                check_bench(session, plan, 8, 9, 87)
             for change in (records.replace("pid=9", "pid=10"), records.replace("code=25", "code=26"),
                            records.replace("pid=8 name=input", "pid=7 name=input"),
                            records + "binder-offer us=3 pid=8 name=input\n",
                            records + "binder-offer us=3 pid=8 name=connectivity\n"):
                 log.write_text(change)
                 with self.assertRaises(ValueError):
-                    check_bench(session, plan, 8, 9)
+                    check_bench(session, plan, 8, 9, 87)
             log.write_text(records)
             for invalid in ('{"event":"managed.spawn"}\n' + valid, terminal,
                             spawn + terminal, spawn + valid, valid + reaped,
@@ -143,7 +159,7 @@ class OwnerTests(unittest.TestCase):
                             spawn + reaped.replace('"pid":9', '"pid":8') + terminal):
                 events.write_text(invalid)
                 with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                    check_bench(session, plan, 8, 9)
+                    check_bench(session, plan, 8, 9, 87)
 
     def test_invalid_plan(self):
         for plan in [dict(self.plan, regime="quickcore"), dict(self.plan, reasons={}),

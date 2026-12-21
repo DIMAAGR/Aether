@@ -86,8 +86,9 @@ def opening(target, regime, path):
     owner = "quickcore" if regime == "quickcore" else "system_server"
     if manifest["regime"] != regime or manifest["default_owner"] != owner:
         raise ValueError("mismatched session")
-    _, _, app_pid = parse((path / "stdout.log").read_text(), regime)
-    check_bench(session, manifest, child.pid, app_pid)
+    conditions, _, app_pid = parse((path / "stdout.log").read_text(), regime)
+    build = int(conditions[0].partition("(build ")[2].rstrip(")"))
+    check_bench(session, manifest, child.pid, app_pid, build)
 
 
 def compare(cases, path):

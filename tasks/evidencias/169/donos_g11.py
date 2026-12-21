@@ -112,7 +112,7 @@ def check(plan, managed, offers, errors, fatals):
         raise ValueError(f"managed startup reported {len(errors)} failures, {len(fatals)} fatal log entries")
 
 
-def check_bench(session, plan, cli_pid, app_pid):
+def check_bench(session, plan, cli_pid, app_pid, build):
     """Require the actual app attach on the advertised owner before comparing costs."""
     if cli_pid <= 0 or app_pid <= 0 or cli_pid == app_pid:
         raise ValueError("invalid opening identities")
@@ -143,6 +143,8 @@ def check_bench(session, plan, cli_pid, app_pid):
         core = {"activity", "activity_task", "window", "display", "package", "user"}
         optional = {"accessibility", "input_method", "connectivity", "voiceinteraction"}
         required = {"network_management", "audio", "input", "content"}
+        if build >= 88:
+            required.add("vibrator_manager")
         declared = set(plan["facade_offers"])
         if (not required <= declared <= required | optional
                 or len(declared) != len(plan["facade_offers"])):

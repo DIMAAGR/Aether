@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Match the QuickCore facade profile to the benchmark build (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Benchmark ownership checks now use the recorded build to require the current vibrator_manager facade while retaining historical profiles. All 44 local instrumentation tests passed.
+
 ### AET-169 · Experimental build 88 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.11 build 88. Settings and About Activity contracts integrated in source. Both release binaries and the instrumented build succeeded. Nine CLI tests passed. Full graphical validation remains pending.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.15a · Perfil de fachadas por build**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). C. Verificador de G11.15 compatível com build 88. Sem série G executada. Aguardar tela livre para coleta de referência de Calculator.
+
 20/12 · [Build 88](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.11. Etapa C, 66/86. Settings e About aguardam coleta dos destinos. Retomar G7.5 por consumidor. AET-062 preflight genérico em frente independente.
 
 20/12 · [Fossify Music Player](../../tasks/evidencias/153/fossify.md). A arquitetura de reprodução usa Media3 e AudioTrack. O serviço de referência media.player por si só não cobre esse consumidor. Conferir o plano de operações; AET-153 M5 pendente. AET-169 prossegue em C.
