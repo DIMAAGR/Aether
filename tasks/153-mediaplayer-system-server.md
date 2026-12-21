@@ -169,3 +169,5 @@ A multimídia evolui na autoridade nativa definitiva. Os passos que só corrigem
 **Resultado 21/12:** [referência SDK por FD](evidencias/153/extracao-pacotes.md#próximo-recorte--referência-sdk-por-fd-2112) 7 Ogg, 163/163 pacotes, 14 CSDs, 21 seeks e controles de extensão. Android API35 dedicado encerrado. Contratos de serviço e decoder ainda abertos.
 
 **Decoder offline 21/12:** [AudioConverter por pacotes](evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112) 7/7 e reset idêntico, PCM alinhado com FFmpeg até um LSB e excesso final explicitado. M5 e integração de serviço seguem abertos.
+
+[Mapa de contratos do extrator remoto](evidencias/153/contratos-extrator.md), investigação r1 e matriz de ownership, buffers, retirada e fronteiras de serviço/decoder. Captura operacional e decisão M5 pendentes.

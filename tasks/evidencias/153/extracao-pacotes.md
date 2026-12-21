@@ -113,3 +113,5 @@ Depois da prova SDK, a investigação de host usa `AudioConverterNew`, `AudioCon
 | KeypressStandard.ogg | 6080 | 5063 | 1017 | 1,000000000 |
 
 Os excessos correspondem ao `remainder` nativo observado no packet table; `PrimeInfo` não incorpora esses limites do contêiner. O PCM bruto precisa de trimming do contrato de origem para igualar o leitor de alto nível. As sete amostras e sete resets mostram equivalência de conteúdo no intervalo comum, não medem latência/consumo do codec ou busca Android. Reprodução no host: compilar `packet_probe.c` com clang `-std=c17 -Wall -Wextra -Werror -O2` e frameworks AudioToolbox/CoreFoundation, executar `python3 -B tasks/evidencias/153/decoder_reference.py <binário>`. M5 continua dependente de decisão do mantenedor e confronto MediaCodec/ResourceManager.
+
+[Investigação do serviço de extração remoto](contratos-extrator.md) · mapa r1, dependências e matriz do próximo recorte.
