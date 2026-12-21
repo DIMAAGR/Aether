@@ -114,6 +114,7 @@ pub(super) struct Channel {
     pub(super) extent: [i32; 2],
     pub(super) panel: bool,
     pub(super) dialog: Option<Dialog>,
+    pub(super) home_application: bool,
     pub(super) managed_popup: Option<ManagedPopup>,
     pub(super) package: String,
     pub(super) occlusion: i32,
@@ -194,6 +195,18 @@ pub(super) struct InputSink {
 }
 
 impl InputSink {
+    fn requires_channel_retirement(&self) -> bool {
+        match &self.endpoint {
+            Endpoint::Passive {
+                package,
+                flags,
+                modal_inset,
+                ..
+            } => modal_inset.is_some() || home_window(self.uid, package, *flags),
+            _ => false,
+        }
+    }
+
     pub(super) fn managed_parent_of(&self, popup: &Self) -> bool {
         let (Some(base), Some(child)) = (self.endpoint.channel(), popup.endpoint.channel()) else {
             return false;
@@ -211,7 +224,7 @@ impl InputSink {
             && base.handles[2] != child.handles[2]
     }
 
-    fn retires_managed_popup(&self, previous: &Self) -> bool {
+    fn retires_channel(&self, previous: &Self) -> bool {
         if self.uid != previous.uid
             || self.pid != previous.pid
             || self.name != previous.name
@@ -224,7 +237,7 @@ impl InputSink {
             flags,
             handles,
             application,
-            modal_inset: Some(inset),
+            modal_inset,
             ..
         } = &self.endpoint
         else {
@@ -232,21 +245,64 @@ impl InputSink {
         };
         match &previous.endpoint {
             Endpoint::Channel(channel) => {
-                channel
-                    .managed_popup
-                    .is_some_and(|popup| popup.inset == *inset)
+                (match modal_inset {
+                    Some(inset) => channel
+                        .managed_popup
+                        .is_some_and(|popup| popup.inset == *inset),
+                    None => !channel.panel && home_window(self.uid, package, *flags),
+                }) && channel.package == *package
+                    && channel.flags == *flags
+                    && channel.handles[1..] == *handles
+                    && channel.application == *application
+            }
+            Endpoint::Passive { .. } => self.endpoint == previous.endpoint,
+            _ => false,
+        }
+    }
+
+    fn reactivates_home_channel(&self, previous: &Self) -> bool {
+        if self.uid != previous.uid
+            || self.pid != previous.pid
+            || self.name != previous.name
+            || self.scale != previous.scale
+        {
+            return false;
+        }
+        let Some(channel) = self
+            .endpoint
+            .channel()
+            .filter(|channel| channel.home_application)
+        else {
+            return false;
+        };
+        match &previous.endpoint {
+            Endpoint::Passive {
+                package,
+                flags,
+                handles,
+                application,
+                modal_inset: None,
+                ..
+            } => {
+                previous.config == 157
+                    && home_window(previous.uid, package, *flags)
                     && channel.package == *package
                     && channel.flags == *flags
                     && channel.handles[1..] == *handles
                     && channel.application == *application
             }
-            Endpoint::Passive {
-                modal_inset: Some(_),
-                ..
-            } => self.endpoint == previous.endpoint,
+            Endpoint::Channel(old) => old.home_application && old == channel,
             _ => false,
         }
     }
+}
+
+/// The two historical HOME window profiles observed in the original WMS.
+pub(super) fn home_window(uid: u32, package: &str, flags: i32) -> bool {
+    matches!(
+        (uid, package, flags as u32),
+        (1000, "android", 0x1810120) | (10010, "dev.aether.home", 0x80810120)
+    )
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1083,16 +1139,22 @@ impl Scene {
                 next.sink = None;
             }
             if let Some(sink) = update.sink {
-                if matches!(
-                    sink.endpoint,
-                    Endpoint::Passive {
-                        modal_inset: Some(_),
-                        ..
-                    }
-                ) && next
-                    .sink
-                    .as_ref()
-                    .is_none_or(|previous| !sink.retires_managed_popup(previous))
+                if sink.requires_channel_retirement()
+                    && next
+                        .sink
+                        .as_ref()
+                        .is_none_or(|previous| !sink.retires_channel(previous))
+                {
+                    return Err(Error::Owner);
+                }
+                if sink
+                    .endpoint
+                    .channel()
+                    .is_some_and(|channel| channel.home_application)
+                    && next
+                        .sink
+                        .as_ref()
+                        .is_none_or(|previous| !sink.reactivates_home_channel(previous))
                 {
                     return Err(Error::Owner);
                 }
@@ -1251,6 +1313,7 @@ mod tests {
                 extent: if modal { [0; 2] } else { [1080, 2400] },
                 panel: modal,
                 dialog: None,
+                home_application: false,
                 managed_popup: modal.then_some(ManagedPopup {
                     inset: 21,
                     region: [-539, -125, 541, 2275],
@@ -1387,6 +1450,7 @@ mod tests {
                     extent: [1200, 2667],
                     panel,
                     dialog: None,
+                    home_application: false,
                     managed_popup: None,
                     occlusion: 0,
                     package: "dev.aether.probes.input".into(),
@@ -1618,6 +1682,7 @@ mod tests {
                             extent: [1200, 2667],
                             panel: false,
                             dialog: None,
+                            home_application: false,
                             managed_popup: None,
                             occlusion: 0,
                             package: "android".into(),
@@ -1704,6 +1769,129 @@ mod tests {
         }
     }
 
+    #[test]
+    fn home_channel_retirement_requires_the_same_live_window() {
+        for (uid, package, flags) in [
+            (1000u32, "android", 0x1810120u32),
+            (10010, "dev.aether.home", 0x80810120),
+        ] {
+            let mut scene = Scene::default();
+            let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+            let root = create(&mut scene, 1, None);
+            let layer = scene
+                .create(
+                    1,
+                    Creation {
+                        name: "home".into(),
+                        flags: BUFFER_STATE | HIDDEN,
+                        parent: Some(root),
+                        metadata: BTreeMap::from([
+                            (1, uid.to_le_bytes().to_vec()),
+                            (6, 84u32.to_le_bytes().to_vec()),
+                        ]),
+                    },
+                )
+                .unwrap();
+            scene
+                .apply(
+                    1,
+                    vec![(
+                        root,
+                        Update {
+                            layer_stack: Some(0),
+                            ..Default::default()
+                        },
+                    )],
+                    display,
+                )
+                .unwrap();
+            let active = InputSink {
+                uid,
+                pid: 84,
+                name: "home".into(),
+                config: 0,
+                scale: 1.,
+                endpoint: Endpoint::Channel(Channel {
+                    flags: flags as i32,
+                    extent: [1080, 2400],
+                    panel: false,
+                    dialog: None,
+                    home_application: false,
+                    managed_popup: None,
+                    occlusion: 0,
+                    package: package.into(),
+                    handles: [1, 2, 3],
+                    application: "ActivityRecord{home}".into(),
+                    crop: root,
+                }),
+            };
+            let passive = InputSink {
+                config: 157,
+                endpoint: Endpoint::Passive {
+                    package: package.into(),
+                    flags: flags as i32,
+                    handles: [2, 3],
+                    application: "ActivityRecord{home}".into(),
+                    occlusion: 1,
+                    modal_inset: None,
+                },
+                ..active.clone()
+            };
+            let update = |sink| {
+                vec![(
+                    layer,
+                    Update {
+                        sink: Some(sink),
+                        ..Default::default()
+                    },
+                )]
+            };
+            assert_eq!(
+                scene.apply(1, update(passive.clone()), display),
+                Err(Error::Owner)
+            );
+            let mut reactivated = active.clone();
+            let Endpoint::Channel(channel) = &mut reactivated.endpoint else {
+                unreachable!()
+            };
+            channel.home_application = true;
+            channel.handles[0] = 5;
+            assert_eq!(
+                scene.apply(1, update(reactivated.clone()), display),
+                Err(Error::Owner)
+            );
+            scene.apply(1, update(active), display).unwrap();
+            assert_eq!(
+                scene.apply(1, update(reactivated.clone()), display),
+                Err(Error::Owner)
+            );
+            let mut foreign = passive.clone();
+            if let Endpoint::Passive { handles, .. } = &mut foreign.endpoint {
+                handles[1] = 4;
+            }
+            assert_eq!(scene.apply(1, update(foreign), display), Err(Error::Owner));
+            scene.apply(1, update(passive.clone()), display).unwrap();
+            scene.apply(1, update(passive), display).unwrap();
+            assert!(scene.windows[0].sink.endpoint.channel().is_none());
+            assert_eq!(scene.windows[0].region, [0; 4]);
+            let mut foreign = reactivated.clone();
+            if let Endpoint::Channel(channel) = &mut foreign.endpoint {
+                channel.handles[1] = 9;
+            }
+            assert_eq!(scene.apply(1, update(foreign), display), Err(Error::Owner));
+            scene
+                .apply(1, update(reactivated.clone()), display)
+                .unwrap();
+            scene.apply(1, update(reactivated), display).unwrap();
+            assert_eq!(
+                scene.windows[0].sink.endpoint.channel().unwrap().handles[0],
+                5
+            );
+            scene.release(layer);
+            assert!(scene.windows.is_empty());
+        }
+    }
+
     // After AET-170 the Counter is not downscaled: its buffer is the
     // display, under an identity matrix, and the latched region is whole.
     // A downscaled path still clips the buffer back to display pixels.
@@ -1735,6 +1923,7 @@ mod tests {
                     extent,
                     panel: false,
                     dialog: None,
+                    home_application: false,
                     managed_popup: None,
                     occlusion: 0,
                     package: "dev.aether.probes.counter".into(),

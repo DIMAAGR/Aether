@@ -25,6 +25,31 @@ const JOIN_HEADER: &[u8] = b"/data/system_ce/0/appsearch/icing/qualified_id_join
 const JOIN_PREFIX: &[u8] = b"/data/system_ce/0/appsearch/icing/qualified_id_join_index_dir/schema_joinable_id_to_posting_list_mapper/persistent_hash_map.";
 const JOIN_MAX_ENTRIES: u64 = 1 << 20;
 const VECTOR_HEADER_BYTES: u64 = 24;
+const DOCUMENT_ID_MAPPER: &[u8] =
+    b"/data/system_ce/0/appsearch/icing/document_dir/document_id_mapper";
+// DocumentStore allows 2^22 document ids. FileBackedVector<int64_t>
+// rounds header plus elements up in 16K-element increments.
+const DOCUMENT_ID_MAPPER_MAX: u64 =
+    (VECTOR_HEADER_BYTES + (1 << 22) * 8).next_multiple_of(GROW_ELEMENTS * 8);
+const CORPUS_SCORE_CACHE: &[u8] =
+    b"/data/system_ce/0/appsearch/icing/document_dir/corpus_score_cache";
+// Each corpus requires at least its int32_t value and a terminator in the
+// 128 KiB suffix array. CorpusAssociatedScoreData occupies eight bytes.
+const CORPUS_SCORE_CACHE_MAX: u64 =
+    (VECTOR_HEADER_BYTES + (ARRAY_BYTES / 5) * 8).next_multiple_of(GROW_ELEMENTS * 8);
+const DOCUMENT_SCORE_CACHE: &[u8] = b"/data/system_ce/0/appsearch/icing/document_dir/score_cache";
+// DocumentAssociatedScoreData is a packed 20-byte value for each DocumentId.
+const DOCUMENT_SCORE_CACHE_MAX: u64 =
+    (VECTOR_HEADER_BYTES + (1 << 22) * 20).next_multiple_of(GROW_ELEMENTS * 20);
+const DOCUMENT_FILTER_CACHE: &[u8] = b"/data/system_ce/0/appsearch/icing/document_dir/filter_cache";
+// DocumentFilterData is a packed 12-byte value for each DocumentId.
+const DOCUMENT_FILTER_CACHE_MAX: u64 =
+    (VECTOR_HEADER_BYTES + (1 << 22) * 12).next_multiple_of(GROW_ELEMENTS * 12);
+const USAGE_SCORES: &[u8] =
+    b"/data/system_ce/0/appsearch/icing/document_dir/usage_store/usage-scores";
+// UsageScores contains six 32-bit fields per DocumentId.
+const USAGE_SCORES_MAX: u64 =
+    (VECTOR_HEADER_BYTES + (1 << 22) * 24).next_multiple_of(GROW_ELEMENTS * 24);
 // DocumentStore uses a 384 KiB budget per DynamicTrieKeyMapper.
 // Nodes, nexts and suffixes each reserve one third before growing.
 const ARRAY_BYTES: u64 = 128 * 1024;
@@ -57,7 +82,22 @@ fn header_size(path: &[u8]) -> Option<u64> {
     }
 }
 
-fn join_vector_limit(path: &[u8]) -> Option<u64> {
+fn vector_limit(path: &[u8]) -> Option<u64> {
+    if path == DOCUMENT_ID_MAPPER {
+        return Some(DOCUMENT_ID_MAPPER_MAX);
+    }
+    if path == CORPUS_SCORE_CACHE {
+        return Some(CORPUS_SCORE_CACHE_MAX);
+    }
+    if path == DOCUMENT_SCORE_CACHE {
+        return Some(DOCUMENT_SCORE_CACHE_MAX);
+    }
+    if path == DOCUMENT_FILTER_CACHE {
+        return Some(DOCUMENT_FILTER_CACHE_MAX);
+    }
+    if path == USAGE_SCORES {
+        return Some(USAGE_SCORES_MAX);
+    }
     let bytes_per_entry = match path.strip_prefix(JOIN_PREFIX)? {
         // PersistentHashMap::Options uses load factor 100 for the V2
         // qualified ID mapper, with four-byte buckets and eight-byte entries.
@@ -107,7 +147,7 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
             b"n" | b"x" => Some(TrieFile::array(LITE_NODE_BYTES, 4, true)),
             b"s" => Some(TrieFile::array(LITE_SUFFIX_BYTES, 1, true)),
             // Value size zero, including the index at the end of a suffix.
-            b"deleted" => Some(TrieFile::bitmap(LITE_SUFFIX_BYTES + 1)),
+            b"deleted" | b"prop.2" => Some(TrieFile::bitmap(LITE_SUFFIX_BYTES + 1)),
             _ => None,
         };
     }
@@ -122,12 +162,16 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
             _ => None,
         };
     }
-    let path = path.strip_prefix(b"document_dir/")?;
-    let (tail, id_bytes) = if let Some(tail) = path.strip_prefix(b"namespace_mapper/") {
-        (tail, 2) // NamespaceId
-    } else {
-        (path.strip_prefix(b"corpus_mapper/")?, 4) // CorpusId
-    };
+    // SchemaStore builds the same 384 KiB shared trie in schema_dir_temp
+    // before swapping it into schema_dir. SchemaTypeId is int16_t in r1.
+    let (tail, id_bytes) = [
+        (b"document_dir/namespace_mapper/".as_slice(), 2),
+        (b"document_dir/corpus_mapper/".as_slice(), 4),
+        (b"schema_dir_temp/schema_type_mapper/".as_slice(), 2),
+        (b"schema_dir/schema_type_mapper/".as_slice(), 2),
+    ]
+    .into_iter()
+    .find_map(|(prefix, id_bytes)| path.strip_prefix(prefix).map(|tail| (tail, id_bytes)))?;
     match tail.strip_prefix(b"key_mapper_dir/key_mapper.")? {
         b"h" => Some(TrieFile::Header),
         b"n" | b"x" => Some(TrieFile::array(ARRAY_BYTES, 4, true)),
@@ -182,7 +226,7 @@ impl Index {
                 || path == INTEGER_HEADER
                 || path == JOIN_HEADER
                 || path == EMBEDDING_HEADER
-                || join_vector_limit(path).is_some())
+                || vector_limit(path).is_some())
     }
 
     pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
@@ -269,7 +313,7 @@ impl Volume {
             || metadata.nlink() != 1
             || (wal && metadata.len() != RECOVERY_INDEX_BYTES)
             || (!wal && (metadata.len() > MAX_FILE_SIZE || id.mode != 0o600))
-            || join_vector_limit(path).is_some_and(|max| !(VECTOR_HEADER_BYTES..=max).contains(&metadata.len()))
+            || vector_limit(path).is_some_and(|max| !(VECTOR_HEADER_BYTES..=max).contains(&metadata.len()))
             || match trie {
                 Some(TrieFile::Header) => metadata.len() != PAGE,
                 Some(TrieFile::Deleted { max_bytes }) =>
@@ -364,7 +408,7 @@ impl Volume {
             IndexFormat::IcingBitmap {
                 max_file: max_bytes,
             }
-        } else if let Some(max_file) = join_vector_limit(path) {
+        } else if let Some(max_file) = vector_limit(path) {
             IndexFormat::IcingVector { max_file }
         } else {
             IndexFormat::Icing

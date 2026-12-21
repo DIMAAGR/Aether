@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 G11.13q–u/G11.16f em C**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1113r--documentassociatedscoredata-2112), 17/17 index `022417.Ru8HiIv2`, lib 858/30 `022630.TvMU3WzD`, Clippy audit e produção. Replays HOME reais 25/21 e 34/29. Lote fixado `20261221-052457-589f82e60c` direct aprovado, AppSearch mapeou score/filter/usage e prop.2; Icing recuperou magic inválido anterior. EBADF sem nome em managed.stderr:9686/9717. Próximo diagnóstico opt-in na recuperação de mapa, sem mudar autorização. Job maintenance ausente separado. 66/86, D–G e M00 pendentes; tela bloqueada.
+
 21/12 · **AET-157 controle host visual corrigido**. [Tarefa](../../tasks/157-qualidade-arquitetural.md#subtarefas), `022529.hOrbCDeJ` exit0, 62 controles de framing da assinatura atual. Efeito Android e E2/E4/E6 pendentes.
 
 21/12 · **AET-147 S3/S4, Counter Q dirigido**. [Replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido): 32 testes, 1/1 lote real e Clippy. Painel por lote expõe 40 cliques/41 contagens e vida Activity, campos sem amostra permanecem indisponíveis. AET-146 e séries de regimes ainda pendentes.

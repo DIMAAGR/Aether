@@ -1685,8 +1685,13 @@ mod module_state_tests {
         use crate::subsystems::linux::memory::AddressSpace;
         const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
         const CAP: u64 = 128 * 1024;
-        for mapper in ["namespace_mapper", "corpus_mapper"] {
-            let dir = format!("system_ce/0/appsearch/icing/document_dir/{mapper}/key_mapper_dir");
+        for (mapper, two_byte_id) in [
+            ("document_dir/namespace_mapper", true),
+            ("document_dir/corpus_mapper", false),
+            ("schema_dir_temp/schema_type_mapper", true),
+            ("schema_dir/schema_type_mapper", true),
+        ] {
+            let dir = format!("system_ce/0/appsearch/icing/{mapper}/key_mapper_dir");
             let (root, mut table, _) = search_volume_for(&dir);
             let mut space = AddressSpace::new();
             let open = |table: &mut Descriptors, suffix: &str| {
@@ -1721,10 +1726,7 @@ mod module_state_tests {
             assert_eq!(space.msync_probe([bits as u64, 4096, 4, 0, 0, 0]), Ok(0));
             assert_eq!(space.munmap([bits as u64, 4096, 0, 0, 0, 0]), Ok(0));
             assert_eq!(table.volume_truncate(bitmap, 8192), Some(0));
-            assert_eq!(
-                table.recovery_mapping(bitmap).is_some(),
-                mapper == "namespace_mapper"
-            );
+            assert_eq!(table.recovery_mapping(bitmap).is_some(), two_byte_id);
             assert_eq!(table.volume_truncate(bitmap, 12288), Some(0));
             assert!(table.recovery_mapping(bitmap).is_none());
             assert_eq!(table.close(bitmap), 0);
@@ -1780,6 +1782,53 @@ mod module_state_tests {
     }
 
     #[test]
+    fn search_index_schema_rename_preserves_inode_bound_views() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        const DIR: &str =
+            "system_ce/0/appsearch/icing/schema_dir_temp/schema_type_mapper/key_mapper_dir";
+        const TEMP: &[u8] = b"/data/system_ce/0/appsearch/icing/schema_dir_temp";
+        const FINAL: &[u8] = b"/data/system_ce/0/appsearch/icing/schema_dir";
+        const FINAL_FILE: &[u8] = b"/data/system_ce/0/appsearch/icing/schema_dir/schema_type_mapper/key_mapper_dir/key_mapper.h";
+        const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
+        let (root, mut table, _) = search_volume_for(DIR);
+        table.grant_search_index().unwrap();
+        let fd = table
+            .volume_open(format!("/data/{DIR}/key_mapper.h").as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.volume_truncate(fd, PAGE as i64), Some(0));
+        let mut space = AddressSpace::new();
+        let view = space
+            .map([0, PAGE, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+            .unwrap();
+        assert!(view > 0);
+        // SAFETY: this scratch inode has a fully backed shared page.
+        assert!(unsafe { copy::write(view as usize, b"schema") });
+        assert_eq!(table.volume_rename(TEMP, FINAL, false), Ok(Some(0)));
+        assert!(table.recovery_mapping(fd).is_none());
+        let reopened = table.volume_open(FINAL_FILE, 2, 0).unwrap().unwrap() as i32;
+        assert_eq!(table.volume_truncate(fd, 0), Some(-16));
+        assert_eq!(table.volume_truncate(reopened, 0), Some(-16));
+        let second = space
+            .map([0, PAGE, 3, 1, reopened as u64, 0], |n| {
+                table.mapping_source(n)
+            })
+            .unwrap();
+        assert!(second > 0);
+        let mut data = [0; 6];
+        assert!(copy::read(second as usize, &mut data));
+        assert_eq!(&data, b"schema");
+        assert_eq!(space.msync_probe([view as u64, PAGE, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([view as u64, PAGE, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([second as u64, PAGE, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(reopened, 0), Some(0));
+        assert_eq!(table.close(reopened), 0);
+        assert_eq!(table.close(fd), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn search_index_lite_trie_keeps_mapping_and_growth_extents_distinct() {
         use crate::subsystems::linux::memory::AddressSpace;
         const DIR: &str = "system_ce/0/appsearch/icing/index_dir/idx";
@@ -1808,53 +1857,60 @@ mod module_state_tests {
         assert_eq!(space.munmap([view as u64, PAGE, 0, 0, 0, 0]), Ok(0));
         assert_eq!(table.close(header), 0);
 
-        for name in ["main.lexicon.h", "lite.lexicon.prop.1", "lite.lexicon.nn"] {
+        for name in [
+            "main.lexicon.h",
+            "lite.lexicon.prop.1",
+            "lite.lexicon.prop.2.extra",
+            "lite.lexicon.nn",
+        ] {
             let fd = open(&mut table, name);
             assert_eq!(table.volume_truncate(fd, PAGE as i64), Some(0));
             assert!(table.recovery_mapping(fd).is_none());
             assert_eq!(table.close(fd), 0);
         }
 
-        let bitmap = open(&mut table, "lite.lexicon.deleted");
-        const BITMAP_START: u64 = 4096;
-        const BITMAP_LIMIT: u64 = 634880;
-        assert!(table.recovery_mapping(bitmap).is_none());
-        assert_eq!(table.volume_truncate(bitmap, BITMAP_START as i64), Some(0));
-        let bits = map(&mut space, &mut table, bitmap, BITMAP_START);
-        assert!(bits > 0);
-        assert_eq!(
-            space.msync_probe([bits as u64, BITMAP_START, 4, 0, 0, 0]),
-            Ok(0)
-        );
-        assert_eq!(
-            table.volume_truncate(bitmap, (BITMAP_LIMIT + BITMAP_START) as i64),
-            Some(-16)
-        );
-        assert_eq!(table.volume_truncate(bitmap, 0), Some(-16));
-        // IcingFlashBitmap grows the file while its previous mapping is
-        // pinned, unmaps that view, then maps the new exact size.
-        assert_eq!(table.volume_truncate(bitmap, BITMAP_LIMIT as i64), Some(0));
-        assert_eq!(
-            table.volume_truncate(bitmap, BITMAP_START as i64),
-            Some(-16)
-        );
-        assert_eq!(space.munmap([bits as u64, BITMAP_START, 0, 0, 0, 0]), Ok(0));
-        let grown = map(&mut space, &mut table, bitmap, BITMAP_LIMIT);
-        assert!(grown > 0);
-        assert_eq!(
-            space.msync_probe([grown as u64, BITMAP_LIMIT, 4, 0, 0, 0]),
-            Ok(0)
-        );
-        assert_eq!(
-            space.munmap([grown as u64, BITMAP_LIMIT, 0, 0, 0, 0]),
-            Ok(0)
-        );
-        assert_eq!(
-            table.volume_truncate(bitmap, (BITMAP_LIMIT + BITMAP_START) as i64),
-            Some(0)
-        );
-        assert!(table.recovery_mapping(bitmap).is_none());
-        assert_eq!(table.close(bitmap), 0);
+        for name in ["lite.lexicon.deleted", "lite.lexicon.prop.2"] {
+            let bitmap = open(&mut table, name);
+            const BITMAP_START: u64 = 4096;
+            const BITMAP_LIMIT: u64 = 634880;
+            assert!(table.recovery_mapping(bitmap).is_none());
+            assert_eq!(table.volume_truncate(bitmap, BITMAP_START as i64), Some(0));
+            let bits = map(&mut space, &mut table, bitmap, BITMAP_START);
+            assert!(bits > 0);
+            assert_eq!(
+                space.msync_probe([bits as u64, BITMAP_START, 4, 0, 0, 0]),
+                Ok(0)
+            );
+            assert_eq!(
+                table.volume_truncate(bitmap, (BITMAP_LIMIT + BITMAP_START) as i64),
+                Some(-16)
+            );
+            assert_eq!(table.volume_truncate(bitmap, 0), Some(-16));
+            // IcingFlashBitmap grows the file while its previous mapping is
+            // pinned, unmaps that view, then maps the new exact size.
+            assert_eq!(table.volume_truncate(bitmap, BITMAP_LIMIT as i64), Some(0));
+            assert_eq!(
+                table.volume_truncate(bitmap, BITMAP_START as i64),
+                Some(-16)
+            );
+            assert_eq!(space.munmap([bits as u64, BITMAP_START, 0, 0, 0, 0]), Ok(0));
+            let grown = map(&mut space, &mut table, bitmap, BITMAP_LIMIT);
+            assert!(grown > 0);
+            assert_eq!(
+                space.msync_probe([grown as u64, BITMAP_LIMIT, 4, 0, 0, 0]),
+                Ok(0)
+            );
+            assert_eq!(
+                space.munmap([grown as u64, BITMAP_LIMIT, 0, 0, 0, 0]),
+                Ok(0)
+            );
+            assert_eq!(
+                table.volume_truncate(bitmap, (BITMAP_LIMIT + BITMAP_START) as i64),
+                Some(0)
+            );
+            assert!(table.recovery_mapping(bitmap).is_none());
+            assert_eq!(table.close(bitmap), 0);
+        }
 
         // The unaligned lengths come from the original r1 lite.lexicon
         // header observed on build 91, independently of the Rust formula.
@@ -2260,29 +2316,112 @@ mod module_state_tests {
             ("k", 24, 10_485_784),
         ] {
             let fd = open(&mut table, suffix);
-            assert_eq!(table.volume_truncate(fd, size as i64), Some(0));
-            assert_eq!(map(&mut space, &mut table, fd, size, 2), -13);
-            assert_eq!(map(&mut space, &mut table, fd, size + 1, 1), -22);
-            let view = map(&mut space, &mut table, fd, size, 1);
-            assert!(view > 0);
-            let view = view as u64;
-            assert_eq!(space.msync_probe([view, size, 4, 0, 0, 0]), Ok(0));
-            assert_eq!(table.volume_truncate(fd, 0), Some(-16));
-            assert_eq!(table.volume_truncate(fd, limit + 1), Some(-16));
-            assert_eq!(table.volume_truncate(fd, limit), Some(0));
-            assert!(space.msync_probe([view, size + 1, 4, 0, 0, 0]).unwrap() < 0);
-            assert_eq!(space.munmap([view, size, 0, 0, 0, 0]), Ok(0));
-            let reopened = map(&mut space, &mut table, fd, limit as u64, 1);
-            assert!(reopened > 0);
-            assert_eq!(
-                space.munmap([reopened as u64, limit as u64, 0, 0, 0, 0]),
-                Ok(0)
-            );
-            assert_eq!(table.volume_truncate(fd, limit + 1), Some(0));
-            assert!(table.recovery_mapping(fd).is_none());
-            assert_eq!(table.close(fd), 0);
+            check_search_vector(&mut space, &mut table, fd, size, limit);
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_index_document_id_mapper_pins_its_own_vector() {
+        check_document_vector("document_id_mapper", 131072, 33_685_504);
+    }
+
+    #[test]
+    fn search_index_corpus_score_cache_pins_its_own_vector() {
+        check_document_vector("corpus_score_cache", 131072, 262_144);
+    }
+
+    #[test]
+    fn search_index_document_score_cache_pins_its_own_vector() {
+        check_document_vector("score_cache", 327680, 84_213_760);
+    }
+
+    #[test]
+    fn search_index_document_filter_cache_pins_its_own_vector() {
+        check_document_vector("filter_cache", 196608, 50_528_256);
+    }
+
+    #[test]
+    fn search_index_usage_scores_pins_its_own_vector() {
+        check_search_document_vector(
+            "system_ce/0/appsearch/icing/document_dir/usage_store",
+            "usage-scores",
+            393216,
+            101_056_512,
+        );
+    }
+
+    fn check_document_vector(file: &str, size: u64, limit: i64) {
+        check_search_document_vector(
+            "system_ce/0/appsearch/icing/document_dir",
+            file,
+            size,
+            limit,
+        );
+    }
+
+    fn check_search_document_vector(dir: &str, file: &str, size: u64, limit: i64) {
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, mut table, _) = search_volume_for(dir);
+        let name = format!("/data/{dir}/{file}");
+        let fd = table
+            .volume_open(name.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.volume_truncate(fd, size as i64), Some(0));
+        assert!(table.recovery_mapping(fd).is_none());
+        table.grant_search_index().unwrap();
+        let neighbor = format!("{name}.other");
+        let other = table
+            .volume_open(neighbor.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.volume_truncate(other, size as i64), Some(0));
+        assert!(table.recovery_mapping(other).is_none());
+        assert_eq!(table.close(other), 0);
+        check_search_vector(&mut AddressSpace::new(), &mut table, fd, size, limit);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn check_search_vector(
+        space: &mut crate::subsystems::linux::memory::AddressSpace,
+        table: &mut Descriptors,
+        fd: i32,
+        size: u64,
+        limit: i64,
+    ) {
+        let map = |space: &mut crate::subsystems::linux::memory::AddressSpace,
+                   table: &mut Descriptors,
+                   fd: i32,
+                   size,
+                   flags| {
+            space
+                .map([0, size, 3, flags, fd as u64, 0], |n| {
+                    table.mapping_source(n)
+                })
+                .unwrap()
+        };
+        assert_eq!(table.volume_truncate(fd, size as i64), Some(0));
+        assert_eq!(map(space, table, fd, size, 2), -13);
+        assert_eq!(map(space, table, fd, size + 1, 1), -22);
+        let view = map(space, table, fd, size, 1);
+        assert!(view > 0);
+        let view = view as u64;
+        assert_eq!(space.msync_probe([view, size, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(fd, 0), Some(-16));
+        assert_eq!(table.volume_truncate(fd, limit + 1), Some(-16));
+        assert_eq!(table.volume_truncate(fd, limit), Some(0));
+        assert!(space.msync_probe([view, size + 1, 4, 0, 0, 0]).unwrap() < 0);
+        assert_eq!(space.munmap([view, size, 0, 0, 0, 0]), Ok(0));
+        let reopened = map(space, table, fd, limit as u64, 1);
+        assert!(reopened > 0);
+        assert_eq!(
+            space.munmap([reopened as u64, limit as u64, 0, 0, 0, 0]),
+            Ok(0)
+        );
+        assert_eq!(table.volume_truncate(fd, limit + 1), Some(0));
+        assert!(table.recovery_mapping(fd).is_none());
+        assert_eq!(table.close(fd), 0);
     }
 
     #[test]

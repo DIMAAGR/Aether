@@ -313,6 +313,7 @@ mod tests {
                     extent: [1200, 2667],
                     panel: false,
                     dialog: None,
+                    home_application: false,
                     managed_popup: None,
                     occlusion: 0,
                     package: "android".into(),

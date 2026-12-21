@@ -1,7 +1,9 @@
 //! Logical scene subset of the Android 15 r1 native ISurfaceComposer transaction.
 //! The AOSP client writes every layer-state field, even if its bit is clear.
 pub(super) mod drawing;
-use super::scene::{Channel, Endpoint, InputSink, InputWindow, LayerId, ManagedPopup, Update};
+use super::scene::{
+    Channel, Endpoint, InputSink, InputWindow, LayerId, ManagedPopup, Update, home_window,
+};
 use super::window_focus::Focus;
 use crate::subsystems::android::binder::wire::{Reader, Writer};
 use std::io::{self, ErrorKind};
@@ -152,21 +154,20 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
         && matches!(occlusion, 0 | 1)
         && extent.is_some_and(|[w, h]| (0..=w.min(h) / 2).contains(&inset))
         && crate::android::admission::AdmittedApp::all().any(|app| app.package() == package);
+    let home_application =
+        kind == 2 && home_window(uid as u32, &package, flags) && occlusion == 0 && config == 0;
     if let Some(channel) = channel {
         if name.is_empty()
             || name.len() > 512
             || !panel
                 && !managed_popup
-                && !matches!(
-                    (uid, package.as_str(), flags as u32, occlusion),
-                    (1000, "android", 0x1810120, 0) | (10010, "dev.aether.home", 0x80810120, 0)
-                )
+                && !(home_window(uid as u32, &package, flags) && occlusion == 0)
                 && !(uid == 10009
                     && visual_flags(flags)
                     && matches!(occlusion, 0 | 1)
                     && crate::android::admission::AdmittedApp::all()
                         .any(|app| app.package() == package))
-            || (!panel && !managed_popup && kind != 1)
+            || (!panel && !managed_popup && !home_application && kind != 1)
             || timeout != 5_000_000_000
             || (!managed_popup && inset != 0)
             || extent.is_none()
@@ -255,6 +256,7 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
                 },
                 panel: panel || managed_popup,
                 dialog: None,
+                home_application,
                 managed_popup: managed_popup.then_some(ManagedPopup {
                     inset,
                     region: [bounds[1], bounds[2], bounds[3], bounds[4]],
@@ -273,17 +275,23 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
     let passive_modal = flags as u32 == MANAGED_MODAL_FLAGS
         && extent.is_some_and(|[w, h]| (0..=w.min(h) / 2).contains(&inset))
         && crate::android::admission::AdmittedApp::all().any(|app| app.package() == package);
-    if kind == 2
-        && config == (SINK_CONFIG | NOT_TOUCHABLE | PREVENT_SPLITTING)
+    let passive_config = SINK_CONFIG | NOT_TOUCHABLE | PREVENT_SPLITTING;
+    let passive_home = config == (passive_config | PAUSE_DISPATCHING)
+        && home_window(uid as u32, &package, flags)
+        && inset == 0
+        && occlusion == 1;
+    let passive_app = config == passive_config
         && uid == 10009
-        && pid != 0
         && (passive_modal
             || (inset == 0
                 && ((package == "dev.aether.probes.input" && flags == 0x41800208)
                     || (package == "dev.aether.activityprobe" && flags == 0)
                     || (visual_flags(flags)
                         && crate::android::admission::AdmittedApp::all()
-                            .any(|app| app.package() == package)))))
+                            .any(|app| app.package() == package)))));
+    if kind == 2
+        && pid != 0
+        && (passive_home || passive_app)
         && !name.is_empty()
         && name.len() <= 512
         && timeout == 0
@@ -401,7 +409,7 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
         })
         .i32(if managed.is_some() {
             1002
-        } else if channel.is_some_and(|c| c.dialog.is_some()) {
+        } else if channel.is_some_and(|c| c.dialog.is_some() || c.home_application) {
             2
         } else if channel.is_some_and(|c| c.panel) {
             1002
@@ -1018,6 +1026,7 @@ mod tests {
                 extent: [1080, 2400],
                 panel: false,
                 dialog: None,
+                home_application: false,
                 managed_popup: None,
                 package: "org.fossify.math".into(),
                 occlusion: 0,
@@ -1317,6 +1326,181 @@ mod tests {
         let projected =
             input_sink(&mut Reader::with_objects(&writer.bytes, &objects), screen()).unwrap();
         assert_eq!(projected, window.sink);
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical HOME scene capture"]
+    fn historical_home_retirement_matches_the_actual_reference() {
+        let path = std::env::var_os("AETHER_HISTORICAL_HOME_REFERENCE").expect("HOME capture lot");
+        for (case, id, start, end, uid, pid, flags, offsets, config_offset) in [
+            (
+                "event",
+                25,
+                240,
+                856,
+                1000,
+                69735,
+                0x1810120,
+                [288u64, 556],
+                276,
+            ),
+            (
+                "window",
+                21,
+                752,
+                1336,
+                10010,
+                69814,
+                0x80810120,
+                [296, 524],
+                284,
+            ),
+        ] {
+            let text = std::fs::read_to_string(
+                std::path::Path::new(&path)
+                    .join(case)
+                    .join("logs/authority.stderr"),
+            )
+            .unwrap();
+            let prefix = format!("binder-capture id={id} dir=request ");
+            let line = text.lines().find(|line| line.starts_with(&prefix)).unwrap();
+            let hex = line.split_once(" hex=").unwrap().1;
+            let mut wire: Vec<u8> = (start * 2..end * 2)
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            // These two real object slots carry the lifetime references.
+            for (offset, handle) in offsets.into_iter().zip([12, 13]) {
+                let mut writer = Writer::default();
+                writer.handle(&mut Vec::new(), handle);
+                let offset = offset as usize;
+                wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+            }
+            let mut reader = Reader::with_objects(&wire, &offsets);
+            let sink = input_sink(&mut reader, screen()).unwrap();
+            assert!(reader.is_empty());
+            assert_eq!((sink.uid, sink.pid, sink.config), (uid, pid, 157));
+            assert!(
+                matches!(sink.endpoint, Endpoint::Passive { flags: observed, occlusion: 1, modal_inset: None, handles: [12,13], .. } if observed as u32 == flags)
+            );
+            let mut invalid = wire.clone();
+            invalid[config_offset..config_offset + 4].copy_from_slice(&29i32.to_le_bytes());
+            assert!(input_sink(&mut Reader::with_objects(&invalid, &offsets), screen()).is_err());
+            let window = InputWindow {
+                layer: LayerId::from_binder((1 << 32) + 50).unwrap(),
+                inverse_scale: 1.,
+                sink,
+                can_occlude: false,
+                hidden: false,
+                alpha: 0.,
+                region: [0; 4],
+            };
+            let mut writer = Writer::default();
+            let mut objects = Vec::new();
+            write_window(&mut writer, &mut objects, &window);
+            let projected =
+                input_sink(&mut Reader::with_objects(&writer.bytes, &objects), screen()).unwrap();
+            assert_eq!(projected, window.sink);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical HOME reactivation capture"]
+    fn historical_home_application_matches_the_actual_reference() {
+        let path = std::env::var_os("AETHER_HISTORICAL_HOME_APPLICATION_REFERENCE")
+            .expect("HOME capture lot");
+        for (case, id, start, end, uid, pid, flags, offsets, config_offset) in [
+            (
+                "event",
+                34,
+                1432,
+                2048,
+                1000,
+                71782,
+                0x1810120,
+                [4u64, 288, 528, 556],
+                276,
+            ),
+            (
+                "window",
+                29,
+                2460,
+                3044,
+                10010,
+                71864,
+                0x80810120,
+                [4, 296, 496, 524],
+                284,
+            ),
+        ] {
+            let text = std::fs::read_to_string(
+                std::path::Path::new(&path)
+                    .join(case)
+                    .join("logs/authority.stderr"),
+            )
+            .unwrap();
+            let prefix = format!("binder-capture id={id} dir=request ");
+            let line = text.lines().find(|line| line.starts_with(&prefix)).unwrap();
+            let hex = line.split_once(" hex=").unwrap().1;
+            let mut wire: Vec<u8> = (start * 2..end * 2)
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            let crop = LayerId::from_binder((1 << 32) + 49).unwrap();
+            for (index, offset) in offsets.into_iter().enumerate() {
+                let mut writer = Writer::default();
+                if index == 2 {
+                    writer
+                        .i32(0x7362_2a85)
+                        .i32(0)
+                        .i64(crop.binder() as i64)
+                        .i64(crop.binder() as i64)
+                        .i32(12);
+                } else {
+                    writer.handle(&mut Vec::new(), [14, 12, 0, 13][index]);
+                }
+                let offset = offset as usize;
+                wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+            }
+            let mut reader = Reader::with_objects(&wire, &offsets);
+            let sink = input_sink(&mut reader, screen()).unwrap();
+            assert!(reader.is_empty());
+            assert_eq!((sink.uid, sink.pid, sink.config), (uid, pid, 0));
+            let channel = sink.endpoint.channel().unwrap();
+            assert!(channel.home_application && !channel.panel);
+            assert_eq!(
+                (
+                    channel.flags as u32,
+                    channel.handles,
+                    channel.extent,
+                    channel.crop
+                ),
+                (flags, [14, 12, 13], [1080, 2400], crop)
+            );
+            let mut invalid = wire.clone();
+            invalid[config_offset..config_offset + 4].copy_from_slice(&128i32.to_le_bytes());
+            assert!(input_sink(&mut Reader::with_objects(&invalid, &offsets), screen()).is_err());
+            let window = InputWindow {
+                layer: LayerId::from_binder((1 << 32) + 50).unwrap(),
+                inverse_scale: 1.,
+                sink,
+                can_occlude: false,
+                hidden: false,
+                alpha: 1.,
+                region: [0, 0, 1080, 2400],
+            };
+            let mut writer = Writer::default();
+            let mut objects = Vec::new();
+            write_window(&mut writer, &mut objects, &window);
+            let mut projected = Reader::with_objects(&writer.bytes, &objects);
+            assert_eq!(projected.i32().unwrap(), 1);
+            assert_eq!(projected.handle().unwrap(), 14);
+            assert_eq!(projected.i64().unwrap(), 5_000_000_000);
+            projected.i32().unwrap();
+            assert_eq!(projected.string().unwrap(), window.sink.name);
+            assert_eq!(projected.i32().unwrap() as u32, flags);
+            assert_eq!(projected.i32().unwrap(), 2);
+        }
     }
 
     #[test]

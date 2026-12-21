@@ -445,6 +445,7 @@ mod tests {
                 extent: [1080, 2400],
                 panel: false,
                 dialog: None,
+                home_application: false,
                 managed_popup: None,
                 occlusion: 0,
                 package: "dev.aether.probes.counter".into(),

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · AppSearch persistent vectors and HOME scene (21/12/2026)
+
+[Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113r--documentassociatedscoredata-2112): 17 index tests, real HOME retirement/reactivation Parcel replays, 146 display tests, 858 full library tests and Clippy in both profiles. Historical direct cases passed; event passed with system UI. Actual score, filter and usage vectors and namespace property bitmap advanced through the admitted bounded mappings. The initial stale bitmap header was reconstructed by Icing, and the subsequent EBADF remains open. No integrated or M00 acceptance.
+
 ### AET-157 · Host visual framing regression restored (21/12/2026)
 
 [Visual protocol](../../tasks/157-qualidade-arquitetural.md#subtarefas) failed at the stale reflective signature (`022509.IDC0FQIe`). The current zero-argument entrypoint passed the original drain-boundary and EOF cases plus all 60 partial-packet lengths/actions (`022529.hOrbCDeJ`, exit 0). No server code or DEX changed.
