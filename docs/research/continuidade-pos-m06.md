@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.13f · Crescimento dos índices de namespaces e corpus**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Etapa C. 787 unitários, 22 ignorados. Confirmar o AppSearch em D. Próxima atividade independente é acoplar os controles separados de menu e retorno da Calculator ao executor.
+
 20/12 · [Build 87](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.10. Etapa C, 66/86. Coletas da Calculator distintas de D. Próximo recorte G11.13f no índice de namespaces do servidor de referência. Manter a restrição de prioridade.
 
 20/12 · **G10.2d · Contrato de áudio dos toques**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Referência 82a10749 fixada. Prosseguir com namespace_mapper na G11.13. Áudio efetivo ainda depende da cadeia AET-153.

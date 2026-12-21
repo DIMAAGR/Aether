@@ -14,6 +14,41 @@ const PATH: &[u8] = b"/data/system/recoverablekeystore.db-shm";
 const HEADER_BYTES: u64 = 32;
 const HEADER: &[u8] =
     b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.m";
+// DocumentStore uses a 384 KiB budget per DynamicTrieKeyMapper.
+// Nodes, nexts and suffixes each reserve one third before growing.
+const ARRAY_BYTES: u64 = 128 * 1024;
+const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
+
+const BITMAP_BLOCK: u64 = 4096; // IcingFlashBitmap::kGrowSize
+
+#[derive(Clone, Copy)]
+enum TrieFile {
+    Header,
+    Array,
+    Deleted { max_bytes: u64 },
+}
+
+fn trie_file(path: &[u8]) -> Option<TrieFile> {
+    let path = path.strip_prefix(b"/data/system_ce/0/appsearch/icing/document_dir/")?;
+    let (tail, id_bytes) = if let Some(tail) = path.strip_prefix(b"namespace_mapper/") {
+        (tail, 2) // NamespaceId
+    } else {
+        (path.strip_prefix(b"corpus_mapper/")?, 4) // CorpusId
+    };
+    match tail.strip_prefix(b"key_mapper_dir/key_mapper.")? {
+        b"h" => Some(TrieFile::Header),
+        b"n" | b"x" | b"s" => Some(TrieFile::Array),
+        b"deleted" => {
+            // One bit per value (terminated suffix plus id), after four u32s.
+            let bits = ARRAY_BYTES / (id_bytes + 1);
+            Some(TrieFile::Deleted {
+                max_bytes: (16 + bits.div_ceil(8)).next_multiple_of(BITMAP_BLOCK),
+            })
+        }
+        _ => None,
+    }
+}
+
 const LABEL: &str = "u:object_r:system_data_file:s0";
 const EBUSY: i64 = -16;
 // An app index may grow to 64 regions (about 260 thousand WAL frames).
@@ -45,10 +80,12 @@ impl Index {
         if path == PATH {
             return self.recovery_granted;
         }
-        // Only the URI mapper of the unlocked system user's document store.
+        // Only the three mappers of the unlocked system user's document store.
         const PREFIX: &[u8] =
             b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.";
-        self.search_granted && matches!(path.strip_prefix(PREFIX), Some(b"b" | b"e" | b"k" | b"m"))
+        self.search_granted
+            && (matches!(path.strip_prefix(PREFIX), Some(b"b" | b"e" | b"k" | b"m"))
+                || trie_file(path).is_some())
     }
 
     pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
@@ -56,10 +93,23 @@ impl Index {
             return Ok(());
         }
         let key = inode(file)?;
-        if self.pins.iter().any(|(pinned, pin)| {
-            *pinned == key && pin.upgrade().is_some_and(|pin| length < pin.end)
-        }) {
-            return Err(EBUSY);
+        for (pinned, weak) in &self.pins {
+            if *pinned != key {
+                continue;
+            }
+            let Some(pin) = weak.upgrade() else {
+                continue;
+            };
+            if matches!(pin.format, IndexFormat::IcingArray { .. }) {
+                if length < file.metadata().map_err(host)?.len()
+                    || length > pin.end
+                    || length % PAGE != 0
+                {
+                    return Err(EBUSY);
+                }
+            } else if length < pin.end {
+                return Err(EBUSY);
+            }
         }
         Ok(())
     }
@@ -85,6 +135,7 @@ impl Index {
 impl Volume {
     fn index_lease(&self, path: &[u8], resource: &FileResource) -> Outcome<Arc<IndexPin>> {
         let wal = path == PATH;
+        let trie = trie_file(path);
         let entry = self.status(path)?;
         let file = &resource.file;
         let metadata = file.metadata().map_err(host)?;
@@ -105,7 +156,14 @@ impl Volume {
         if !metadata.is_file()
             || metadata.nlink() != 1
             || (wal && metadata.len() != RECOVERY_INDEX_BYTES)
-            || (!wal && ((metadata.len() == 0 && path != HEADER) || metadata.len() > MAX_FILE_SIZE || id.mode != 0o600))
+            || (!wal && (metadata.len() > MAX_FILE_SIZE || id.mode != 0o600))
+            || match trie {
+                Some(TrieFile::Header) => metadata.len() != PAGE,
+                Some(TrieFile::Deleted { max_bytes }) =>
+                    metadata.len() == 0 || metadata.len() > max_bytes || metadata.len() % BITMAP_BLOCK != 0,
+                Some(TrieFile::Array) => metadata.len() > ARRAY_BYTES || metadata.len() % PAGE != 0,
+                None => metadata.len() == 0 && path != HEADER,
+            }
             || entry.metadata.dev() != key.0
             || entry.metadata.ino() != key.1
             || resource.observed_inode != Some(key)
@@ -135,6 +193,16 @@ impl Volume {
             state.inode = key;
         }
         let lease = state.writer(&self.root)?;
+        if matches!(trie, Some(TrieFile::Array)) {
+            return Ok(state.pin(
+                key,
+                lease,
+                ARRAY_BYTES,
+                IndexFormat::IcingArray {
+                    backed: metadata.len(),
+                },
+            ));
+        }
         if metadata.len() == 0 {
             return Ok(state.pin(key, lease, HEADER_BYTES, IndexFormat::EmptyIcingHeader));
         }
@@ -270,6 +338,18 @@ impl Descriptors {
             pin,
             name: Arc::from(descriptor.name.as_slice()),
         })
+    }
+
+    // Called under SPACE then FILES only after a successful ftruncate.
+    pub(in crate::subsystems::linux) fn resized_search_array(&self, fd: i32) -> Option<(u64, u64)> {
+        if !matches!(
+            trie_file(&self.opened.get(&fd)?.name),
+            Some(TrieFile::Array)
+        ) || !self.volume.as_ref()?.recovery.borrow().search_granted
+        {
+            return None;
+        }
+        self.volume_file(fd, true)?.ok()?.observed_inode
     }
 
     // Called under SPACE then FILES after a successful guest write. Avoid a

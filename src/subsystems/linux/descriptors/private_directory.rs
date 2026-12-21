@@ -1629,9 +1629,13 @@ mod module_state_tests {
     const DIR: &str = "system_ce/0/appsearch/icing/document_dir/uri_mapper";
 
     fn search_volume() -> (std::path::PathBuf, Descriptors, i32) {
+        search_volume_for(DIR)
+    }
+
+    fn search_volume_for(dir: &str) -> (std::path::PathBuf, Descriptors, i32) {
         let (root, table, wal) = recovery_volume();
         let mut path = root.clone();
-        for component in DIR.split('/') {
+        for component in dir.split('/') {
             path.push(component);
             fs::create_dir(&path).unwrap();
             crate::subsystems::android::inode::Identity {
@@ -1673,6 +1677,106 @@ mod module_state_tests {
         assert_eq!(fs::metadata(&path).unwrap().len(), 4);
         assert_eq!(fs::read(path).unwrap(), b"zbcd");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_index_trie_maps_only_backed_pages_of_the_pinned_file() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
+        const CAP: u64 = 128 * 1024;
+        for mapper in ["namespace_mapper", "corpus_mapper"] {
+            let dir = format!("system_ce/0/appsearch/icing/document_dir/{mapper}/key_mapper_dir");
+            let (root, mut table, _) = search_volume_for(&dir);
+            let mut space = AddressSpace::new();
+            let open = |table: &mut Descriptors, suffix: &str| {
+                let name = format!("/data/{dir}/key_mapper.{suffix}");
+                let fd = table
+                    .volume_open(name.as_bytes(), 0x42, 0o600)
+                    .unwrap()
+                    .unwrap();
+                assert!(fd >= 3);
+                fd as i32
+            };
+            let map = |space: &mut AddressSpace, table: &mut Descriptors, fd: i32, len| {
+                space
+                    .map([0, len, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+                    .unwrap()
+            };
+            let header = open(&mut table, "h");
+            assert!(table.recovery_mapping(header).is_none());
+            table.grant_search_index().unwrap();
+            assert!(table.recovery_mapping(header).is_none());
+            assert_eq!(table.volume_truncate(header, PAGE as i64), Some(0));
+            let h = map(&mut space, &mut table, header, PAGE);
+            assert!(h > 0);
+            assert_eq!(table.close(header), 0);
+            assert!(space.accessible(h as usize, 1, true).unwrap());
+            assert_eq!(space.munmap([h as u64, PAGE, 0, 0, 0, 0]), Ok(0));
+            let bitmap = open(&mut table, "deleted");
+            assert!(table.recovery_mapping(bitmap).is_none());
+            assert_eq!(table.volume_truncate(bitmap, 4096), Some(0));
+            let bits = map(&mut space, &mut table, bitmap, 4096);
+            assert!(bits > 0);
+            assert_eq!(space.msync_probe([bits as u64, 4096, 4, 0, 0, 0]), Ok(0));
+            assert_eq!(space.munmap([bits as u64, 4096, 0, 0, 0, 0]), Ok(0));
+            assert_eq!(table.volume_truncate(bitmap, 8192), Some(0));
+            assert_eq!(
+                table.recovery_mapping(bitmap).is_some(),
+                mapper == "namespace_mapper"
+            );
+            assert_eq!(table.volume_truncate(bitmap, 12288), Some(0));
+            assert!(table.recovery_mapping(bitmap).is_none());
+            assert_eq!(table.close(bitmap), 0);
+            let other = open(&mut table, "nn");
+            assert!(table.recovery_mapping(other).is_none());
+            for suffix in ["n", "x", "s"] {
+                let fd = open(&mut table, suffix);
+                assert_eq!(map(&mut space, &mut table, fd, CAP - PAGE), -22);
+                let a = map(&mut space, &mut table, fd, CAP);
+                assert!(a > 0);
+                let a = a as u64;
+                assert_eq!(table.close(fd), 0);
+                assert!(!space.accessible(a as usize, 1, false).unwrap());
+                assert_eq!(space.mprotect([a, PAGE, 3, 0, 0, 0]), Ok(-13));
+                let fd = open(&mut table, suffix);
+                let key = table.resized_search_array(fd).unwrap();
+                let len = if suffix == "s" { PAGE } else { 4 * PAGE };
+                assert_eq!(table.volume_truncate(fd, 1), Some(-16));
+                assert_eq!(table.volume_truncate(fd, len as i64), Some(0));
+                space.materialize_array(key, len).unwrap();
+                assert!(space.accessible(a as usize, len as usize, true).unwrap());
+                assert!(!space.accessible((a + len) as usize, 1, true).unwrap());
+                // SAFETY: the exclusive scratch view has one backed prefix.
+                assert!(unsafe { copy::write(a as usize, b"abc") });
+                assert_eq!(space.msync_probe([a, len, 4, 0, 0, 0]), Ok(0));
+                assert_eq!(space.msync_probe([a, len + PAGE, 4, 0, 0, 0]), Ok(-22));
+                let b = map(&mut space, &mut table, fd, CAP);
+                assert!(b > 0);
+                let mut value = [0; 3];
+                assert!(copy::read(b as usize, &mut value));
+                assert_eq!(&value, b"abc");
+                assert_eq!(space.munmap([a + len, PAGE, 0, 0, 0, 0]), Ok(0));
+                assert_eq!(table.volume_truncate(fd, CAP as i64), Some(0));
+                space.materialize_array(key, CAP).unwrap();
+                assert!(
+                    space
+                        .accessible((a + len + PAGE) as usize, 1, true)
+                        .unwrap()
+                );
+                assert!(space.accessible(b as usize, CAP as usize, true).unwrap());
+                assert_eq!(space.munmap([b as u64, CAP, 0, 0, 0, 0]), Ok(0));
+                assert_eq!(space.munmap([a, len, 0, 0, 0, 0]), Ok(0));
+                assert_eq!(table.volume_truncate(fd, 0), Some(-16));
+                assert_eq!(
+                    space.munmap([a + len + PAGE, CAP - len - PAGE, 0, 0, 0, 0]),
+                    Ok(0)
+                );
+                assert_eq!(table.volume_truncate(fd, 0), Some(0));
+                assert_eq!(table.close(fd), 0);
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

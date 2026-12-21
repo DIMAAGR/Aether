@@ -12,7 +12,7 @@ pub(super) enum Backing {
     Anonymous,
     PrivateFile,
     SharedReadOnlyFile,
-    PendingIndex,
+    PendingIndex { backed: u64 },
     RecoveryIndex,
     BinderReceiver,
     ExecutableFile,
@@ -44,11 +44,12 @@ pub(in crate::subsystems::linux) enum IndexFormat {
     Wal,
     Icing,
     EmptyIcingHeader,
+    IcingArray { backed: u64 },
 }
 
 /// One admitted shared writable index view. Every fragment keeps the
-/// volume writer lease, and the file may not shrink below `end`, until the
-/// last fragment is unmapped.
+/// volume writer lease until the last fragment goes away. For a growing
+/// array, end bounds the reservation and shrink is forbidden at any size.
 #[derive(Debug)]
 pub(in crate::subsystems::linux) struct IndexPin {
     pub(in crate::subsystems::linux) format: IndexFormat,
@@ -92,7 +93,7 @@ impl AddressSpace {
                 && matches!(
                     m.backing,
                     Backing::BinderReceiver
-                        | Backing::PendingIndex
+                        | Backing::PendingIndex { .. }
                         | Backing::RecoveryIndex
                         | Backing::ExecutableFile
                         | Backing::Relro { sealed: true }

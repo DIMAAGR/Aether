@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Back growing Icing trie arrays only after verified file extension (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Restricted managed Icing trie mappings to the two document mappers and verified file growth. Release library tests passed (787, 22 ignored). Both Clippy profiles passed after replacing calls newer than Rust 1.85. AppSearch startup remains unverified.
+
 ### AET-169 · Experimental build 87 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.10 build 87. The instrumented menu and Activity return no longer rejected layer transactions. Priority remains a fatal gate. 786 active tests, offline audio replay, both Clippy profiles and dashboard checks passed.

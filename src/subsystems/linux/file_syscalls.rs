@@ -820,10 +820,17 @@ pub(super) fn private_write(
 }
 
 pub(super) fn truncate(fd: i32, length: i64) -> Result<i64, Pending> {
+    let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    files
+    let result = files
         .volume_truncate(fd, length)
-        .ok_or(Pending("ftruncate fora do volume de dados"))
+        .ok_or(Pending("ftruncate fora do volume de dados"))?;
+    if result == 0
+        && let Some(key) = files.resized_search_array(fd)
+    {
+        space.materialize_array(key, length as u64)?;
+    }
+    Ok(result)
 }
 
 pub(super) const GET_LOCK: u32 = 5;
