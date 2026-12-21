@@ -29,6 +29,14 @@ class Server:
         return self.exit_code
 
 
+class InterruptServer(Server):
+    def kill(self):
+        self.exit_code = -9
+
+    def wait(self, timeout):
+        return self.exit_code
+
+
 class GateOut(unittest.TestCase):
     def setUp(self):
         self.events = []
@@ -60,6 +68,28 @@ class GateOut(unittest.TestCase):
         (self.logs / "session/data/system/users/0/settings.xml.new").write_bytes(b"")
         with self.assertRaisesRegex(RuntimeError, "users/0/settings.xml.new"):
             SESSION["request_shutdown"](Server(self.logs, b"shutdown,"), self.logs)
+
+    def test_interruption_is_not_drain_and_power_area_is_unchanged(self):
+        target = self.logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(bytes(128))
+        server = InterruptServer(self.logs)
+        SESSION["request_shutdown"](server, self.logs, interrupt=True)
+        self.assertEqual(server.exit_code, -9)
+        self.assertEqual(target.read_bytes(), bytes(128))
+        self.assertEqual(self.events, ["session.shutdown.requested", "control.shutdown.interrupt.requested",
+                                      "control.shutdown.interrupted"])
+        self.assertNotIn("session.drain.completed", self.events)
+
+    def test_late_interruption_never_qualifies(self):
+        target = self.logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(bytes(128))
+        server = InterruptServer(self.logs, b"shutdown,")
+        with self.assertRaisesRegex(RuntimeError, "reached too late"):
+            SESSION["request_shutdown"](server, self.logs, interrupt=True)
+        self.assertIsNone(server.exit_code)
+        self.assertNotIn("control.shutdown.interrupted", self.events)
 
     def test_server_lost_before_powerctl_is_not_a_drain(self):
         with self.assertRaisesRegex(RuntimeError, "exited before sys.powerctl"):

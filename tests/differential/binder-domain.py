@@ -521,7 +521,7 @@ def main():
         return
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"](
         keystore=bool(args.keystore),
-        recovery_fault=args.prepare_user and os.getenv("AETHER_TEST_RECOVERY_FAULT") == "1", diagnostics=bool(args.property_power_denial))
+        recovery_fault=args.prepare_user and os.getenv("AETHER_TEST_RECOVERY_FAULT") == "1", diagnostics=bool(args.property_power_denial) or os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1")
     if args.property_power_denial:
         property_power_denial(driver, args.logs, args.property_power_denial)
         return

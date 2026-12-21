@@ -1919,29 +1919,50 @@ def verify_drained(system):
                            f"primeira {found[0].relative_to(system)}")
 
 
-def request_shutdown(server, logs):
+
+def power_notice(area):
+    data = area.read_bytes() if area.exists() else b""
+    try:
+        return property_value(data, b"sys.powerctl") if b"sys.powerctl\0" in data else b""
+    except AssertionError:
+        return b""  # being written
+
+
+def request_shutdown(server, logs, interrupt=False):
     """Gate OUT of the session (AET-157). The original PowerManagerService
     runs ShutdownThread to its last write, sys.powerctl. Neither that value
     nor the return of shutdown proves the drain: it is checked separately.
     The Rust owner does both for its SystemServer; the LAB process here."""
     activation_event(logs, "session.shutdown.requested", server)
     if isinstance(server, HostedWorker):
+        if interrupt:
+            raise RuntimeError("shutdown interruption outside own LAB")
         server.signal_step(b"S")
     else:
+        area = logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+        initial_power = area.read_bytes() if interrupt else None
+        if interrupt and b"sys.powerctl\0" in initial_power:
+            raise RuntimeError("power command already present before interruption")
         server.stdin.write(b"S")
         server.stdin.flush()
         await_line(server, logs / "managed.stdout", "headless: shutdown requested", 10, suffix=True)
-        area = logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+        if interrupt:
+            await_line(server, logs / "managed.stderr", "Writing app ops before shutdown...", 10)
+            if server.poll() is not None or power_notice(area):
+                raise RuntimeError("shutdown interruption reached too late")
+            activation_event(logs, "control.shutdown.interrupt.requested", server)
+            server.kill()
+            check_status(server, -9, "owned SystemServer shutdown interruption")
+            # After the process ends there can be no pending publication from it.
+            if area.read_bytes() != initial_power:
+                raise RuntimeError("power area changed during interruption")
+            activation_event(logs, "control.shutdown.interrupted", server)
+            return
         deadline = time.monotonic() + SHUTDOWN_DEADLINE
         while True:
             if server.poll() is not None:
                 raise RuntimeError("SystemServer exited before sys.powerctl")
-            data = area.read_bytes() if area.exists() else b""
-            try:
-                value = property_value(data, b"sys.powerctl") if b"sys.powerctl\0" in data else b""
-            except AssertionError:
-                value = b""  # being written
-            if value:
+            if power_notice(area):
                 break
             if time.monotonic() > deadline:
                 raise RuntimeError("drenagem expirada")
@@ -3424,6 +3445,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         raise RuntimeError("recovery requires interrupted first install")
     late_reset = os.getenv("AETHER_TEST_LATE_RESET") == "1"
     restore = os.getenv("AETHER_TEST_RESTORE_RESET") == "1"
+    shutdown_interrupt = LAB and os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1"
+    if shutdown_interrupt:
+        pins = {name: digest for digest, name in map(str.split,
+                (ROOT / "tests/fixtures/activity-probe-denials/sha256.lock").read_text().splitlines())}
+        if (not launching_activity or not direct or not reopen_users or setup or control_case or late_reset
+                or not user_store or not user_store.name.startswith("aet169-denials-interrupt-volume-")
+                or user_store.resolve().parent != (ROOT / "target/differential").resolve()
+                or install_activity[1] != pins["signed"]):
+            raise RuntimeError("shutdown interruption requires a new own denials control")
     if restore and (not late_reset or not reopen_users or setup):
         raise ValueError("restoration requires a late reset on a reopened session")
     if late_reset and (not direct or control_case or not user_store or not user_store.name.startswith("m05-close-")):
@@ -4345,10 +4375,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     # owner accepts it after the package drain (Step::Drained).
                     if (direct and not (control_case or late_reset or setup or observe_locked or transient_locked)
                             and (LAB or drained)):
-                        request_shutdown(probe, logs)
+                        request_shutdown(probe, logs, shutdown_interrupt)
                     activation_event(logs, "session.stop.requested", probe)
-                    probe.terminate()
-                    check_status(probe, -15, "session SystemServer")
+                    if shutdown_interrupt:
+                        check_status(probe, -9, "session SystemServer interrupted")
+                        contract_errors.append(RuntimeError("shutdown interruption control is never a valid session"))
+                    else:
+                        probe.terminate()
+                        check_status(probe, -15, "session SystemServer")
                     children = []
                     if not (observe_locked or transient_locked or setup):
                         if visual_lost:

@@ -1,9 +1,11 @@
 import runpy
 import struct
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from services_activity import (CLIENT, EXPECTED, PIN, PINS, QUERIES, DENIAL_QUERIES, ROOT, PACKAGE,
-                               query_wire_contract, report, verify_query_wire)
+                               query_wire_contract, report, verify_query_wire, verify_clean_shutdown)
 from parcel_read_reference import string16
 
 
@@ -62,6 +64,27 @@ class ServicesActivityTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report(wrong, 7)
 
+
+    def test_clean_shutdown_requires_order_pid_and_unique_final_property(self):
+        events = [dict(event=name, monotonic_ns=n, pid=7) for n, name in enumerate((
+            "user.login.committed", "session.shutdown.requested", "session.drain.completed", "session.stop.requested"), 1)]
+        value = b"shutdown,aether-session"
+        valid = bytes(8) + struct.pack("<I", len(value) << 24) + value.ljust(92, b"\x00") + b"sys.powerctl\x00"
+        with TemporaryDirectory() as directory:
+            logs = Path(directory)
+            area = logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+            area.parent.mkdir(parents=True)
+            area.write_bytes(valid)
+            verify_clean_shutdown(logs, events)
+            for wrong in (events[:-1], events + [events[1]], [events[0], events[2], events[1], events[3]],
+                          [events[0], events[1], dict(events[2], pid=8), events[3]]):
+                with self.assertRaises(ValueError):
+                    verify_clean_shutdown(logs, wrong)
+            for wrong in (bytes(128), valid + valid, valid[:8] + struct.pack("<I", (len(value)<<24) | 1) + valid[12:],
+                          valid.replace(value, b"reboot,not-the-session")):
+                area.write_bytes(wrong)
+                with self.assertRaises(ValueError):
+                    verify_clean_shutdown(logs, events)
 
     def test_wire_pairs_require_exact_own_arguments_and_replies(self):
         lines = []

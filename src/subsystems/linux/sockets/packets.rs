@@ -41,9 +41,23 @@ fn send_with_files(
             Err(error) => error,
         };
         if error.kind() != io::ErrorKind::WouldBlock {
+            #[cfg(feature = "runner-diagnostics")]
+            eprintln!(
+                "seqpacket send error: bytes={} kind={:?} errno={:?}",
+                packet.len(),
+                error.kind(),
+                error.raw_os_error()
+            );
             return transport_error(error);
         }
         if let Err(error) = super::wait(&socket.0, socket.1, flags, true) {
+            #[cfg(feature = "runner-diagnostics")]
+            eprintln!(
+                "seqpacket send wait error: bytes={} kind={:?} errno={:?}",
+                packet.len(),
+                error.kind(),
+                error.raw_os_error()
+            );
             return transport_error(error);
         }
     }
