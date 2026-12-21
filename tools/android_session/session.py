@@ -1979,10 +1979,25 @@ def request_shutdown(server, logs, interrupt=False):
     activation_event(logs, "session.drain.completed", server)
 
 
-def await_user_commit(user_store, previous, logs, timeout=5, *, packages=False):
+def foreground_entry(user_store, records):
+    """When user 0 last entered the foreground, as its sealed record says."""
+    record = records.get(USER_ZERO)
+    if not record:
+        return 0
+    data = (user_store / "objects" / ("b-" + record[0])).read_bytes()
+    name = b"lastEnteredForeground"
+    at = data.find(name) + len(name)
+    if at < len(name) or len(data) < at + 8:
+        raise RuntimeError("user record without a foreground entry")
+    return struct.unpack_from(">Q", data, at)[0]
+
+
+def await_user_commit(user_store, previous, logs, timeout=5, *, packages=False, entered=None):
     # UserManagerService.onUserLoggedIn schedules a deferred write. Observe
     # the directory, because each commit atomically replaces anchor/head.
     # Register before reading to cover publication during observer setup.
+    # An installation has no boot notice: it compares the foreground entry
+    # read before the start (`entered`), which the same write renews.
     deadline = time.monotonic() + timeout
     with ExitStack() as stack:
         anchor = os.open(user_store / "anchor", os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -1997,8 +2012,9 @@ def await_user_commit(user_store, previous, logs, timeout=5, *, packages=False):
             current = records.get(USER_ZERO)
             if (current and current != previous and USER_ZERO + ".backup" not in records
                     and current == records.get(USER_ZERO + ".reservecopy")
+                    and (entered is None or foreground_entry(user_store, records) != entered)
                     and (not packages or package_commit_complete(records))):
-                activation_event(logs, "user.login.committed")
+                activation_event(logs, "user.login.committed" if entered is None else "user.foreground.committed")
                 return
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not queue.control(None, 1, remaining):
@@ -3925,6 +3941,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 provider_peer.close()
                 await_line(service, logs / "provider.stdout", "registered upstream Binder endpoint")
             activation_event(logs, "managed.prepare")
+            # Before the start, so no write of this session can precede it.
+            entered = foreground_entry(user_store, sealed_inventory(user_store)) if user_store and reopen_users else 0
             if not LAB:
                 probe = activate_owned(stack, logs, "managed", peer, b"B")
             else:
@@ -4426,6 +4444,10 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             raise RuntimeError("late UI activation in no-home control")
                     activation_event(logs, "session.ui.released")
                 elif install_activity:
+                    if user_store:
+                        # Without this, a fast installation ends the server in
+                        # the middle of the write that follows the user start.
+                        await_user_commit(user_store, None, logs, entered=entered)
                     probe.terminate()
                     check_status(probe, -15, "installation SystemServer")
                 else:
