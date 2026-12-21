@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 G11.8e**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g118e--abi-original-dos-membros-nativos-2112-planejamento) `041139.W69o8nDk` 4/4 ELF64 ARM64, LOAD 16 KiB, W^X/stack e helper idêntico. Kernel/JNI/namespace dependem de estudo e decisão AET-149. Avançar medição pontual de memória AET-146 em C sem alterar pressão.
+
 21/12 · **AET-169 G11.8d**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g118d--terceiro-membro-do-grupo-e-dependências-da-imagem-2112) `040816.i5YcpVFc` exit0, 3/3 APKs com assinatura igual, dois ELFs ARM64 por APK de rede e zero no CellBroadcastService. Próximo inventário ABI, sem execução ou concessão.
 
 21/12 · **AET-144 terceiro recorte**. [Vista anônima RO](../../tasks/evidencias/144/projecao-vm.md#terceiro-recorte-de-2112--vista-ro-de-backing-anônimo) 2/2 `040735.DhwykoC6`, Clippy nos dois perfis. Writer/mapa retirados, resize e MAP_SHARED RW negados, sobrevivente e reaquisição preservados; nenhum custo ou projeção de produção alterado.

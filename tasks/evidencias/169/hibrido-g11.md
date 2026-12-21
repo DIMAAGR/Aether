@@ -518,3 +518,17 @@ A inspeção `040455.Gm5LOltT` confirmou SHA da system.img fixada (3891265536 by
 Tornar reproduzível o inventário dos três no `network_reference.py`: opção que adiciona CAPEX/APEX/EXT4/APK com os quatro hashes verificados, reaproveita a extração e o mesmo pin de assinatura. Listar membros ELF `lib/arm64-v8a` dos três APKs sem executar código nem abrir outros componentes. Preservar inspeção anterior dos dois. Controles: hash da imagem/camadas, cert igual, membro único e limite, manifestos reais e lista ELF; nenhuma admissão. Depois da evidência conjunta, avaliar primárias ABI/JNI/serviços; a nova identidade compartilhada depende de decisão e confinamento de AET-149, não simular uid1073, grupo ou permissão.
 
 **G11.8d resultado:** `040816.i5YcpVFc` exit0, imagem e cadeia de extração fixadas, 3/3 APKs com o mesmo certificado SHA256 e0d4bfd396b36c94da2a9285ad15f1dd2c40d57366b1ff5b9c9497baa4dc9253. NetworkStackGoogle contém `lib/arm64-v8a/libnativehelper_compat_libc++.so` e `lib/arm64-v8a/libnetworkstackutilsjni.so`; TetheringGoogle contém `lib/arm64-v8a/libcom_android_networkstack_tethering_util_jni.so` e `lib/arm64-v8a/libnativehelper_compat_libc++.so`; CellBroadcastService não contém ELF. Nenhum APK instalado/executado. Próximo recorte de investigação: ABI, dependências dinâmicas e alinhamento de cada ELF original; o contrato de identidade, isolamento e serviços continua pendente.
+
+### G11.8e · ABI original dos membros nativos (21/12, planejamento)
+
+Investigar os quatro membros já identificados em G11.8d, a partir da mesma cadeia verificada de APKs. Usar `llvm-readelf` do NDK 29.0.14033849 sobre extração temporária limitada por tamanho, sem carregar ELF. Registrar SHA256, classe/máquina, tipo, PT_LOAD e alinhamento, GNU_STACK/RELRO, SONAME e DT_NEEDED. A biblioteca helper com nome igual em ambos os APKs precisa de comparação de digest; igualdade de nome não demonstra versão idêntica. Inventário de dependências externas e namespace ainda exige consulta ao AOSP/artefatos da imagem e ao linker do Aether. Não inferir carregamento a partir do cabeçalho. Controles do instrumento: entrada única, limite, imagem/APK/assinatura fixados, ferramenta com exit original; nenhuma execução de código extraído. Reversão remove opção de inspeção, sem alteração de runtime.
+
+**G11.8e resultado:** `041139.W69o8nDk`, NDK 29.0.14033849, 4/4 membros, exit0. Todos ELF64 DYN AArch64, PT_LOAD p_align=0x4000 e offsets congruentes, segmentos R/RX/RW sem RWX, GNU_STACK RW, GNU_RELRO presente.
+
+| Membro | Bytes | SHA256 | DT_NEEDED |
+|---|---:|---|---|
+| libnativehelper_compat_libc++.so (cada APK) | 35488 | e51cba03bd03844db1ceb56bf128b32dd3c125cb226b03a8c79bae2cc8a5eb2b | liblog, libc, libm, libdl |
+| libnetworkstackutilsjni.so | 222424 | 3e4183192a2e12ebd4d44596ce85dc1baf266790be4adb30fd6571406339d536 | helper, liblog, libc, libm, libdl |
+| libcom_android_networkstack_tethering_util_jni.so | 222848 | b6ce119ed5a205c393b23494790580ba9141a5b1bc61f8c4546b982b0b02a71c | helper, liblog, libc, libm, libdl |
+
+SONAME coincide com o nome de cada membro; helper é byte-idêntico. Os quatro nomes externos são bibliotecas de base Android; cabeçalho não comprova resolução de símbolos/JNI, acesso ao kernel, usuário compartilhado, namespace ou direitos. Nenhuma concessão ou projeção de produção. Próximo recorte de investigação da composição e necessidade funcional dos módulos subordinado à decisão de identidade e AET-149.

@@ -41,7 +41,7 @@ def unpack(archive, name, dest, digest):
     return verify(dest, digest)
 
 
-def inspect(apk):
+def inspect(apk, readelf=None):
     output = subprocess.check_output(
         [TOOLS / "apksigner", "verify", "--min-sdk-version", "35",
          "--max-sdk-version", "35", "--print-certs", apk], text=True)
@@ -57,13 +57,31 @@ def inspect(apk):
                      if entry.filename.startswith("lib/") and entry.filename.endswith(".so")]
         if len(libraries) != len(set(libraries)):
             raise ValueError("ambiguous native APK member")
-        print(apk.name, "native members", sorted(libraries))
+        print(apk.name, "native members", sorted(libraries), flush=True)
+        if readelf:
+            for index, name in enumerate(sorted(libraries)):
+                entry = archive.getinfo(name)
+                if not name.startswith("lib/arm64-v8a/") or not 0 < entry.file_size <= 16 * 1024**2:
+                    raise ValueError("unexpected native APK member")
+                # Use a generated local filename, never a path from the ZIP.
+                with tempfile.TemporaryDirectory(prefix="elf-", dir=apk.parent) as tmp:
+                    member = Path(tmp) / f"member-{index}.so"
+                    member.write_bytes(archive.read(entry))
+                    digest = hashlib.sha256(member.read_bytes()).hexdigest()
+                    print(apk.name, name, member.stat().st_size, digest, flush=True)
+                    subprocess.run([readelf, "--file-header", "--program-headers",
+                                    "--dynamic", "--notes", member], check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--include-cellbroadcast", action="store_true")
+    parser.add_argument("--elf", action="store_true", help="inspect native ELF metadata")
     args = parser.parse_args()
+    readelf = None
+    if args.elf:
+        readelf = SDK / "ndk/29.0.14033849/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
+        subprocess.run([readelf, "--version"], check=True)
     lock = ROOT / "tests/differential/reference.lock"
     pin, = [line.partition("=")[2] for line in lock.read_text().splitlines()
             if line.startswith("sha256_system.img=")]
@@ -84,8 +102,8 @@ def main():
         tether = dump(image, "/priv-app/TetheringGoogle@AE3A.240806.043/TetheringGoogle.apk",
                       work / "TetheringGoogle.apk",
                       "7e1477bcb46eb4ca4c664890f4c67f3881f4c5f81e7cd715087da39a77654221")
-        inspect(stack)
-        inspect(tether)
+        inspect(stack, readelf)
+        inspect(tether, readelf)
         if args.include_cellbroadcast:
             cell = dump(device, "/system/apex/com.google.android.cellbroadcast.capex",
                         work / "cellbroadcast.capex",
@@ -98,7 +116,7 @@ def main():
                                 "/priv-app/GoogleCellBroadcastServiceModule@AE3A.240806.043/GoogleCellBroadcastServiceModule.apk",
                                 work / "GoogleCellBroadcastServiceModule.apk",
                                 "138d04697c89dc213a32773496e5d3a6236809bfb17aee697fe7168f7fda3a33")
-            inspect(cell_service)
+            inspect(cell_service, readelf)
 
 
 if __name__ == "__main__":

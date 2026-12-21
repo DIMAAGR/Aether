@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Reference connectivity ELF metadata (21/12/2026)
+
+[G11.8e](../../tasks/evidencias/169/hibrido-g11.md#g118e--abi-original-dos-membros-nativos-2112-planejamento) NDK 29.0.14033849 read-only inventory 4/4 (`041139.W69o8nDk`, exit 0). ARM64 DYN, all LOAD alignment 16 KiB, non-executable stacks and no RWX, identical common helper digest and four base-library dependencies. Namespace, JNI and kernel contracts remain pending.
+
 ### AET-169 · Reference shared-UID image inventory (21/12/2026)
 
 [G11.8d](../../tasks/evidencias/169/hibrido-g11.md#g118d--terceiro-membro-do-grupo-e-dependências-da-imagem-2112) verified all three APKs, signer and native member lists from the pinned image (`040816.i5YcpVFc`, exit 0). Two ARM64 ELF members each in NetworkStack and Tethering; CellBroadcastService has none. Identity, ABI dependencies and host confinement remain open.
