@@ -554,6 +554,7 @@ pub fn opening() -> Vec<PathBuf> {
 #[derive(Default)]
 pub struct Sessions {
     cache: HashMap<PathBuf, (u64, Session)>,
+    dirs: Vec<PathBuf>,
     pub items: Vec<Session>,
     /// Runs in progress, with or without a session that can be read.
     pub runs: Vec<Run>,
@@ -562,10 +563,24 @@ pub struct Sessions {
 impl Sessions {
     /// Returns whether anything visible changed.
     pub fn refresh(&mut self, limit: usize) -> bool {
+        self.dirs = discover(true);
+        self.dirs.truncate(limit);
+        self.read()
+    }
+    /// The same without looking for new directories, for a timer. A file
+    /// event announces those, and walking every batch costs more than the rest.
+    pub fn beat(&mut self, limit: usize) -> bool {
+        let moved = self.dirs.iter().any(|d| !d.join(JOURNAL).exists());
+        if self.dirs.is_empty() || moved || self.unread().any(|r| !r.private) {
+            return self.refresh(limit);
+        }
+        self.read()
+    }
+    fn read(&mut self) -> bool {
         let mut items = Vec::new();
         let mut seen = HashMap::new();
         let runs = runs::list();
-        for dir in discover(true).into_iter().take(limit) {
+        for dir in self.dirs.clone() {
             let len = dir.join(JOURNAL).metadata().map_or(0, |m| m.len());
             let cached = self
                 .cache

@@ -46,9 +46,17 @@ fn main() -> std::io::Result<()> {
         s.refresh(24);
         s.items.len()
     });
+    time("session directories", &mut || {
+        sessions::discover(true).len()
+    });
+    time("runs in progress", &mut || runs::list().len());
     let mut warm = sessions::Sessions::default();
     time("sessions, cached", &mut || {
         warm.refresh(24);
+        warm.items.len()
+    });
+    time("sessions, timer", &mut || {
+        warm.beat(24);
         warm.items.len()
     });
     time("local clock", &mut || format::time(0).len());

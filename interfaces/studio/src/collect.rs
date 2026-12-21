@@ -3,6 +3,7 @@
 //! Each page names the feeds it consumes. Files wake the collector through
 //! one kernel queue. A timer exists only while a live session is on screen.
 use aether_admin::{
+    art,
     bench::{self, Report},
     board::{Agents, Board, Detail, Issues, Presence, Stage, detail},
     builds,
@@ -144,7 +145,7 @@ impl Page {
                 Faults,
             ],
             Applications => &[Usage, Apps, Environments],
-            Runtime => &[Usage],
+            Runtime => &[Usage, Art],
             Page::Environments => &[Usage, Apps, Environments, Sizes],
             Compatibility => &[Apps, History, Build, Faults],
             Tests => &[History, Plan],
@@ -186,8 +187,17 @@ pub enum Feed {
     Faults,
     Bench,
     Builds,
+    Art,
 }
 impl Feed {
+    /// What a timer repeats. The other feeds change only with a file.
+    pub fn beats(self) -> bool {
+        use Feed::*;
+        matches!(
+            self,
+            Sessions | Run | Usage | Focus | Art | Faults | Logs | Own
+        )
+    }
     pub fn name(self) -> &'static str {
         match self {
             Self::Sessions => "session journals",
@@ -212,6 +222,7 @@ impl Feed {
             Self::Faults => "failures",
             Self::Bench => "launch measurements",
             Self::Builds => "build history",
+            Self::Art => "ART logs",
         }
     }
 }
@@ -355,6 +366,8 @@ pub struct Data {
     pub own: Own,
     pub focus: Arc<Focus>,
     pub methods: Arc<Methods>,
+    /// Session and the runtimes its logs describe.
+    pub art: Arc<(String, Vec<art::Runtime>)>,
     pub faults: Arc<Vec<Group>>,
     pub reports: Arc<Vec<Report>>,
     pub evolution: Arc<Vec<builds::Build>>,
@@ -391,6 +404,10 @@ impl Data {
             self.focus = Arc::default();
             self.seen.remove(&Feed::Focus);
         }
+        if !keep.contains(&Feed::Art) {
+            self.art = Arc::default();
+            self.seen.remove(&Feed::Art);
+        }
         self.loaded.retain(|f, _| {
             keep.contains(f)
                 || matches!(
@@ -417,8 +434,11 @@ pub struct Collector {
     own: Option<(host::Usage, Instant)>,
     faults: Faults,
     methods: Option<Arc<Methods>>,
+    /// Newest batch and environments when the applications were read.
+    installed: Option<(Option<String>, Vec<Environment>, Instant)>,
     /// Session on focus with the size of its logs when they were read.
     focus: (u64, Arc<Focus>),
+    art: (u64, Arc<(String, Vec<art::Runtime>)>),
     /// Epoch in which each slow feed was read last, and when.
     done: HashMap<Feed, (u64, Instant)>,
     /// Acquisition that last received each feed.
@@ -444,11 +464,17 @@ impl Collector {
         lost || !fresh
     }
 
-    pub fn step(&mut self, feed: Feed, want: &Want) -> Option<Change> {
+    /// Reads one feed. `beat` tells that a timer asked and no file changed.
+    pub fn step(&mut self, feed: Feed, want: &Want, beat: bool) -> Option<Change> {
         match feed {
             Feed::Sessions => {
                 let first = self.first(feed, want);
-                (self.sessions.refresh(RECENT) || first).then(|| {
+                let changed = if beat {
+                    self.sessions.beat(RECENT)
+                } else {
+                    self.sessions.refresh(RECENT)
+                };
+                (changed || first).then(|| {
                     let items = Arc::new(self.sessions.items.clone());
                     let runs: Vec<_> = self.sessions.unread().cloned().collect();
                     Box::new(move |d: &mut Data| {
@@ -461,6 +487,18 @@ impl Collector {
             Feed::Usage => Some(self.sample(want)),
             Feed::Apps => {
                 let names = journal::discover();
+                // Asking the CLI starts a process, so a session that writes
+                // its journal must not repeat it.
+                let owned = catalog::environments();
+                let known = self.installed.as_ref().is_some_and(|(batch, list, at)| {
+                    names.first() == batch.as_ref()
+                        && owned == *list
+                        && at.elapsed() < Duration::from_secs(30)
+                });
+                if !self.first(feed, want) && known {
+                    return None;
+                }
+                self.installed = Some((names.first().cloned(), owned, Instant::now()));
                 if !Arc::ptr_eq(&self.history, &Arc::default()) && self.history.batches.is_empty()
                     || self.history.batches.first().map(|b| &b.name) != names.first()
                 {
@@ -534,6 +572,7 @@ impl Collector {
             }),
             Feed::Own => self.own(),
             Feed::Focus => self.focus(want),
+            Feed::Art => self.art(want),
             Feed::Faults => {
                 let first = self.first(feed, want);
                 (self.faults.refresh(&self.sessions.items) || first).then(|| {
@@ -550,6 +589,21 @@ impl Collector {
                 Box::new(move |d: &mut Data| d.evolution = all) as Change
             }),
         }
+    }
+
+    fn art(&mut self, want: &Want) -> Option<Change> {
+        let first = self.first(Feed::Art, want);
+        let Some(s) = default(&self.sessions.items, want.session.as_deref()) else {
+            return first.then(|| Box::new(|d: &mut Data| d.art = Arc::default()) as Change);
+        };
+        // The logs only grow, so their size tells whether to read them again.
+        let size = art::size(s);
+        let same = self.art.0 == size && self.art.1.0 == s.id;
+        if !same {
+            self.art = (size, Arc::new((s.id.clone(), art::read(s))));
+        }
+        let art = self.art.1.clone();
+        (first || !same).then(|| Box::new(move |d: &mut Data| d.art = art) as Change)
     }
 
     fn focus(&mut self, want: &Want) -> Option<Change> {

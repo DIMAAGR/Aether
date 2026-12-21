@@ -11,7 +11,7 @@ use aether_admin::{
     meter::Live,
     sessions::{APP, Session},
 };
-use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, Div, SharedString, div, prelude::*, px};
 
 fn percent(v: f32) -> String {
     format!("{v:.1}%")
@@ -333,6 +333,71 @@ impl Studio {
             .into_any_element()
     }
 
+    /// Heap of each runtime of the session, as ART logged it.
+    fn art(&self, s: &Session) -> Option<Div> {
+        let (id, all) = &*self.data.art;
+        if *id != s.id || all.is_empty() {
+            return None;
+        }
+        Some(
+            col()
+                .pt(px(8.))
+                .pb(px(12.))
+                .child(label("ART runtimes").pb(px(4.)))
+                .children(all.iter().map(|r| {
+                    let state = match r.heap {
+                        Some((used, limit)) => {
+                            format!("{} of {}", format::bytes(used), format::bytes(limit))
+                        }
+                        None => "no collection reported".into(),
+                    };
+                    col()
+                        .py(px(5.))
+                        .child(
+                            row()
+                                .gap(px(12.))
+                                .child(
+                                    grow()
+                                        .truncate()
+                                        .font_family(MONO)
+                                        .text_size(px(12.5))
+                                        .child(r.process.clone()),
+                                )
+                                .child(mono(state).text_color(if r.heap.is_some() {
+                                    t().text
+                                } else {
+                                    t().sub
+                                })),
+                        )
+                        .child(
+                            mono(if r.reported == 0 {
+                                format!("pid {} · collector {}", r.pid, r.collector)
+                            } else {
+                                format!(
+                                    "pid {} · collector {} · {} · {} freed · longest pause {}",
+                                    r.pid,
+                                    if r.collector.is_empty() {
+                                        "not recorded"
+                                    } else {
+                                        &r.collector
+                                    },
+                                    super::diagnostics::plural(r.reported, "collection"),
+                                    format::bytes(r.freed),
+                                    format::millis(r.longest_ms)
+                                )
+                            })
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(t().sub),
+                        )
+                }))
+                .child(
+                    small("ART logs only slow or requested collections. Heap is the size after the last one it logged.")
+                        .pt(px(4.)),
+                ),
+        )
+    }
+
     fn session_detail(&self, s: &Session, cx: &mut Context<Self>) -> impl IntoElement {
         let (color, state) = running(s);
         let usage = self.data.usage.get(&s.id).filter(|_| s.is_live());
@@ -482,6 +547,7 @@ impl Studio {
             .child(div().pt(px(24.)).child(chart))
             .children(parts)
             .child(div().flex().flex_wrap().pt(px(24.)).children(cells.into_iter().map(|(k, v)| metric(k, v).w(gpui::relative(0.333)).pb(px(14.)))))
+            .children(self.art(s))
             .when(!held.is_empty(), |d| d.child(label("Resources of this session").pt(px(8.)).pb(px(4.))))
             .children(held.iter().take(8).map(|g| {
                 row()

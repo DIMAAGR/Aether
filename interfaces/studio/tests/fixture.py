@@ -90,7 +90,7 @@ def recorded(root):
         {"event": "session.prepare", "monotonic_ns": 1_000_000},
         {"event": "worker.authority.started", "monotonic_ns": 2_000_000, "pid": 7},
         {"event": "session.core.collected", "monotonic_ns": 900_000_000}])
-    (folder / "regime.json").write_text('{"regime":"system-server"}')
+    (folder / "regime.json").write_text('{"regime":"systemserver"}')
     (folder / "authority.stderr").write_text(
         "binder-offer us=10 pid=1 name=activity\nbinder-offer us=11 pid=1 name=clipboard\n"
         f"binder-first us=40 pid=7 role={PACKAGE} name=activity code=25 since_offer_us=30\n"
@@ -98,6 +98,9 @@ def recorded(root):
         'surfaceflinger: created layer "a1 org.a/org.a.Main#50" parent=Some(2) flags=0x4 metadata=0\n'
         "surfaceflinger: queued layer=50 number=1 id=9\n")
     (folder / "activity-probe.stderr").write_text(
+        "12-20 11:23:54.813 7 7 I fixture: heap.cc:441 Using CollectorTypeSS GC.\n"
+        "12-20 11:33:29.470 7 7 I fixture: heap.cc:2962 Alloc semispace GC freed 1MB AllocSpace bytes, "
+        "0(0B) LOS objects, 50% free, 2MB/4MB, paused 6ms total 7ms\n"
         'Exception in thread "main" java.lang.reflect.InvocationTargetException\n'
         "\tat java.lang.reflect.Method.invoke(Native Method)\n"
         "Caused by: java.lang.IllegalStateException: fixture cause\n"

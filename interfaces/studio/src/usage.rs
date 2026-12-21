@@ -173,6 +173,12 @@ fn moves_by_mouse_keyboard_palette_and_history(cx: &mut TestAppContext) {
     seat.keys("escape");
     assert!(!seat.shows("palette"));
     assert_eq!(seat.page(), Page::Qgk);
+    seat.keys("cmd-k");
+    seat.cx.simulate_input("measure");
+    seat.keys("enter");
+    assert_eq!(seat.page(), Page::Benchmarks);
+    assert!(seat.read(|s| s.view.plan.is_some()));
+    assert_eq!(desk.calls(), [""; 0], "the palette measured by itself");
 }
 
 #[gpui::test]
@@ -416,6 +422,12 @@ fn a_kept_session_explains_its_failure_services_and_layers(cx: &mut TestAppConte
         assert_eq!(s.data.focus.services.items.len(), 2);
         assert_eq!(s.data.focus.scene.as_ref().unwrap().layers.len(), 2);
     });
+    seat.studio.update(seat.cx, |s, cx| s.go(Page::Runtime, cx));
+    seat.until("the heap", |s| !s.data.art.1.is_empty());
+    assert_eq!(
+        seat.read(|s| s.data.art.1[0].heap),
+        Some((2 << 20, 4 << 20))
+    );
     seat.cx.simulate_resize(size(px(820.), px(560.)));
     assert!(seat.shows("page"));
 }

@@ -1203,12 +1203,17 @@ async fn pump(
 ) -> gpui::Result<()> {
     let (wake, woken) = async_channel::bounded::<()>(1);
     let mut watch: Option<aether_admin::watch::Watch> = None;
+    let mut beat = false;
     loop {
-        for feed in want.feeds() {
+        for feed in want.feeds().into_iter().filter(|f| !beat || f.beats()) {
             let (c, w) = (collector.clone(), want.clone());
             let change = cx
                 .background_executor()
-                .spawn(async move { c.lock().unwrap_or_else(|e| e.into_inner()).step(feed, &w) })
+                .spawn(async move {
+                    c.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .step(feed, &w, beat)
+                })
                 .await;
             this.update(cx, |this, cx| {
                 this.data.loaded.insert(feed, now());
@@ -1244,17 +1249,21 @@ async fn pump(
         }
         let count = watch.as_ref().map_or(0, |w| w.files());
         this.update(cx, |this, _| this.data.watched = count)?;
-        match period.or(watch.is_none().then_some(Duration::from_secs(5))) {
+        beat = match period.or(watch.is_none().then_some(Duration::from_secs(5))) {
             Some(p) => {
                 let timer = cx.background_executor().timer(p);
-                match select(Box::pin(woken.recv()), Box::pin(timer)).await {
-                    Either::Left(_) | Either::Right(_) => (),
-                }
+                let timed = matches!(
+                    select(Box::pin(woken.recv()), Box::pin(timer)).await,
+                    Either::Right(_)
+                );
+                // Without a watch the timer is all that notices a file.
+                timed && watch.is_some()
             }
             None => {
                 let _ = woken.recv().await;
+                false
             }
-        }
+        };
     }
 }
 

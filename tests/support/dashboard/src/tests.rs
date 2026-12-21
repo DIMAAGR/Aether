@@ -548,6 +548,31 @@ fn services_count_what_was_used_and_group_the_rest() {
 }
 
 #[test]
+fn a_runtime_without_a_reported_collection_has_no_heap_size() {
+    use aether_admin::{art::Runtime, sessions::State::Ended};
+    let mut s = State::default();
+    s.select(state::RUNTIME);
+    s.sessions.items = vec![session("aaaa1111", Ended)];
+    let quiet = Runtime {
+        process: "org.a".into(),
+        pid: "7".into(),
+        ..Default::default()
+    };
+    let busy = Runtime {
+        pid: "8".into(),
+        reported: 2,
+        heap: Some((2 << 20, 4 << 20)),
+        ..quiet.clone()
+    };
+    s.art.insert("aaaa1111".into(), vec![quiet, busy]);
+    let rows = s.rows();
+    let at = rows.iter().position(|r| r.title.ends_with("ART")).unwrap();
+    assert_eq!(rows[at + 1].state, "sem coleta registrada");
+    assert!(!rows[at + 1].detail.contains("Heap"));
+    assert_eq!(rows[at + 2].state, "2 MB de 4 MB");
+}
+
+#[test]
 fn failures_group_by_cause_and_open_their_log() {
     use aether_admin::{
         faults::{Fault, Kind, group},

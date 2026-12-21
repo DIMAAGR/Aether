@@ -4,7 +4,7 @@ use crate::{
     sources::*,
 };
 use aether_admin::{
-    bench,
+    art, bench,
     board::{self, Board, Detail, Tally},
     catalog::{self, App},
     faults::Faults,
@@ -98,6 +98,8 @@ pub struct State {
     pub recent: Vec<(String, Tally)>,
     pub records: Vec<Record>,
     pub services: HashMap<String, Services>,
+    pub art: HashMap<String, Vec<art::Runtime>>,
+    beating: bool,
     pub faults: Faults,
     pub launches: Vec<bench::Group>,
     pub subtasks: HashMap<String, Detail>,
@@ -269,7 +271,10 @@ impl State {
                 self.recent = vec![]
             }
             Source::Records => self.records = vec![],
-            Source::Services => self.services = Default::default(),
+            Source::Services => {
+                self.services = Default::default();
+                self.art = Default::default()
+            }
             Source::Faults => self.faults = Default::default(),
             Source::Bench => self.launches = vec![],
             Source::Subtasks => self.subtasks = Default::default(),
@@ -330,7 +335,11 @@ impl State {
     /// An ended session never publishes again, so it is read once.
     fn load_services(&mut self) {
         let mut old = std::mem::take(&mut self.services);
+        let mut heaps = std::mem::take(&mut self.art);
         for s in &self.sessions.items {
+            let heap = heaps.remove(&s.id).filter(|_| !s.is_live());
+            self.art
+                .insert(s.id.clone(), heap.unwrap_or_else(|| art::read(s)));
             let known = old.remove(&s.id).filter(|_| !s.is_live());
             self.services
                 .insert(s.id.clone(), known.unwrap_or_else(|| Services::read(s)));
@@ -340,9 +349,21 @@ impl State {
     pub fn causes(&self) -> bool {
         self.log.as_os_str().is_empty() && self.groups[LOGS] % 2 == 1
     }
+    /// Repeats only what a timer can find: the end of a process and what a
+    /// live session wrote. New files wake the interface by themselves.
+    pub fn beat(&mut self) -> bool {
+        self.beating = true;
+        let changed = self.refresh();
+        self.beating = false;
+        changed
+    }
     fn load_sessions(&mut self) -> bool {
         let before: Vec<_> = self.sessions.live().map(|s| s.id.clone()).collect();
-        let changed = self.sessions.refresh(SESSIONS);
+        let changed = if self.beating {
+            self.sessions.beat(SESSIONS)
+        } else {
+            self.sessions.refresh(SESSIONS)
+        };
         self.meter.sample(self.sessions.live(), &[]);
         for (i, s) in self.sessions.items.iter().enumerate() {
             if s.is_live() || !self.frames.contains_key(&s.id) {

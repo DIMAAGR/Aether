@@ -1,5 +1,6 @@
 //! Rows of each tab. Every one comes from a record the repository or the
 //! runtime published. Nothing here reads files or starts work.
+pub mod art;
 pub mod faults;
 pub mod launches;
 pub mod services;
@@ -136,6 +137,9 @@ pub fn runtime(s: &State) -> Vec<Row> {
         rows.push(heading(key, 1, "Processos", closed, state));
         if !closed {
             rows.extend(processes(x, live));
+        }
+        if let Some(all) = s.art.get(&x.id) {
+            rows.extend(art::rows(x, all, &shut));
         }
         if let Some(all) = s.services.get(&x.id) {
             rows.extend(services::rows(x, all, &shut));

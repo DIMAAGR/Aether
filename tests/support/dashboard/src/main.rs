@@ -124,7 +124,9 @@ fn main() -> io::Result<()> {
                 let suffix = n.strip_prefix("m05-suite-").unwrap_or(n);
                 let key = journal::discover()
                     .into_iter()
-                    .find(|k| k.rsplit('-').next() == Some(suffix))
+                    .find(|k| {
+                        k.rsplit('-').next() == Some(suffix) || k.rsplit('/').next() == Some(n)
+                    })
                     .ok_or_else(|| io::Error::other("campanha indisponível"))?;
                 if !journal::safe(
                     &std::path::Path::new(journal::ROOT)
@@ -245,8 +247,11 @@ fn main() -> io::Result<()> {
         let period = s.period();
         wake.wait(io::stdin().as_raw_fd(), period.map(|p| last + p))?;
         dirty |= s.reap();
-        if wake.changed() || period.is_some_and(|p| last.elapsed() >= p) {
+        if wake.changed() {
             dirty |= s.refresh();
+            last = Instant::now();
+        } else if period.is_some_and(|p| last.elapsed() >= p) {
+            dirty |= s.beat();
             last = Instant::now();
         }
         while event::poll(Duration::ZERO)? {

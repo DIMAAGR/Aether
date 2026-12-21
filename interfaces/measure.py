@@ -26,7 +26,7 @@ import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-STUDIO = ("overview qgk applications tests performance benchmarks runtime environments "
+STUDIO = ("overview qgk graphics diagnostics applications tests performance benchmarks runtime environments "
           "compatibility logs roadmap tasks releases documentation settings").split()
 TUI = "overview tests apps performance tasks logs runtime".split()
 

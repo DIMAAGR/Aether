@@ -8,6 +8,7 @@
 //! process. An interface selects it once with [`workspace::enter`].
 
 pub mod actions;
+pub mod art;
 pub mod bench;
 pub mod board;
 pub mod builds;
