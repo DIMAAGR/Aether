@@ -23,7 +23,10 @@ def verify(session, case):
     index = 0
     visible_panels = set()
     previous = last_base = None
+    resize_receipts = set()
     for line in output:
+        if re.fullmatch(r"resize presented=\d+x\d+ frame=\d+", line):
+            resize_receipts.add(line)
         if line.startswith("panel receipt="):
             modal = modal_frame(line)
             if modal is None:
@@ -49,6 +52,8 @@ def verify(session, case):
             if op == "tap":
                 marker = f"tap x={args[0]} y={args[1]}"
                 visible_panels.clear()
+            elif op == "resize":
+                marker = f"resize={args[0]}x{args[1]}"
             elif op == "match":
                 marker = f"match={args[-1][:16]}"
             elif op == "expect":
@@ -62,6 +67,9 @@ def verify(session, case):
                 raise ValueError("missing frame")
             number = int(frame[1])
             expected = f"script step={step} {marker} frame={number}"
+            if op == "resize" and (number >= 1 << 62 or previous is None or number <= previous
+                                   or f"resize presented={args[0]}x{args[1]} frame={number}" not in resize_receipts):
+                raise ValueError("missing fresh resized presentation")
             if op == "snapshot" and number != previous:
                 raise ValueError("snapshot detached from match")
             if marker == "snapshot=menu" and number not in visible_panels:
@@ -81,7 +89,7 @@ def verify(session, case):
                                     (op == "match" and previous is not None and number <= previous)):
                 raise ValueError("stale Activity frame")
             previous = number
-            if op != "tap":
+            if op not in ("tap", "resize"):
                 name = op if op in ("match", "expect") else args[0]
                 png = (session / f"{step}-{name}.png").read_bytes()
                 expected += f" sha256={hashlib.sha256(png).hexdigest()}"
@@ -90,6 +98,11 @@ def verify(session, case):
         index += 1
     if index != len(script):
         raise ValueError("incomplete Calculator navigation")
+    if case == "resize":
+        base, = session.glob("*-base.png")
+        dismissed, = session.glob("*-dismissed.png")
+        if base.read_bytes() != dismissed.read_bytes():
+            raise ValueError("dismissal did not restore the resized drawable")
 
 
 def collect(path):
@@ -106,7 +119,8 @@ def collect(path):
 
 def main():
     cases = {"menu": "Abrir e dispensar o menu", "visit": "Conversor e volta com cálculo",
-             "settings": "Configurações e volta com cálculo", "about": "About e volta com cálculo"}
+             "settings": "Configurações e volta com cálculo", "about": "About e volta com cálculo",
+             "resize": "Abrir e dispensar menu após redimensionar"}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", action="append", choices=cases, help="casos independentes selecionados")
     args = parser.parse_args()

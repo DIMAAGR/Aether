@@ -10,6 +10,7 @@ import Vision
 
 private enum Step {
     case tap(Int, Int)
+    case resize(Int, Int)
     case key(String, UInt16)
     case expect(CGRect, String)
     case match(CGRect, String)
@@ -32,10 +33,12 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// `match X Y W H SHA256` (the region's sRGB RGBA8 pixels, without OCR),
 /// `key a` or `key tab` (local down/up pair), `snapshot NAME`,
 /// `panel NAME` (a new, visibly changed modal presentation),
+/// `resize W H` (inside the original drawable, one full axis),
 /// `wait MS` (up to 10000), `close`.
 /// Lines starting with `#` are comments. The last step closes.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
     var steps: [Step] = []
+    var viewportWidth = width, viewportHeight = height
     for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
         if line.isEmpty || line.hasPrefix("#") { continue }
         let f = line.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
@@ -47,19 +50,27 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
             default: return nil
             }
         case ("tap", 3):
-            guard let x = number(f[1], below: width), let y = number(f[2], below: height) else { return nil }
+            guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight) else { return nil }
             steps.append(.tap(x, y))
+        case ("resize", 3):
+            guard let w = number(f[1], below: width + 1), let h = number(f[2], below: height + 1),
+                  w >= 240, h >= 240, w == width || h == height,
+                  w == width || w % 10 == 0, h == height || h % 10 == 0,
+                  w != viewportWidth || h != viewportHeight else { return nil }
+            steps.append(.resize(w, h))
+            viewportWidth = w
+            viewportHeight = h
         case ("expect", 6):
-            guard let x = number(f[1], below: width), let y = number(f[2], below: height),
-                  let w = number(f[3], below: width + 1), let h = number(f[4], below: height + 1),
-                  w > 0, h > 0, x + w <= width, y + h <= height,
+            guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight),
+                  let w = number(f[3], below: viewportWidth + 1), let h = number(f[4], below: viewportHeight + 1),
+                  w > 0, h > 0, x + w <= viewportWidth, y + h <= viewportHeight,
                   (1...64).contains(f[5].count),
                   f[5].unicodeScalars.allSatisfy({ (0x21...0x7e).contains($0.value) }) else { return nil }
             steps.append(.expect(CGRect(x: x, y: y, width: w, height: h), f[5]))
         case ("match", 6):
-            guard let x = number(f[1], below: width), let y = number(f[2], below: height),
-                  let w = number(f[3], below: width + 1), let h = number(f[4], below: height + 1),
-                  w > 0, h > 0, x + w <= width, y + h <= height, f[5].count == 64,
+            guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight),
+                  let w = number(f[3], below: viewportWidth + 1), let h = number(f[4], below: viewportHeight + 1),
+                  w > 0, h > 0, x + w <= viewportWidth, y + h <= viewportHeight, f[5].count == 64,
                   f[5].unicodeScalars.allSatisfy({ ("0"..."9").contains(Character($0)) || ("a"..."f").contains(Character($0)) })
             else { return nil }
             steps.append(.match(CGRect(x: x, y: y, width: w, height: h), f[5]))
@@ -135,6 +146,7 @@ final class AppScript {
     private var presentedPanel = false
     private var beforePanel: Data?
     private var reading = false
+    private var resizePending = false
     private var ocrReady = false
     private lazy var ocr = DispatchQueue(label: "aether.app-script.ocr", qos: .userInitiated)
     private let directory = URL(fileURLWithPath: CommandLine.arguments[6], isDirectory: true)
@@ -264,6 +276,24 @@ final class AppScript {
                 advance(window)
                 if index < steps.count, case .wait = steps[index] { continue }
                 return
+            case .resize(let w, let h):
+                if resizePending {
+                    guard unread, frame < 1 << 62, image.width == w, image.height == h else { return }
+                    resizePending = false
+                    print("script step=\(step) resize=\(w)x\(h) frame=\(frame) at_ms=\(ms())")
+                    advance(window)
+                } else {
+                    guard NSApp.isActive, window.isVisible, window.isKeyWindow, let view = window.contentView,
+                          image.width != w || image.height != h else { fail(window, "resize step=\(step)"); return }
+                    let scale = min(view.bounds.width / CGFloat(w), view.bounds.height / CGFloat(h))
+                    guard scale.isFinite, scale > 0 else { fail(window, "resize bounds step=\(step)"); return }
+                    resizePending = true
+                    unread = false
+                    // AppKit invokes the production resize delegate. Wait for
+                    // its actual drawable receipt before permitting input.
+                    window.setContentSize(CGSize(width: CGFloat(w) * scale, height: CGFloat(h) * scale))
+                    return
+                }
             case .snapshot(let name, let panel):
                 guard !panel || (unread && presentedPanel) else { return }
                 guard let hash = save(image, "\(step)-\(name)") else { fail(window, "snapshot step=\(step)"); return }

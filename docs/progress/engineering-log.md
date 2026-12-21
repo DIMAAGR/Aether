@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Popup layout uses the presented resized parent (20/12/2026)
+
+[Resize regression](../../tasks/evidencias/169/vinculo-g12.md). The manual build 92 failure was traced to the full-display equality required for a popup's current parent. The actual owned frame now bounds admission and relayout and is checked before focus transfer. The lab regression uses 1080×1640, including exact attachedFrame and out-of-bounds/token controls. Two focused unit tests and 827 combined tests passed (232638.JAQ5Fbai, 232822.1TFGGnlu); Clippy both profiles passed after the independent audio lint correction. Lab resize script and offline validation prepared (233242.3qkRKvHv). Actual directed capture remains pending.
+
 ### AET-169 · Directed priority benchmark before/after (20/12/2026)
 
 [Paired causal evidence](../../tasks/evidencias/169/prioridade-thread.md), 232731.tLxXMKC5. Build 91 rejected by ADR 084 (queued-work-looper, exact line 421, exit 3); build 92 granted the caller's own QoS, confirmed Metal presentation, ten-second idle observation, collected PID and revocation, owner check, exit 0. 2387.091 ms to Metal, 50.302 ms shutdown, 289.52 MiB peak physical footprint, 148.62 MiB at rest, 7 processes, 42/36 threads, 42.58 MiB estimated shared bytes kept separate. Normal initial memory pressure, low-power mode off at completion. One directed valid sample; full integrated and comparative acceptance remains pending.
