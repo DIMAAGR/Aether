@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Logical AudioFlinger client and session identities (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/153/identidade-logica.md). Bounded allocation in the existing Policy, authenticated registration for session references, death/node cleanup. Six controls passed 232945.6X2NM2tn after the identity_op correction; combined 827/25 and both Clippy profiles passed. Real 35–37 parcels and codec/route chain remain pending. [MIDI catalog review](../../tasks/evidencias/153/fossify.md) found format classification but no demonstrated synthesis consumer.
+
 ### AET-169 · Popup layout uses the presented resized parent (20/12/2026)
 
 [Resize regression](../../tasks/evidencias/169/vinculo-g12.md). The manual build 92 failure was traced to the full-display equality required for a popup's current parent. The actual owned frame now bounds admission and relayout and is checked before focus transfer. The lab regression uses 1080×1640, including exact attachedFrame and out-of-bounds/token controls. Two focused unit tests and 827 combined tests passed (232638.JAQ5Fbai, 232822.1TFGGnlu); Clippy both profiles passed after the independent audio lint correction. Lab resize script and offline validation prepared (233242.3qkRKvHv). Actual directed capture remains pending.

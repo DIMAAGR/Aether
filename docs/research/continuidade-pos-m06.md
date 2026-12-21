@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.10c** [identidade lógica AudioFlinger](../../tasks/evidencias/153/identidade-logica.md) C implementada e seis controles aprovados. Reusar referência gerenciada para confirmar operações 35/36/37, sem criar rota ou mixer e sem publicar media.extractor pela dependência estática. MIDI estático sem consumidor comprovado.
+
 20/12 · **G12.4bm** [correção](../../tasks/evidencias/169/vinculo-g12.md) implementada, usa frame real do pai redimensionado. Dois controles locais aprovados, lote combinado 827/25 e Clippy após ajuste independente. Roteiro de resize real preparado na instrumentação audit, executar no build93 quando tela ociosa.
 
 20/12 · **G10.3ak prova dirigida**. [Build91/92](../../tasks/evidencias/169/prioridade-thread.md) cotejo 232731.tLxXMKC5, lote fixado. 91 reproduz fatal da prioridade linha421, 92 grant próprio, 10 s repouso e coleta confirmados, exit0, CLI–Metal 2387,091 ms. Uma amostra válida dirigida, série G não iniciada. Histórico das cinco amostras sem logs individuais continua indeterminado. Implementação G12.4bm após resize e frentes AET062/AET153 em verificação local.
