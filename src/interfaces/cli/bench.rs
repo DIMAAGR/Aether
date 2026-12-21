@@ -123,6 +123,9 @@ pub(super) fn single(
         "FDs · máximo {max_fds} · no pico físico {peak_fds} · repouso {idle_fds} · {}/{} amostras completas",
         m.fd_samples, m.samples
     );
+    for (phase, observation) in ["before", "after"].into_iter().zip(&sample.host_memory) {
+        println!("{}", host_record(phase, observation.as_ref()));
+    }
     println!(
         "bench fds {max_fds} {peak_fds} {idle_fds} {} {}",
         m.fd_samples, m.samples
@@ -150,6 +153,24 @@ pub(super) fn single(
         sample.startup_ns, sample.intervals_ns[9]
     );
     Ok(true)
+}
+
+fn host_record(phase: &str, observation: Option<&startup::HostMemoryObservation>) -> String {
+    match observation {
+        Some(host) => format!(
+            "bench host {phase} {} {} {} {} {} {} {} {} {}",
+            host.total,
+            host.free_non_speculative,
+            host.compressor,
+            host.uncompressed_in_compressor,
+            host.swap_used,
+            host.compressions,
+            host.decompressions,
+            host.swapins,
+            host.swapouts
+        ),
+        None => format!("bench host {phase} na"),
+    }
 }
 
 fn result(stdout: &[u8]) -> Option<(i64, i64)> {
@@ -464,6 +485,26 @@ mod tests {
         ] {
             assert!(parse(&format!("bench fds {invalid}")).is_none());
         }
+    }
+
+    #[test]
+    fn host_record_uses_bytes_and_cumulative_page_counters() {
+        let sample = startup::HostMemoryObservation {
+            total: 8192,
+            free_non_speculative: 200,
+            compressor: 120,
+            uncompressed_in_compressor: 260,
+            swap_used: 98,
+            compressions: 12,
+            decompressions: 8,
+            swapins: 0,
+            swapouts: 2,
+        };
+        assert_eq!(
+            host_record("before", Some(&sample)),
+            "bench host before 8192 200 120 260 98 12 8 0 2"
+        );
+        assert_eq!(host_record("after", None), "bench host after na");
     }
 
     #[test]

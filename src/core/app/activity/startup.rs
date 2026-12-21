@@ -2,7 +2,7 @@
 //! Metal presentedTime. The phase names describe observable boundaries.
 mod memory;
 use super::*;
-use crate::platforms::memory_pressure::PressureLevel;
+use crate::platforms::memory_pressure::{HostMemory, PressureLevel};
 use memory::Observer;
 pub use memory::{Memory, PERIOD_MS, Snapshot};
 use std::sync::OnceLock;
@@ -76,6 +76,7 @@ impl Record {
         end: i64,
         pressure: String,
         observer: Observer,
+        host_memory: [Option<HostMemoryObservation>; 2],
     ) -> io::Result<Sample> {
         let (before, after, pid, identity) = *self.process.get().ok_or_else(invalid)?;
         let services = *self.services.get().ok_or_else(invalid)?;
@@ -99,6 +100,7 @@ impl Record {
         let memory = observer.finish(idle, presented, pid, identity)?;
         Ok(Sample {
             memory,
+            host_memory,
             pressure,
             pid,
             startup_ns: presented - start,
@@ -199,6 +201,38 @@ pub struct Sample {
     pub intervals_ns: [i64; 10],
     pub pressure: String,
     pub memory: Memory,
+    /// Point observations before opening and after withdrawal; host-wide.
+    pub host_memory: [Option<HostMemoryObservation>; 2],
+}
+
+/// Sizes in bytes and cumulative page counters since host boot.
+pub struct HostMemoryObservation {
+    pub total: u64,
+    pub free_non_speculative: u64,
+    pub compressor: u64,
+    pub uncompressed_in_compressor: u64,
+    pub swap_used: u64,
+    pub compressions: u64,
+    pub decompressions: u64,
+    pub swapins: u64,
+    pub swapouts: u64,
+}
+
+impl HostMemoryObservation {
+    fn current() -> Option<Self> {
+        let memory = HostMemory::current().ok()?;
+        Some(Self {
+            total: memory.total,
+            free_non_speculative: memory.free.checked_sub(memory.speculative)?,
+            compressor: memory.compressor,
+            uncompressed_in_compressor: memory.uncompressed_in_compressor,
+            swap_used: memory.swap_used,
+            compressions: memory.compressions,
+            decompressions: memory.decompressions,
+            swapins: memory.swapins,
+            swapouts: memory.swapouts,
+        })
+    }
 }
 
 /// Called before argument decoding. Keep unrelated commands independent of
@@ -212,9 +246,11 @@ pub fn measure(start: i64, target: &str, logs: LaunchLogs, regime: Regime) -> io
     let pressure = PressureLevel::current()
         .map(|p| format!("{p:?}"))
         .unwrap_or_else(|_| "n/d".into());
+    let before = HostMemoryObservation::current();
     let (observer, end) =
         Observer::launch(|| visual::launch(target, Window::Measure(&record), logs, regime))?;
-    record.finish(start, end, pressure, observer)
+    let after = HostMemoryObservation::current();
+    record.finish(start, end, pressure, observer, [before, after])
 }
 
 /// Sample after retirement so launching pmset cannot enter the timed path.
@@ -265,7 +301,7 @@ mod tests {
         let (observer, idle) = memory::fixture(7);
         assert!(record.idle.set(Ok(idle)).is_ok());
         let s = record
-            .finish(10, 10_000_000_250, String::new(), observer)
+            .finish(10, 10_000_000_250, String::new(), observer, [None, None])
             .unwrap();
         assert_eq!(s.memory.idle_ns, 10_000_000_000);
         assert_eq!(s.memory.inspection_ns, 50);

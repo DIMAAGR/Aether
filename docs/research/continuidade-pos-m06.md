@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-146 memória Darwin**. [Evidência](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--revisões-e-unidades-de-memória-darwin) `041310.OrkdtAaf` 24/38/104 words, page16KiB, swap32B. HostMemory confere count/page/direito, coleta dois endpoints `--bench`; 3/4/6 Rust, 8/6 Python, Clippy dois perfis. Controle com 78.036.992 B livres não especulativos, abaixo da proposta de reserva. G e monitor contínuo pendentes. Avançar contrato de Notification próprio em referência, sem efeito externo.
+
 21/12 · **AET-169 G11.8e**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g118e--abi-original-dos-membros-nativos-2112-planejamento) `041139.W69o8nDk` 4/4 ELF64 ARM64, LOAD 16 KiB, W^X/stack e helper idêntico. Kernel/JNI/namespace dependem de estudo e decisão AET-149. Avançar medição pontual de memória AET-146 em C sem alterar pressão.
 
 21/12 · **AET-169 G11.8d**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g118d--terceiro-membro-do-grupo-e-dependências-da-imagem-2112) `040816.i5YcpVFc` exit0, 3/3 APKs com assinatura igual, dois ELFs ARM64 por APK de rede e zero no CellBroadcastService. Próximo inventário ABI, sem execução ou concessão.

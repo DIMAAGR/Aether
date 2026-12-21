@@ -18,12 +18,16 @@ import batch
 import suite_store
 
 REGIMES = ("systemserver", "hybrid", "quickcore")
+HOST_FIELDS = ("total_bytes", "free_non_speculative_bytes", "compressor_bytes",
+               "uncompressed_in_compressor_bytes", "swap_used_bytes", "compressions_pages",
+               "decompressions_pages", "swapins_pages", "swapouts_pages")
+HOST_COLUMNS = tuple(f"host_{phase}_{field}" for phase in ("before", "after") for field in HOST_FIELDS)
 COLUMNS = ("startup_ns", "shutdown_ns", "peak_bytes", "idle_bytes", "shared_bytes",
            "peak_processes", "peak_threads", "idle_processes", "idle_threads",
            "max_processes", "max_threads", "preparation_ns", "services_ns", "spawn_ns",
            "process_to_attach_ns", "attach_to_bind_ns", "bind_to_finish_attach_ns",
            "activity_dispatch_ns", "activity_to_frame_ns", "frame_to_metal_ns",
-           "max_fds", "peak_fds", "idle_fds", "complete_fd_samples", "total_fd_samples")
+           "max_fds", "peak_fds", "idle_fds", "complete_fd_samples", "total_fd_samples") + HOST_COLUMNS
 HEADER = re.compile(
     r"bench · (\w+) · (\d+\.\d+\.\d+ \(build [1-9]\d*\)) · PID ([1-9]\d*) · "
     r"pressão inicial (Normal|Warning|Critical) · energia ao fim "
@@ -68,6 +72,31 @@ def parse(output, regime):
                 and all(value is None or value <= 2**63 - 1 for value in descriptors)):
             raise ValueError("inconsistent FD sample coverage")
         values.extend(descriptors)
+    host_records = [line for line in lines if line.startswith("bench host")]
+    if not host_records:
+        values.extend([None] * len(HOST_COLUMNS))
+    else:
+        end = -5 if fd_records else -4
+        if len(host_records) != 2 or lines[end - 2:end] != host_records:
+            raise ValueError("invalid host sample pair")
+        observations = []
+        for phase, line in zip(("before", "after"), host_records):
+            record = re.fullmatch(r"bench host " + phase + r" (na|[0-9]+(?: [0-9]+){8})", line)
+            if not record:
+                raise ValueError("invalid host sample")
+            if record[1] == "na":
+                observations.append([None] * len(HOST_FIELDS))
+                continue
+            sample = list(map(int, record[1].split()))
+            if not (0 < sample[0] <= 2**63 - 1 and sample[1] <= sample[0]
+                    and sample[2] <= sample[0] and all(value <= 2**63 - 1 for value in sample)):
+                raise ValueError("inconsistent host sample")
+            observations.append(sample)
+        before, after = observations
+        if before[0] is not None and after[0] is not None:
+            if before[0] != after[0] or any(a < b for b, a in zip(before[5:], after[5:])):
+                raise ValueError("inconsistent host sample interval")
+        values.extend(before + after)
     return (header[2], header[4], header[5]), dict(zip(COLUMNS, values, strict=True)), int(header[3])
 
 
