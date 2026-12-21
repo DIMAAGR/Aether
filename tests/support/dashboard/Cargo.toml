@@ -1,6 +1,6 @@
 [package]
 name = "aether-dashboard"
-version = "0.10.15+92"
+version = "0.10.16+93"
 edition = "2024"
 rust-version = "1.89"
 publish = false

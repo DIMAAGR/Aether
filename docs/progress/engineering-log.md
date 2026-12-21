@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 93 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.16 build 93. Build 93 includes the owned resized-parent popup repair, bounded lite lexicon mappings, authenticated AudioFlinger identity, and stopped-installation binding diagnostics. 827 unit tests passed with 25 ignored; the selected audio controls and both Clippy profiles passed after the correction. The CLI, dashboard and audit presenter compiled, including the lab resize step. Directed Calculator and installation verification are pending separately.
+
 ### AET-169 · Prepared SearchManager reference fixture (20/12/2026)
 
 [Fixture and plan](../../tasks/evidencias/169/search-g10.md). Own signed APK built on host (231721.B2w4vLLO), eight offline checks 231905.flgOOeUN, authenticated manifest/XML and 16 KiB alignment verified (232123.VMx28RNj, 232123.t3Vuisq6, 232123.TaHRkm76). Exact prepared artifact can be rerun on the reference AVD. No installation, dispatch or new service offer on Aether.

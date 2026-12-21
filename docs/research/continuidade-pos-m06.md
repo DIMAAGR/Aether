@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 93](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.16. Etapa C, 66/86. G12.4bm em coleta dirigida, G11.13g/G11.10c aguardam referência explícita, AET062 3C aguarda fixture CLI. Search aguarda AVD exclusivo. Prioridade build92 já tem diagnóstico válido antes/depois.
+
 20/12 · [Search G10.3b](../../tasks/evidencias/169/search-g10.md), fixture própria assinada e alinhada, build host 231721.B2w4vLLO e 8 controles offline (231905.flgOOeUN). AVD de referência aguarda janela exclusiva após prova CLI e resize; não publicar fachada por análise estática. [Frentes](frentes-pos-m06.md) atualizadas.
 
 20/12 · **AET-062 3B/3C**. Provas CLI build92 9/9, regressão instalação 7/7, matriz atualizada. [Contratos de vínculo](../../tasks/evidencias/062/contratos-vinculo-c.md) em C, diagnóstico launcher/provider/SDK e comparação das definições/grants entre registro próprio de instalação e QuickCore atual. Unitários/Clippy aprovados. Prova CLI build93 pendente, depois catálogo Notes/OpenCalc inativo. [3D](../../tasks/evidencias/062/prova-instalada-plano.md) plano de identidade possuída sob lease, sem admissão.
