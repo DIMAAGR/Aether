@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-157 controle host visual corrigido**. [Tarefa](../../tasks/157-qualidade-arquitetural.md#subtarefas), `022529.hOrbCDeJ` exit0, 62 controles de framing da assinatura atual. Efeito Android e E2/E4/E6 pendentes.
+
 21/12 · **AET-147 S3/S4, Counter Q dirigido**. [Replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido): 32 testes, 1/1 lote real e Clippy. Painel por lote expõe 40 cliques/41 contagens e vida Activity, campos sem amostra permanecem indisponíveis. AET-146 e séries de regimes ainda pendentes.
 
 21/12 · **AET-170 passo 6, direct/event e HOME transient aprovados**. [Evidência](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab), `021132.sf5oZPVM` 2/3 e `021552.RtyeDgZm` 1/1 transient. Window ainda depende de IVold onUserStarted com media autenticado, recusa preservada. Tela bloqueada adia os roteiros visuais.

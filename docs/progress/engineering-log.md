@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-157 · Host visual framing regression restored (21/12/2026)
+
+[Visual protocol](../../tasks/157-qualidade-arquitetural.md#subtarefas) failed at the stale reflective signature (`022509.IDC0FQIe`). The current zero-argument entrypoint passed the original drain-boundary and EOF cases plus all 60 partial-packet lengths/actions (`022529.hOrbCDeJ`, exit 0). No server code or DEX changed.
+
 ### AET-147 · Directed Counter Q dashboard evidence (21/12/2026)
 
 [Reader and replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido): 32 tests passed, one explicit replay of the pinned AET-169 40-click batch passed, and dashboard Clippy all-targets passed (`022215.Nw5PQHoM`, `022233.ayku53B1`, `022233.D2oxz2Z3`). Generation and app PID checks preserve the absence of M06 sample coverage; no Android process launched.
