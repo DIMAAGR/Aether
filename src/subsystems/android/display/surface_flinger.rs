@@ -588,14 +588,11 @@ impl SurfaceFlinger<'_> {
         }
     }
 
-    // A descriptorless transaction must belong to the offered base or
-    // its current local dialog. Remote panels still supply a fresh fd.
+    // A descriptorless transaction must belong to the offered base or its
+    // authenticated attached modal. Unrelated panels supply a fresh fd.
     fn cached_layers(&self) -> [Option<scene::LayerId>; 2] {
         let scene = self.windows.scene();
         let dialog = self.offered.and_then(|id| {
-            if !matches!(self.managed, Some(WindowSlot::Ready(_))) {
-                return None;
-            }
             let base = scene.windows.iter().find(|w| w.layer == id)?;
             Some(scene.dialog(base)?.0.layer)
         });

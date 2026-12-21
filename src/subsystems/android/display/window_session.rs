@@ -242,6 +242,7 @@ impl Window {
                 extent,
                 panel: self.dialog.is_some(),
                 dialog: self.dialog,
+                managed_popup: None,
                 package: self.package.clone(),
                 occlusion: 0,
                 // No WindowInfo listener holds handles in this regime: the

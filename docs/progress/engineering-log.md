@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Managed popup projection and actual WindowInfo replay (20/12/2026)
+
+[Implementation and capture](../../tasks/evidencias/169/hibrido-g11.md). Same authenticated application/crop, current parent presentation, exact scoped modal geometry, original InputDispatcher listener/ack and panel receipt gating. Reused panel retains its image on bufferless updates. Scene and focus controls passed; actual captured WindowInfo replay 235722.p10lxNIa passed, combined 840/26 and Clippy both profiles passed. Next directed managed reference pending on build94.
+
+- **20 Dec · AET-062 optional Java libraries.** Cold installation now requires an exact absence proof against the pinned product before accepting optional Java library declarations. Combined local batch 840 passed, 26 ignored, both Clippy profiles passed (`235726.ggg8edOr`, `235728.y8rBDVUz`, `235740.xgnfXTaM`). CLI and Android reference observations pending. [Contract and controls](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md).
+
 ### AET-169 · Mandatory lite lexicon deleted bitmap (20/12/2026)
 
 [Implementation](../../tasks/evidencias/169/hibrido-g11.md), build93 real reference identified the 4 KiB bitmap after successfully mapping header/arrays. Five focused index controls passed (234231.LoGZoJBT), including exact final growth bound, pinned shrink/overflow denial and remap. Combined 840 passed with 26 ignored, both Clippy profiles succeeded. Reference proof of continued initialization is pending.

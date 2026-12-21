@@ -18,6 +18,7 @@ impl Overlay {
         window: &scene::InputWindow,
         dialog: scene::Dialog,
         factor: f32,
+        bounds: [i32; 2],
     ) -> Self {
         let [x, y] = dialog.origin;
         Self {
@@ -25,12 +26,7 @@ impl Overlay {
                 window.layer,
                 [x as f32 / factor, y as f32 / factor, 1., window.alpha],
             )),
-            bounds: window
-                .sink
-                .endpoint
-                .channel()
-                .expect("validated dialog channel")
-                .extent,
+            bounds,
             modal: Some((base.layer, dialog.dim)),
         }
     }
@@ -79,6 +75,10 @@ impl Panel {
         target.is_some() && self.active.map(|g| g.0) == target && self.displayed_dialog == target
     }
 
+    pub(super) fn displayed_modal(&self) -> Option<scene::LayerId> {
+        self.displayed_dialog
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.flight.is_some()
     }
@@ -89,8 +89,10 @@ impl Panel {
             .filter(|(wire, _)| *wire == receipt)
             .ok_or(io::ErrorKind::InvalidData)?;
         if receipt & MODAL_BIT != 0 {
-            self.displayed_dialog = change;
-            if change.is_none() {
+            // A bufferless alpha update keeps the existing displayed
+            // modal. Only a confirmed empty geometry withdraws it.
+            self.displayed_dialog = self.active.map(|geometry| geometry.0);
+            if self.displayed_dialog.is_none() {
                 self.modal_base = None;
             }
         }
@@ -127,7 +129,7 @@ impl Panel {
                 q.previous = Some((frame.buffer, frame.number));
             }
         }
-        Ok(displayed.filter(|_| receipt & MODAL_BIT != 0 && change.is_none()))
+        Ok(displayed.filter(|_| receipt & MODAL_BIT != 0 && self.displayed_dialog.is_none()))
     }
 
     pub(super) fn update(
@@ -313,12 +315,17 @@ fn modal_input_waits_for_opening_and_removal_but_not_repaints() {
     p.flight = Some((wire + 1, Some(id)));
     assert!(p.accepts_input(Some(id)));
     p.take_receipt(wire + 1).unwrap();
+    p.active = Some((id, [0., 0., 1., 0.8]));
     p.flight = Some((wire + 2, None));
+    p.take_receipt(wire + 2).unwrap();
+    assert!(p.holds_dialog(id));
+    assert!(p.accepts_input(Some(id)));
+    p.flight = Some((wire + 3, None));
     p.active = None;
     assert!(!p.accepts_input(None));
     assert!(p.holds_dialog(id));
     assert!(p.uses_base(base));
-    p.take_receipt(wire + 2).unwrap();
+    p.take_receipt(wire + 3).unwrap();
     assert!(!p.holds_dialog(id));
     assert!(!p.uses_base(base));
     assert!(p.accepts_input(None));

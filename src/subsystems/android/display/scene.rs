@@ -35,6 +35,15 @@ pub(super) fn app_extent(display: super::DisplayConfiguration, inverse: f32) -> 
     })
 }
 
+fn contains_region(outer: [i32; 4], inner: [i32; 4]) -> bool {
+    inner[0] >= outer[0]
+        && inner[1] >= outer[1]
+        && inner[2] <= outer[2]
+        && inner[3] <= outer[3]
+        && inner[0] < inner[2]
+        && inner[1] < inner[3]
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct LayerId(i32);
 
@@ -65,8 +74,8 @@ pub(super) enum Error {
 /// Mirrors the existing modal mapping limit in frame_reader.h.
 pub(super) const MAX_MODAL_BYTES: i64 = 12_801_600;
 
-/// Projected only by the in-process window owner. A remote WindowInfo
-/// cannot designate another layer as the backing image of a dialog.
+/// Projected by the window owner or from the scene's authenticated
+/// attachment. A remote WindowInfo never designates the backing layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Dialog {
     pub(super) base: LayerId,
@@ -75,17 +84,46 @@ pub(super) struct Dialog {
     pub(super) dim: f32,
 }
 
+/// The WMS supplies the modal's input region in its own input space.
+/// The scene resolves its parent and presentation geometry independently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ManagedPopup {
+    pub(super) inset: i32,
+    pub(super) region: [i32; 4],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
     pub(super) flags: i32,
     pub(super) extent: [i32; 2],
     pub(super) panel: bool,
     pub(super) dialog: Option<Dialog>,
+    pub(super) managed_popup: Option<ManagedPopup>,
     pub(super) package: String,
     pub(super) occlusion: i32,
     pub(super) handles: [u32; 3],
     pub(super) application: String,
     pub(super) crop: LayerId,
+}
+
+impl Channel {
+    /// Content frame from the actual modal buffer, excluding surface insets.
+    pub(super) fn managed_frame(&self, inverse: f32, extent: [i32; 2]) -> Option<[i32; 4]> {
+        let inset = self.managed_popup?.inset.checked_mul(2)?;
+        let [left, top] = self.dialog?.frame_origin;
+        let factor = compat_factor(inverse)?;
+        let w = extent[0].checked_sub(inset)?;
+        let h = extent[1].checked_sub(inset)?;
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        Some([
+            left,
+            top,
+            left.checked_add((w as f32 * factor).round() as i32)?,
+            top.checked_add((h as f32 * factor).round() as i32)?,
+        ])
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +172,25 @@ pub(super) struct InputSink {
     pub(super) scale: f32,
 }
 
+impl InputSink {
+    pub(super) fn managed_parent_of(&self, popup: &Self) -> bool {
+        let (Some(base), Some(child)) = (self.endpoint.channel(), popup.endpoint.channel()) else {
+            return false;
+        };
+        !base.panel
+            && child.managed_popup.is_some()
+            && self.pid == popup.pid
+            && self.uid == popup.uid
+            && self.scale == popup.scale
+            && base.package == child.package
+            && base.crop == child.crop
+            && base.handles[1] != 0
+            && base.handles[1] == child.handles[1]
+            && base.handles[0] != child.handles[0]
+            && base.handles[2] != child.handles[2]
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct InputWindow {
     pub(super) inverse_scale: f32,
@@ -173,6 +230,7 @@ struct Layer {
     handle_alive: bool,
     producer_retired: bool,
     blast_destination: Option<[i32; 2]>,
+    modal_extent: Option<[i32; 2]>,
     placement: Placement,
 }
 
@@ -218,7 +276,6 @@ impl Scene {
         let base = main.sink.endpoint.channel()?;
         if self.latched != Some(main.layer)
             || base.panel
-            || base.handles != [0; 3]
             || !self.may_submit(main.layer, main.sink.uid, main.sink.pid)
         {
             return None;
@@ -230,8 +287,13 @@ impl Scene {
             .find(|w| !w.hidden && w.alpha > 0.)?;
         let channel = top.sink.endpoint.channel()?;
         let dialog = channel.dialog?;
+        let same_parent = if base.handles == [0; 3] {
+            channel.handles == [0; 3] && channel.managed_popup.is_none()
+        } else {
+            main.sink.managed_parent_of(&top.sink)
+        };
         (channel.panel
-            && channel.handles == [0; 3]
+            && same_parent
             && dialog.base == main.layer
             && channel.package == base.package
             && top.sink.uid == main.sink.uid
@@ -409,6 +471,7 @@ impl Scene {
                 handle_alive: true,
                 producer_retired: false,
                 blast_destination: None,
+                modal_extent: None,
                 placement: Placement {
                     priority: -1,
                     category: (0, false),
@@ -558,6 +621,56 @@ impl Scene {
         }
     }
 
+    pub(super) fn accepts_managed_popup_extent(&self, id: LayerId, extent: [i32; 2]) -> bool {
+        let Some(window) = self.windows.iter().find(|w| w.layer == id) else {
+            return false;
+        };
+        let Some(channel) = window.sink.endpoint.channel() else {
+            return false;
+        };
+        let Some(dialog) = channel.dialog else {
+            return false;
+        };
+        let Some(base) = self.windows.iter().find(|w| w.layer == dialog.base) else {
+            return false;
+        };
+        self.latched == Some(base.layer)
+            && base.sink.managed_parent_of(&window.sink)
+            && self.may_submit(id, window.sink.uid, window.sink.pid)
+            && extent.into_iter().all(|edge| (1..=16384).contains(&edge))
+            && channel
+                .managed_frame(window.inverse_scale, extent)
+                .is_some_and(|frame| contains_region(base.region, frame))
+    }
+
+    /// Publish input dimensions only after the existing panel presenter has
+    /// confirmed the actual buffer. The scene's layer keeps this projection.
+    pub(super) fn latch_managed_popup(
+        &mut self,
+        id: LayerId,
+        extent: [i32; 2],
+        display: super::DisplayConfiguration,
+    ) -> Result<(), Error> {
+        if !self.accepts_managed_popup_extent(id, extent) {
+            return Err(Error::Owner);
+        }
+        let layer = self.layers.get_mut(&id).ok_or(Error::Missing)?;
+        if layer.modal_extent == Some(extent) {
+            return Ok(());
+        }
+        let previous = layer.modal_extent.replace(extent);
+        match self.input_windows(&BTreeMap::new(), display) {
+            Ok(windows) => {
+                self.windows = std::sync::Arc::new(windows);
+                Ok(())
+            }
+            Err(error) => {
+                self.layers.get_mut(&id).ok_or(Error::Missing)?.modal_extent = previous;
+                Err(error)
+            }
+        }
+    }
+
     fn input_windows(
         &self,
         changes: &BTreeMap<LayerId, Placement>,
@@ -602,6 +715,11 @@ impl Scene {
                         ..
                     }
                 );
+            let managed_popup = sink
+                .endpoint
+                .channel()
+                .is_some_and(|c| c.managed_popup.is_some());
+            let mut origin = [0.0f32; 2];
             let mut path = Vec::new();
             let mut can_occlude = false;
             let mut hidden = false;
@@ -629,6 +747,10 @@ impl Scene {
                         return Err(Error::Unsupported);
                     }
                     inverse_scale = 1. / factor;
+                }
+                if managed_popup {
+                    origin[0] = origin[0] * placement.matrix[0] + placement.position[0];
+                    origin[1] = origin[1] * placement.matrix[3] + placement.position[1];
                 }
                 path.push((placement.z, cursor));
                 can_occlude |= placement.can_occlude;
@@ -696,6 +818,7 @@ impl Scene {
                                 alpha,
                                 region,
                             },
+                            origin,
                         ));
                     }
                     break;
@@ -703,7 +826,86 @@ impl Scene {
             }
         }
         ordered.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        Ok(ordered.into_iter().map(|(_, window)| window).collect())
+        for i in 0..ordered.len() {
+            let (above, below) = ordered.split_at_mut(i + 1);
+            let (_, window, origin) = &mut above[i];
+            let Some(popup) = window.sink.endpoint.channel().and_then(|c| c.managed_popup) else {
+                continue;
+            };
+            let mut parents = below
+                .iter()
+                .filter(|(_, base, _)| !base.hidden && base.sink.managed_parent_of(&window.sink));
+            let Some((_, base, _)) = parents.next() else {
+                if window.hidden {
+                    window.region = [0; 4];
+                    continue;
+                }
+                return Err(Error::Owner);
+            };
+            if parents.next().is_some()
+                || self.latched != Some(base.layer)
+                || base.inverse_scale != window.inverse_scale
+                || !self.may_submit(base.layer, base.sink.uid, base.sink.pid)
+            {
+                return Err(Error::Owner);
+            }
+            let factor = compat_factor(window.inverse_scale).ok_or(Error::Unsupported)?;
+            let frame_origin = origin.map(|edge| edge + popup.inset as f32 * factor);
+            // The scoped profile admits simple transforms with exact integral
+            // origins. Never silently round an unsupported input translation.
+            let limit = display.width.max(display.height) as f32 * 2.;
+            if origin
+                .iter()
+                .chain(&frame_origin)
+                .any(|v| !v.is_finite() || v.fract() != 0. || v.abs() > limit)
+            {
+                return Err(Error::Unsupported);
+            }
+            let dialog = Dialog {
+                base: base.layer,
+                origin: origin.map(|v| v as i32),
+                frame_origin: frame_origin.map(|v| v as i32),
+                dim: 0.,
+            };
+            let extent = self.layers[&window.layer].modal_extent;
+            let Endpoint::Channel(channel) = &mut window.sink.endpoint else {
+                unreachable!()
+            };
+            if extent.is_some()
+                && let Some(old) = self.windows.iter().find(|old| old.layer == window.layer)
+                && let Some(old_channel) = old.sink.endpoint.channel()
+                && (old_channel.dialog != Some(dialog)
+                    || old_channel.handles != channel.handles
+                    || old_channel.managed_popup != Some(popup))
+            {
+                return Err(Error::Unsupported);
+            }
+            channel.dialog = Some(dialog);
+            channel.extent = extent.unwrap_or([0; 2]);
+            window.region = [0; 4];
+            if let Some(extent) = extent {
+                let frame = channel
+                    .managed_frame(window.inverse_scale, extent)
+                    .ok_or(Error::Invalid)?;
+                if !contains_region(base.region, frame) {
+                    return Err(Error::Unsupported);
+                }
+                let region = popup
+                    .region
+                    .map(|edge| (edge as f32 * factor).round() as i32);
+                let [x, y] = dialog.frame_origin;
+                window.region = [
+                    (region[0] + x).max(base.region[0]),
+                    (region[1] + y).max(base.region[1]),
+                    (region[2] + x).min(base.region[2]),
+                    (region[3] + y).min(base.region[3]),
+                ];
+                if window.region[0] >= window.region[2] || window.region[1] >= window.region[3] {
+                    window.region = [0; 4];
+                }
+            }
+        }
+        Ok(ordered.into_iter().map(|(_, window, _)| window).collect())
     }
 
     pub(super) fn apply(
@@ -855,6 +1057,141 @@ mod tests {
     }
 
     #[test]
+    fn managed_modal_projects_only_the_authenticated_presented_parent() {
+        let mut scene = Scene::default();
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let root = create(&mut scene, 1, None);
+        let make = |scene: &mut Scene| {
+            scene
+                .create(
+                    1,
+                    Creation {
+                        name: "app layer".into(),
+                        flags: BUFFER_STATE,
+                        parent: Some(root),
+                        metadata: BTreeMap::from([
+                            (1, 10009u32.to_le_bytes().to_vec()),
+                            (6, 84u32.to_le_bytes().to_vec()),
+                        ]),
+                    },
+                )
+                .unwrap()
+        };
+        let main = make(&mut scene);
+        let popup = make(&mut scene);
+        let sink = |modal: bool, app: u32, crop: LayerId| InputSink {
+            uid: 10009,
+            pid: 84,
+            name: "window".into(),
+            config: if modal { 0x200 } else { 0 },
+            scale: 1.,
+            endpoint: Endpoint::Channel(Channel {
+                flags: if modal {
+                    0x41860220
+                } else {
+                    0x81810120u32 as i32
+                },
+                extent: if modal { [0; 2] } else { [1080, 2400] },
+                panel: modal,
+                dialog: None,
+                managed_popup: modal.then_some(ManagedPopup {
+                    inset: 21,
+                    region: [-539, -125, 541, 2275],
+                }),
+                package: "org.fossify.math".into(),
+                occlusion: 0,
+                handles: if modal { [4, app, 6] } else { [1, app, 3] },
+                application: "app".into(),
+                crop,
+            }),
+        };
+        scene
+            .apply(
+                1,
+                vec![
+                    (
+                        root,
+                        Update {
+                            layer_stack: Some(0),
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        main,
+                        Update {
+                            sink: Some(sink(false, 2, root)),
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                display,
+            )
+            .unwrap();
+        scene.latch(main, display).unwrap();
+        let popup_update = |app, crop| {
+            (
+                popup,
+                Update {
+                    sink: Some(sink(true, app, crop)),
+                    position: Some([518., 104.]),
+                    z: Some((1, None)),
+                    hidden: Some(false),
+                    ..Default::default()
+                },
+            )
+        };
+        assert_eq!(
+            scene.apply(1, vec![popup_update(5, root)], display),
+            Err(Error::Owner)
+        );
+        assert_eq!(
+            scene.apply(1, vec![popup_update(2, main)], display),
+            Err(Error::Owner)
+        );
+        assert_eq!(scene.windows.len(), 1);
+        scene
+            .apply(1, vec![popup_update(2, root)], display)
+            .unwrap();
+        let (modal, dialog) = scene.dialog(&scene.windows[1]).unwrap();
+        assert_eq!(dialog.base, main);
+        assert_eq!(dialog.origin, [518, 104]);
+        assert_eq!(dialog.frame_origin, [539, 125]);
+        assert_eq!(modal.region, [0; 4]);
+        assert!(!scene.accepts_managed_popup_extent(popup, [42, 33]));
+        assert!(!scene.accepts_managed_popup_extent(popup, [1000, 2400]));
+        assert!(scene.accepts_managed_popup_extent(popup, [557, 336]));
+        scene
+            .latch_managed_popup(popup, [557, 336], display)
+            .unwrap();
+        let modal = &scene.windows[0];
+        assert_eq!(modal.region, [0, 0, 1080, 2400]);
+        let channel = modal.sink.endpoint.channel().unwrap();
+        assert_eq!(channel.extent, [557, 336]);
+        assert_eq!(
+            channel.managed_frame(1., channel.extent),
+            Some([539, 125, 1054, 419])
+        );
+        assert_eq!(
+            scene.apply(
+                1,
+                vec![(
+                    popup,
+                    Update {
+                        position: Some([519., 104.]),
+                        ..Default::default()
+                    }
+                )],
+                display
+            ),
+            Err(Error::Unsupported)
+        );
+        scene.retire_producer(popup);
+        assert!(scene.dialog(&scene.windows[1]).is_none());
+    }
+
+    #[test]
     fn panel_requires_live_matching_producer_above_latched_input() {
         let mut scene = Scene::default();
         let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
@@ -893,6 +1230,7 @@ mod tests {
                     extent: [1200, 2667],
                     panel,
                     dialog: None,
+                    managed_popup: None,
                     occlusion: 0,
                     package: "dev.aether.probes.input".into(),
                     handles: if panel { [4, 5, 6] } else { [1, 2, 3] },
@@ -1122,6 +1460,7 @@ mod tests {
                             extent: [1200, 2667],
                             panel: false,
                             dialog: None,
+                            managed_popup: None,
                             occlusion: 0,
                             package: "android".into(),
                             handles: [1, 2, 3],
@@ -1238,6 +1577,7 @@ mod tests {
                     extent,
                     panel: false,
                     dialog: None,
+                    managed_popup: None,
                     occlusion: 0,
                     package: "dev.aether.probes.counter".into(),
                     handles: [1, 2, 3],

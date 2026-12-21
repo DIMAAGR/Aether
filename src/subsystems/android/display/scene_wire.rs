@@ -1,7 +1,7 @@
 //! Logical scene subset of the Android 15 r1 native ISurfaceComposer transaction.
 //! The AOSP client writes every layer-state field, even if its bit is clear.
 pub(super) mod drawing;
-use super::scene::{Channel, Endpoint, InputSink, InputWindow, LayerId, Update};
+use super::scene::{Channel, Endpoint, InputSink, InputWindow, LayerId, ManagedPopup, Update};
 use super::window_focus::Focus;
 use crate::subsystems::android::binder::wire::{Reader, Writer};
 use std::io::{self, ErrorKind};
@@ -26,6 +26,10 @@ const SINK_CONFIG: i32 = 1 | 4; // NO_INPUT_CHANNEL | NOT_FOCUSABLE
 const NOT_VISIBLE: i32 = 2;
 const PAUSE_DISPATCHING: i32 = 1 << 7;
 const NOT_TOUCHABLE: i32 = 8;
+const WATCH_OUTSIDE_TOUCH: i32 = 1 << 9;
+// PopupWindow flags plus NOT_TOUCH_MODAL, which InputMonitor sets to
+// confine the modal input region to the owning task.
+const MANAGED_MODAL_FLAGS: u32 = 0x41860220;
 const CALLBACKS: u64 = 1 << 29;
 const EXTENDED_BRIGHTNESS: u64 = 1 << 48;
 const CHANGES: u64 = CALLBACKS
@@ -141,10 +145,18 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
         && flags as u32 == 0x41800208
         && config & !PAUSE_DISPATCHING == 4
         && matches!(occlusion, 0 | 1);
+    let managed_popup = kind == 1002
+        && uid == 10009
+        && flags as u32 == MANAGED_MODAL_FLAGS
+        && config & !PAUSE_DISPATCHING == WATCH_OUTSIDE_TOUCH
+        && matches!(occlusion, 0 | 1)
+        && extent.is_some_and(|[w, h]| (0..=w.min(h) / 2).contains(&inset))
+        && crate::android::admission::AdmittedApp::all().any(|app| app.package() == package);
     if let Some(channel) = channel {
         if name.is_empty()
             || name.len() > 512
             || !panel
+                && !managed_popup
                 && !matches!(
                     (uid, package.as_str(), flags as u32, occlusion),
                     (1000, "android", 0x1810120, 0) | (10010, "dev.aether.home", 0x80810120, 0)
@@ -154,12 +166,12 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
                     && matches!(occlusion, 0 | 1)
                     && crate::android::admission::AdmittedApp::all()
                         .any(|app| app.package() == package))
-            || (!panel && kind != 1)
+            || (!panel && !managed_popup && kind != 1)
             || timeout != 5_000_000_000
-            || inset != 0
+            || (!managed_popup && inset != 0)
             || extent.is_none()
             || pid == 0
-            || (!panel && config & !PAUSE_DISPATCHING != 0)
+            || (!panel && !managed_popup && config & !PAUSE_DISPATCHING != 0)
             || display != 0
         {
             eprintln!(
@@ -188,7 +200,16 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
             region.i32()?,
             region.i32()?,
         ];
-        let valid_region = if panel {
+        let valid_region = if managed_popup {
+            let [count, left, top, right, bottom] = bounds;
+            count == 1
+                && (-width..=width).contains(&left)
+                && (-height..=height).contains(&top)
+                && (-width..=width).contains(&right)
+                && (-height..=height).contains(&bottom)
+                && (1..=width).contains(&(right - left))
+                && (1..=height).contains(&(bottom - top))
+        } else if panel {
             // A selection handle can request an inset or empty local region.
             // It never expands the primary window's input grant.
             let [count, left, top, right, bottom] = bounds;
@@ -227,9 +248,17 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
             scale,
             endpoint: Endpoint::Channel(Channel {
                 flags,
-                extent: [bounds[3], bounds[4]],
-                panel,
+                extent: if managed_popup {
+                    [0; 2]
+                } else {
+                    [bounds[3], bounds[4]]
+                },
+                panel: panel || managed_popup,
                 dialog: None,
+                managed_popup: managed_popup.then_some(ManagedPopup {
+                    inset,
+                    region: [bounds[1], bounds[2], bounds[3], bounds[4]],
+                }),
                 occlusion,
                 package,
                 handles: [channel, app, token],
@@ -350,6 +379,7 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     let sink = &window.sink;
     w.i32(1);
     let channel = sink.endpoint.channel();
+    let managed = channel.and_then(|c| c.managed_popup.map(|popup| (c, popup)));
     let passive = matches!(sink.endpoint, Endpoint::Passive { .. });
     if let Some(c) = channel {
         w.handle(offsets, c.handles[0]);
@@ -364,7 +394,9 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
             Endpoint::Passive { flags, .. } => *flags,
             Endpoint::Consumer => 0,
         })
-        .i32(if channel.is_some_and(|c| c.dialog.is_some()) {
+        .i32(if managed.is_some() {
+            1002
+        } else if channel.is_some_and(|c| c.dialog.is_some()) {
             2
         } else if channel.is_some_and(|c| c.panel) {
             1002
@@ -375,18 +407,36 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
         } else {
             INPUT_CONSUMER
         });
-    // Unbuffered and uncropped: empty frame, invalid buffer size. Only
-    // the touch region uses the inherited bounds (LayerSnapshotBuilder).
-    w.i64(0).i64(0).i32(-1).i32(-1).i32(0);
+    let mut translation = [0.; 2];
+    if let Some((c, popup)) = managed {
+        // The attached modal's buffer dimensions are committed by the
+        // presenter, and the scene resolves the content frame and input origin.
+        for edge in c
+            .managed_frame(window.inverse_scale, c.extent)
+            .unwrap_or([0; 4])
+        {
+            w.i32(edge);
+        }
+        w.i32(c.extent[0]).i32(c.extent[1]).i32(popup.inset);
+        if let Some(dialog) = c.dialog {
+            translation = dialog
+                .frame_origin
+                .map(|edge| -(edge as f32) * window.inverse_scale);
+        }
+    } else {
+        // The established primary/selection contract: inherited bounds and
+        // identity translation for the unbuffered projection.
+        w.i64(0).i64(0).i32(-1).i32(-1).i32(0);
+    }
     for value in [
         sink.scale,
         window.alpha,
         window.inverse_scale,
         0.,
-        0.,
+        translation[0],
         0.,
         window.inverse_scale,
-        0.,
+        translation[1],
     ] {
         w.i32(value.to_bits() as i32);
     }
@@ -406,7 +456,14 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     } else {
         "<null>"
     })
-    .i32(sink.config | if window.hidden { NOT_VISIBLE } else { 0 })
+    .i32(
+        sink.config
+            | if window.hidden || managed.is_some_and(|(c, _)| c.extent == [0; 2]) {
+                NOT_VISIBLE
+            } else {
+                0
+            },
+    )
     .i32(0);
     let app = match &sink.endpoint {
         Endpoint::Consumer => None,
@@ -817,6 +874,93 @@ pub(super) fn transaction(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires the retained build 93 managed WindowInfo capture"]
+    fn managed_popup_wire_matches_the_actual_reference() {
+        let path = std::env::var_os("AETHER_MANAGED_POPUP_REFERENCE").expect("managed capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("binder-capture id=45 dir=request "))
+            .unwrap();
+        let hex = line.split_once(" hex=").unwrap().1;
+        let data: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        assert_eq!(data.len(), 2392);
+        // WindowInfo at offset 752; project just the authenticated Binder
+        // object translations that the broker normally performs.
+        let mut wire = data[752..1284].to_vec();
+        let objects = [4, 232, 444, 472];
+        for (offset, handle) in [(4, 11), (232, 12), (472, 13)] {
+            let mut writer = Writer::default();
+            writer.handle(&mut Vec::new(), handle);
+            wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+        }
+        let mut crop = Writer::default();
+        let node = (1i64 << 32) + 5;
+        crop.i32(0x7362_2a85).i32(0).i64(node).i64(node).i32(12);
+        wire[444..472].copy_from_slice(&crop.bytes);
+        let mut r = Reader::with_objects(&wire, &objects);
+        let mut sink = input_sink(&mut r, screen()).unwrap();
+        assert!(r.is_empty());
+        assert_eq!(
+            (sink.uid, sink.pid, sink.config),
+            (10009, 22833, WATCH_OUTSIDE_TOUCH)
+        );
+        let Endpoint::Channel(channel) = &mut sink.endpoint else {
+            panic!()
+        };
+        assert_eq!(
+            channel.managed_popup,
+            Some(ManagedPopup {
+                inset: 21,
+                region: [-539, -125, 541, 2275]
+            })
+        );
+        assert_eq!(channel.handles, [11, 12, 13]);
+        assert!(channel.panel && channel.dialog.is_none());
+        for (at, value) in [(100, 0x41860230i32), (132, 1081), (432, 2000)] {
+            let mut rejected = wire.clone();
+            rejected[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(input_sink(&mut Reader::with_objects(&rejected, &objects), screen()).is_err());
+        }
+        assert!(input_sink(&mut Reader::with_objects(&wire, &[4, 232, 472]), screen()).is_err());
+
+        channel.dialog = Some(super::super::scene::Dialog {
+            base: LayerId::from_binder((1 << 32) + 4).unwrap(),
+            origin: [518, 104],
+            frame_origin: [539, 125],
+            dim: 0.,
+        });
+        channel.extent = [557, 336];
+        let window = InputWindow {
+            layer: LayerId::from_binder((1 << 32) + 6).unwrap(),
+            inverse_scale: 1.,
+            sink,
+            can_occlude: false,
+            hidden: false,
+            alpha: 1.,
+            region: [0, 0, 1080, 2400],
+        };
+        let mut output = Writer::default();
+        let mut offsets = Vec::new();
+        write_window(&mut output, &mut offsets, &window);
+        let mut r = Reader::with_objects(&output.bytes, &offsets);
+        assert_eq!(r.i32().unwrap(), 1);
+        assert_eq!(r.handle().unwrap(), 11);
+        assert_eq!(r.i64().unwrap(), 5_000_000_000);
+        r.i32().unwrap();
+        r.string().unwrap();
+        assert_eq!(r.i32().unwrap(), MANAGED_MODAL_FLAGS as i32);
+        assert_eq!(r.i32().unwrap(), 1002);
+        let bounds: Vec<_> = (0..7).map(|_| r.i32().unwrap()).collect();
+        assert_eq!(bounds, [539, 125, 1054, 419, 557, 336, 21]);
+        let transform: Vec<_> = (0..8).map(|_| float(&mut r).unwrap()).collect();
+        assert_eq!(transform, [1., 1., 1., 0., -539., 0., 1., -125.]);
+    }
     use crate::subsystems::android::{
         binder::wire::Writer,
         display::{DisplayConfiguration, surface_flinger::DISPLAY_TOKEN},

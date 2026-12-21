@@ -36,6 +36,22 @@ impl Target {
 
     fn current(&self, windows: &[InputWindow]) -> bool {
         if let Some(parent) = self.parent {
+            if self.handles != [0; 3] {
+                let mut candidates = windows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| matches(&w.sink, self.handles[0]));
+                let Some((index, modal)) = candidates.next() else {
+                    return false;
+                };
+                return candidates.next().is_none()
+                    && self.matches(modal)
+                    && windows[index + 1..].iter().any(|base| {
+                        base.layer == parent
+                            && !base.hidden
+                            && base.sink.managed_parent_of(&modal.sink)
+                    });
+            }
             let Some((top, rest)) = windows.split_first() else {
                 return false;
             };
@@ -76,7 +92,7 @@ pub(super) struct WindowFocus {
 fn matches(sink: &InputSink, token: u32) -> bool {
     sink.endpoint
         .channel()
-        .is_some_and(|c| !c.panel && c.handles[0] == token)
+        .is_some_and(|c| (!c.panel || c.managed_popup.is_some()) && c.handles[0] == token)
 }
 
 impl WindowFocus {
@@ -86,6 +102,7 @@ impl WindowFocus {
         &self,
         request: Focus,
         layers: &[(LayerId, Update)],
+        windows: &[InputWindow],
         has_listener: bool,
     ) -> Option<Self> {
         if !has_listener {
@@ -114,13 +131,25 @@ impl WindowFocus {
         if targets.next().is_some() {
             return None;
         }
+        let parent = if channel.managed_popup.is_some() {
+            let mut parents = windows
+                .iter()
+                .filter(|base| !base.hidden && base.sink.managed_parent_of(sink));
+            let parent = parents.next()?.layer;
+            if parents.next().is_some() {
+                return None;
+            }
+            Some(parent)
+        } else {
+            None
+        };
         Some(Self {
             pending: Some(Pending {
                 target: Some(Target {
                     layer,
                     pid: sink.pid,
                     uid: sink.uid,
-                    parent: None,
+                    parent,
                     handles: channel.handles,
                     package: channel.package.clone(),
                 }),
@@ -284,6 +313,7 @@ mod tests {
                     extent: [1200, 2667],
                     panel: false,
                     dialog: None,
+                    managed_popup: None,
                     occlusion: 0,
                     package: "android".into(),
                     handles: [token, 8, 9],
@@ -311,7 +341,7 @@ mod tests {
 
     fn pending() -> WindowFocus {
         WindowFocus::default()
-            .stage(request(), &[update(1, 7)], true)
+            .stage(request(), &[update(1, 7)], &[], true)
             .unwrap()
     }
 
@@ -344,6 +374,53 @@ mod tests {
         assert!(!focus.permits(&target(2)));
         focus.release(id(1));
         assert!(!focus.permits(&target(1)));
+    }
+
+    #[test]
+    fn managed_popup_focus_requires_the_authenticated_parent() {
+        let base = window(id(1), 42, 1);
+        let mut modal = base.clone();
+        modal.layer = id(2);
+        let super::super::scene::Endpoint::Channel(c) = &mut modal.sink.endpoint else {
+            panic!()
+        };
+        c.panel = true;
+        c.handles[0] = 7;
+        c.handles[2] = 13;
+        c.managed_popup = Some(super::super::scene::ManagedPopup {
+            inset: 21,
+            region: [-1, -1, 9, 9],
+        });
+        let updates = [(
+            modal.layer,
+            Update {
+                sink: Some(modal.sink.clone()),
+                ..Update::default()
+            },
+        )];
+        let focus = WindowFocus::default();
+        assert!(focus.stage(request(), &updates, &[], true).is_none());
+        let mut foreign = base.clone();
+        foreign.sink.pid += 1;
+        assert!(focus.stage(request(), &updates, &[foreign], true).is_none());
+        let mut focus = focus
+            .stage(request(), &updates, std::slice::from_ref(&base), true)
+            .unwrap();
+        let super::super::scene::Endpoint::Channel(c) = &mut modal.sink.endpoint else {
+            panic!()
+        };
+        c.dialog = Some(super::super::scene::Dialog {
+            base: base.layer,
+            origin: [0; 2],
+            frame_origin: [21; 2],
+            dim: 0.,
+        });
+        focus.reconcile(&[modal.clone(), base.clone()]);
+        assert!(focus.deliver(|| true, |_| Ok(())).unwrap());
+        assert!(focus.permits(&modal));
+        assert!(!focus.permits(&base));
+        focus.reconcile(std::slice::from_ref(&modal));
+        assert!(!focus.permits(&modal));
     }
 
     #[test]
@@ -395,10 +472,10 @@ mod tests {
         let mut active = pending();
         let grant = active.take_acknowledged(true).unwrap();
         active.submitted(grant);
-        assert!(active.stage(clear(), &[], false).is_none());
-        let staged = active.stage(clear(), &[], true).unwrap();
+        assert!(active.stage(clear(), &[], &[], false).is_none());
+        let staged = active.stage(clear(), &[], &[], true).unwrap();
         assert!(active.permits(&target));
-        for mut next in [staged, pending().stage(clear(), &[], true).unwrap()] {
+        for mut next in [staged, pending().stage(clear(), &[], &[], true).unwrap()] {
             assert!(!next.permits(&target));
             next.release(id(1));
             next.reconcile(&[]);
@@ -407,17 +484,17 @@ mod tests {
             assert!(revoke.request.token.is_none());
             next.submitted(revoke);
             assert!(!next.permits(&target));
-            assert!(next.stage(request(), &[update(1, 7)], true).is_some());
+            assert!(next.stage(request(), &[update(1, 7)], &[], true).is_some());
         }
     }
 
     #[test]
     fn admission_requires_one_matching_target_and_listener() {
         let idle = WindowFocus::default();
-        assert!(idle.stage(request(), &[update(1, 7)], false).is_none());
-        assert!(idle.stage(request(), &[update(1, 10)], true).is_none());
+        assert!(idle.stage(request(), &[update(1, 7)], &[], false).is_none());
+        assert!(idle.stage(request(), &[update(1, 10)], &[], true).is_none());
         assert!(
-            idle.stage(request(), &[update(1, 7), update(2, 7)], true)
+            idle.stage(request(), &[update(1, 7), update(2, 7)], &[], true)
                 .is_none()
         );
     }
@@ -438,7 +515,7 @@ mod tests {
         };
         assert!(
             WindowFocus::default()
-                .stage(request(), &[(id(1), update)], true)
+                .stage(request(), &[(id(1), update)], &[], true)
                 .is_none()
         );
     }
@@ -491,7 +568,7 @@ mod tests {
     #[test]
     fn an_ack_consumes_only_the_current_request_once() {
         let mut focus = pending();
-        assert!(focus.stage(request(), &[update(2, 7)], true).is_none());
+        assert!(focus.stage(request(), &[update(2, 7)], &[], true).is_none());
         focus.release(id(2));
         focus.reconcile(&[window(id(1), 42, 7)]);
         assert!(focus.take_acknowledged(false).is_none());

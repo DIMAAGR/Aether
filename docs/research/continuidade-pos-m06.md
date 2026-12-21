@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.13h/G11.16a**. [Bitmap e modal gerenciado implementados em C](../../tasks/evidencias/169/hibrido-g11.md). 5 controles índice, Scene/Focus e replay id45 aprovados, lote 840/26 e Clippy ambos. O dono da cena resolve vínculo, region/input transform e recibo, mantendo InputDispatcher r1 nos regimes gerenciados. Build94 em preparação, recoleta necessária sem aceite D–G. Serviços Search modelo puro verificado localmente, AET-062 biblioteca opcional em composição C.
+
 20/12 · [AET-153 G11.10c/d](../../tasks/evidencias/153/extracao-pacotes.md). Build93 35/36 capturados com IDs/refcount reais, sem 37. Extrator nativo offline 7 Ogg/163 pacotes e CSD0/1 iguais, diferenças de timestamp, trimming e truncamento documentadas. Instrumentos locais; próximos recortes r1 de pacote/página e fronteira Binder. Sem publicação ou saída.
 
 20/12 · [G11.13h/G11.16 build93](../../tasks/evidencias/169/hibrido-g11.md), referência explícita 233704.u0k2iaF0 rejeitada. Mapas lite h/n/x/s confirmados, próxima falta bitmap .deleted; áudio 35/36 reais confirmados. Captura id45 decodificada, modal WMS tipo1002/inset21/região local. Implementar limite bitmap e investigar autorização/composição gerenciada. AVD Search em prova isolada, AET062 3C 8/8 e catálogo Notes instalado inativo, OpenCalc recusa optional uses-library em investigação.
