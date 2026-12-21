@@ -216,7 +216,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-144 | [Separar infraestrutura comum de estado privado](144-compartilhamento.md) | Em investigação | AET-133, AET-136 |
 | AET-145 | [Comparar transporte e apresentação de buffers](145-transporte.md) | Em investigação | AET-137, AET-143 |
 | AET-146 | [Medir escala, responsividade e pressão de memória](146-escala.md) | Em investigação | AET-133, AET-144, AET-145 |
-| AET-147 | [Integrar evidências do Pós-M06 ao painel e à CLI](147-painel.md) | Em andamento | AET-133, AET-146 |
+| AET-147 | [Integrar evidências do Pós-M06 ao painel e à CLI](147-painel.md) | Em andamento. [Counter Q dirigido](evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido) por lote, 32 testes e replay real 1/1, métricas ausentes explícitas. S3/S4 e AET-146 pendentes | AET-133, AET-146 |
 | AET-148 | [Migrar a sessão para Rust](148-sessao-rust.md) | Em andamento | AET-135 |
 | AET-149 | [Confinar o worker hospedado](149-confinamento-hospedado.md) | Em andamento | AET-037, AET-038, AET-039, AET-148 |
 | AET-150 | [Reduzir o custo da camada Linux no caminho do ART](150-camada-linux.md) | Em andamento. Build 44 concluído | AET-133, AET-134, AET-144 |

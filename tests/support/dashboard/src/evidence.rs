@@ -34,6 +34,7 @@ pub const CASES: &[(&str, &str, &str)] = &[
     ("v6-counter", "Counter · fixture", "summary.json"),
     ("v6-layout", "Layout · fixture", "summary.json"),
     ("v6-input", "Input · fixture", "summary.json"),
+    ("counter-q", "Counter · Q dirigido", "receipt-summary.json"),
 ];
 
 fn numeric(v: &Value) -> Option<Number> {
@@ -72,7 +73,7 @@ fn metrics(
     summary: &Value,
     workers: Option<&[Value]>,
     preview: Option<&str>,
-    first: u64,
+    first: Option<u64>,
 ) -> Vec<Metric> {
     let mut result = Vec::new();
     let mut push = |name, value: Option<Number>, unit, source, interval, population| {
@@ -137,7 +138,7 @@ fn metrics(
         "preparo → conexão visual",
         marker(trace, "core.visual.attached")
             .ok()
-            .and_then(|t| t.checked_sub(first))
+            .and_then(|t| t.checked_sub(first?))
             .map(Number::from),
         NS,
         ACTIVATION,
@@ -147,7 +148,7 @@ fn metrics(
     push(
         "preparo → Metal",
         preview
-            .and_then(|s| receipt(s, trace, first))
+            .and_then(|s| receipt(s, trace, first?))
             .map(Number::from),
         NS,
         PREVIEW,
@@ -158,7 +159,7 @@ fn metrics(
         "preparos prévios",
         marker(trace, "session.prepare")
             .ok()
-            .and_then(|t| t.checked_sub(first))
+            .and_then(|t| t.checked_sub(first?))
             .map(Number::from),
         NS,
         ACTIVATION,
@@ -345,6 +346,118 @@ fn metrics(
     result
 }
 
+/// The directed Counter route has its own compact lifecycle journal and
+/// a receipt summary emitted only after the content and ownership oracle.
+fn counter_q(
+    batch: &Path,
+    id: &str,
+    exit: i64,
+    events: &[Value],
+    summary: &Value,
+    path: &Path,
+) -> io::Result<Observation> {
+    let dir = path.parent().ok_or(BAD)?;
+    let argv: Value = serde_json::from_str(&text(&dir.join("argv.json"))?)?;
+    let argv = argv.as_array().ok_or(BAD)?;
+    let expected = json!([
+        "run",
+        "dev.aether.probes.counter",
+        "--regime",
+        "quickcore",
+        "-l",
+        "--hold",
+        "25"
+    ]);
+    if batch
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        != Some("aet-169")
+        || !events
+            .iter()
+            .rev()
+            .find(|e| e["name"] == "counter-q")
+            .is_some_and(|e| e["component"] == "AET-169")
+        || argv.get(1..) != expected.as_array().map(Vec::as_slice)
+        || regime(path).as_deref() != Some("quickcore")
+        || summary["clicks"] != 40
+        || summary["counts"] != 41
+    {
+        return Err(BAD.into());
+    }
+    let pid = summary["app_pid"].as_u64().filter(|p| *p > 0).ok_or(BAD)?;
+    let cli = text(&dir.join("cli.pid"))?
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| BAD)?;
+    let trace = journal(&path.join("activation.jsonl"))?;
+    let [spawn, reap, collected] = trace.as_slice() else {
+        return Err(BAD.into());
+    };
+    let start = marker(&trace, "activity.spawn")?;
+    let stop = marker(&trace, "activity.reaped")?;
+    if cli == 0
+        || cli == pid
+        || spawn["event"] != "activity.spawn"
+        || spawn["pid"] != pid
+        || reap["event"] != "activity.reaped"
+        || reap["pid"] != pid
+        || collected["event"] != "session.core.collected"
+        || stop < start
+        || marker(&trace, "session.core.collected")? < stop
+    {
+        return Err(BAD.into());
+    }
+
+    let mut data = metrics(&trace, &Value::Null, None, None, None);
+    for (name, value, unit, source, interval) in [
+        (
+            "cliques confirmados",
+            40,
+            "cliques",
+            "receipt-summary.json",
+            "roteiro dirigido",
+        ),
+        (
+            "contagens verificadas",
+            41,
+            "recibos",
+            "receipt-summary.json",
+            "roteiro dirigido",
+        ),
+        (
+            "vida da Activity",
+            stop - start,
+            "ns",
+            "activation.jsonl",
+            "spawn → reap",
+        ),
+    ] {
+        data.push(Metric {
+            name,
+            value: Some(Number::from(value)),
+            unit,
+            source,
+            interval,
+            population: "1 Activity Counter Q",
+        });
+    }
+    Ok(Observation {
+        schema: SCHEMA,
+        batch: id.to_owned(),
+        case: "counter-q".into(),
+        generation: path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(BAD)?
+            .to_owned(),
+        regime: Some("quickcore".into()),
+        batch_exit: exit,
+        metrics: data,
+        workers: None,
+    })
+}
+
 /// The legacy report remains stable. This view accepts older summaries and
 /// retains independent partial measurements with their own provenance.
 pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
@@ -355,7 +468,8 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
         .and_then(|s| s.to_str())
         .filter(|s| s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
         .ok_or(BAD)?;
-    let exit = complete(&journal(&batch.join("events.jsonl"))?, case)?;
+    let events = journal(&batch.join("events.jsonl"))?;
+    let exit = complete(&events, case)?;
     let dir = batch.join(case);
     let temporary = case == "v6-temporary";
     let summary: Value = serde_json::from_str(&text(&dir.join(filename))?)?;
@@ -372,6 +486,9 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
     let paths = sessions(&dir, &text(&dir.join("stdout.log"))?, temporary)?;
     if !linked(&summary, &paths, temporary) {
         return Err(BAD.into());
+    }
+    if case == "counter-q" {
+        return counter_q(&batch, id, exit, &events, &summary, &paths[0]);
     }
     let mut first = None;
     let mut prior = None;
@@ -420,7 +537,7 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
                 &summary,
                 workers.as_deref(),
                 preview.as_deref(),
-                first,
+                Some(first),
             ),
             workers,
         });
@@ -435,7 +552,7 @@ mod tests {
     fn absent_and_zero_have_distinct_values() {
         let summary = json!({"frame_history":{"frames":0,"buffers":-1},"ownership":{"gpu_completions":"0"},"metrics":{"sampled_cpu_ms":0}});
         let workers = vec![json!({"footprint_bytes":0,"samples":1})];
-        let data = metrics(&[], &summary, Some(&workers), None, 0);
+        let data = metrics(&[], &summary, Some(&workers), None, Some(0));
         let value = |name| {
             data.iter()
                 .find(|m| m.name == name)
@@ -514,6 +631,126 @@ mod tests {
         assert!(observation(&batch, "v6-counter").is_err());
         fs::remove_dir_all(base).unwrap();
     }
+    #[test]
+    fn directed_counter_requires_approved_bound_generation_and_owner() {
+        let base = std::env::temp_dir().join(format!("aether-counter-q-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        let base = base.canonicalize().unwrap();
+        let batch = base.join("suites/aet-169/batch-a");
+        let case = batch.join("counter-q");
+        let generation = "activity-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let folder = case.join(generation);
+        fs::create_dir_all(&folder).unwrap();
+        let write = |path: &Path, value: &Value| fs::write(path, value.to_string()).unwrap();
+        let events = batch.join("events.jsonl");
+        let approved = json!({"name":"counter-q","component":"AET-169","status":"APPROVED"});
+        let done = json!({"done":true,"exit":0});
+        fs::write(&events, format!("{approved}\n{done}\n")).unwrap();
+        fs::write(
+            case.join("stdout.log"),
+            format!("evidência {}\n", base.join(generation).display()),
+        )
+        .unwrap();
+        fs::write(case.join("exit.txt"), "0\n").unwrap();
+        fs::write(case.join("cli.pid"), "9\n").unwrap();
+        let argv = json!([
+            "aether",
+            "run",
+            "dev.aether.probes.counter",
+            "--regime",
+            "quickcore",
+            "-l",
+            "--hold",
+            "25"
+        ]);
+        write(&case.join("argv.json"), &argv);
+        let summary = case.join("receipt-summary.json");
+        let mut row = json!({"session":generation,"app_pid":10,"clicks":40,"counts":41});
+        write(&summary, &row);
+        let regime_path = folder.join("regime.json");
+        write(&regime_path, &json!({"regime":"quickcore"}));
+        let activation = folder.join("activation.jsonl");
+        fs::write(
+            &activation,
+            concat!(
+                "{\"event\":\"activity.spawn\",\"pid\":10,\"monotonic_ns\":20}\n",
+                "{\"event\":\"activity.reaped\",\"pid\":10,\"monotonic_ns\":50}\n",
+                "{\"event\":\"session.core.collected\",\"monotonic_ns\":60}\n"
+            ),
+        )
+        .unwrap();
+        let observe = || observation(&batch, "counter-q");
+        let data = observe().unwrap();
+        let value = |name| {
+            data.metrics
+                .iter()
+                .find(|m| m.name == name)
+                .unwrap()
+                .value
+                .as_ref()
+                .and_then(Number::as_u64)
+        };
+        assert_eq!(value("cliques confirmados"), Some(40));
+        assert_eq!(value("contagens verificadas"), Some(41));
+        assert_eq!(value("vida da Activity"), Some(30));
+        for name in [
+            "CPU observada",
+            "footprint individual máximo",
+            "apresentações",
+            "preparo → Metal",
+        ] {
+            assert_eq!(value(name), None);
+        }
+        assert!(data.workers.is_none());
+        row["app_pid"] = json!(11);
+        write(&summary, &row);
+        assert!(observe().is_err());
+        row["app_pid"] = json!(10);
+        row["session"] = json!("activity-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        write(&summary, &row);
+        assert!(observe().is_err());
+        row["session"] = json!(generation);
+        write(&summary, &row);
+        write(&regime_path, &json!({"regime":"hybrid"}));
+        assert!(observe().is_err());
+        write(&regime_path, &json!({"regime":"quickcore"}));
+        write(
+            &case.join("argv.json"),
+            &json!(["aether", "run", "unrelated"]),
+        );
+        assert!(observe().is_err());
+        write(&case.join("argv.json"), &argv);
+        fs::write(case.join("exit.txt"), "1\n").unwrap();
+        assert!(observe().is_err());
+        fs::write(case.join("exit.txt"), "0\n").unwrap();
+        let foreign = json!({"name":"counter-q","component":"AET-170","status":"APPROVED"});
+        fs::write(&events, format!("{foreign}\n{done}\n")).unwrap();
+        assert!(observe().is_err());
+        fs::write(&events, format!("{approved}\n")).unwrap();
+        assert!(observe().is_err());
+        fs::write(&events, format!("{approved}\n{done}\n")).unwrap();
+        fs::remove_file(summary).unwrap();
+        assert!(observe().is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Counter Q evidence"]
+    fn replay_directed_counter_q() {
+        let batch = PathBuf::from(std::env::var_os("AETHER_COUNTER_EVIDENCE").unwrap());
+        let data = observation(&batch, "counter-q").unwrap();
+        assert_eq!(data.regime.as_deref(), Some("quickcore"));
+        assert_eq!(
+            data.metrics
+                .iter()
+                .find(|m| m.name == "cliques confirmados")
+                .unwrap()
+                .value,
+            Some(Number::from(40))
+        );
+        assert!(data.workers.is_none());
+    }
+
     #[test]
     fn completion_requires_one_final_record_and_approved_case() {
         let mut events = vec![json!({"name":"v6-counter","status":"APPROVED"})];

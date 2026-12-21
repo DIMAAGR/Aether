@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-147 S3/S4, Counter Q dirigido**. [Replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido): 32 testes, 1/1 lote real e Clippy. Painel por lote expõe 40 cliques/41 contagens e vida Activity, campos sem amostra permanecem indisponíveis. AET-146 e séries de regimes ainda pendentes.
+
 21/12 · **AET-170 passo 6, direct/event e HOME transient aprovados**. [Evidência](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab), `021132.sf5oZPVM` 2/3 e `021552.RtyeDgZm` 1/1 transient. Window ainda depende de IVold onUserStarted com media autenticado, recusa preservada. Tela bloqueada adia os roteiros visuais.
 
 21/12 · **AET-153 decoder por pacotes offline 7/7**. [AudioConverter](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112), lote `20261221-050715-34da677a0e`, `020715.K6Mztq7g`, 163/163 pacotes em cada pass, reset idêntico, PCM alinhado com FFmpeg até 1 LSB. Excesso final por amostra igual ao remainder. Próxima fronteira IMediaExtractor/IMediaSource, MediaCodec e ResourceManager; M5 segue dependente de decisão do mantenedor.

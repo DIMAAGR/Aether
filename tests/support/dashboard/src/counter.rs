@@ -71,10 +71,15 @@ fn render(label: &str, data: &Observation) -> Vec<Row> {
 
 pub fn rows(run: &Run) -> Vec<Row> {
     let mut rows = Vec::new();
-    if !run.name.starts_with("suites/m06/") {
-        return rows;
-    }
     for &(case, label, _) in CASES {
+        let suite = if case == "counter-q" {
+            "suites/aet-169/"
+        } else {
+            "suites/m06/"
+        };
+        if !run.name.starts_with(suite) {
+            continue;
+        }
         let Some(row) = run.cases.iter().find(|r| r["name"] == case) else {
             continue;
         };
@@ -116,6 +121,12 @@ mod tests {
         };
         assert_eq!(rows(&run)[0].state, "sem encerramento");
         run.name = "suites/m05/test".into();
+        assert!(rows(&run).is_empty());
+        run.name = "suites/aet-169/test".into();
+        assert!(rows(&run).is_empty());
+        run.cases = vec![json!({"name":"counter-q","status":"APPROVED"})];
+        assert_eq!(rows(&run)[0].state, "sem encerramento");
+        run.name = "suites/m06/test".into();
         assert!(rows(&run).is_empty());
     }
 }

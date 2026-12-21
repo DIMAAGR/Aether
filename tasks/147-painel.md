@@ -39,3 +39,4 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [ ] S3. Mapear por lote e cenário memória, workers, serviços, threads, entrada, cadência, cópias, IPC, Binder, ART, CPU, GPU e I/O.
 - [ ] S4. Fixtures com campo ausente, zero observado, lote interrompido, troca de geração e métricas parciais. Nenhuma ausência vira zero.
   - Recorte de 20/12: leitor de evidências ligado a lote, caso, geração e PID, com dados ausentes explícitos; 31 testes do dashboard e três controles do gerador aprovados. S3/S4 permanecem abertos para os campos e lotes ainda pendentes, incluindo AET-146, comparação dos três regimes e resultados D–G.
+  - Recorte de 21/12: [Counter Q dirigido](evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido), 32 testes locais, replay 1/1 do lote fixado e Clippy aprovados. 40 cliques, 41 contagens e vida da Activity, com população e origem explícitas.

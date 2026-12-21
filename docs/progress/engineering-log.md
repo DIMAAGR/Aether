@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-147 · Directed Counter Q dashboard evidence (21/12/2026)
+
+[Reader and replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido): 32 tests passed, one explicit replay of the pinned AET-169 40-click batch passed, and dashboard Clippy all-targets passed (`022215.Nw5PQHoM`, `022233.ayku53B1`, `022233.D2oxz2Z3`). Generation and app PID checks preserve the absence of M06 sample coverage; no Android process launched.
+
 ### AET-170 · Historical workers and locked HOME (21/12/2026)
 
 [Historical ART specialization](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab). Direct and event approved after G11.16f (`021132.sf5oZPVM`), including android:ui with clean shutdown. Window failed on IVold onUserStarted without authenticated media. Independent locked-user HOME transient approved (`021552.RtyeDgZm`, 53.697 s), target 35 and disabled change 166236554 before ActivityThread, original shutdown oracle passed.
