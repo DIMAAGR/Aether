@@ -2,7 +2,7 @@
 use super::*;
 pub(super) fn record(logs: &Path, child: &mut Running, event: &str) -> io::Result<()> {
     let start = uptime_ns()?;
-    let sample = process::child_usage(&mut child.0);
+    let sample = process::child_usage(&mut child.0, true);
     let counters = if let Some(status) = child.0.try_wait()? {
         let code = status
             .code()
@@ -27,6 +27,9 @@ pub(super) fn record(logs: &Path, child: &mut Running, event: &str) -> io::Resul
                     u.ri_diskio_bytesread,
                     u.ri_diskio_byteswritten
                 );
+                if let Some(energy_nj) = sample.energy_nj {
+                    values += &format!(r#","energy_nj":{energy_nj}"#);
+                }
                 if let Some(t) = sample.task {
                     values += &format!(
                         r#","mach_calls":{},"unix_calls":{},"switches":{},"faults":{},"threads":{},"running":{}"#,

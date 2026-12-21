@@ -370,7 +370,7 @@ mod tests {
             Default::default(),
         );
         let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
-        assert!(process::child_usage(&mut child.0)?.timebase[1] > 0);
+        assert!(process::child_usage(&mut child.0, false)?.timebase[1] > 0);
         supervisor.current = Some(child);
         let worker = std::thread::spawn(move || supervisor.serve());
         let (client, _server) = UnixStream::pair()?;

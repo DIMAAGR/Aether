@@ -23,6 +23,20 @@ class InventoryTest(unittest.TestCase):
             else:
                 self.assertEqual(worker["delta"], dict(wall_ns=1190, user_ns=500, system_ns=125))
 
+    def test_energy_observation_pair_is_optional_and_monotone(self):
+        for first, last, expected in (({}, {}, None), ({"energy_nj": 0}, {}, None),
+                                      ({"energy_nj": 10}, {"energy_nj": 10}, 0),
+                                      ({"energy_nj": 0}, {"energy_nj": 42}, 42)):
+            worker = group([dict(self.start, **first), dict(self.sample, **last), self.end])[21]
+            measurements(worker, 1)
+            self.assertEqual(worker["delta"].get("energy_nj"), expected)
+        for invalid in (-1, True, "42", 2**64, 4):
+            middle = dict(self.sample, monotonic_ns=100, user_ticks=5, system_ticks=3)
+            worker = group([dict(self.start, energy_nj=5), middle,
+                            dict(self.sample, energy_nj=invalid), self.end])[21]
+            with self.assertRaises(ValueError):
+                measurements(worker, 1)
+
     def test_identity_and_order(self):
         for rows in ([self.start], [self.start, self.end, self.sample],
                      [self.start, self.start, self.end], [self.start, dict(self.end, pid=25)],

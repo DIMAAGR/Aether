@@ -113,31 +113,35 @@ def activation_event(logs, event, child=None):
         if not counters and child.poll() is not None:
             entry.update(unavailable="exited", returncode=child.returncode)
     if child is not None and counters:
-        # Darwin sys/resource.h, RUSAGE_INFO_V2. Record the raw Mach counters
-        # and timebase. Only sample supervised, unreaped children at transitions.
+        # Darwin sys/resource.h: V6 (464 bytes) preserves the V2 prefix.
+        # Energy is optional and sampled only at owned-child transitions.
         host = ctypes.CDLL(None, use_errno=True)
         scale = (ctypes.c_uint32 * 2)()
-        usage = (ctypes.c_uint64 * 20)()
+        usage = (ctypes.c_uint64 * 58)()
         if child.poll() is not None:
             entry["unavailable"] = "exited"
             entry["returncode"] = child.returncode
         elif host.mach_timebase_info(ctypes.byref(scale)):
             entry["unavailable"] = "timebase"
-        elif host.proc_pid_rusage(child.pid, 2, ctypes.byref(usage)):
-            entry["errno"] = ctypes.get_errno()
-        elif child.poll() is not None:
-            entry["unavailable"] = "exited during sample"
         else:
-            entry["timebase"] = list(scale)
-            entry.update(zip(("user_ticks", "system_ticks", "idle_wakeups", "interrupt_wakeups",
-                              "pageins", "wired_bytes", "resident_bytes", "footprint_bytes",
-                              "start_ticks"), usage[2:11], strict=True))
-            entry.update(disk_read=usage[18], disk_write=usage[19])
-            # sys/proc_info.h: PROC_PIDTASKINFO, 6 uint64_t plus 12 int32_t.
-            info = (ctypes.c_int32 * 24)()
-            if host.proc_pidinfo(child.pid, 4, 0, ctypes.byref(info), ctypes.sizeof(info)) == ctypes.sizeof(info):
-                entry.update(mach_calls=info[18], unix_calls=info[19],
-                             switches=info[20], threads=info[21], running=info[22])
+            has_energy = host.proc_pid_rusage(child.pid, 6, ctypes.byref(usage)) == 0
+            if not has_energy and host.proc_pid_rusage(child.pid, 2, ctypes.byref(usage)):
+                entry["errno"] = ctypes.get_errno()
+            elif child.poll() is not None:
+                entry["unavailable"] = "exited during sample"
+            else:
+                entry["timebase"] = list(scale)
+                entry.update(zip(("user_ticks", "system_ticks", "idle_wakeups", "interrupt_wakeups",
+                                  "pageins", "wired_bytes", "resident_bytes", "footprint_bytes",
+                                  "start_ticks"), usage[2:11], strict=True))
+                entry.update(disk_read=usage[18], disk_write=usage[19])
+                if has_energy:
+                    entry["energy_nj"] = usage[42]  # ri_energy_nj at byte 336
+                # sys/proc_info.h: PROC_PIDTASKINFO, 6 uint64_t plus 12 int32_t.
+                info = (ctypes.c_int32 * 24)()
+                if host.proc_pidinfo(child.pid, 4, 0, ctypes.byref(info), ctypes.sizeof(info)) == ctypes.sizeof(info):
+                    entry.update(mach_calls=info[18], unix_calls=info[19],
+                                 switches=info[20], threads=info[21], running=info[22])
     entry["sample_end_ns"] = time.monotonic_ns()
     # The supervisor and the UI launch thread share the log. One append per event.
     with (logs / "activation.jsonl").open("ab", buffering=0) as stream:

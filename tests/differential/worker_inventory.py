@@ -12,7 +12,7 @@ PROJECTIONS = {"managed": "session", "installer": "installer-session", "activity
 OFFER = re.compile(r"binder-offer us=(\d+) pid=(\d+) name=(\S+)")
 FIRST = re.compile(r"binder-first us=(\d+) pid=(\d+) role=(\S+) name=(\S+) code=(\d+) since_offer_us=(\d+)")
 COUNTERS = ("user_ticks", "system_ticks", "pageins", "disk_read", "disk_write",
-            "idle_wakeups", "interrupt_wakeups", "mach_calls", "unix_calls", "switches")
+            "idle_wakeups", "interrupt_wakeups", "mach_calls", "unix_calls", "switches", "energy_nj")
 GAUGES = ("resident_bytes", "footprint_bytes", "wired_bytes", "threads")
 
 
@@ -64,10 +64,17 @@ def measurements(worker, origin):
     if n <= 0 or d <= 0:
         raise ValueError("invalid Mach timebase")
     previous = a
+    previous_energy = None
     for row in sampled:
         if (row["timebase"] != [n, d] or row["start_ticks"] != a["start_ticks"]
                 or not previous["monotonic_ns"] <= row["monotonic_ns"] <= end["monotonic_ns"]):
             raise ValueError("unstable worker or clock")
+        if "energy_nj" in row:
+            energy = row["energy_nj"]
+            if (type(energy) is not int or not 0 <= energy < 2**64
+                    or (previous_energy is not None and energy < previous_energy)):
+                raise ValueError("invalid energy observation")
+            previous_energy = energy
         if any(row[key] < previous[key] for key in COUNTERS if key in row and key in previous):
             raise ValueError("counter regression")
         gauges = {key: row[key] for key in GAUGES if key in row}

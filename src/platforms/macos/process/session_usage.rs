@@ -84,7 +84,7 @@ fn fd_count(pid: i32, table_slots: u32, scratch: &mut Vec<libc::proc_fdinfo>) ->
 fn process(pid: i32, parent: Option<u32>, fds: &mut Vec<libc::proc_fdinfo>) -> io::Result<Process> {
     let mut bsd = MaybeUninit::<libc::proc_bsdinfo>::zeroed();
     let size = size_of::<libc::proc_bsdinfo>() as i32;
-    let usage = usage_for(pid)?;
+    let usage = usage_for(pid, false)?;
     // SAFETY: the kernel writes a complete proc_bsdinfo or we discard it.
     if unsafe {
         libc::proc_pidinfo(
@@ -291,8 +291,12 @@ mod tests {
                 .clone();
             assert!(member.threads > 0 && member.start > 0);
             assert!(member.fds.is_some_and(|count| count >= 3));
-            let observed_child = super::super::child_usage(&mut child)?;
+            let observed_child = super::super::child_usage(&mut child, true)?;
             assert_eq!(member.start, observed_child.usage.ri_proc_start_abstime);
+            let ordinary = super::super::child_usage(&mut child, false)?;
+            assert_eq!(member.start, ordinary.usage.ri_proc_start_abstime);
+            assert!(ordinary.energy_nj.is_none());
+            println!("child energy_nj={:?}", observed_child.energy_nj);
             assert_eq!(tree[0].pid, std::process::id());
             assert!(tree[0].footprint > 0);
             // Other parallel tests own transient children. Only the current

@@ -122,6 +122,7 @@ fn describe(name: &str, rows: &[&Value], origin: u64, extended: bool) -> io::Res
             "unix_calls",
             "switches",
             "faults",
+            "energy_nj",
         ] {
             if let Ok(Some(value)) = delta(key) {
                 out[key] = json!(value);
@@ -216,6 +217,34 @@ mod tests {
             json!({"event":"worker.app.exit.reaped","pid":1,"monotonic_ns":23,"returncode":0}),
         ]
     }
+    #[test]
+    fn energy_requires_paired_valid_monotone_samples() {
+        let mut f = fixture();
+        let mut row = replay_fields(&f, &json!({}), true).unwrap();
+        assert!(row[0].get("energy_nj").is_none());
+        f[1]["energy_nj"] = json!(10);
+        row = replay_fields(&f, &json!({}), true).unwrap();
+        assert!(row[0].get("energy_nj").is_none());
+        f[2]["energy_nj"] = json!(10);
+        row = replay_fields(&f, &json!({}), true).unwrap();
+        assert_eq!(row[0]["energy_nj"], 0);
+        f[2]["energy_nj"] = json!(50);
+        row = replay_fields(&f, &json!({}), true).unwrap();
+        assert_eq!(row[0]["energy_nj"], 40);
+        let mut middle = f[2].clone();
+        middle["monotonic_ns"] = json!(15);
+        middle["energy_nj"] = json!(60);
+        middle["user_ticks"] = json!(2);
+        middle["system_ticks"] = json!(3);
+        f.insert(2, middle);
+        for invalid in [json!(50), json!(-1), json!("50")] {
+            f[3]["energy_nj"] = invalid;
+            row = replay_fields(&f, &json!({}), true).unwrap();
+            assert!(row[0].get("energy_nj").is_none());
+            assert!(row[0].get("cpu_ns").is_some());
+        }
+    }
+
     #[test]
     fn limits_deltas_to_paired_samples() {
         let mut f = fixture();

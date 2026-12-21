@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-146 / AET-147 · Attributed process energy at transition pairs (21/12/2026)
+
+[Darwin V6 evidence](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin) `052456.SEWyp57W` own child idle0 and busy116732298 nJ, ABI464/offset336. Optional V6 for supervised transition samples (V2 fallback); Rust3, Python5+21, dashboard22+15 (3 ignored), Clippy all three profiles, release. R5 `052847.0GRyYMLI` 1/1, SDK five and wire ten, 42 reaped/fatal0; replay `053047.IpdymBps` 65 observations, nine paired workers, 29717586267 nJ attributed in their intervals. Legacy R5 has nine pairs but zero energy pairs. G/visual pending.
+
 ### AET-169 · Network module dynamic symbol candidates (21/12/2026)
 
 [Offline G11.8f](../../tasks/evidencias/169/hibrido-g11.md#g118f--candidatos-de-símbolos-dinâmicos-na-projeção-android-2112-planejamento) `052115.d8rQ74NO` exit0, original image/signatures, liblog matches CAS and Bionic pins. All 152 imports across four ELF members (149 strong, three weak) have a direct candidate by name/version. Parser 2/2. Effective namespace resolution, JNI initialization and identity/host isolation are pending.

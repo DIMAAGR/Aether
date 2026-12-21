@@ -43,3 +43,9 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
   - [Replay AET-145](evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--replay-de-transporte-q-aet-145): 33 testes, replay 1/1 e Clippy. Lote fonte/geração/PID ligados, 558 ack broker e 1 host-only, extent lógico e contagens explicitamente atribuídos.
 
   - [Benchmark dirigido build92](evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--benchmark-dirigido-individual-do-build-92-planejamento): 35 testes, replay real 1/1, Clippy e leitura textual de 43 métricas, condições e exit1 do lote fonte. FD/host ausentes explícitos; série G pendente.
+
+### Energia por processo AET-146 (21/12, plano C)
+
+[Prova ABI e plano](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin): consumir `energy_nj` de transições autenticadas somente quando o V6 do Darwin respondeu; mostrar delta observado no intervalo por processo e quantidade de pares, conservar ausência em fontes V2 e zero observado. Não extrapolar consumo total.
+
+Resultado C: dashboard22+15, Clippy, replay Rust de ausência/zero/regressão/cobertura/overflow e golden legado. R5 próprio `20261221-082848-a1415fe019` 9/42 pares com energia, total observado por intervalo 29717586267 nJ; antigo 0 pares, valor ausente. A série G permanece pendente.

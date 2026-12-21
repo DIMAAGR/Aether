@@ -268,6 +268,22 @@ fn metrics(
             PAIRS,
         );
     }
+    push(
+        "processos com par de energia",
+        count("energy_nj").map(Number::from),
+        "processos",
+        ACTIVATION,
+        LIFETIME,
+        PAIRS,
+    );
+    push(
+        "energia atribuída observada",
+        sum("energy_nj"),
+        "nJ",
+        ACTIVATION,
+        "primeira → última amostra por processo",
+        PAIRS,
+    );
     // Counters in older summaries defaulted to zero even without sample coverage.
     // Only use preview counters with a complete, linked transcript.
     let preview = preview.filter(|s| s.ends_with("revoked\n"));
@@ -773,11 +789,33 @@ mod tests {
             "buffers observados",
             "conclusões GPU",
             "CPU observada",
+            "energia atribuída observada",
             "memória compartilhada",
             "apresentações",
         ] {
             assert_eq!(value(name), None);
         }
+    }
+    #[test]
+    fn energy_aggregation_preserves_coverage_and_unavailable() {
+        let summary = json!({});
+        let value = |rows: &[Value], name| {
+            metrics(&[], &summary, Some(rows), None, None)
+                .into_iter()
+                .find(|m| m.name == name)
+                .unwrap()
+                .value
+                .and_then(|v| v.as_u64())
+        };
+        let empty = [json!({"samples": 1})];
+        assert_eq!(value(&empty, "processos com par de energia"), Some(0));
+        assert_eq!(value(&empty, "energia atribuída observada"), None);
+        let mixed = [json!({"energy_nj": 0}), json!({"energy_nj": 42}), json!({})];
+        assert_eq!(value(&mixed, "processos com par de energia"), Some(2));
+        assert_eq!(value(&mixed, "energia atribuída observada"), Some(42));
+        let overflow = [json!({"energy_nj": u64::MAX}), json!({"energy_nj": 1})];
+        assert_eq!(value(&overflow, "processos com par de energia"), Some(2));
+        assert_eq!(value(&overflow, "energia atribuída observada"), None);
     }
     #[test]
     fn replay_rejects_foreign_generation_and_keeps_partial_fields() {

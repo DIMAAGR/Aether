@@ -53,7 +53,9 @@ impl Record {
     }
     pub(super) fn spawned(&self, start: i64, child: &mut std::process::Child) -> io::Result<()> {
         let after = uptime_ns()?;
-        let identity = process::child_usage(child)?.usage.ri_proc_start_abstime;
+        let identity = process::child_usage(child, false)?
+            .usage
+            .ri_proc_start_abstime;
         if identity == 0 {
             return Err(invalid());
         }
