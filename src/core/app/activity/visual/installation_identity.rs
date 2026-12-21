@@ -97,6 +97,48 @@ pub(in crate::core::app::activity) struct NativeFreshSettingsProof {
 }
 
 impl NativeFreshSettingsProof {
+    // Only the authenticated launcher can bind a permanent native volume.
+    // This record is distinct from the stopped-install receipt. Neither
+    // the absence of Android tables nor a container selects the origin.
+    const ORIGIN: &'static [u8] = b"native-settings-v1";
+
+    fn launcher_record(entry: catalog::Entry, volume: &File) -> io::Result<(Self, String)> {
+        let proof = Self {
+            owner: entry.owner,
+            volume_inode: volume.metadata()?.ino(),
+        };
+        proof.check_volume(volume)?;
+        let record = format!(
+            "AETN1 {:032x} {} {}\n",
+            u128::from_be_bytes(entry.owner),
+            proof.volume_inode,
+            entry.app.digest()
+        );
+        Ok((proof, record))
+    }
+
+    pub(super) fn publish(dir: &File, volume: &File, entry: catalog::Entry) -> io::Result<()> {
+        let (_, record) = Self::launcher_record(entry, volume)?;
+        private_files::publish(dir, Self::ORIGIN, record.as_bytes(), false)?;
+        Ok(())
+    }
+
+    pub(super) fn reopen(
+        dir: &File,
+        volume: &File,
+        entry: catalog::Entry,
+    ) -> io::Result<Option<Self>> {
+        let record = match private_files::read_object(dir, Self::ORIGIN, 160) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            result => result?.0,
+        };
+        let (proof, expected) = Self::launcher_record(entry, volume)?;
+        if record != expected.as_bytes() {
+            return Err(DENIED.into());
+        }
+        Ok(Some(proof))
+    }
+
     pub(in crate::core::app::activity) fn check_volume(&self, volume: &File) -> io::Result<()> {
         if identity(volume)? != self.owner || volume.metadata()?.ino() != self.volume_inode {
             return Err(DENIED.into());

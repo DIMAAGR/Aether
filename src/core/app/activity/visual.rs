@@ -201,6 +201,12 @@ fn open(
     let client = dir.join(format!("{}.apk", app.stem()));
     let (entry, bytes) = resolve_locked(reservation, lease, app)?;
     if !regime.uses_system_server() {
+        let fresh = match fresh {
+            Some(tables) => Some(tables),
+            None => NativeFreshSettingsProof::reopen(&reservation.0, &lease.root, entry)?
+                .map(|proof| lease.native_fresh_settings(&store, &proof))
+                .transpose()?,
+        };
         return regime::quickcore(
             app,
             &bytes,
@@ -341,9 +347,9 @@ pub fn prepare_stopped(path: &Path) -> io::Result<bool> {
     pending::install(&bytes)
 }
 
-/// A disposable installation owns its data until the same opening path as
-/// the installed app takes over. The caller removes the tree on every exit.
-fn install_temporary(
+/// Prepare native package state for either a disposable launch or a new
+/// permanent QuickCore volume. Only the latter records the Settings origin.
+fn provision_quickcore(
     root: &Path,
     store: &Path,
     lease: &volume::Lease,
@@ -475,13 +481,18 @@ fn create_admitted(
             }
             None
         } else {
-            Some(install_temporary(&root, &store, &lease, app, &bytes, logs)?)
+            Some(provision_quickcore(
+                &root, &store, &lease, app, &bytes, logs,
+            )?)
         };
         let volume = lease.binding.checked(&store)?;
         visual_request::verified_code(&volume, app)?;
         let owner = identity(&volume)?;
         private_files::publish(pinned, b"identity", &owner, false)?;
-        catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
+        let entry = catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
+        if temporary.is_none() && fresh.is_some() {
+            NativeFreshSettingsProof::publish(pinned, &volume, entry)?;
+        }
         if let Some(hold) = temporary {
             let opening = Opening {
                 fresh,

@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 100
+
+21/12/2026 · 0.13.1+100, PATCH. [Origem das configurações no primeiro run](../062/cli-isolada-e-launcher.md). CLI e dashboard.
+
 ## Build 99
 
 21/12/2026 · 0.13.0+99, MINOR. [Pasta e launcher](../062/cli-isolada-e-launcher.md). Preparo no primeiro run autorizado. Distinguir nos benchmarks sessões com e sem volume anterior.
