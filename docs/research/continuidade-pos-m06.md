@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-153 MediaCodec SDK**. [Evidência](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) `043758.Opa4o09q` 1/1 sete arquivos, lote fixado `20261221-073758-5d22a7df33`, PID2514, 163 pacotes e 129326 frames, EOS/flush hash idêntico em dois lotes. Max1 LSB em intervalos comuns, Android 0/128 frames além do FFmpeg. Parser/replay `043903`. AVD stop `043812`; liberação apenas de 4 caches incrementais antigos para reserva. M5/integração pendentes. Próxima investigação independente AET-170 1b tethering XML e cadeia derivada, sem alterar permissões.
+
 21/12 · **AET-170 armazenamento autenticado**. [Resultado](../../tasks/evidencias/170/api-oculta.md#recorte-de-armazenamento-autenticado-existente-2112-planejamento) `042949.gRuhOXjh` 3/3, lote fixado `20261221-072949-b22a6b141a`, reset-denied/restored/direct PIDs94433/94514/94618 e 42/43/42 recolhidos, emulado desmontado só no restore, custódia e especialização aprovadas. Window ainda em contrato HOME separado. Próximo recorte AET-153 MediaCodec SDK sem saída física, comparar PCM/frames da referência.
 
 21/12 · **AET-147 benchmark dirigido**. [Replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--benchmark-dirigido-individual-do-build-92-planejamento) `042338.9fEL0tMX` 1/1 lote fixado `20261221-072339-078f47bb29`, fonte exit1/positive priority-after, 35 testes e real 1/1, Clippy. Texto `042712.cLe50nTP` 43 métricas, 2387,091 ms startup/50,302 retirada, FD/host indisponíveis. G pendente. Próxima investigação independente AET-062/AET-170 de media autenticado, sem concessão antecipada.

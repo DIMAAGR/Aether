@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Android Vorbis decoder and PCM trim (21/12/2026)
+
+[MediaCodec SDK reference](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) 1/1 (`043758.Opa4o09q`), seven assets, 163 packets and 129326 decoded frames in each of two passes, same PCM hashes after flush and across two AVD runs. Max one LSB against FFmpeg and AudioConverter over common intervals. Five Android outputs have 128 extra frames versus FFmpeg; all match Ogg granules. Initial comparison failure and disk reserve refusal preserved, only obsolete generated incremental caches released. APK removed and AVD stopped. Parser and replay passed. Architecture M5 and integration remain pending.
+
 ### AET-170 · Historical storage restoration and new admission (21/12/2026)
 
 [Directed existing storage controls](../../tasks/evidencias/170/api-oculta.md#recorte-de-armazenamento-autenticado-existente-2112-planejamento) 3/3 (`042949.gRuhOXjh`). Expected late reset refusal, authenticated unmounted media restoration and subsequent new direct admission, PIDs94433/94514/94618. ART specialization, custody and supervised retirement passed; 42/43/42 workers reaped, no SIGKILL or unexpected fatal log. Historical HOME window remains pending.

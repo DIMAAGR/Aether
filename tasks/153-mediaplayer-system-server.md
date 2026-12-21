@@ -170,4 +170,6 @@ A multimídia evolui na autoridade nativa definitiva. Os passos que só corrigem
 
 **Decoder offline 21/12:** [AudioConverter por pacotes](evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112) 7/7 e reset idêntico, PCM alinhado com FFmpeg até um LSB e excesso final explicitado. M5 e integração de serviço seguem abertos.
 
+**Decoder SDK 21/12:** [MediaCodec original](evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) 7/7, 163 pacotes por pass, 129326 frames, EOS e flush bit-idêntico. Diferenças de cauda 0/128 frames frente ao FFmpeg e max1 LSB na faixa comum, max1 contra AudioConverter no comprimento Android. M5 e integração pendentes.
+
 [Mapa de contratos do extrator remoto](evidencias/153/contratos-extrator.md), investigação r1 e matriz de ownership, buffers, retirada e fronteiras de serviço/decoder. Captura operacional e decisão M5 pendentes.

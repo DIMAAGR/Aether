@@ -1269,6 +1269,8 @@ Para o controle de teclado no laboratório, prefixar apenas a execução do Inpu
 
 ## Referência de prioridade por thread (AET-169 G10.3ag)
 
+A [referência MediaCodec Vorbis](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) usa `python3 -B tasks/evidencias/153/codec_reference.py` no AVD dedicado API35, após a coleta host fixada. Decodifica os sete Ogg do extrator no codec software, confere EOS/flush e PCM do próprio APK, compara prefixos e comprimentos sem reprodução. Controles `python3 -B tasks/evidencias/153/codec_reference_test.py`. O lado Aether permanece pendente.
+
 A [referência Notification R1](../../tasks/evidencias/169/consumidores-g10.md#notification--r1-consulta-do-próprio-pacote-planejamento-2112) executa `python3 -B tasks/evidencias/169/notification_reference.py` no AVD dedicado API35 conferido. Instala e remove apenas a fixture própria target35, consulta permissão, importância e canais duas vezes com POST_NOTIFICATIONS negada. Sem postar, criar canal ou conceder permissão. Parser local `python3 -B tasks/evidencias/169/notification_reference_test.py`. O lado Aether continua pendente.
 
 O contrato independente [UiMode R1](../../tasks/evidencias/169/uimode-g10.md) usa o AVD dedicado API 35 já conferido e `python3 -B tasks/evidencias/169/uimode_reference.py`. Instala, instrumenta e remove somente a fixture própria. Sem alterar settings, abrir Activity ou utilizar tela. `python3 -B tasks/evidencias/169/uimode_reference_test.py` verifica o relatório offline. Coleta SDK, não captura de Parcel.

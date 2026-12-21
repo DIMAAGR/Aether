@@ -29,7 +29,9 @@ class ExtractorReport(unittest.TestCase):
     def test_oracle_and_negative_controls(self):
         corpus, report = fixture()
         validate(report, corpus)
-        for bad in (report.replace("audio/vorbis", "audio/opus", 1),
+        for bad in ("Exception in thread \"test\"\n" + report,
+                    "diagnostic\nException in thread \"test\"\n" + report,
+                    report.replace("audio/vorbis", "audio/opus", 1),
                     report.replace("|47104|", "|47105|", 1),
                     report.replace("eof|notes.ogg|-1", "eof|notes.ogg|0"),
                     report.replace("short|notes.ogg|0", "short|notes.ogg|1"),

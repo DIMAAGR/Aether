@@ -63,9 +63,9 @@ def expected(name, data):
 
 
 def validate(output, corpus):
-    if any(pattern.search(output.encode()) for _, pattern in batch.FATAL):
-        raise ValueError("fatal instrumentation output")
     lines = output.splitlines()
+    if any(pattern.search(line.encode()) for line in lines for _, pattern in batch.FATAL):
+        raise ValueError("fatal instrumentation output")
     start = [i for i, line in enumerate(lines) if line.startswith("INSTRUMENTATION_RESULT: extractor=")]
     if len(start) != 1 or lines[-1] != "INSTRUMENTATION_CODE: -1":
         raise ValueError("incomplete MediaExtractor instrumentation")
@@ -94,22 +94,28 @@ def validate(output, corpus):
         raise ValueError("unexpected trailing extractor observations")
 
 
-def collect(path):
+def read_corpus():
     corpus = {}
     for name, (source, digest) in sources(INPUTS).items():
         data = source.read_bytes()
         verify_bytes(data, digest)
         corpus[name] = data
+    return corpus
 
-    def add_slices(_run, tmp):
-        # Stored entries allow the SDK to obtain the actual APK descriptor
-        # and a nonzero asset offset instead of unpacking to a separate file.
-        with zipfile.ZipFile(tmp / "base.apk", "a", compression=zipfile.ZIP_STORED) as archive:
-            for name, data in corpus.items():
-                entry = zipfile.ZipInfo(f"assets/{name}.slice")
-                archive.writestr(entry, PREFIX + data + SUFFIX)
 
-    instrument(path, SOURCE, PACKAGE, "ExtractorProbe", lambda output: validate(output, corpus), add_slices)
+def add_slices(tmp, corpus):
+    # Stored entries allow the SDK to obtain the actual APK descriptor
+    # and a nonzero asset offset instead of unpacking to a separate file.
+    with zipfile.ZipFile(tmp / "base.apk", "a", compression=zipfile.ZIP_STORED) as archive:
+        for name, data in corpus.items():
+            entry = zipfile.ZipInfo(f"assets/{name}.slice")
+            archive.writestr(entry, PREFIX + data + SUFFIX)
+
+
+def collect(path):
+    corpus = read_corpus()
+    instrument(path, SOURCE, PACKAGE, "ExtractorProbe", lambda output: validate(output, corpus),
+               lambda _run, tmp: add_slices(tmp, corpus))
 
 
 if __name__ == "__main__":
