@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 90 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.13 build 90. Build 90 contains the separate fixes for the Calculator popup retirement race and the SettingsActivity clipboard consumer, plus the direct vsync collection receipt. Builds and local tests succeeded; visual verification remains pending.
+
 ### AET-169 · Record the independent CLI and binary identity in graphical collections (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Graphical collection metadata now binds the CLI PID, command, version, binary digest and script digest independently of the Binder evidence. All 46 local instrumentation tests passed.

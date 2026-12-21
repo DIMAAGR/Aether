@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 90
+
+[CLI e dashboard](../043/cli.md) em 0.10.13. G12.4bi retirada modal com confirmação real e liberação de quadro pendente; G10.2e/f Clipboard e lista de acessibilidade; G9.8i coleta e recibo dos fios de vsync; G12.4bj/bk erros de supervisão e identificação independente da CLI/roteiro. Controle local de visita real no manifesto, não execução funcional. A validação de Settings e About será dirigida após a compilação.
+
 ## Build 89
 
 [CLI e dashboard](../043/cli.md) em 0.10.12. AET-062 oferece `aether install --preflight APK` para autenticação e diagnóstico estático. O registro de admissão executável e a instalação atual continuam sujeitos aos critérios existentes. Inclui G7.5a, G11.10a, verificador das séries G e controle de visitas consecutivas. O novo relato de transferência com popup em uso (G12.4bi) ocorre também no código do build 88 e segue em correção; este build ainda não resolve a corrida.
