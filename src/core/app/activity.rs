@@ -90,6 +90,18 @@ mod app_worker;
 mod binder_domain;
 mod binder_policy;
 mod boot_files;
+
+/// Hosted ART retains snapshot files, mutable properties and Binder endpoints
+/// concurrently. SystemServer alone exceeded 1,200 descriptors in G11.18.
+/// A GUI parent can supply a soft limit of just 256 on macOS.
+#[doc(hidden)]
+pub fn prepare_art_descriptors() -> io::Result<()> {
+    let (inherited, effective) = process::ensure_descriptor_capacity(2048)?;
+    if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").as_deref() == Some("1".as_ref()) {
+        eprintln!("art-descriptors inherited={inherited} effective={effective}");
+    }
+    Ok(())
+}
 pub(super) mod catalog;
 
 /// Called by a hosted worker before it loads the linker. When the Core

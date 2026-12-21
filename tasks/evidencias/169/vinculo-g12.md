@@ -613,3 +613,25 @@ O app_script instrumentado ganha resize W H restrito à área original e uma dim
 | about | 694db0b5183cc69813b5b3560107677f, 22398 | 23 passos, About frame65 e volta 66 |
 
 Nos quatro casos de navegação/cálculo, a expressão 7+8 preservou o SHA256 063069c6314403d13de26600e45e7d71e0d73a5507e9be630b1abcb9fd8f3550; 15 apresentado com SHA256 6cdedcb8c50e4d7006e758cdb5ebaf895a764a0392039cde8392e926529cacd7. No caso de resize, a imagem do menu e o retorno ao base redimensionado são evidências separadas. Os quatro FAILED do build91 estão superados neste recorte dirigido, sem repetir nem antecipar a matriz íntegra D; teste diferencial completo, outros tamanhos/escala, regimes e regressão de marco pendentes. AET-155 conserva a investigação posterior da fluidez. O lote segue a retenção global de dez e as referências dos títulos anteriores continuam separadas.
+
+## Navegação interna e links externos (21/12)
+
+O relato de encerramento ao tocar GitHub exige um caso separado dos títulos de G12.4bk. A visita ao conversor não exercita cada tipo de conversão. Inventariar os controles da versão instalada, capturar toque, primeiro erro Binder ou Java, ciclo de vida, retorno e resultado 15. Registrar separadamente fluidez das transições, primeira apresentação do destino e eventual intervalo sem conteúdo.
+
+Hipótese por inspeção. Intent::read_fields aceita apenas URI nula. Authority::private_launch exige componente do pacote atual. Confirmar a operação real antes de alterar o contrato. Para ACTION_VIEW web, estudar resolução pelo navegador padrão do macOS sob autorização vinculada à interação do usuário, sem conceder abertura genérica ao convidado. Controlar chamador, origem, estado, repetição, esquemas locais, destinos com credenciais, ausência de navegador, recusa e revogação. Não registrar endereços privados. Preservar a Activity e seu cálculo. Não reportar sucesso se a entrega falhar.
+
+### Contrato observado por leitura
+
+AOSP r1 local, target/g10-src-ViSf7O. Intent.java:12160 e 12229 delegam mData a Uri. Uri.java:498–521, 873–900, 1187–1226 e 1815–1848 distinguem nulo (0), StringUri (1), OpaqueUri (2) e HierarchicalUri (3). As variantes não nulas escrevem String8. O tipo de transporte não autoriza a operação. O SDK do macOS, NSWorkspace.h:36–40 e 119–120, permite resolver o aplicativo padrão e obter o resultado da abertura assíncrona. Essas leituras não demonstram o fluxo do APK.
+
+Primeiro instrumento em C. Classificar ACTION_VIEW com tag não nula sem ler ou gravar o destino. Correlacionar a mensagem com a operação do consumidor (consulta de resolução ou pedido de início), o PID e a primeira exceção. Não relaxar a recusa de URI no caminho privado ou na consulta. Para o caminho S distinguir listener zero, quantidade de callbacks e presença do elemento acima do mesmo status -22. Nenhum callback parcial ou concessão ao processo Android.
+
+### G12.4 · Calculator, navegação e GitHub (21/12)
+
+Mac ARM64, Calculator 1.4.0, QuickCore sem SystemServer, build de auditoria 97 com counter-audit 105732.eOs1geaO sobre b361aa3e. Lote 6ec0abcbdc, 105806.0mItk78i, calculator_navigation.py --case about --case settings --case visit. 3/3 aprovados, com recibos Metal, retorno à mesma expressão 7+8 e cálculo 15. Sobre nos quadros 67/69/79, Configurações 63/65/75, conversor 16/26/36. Não cobre as opções internas nem fluidez.
+
+[Reprodução dirigida, somente em laboratório](calculator-github-1080x2400.script). Não incluir no lote automático que abre telas sem efeitos externos. AETHER_APP_SCRIPT com caminho absoluto, binário target/audit-169/release/aether run org.fossify.math --regime quickcore -l --hold 25. Antes de admitir um navegador real, prover controle de autorização e observador da entrega. Nunca considerar o fechamento do app um resultado positivo.
+
+- 105905.SPpHyTcM, 5b8ef2b184. Toque 16 no quadro 66. Falha Binder em activity-authority, nó 2, código 1, UID 10009, exceção -7 por indisponibilidade de vaga privada. O fluxo do app chega a Toast.show:229 e morre na main por NullPointerException em INotificationManager.enqueueTextToast. A desconexão posterior não é a causa.
+- Segunda captura com diagnóstico counter-audit limitado ao cabeçalho do chamador autorizado. Build 110002.a1Nhm7dL, 110030.EW58wlyh, 1b71ae815b. Toque 16 no quadro 52, ACTION_VIEW uri_tag=1 (StringUri), mesma recusa e mesma exceção. Não foi coletado o conteúdo da URI. O tipo não comprova esquema, destino, permissões ou elegibilidade.
+- O caminho externo deve ser distinguido antes de reservar a vaga privada. Validar o pedido integral e o token ativo, exigir ação do usuário e entrega confirmada no host. O contrato de Toast pertence à frente de serviços G10.3 e deve funcionar mesmo quando o destino não pode ser aberto. Não simular sucesso, nem criar outro proprietário de janelas.

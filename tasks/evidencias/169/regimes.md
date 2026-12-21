@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 97
+
+21/12/2026 · 0.11.1+97, PATCH. CLI e dashboard. [G11.18](../169/hibrido-g11.md#g1118--descritores-do-worker-art-sob-launchd-2112) ajusta o limite local de descritores nos processos ART e observa a morte do servidor durante a espera das ofertas. Sem alteração no formato de medição.
+
 ## Build 95
 
 [CLI e dashboard](../043/cli.md) em 0.10.18. G11.13i admite o hit buffer real do lite index com vistas de header e dados separadas no mesmo inode pinado, crescimento por página comprovado e recusa de redução enquanto houver vista. AET062 3D mantém a prova da identidade física da instalação parada durante reacquisição. O APK de teste continua inativo.

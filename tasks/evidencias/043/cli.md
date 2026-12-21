@@ -1,5 +1,9 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 97
+
+21/12/2026 · 0.11.1+97, PATCH. CLI e dashboard. [G11.18](../169/hibrido-g11.md#g1118--descritores-do-worker-art-sob-launchd-2112) ajusta o limite local de descritores nos processos ART e observa a morte do servidor durante a espera das ofertas. Sem alteração no formato de medição.
+
 ## Build 96
 
 21/12/2026 · 0.11.0+96, ADR 078. MINOR porque o Aether Studio e o modelo administrativo compartilhado entram como capacidade nova. A branch `interfaces/studio` se junta à `quickcore/aet-169`. No runtime só mudam o número da versão e a formatação de dois arquivos (`155bc7c6`).
@@ -236,3 +240,27 @@ Mac ARM64, python3 -B -m unittest discover -s tasks/evidencias/169 -p bench_regi
 ## G12.2am · Repouso observado e fechamento automático
 
 20/12 · Interação entregue, redimensionamento ao vivo e transição de tela cheia invalidam a amostra. O evento continua entregue. A janela só transmite uma indicação de interrupção no log do temporizador, sem dados da entrada. O leitor exige apresentação, temporizador concluído, pedido de fechamento e revogação em ordem. Quadros animados e ajuste inicial do AppKit não contam como interação. Conservar a verificação de dez segundos no relógio monotônico e o fechamento normal. Mac ARM64, release run-20261220-201854.LkddxLLT (Swift de produção e 3 testes de startup), 202015.8UI43l2o e 202030.UTTPmMIS (Clippy keystore e padrão). Sem interação real. Em D incluir clique, fechamento manual e resize negativo em cada regime, além do caminho sem intervenção.
+
+### G11.18 · Custo do ajuste de descritores na Calculator
+
+21/12, QuickCore, org.fossify.math, CLI release --bench -l, sem aquecimento. Lote 20261221-134653-ba26696fe3, 104652.7E4VbtDU. Dez aberturas intercaladas no build 97. Uma por condição foi reprovada por interação durante o repouso, confirmada pelo mantenedor. Permanecem no lote, fora das estatísticas. As oito válidas têm pressão inicial Normal e lowpowermode=0. Tempos em ms da entrada da CLI à apresentação pelo Metal. P95 por posto superior.
+
+| Soft de entrada | n | Mínimo | Média | Mediana | p95 | Máximo | Encerramento mediano |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 256 | 4 | 2783,50 | 2967,61 | 2968,49 | 3149,95 | 3149,95 | 139,88 |
+| 1048575 | 4 | 2680,63 | 3014,42 | 2855,86 | 3665,32 | 3665,32 | 61,52 |
+
+A mediana e a média variaram em sentidos opostos. Essa coleta pequena compara condições de entrada do mesmo build e não isola uma regressão entre versões.
+
+Referência de versão. Compilar o código de dc4a5011 em outro diretório (104918.Q7rsAE79) introduziu um caminho indireto recusado com ENOTDIR. Lote 5e523dd652 inválido para comparação. A primeira recompilação com o caminho original do checkout em CARGO_MANIFEST_DIR (105053.1CILssrH) teve SIGABRT do rust-objcopy por libLLVM ausente e foi descartada. Recompilação limpa 105143.r3BjNXJ2 com o diretório lib da toolchain disponível para o compilador, sem mudar runtime, isolamento ou autorização. Os lotes ef5a8e5767 e 7a235eda3c ficaram bloqueados por interação recente antes de iniciar os apps.
+
+### Comparação intercalada da Calculator no QuickCore
+
+Lote 20261221-135328-f575fb965f, 105306.BRdeqiFC. Mac ARM64 de 8 GB, mesmo perfil, mesmo limite herdado alto (1048575), sem pré-aquecimento, --bench -l. O build 96 recompilado e o 97 de da8f484e usaram a mesma árvore de dados. Ordem 96,97,97,96,96,97,97,96,96,97. Dez aberturas válidas com apresentação e revogação, todas com pressão inicial Warning e lowpowermode=0. Tempos em ms, p95 por posto superior.
+
+| Build | n | Mínimo | Média | Mediana | p95 | Máximo | Encerramento mediano |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 96 | 5 | 2276,39 | 2402,39 | 2346,57 | 2701,37 | 2701,37 | 47,93 |
+| 97 | 5 | 2353,99 | 3017,35 | 2519,73 | 5290,17 | 5290,17 | 50,82 |
+
+Mediana +173,16 ms (+7,4%). Manter a última execução. Ela gastou 700,54 ms em preparação e 2014,47 ms em serviços antes do spawn, ante 353–394 ms em serviços nas demais do build 97. O host registrou 30208 swapouts nessa janela de medição (inclui repouso), zero nas demais. A leitura inicial do compressor foi 3030 MiB. Não há resolução temporal para atribuir a demora ao swap. A variação começa antes do ajuste do worker e o limite já era maior em ambas as versões. Repetir sob pressão Normal na etapa de desempenho, sem descartar valores extremos. Não há equivalência demonstrada.

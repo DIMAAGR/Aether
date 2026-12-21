@@ -101,6 +101,24 @@ Compatibility reports will include the Aether revision, application version, hos
 
 - 2026-12-21 · [No ignored tests in the default profile](../research/consolidacao-pos-m06.md). The last six tests that needed the Calculator APK or Android libraries now use a synthetic manifest, versioned capture lines and an owned library. 796 of 796 passed, none ignored. The five Calculator tests also pass against the real APK. The full M00 run is still pending.
 
+### AET-169 Calculator navigation and external VIEW (21/12/2026)
+
+[Navigation evidence](../../tasks/evidencias/169/vinculo-g12.md#g124--calculator-navegação-e-github-2112). All three QuickCore round trips passed with the calculation intact (105806.0mItk78i). Two separate GitHub taps failed (105905.SPpHyTcM and 110030.EW58wlyh). The audit build observed VIEW with a StringUri before the private Activity slot rejection. A missing notification service then caused an uncaught exception in Toast.show. Formatting 110049.lEIvHk4A, Activity authority tests 110050.R691vdlX (30 passed, four ignored), audit Clippy 110058.jT7MOXuh. No browser handoff or Perfect acceptance.
+
+### AET-169 Calculator startup and diagnostics (21/12/2026)
+
+[Interleaved QuickCore comparison](../../tasks/evidencias/043/cli.md#comparação-intercalada-da-calculator-no-quickcore), 105306.BRdeqiFC, 10/10 accepted. Median startup rose from 2346.57 to 2519.73 ms under Warning memory pressure. The last build 97 launch took 5290.17 ms, with 2014.47 ms in services before app spawn. No causal attribution. Separate soft-limit comparison 104652.7E4VbtDU had 8/10 valid runs, two rejected for interaction during idle.
+
+Subsequent diagnostics distinguish completion header fields and classify VIEW requests with a non-null URI tag without logging payloads. Formatting 105349.gc6mFmJp, 25 directed intent and scene tests 105552.6xHbHGXb and Clippy with keystore 105617.3pzEPmJm passed. Neither the GitHub click nor a browser handoff was verified.
+
+### AET-169 G11.18 and local development index (21/12/2026)
+
+[Build 97](../../tasks/evidencias/169/hibrido-g11.md#g1118--descritores-do-worker-art-sob-launchd-2112), macOS ARM64. Build 96 exhausted descriptors during ART startup with an inherited soft limit of 256. Raising the soft limit in ART workers alone to 1024 still failed in managed startup. A successful SystemServer sample reached 1217 open descriptors. With a target of 2048 bounded by the inherited hard limit, Counter presented in Hybrid and QuickCore, Calculator in QuickCore. Two SystemServer presentation failures remain. No differential acceptance.
+
+Local evidence-run IDs for 21 December. Readiness 20/20 (103924.6Yi1YsfW), release CLI with keystore (104333.J92sNnWt), dashboard (103955.7BITFLPh). The parallel library run (104003.k1Zwj1e0) failed last_owner_releases_lock_across_exec, which passed alone (104243.cdojOB8g). The final serial run passed 888 with 21 ignored (104420.wwlgs9cy). CLI 13 passed (104607.ugMHqk3j), Clippy both profiles (104614.uRCaSFe3, 104322.APhIH9DQ), formatting and milestones (104823.7Uz8owZL, 104824.Nc13COd6). Serial success does not settle the parallel lock failure.
+
+[Local Context Mode tools](../../tools/context/README.md) at 533c2963. The isolated synchronization checks passed (104846.mm2xv6bn). Verification found 2696 of 2696 eligible files current (104955.d3B6fnBk), with no pending or orphaned files in this worktree. Ten updates took 50.668 s elapsed, 4.866 s CPU, peak individual RSS 113033216 bytes, disk growth 823296 bytes. The shared database used 786804736 bytes (105005.0hKSCC3e). An early hook indexed 2694 files in a separate worktree namespace. Hooks are now scoped to registered trees. These copies await safe cleanup. Compression is not read coverage. No reviewed external AOSP directory was available.
+
 ### Core follow-up to the build 96 M06 run (21/12/2026)
 
 The reviewed package pin was stale after the Tethering config change, so `packages()` returned nothing in production. Every product APK was read again from the pinned image (`095943.CvezZvBu`, 3/3) and the pin was renewed. Fourteen of the 20 ignored tests that fail the M00 count now run by default, from versioned capture lines. Library suite: 718 passed and 5 ignored by default, 887 and 21 with keystore. M00 stays failed until the [remaining six](../research/consolidacao-pos-m06.md#saída-do-pós-m06) are decided. The `v6-input` failure is an app asking for nice 10 on its own thread, outside the range approved in ADR 021. [Proposal](../../tasks/evidencias/169/prioridade-thread.md)

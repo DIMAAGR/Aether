@@ -3125,12 +3125,26 @@ def verify_service_evidence(trace, boundary):
         raise RuntimeError("missing service completion evidence after idle")
 
 
-def await_package_offers(channel, timeout=180):
+def await_package_offers(channel, timeout=180, *, server=None):
     # Exactly one notification and EOF. Never interpret this hint as a grant.
-    with channel:
-        channel.settimeout(timeout)
-        if channel.recv(2) != bytes([1]) or channel.recv(1):
-            raise RuntimeError("invalid package offers")
+    with channel, closing(select.kqueue()) as queue:
+        deadline = time.monotonic() + timeout
+        changes = [select.kevent(channel.fileno(), filter=select.KQ_FILTER_READ,
+                                 flags=select.KQ_EV_ADD)]
+        if server is not None:
+            if server.poll() is not None:
+                raise RuntimeError("SystemServer exited before package offers")
+            changes.append(select.kevent(server.pid, filter=select.KQ_FILTER_PROC,
+                                         flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT))
+        for expected in (b"\x01", b""):
+            ready = queue.control(changes, 2, max(0, deadline - time.monotonic()))
+            changes = []
+            if not ready:
+                raise TimeoutError("package offers")
+            if any(event.filter == select.KQ_FILTER_PROC for event in ready):
+                raise RuntimeError("SystemServer exited before package offers")
+            if channel.recv(2) != expected:
+                raise RuntimeError("invalid package offers")
 
 
 def await_package_client(client, logs):
@@ -4095,7 +4109,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             await_package_services(probe, stderr)
                             activation_event(logs, "package.preflight.ready")
                         else:
-                            await_package_offers(package_wait)
+                            await_package_offers(package_wait, server=probe)
                             activation_event(logs, "package.offers.observed")
                         installer = start_client()
                     attached = "D SystemServerTiming: SetWindowManagerService"
