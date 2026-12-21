@@ -120,6 +120,7 @@ bool register_audio_capabilities(JNIEnv* env) {
     if (AndroidRuntimeGetJavaVM() != vm || runtimeEnv() != env) return false;
 
     const JNINativeMethod process[] = {
+#ifndef AETHER_CANONICAL_RUNTIME
         {"readProcLines", "(Ljava/lang/String;[Ljava/lang/String;[J)V",
          reinterpret_cast<void*>(android_os_Process_readProcLines)},
         {"readProcFile", "(Ljava/lang/String;[I[Ljava/lang/String;[J[F)Z",
@@ -128,6 +129,7 @@ bool register_audio_capabilities(JNIEnv* env) {
         {"getPids", "(Ljava/lang/String;[I)[I", reinterpret_cast<void*>(android_os_Process_getPids)},
         {"getPidsForCommands", "([Ljava/lang/String;)[I",
          reinterpret_cast<void*>(android_os_Process_getPidsForCommands)},
+#endif
         {"getFreeMemory", "()J", reinterpret_cast<void*>(android_os_Process_getFreeMemory)},
         {"getTotalMemory", "()J", reinterpret_cast<void*>(totalMemory)},
     };

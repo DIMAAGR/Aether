@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from jni_inventory import (BINDER_CONTEXT, OUTSIDE, REDUNDANT_HELPERS, RETAINED_SERVER_METHODS,
+from jni_inventory import (BINDER_CONTEXT, OUTSIDE, REDUNDANT_HELPERS, REMOVED_ORIGINAL_METHODS, RETAINED_SERVER_METHODS,
                            SERVER_CONTEXT, compare, inventory)
 
 BINDER = "void android.os.Binder.init()"
@@ -47,23 +47,23 @@ class InventoryTest(unittest.TestCase):
 
 
     def test_canonical_reduction_requires_same_methods_and_overrides(self):
-        removed = "void android.graphics.Paint.nativeInit()"
+        removed = {"void " + name + "()" for name in REMOVED_ORIGINAL_METHODS}
         retained = {"void " + name + "()": {SERVER_CONTEXT: 1} for name in RETAINED_SERVER_METHODS}
-        previous_contexts = {**retained, removed: {BINDER_CONTEXT: 1, SERVER_CONTEXT: 1}}
-        current_contexts = {**retained, removed: {BINDER_CONTEXT: 1}}
+        previous_contexts = {**retained, **{name: {BINDER_CONTEXT: 1, SERVER_CONTEXT: 1} for name in removed}}
+        current_contexts = {**retained, **{name: {BINDER_CONTEXT: 1} for name in removed}}
         baseline = {"activity-probe": {"unique_methods": 1}, "managed": {
             "method_attempts": {name: sum(value.values()) for name, value in previous_contexts.items()},
             "method_contexts": previous_contexts, "context_attempts": {name: 1 for name in REDUNDANT_HELPERS},
-            "jni_on_load_calls": 4, "repeat_attempts": 1, "multi_context_methods": 1,
-            "attempts": len(retained)+2, "unique_methods": len(retained)+1}}
+            "jni_on_load_calls": 4, "repeat_attempts": len(removed), "multi_context_methods": len(removed),
+            "attempts": len(retained)+2*len(removed), "unique_methods": len(retained)+len(removed)}}
         candidate = {"activity-probe": {"unique_methods": 1}, "managed": {
             "method_attempts": {name: sum(value.values()) for name, value in current_contexts.items()},
             "method_contexts": current_contexts, "context_attempts": {BINDER_CONTEXT: 1},
             "jni_on_load_calls": 1, "repeat_attempts": 0, "multi_context_methods": 0,
-            "attempts": len(retained)+1, "unique_methods": len(retained)+1}}
-        self.assertEqual(compare(baseline, candidate)["removed_repeat_attempts"], 1)
+            "attempts": len(retained)+len(removed), "unique_methods": len(retained)+len(removed)}}
+        self.assertEqual(compare(baseline, candidate)["removed_repeat_attempts"], len(removed))
         for key, update in (("method_attempts", {}), ("context_attempts", baseline["managed"]["context_attempts"]),
-                            ("repeat_attempts", 1), ("jni_on_load_calls", 4)):
+                            ("repeat_attempts", len(removed)), ("jni_on_load_calls", 4)):
             wrong = deepcopy(candidate)
             wrong["managed"][key] = update
             with self.assertRaises(ValueError):

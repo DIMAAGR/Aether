@@ -85,11 +85,19 @@ SERVER_CONTEXT = "/system/lib64/libandroid_servers.so"
 REDUNDANT_HELPERS = {"/system/lib64/libaether_framework_asset_manager.so",
                      "/system/lib64/libaether_framework_queue.so",
                      "/system/lib64/libaether_classloader.so"}
-RETAINED_SERVER_METHODS = {
+REMOVED_ORIGINAL_METHODS = {
     "android.os.Process.readProcLines", "android.os.Process.readProcFile",
     "android.os.Process.freezeCgroupUid", "android.os.Process.getPids",
-    "android.os.Process.getPidsForCommands", "android.os.Process.getFreeMemory",
-    "android.os.Process.getTotalMemory", "com.android.internal.os.Zygote.nativeSupportsMemoryTagging",
+    "android.os.Process.getPidsForCommands",
+    "android.hardware.OverlayProperties.nGetDestructor",
+    "android.hardware.OverlayProperties.nIsCombinationSupported",
+    "android.hardware.OverlayProperties.nSupportMixedColorSpaces",
+    "android.hardware.OverlayProperties.nWriteOverlayPropertiesToParcel",
+    "android.hardware.OverlayProperties.nReadOverlayPropertiesFromParcel",
+    "android.hardware.OverlayProperties.nCreateDefault",
+}
+RETAINED_SERVER_METHODS = {
+    "android.os.Process.getFreeMemory", "android.os.Process.getTotalMemory", "com.android.internal.os.Zygote.nativeSupportsMemoryTagging",
     "com.android.internal.os.Zygote.nativeSupportsTaggedPointers",
     "com.android.server.stats.pull.StatsPullAtomService.initializeNativePullers",
 }
@@ -120,6 +128,9 @@ def compare(before, after):
     if not removed or new_server - old_server or any(BINDER_CONTEXT not in current["method_contexts"][name]
                                                     for name in removed):
         raise ValueError("server registration reduction did not retain original context")
+    removed_names = {name.split(" ", 1)[1].split("(", 1)[0] for name in removed}
+    if not REMOVED_ORIGINAL_METHODS <= removed_names:
+        raise ValueError(f"remaining original duplicate methods: {sorted(REMOVED_ORIGINAL_METHODS-removed_names)}")
     retained = {name.split(" ", 1)[1].split("(", 1)[0] for name in new_server}
     if not RETAINED_SERVER_METHODS <= retained:
         raise ValueError(f"missing hosted server overrides: {sorted(RETAINED_SERVER_METHODS-retained)}")
