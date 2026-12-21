@@ -1861,6 +1861,148 @@ fn private_extras_visit_only_the_same_app_after_draw() {
 }
 
 #[test]
+#[ignore = "requires the installed Calculator manifest"]
+fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    let package = owner.start.bind.package_name.clone();
+    let open = |owner: &mut ActivityAuthority<'_, Recorder>, token, class: &str| {
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(ACTIVITY_TASK_MANAGER);
+        w.handle(&mut objects, THREAD);
+        w.string(&package).i32(-1).i32(1);
+        Intent {
+            component: Some((package.clone(), class.to_owned())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.i32(-1);
+        push_binder(&mut w, &mut objects, token);
+        w.i32(-1).i32(-1).i32(0).i32(0).i32(0);
+        owner
+            .answer(&Call {
+                node: ACTIVITY_TASK_MANAGER_NODE,
+                code: START_ACTIVITY,
+                uid: UID,
+                pid: PID,
+                security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+                parcel: &w.bytes,
+                objects: &objects,
+            })
+            .bytes
+            .clone()
+    };
+    let draw = |owner: &mut ActivityAuthority<'_, Recorder>, node| {
+        owner.oneway(&Call {
+            node,
+            code: WINDOW_DRAWN,
+            uid: 1000,
+            pid: 0,
+            security_context: b"u:r:surfaceflinger:s0\0",
+            parcel: &PID.to_le_bytes(),
+            objects: &[],
+        });
+    };
+    let splash = ACTIVITY_TOKEN;
+    let main = handoff::NEXT;
+    assert_eq!(
+        open(
+            &mut owner,
+            splash,
+            "org.fossify.math.activities.MainActivity"
+        ),
+        [0; 8]
+    );
+    assert_eq!(control(&mut owner, FINISH_ACTIVITY, splash, &[0, 0, 0]), 0);
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, splash, &[]), 0);
+    control(&mut owner, ACTIVITY_RESUMED, main, &[0]);
+    control(&mut owner, ACTIVITY_DESTROYED, splash, &[]);
+    assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+    assert_eq!(owner.state, State::Resumed);
+    draw(&mut owner, main);
+    assert!(owner.window_drawn);
+    let original = owner.start.launch.clone();
+    let mut retired = vec![splash];
+    let mut expected_transfers = vec![(WindowChange::Replace, splash, main)];
+    for (index, class) in [
+        "org.fossify.math.activities.SettingsActivity",
+        "org.fossify.commons.activities.AboutActivity",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(open(&mut owner, main, class), [0; 8]);
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, main, &[]), 0);
+        let child = owner.handoff.node();
+        assert_eq!(child, main + 4 * (index as u64 + 1));
+        assert_eq!(
+            owner.start.launch.info.component.item.name.as_deref(),
+            Some(class)
+        );
+        expected_transfers.push((WindowChange::Push, main, child));
+        let sent = recorder.sent.borrow().len();
+        for &old in &retired {
+            assert_eq!(
+                control(&mut owner, FINISH_ACTIVITY, old, &[0, 0, 0]),
+                EX_SECURITY
+            );
+            assert_eq!(control(&mut owner, ACTIVITY_PAUSED, old, &[]), EX_SECURITY);
+            control(&mut owner, ACTIVITY_RESUMED, old, &[0]);
+            control(&mut owner, ACTIVITY_STOPPED, old, &[0, 0, 0]);
+            control(&mut owner, ACTIVITY_DESTROYED, old, &[]);
+            draw(&mut owner, old);
+        }
+        assert!(!owner.window_drawn);
+        assert_eq!(recorder.sent.borrow().len(), sent);
+        assert_eq!(owner.handoff.node(), child);
+        draw(&mut owner, child);
+        assert!(owner.window_drawn);
+        assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        control(&mut owner, ACTIVITY_STOPPED, main, &[0, 0, 0]);
+        assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        let sent = recorder.sent.borrow().len();
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+        expected_transfers.push((WindowChange::Pop, child, main));
+        let (resume, offsets) = transaction::schedule(&[Item::Resume {
+            token: Token::Node(main),
+            proc_state: -1,
+            update_proc_state: false,
+            forward: false,
+            send_compat_fake_focus: false,
+        }]);
+        {
+            let sent = recorder.sent.borrow();
+            assert_eq!(sent[sent.len() - 2].1, transaction::SCHEDULE_TRANSACTION);
+            assert_eq!(sent[sent.len() - 2].2.bytes, resume);
+            assert_eq!(sent[sent.len() - 2].2.offsets, offsets);
+        }
+        assert_eq!(recorder.sent.borrow().len(), sent + 2);
+        control(&mut owner, ACTIVITY_RESUMED, main, &[0]);
+        let sent = recorder.sent.borrow().len();
+        for &old in &retired {
+            control(&mut owner, ACTIVITY_DESTROYED, old, &[]);
+        }
+        draw(&mut owner, child);
+        assert!(!owner.window_drawn);
+        assert_eq!(recorder.sent.borrow().len(), sent);
+        assert!(matches!(owner.handoff, handoff::Handoff::Restoring { .. }));
+        control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+        assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+        assert_eq!(owner.start.launch, original);
+        assert_eq!(owner.handoff.node(), main);
+        assert_eq!(owner.state, State::Resumed);
+        draw(&mut owner, main);
+        assert!(owner.window_drawn);
+        retired.push(child);
+    }
+    assert_eq!(*recorder.transfers.borrow(), expected_transfers);
+}
+
+#[test]
 #[ignore = "requires the G12.4am picker reference and installed Calculator"]
 fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
     let path = std::env::var_os("AETHER_PICKER_REFERENCE").expect("picker capture");

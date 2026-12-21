@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Check sequential Settings and About visits with retired Activity tokens (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Sequential private visits passed with the real Calculator manifest. Manual build 88 runs exposed a separate popup retirement race at the Activity window transfer. The visual contract remains open.
+
 ### AET-169 · Observe AppOps discovery without admitting an operation (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Added consumer-scoped AppOps discovery after inspecting the retained transaction counters. No AppOps policy or operation was enabled. Grouped release tests and both Clippy profiles passed.
