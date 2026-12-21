@@ -59,3 +59,7 @@ Headless até o M06.
 ## Referências
 
 [Aplicativos e modos de uso](../docs/architecture/aplicativos.md) · [AET-030](030-inicializacao-sessao.md) · [AET-031](031-activity-headless.md)
+
+### Build 103 · consistência da recusa
+
+Em 21/12/2026, [Notes 13](evidencias/076/pending.py) em HOME temporário, CLI release 132307.MmVm1MHn. Pasta e pacote passam pela mesma verificação de manifesto para aplicativos sem admissão. Recibo íntegro manteve a recusa de admissão nos três regimes. Com o recibo substituído por `{}`, os quatro pares de comando e seletor indicaram manifesto inválido. Nenhum runtime criado. [Inventário](074-instalacao-aet.md) permaneceu consultável. A recusa antecede o lançamento e não demonstra execução do Notes.

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 mod binding_check;
 mod container;
-pub use container::list_containers;
+pub use container::{container_states, list_containers};
 mod installation_identity;
 mod pending;
 pub(super) use installation_identity::NativeFreshSettingsProof;

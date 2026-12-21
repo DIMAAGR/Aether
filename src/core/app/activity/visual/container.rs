@@ -196,16 +196,21 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
             "pasta .aet fora da instalação registrada",
         ));
     }
-    AdmittedApp::all()
-        .find(|app| app.package() == name)
-        .ok_or_else(pending_admission)
+    match AdmittedApp::all().find(|app| app.package() == name) {
+        Some(app) => Ok(app),
+        None => Err(unregistered_error(&managed, name)),
+    }
 }
 
-fn pending_admission() -> io::Error {
-    io::Error::new(
-        ErrorKind::PermissionDenied,
-        "pacote instalado em .aet, execução ainda sem admissão (AET-062)",
-    )
+fn unregistered_error(dir: &File, name: &str) -> io::Error {
+    match has_manifest(dir, name) {
+        Ok(true) => io::Error::new(
+            ErrorKind::PermissionDenied,
+            "pacote instalado em .aet, execução ainda sem admissão (AET-062)",
+        ),
+        Ok(false) => io::Error::new(ErrorKind::InvalidData, "manifesto .aet inválido"),
+        Err(error) => error,
+    }
 }
 
 // A lookup must not depend on the health or size of unrelated installations.
@@ -219,14 +224,7 @@ pub(super) fn check_unregistered(name: &str) -> io::Result<()> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         other => other?,
     };
-    if has_manifest(&dir, name)? {
-        Err(pending_admission())
-    } else {
-        Err(io::Error::new(
-            ErrorKind::InvalidData,
-            "manifesto .aet inválido",
-        ))
-    }
+    Err(unregistered_error(&dir, name))
 }
 
 fn has_manifest(dir: &File, name: &str) -> io::Result<bool> {
@@ -270,6 +268,15 @@ pub(super) fn admitted_bytes(app: AdmittedApp) -> io::Result<Vec<u8>> {
 }
 
 pub fn list_containers() -> io::Result<Vec<String>> {
+    Ok(container_states()?
+        .into_iter()
+        .filter_map(|(name, state)| (state == Installation::Container).then_some(name))
+        .collect())
+}
+
+/// Read receipts only. A missing or malformed receipt is local to that
+/// directory. Permissions and other filesystem errors still reach the caller.
+pub fn container_states() -> io::Result<Vec<(String, Installation)>> {
     let parent = match root(&home()?, false) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         other => other?,
@@ -287,11 +294,17 @@ pub fn list_containers() -> io::Result<Vec<String>> {
             continue;
         };
         let dir = files::open_directory(&parent, &entry)?;
-        if has_manifest(&dir, name)? {
-            names.push(name.to_owned());
-        }
+        let state = match has_manifest(&dir, name) {
+            Ok(true) => Installation::Container,
+            Ok(false) => Installation::Incomplete,
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {
+                Installation::Incomplete
+            }
+            Err(e) => return Err(e),
+        };
+        names.push((name.to_owned(), state));
     }
-    names.sort();
+    names.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(names)
 }
 

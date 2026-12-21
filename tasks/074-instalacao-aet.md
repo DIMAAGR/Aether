@@ -50,3 +50,9 @@ Política de confiança mínima até a [AET-083](083-politica-de-modos.md).
 ## Referências
 
 [Aplicativos e modos de uso](../docs/architecture/aplicativos.md)
+
+## Build 103 · inventário parcial em 21/12/2026
+
+Correção compatível da listagem. A ausência do manifesto numa pasta vizinha derrubava toda a consulta com ENOENT (130852.BVHd9ggE). O Core agora separa recibos ausentes ou inválidos por diretório e mantém erros de acesso explícitos. A CLI mostra a entrada incompleta na tabela e no JSON por linha. A consulta antiga de nomes continua restrita a recibos válidos. Inventário não autoriza execução nem lê todos os APKs.
+
+A [prova dirigida](evidencias/076/pending.py) registrou primeiro a lista anterior à instalação temporária. O volume Android do Notes já existia no workspace (132133.OdPI4a00), independente do HOME temporário. Com o build 103, o registro permaneceu idêntico e único. A pasta vizinha sem manifesto e depois com JSON inválido apareceu como incompleta (132307.MmVm1MHn). A remoção transacional permanece pendente.

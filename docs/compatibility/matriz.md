@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[Build 103 · Notes 13](../../tasks/076-execucao-instalada.md) · Listagem com vizinha incompleta, diagnóstico de recibo inválido e recusa pré-execução nos três regimes. Sem promoção de compatibilidade.
+
 [Build 102 · instalação gerenciada](../../tasks/076-execucao-instalada.md) · Counter abriu duas vezes pelo caminho da pasta em QuickCore. Notes 13 instalado sem admissão, recusado antes do vínculo em três regimes. [Dock](../../tasks/079-launcher-macos.md) · teste AppKit de restauração e encerramento do Counter com outra sessão ativa. Resta a confirmação visual com cálculo real.
 
 [AET-062 · build 101](../../tasks/evidencias/062/cli-isolada-e-launcher.md) · macOS ARM64, cinco instalações locais e cinco launchers assinados com ícones. QuickCore Calculator recuperou a preparação após a reposição do perfil, reabriu no mesmo volume e fechou pelo apresentador. Sem aceite de outros regimes, associação de arquivos ou execução geral.

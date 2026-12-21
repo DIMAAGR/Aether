@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · Incomplete desktop receipts (21/12/2026)
+
+[Build 103](../../tasks/074-instalacao-aet.md). CLI 132203.ym4t7plQ and dashboard 132218.w0IMyHlz built in release mode. Clippy 132153.7tUW1m0N and formatting 132216.88VBHozf passed. CLI listing 3/3 (132230.Tax7StJE), atomic installation 1/1 (132308.WVcFeThj). [Notes](../../tasks/076-execucao-instalada.md) 132307.MmVm1MHn preserved the prior inventory, distinguished missing admission from a malformed receipt and rejected launch. No integrated suite or M00. Website check 130707.GczLC2hd passed and the published data matched the local snapshot at gh-pages f3487f9b.
+
 ### M07 · Managed directory launch and admission diagnostics (21/12/2026)
 
 [Build 102](../../tasks/076-execucao-instalada.md). Release CLI 130312.aOiNT9eD, dashboard 130403.Bp8gVud8, Clippy 130308.UFz7vE0W and formatting 130428.lgJeJydi passed. The managed Counter directory launched twice with clean withdrawal. The Notes package stayed installed while all three regimes correctly denied launch before binding. The original launcher matched the reference bundle and the signed Calculator launcher was replaced atomically (130146.b3yRVogF). The existing session was preserved.

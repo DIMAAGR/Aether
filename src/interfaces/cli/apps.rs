@@ -113,15 +113,17 @@ pub(super) fn run(args: &[String]) -> i32 {
         Ok((
             apps,
             aether::activity::list_pending_apps()?,
-            aether::activity::list_containers()?,
+            aether::activity::container_states()?,
         ))
     }) {
         Ok((mut apps, pending, containers)) => {
             for (app, state) in &mut apps {
-                if *state == Installation::Absent
-                    && containers.iter().any(|name| name == app.package())
-                {
-                    *state = Installation::Container;
+                if *state == Installation::Absent {
+                    if let Some((_, receipt)) =
+                        containers.iter().find(|(name, _)| name == app.package())
+                    {
+                        *state = *receipt;
+                    }
                 }
             }
             print!(
@@ -132,7 +134,7 @@ pub(super) fn run(args: &[String]) -> i32 {
                     table(&apps, &pending)
                 }
             );
-            for name in containers {
+            for (name, receipt) in containers {
                 if pending.iter().any(|app| app.package == name)
                     || apps.iter().any(|(app, _)| app.package() == name)
                 {
@@ -140,10 +142,13 @@ pub(super) fn run(args: &[String]) -> i32 {
                 }
                 if as_json {
                     println!(
-                        "{{\"name\":{},\"package\":{},\"state\":\"container-only\"}}",
+                        "{{\"name\":{},\"package\":{},\"state\":{}}}",
                         quoted(&name),
-                        quoted(&name)
+                        quoted(&name),
+                        quoted(state(receipt))
                     );
+                } else if receipt == Installation::Incomplete {
+                    println!("{name}  instalação incompleta");
                 } else {
                     println!("{name}  instalado em .aet, preparo Android pendente");
                 }
