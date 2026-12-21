@@ -93,6 +93,13 @@ fn publish(parent: &File, name: &str, bytes: &[u8], digest: &str) -> io::Result<
     parent.sync_all()
 }
 
+pub(in crate::core::app::activity) fn launcher_name(app: AdmittedApp) -> Option<String> {
+    let dir = checked_directory(app).ok()?;
+    let (bytes, _) = files::read_object(&dir, b"launcher-name", 255).ok()?;
+    let name = String::from_utf8(bytes).ok()?;
+    (name.ends_with(".app") && !name.starts_with('.') && !name.contains('/')).then_some(name)
+}
+
 pub(super) fn install(path: &Path) -> io::Result<bool> {
     let bytes = read_bounded(path, package::MAX_APK_SIZE)?;
     let digest = sha256_hex(&bytes);
@@ -121,7 +128,8 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
             .join(format!("{name}.aet"))
             .display()
     );
-    let artwork = package::launcher_icon(&bytes)
+    let (label, icon) = package::launcher_metadata(&bytes).unwrap_or_else(|e| (None, Err(e)));
+    let artwork = icon
         .map_err(|error| {
             eprintln!("Ícone do APK indisponível ({error}), usando o padrão do macOS");
         })
@@ -131,7 +139,17 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
         &name,
         &std::env::current_exe()?,
         artwork.as_deref(),
+        label.as_deref(),
     )?;
+    // A cosmetic hint only. Never use it to find executable code or authorize a session.
+    let dir = files::open_directory(&parent, format!("{name}.aet").as_bytes())?;
+    let filename = launcher
+        .file_name()
+        .ok_or(ErrorKind::InvalidData)?
+        .as_encoded_bytes();
+    if let Err(e) = files::publish(&dir, b"launcher-name", filename, true) {
+        eprintln!("Nome do launcher indisponível para o Dock da CLI ({e})");
+    }
     println!("Launcher · {}", launcher.display());
     let app = match (admitted, verified) {
         (Some(app), _) => Some(app),

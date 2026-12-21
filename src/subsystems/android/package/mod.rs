@@ -14,7 +14,7 @@ mod axml;
 #[cfg(feature = "keystore")]
 mod icon;
 #[cfg(feature = "keystore")]
-pub(crate) use icon::launcher_icon;
+pub(crate) use icon::launcher_metadata;
 mod dex;
 mod inspection;
 mod inventory;

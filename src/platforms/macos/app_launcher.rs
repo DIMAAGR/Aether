@@ -27,7 +27,19 @@ fn codesign(path: &Path, args: &[&str]) -> io::Result<()> {
     Ok(())
 }
 
-fn info(package: &str, cli: &Path, identifier: &str) -> io::Result<String> {
+fn safe_label(label: &str) -> Option<&str> {
+    let text = label.trim();
+    (!text.is_empty() && text.len() <= 180 && !text.starts_with('.') &&
+        !text.to_ascii_lowercase().ends_with(".app") &&
+        !text.chars().any(|c| c.is_control() || matches!(c, '/' | ':' | '\\' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{fffe}' | '\u{ffff}')))
+        .then_some(text)
+}
+
+fn info(package: &str, label: &str, cli: &Path, identifier: &str) -> io::Result<String> {
+    let label = label
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
     let executable = cli
         .to_str()
         .filter(|s| !s.chars().any(char::is_control))
@@ -41,8 +53,8 @@ fn info(package: &str, cli: &Path, identifier: &str) -> io::Result<String> {
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleExecutable</key><string>AetherLauncher</string>
 <key>CFBundleIdentifier</key><string>{identifier}</string>
-<key>CFBundleName</key><string>{package}</string>
-<key>CFBundleDisplayName</key><string>{package}</string>
+<key>CFBundleName</key><string>{label}</string>
+<key>CFBundleDisplayName</key><string>{label}</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>AetherPackage</key><string>{package}</string>
 <key>AetherCLI</key><string>{executable}</string>
@@ -137,8 +149,8 @@ fn bundle_name(package: &str, digest: &str) -> String {
     )
 }
 
-pub(crate) fn installed_icon(package: &str) -> Option<PathBuf> {
-    let name = bundle_name(package, &sha256_hex(package.as_bytes()));
+pub(crate) fn installed_icon(package: &str, hint: Option<String>) -> Option<PathBuf> {
+    let name = hint.unwrap_or_else(|| bundle_name(package, &sha256_hex(package.as_bytes())));
     let file = std::env::home_dir()?
         .join("Applications")
         .join(name)
@@ -152,6 +164,7 @@ pub(crate) fn publish(
     package: &str,
     cli: &Path,
     artwork: Option<&[u8]>,
+    label: Option<&str>,
 ) -> io::Result<PathBuf> {
     if !applications.is_absolute()
         || !cli.is_absolute()
@@ -170,9 +183,13 @@ pub(crate) fn publish(
     }
     // Preserve identity even on case-insensitive volumes and for long names.
     let digest = sha256_hex(package.as_bytes());
-    let name = bundle_name(package, &digest);
+    let label = label.and_then(safe_label);
+    let fallback = label.map_or_else(
+        || bundle_name(package, &digest),
+        |s| format!("{s} ({}).app", &digest[..12]),
+    );
     let identifier = format!("dev.aether.launcher.{digest}");
-    let plist = info(package, &cli, &identifier)?;
+    let plist = info(package, label.unwrap_or(package), &cli, &identifier)?;
     match fs::DirBuilder::new().mode(0o700).create(applications) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
         result => result?,
@@ -190,7 +207,13 @@ pub(crate) fn publish(
     process::entropy(&mut nonce)?;
     let stage = format!(".aether-{:032x}.app", u128::from_be_bytes(nonce));
     let temp = applications.join(&stage);
-    let destination = applications.join(&name);
+    let preferred = label.map(|s| format!("{s}.app"));
+    // Preserve the disambiguated path on reinstall even after the other app is removed.
+    let mut name = if applications.join(&fallback).try_exists()? {
+        fallback.clone()
+    } else {
+        preferred.unwrap_or_else(|| fallback.clone())
+    };
     private_files::make_directory(&parent, stage.as_bytes())?;
     let staging = private_files::open_directory(&parent, stage.as_bytes())?;
     let pinned = staging.metadata()?;
@@ -205,23 +228,31 @@ pub(crate) fn publish(
         check_stage()?;
         build(&temp, plist, artwork)?;
         check_stage()?;
-        match private_files::rename(&parent, stage.as_bytes(), &parent, name.as_bytes(), false) {
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                let existing = private_files::open_directory(&parent, name.as_bytes())?;
-                if !same_launcher(&existing, &staging)? {
-                    return Err(e);
+        loop {
+            match private_files::rename(&parent, stage.as_bytes(), &parent, name.as_bytes(), false)
+            {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    let existing = private_files::open_directory(&parent, name.as_bytes());
+                    if let Ok(dir) = existing {
+                        if same_launcher(&dir, &staging).unwrap_or(false) {
+                            codesign(&applications.join(&name), &["--verify", "--strict"])?;
+                            return Ok(false);
+                        }
+                    }
+                    if name == fallback {
+                        return Err(e);
+                    }
+                    name.clone_from(&fallback);
                 }
-                codesign(&destination, &["--verify", "--strict"])?;
-                Ok(false)
+                result => return result.map(|_| true),
             }
-            result => result.map(|_| true),
         }
     })();
     if !matches!(result, Ok(true)) {
         check_stage()?;
         fs::remove_dir_all(&temp)?;
     }
-    result.map(|_| destination)
+    result.map(|_| applications.join(name))
 }
 
 #[cfg(test)]
@@ -242,10 +273,33 @@ mod tests {
             fs::copy(std::env::current_exe()?, &cli)?;
             fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
             let package = "org.example.aet_062";
-            let first = publish(&folder, package, &cli, None)?;
-            assert_eq!(publish(&folder, package, &cli, None)?, first);
-            assert_ne!(first, publish(&folder, "org.example.AET_062", &cli, None)?);
+            let first = publish(&folder, package, &cli, None, None)?;
+            assert_eq!(publish(&folder, package, &cli, None, None)?, first);
+            assert_ne!(
+                first,
+                publish(&folder, "org.example.AET_062", &cli, None, None)?
+            );
             assert_eq!(fs::read_dir(&folder)?.count(), 2);
+            let label = Some("Café & <Tea>");
+            let named = publish(&folder, "org.example.tea", &cli, None, label)?;
+            assert_eq!(named.file_name().unwrap(), "Café & <Tea>.app");
+            let other = publish(&folder, "org.example.other", &cli, None, label)?;
+            assert_ne!(named, other);
+            assert_eq!(
+                other,
+                publish(&folder, "org.example.other", &cli, None, label)?
+            );
+            for bad in [
+                "../escape",
+                ".hidden",
+                "x:y",
+                "a/b",
+                "a\nfoo",
+                "  ",
+                "bad\u{202e}txt",
+            ] {
+                assert_eq!(safe_label(bad), None);
+            }
             let info = first.join("Contents/Info.plist");
             let value = |name: &str| -> io::Result<String> {
                 let out = Command::new("/usr/bin/plutil")
@@ -260,13 +314,13 @@ mod tests {
             assert_eq!(value("CFBundleExecutable")?, "AetherLauncher");
             assert!(value("CFBundleIdentifier")?.starts_with("dev.aether.launcher."));
             fs::write(&info, b"another application")?;
-            assert!(publish(&folder, package, &cli, None).is_err());
+            assert!(publish(&folder, package, &cli, None, None).is_err());
             assert_eq!(fs::read(&info)?, b"another application");
             let alias = temp.join("alias");
             symlink(&folder, &alias)?;
-            assert!(publish(&alias, package, &cli, None).is_err());
-            assert!(publish(&folder, "../escape", &cli, None).is_err());
-            assert!(publish(&folder, package, Path::new("aether"), None).is_err());
+            assert!(publish(&alias, package, &cli, None, None).is_err());
+            assert!(publish(&folder, "../escape", &cli, None, None).is_err());
+            assert!(publish(&folder, package, Path::new("aether"), None, None).is_err());
             Ok(())
         })();
         fs::remove_dir_all(temp)?;

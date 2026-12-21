@@ -57,7 +57,10 @@ fn command(
     // no authority and is never forwarded to the Android worker.
     if std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(app.package()) {
         cmd.env("AETHER_PRESENTER_DOCK", "1");
-        if let Some(icon) = crate::platforms::app_launcher::installed_icon(app.package()) {
+        if let Some(icon) = crate::platforms::app_launcher::installed_icon(
+            app.package(),
+            crate::core::app::activity::visual::launcher_name(app),
+        ) {
             cmd.env("AETHER_PRESENTER_ICON", icon);
         }
     } else if std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1") {

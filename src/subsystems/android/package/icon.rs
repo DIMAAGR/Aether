@@ -1,4 +1,4 @@
-//! Read a base APK application icon without executing package code.
+//! Read a base APK application label and icon without executing package code.
 //! Only locally generated SVG or a bounded PNG crosses into the host.
 use super::{
     DEVICE_SDK, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE,
@@ -17,7 +17,7 @@ const ICON: AndroidAttr = AndroidAttr {
     id: 0x0101_0002,
 };
 
-pub(crate) fn launcher_icon(apk: &[u8]) -> io::Result<Vec<u8>> {
+pub(crate) fn launcher_metadata(apk: &[u8]) -> io::Result<(Option<String>, io::Result<Vec<u8>>)> {
     let archive = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
     let read = |name: &str, limit| {
         let entry = archive.find(name).ok_or(InvalidData)?;
@@ -32,41 +32,67 @@ pub(crate) fn launcher_icon(apk: &[u8]) -> io::Result<Vec<u8>> {
         .application
         .as_deref()
         .ok_or(InvalidData)?;
-    let table = read("resources.arsc", MAX_ENTRY_SIZE)?;
-    let resource = |id| resolve(&table, id);
-    let Value::Str(path) = resource(reference(manifest::find(attrs, ICON))?)? else {
-        return Err(InvalidData.into());
-    };
-    if !path.starts_with("res/") {
-        return Err(InvalidData.into());
-    }
-    if path.ends_with(".png") {
-        let bytes = read(&path, 4 << 20)?;
-        check_png(&bytes)?;
-        return Ok(bytes.into_owned());
-    }
-    let drawable = |path: &str| {
-        if !path.starts_with("res/") || !path.ends_with(".xml") {
-            return Err(io::Error::from(InvalidData));
+    let table = read("resources.arsc", MAX_ENTRY_SIZE);
+    let label = match manifest::find(
+        attrs,
+        AndroidAttr {
+            name: "label",
+            id: 0x0101_0001,
+        },
+    ) {
+        Some(Value::Str(text)) => Some(text.clone()),
+        Some(Value::Reference(id)) => {
+            table
+                .as_ref()
+                .ok()
+                .and_then(|bytes| match resolve(bytes, *id) {
+                    Ok(Value::Str(text)) => Some(text),
+                    _ => None,
+                })
         }
-        axml::drawable(&read(path, 128 << 10)?).map_err(|_| io::Error::from(InvalidData))
+        _ => None,
     };
-    let mut events = drawable(&path)?;
-    let mut background = None;
-    if matches!(events.first(),Some(Event::Start{name,..}) if name=="adaptive-icon") {
-        let layer = |tag: &str| {
-            events.iter().find_map(|e| match e {
-                Event::Start { name, attributes } if name == tag => attr(attributes, "drawable"),
-                _ => None,
-            })
-        };
-        background = Some(color(&table, layer("background"))?);
-        let Value::Str(path) = resource(reference(layer("foreground"))?)? else {
+    // An unsupported drawable must not discard a valid application label.
+    let icon = (|| {
+        let table = table?;
+        let resource = |id| resolve(&table, id);
+        let Value::Str(path) = resource(reference(manifest::find(attrs, ICON))?)? else {
             return Err(InvalidData.into());
         };
-        events = drawable(&path)?;
-    }
-    vector(&table, &events, background)
+        if !path.starts_with("res/") {
+            return Err(InvalidData.into());
+        }
+        if path.ends_with(".png") {
+            let bytes = read(&path, 4 << 20)?;
+            check_png(&bytes)?;
+            return Ok(bytes.into_owned());
+        }
+        let drawable = |path: &str| {
+            if !path.starts_with("res/") || !path.ends_with(".xml") {
+                return Err(io::Error::from(InvalidData));
+            }
+            axml::drawable(&read(path, 128 << 10)?).map_err(|_| io::Error::from(InvalidData))
+        };
+        let mut events = drawable(&path)?;
+        let mut background = None;
+        if matches!(events.first(),Some(Event::Start{name,..}) if name=="adaptive-icon") {
+            let layer = |tag: &str| {
+                events.iter().find_map(|e| match e {
+                    Event::Start { name, attributes } if name == tag => {
+                        attr(attributes, "drawable")
+                    }
+                    _ => None,
+                })
+            };
+            background = Some(color(&table, layer("background"))?);
+            let Value::Str(path) = resource(reference(layer("foreground"))?)? else {
+                return Err(InvalidData.into());
+            };
+            events = drawable(&path)?;
+        }
+        vector(&table, &events, background)
+    })();
+    Ok((label, icon))
 }
 
 // Only unqualified, density and supported SDK variants. Prefer anydpi
@@ -315,6 +341,6 @@ mod tests {
         png[16] = 1;
         assert!(check_png(&png).is_err());
         assert!(check_png(&png[..15]).is_err());
-        assert!(launcher_icon(&[]).is_err());
+        assert!(launcher_metadata(&[]).is_err());
     }
 }

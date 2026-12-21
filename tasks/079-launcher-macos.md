@@ -1,5 +1,7 @@
 # AET-079 — Gerar um launcher .app para um app instalado
 
+Build 105 · Usar o rótulo padrão do application (literal ou recurso) no Finder e no Dock. Identidade pelo pacote, publicação exclusiva, nome alternativo em colisão e pacote quando faltar texto seguro. Verificados reinstalação, homônimos, travessia, assinatura e os nomes Calculator e Notes no Spotlight. Os rótulos coincidem com aapt. Conferência visual do Dock pendente.
+
 Build 104 · Aether Crash sob demanda no launcher. [Prova local](evidencias/079/crash.swift) com falha de abertura e pilha simulada, limites e fechamento. Conferir cópia, reabertura e relato manual com falha real. Nenhum envio automático.
 
 [Build 101 · pasta, ícone e lançamento pelo bundle](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.

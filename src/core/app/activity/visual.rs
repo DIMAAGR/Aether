@@ -9,6 +9,7 @@ mod binding_check;
 mod external;
 pub use external::bind_installed_worker;
 mod container;
+pub(super) use container::launcher_name;
 pub use container::{container_states, list_containers};
 mod installation_identity;
 mod pending;

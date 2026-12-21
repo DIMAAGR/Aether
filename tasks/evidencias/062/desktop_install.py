@@ -59,6 +59,9 @@ def main():
             info = plistlib.loads((launcher / "Contents/Info.plist").read_bytes())
             assert info["AetherCLI"] == str(args.cli.resolve())
             packages.remove(info["AetherPackage"])
+            assert info["CFBundleDisplayName"] == info["CFBundleName"]
+            folder = roots / (info["AetherPackage"] + ".aet")
+            assert (folder / "launcher-name").read_text() == launcher.name
             if args.require_icons or "CFBundleIconFile" in info:
                 assert info["CFBundleIconFile"] == "AppIcon.icns"
                 icon = (launcher / "Contents/Resources/AppIcon.icns").read_bytes()
