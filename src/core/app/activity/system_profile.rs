@@ -532,6 +532,13 @@ mod tests {
             assert!(names.insert(package));
             Ok(())
         })?;
+        assert!(
+            names.iter().map(String::as_str).eq(
+                crate::android::package::settings::SYSTEM_PACKAGE_NAMES
+                    .iter()
+                    .copied()
+            )
+        );
         let image = packages().unwrap();
         let providers = |action: &str| {
             services
@@ -666,6 +673,7 @@ mod tests {
             )
         };
         let before = state(&files.restrictions)?;
+        assert!(before.single_app_image);
         assert!(before.package.stopped);
         assert_eq!(before.package.code_path, code);
         assert_eq!(
@@ -777,6 +785,7 @@ mod tests {
             app.version(),
             app.target_sdk(),
         )?;
+        assert!(state.single_app_image);
         let mut info = app_info::application_info(&manifest, &state.package, 0, 0)?;
         let rules = platform_rules(false)?;
         let image = packages().ok_or(BAD)?;

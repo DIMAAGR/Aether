@@ -82,6 +82,7 @@ pub(crate) struct SystemPackages {
 }
 pub(crate) struct PackageAuthority {
     pub(crate) low_ram: bool,
+    pub(crate) single_app_image: bool,
     pub(crate) packages: Vec<Installed>,
     pub(crate) features: FeatureTable,
     /// The fixed product resolves the SDK service and property names together.
@@ -158,6 +159,21 @@ impl PackageAuthority {
             return Err(unanswered(format!("user {user}")));
         }
         let name = name.ok_or_else(|| unanswered("a null package name"))?;
+        // ComputerEngine.getPackageInfoInternalBody returns null for an
+        // absent ordinary APK. Never infer absence from an ownership denial.
+        if call.code == GET_PACKAGE_INFO
+            && self.single_app_image
+            && let [app] = self.packages.as_slice()
+            && app.state.app_id as u32 == call.uid
+            && name != app.manifest.package
+            && flags & !app_info::ANSWERED_FLAGS == 0
+            && flags & 0x2000 == 0 // MATCH_UNINSTALLED_PACKAGES needs historical state
+            && super::manifest::is_package_name(&name)
+            && !super::settings::SYSTEM_PACKAGE_NAMES.contains(&name.as_str())
+            && (self.system)().is_some()
+        {
+            return Ok(parcel_info::package_reply(None));
+        }
         let package = self.own(call.uid, &name)?;
         if call.code == GET_SERVICE_INFO {
             let name = class
@@ -487,6 +503,7 @@ mod tests {
             .unwrap();
         PackageAuthority {
             low_ram: false,
+            single_app_image: false,
             packages: vec![Installed {
                 manifest,
                 state: PackageState {
@@ -659,6 +676,32 @@ mod tests {
                 EX_BAD_PARCELABLE
             );
         }
+    }
+
+    #[test]
+    fn missing_package_requires_a_reviewed_single_app_installation() {
+        let mut service = authority(Arc::new(AtomicI64::new(0)));
+        service.uptime_millis = Box::new(|| panic!("absence has no timestamp"));
+        let query = |s: &mut PackageAuthority, uid, name: &str, flags, user| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).string(name).i64(flags).i32(user);
+            s.answer(&call(GET_PACKAGE_INFO, uid, &w.bytes))
+        };
+        let absent = "dev.test.missing";
+        let refused = |reply: Parcel| assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        refused(query(&mut service, UID, absent, 0, 0));
+        service.single_app_image = true;
+        assert_eq!(query(&mut service, UID, absent, 0, 0).bytes, [0; 8]);
+        refused(query(&mut service, UID + 1, absent, 0, 0));
+        refused(query(&mut service, UID, absent, 0, 1));
+        refused(query(&mut service, UID, absent, 0x2000, 0));
+        refused(query(&mut service, UID, absent, -1, 0));
+        refused(query(&mut service, UID, "dev..test", 0, 0));
+        for name in super::super::settings::SYSTEM_PACKAGE_NAMES {
+            refused(query(&mut service, UID, name, 0, 0));
+        }
+        service.system = || None;
+        refused(query(&mut service, UID, absent, 0, 0));
     }
 
     #[test]

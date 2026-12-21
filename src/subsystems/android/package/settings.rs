@@ -69,6 +69,7 @@ struct Installation<'a> {
     abi: Option<&'a str>,
 }
 
+#[cfg(test)]
 fn installation<'a>(
     bytes: &'a [u8],
     package: &str,
@@ -319,8 +320,27 @@ fn system_row(
     Ok(Some(row))
 }
 
+// Ordered by package name. The image review checks this projection against
+// every pinned APK. A different installation remains usable without it.
+pub(crate) const SYSTEM_PACKAGE_NAMES: &[&str] = &[
+    "android",
+    "android.ext.services",
+    "android.ext.shared",
+    "com.android.adservices.api",
+    "com.android.connectivity.resources",
+    "com.android.location.fused",
+    "com.android.modulemetadata",
+    "com.android.packageinstaller",
+    "com.android.permissioncontroller",
+    "com.android.providers.settings",
+    "com.android.safetycenter.resources",
+    "com.android.sdksandbox",
+    "com.android.shell",
+];
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LaunchState {
+    pub(crate) single_app_image: bool,
     pub(crate) data: Option<[u64; 2]>,
     pub(crate) package: PackageState,
     pub(crate) shell_visible: bool,
@@ -358,7 +378,13 @@ pub(crate) fn package_state(
     version: i64,
     target_sdk: u16,
 ) -> io::Result<LaunchState> {
-    let record = installation(packages, package, version, target_sdk)?;
+    let records = named_records(packages, b"package", Some(b"packages"))?;
+    let record = from_records(packages, &records, package, version, target_sdk)?;
+    let single_app_image = records
+        .keys()
+        .copied()
+        .filter(|name| *name != package.as_bytes())
+        .eq(SYSTEM_PACKAGE_NAMES.iter().map(|name| name.as_bytes()));
     let users = records_with_flat_entry(
         restrictions,
         b"pkg",
@@ -372,6 +398,7 @@ pub(crate) fn package_state(
         return Err(io::ErrorKind::Unsupported.into());
     }
     Ok(LaunchState {
+        single_app_image,
         data: data_inodes(&users[package.as_bytes()])?,
         shell_visible: record.core_shell && shell_installed(&users),
         package: PackageState {
@@ -708,6 +735,7 @@ mod tests {
         );
         let state = package_state(&valid, &restrictions(&[]), "dev.test", 7, 35).unwrap();
         assert!(!state.shell_visible);
+        assert!(!state.single_app_image);
         let state = state.package;
         assert_eq!(state.app_id, 10023);
         assert_eq!(state.first_install_time, 31);

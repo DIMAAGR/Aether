@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Prove absent APKs from the sealed single-app inventory (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/pacotes-g6.md). The optional package query now requires a complete single-app inventory to report absence. 780 unit tests passed, 21 ignored. The image review and two Calculator table checks passed separately, as did Clippy. Actual request flags remain to be verified.
+
 ### AET-169 · Experimental build 86 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.9 build 86. The Calculator menu and return with 7+8 were visible in separate diagnostic captures. The priority exception still fails the sessions. Dashboard PTY passed with a retained suite after the previous one expired.
