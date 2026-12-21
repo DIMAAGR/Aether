@@ -3,6 +3,8 @@ use super::*;
 use crate::android::package::parcel_info::{ActivityInfo, ComponentInfo};
 
 use crate::android::package::manifest::EXPORTED;
+const PARENT_ACTIVITY: AndroidAttr = attr("parentActivityName", 0x0101_03a7);
+const CONFIG_CHANGES: AndroidAttr = attr("configChanges", 0x0101_001f);
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
 
 fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr]) -> io::Result<()> {
@@ -25,7 +27,7 @@ pub(crate) fn launcher_info(
     project(manifest, app, low_ram, None)
 }
 
-/// Launcher pair or a private leaf with no overrides. User 0 has CE access.
+/// Launcher pair or an explicit direct activity. User 0 has CE access.
 /// The supported activity attributes exclude directBootAware overrides.
 pub(crate) fn activity_info(
     manifest: &Manifest,
@@ -127,19 +129,34 @@ fn project(
     let (name, target_activity, icon, exported, element) = match requested {
         Some(class) if class != name && target_activity.as_deref() != Some(class) => {
             let (index, entry) = unique(class)?;
-            if entry.is_alias || !manifest.declared.private_leaves.contains(&index) {
-                return Err(unsupported("activity attributes outside supported profile"));
+            let (_, attributes) = manifest
+                .declared
+                .explicit_activities
+                .iter()
+                .find(|(i, _)| *i == index)
+                .ok_or_else(|| unsupported("unsupported activity children"))?;
+            let leaf = Element {
+                tag: "activity",
+                attributes,
+            };
+            check_attributes(
+                &leaf,
+                &[
+                    NAME,
+                    EXPORTED,
+                    ENABLED,
+                    LABEL,
+                    CONFIG_CHANGES,
+                    PARENT_ACTIVITY,
+                ],
+            )?;
+            if entry.is_alias
+                || !leaf.bool(true, ENABLED)?
+                || class_name(&manifest.package, leaf.string(NAME)?).as_deref() != Some(class)
+            {
+                return Err(invalid("unavailable direct activity"));
             }
-            (
-                class,
-                None,
-                0,
-                false,
-                Element {
-                    tag: "activity",
-                    attributes: &[],
-                },
-            )
+            (class, None, 0, leaf.bool(false, EXPORTED)?, leaf)
         }
         Some(class) if class != name => (class, None, 0, element.bool(false, EXPORTED)?, element),
         _ => (name, target_activity, icon, true, element),
@@ -172,6 +189,7 @@ fn project(
             item: ItemInfo {
                 name: Some(name.to_owned()),
                 icon,
+                label_res: element.resource(LABEL)?,
                 package_name: Some(manifest.package.clone()),
                 show_user_icon: USER_NULL,
                 ..ItemInfo::default()
@@ -195,7 +213,8 @@ fn project(
         flags,
         private_flags: 1 << 1, // PRIVATE_FLAG_HOME_TRANSITION_SOUND
         screen_orientation: -1,
-        config_changes: 1 | 2, // CONFIG_MCC | CONFIG_MNC
+        parent_activity_name: class_name(&manifest.package, element.string(PARENT_ACTIVITY)?),
+        config_changes: element.int(0, CONFIG_CHANGES)? | 1 | 2, // CONFIG_MCC | CONFIG_MNC
         ui_options: app.ui_options,
         max_recents: (if low_ram { 36 } else { 48 }) / 6,
         resize_mode,

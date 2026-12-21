@@ -310,7 +310,7 @@ fn read_launch(r: &mut Reader<'_>) -> io::Result<LaunchActivity> {
     if !present(r)? {
         return Err(unsupported());
     }
-    let intent = Intent::read(r)?;
+    let intent = Intent::read_private(r)?;
     let ident = r.i32()?;
     if !present(r)? {
         return Err(unsupported());

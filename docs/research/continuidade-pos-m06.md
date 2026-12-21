@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bg–bh · Settings e About**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C, 66/86. Build 88 em preparação. Após tela livre, coletar separadamente Settings e About e conferir retorno. G12.4 precisa revisar visitas adicionais.
+
 20/12 · [AET-154](../../tasks/evidencias/154/catalogo.md), 3/8. Cinco APKs inspecionados, A6 ampliada para nove, 54 nomes citados. Preservada B2 histórica. O cliente F-Droid tem target 37; Music.apk da referência é stub com AudioPreview; Fossify Music Player usa Media3 e AudioTrack. Admitir e validar progressivamente por operação após os controles de confinamento, com prioridade para Calculator.
 
 20/12 · [Sonda de mídia](../../tasks/evidencias/153/leitura_host.md). O próprio host leu Vorbis nos insumos de M4. MIDI medido por eventos. M5 pendente de decisão e medidas de saída. Distinguir consumidores de Media3 e do MediaPlayer no catálogo. AET-169 C, Settings e About prioritários.

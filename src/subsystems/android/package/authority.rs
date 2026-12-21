@@ -128,6 +128,20 @@ impl PackageAuthority {
         app: &parcel_info::ApplicationInfo,
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
+        let info = self.own_activity(app, class)?;
+        if info.component.exported {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(info)
+    }
+
+    // ActivityManager.checkComponentPermission r1 checks ownership before
+    // exported. This is an explicit same-process visit, never a public lookup.
+    pub(crate) fn own_activity(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        class: &str,
+    ) -> io::Result<parcel_info::ActivityInfo> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
         let package = self
             .own(
@@ -135,10 +149,18 @@ impl PackageAuthority {
                 app.item.package_name.as_deref().ok_or_else(denied)?,
             )
             .map_err(|_| denied())?;
-        app_info::activity_info(&package.manifest, app, self.low_ram, class, 0)?
+        let manifest = &package.manifest;
+        if manifest.launcher_activity.as_deref() == Some(class)
+            || manifest.activity_declarations.iter().any(|entry| {
+                Some(&entry.name) == manifest.launcher_activity.as_ref()
+                    && entry.target_activity.as_deref() == Some(class)
+            })
+        {
+            return Err(denied());
+        }
+        app_info::activity_info(manifest, app, self.low_ram, class, 0)?
             .filter(|info| {
-                !info.component.exported
-                    && info.component.enabled
+                info.component.enabled
                     && info.component.process_name == app.process_name
                     && info.target_activity.is_none()
                     && info.launch_mode == 0
@@ -804,6 +826,35 @@ mod tests {
             assert!(reader.is_empty());
             assert_eq!(info.component.item.name.as_deref(), Some(main));
             assert!(!info.component.exported);
+            let app = &info.component.application;
+            for (class, exported, label) in [
+                (
+                    "org.fossify.math.activities.SettingsActivity",
+                    true,
+                    0x7f1103f8,
+                ),
+                (
+                    "org.fossify.commons.activities.AboutActivity",
+                    false,
+                    0x7f11001c,
+                ),
+            ] {
+                let child = owner.own_activity(app, class).unwrap();
+                assert_eq!(child.component.exported, exported);
+                assert_eq!(child.component.item.label_res, label);
+                assert_eq!(child.parent_activity_name.as_deref(), Some(main));
+                assert_eq!(child.config_changes, 0x83);
+                assert_eq!(owner.private_activity(app, class).is_err(), exported);
+                let mut foreign = app.clone();
+                foreign.uid += 1;
+                assert!(owner.own_activity(&foreign, class).is_err());
+            }
+            let launcher = owner.packages[0]
+                .manifest
+                .launcher_activity
+                .as_deref()
+                .unwrap();
+            assert!(owner.own_activity(app, launcher).is_err());
             assert_eq!(info.task_affinity, info.component.application.task_affinity);
             assert_eq!(
                 exception(

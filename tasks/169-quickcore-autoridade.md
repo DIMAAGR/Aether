@@ -449,6 +449,8 @@ Grupos do [plano B5](../docs/architecture/quickcore.md#10-plano-de-implementaç�
     - [G12.4bd](evidencias/169/vinculo-g12.md). ON_COMPLETE em transação síncrona sem superfície. Exigir listener próprio antes da tradução Binder e sessão admitida ao consumir. Devolver estatística r1 de lote vazio, sem latch, fence ou recibo de Metal. Cobrir handle encaminhado, espécie errada, objeto ausente, IDs inválidos e cauda. Manter recusas em caso de erro de entrega e separar a limpeza tardia. Em D confrontar o retorno ao cálculo.
     - [G12.4be](evidencias/169/vinculo-g12.md). Na saída simultânea de base e menu, permitir somente a devolução de alocação ainda custodiada após cessar a apresentação. Continuar exigindo display, camada, UID, PID, listener e buffer. Nunca configurar fila, admitir novo quadro ou dar foco em razão da devolução. Repetir controle local de retenção e identificar a última transação no menu.
     - [G12.4bf](evidencias/169/vinculo-g12.md). Ligar menu e visita a duas sessões QuickCore independentes em D. Conferir recibo modal posterior ao toque, imagens, ordem, expressão e avaliação final em ambas. Reprovar evidência truncada ou fatal e registrar bloqueio de tela. Testar o instrumento localmente em C.
+    - [G12.4bg](evidencias/169/vinculo-g12.md). Distinguir Settings e About após o popup. Correlacionar a primeira falha de startActivity ou superfície com os pedidos de cada destino. Preservar UID, SID, token, escopo privado e recusa de objetos e permissões externas. Comparar extras r1 de entrada e entrega. Reproduzir isoladamente, manter controles negativos e deixar navegação integrada em D.
+    - [G12.4bh](evidencias/169/vinculo-g12.md). Projetar pela declaração direta do APK o rótulo, parentActivityName e configChanges. Distinguir visibilidade para terceiros de autorização pelo mesmo UID em visita explícita. Manter recusas de alias, launcher, troca de processo, atributos fora do recorte, pré-desenho exportado e chamada externa.
     - [G12.4ah no modelo](evidencias/169/vinculo-g12.md). Integrar pausa, substituição e destruição antiga no mesmo processo. Separar tokens, estado e drenagem da sessão. Falha de transferência interrompe a transição sem fallback. Em D comparar as duas sequências com a referência, incluindo encerramento, morte e recusa.
   - [x] G12.5 Compor a sessão de janelas no serviço hospedeiro do SurfaceFlinger (decisão (b) do G9.9.3b):
     - [G12.5ad.1–3](evidencias/169/janelas-g12.md). Monitorar os dois canais no poll existente, preservar menor prazo e revogação. Distinguir foco local por camada e par base/diálogo autenticado. Encerrar gesto na troca, impedir que a continuação alcance outra janela, manter coordenadas brutas e transformar as locais. Admissão implementada em C para um diálogo central e modal do mesmo processo, sessão e token após o primeiro recibo. Conferir apresentação, retirada e morte com Fossify em D.
@@ -684,13 +686,13 @@ Os demais estados têm um só dono upstream e nenhum leitor no Aether. Uso e est
 
   Cada uma precisa de recusa limpa ou de um dono. No regime QuickCore, a maioria some junto com o chamador.
 
-### A6 — contratos usados por apps fora do catálogo (19/12)
+### A6 — contratos usados por apps fora do catálogo (19/12 e 20/12)
 
 [contratos_a6.py](evidencias/169/contratos_a6.py) lê o `SystemServiceRegistry` r1 (753ccf26…) e o `Context` r1. São 141 serviços registrados: 73 públicos no SDK, 33 `@SystemApi` e 35 `@hide`. Para cada um, [contratos-a6.tsv](evidencias/169/contratos-a6.tsv) traz manager, interface AIDL, nome Binder procurado, publicador entre as 146 e domínio (A9).
 
-Os cinco APKs de terceiros que o mantenedor escolheu (calculadora Fossify, AOSP Music, Desk Clock, Fossify Music Player e F-Droid) foram lidos só pela tabela de strings dos DEX, sem executar código. O `javac` embute as constantes de `Context`, então um nome de serviço na tabela indica **uso possível**, não chamada provada. Nomes curtos (`user`, `power`, `window`) também aparecem em outros contextos.
+Os cinco APKs da amostra de 19/12 (Fossify Calculator, port com.ishacker.android.music, Desk Clock, loja com.uptodown e F-Droid) foram lidos só pela tabela de strings dos DEX, sem executar código. O `javac` embute as constantes de `Context`, então um nome de serviço na tabela indica **uso possível**, não chamada provada. Nomes curtos (`user`, `power`, `window`) também aparecem em outros contextos.
 
-- **41 serviços citados por ao menos um APK.** Os mais citados:
+- **41 serviços citados na amostra de 19/12.** Os mais citados:
   - `window` (5);
   - `activity`, `audio`, `font`, `input_method`, `layout_inflater`, `notification`, `power` e `permission` (4 cada);
   - `accessibility`, `clipboard`, `input`, `display`, `location`, `uimode`, `autofill` e `locale` (3 cada).
@@ -704,10 +706,11 @@ Os cinco APKs de terceiros que o mantenedor escolheu (calculadora Fossify, AOSP 
   - pelo contrato do SDK, `getSystemService` devolve `null`, ou o manager informa indisponibilidade, quando a capacidade não existe. Os apps decidem por `PackageManager.hasSystemFeature`.
   - **Consequência para a B:** a lista de recursos declarados pelo produto (`FEATURE_CAMERA`, `FEATURE_FINGERPRINT`, `FEATURE_USB_HOST`, `FEATURE_TELEPHONY`…) precisa concordar com os serviços presentes em cada regime. É o contrato de recusa limpa visto pelo app.
 - **Consumidores além das fixtures:**
-  - os dois players (AOSP Music e Fossify Music Player) citam `audio`, `notification` e `power`, o que confirma a prioridade da AET-153;
-  - o Music Player e o F-Droid citam também `alarm`, `download`, `storage` e `shortcut`;
-  - `usb` aparece no Music Player e na calculadora;
+  - o port externo e a loja Uptodown citam `audio`, `notification` e `power`, o que confirma a prioridade da AET-153;
+  - a loja Uptodown e o F-Droid citam também `alarm`, `download`, `storage` e `shortcut`;
+  - `usb` aparece na loja Uptodown e na calculadora;
   - o Desk Clock cita só 6 nomes.
+- **Ampliação de 20/12.** A AET-154 verificou o cliente F-Droid original e quatro referências adicionais. A A6 agora preserva as cinco colunas iniciais, inclui Fossify Music Player, Fossify Notes, OpenCalc e Music.apk da referência, com 54 nomes citados entre nove APKs. São indícios estáticos. A B2 de 19/12 segue como planejamento histórico; promover contratos conforme o consumidor e a operação observados. [Inventário e evidência](evidencias/154/catalogo.md).
 - **Fora do `SystemServiceRegistry`:** serviços que os módulos Mainline registram pelos próprios inicializadores, como `media_session` (MediaFrameworkInitializer), não entram nesta tabela. Eles ficam para a B, a partir dos inicializadores de cada módulo.
 
 ## Resultados da etapa B

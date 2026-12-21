@@ -63,6 +63,37 @@ pub(crate) fn envelope<'a>(request: &mut Reader<'a>) -> io::Result<Option<&'a [u
     Ok(Some(data))
 }
 
+/// Marshalled data travelling back to the very same app process. Never
+/// resolve its class names, log its contents or propagate object offsets.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct PrivateExtras(Box<[u8]>);
+
+impl std::fmt::Debug for PrivateExtras {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("PrivateExtras").field(&self.0.len()).finish()
+    }
+}
+
+impl PrivateExtras {
+    pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Self>> {
+        let Some(data) = envelope(request)? else {
+            return Ok(None);
+        };
+        if data.len() > super::MAX_PARCEL {
+            return Err(invalid());
+        }
+        Ok(Some(Self(data.into())))
+    }
+
+    pub(crate) fn write(&self, writer: &mut Writer) {
+        writer.i32(self.0.len() as i32);
+        if !self.0.is_empty() {
+            writer.i32(MAGIC);
+            writer.bytes.extend_from_slice(&self.0);
+        }
+    }
+}
+
 /// `Parcel.readBundle`: `None` for a null bundle.
 pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Vec<(String, Value)>>> {
     let Some(data) = envelope(request)? else {

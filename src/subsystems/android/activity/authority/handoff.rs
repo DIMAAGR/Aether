@@ -127,7 +127,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         {
             return Err(denied());
         }
-        let mut intent = Intent::read(request).map_err(malformed)?;
+        let mut intent = if self.window_drawn {
+            Intent::read_private(request)
+        } else {
+            Intent::read(request)
+        }
+        .map_err(malformed)?;
+        let extras = intent.extras.take();
         let (package, class) = intent.component.take().ok_or_else(denied)?;
         let first = &self.start.launch;
         if package != bind.package_name
@@ -155,9 +161,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         finish(request)?;
         let packages = self.start.packages.as_ref().ok_or_else(denied)?;
-        let mut info = packages
-            .private_activity(&bind.info, &class)
-            .map_err(|e| unanswered(e.to_string()))?;
+        let mut info = if self.window_drawn {
+            packages.own_activity(&bind.info, &class)
+        } else {
+            packages.private_activity(&bind.info, &class)
+        }
+        .map_err(|e| unanswered(e.to_string()))?;
         scope_affinity(&mut info, bind.info.uid);
         intent.component = Some((package, class));
         let mut launch = Box::new(first.clone());
@@ -168,6 +177,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         launch.proc_state = PROCESS_STATE_TOP;
         if !valid_application(call.uid, bind, &launch) {
             return Err(denied());
+        }
+        if let Some(extras) = extras {
+            // A request can fit through Binder while its expanded launch
+            // (including ActivityInfo and configuration) cannot. Check the
+            // actual wire size before pausing. Tokens are fixed-width.
+            launch.intent.extras = Some(extras);
+            let items = Self::launch_items(launch.clone(), self.token());
+            let fits = transaction::schedule(&items).0.len() <= crate::android::binder::MAX_PARCEL;
+            if !fits {
+                return Err(unanswered("private Activity launch exceeds Binder limit"));
+            }
         }
         Ok(launch)
     }

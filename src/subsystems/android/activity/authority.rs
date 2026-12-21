@@ -857,26 +857,32 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         self.set_process_state(PROCESS_STATE_CACHED_EMPTY)
     }
 
+    fn launch_items(launch: Box<LaunchActivity>, token: Token) -> [Item; 2] {
+        [
+            Item::Launch(launch),
+            Item::Resume {
+                token,
+                proc_state: -1,
+                update_proc_state: false,
+                forward: true,
+                send_compat_fake_focus: false,
+            },
+        ]
+    }
+
     /// `ActivityTaskSupervisor.realStartActivityLocked` for the one activity.
     fn launch(&mut self) -> Result<(), Refusal> {
         let offset = self.handoff.node() - ACTIVITY_TOKEN;
+        let extras = self.start.launch.intent.extras.take();
         let mut launch = self.start.launch.clone();
+        launch.intent.extras = extras;
         launch.token = self.token();
         launch.assist_token = Token::Node(ASSIST_TOKEN + offset);
         launch.shareable_activity_token = Token::Node(SHAREABLE_TOKEN + offset);
         launch.initial_caller_info_access_token = Token::Node(CALLER_INFO_TOKEN + offset);
         launch.activity_client_controller = Token::Null;
         launch.task_fragment_token = Token::Null;
-        self.schedule(&[
-            Item::Launch(Box::new(launch)),
-            Item::Resume {
-                token: self.token(),
-                proc_state: -1,
-                update_proc_state: false,
-                forward: true,
-                send_compat_fake_focus: false,
-            },
-        ])?;
+        self.schedule(&Self::launch_items(Box::new(launch), self.token()))?;
         self.schedule(&[Item::TopResumedChange {
             token: self.token(),
             on_top: true,

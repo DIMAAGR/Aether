@@ -1,6 +1,7 @@
 //! r1 `Intent.writeToParcel` for launcher and provider queries:
 //! action, type, identifier, flags, package, component and categories.
-//! Data URIs, source bounds, selectors, clip data, extras and original
+//! Only private Activity delivery may relay an opaque extras Bundle.
+//! Data URIs, source bounds, selectors, clip data and original
 //! intents are refused as unsupported rather than skipped.
 use crate::subsystems::android::binder::{
     bundle,
@@ -21,6 +22,7 @@ pub(crate) struct Intent {
     /// `mCategories`, an `ArraySet`: written in `String.hashCode` order.
     pub(crate) categories: Vec<String>,
     pub(crate) content_user_hint: i32,
+    pub(crate) extras: Option<bundle::PrivateExtras>,
 }
 
 fn unsupported() -> io::Error {
@@ -36,6 +38,22 @@ fn none(reader: &mut Reader<'_>, absent: i32) -> io::Result<()> {
 
 impl Intent {
     pub(crate) fn read(reader: &mut Reader<'_>) -> io::Result<Self> {
+        let intent = Self::read_fields(reader)?;
+        none(reader, -1)?; // extras
+        none(reader, 0)?; // originalIntent
+        Ok(intent)
+    }
+
+    /// The caller must enforce same-process delivery and reject any extra
+    /// Binder objects in the enclosing transaction.
+    pub(crate) fn read_private(reader: &mut Reader<'_>) -> io::Result<Self> {
+        let mut intent = Self::read_fields(reader)?;
+        intent.extras = bundle::PrivateExtras::read(reader)?;
+        none(reader, 0)?; // originalIntent
+        Ok(intent)
+    }
+
+    fn read_fields(reader: &mut Reader<'_>) -> io::Result<Self> {
         let action = reader.string8()?;
         none(reader, 0)?; // Uri.writeToParcel(null)
         let mime_type = reader.string8()?;
@@ -62,9 +80,8 @@ impl Intent {
         none(reader, 0)?; // selector
         none(reader, 0)?; // clipData
         let content_user_hint = reader.i32()?;
-        none(reader, -1)?; // extras
-        none(reader, 0)?; // originalIntent
         Ok(Self {
+            extras: None,
             action,
             mime_type,
             identifier,
@@ -99,18 +116,54 @@ impl Intent {
         for category in categories {
             writer.string8(Some(category));
         }
-        writer
-            .i32(0)
-            .i32(0)
-            .i32(self.content_user_hint)
-            .i32(-1)
-            .i32(0);
+        writer.i32(0).i32(0).i32(self.content_user_hint);
+        if let Some(extras) = &self.extras {
+            extras.write(writer);
+        } else {
+            writer.i32(-1);
+        }
+        writer.i32(0);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_extras_preserve_the_bundle_only_on_the_relay_path() {
+        let mut w = Writer::default();
+        Intent::default().write(&mut w);
+        w.bytes.truncate(w.bytes.len() - 8);
+        let start = w.bytes.len();
+        // One VAL_LIST containing an integer. Keep the parcelled form even
+        // for types the settings provider does not decode.
+        w.i32(32)
+            .i32(0x4c444e42)
+            .i32(1)
+            .string("a")
+            .i32(11)
+            .i32(12)
+            .i32(1)
+            .i32(1)
+            .i32(42)
+            .i32(0);
+        let intent = Intent::read_private(&mut Reader::new(&w.bytes)).unwrap();
+        assert!(Intent::read(&mut Reader::new(&w.bytes)).is_err());
+        let mut out = Writer::default();
+        intent.write(&mut out);
+        assert_eq!(out.bytes, w.bytes);
+        for (at, value) in [(0, 31_i32), (0, 36), (4, 0), (8, 100), (40, 1)] {
+            let mut bad = w.bytes.clone();
+            bad[start + at..start + at + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(Intent::read_private(&mut Reader::new(&bad)).is_err());
+        }
+        w.bytes.truncate(start);
+        w.i32(0).i32(0);
+        let empty = Intent::read_private(&mut Reader::new(&w.bytes)).unwrap();
+        assert!(empty.extras.is_some());
+        assert!(Intent::read(&mut Reader::new(&w.bytes)).is_err());
+    }
 
     #[test]
     fn the_launcher_profile_never_silently_discards_uri_grant_inputs() {

@@ -1707,6 +1707,31 @@ fn activity_transfer_cannot_outlive_the_old_token_or_skip_finish() {
     assert!(owner.drained().is_err());
 }
 
+#[test]
+fn private_extras_leave_the_authority_on_launch() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    let mut bundle = Writer::default();
+    crate::android::binder::bundle::write(
+        &mut bundle,
+        vec![("x", crate::android::binder::bundle::Reply::Integer(42))],
+    );
+    let extras =
+        crate::android::binder::bundle::PrivateExtras::read(&mut Reader::new(&bundle.bytes))
+            .unwrap();
+    owner.start.launch.intent.extras = extras.clone();
+    assert!(owner.launch().is_ok());
+    assert!(owner.start.launch.intent.extras.is_none());
+    let sent = recorder.sent.borrow();
+    let parcel = &sent[0].2;
+    let items = transaction::read_schedule(&parcel.bytes).unwrap();
+    let Item::Launch(item) = &items[0] else {
+        panic!()
+    };
+    assert_eq!(item.intent.extras, extras);
+}
+
 fn calculator_plan() -> Start {
     let path = std::env::var_os("AETHER_LIST_APK").unwrap();
     let manifest = crate::android::package::inspect_file(std::path::Path::new(&path))
@@ -1729,6 +1754,110 @@ fn calculator_plan() -> Start {
     .unwrap();
     installed.manifest = manifest;
     plan
+}
+
+#[test]
+#[ignore = "requires the installed Calculator manifest"]
+fn private_extras_visit_only_the_same_app_after_draw() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    let package = owner.start.bind.package_name.clone();
+    for class in [
+        "org.fossify.math.activities.SettingsActivity",
+        "org.fossify.commons.activities.AboutActivity",
+    ] {
+        let mut offsets = Vec::new();
+        let mut w = Writer::default();
+        w.interface(ACTIVITY_TASK_MANAGER);
+        w.handle(&mut offsets, THREAD);
+        w.string(&package).i32(-1).i32(1);
+        let start = w.bytes.len();
+        Intent {
+            component: Some((package.clone(), class.into())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.bytes.truncate(w.bytes.len() - 8);
+        let at = w.bytes.len();
+        w.i32(32)
+            .i32(0x4c444e42)
+            .i32(1)
+            .string("a")
+            .i32(11)
+            .i32(12)
+            .i32(1)
+            .i32(1)
+            .i32(42)
+            .i32(0)
+            .i32(-1);
+        push_binder(&mut w, &mut offsets, ACTIVITY_TOKEN);
+        w.i32(-1).i32(-1).i32(0).i32(0).i32(0);
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &offsets,
+        };
+        let resolve = |owner: &ActivityAuthority<'_, Recorder>, call: &Call<'_>| {
+            let mut request = Reader::with_objects(call.parcel, call.objects);
+            request.interface(ACTIVITY_TASK_MANAGER).unwrap();
+            owner.private_launch(call, &mut request)
+        };
+        owner.window_drawn = false;
+        assert!(resolve(&owner, &call).is_err());
+        owner.window_drawn = true;
+        let projected = resolve(&owner, &call)
+            .unwrap_or_else(|Refusal::Exception(code, reason)| panic!("{class}: {code} {reason}"));
+        let mut delivered = Writer::default();
+        projected.intent.write(&mut delivered);
+        assert_eq!(delivered.bytes, w.bytes[start..at + 44]);
+        let nested = [offsets[0], at as u64 + 12, offsets[1]];
+        assert!(
+            resolve(
+                &owner,
+                &Call {
+                    objects: &nested,
+                    ..call
+                }
+            )
+            .is_err()
+        );
+        let mut grant = w.bytes.clone();
+        grant[start + 16] = 1;
+        assert!(
+            resolve(
+                &owner,
+                &Call {
+                    parcel: &grant,
+                    ..call
+                }
+            )
+            .is_err()
+        );
+        let mut large = w.bytes.clone();
+        let pad = (crate::android::binder::MAX_PARCEL - large.len()) & !3;
+        large.splice(at + 40..at + 40, vec![0; pad]);
+        large[at..at + 4].copy_from_slice(&(32 + pad as i32).to_le_bytes());
+        let shifted = [offsets[0], offsets[1] + pad as u64];
+        assert!(
+            resolve(
+                &owner,
+                &Call {
+                    parcel: &large,
+                    objects: &shifted,
+                    ..call
+                }
+            )
+            .is_err()
+        );
+        assert!(recorder.sent.borrow().is_empty() && owner.window_drawn);
+    }
 }
 
 #[test]

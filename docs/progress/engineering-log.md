@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Carry same process Activity extras and project declared menu destinations (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Implemented bounded same-process extras relay and explicit ActivityInfo projection for Settings and About. Real-manifest controls passed. 790 unit tests passed, 24 ignored, both Clippy profiles passed. No full functional validation yet.
+
 ### AET-154 · Expand the static APK and service inventory (20/12/2026)
 
 [Evidence](../../tasks/evidencias/154/catalogo.md). Five authenticated inputs were inspected. The nine-column APK inventory cites 54 distinct services alongside the preserved historical matrix. Three local controls passed and regeneration was byte-identical. Functional admission and execution are pending.

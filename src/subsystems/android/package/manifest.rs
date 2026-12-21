@@ -109,9 +109,8 @@ pub(super) struct Declared {
     /// Export policy belongs to the alias, theme and launch policy to
     /// its earlier, direct target. Keep only the selected pair.
     pub(super) launcher_alias: Option<(Vec<Attribute>, Vec<Attribute>)>,
-    /// Indices into activity_declarations. Only name + exported=false,
-    /// without children, so all other policy comes from the application.
-    pub(super) private_leaves: Vec<usize>,
+    /// Direct activities by declaration index. Explicit resolution only.
+    pub(super) explicit_activities: Vec<(usize, Vec<Attribute>)>,
     /// The last `<supports-screens>`: r1 overwrites on each one.
     pub(super) supports_screens: Option<Vec<Attribute>>,
     /// Every `<profileable>` under `<application>`; r1 combines them.
@@ -224,6 +223,7 @@ fn parse_as(
     let mut activity: Option<ActivityDeclaration> = None;
     let mut activity_is_launcher = false;
     let mut launcher_attrs = None;
+    let mut explicit_attrs = None;
     // Borrow candidates from the parsed AXML only until launcher selection.
     let mut targets: Vec<&[Attribute]> = Vec::new();
     let mut seen_filter = false;
@@ -272,6 +272,20 @@ fn parse_as(
                     }
                 }
                 if activity.is_some() {
+                    // A simple intent filter does not change ActivityInfo for
+                    // an explicit component. No URI matching or implicit routing.
+                    let simple = match (stack.len(), parent, name.as_str()) {
+                        (3, Some("activity"), "intent-filter") => {
+                            !seen_filter && attributes.is_empty()
+                        }
+                        (4, Some("intent-filter"), "action" | "category") => {
+                            attributes.len() == 1 && string(attributes, NAME).is_some()
+                        }
+                        _ => false,
+                    };
+                    if !simple {
+                        explicit_attrs = None;
+                    }
                     let plain = match (stack.len(), parent, name.as_str()) {
                         (3, Some("activity" | "activity-alias"), "intent-filter")
                             if !seen_filter =>
@@ -427,6 +441,7 @@ fn parse_as(
                         });
                         activity_is_launcher = false;
                         launcher_attrs = Some(attributes);
+                        explicit_attrs = Some(attributes);
                         seen_filter = false;
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
@@ -478,20 +493,21 @@ fn parse_as(
                                 }
                             }
                             if !declaration.is_alias
+                                && !activity_is_launcher
+                                && let Some(attrs) = explicit_attrs
+                                && matches!(find(attrs, EXPORTED), Some(Value::Bool(_)))
+                            {
+                                manifest
+                                    .declared
+                                    .explicit_activities
+                                    .push((manifest.activity_declarations.len(), attrs.clone()));
+                            }
+                            if !declaration.is_alias
                                 && !seen_filter
                                 && let Some(attrs) = launcher_attrs
+                                && manifest.launcher_activity.is_none()
                             {
-                                if attrs.len() == 2
-                                    && matches!(find(attrs, EXPORTED), Some(Value::Bool(false)))
-                                {
-                                    manifest
-                                        .declared
-                                        .private_leaves
-                                        .push(manifest.activity_declarations.len());
-                                }
-                                if manifest.launcher_activity.is_none() {
-                                    targets.push(attrs);
-                                }
+                                targets.push(attrs);
                             }
                             manifest.activity_declarations.push(declaration);
                         }
@@ -674,13 +690,17 @@ mod tests {
         S(&'static str),
         B(bool),
         R(u32),
+        I(u32),
     }
 
     // A tree element: name, android: attributes, children.
     struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
 
-    const IDS: [(&str, u32); 12] = [
+    const IDS: [(&str, u32); 15] = [
         ("theme", 0x0101_0000),
+        ("label", 0x0101_0001),
+        ("configChanges", 0x0101_001f),
+        ("parentActivityName", 0x0101_03a7),
         ("icon", 0x0101_0002),
         ("exported", 0x0101_0010),
         ("name", 0x0101_0003),
@@ -739,6 +759,7 @@ mod tests {
                         (i, 0x03, i)
                     }
                     V::R(id) => (u32::MAX, 0x01, *id),
+                    V::I(n) => (u32::MAX, 0x10, *n),
                     V::B(b) => (u32::MAX, 0x12, if *b { u32::MAX } else { 0 }),
                 };
                 attrs.push((ns, key, raw, kind, data));
@@ -1099,9 +1120,54 @@ mod tests {
         disabled.1.push(("enabled", V::B(false)));
         let mut complex = leaf();
         complex.2.push(E("meta-data", vec![], vec![]));
-        let mut public = leaf();
-        public.1[1].1 = V::B(true);
-        for entry in [disabled, complex, public] {
+        for entry in [disabled, complex] {
+            assert!(project(vec![entry]).is_err());
+        }
+        let direct = || {
+            E(
+                "activity",
+                vec![
+                    ("name", V::S(".Main")),
+                    ("exported", V::B(true)),
+                    ("label", V::R(7)),
+                    ("parentActivityName", V::S(".Home")),
+                    ("configChanges", V::I(0x80)),
+                ],
+                vec![E(
+                    "intent-filter",
+                    vec![],
+                    vec![
+                        E(
+                            "action",
+                            vec![(
+                                "name",
+                                V::S("android.intent.action.APPLICATION_PREFERENCES"),
+                            )],
+                            vec![],
+                        ),
+                        E(
+                            "category",
+                            vec![("name", V::S("android.intent.category.DEFAULT"))],
+                            vec![],
+                        ),
+                    ],
+                )],
+            )
+        };
+        let info = project(vec![direct()]).unwrap().unwrap();
+        assert!(info.component.exported);
+        assert_eq!(info.component.item.label_res, 7);
+        assert_eq!(info.parent_activity_name.as_deref(), Some("dev.calc.Home"));
+        assert_eq!(info.config_changes, 0x83);
+        let mut foreign_process = direct();
+        foreign_process.1.push(("process", V::S(":other")));
+        let mut custom = direct();
+        custom.2.push(E("meta-data", vec![], vec![]));
+        let mut multi_filter = direct();
+        multi_filter.2.push(E("intent-filter", vec![], vec![]));
+        let mut uri = direct();
+        uri.2[0].2.push(E("data", vec![], vec![]));
+        for entry in [foreign_process, custom, multi_filter, uri] {
             assert!(project(vec![entry]).is_err());
         }
     }
