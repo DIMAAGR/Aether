@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-157 · Targeted architectural review (20/12/2026)
+
+[Evidence](../../tasks/evidencias/157/qualidade-c.md). Static review connected eleven opportunities and seven capability lifecycles to current owners, concrete sources and regression requirements. Prioritize installation identity and consistency of Binder publication and dispatch. No production refactoring or runtime validation was performed.
+
 ### AET-146 · Memory accounting and scale plan (20/12/2026)
 
 [Evidence](../../tasks/evidencias/146/memoria-build90.md). Reviewed the existing bench sampling, shared-resource heuristic and process generation risks. Planned paired progressive scale cases and explicit missing metrics with Dashboard. Six offline controls passed in 224750.PN73AIWi. No benchmark or scale-capacity claim.

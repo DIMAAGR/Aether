@@ -363,6 +363,7 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 ## Critérios de conclusão
 
 - [ ] Tabela de oportunidades completa nos cinco pilares, com os dez campos.
+  - [Recorte da investigação C, 20/12](evidencias/157/qualidade-c.md). Onze oportunidades nos cinco pilares e sete capacidades analisadas pelo QGK. A auditoria integral e as provas de cada refatoração permanecem pendentes.
 - [ ] Q1 a Q3 implementados com testes e sem custo adicional medido.
 - [ ] Nenhum literal de digest fora de lock ou de `const` tipada. Nenhuma variável de teste no caminho público.
 - [ ] Princípios no RULES e no ADR 082, e decisões novas registradas.
