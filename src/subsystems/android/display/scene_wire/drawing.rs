@@ -103,10 +103,11 @@ pub(in crate::subsystems::android::display) fn control(r: &mut Reader<'_>) -> io
 pub(in crate::subsystems::android::display) enum Synchronous {
     Empty,
     Opacity(LayerId, bool),
+    Complete { listener: u32, callback: i64 },
 }
 
 // r1 ISurfaceComposer::setTransactionState. No display, input, wakeup,
-// timing, cache or listener effects. The apply token is borrowed only.
+// timing or cache effects. The apply token is borrowed only.
 pub(in crate::subsystems::android::display) fn synchronous(
     r: &mut Reader<'_>,
 ) -> io::Result<Synchronous> {
@@ -155,26 +156,30 @@ pub(in crate::subsystems::android::display) fn synchronous(
     }
     expect(r, 1)?;
     empty(r)?;
-    match r.i32()? {
-        0 => empty(r)?,
+    let request = match r.i32()? {
+        0 => {
+            empty(r)?;
+            Synchronous::Empty
+        }
         1 => {
             expect(r, 1)?;
-            r.handle()?;
+            let listener = r.handle()?;
             expect(r, 1)?;
             expect(r, 1)?;
-            r.i64()?;
-            let kind = r.i32()?;
-            eprintln!("surfaceflinger: synchronous transaction callback kind={kind}");
-            return Err(unsupported());
+            let callback = r.i64()?;
+            if listener == 0 || callback <= 0 || r.i32()? != 0 {
+                return Err(unsupported());
+            }
+            Synchronous::Complete { listener, callback }
         }
         _ => return Err(unsupported()),
-    }
+    };
     r.i64()?;
     empty(r)?;
     if !r.is_empty() {
         return Err(invalid());
     }
-    Ok(Synchronous::Empty)
+    Ok(request)
 }
 
 fn drawing_fields(r: &mut Reader<'_>) -> io::Result<(i32, i32)> {
@@ -426,6 +431,42 @@ mod tests {
             bytes[offset..offset + 4]
                 .copy_from_slice(&(if offset == 64 { 0i32 } else { 2 }).to_le_bytes());
             assert!(parse(&bytes).is_err(), "{offset}");
+        }
+        w.i32(0);
+        assert!(parse(&w.bytes).is_err());
+    }
+
+    #[test]
+    fn a_surface_free_completion_is_not_a_commit_or_a_display_receipt() {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.i32(44).i64(-1).i32(0).i64(0).i32(0).i64(-1).i64(0);
+        w.i32(0).i32(0).i32(0).handle(&mut offsets, 4);
+        w.i32(0)
+            .i32(0)
+            .i64(0)
+            .i32(1)
+            .i32(0)
+            .i32(1)
+            .i32(1)
+            .handle(&mut offsets, 5);
+        w.i32(1).i32(1).i64(73).i32(0).i64(42).i32(0);
+        let parse = |bytes: &[u8]| synchronous(&mut Reader::with_objects(bytes, &offsets));
+        assert_eq!(
+            parse(&w.bytes).unwrap(),
+            Synchronous::Complete {
+                listener: 5,
+                callback: 73
+            }
+        );
+        assert!(synchronous(&mut Reader::with_objects(&w.bytes, &offsets[..1])).is_err());
+        for n in 0..w.bytes.len() {
+            assert!(parse(&w.bytes[..n]).is_err());
+        }
+        for (offset, value) in [(124, 0i32), (144, 2), (152, 0), (160, 1)] {
+            let mut invalid = w.bytes.clone();
+            invalid[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(parse(&invalid).is_err());
         }
         w.i32(0);
         assert!(parse(&w.bytes).is_err());

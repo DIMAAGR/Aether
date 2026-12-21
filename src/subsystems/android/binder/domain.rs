@@ -1015,6 +1015,20 @@ impl Authority {
         if !storage && !activity_peers(endpoint.principal, target.principal) {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        // Hosted ISurfaceComposer::setTransactionState. In the supported
+        // two-object synchronous forms the last object is the producer's
+        // own listener or apply token. Check before transfer turns either
+        // local exports or forwarded references into destination handles.
+        if self.hosted_windows.is_some()
+            && window_peers(self.hosted_windows, endpoint.principal, target.principal)
+            && node.binder == 3
+            && code == 8
+            && flags & super::parcel::ONE_WAY == 0
+            && let [_, last] = parcel.offsets.as_slice()
+            && !parcel.local_export(*last)
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         source.window_add = window_add(
             self.hosted_windows,
             endpoint.principal,

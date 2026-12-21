@@ -736,6 +736,23 @@ impl SurfaceFlinger<'_> {
             })?;
             return match request {
                 Synchronous::Empty if call.objects.len() == 1 => Ok(()),
+                Synchronous::Complete { listener, callback } if call.objects.len() == 2 => {
+                    // r1 TransactionCallbackInvoker::addEmptyTransaction.
+                    // No layer was latched, so this supplies no present fence.
+                    let stats = unlatched_stats(&scene_wire::Completion {
+                        listener,
+                        callback,
+                        surfaces: Vec::new(),
+                    });
+                    self.binder
+                        .notify_parcel(listener, 1, stats)
+                        .map_err(|error| {
+                            eprintln!("surfaceflinger: empty completion failed {error}");
+                            -1
+                        })?;
+                    eprintln!("surfaceflinger: completed bufferless transaction layers=0");
+                    Ok(())
+                }
                 Synchronous::Opacity(id, opaque)
                     if call.objects.len() == 2
                         && self.windows.scene().may_submit(id, call.uid, call.pid)
@@ -1433,6 +1450,28 @@ fn unlatched_stats(group: &scene_wire::Completion) -> Parcel {
             .i64(0); // ReleaseCallbackId::INVALID_ID
     }
     Parcel::new(w.bytes, offsets)
+}
+
+#[test]
+fn empty_completion_names_no_layer_or_fence() {
+    let parcel = unlatched_stats(&scene_wire::Completion {
+        listener: 4,
+        callback: 73,
+        surfaces: Vec::new(),
+    });
+    assert!(parcel.offsets.is_empty());
+    let mut r = Reader::new(&parcel.bytes);
+    r.interface("android.gui.ITransactionComposerListener")
+        .unwrap();
+    for _ in 0..5 {
+        assert_eq!(r.i32().unwrap(), 1);
+    }
+    assert_eq!(r.i64().unwrap(), 73);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i64().unwrap(), -1);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert!(r.is_empty());
 }
 
 #[test]
