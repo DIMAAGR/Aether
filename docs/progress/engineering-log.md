@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-156 static single-owner oracle](../../tasks/156-binder-jni-canonico.md#recorte-c-de-2112--oráculo-estático-entre-integrações-do-mesmo-papel). Four owned ARM64 16 KiB ELF controls passed for same-role providers, denied cross-role imports, versioned-name and internal overlaps, neutral JNI entrypoints, missing or invalid inputs. Real three-role audit exit0, 28 lines byte-identical to previous inventory, 0 strong overlaps/unresolved, 79 weak overlaps. Runtime registration inventory pending.
+
 - 2026-12-21 · [AET-147 E4/R6c/G7.5b](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--sessões-próprias-e4-r6c-e-g75b-no-painel-planejamento). Dashboard reads three pinned historical headless lots by case and generation, complete Binder summaries 1508/1495/1489 calls, 42 workers each and drain 219.223/260.182/213.358 ms, wire absent/6/8. 25 library and 15 UI tests passed, 3 ignored, Clippy/release passed. Actual textual reads and 55×25 compact PTY passed, prior Counter Q preserved.
 
 - 2026-12-21 · [AET-157 adapter initialization inputs](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--entradas-runtime-na-inicialização-do-adaptador-planejamento-2112). Read-only Python audit of real module import observed two checkout test inputs in hosted mode and 12 in LAB, matching repeated observation. Hosted exception checks and path/write controls 2/2; runtime boot and dependency direction still open.

@@ -262,7 +262,7 @@ O resultado são 7 threads do SystemServer mortas em todo caso com SystemServer,
 
 | Teste | Garante | Estado |
 |---|---|---|
-| `single_owner.py` | Um único dono por símbolo exportado em cada papel (ADR 080) | Existe (AET-156) |
+| `single_owner.py` | Um único dono estático candidato por símbolo exportado em cada papel (ADR 080) | [Recorte AET-156](156-binder-jni-canonico.md#recorte-c-de-2112--oráculo-estático-entre-integrações-do-mesmo-papel), quatro controles ELF, duplicatas internas/nomes versionados e imports entre papéis; inventário real igual |
 | `android::runtime` (unitários) | Cada integração tem digest, caminho e linha RX/RELRO admitida | Existe (AET-156) |
 | Produção sem `tests/` | Nenhum `include_str!`, `#[path]` ou caminho de `tests/` em `src`, com lista de exceções que só diminui | [Recorte C](evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção): dep-info real default 3/keystore 40 com lock e controles 2/2, revalidado após E6/E4/R6c (21/12 06:25). [Importação runtime](evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--entradas-runtime-na-inicialização-do-adaptador-planejamento-2112) hosted 2/LAB12, controles2/2; boot inteiro, direção e migração Q3 pendentes |
 | Direção das dependências | Sem import proibido entre pilares (RULES) | A criar |

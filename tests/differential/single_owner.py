@@ -3,7 +3,8 @@
 
 For every Aether-built library a production process role publishes, list the
 exported dynamic symbols that an original library of the same profile also
-exports. Bionic binds an import to the first definition in the global group,
+exports, or another Aether integration of the same role exports strongly.
+Bionic binds an import to the first definition in the global group,
 so two exported definitions of one symbol give the process two owners of the
 state behind it (the AET-153 crash). Exit 1 when any production role has an
 overlap, unless --baseline only records the current state.
@@ -13,8 +14,10 @@ role publishes must resolve to an original library or to a library of the same
 role. Removing a definition the pinned SystemServer JNI still imports
 (binderFrameworkEnv on build 51) fails here, before any session.
 
-Internal-linkage copies (.inc files) are invisible here; the run-time native
-registration inventory covers them.
+Versioned symbols are compared by base name as conservative candidates;
+this does not resolve the actual linker namespace or ABI. Internal-linkage
+copies (.inc files) are invisible here; the run-time registration inventory
+is still required.
 """
 import argparse
 import json
@@ -67,25 +70,28 @@ CONSUMERS = {
 }
 
 
+def nm_output(nm, library, *flags):
+    try:
+        return subprocess.run([nm, "-D", *flags, library], check=True,
+                              capture_output=True, text=True).stdout
+    except subprocess.CalledProcessError as error:
+        sys.stderr.write(error.stderr or "")
+        raise
+
+
+def base(symbol):
+    return symbol.split("@", 1)[0]
+
+
 def symbols(nm, library, *flags):
-    output = subprocess.run(
-        [nm, "-D", *flags, "--format=just-symbols", library],
-        check=True, capture_output=True, text=True,
-    ).stdout
-    return {line.split("@")[0] for line in output.split()}
+    return {base(line) for line in nm_output(nm, library, *flags, "--format=just-symbols").split()}
 
 
 def strong_imports(nm, library):
-    output = subprocess.run(
-        [nm, "-D", "--undefined-only", library],
-        check=True, capture_output=True, text=True,
-    ).stdout
+    output = nm_output(nm, library, "--undefined-only")
     # Weak imports ("w"/"v") may stay unresolved by design.
-    return {
-        line.split()[-1].split("@")[0]
-        for line in output.splitlines()
-        if line.split() and line.split()[0] == "U"
-    }
+    return {base(fields[-1]) for line in output.splitlines()
+            if (fields := line.split()) and fields[0] == "U"}
 
 
 def strong(nm, library):
@@ -94,22 +100,17 @@ def strong(nm, library):
     Weak and unique symbols (template instances, typeinfo, inline statics) are
     bound by Bionic to their first definition, so they never get two owners.
     """
-    output = subprocess.run(
-        [nm, "-D", "--defined-only", library], check=True, capture_output=True, text=True,
-    ).stdout
-    return {fields[2] for fields in (line.split() for line in output.splitlines())
-            if len(fields) == 3 and fields[1] in "TDBR" and fields[2] not in NEUTRAL}
+    output = nm_output(nm, library, "--defined-only")
+    return {base(fields[2]) for line in output.splitlines()
+            if len(fields := line.split()) == 3 and fields[1] in "TDBR"
+            and base(fields[2]) not in NEUTRAL}
 
 
 def exported(nm, library):
-    output = subprocess.run(
-        [nm, "-D", "--defined-only", "--format=just-symbols", library],
-        check=True, capture_output=True, text=True,
-    ).stdout
-    return {line for line in output.split() if line not in NEUTRAL}
+    return symbols(nm, library, "--defined-only") - NEUTRAL
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--nm", type=Path, required=True, help="llvm-nm of the pinned NDK")
     parser.add_argument("--root", type=Path, default=Path("."), help="repository root")
@@ -117,24 +118,29 @@ def main():
     parser.add_argument("--resolve", type=Path, action="append", default=[],
                         help="extra directory of original libraries for import closure (bionic, ART)")
     parser.add_argument("--baseline", action="store_true", help="record without failing")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    originals = {}
-    for library in sorted(args.system.glob("*.so")):
-        if library.name.startswith("libaether_"):
-            continue
-        try:
-            originals[library.name] = exported(args.nm, library)
-        except subprocess.CalledProcessError:
-            continue
+    integrations = {(args.root / name).resolve() for role, names in ROLES.items()
+                    for name in names + CONSUMERS[role]}
 
-    resolvable = set().union(*originals.values()) if originals else set()
+    def original(library):
+        resolved = library.resolve()
+        return (not library.name.startswith("libaether_")
+                and not resolved.name.startswith("libaether_") and resolved not in integrations)
+
+    for directory in (args.system, *args.resolve):
+        if not directory.is_dir():
+            parser.error(f"missing reference directory: {directory}")
+    originals = {library.name: exported(args.nm, library)
+                 for library in sorted(args.system.glob("*.so")) if original(library)}
+    if not originals:
+        parser.error("no original libraries in the system profile")
+
+    resolvable = set().union(*originals.values())
     for directory in args.resolve:
         for library in sorted(directory.rglob("*.so")):
-            try:
+            if original(library):
                 resolvable |= symbols(args.nm, library, "--defined-only")
-            except subprocess.CalledProcessError:
-                continue
 
     failed = False
     for role, names in ROLES.items():
@@ -150,6 +156,8 @@ def main():
                 "unresolved": len(missing),
                 "sample": missing[:5],
             }, sort_keys=True))
+        strong_definitions = {path: strong(args.nm, path) for path in present
+                              if str(path.relative_to(args.root)) in names}
         for name in names:
             path = args.root / name
             if not path.is_file():
@@ -157,12 +165,15 @@ def main():
                 failed = True
                 continue
             own = exported(args.nm, path)
-            owned = strong(args.nm, path)
+            owned = strong_definitions[path]
             owners = {
                 original: sorted(owned & symbols)
                 for original, symbols in originals.items()
                 if owned & symbols
             }
+            owners.update({"role:" + str(other.relative_to(args.root)): sorted(owned & definitions)
+                           for other, definitions in strong_definitions.items()
+                           if other != path and owned & definitions})
             count = sum(len(v) for v in owners.values())
             weak = sum(len((own - owned) & symbols) for symbols in originals.values())
             failed |= count > 0
