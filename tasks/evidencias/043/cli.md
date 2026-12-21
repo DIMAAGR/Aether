@@ -276,3 +276,16 @@ Lote 20261221-135328-f575fb965f, 105306.BRdeqiFC. Mac ARM64 de 8 GB, mesmo perfi
 | 97 | 5 | 2353,99 | 3017,35 | 2519,73 | 5290,17 | 5290,17 | 50,82 |
 
 Mediana +173,16 ms (+7,4%). Manter a última execução. Ela gastou 700,54 ms em preparação e 2014,47 ms em serviços antes do spawn, ante 353–394 ms em serviços nas demais do build 97. O host registrou 30208 swapouts nessa janela de medição (inclui repouso), zero nas demais. A leitura inicial do compressor foi 3030 MiB. Não há resolução temporal para atribuir a demora ao swap. A variação começa antes do ajuste do worker e o limite já era maior em ambas as versões. Repetir sob pressão Normal na etapa de desempenho, sem descartar valores extremos. Não há equivalência demonstrada.
+
+### Calculator · builds 100 e 101 no QuickCore · 21/12/2026
+
+Mac ARM64, 8 GiB, alimentação externa, limite herdado 1048575. CLI release, versão 10 do pacote org.fossify.math no volume legado. Sem aquecimento artificial. Sufixos de run-20261221- do evidence-run. A primeira série do 101 com `run org.fossify.math --regime quickcore --bench --repeat 5` (123041.uBwTEU7q) teve 5/5 válidas, mínimo 2107,61 ms, média 2681,64, mediana 2543,48, p95 e máximo 3648,41. A publicação do launcher pelo usuário ocorreu no mesmo minuto. Conservar essa série separada.
+
+Comparação posterior pelo mesmo comando sem --repeat, alternando processos de release do 100 (4e972b66) e 101 (accbc9bb), com os mesmos dados. Referência recompilada em cópia temporária de git archive, CARGO_MANIFEST_DIR da árvore original para os insumos do runtime. Descartada 123217.paCBnGPF com SIGABRT de rust-objcopy por libLLVM ausente. Compilação limpa 123324.eSXD7oHF com lib da toolchain no ambiente do compilador. Ordem 100,101,101,100,100,101,101,100,100,101. Evidências 123427.lJyOzhKY, 123441.xzFPXVdd, 123454.gjsgJSZ6, 123506.fFYpl8CY, 123519.nu3cQaN5, 123532.VxQN0rmH, 123545.z57cwInI, 123558.GobaE24y, 123610.rMae4B9w e 123623.UFqRRnyw. Dez saídas válidas, sem marcadores fatais nos fluxos, pressão inicial Normal e lowpowermode=0.
+
+| Build | Mínimo ms | Média ms | Mediana ms | p95 e máximo ms | Encerramento mediano ms | Pico mediano MiB | Repouso mediano MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 2068,03 | 2268,62 | 2159,67 | 2732,42 | 80,37 | 290,72 | 256,18 |
+| 101 | 2100,19 | 2197,24 | 2134,58 | 2349,31 | 81,89 | 283,65 | 248,68 |
+
+A diferença observada de 25,09 ms na mediana (1,16%) é pequena diante da dispersão. Cinco observações por versão fazem o p95 coincidir com o máximo. A mediana da preparação passou de 250,19 para 247,26 ms. A abertura de um volume já preparado não mede o benefício de antecipar trabalho da primeira execução para o instalador. Medir esse caso separadamente em volumes novos. O tempo de repouso e o encerramento ficam fora da medida CLI até Metal.

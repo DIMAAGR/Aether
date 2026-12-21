@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · Calculator startup comparison (21/12/2026)
+
+[QuickCore, builds 100 and 101](../../tasks/evidencias/043/cli.md#calculator--builds-100-e-101-no-quickcore--21122026). Ten interleaved launches on the same prepared volume. Median CLI to Metal decreased from 2159.67 to 2134.58 ms. The difference is small relative to run variability. A separate five-run series on 101 measured 2543.48 ms. No first-install speedup established. The installed Calculator launcher passed signature and icon checks. [Two Dock actions](../../tasks/079-launcher-macos.md) remain open.
+
 ### M07 · Recoverable preparation and Dock ownership (21/12/2026)
 
 [Build 101](../../tasks/evidencias/062/cli-isolada-e-launcher.md) (0.13.1). Release CLI 122039.ClV6RJwx, dashboard 122137.pR6Hmhft and formatting 122148.kXpzlpjU passed. Five APKs retained their original digests and produced signed launchers with icons. An unavailable shared profile left the Calculator installed. QuickCore prepared it on launch and reopened the same volume. The bundle executable retained one regular Dock owner and closed cleanly. 19 focused tests passed, two ignored. Both Clippy configurations passed. Finder interaction, animation appearance, cross-regime use and performance remain unverified. An earlier lab build was interrupted by a host hibernation failure and excluded.

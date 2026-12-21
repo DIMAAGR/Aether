@@ -1,6 +1,6 @@
 # AET-079 — Gerar um launcher .app para um app instalado
 
-[Build 99 · pasta, launcher e separação da execução](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
+[Build 101 · pasta, ícone e lançamento pelo bundle](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
 
 **Estado** — Em andamento.
 **Dependências** — [AET-078](078-abertura-aet.md), [AET-033](033-entrada-e-foco.md).  
@@ -39,6 +39,15 @@ Distribuição do launcher, notarização e catálogo.
 ## Estratégia de testes
 
 Geração em diretório temporário, `codesign` e `plutil` automatizados. Dock e Spotlight por roteiro manual com evidência.
+
+### Regressões do Dock relatadas no build 101
+
+Em 21/12/2026 o mantenedor abriu a Calculator pelo launcher instalado. O bundle tinha assinatura válida, ícone e caminho da CLI de release. A execução em laboratório fechou pelo apresentador. Essa prova não cobriu os dois comandos abaixo.
+
+- **Reabrir.** Minimizar a janela e clicar novamente no ícone não a restaura. Verificar que o launcher encaminha a reabertura à própria sessão e que o apresentador restaura e focaliza a mesma janela, preservando o cálculo. Repetir com outro pacote aberto e conferir que não há nova sessão nem mudança de foco indevida.
+- **Encerrar.** O launcher exibe um aviso pedindo para fechar a janela. Trocar pelo pedido de fechamento ordenado no apresentador, aguardando retirada e revogação antes de encerrar o launcher. Cobrir janela minimizada, lançamento ainda sem quadro, comando repetido e sessão já encerrada. Não matar workers nem conceder controle por nome de processo ou pacote.
+
+Os relatos continuam abertos. A identidade do launcher e a propriedade da janela pertencem a processos diferentes no recorte atual.
 
 ## Riscos
 
