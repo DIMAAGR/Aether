@@ -41,3 +41,19 @@
 - Repetir a medição de consumo com o registro de entrada.
 - Rodar o teste PTY e a M00. Em 17/12/2026, depois do rebase sobre a 0.6.4+30, passaram os testes do Studio (19), do admin (35) e do dashboard (13 + 22), além do Clippy sem avisos e da formatação. Os testes de tela exigem `debug_assertions`, porque os nomes que procuram só existem com elas no GPUI 0.3. Em release, falham sem defeito do Studio.
 - Novo rebase sobre a `main` e incremento de versão no merge, que depende de autorização.
+
+## Segunda etapa · plano de 20/12/2026
+
+Pedido do mantenedor: ferramenta de engenharia para uso diário. Escopo por página, sobre o modelo da [AET-160](160-modelo-administrativo.md).
+
+- [ ] S1. Captura e regressão visual fora da tela, com o renderizador Metal real (`src/capture.rs`). Não abre janela nem pede permissão.
+- [ ] S2. Contraste, hierarquia e densidade. Texto secundário com contraste mínimo de 4,5:1 nos dois temas.
+- [ ] S3. Gráficos com leitura do ponto sob o cursor.
+- [ ] S4. Overview com estado atual, progresso por subtarefa, testes por build e última falha.
+- [ ] S5. Runtime com árvore de processos dos três regimes.
+- [ ] S6. Launch Bench: comparação entre regimes, fases, histórico e amostras inválidas.
+- [ ] S7. Graphics: janelas, camadas, quadros e recusas.
+- [ ] S8. QGK Inspector com serviços publicados e usados.
+- [ ] S9. Diagnostics: falhas por causa, app e build, comparação entre sessões e relatório.
+- [ ] S10. Builds: evolução por build.
+- [ ] S11. Consumo em repouso medido de novo e comparado com a [primeira medição](#consumo).

@@ -1,6 +1,8 @@
 //! Aether Studio. Observes and requests through `aether-admin`. It holds no
 //! runtime authority, and closing it stops no session.
 mod assets;
+#[cfg(test)]
+mod capture;
 mod collect;
 mod input;
 mod overlay;

@@ -13,3 +13,12 @@
 ## Uso
 
 Teclas 1 a 7 trocam de aba. Ctrl+P abre a paleta. g muda o agrupamento em Tests e Tasks. x pede a abertura do aplicativo selecionado em Apps. Na aba Runtime, Enter mostra os gates e os processos da sessão. As demais teclas da [AET-131](131-dashboard.md#uso-no-checkout) continuam iguais.
+
+## Segunda etapa · plano de 20/12/2026
+
+- [ ] S1. Sessões, regimes e ausência de medida iguais aos do Studio.
+- [ ] S2. Aba Runtime com serviços publicados e usados e com processos vivos sem diário.
+- [ ] S3. Aba Performance com resultados do `--bench` e quadros da sessão.
+- [ ] S4. Aba Tasks com subtarefas parciais e com implementação, validação e aceite separados.
+- [ ] S5. Falhas por causa em Logs.
+- [ ] S6. Terminal de 40 a 200 colunas, modos compacto, inline e textual, e PTY.

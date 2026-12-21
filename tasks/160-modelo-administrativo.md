@@ -14,3 +14,27 @@
 ## Entrega
 
 [interfaces/admin](../interfaces/admin). `journal.rs` e `commands.rs` vieram da TUI com o histórico preservado. `examples/summary.rs` imprime o que o modelo lê de um checkout, `examples/cost.rs` cronometra cada leitura e `examples/usage.rs` mede um processo.
+
+## Auditoria de 20/12/2026
+
+Branch fundida com `quickcore/aet-169` no build 92. O modelo lia só o diário do SystemServer. Fatos medidos no checkout principal, com 45 sessões recentes:
+
+| Sintoma | Causa |
+| --- | --- |
+| Sessão QuickCore aparece como "System only", "interrupted" e 0 B | O regime publica `activity.spawn`, `activity.reaped` e `session.core.collected`, sem `worker.*`. O estado e o pacote dependiam de `worker.*` e do lmkd. |
+| Runtime "running" por até 120 s depois do fim | Sem worker conhecido, a idade do diário decidia que a sessão estava viva. |
+| Execução sem `-l` invisível | A descoberta exigia `activation.jsonl`, que só existe com `-l`. |
+| `0`, `0 B` e `0 µs` onde nada foi medido | A soma de amostras ausentes virava zero. |
+| `--bench` sem histórico | O resultado só vai para o stdout. Nenhuma das 14485 execuções de evidence-run contém uma amostra completa. |
+| Ofertas Binder, primeiros usos, recibos de painel e marcas de início ignorados | `authority.stderr` e `preview.stdout` não tinham leitor. |
+
+## Subtarefas
+
+- [ ] S1. Sessões dos três regimes, com regime, pacote, resultado e ausência distinta de zero.
+- [ ] S2. Processos vivos pela árvore de `aether run`, sem depender do diário. Sessão `--no-evidence` aparece só como processo, sem alvo nem leitura de arquivo.
+- [ ] S3. Serviços Binder por sessão: publicado, consultado, usado, sem consumidor e procurado sem oferta.
+- [ ] S4. Resultados do `--bench`: leitura do texto, amostras inválidas com motivo, condições, percentis e comparação.
+- [ ] S5. Falhas agrupadas por causa, com a primeira falha fatal da sessão.
+- [ ] S6. Janelas, camadas, foco, quadros, painéis e transações recusadas.
+- [ ] S7. Evolução por build: testes, subtarefas concluídas, commits e resumo.
+- [ ] S8. Subtarefas com hierarquia, estado parcial e separação entre implementação, validação e aceite.
