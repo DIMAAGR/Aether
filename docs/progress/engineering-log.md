@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Coalesced headless retirement and URI integrity (21/12/2026)
+
+[Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1116i--retirada-coalescida-com-pedido-de-foco-obsoleto-2112): 147 display tests, three actual Parcel replays, both Clippy profiles, release build and new hosted result (`033735.OPtEexmc`, 1/1, 171.503 s). Three app PIDs and 42 reaped processes each. A coalesced passive window and obsolete focus request recur successfully; no focus/presentation grant. URI bucket content CRC invalid after all three setup sessions and valid after all three own app sessions. Earlier failed diagnostic preserved; maintenance and integrated regime checks pending.
+
 ### AET-168/AET-169 · AppSearch maintenance health replay (21/12/2026)
 
 [G11.14b](../../tasks/evidencias/169/hibrido-g11.md#g1114b--falha-assíncrona-de-manutenção-no-verificador-2112) 11/11 and three real managed-log replays (`033005.MGOjJRbX`, `033005.d4F0OwC2`). Each identifies one maintenance scheduling error from its own SystemServer PID alongside three existing captured boot errors. The directed AppSearch lifecycle case remains approved; the managed service-health comparison now reports the maintenance failure.

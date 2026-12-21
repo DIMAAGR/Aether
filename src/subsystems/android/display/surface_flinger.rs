@@ -104,6 +104,7 @@ pub(crate) fn serve(
         None
     };
     eprintln!("surfaceflinger: registered private session compositor");
+    let windows = WindowAuthority::new(preview.is_none());
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
         panel: Default::default(),
@@ -120,7 +121,7 @@ pub(crate) fn serve(
         listeners: BTreeMap::new(),
         tunnel_listeners: BTreeMap::new(),
         global_shadow: None,
-        windows: WindowAuthority::default(),
+        windows,
         pending: BTreeMap::new(),
         input_owner: None,
         input_revoked: false,
@@ -886,7 +887,7 @@ impl SurfaceFlinger<'_> {
             &mut request,
             display,
             self.interactive_schedule,
-            self.preview.is_none(),
+            self.windows.headless(),
         )
         .inspect_err(|err| {
             eprintln!(

@@ -725,6 +725,7 @@ fn layer(
         id,
         Update {
             sink,
+            coalesced_historical_retirement: false,
             category,
             selection_strategy,
             priority: (what & FRAME_RATE_PRIORITY != 0).then_some(priority),
@@ -1547,6 +1548,110 @@ mod tests {
                 input_sink(&mut Reader::with_objects(&other, &offsets), screen(), true).is_err()
             );
         }
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical AppSearch coalesced retirement capture"]
+    fn historical_probe_coalesced_retirement_matches_the_actual_headless_reference() {
+        use super::super::window_focus::WindowFocus;
+        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_COALESCED_REFERENCE")
+            .expect("Activity capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("binder-capture id=20 dir=request "))
+            .unwrap();
+        let hex = line.split_once(" hex=").unwrap().1;
+        let slice = |start: usize, end: usize| {
+            (start * 2..end * 2)
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let mut wire = slice(240, 876);
+        let offsets = [340u64, 576];
+        for (offset, handle) in offsets.into_iter().zip([12, 13]) {
+            let mut writer = Writer::default();
+            writer.handle(&mut Vec::new(), handle);
+            let offset = offset as usize;
+            wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+        }
+        let mut reader = Reader::with_objects(&wire, &offsets);
+        let sink = input_sink(&mut reader, screen(), true).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!((sink.uid, sink.pid, sink.config), (10009, 86401, 29));
+        let mut focus_wire = slice(2372, 2572);
+        let mut writer = Writer::default();
+        writer.handle(&mut Vec::new(), 14);
+        focus_wire[12..40].copy_from_slice(&writer.bytes);
+        let mut reader = Reader::with_objects(&focus_wire, &[12]);
+        let mut request = focus_request(&mut reader).unwrap().unwrap();
+        assert!(reader.is_empty());
+        assert_eq!(request.name, sink.name);
+        let layer = LayerId::from_binder((1 << 32) + 87).unwrap();
+        let update = || {
+            (
+                layer,
+                Update {
+                    sink: Some(sink.clone()),
+                    ..Default::default()
+                },
+            )
+        };
+        let authority = WindowFocus::default();
+        let mut changes = vec![update()];
+        assert!(!authority.mark_coalesced_historical_retirement(
+            &request,
+            &mut changes,
+            &[],
+            false
+        ));
+        assert!(!authority.mark_coalesced_historical_retirement(
+            &request,
+            &mut [update(), update()],
+            &[],
+            true
+        ));
+        let name = request.name.clone();
+        request.name.push('x');
+        assert!(!authority.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        request.name = name;
+        request.token = Some(12);
+        assert!(!authority.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        request.token = None;
+        assert!(!authority.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        request.token = Some(14);
+        let pending = authority
+            .stage(
+                Focus {
+                    token: None,
+                    name: String::new(),
+                    timestamp: 1,
+                },
+                &[],
+                &[],
+                true,
+            )
+            .unwrap();
+        assert!(!pending.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        let window = InputWindow {
+            layer,
+            sink: sink.clone(),
+            inverse_scale: 1.,
+            can_occlude: false,
+            hidden: false,
+            alpha: 0.,
+            region: [0; 4],
+        };
+        assert!(!authority.mark_coalesced_historical_retirement(
+            &request,
+            &mut changes,
+            &[window],
+            true
+        ));
+        assert!(!changes[0].1.coalesced_historical_retirement);
+        assert!(authority.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        assert!(changes[0].1.coalesced_historical_retirement);
     }
 
     #[test]

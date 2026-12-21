@@ -1,9 +1,12 @@
 """Own variant fixture and lifecycle report controls, no Android process."""
 import re
 import runpy
+from pathlib import Path
+import struct
+import tempfile
 import unittest
 
-from appsearch_activity import CLIENT, EXPECTED, PIN, ROOT, report
+from appsearch_activity import CLIENT, EXPECTED, PIN, ROOT, URI_BUCKET, icing_crc, report, uri_bucket_state
 
 
 def transcript(pid, phase):
@@ -16,6 +19,33 @@ def transcript(pid, phase):
 
 
 class OwnAppSearchTest(unittest.TestCase):
+    def test_uri_bucket_integrity_without_changing_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Path(directory)
+            bucket = store / URI_BUCKET
+            self.assertEqual(uri_bucket_state(store), {"state": "absent"})
+            bucket.parent.mkdir(parents=True)
+            data = struct.pack("<ii", -1, -1)
+            fields = struct.pack("<IiiI", 0x8bbbe237, 4, 2, icing_crc(data))
+            valid = fields + struct.pack("<II", icing_crc(fields), 0) + data
+            bucket.write_bytes(valid)
+            self.assertEqual(uri_bucket_state(store)["state"], "valid")
+            changed = valid[:-1] + b"\x00"
+            bucket.write_bytes(changed)
+            state = uri_bucket_state(store)
+            self.assertEqual((state["state"], state["header_crc"], state["vector_crc"]), ("invalid", True, False))
+            self.assertEqual(bucket.read_bytes(), changed)
+            bucket.write_bytes(valid[:16] + b"\x00" * 4 + valid[20:])
+            self.assertFalse(uri_bucket_state(store)["header_crc"])
+            bucket.write_bytes(valid[:-1])
+            self.assertEqual(uri_bucket_state(store)["state"], "invalid")
+            bucket.unlink()
+            other = store / "other"
+            other.write_bytes(valid)
+            bucket.symlink_to(other)
+            with self.assertRaises(ValueError):
+                uri_bucket_state(store)
+
     def test_exact_own_variant_only_in_lab(self):
         script = ROOT / "tools/android_session/session.py"
         lab = runpy.run_path(str(script))["verify_activity"]

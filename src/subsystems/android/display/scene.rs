@@ -207,6 +207,12 @@ impl InputSink {
         }
     }
 
+    pub(super) fn historical_probe_passive(&self) -> bool {
+        self.historical_probe()
+            && self.config == 29
+            && matches!(self.endpoint, Endpoint::Passive { occlusion: 0, .. })
+    }
+
     fn requires_channel_retirement(&self) -> bool {
         match &self.endpoint {
             Endpoint::Passive {
@@ -393,6 +399,9 @@ pub(super) struct Update {
     pub(super) category: Option<(i32, bool)>,
     pub(super) selection_strategy: Option<i32>,
     pub(super) sink: Option<InputSink>,
+    // Set only by the headless focus authority for a coalesced first
+    // publication and retirement of the own historical probe.
+    pub(super) coalesced_historical_retirement: bool,
     pub(super) parent: Option<Option<LayerId>>,
     pub(super) z: Option<(i32, Option<LayerId>)>,
     pub(super) position: Option<[f32; 2]>,
@@ -1174,7 +1183,11 @@ impl Scene {
                 next.sink = None;
             }
             if let Some(sink) = update.sink {
+                let coalesced = update.coalesced_historical_retirement
+                    && next.sink.is_none()
+                    && sink.historical_probe_passive();
                 if sink.requires_channel_retirement()
+                    && !coalesced
                     && next
                         .sink
                         .as_ref()
@@ -1910,11 +1923,58 @@ mod tests {
         foreign.pid += 1;
         assert_eq!(scene.apply(1, update(foreign), display), Err(Error::Owner));
         scene.apply(1, update(passive.clone()), display).unwrap();
-        scene.apply(1, update(passive), display).unwrap();
+        scene.apply(1, update(passive.clone()), display).unwrap();
         assert!(!scene.may_submit(layer, 10009, 84));
         assert_eq!(scene.latch(layer, display), Err(Error::Owner));
         assert_eq!(scene.windows[0].region, [0; 4]);
         assert!(scene.windows[0].sink.endpoint.channel().is_none());
+        let next = scene
+            .create(
+                1,
+                Creation {
+                    name: "short historical Activity".into(),
+                    flags: BUFFER_STATE | HIDDEN,
+                    parent: Some(root),
+                    metadata: BTreeMap::from([
+                        (1, 10009u32.to_le_bytes().to_vec()),
+                        (6, 85u32.to_le_bytes().to_vec()),
+                    ]),
+                },
+            )
+            .unwrap();
+        let coalesced = |sink, marked| {
+            vec![(
+                next,
+                Update {
+                    sink: Some(sink),
+                    coalesced_historical_retirement: marked,
+                    hidden: Some(false),
+                    ..Default::default()
+                },
+            )]
+        };
+        assert_eq!(
+            scene.apply(1, coalesced(passive.clone(), true), display),
+            Err(Error::Owner)
+        );
+        let mut passive = passive;
+        passive.pid = 85;
+        assert_eq!(
+            scene.apply(1, coalesced(passive.clone(), false), display),
+            Err(Error::Owner)
+        );
+        scene.apply(1, coalesced(passive, true), display).unwrap();
+        assert!(!scene.may_submit(next, 10009, 85));
+        assert_eq!(scene.latch(next, display), Err(Error::Owner));
+        assert_eq!(
+            scene
+                .windows
+                .iter()
+                .find(|window| window.layer == next)
+                .unwrap()
+                .region,
+            [0; 4]
+        );
     }
 
     #[test]

@@ -96,6 +96,53 @@ fn matches(sink: &InputSink, token: u32) -> bool {
 }
 
 impl WindowFocus {
+    // WMS can coalesce a short historical Activity's first window update
+    // with its channel disposal. The remaining focus request has no channel
+    // to grant. This exact headless form carries lifetime metadata only.
+    pub(super) fn mark_coalesced_historical_retirement(
+        &self,
+        request: &Focus,
+        layers: &mut [(LayerId, Update)],
+        windows: &[InputWindow],
+        headless: bool,
+    ) -> bool {
+        let Some(token) = request.token else {
+            return false;
+        };
+        if !headless
+            || token == 0
+            || self.pending.is_some()
+            || self.active.is_some()
+            || windows.iter().any(|window| matches(&window.sink, token))
+            || layers.iter().any(|(_, update)| {
+                update
+                    .sink
+                    .as_ref()
+                    .is_some_and(|sink| matches(sink, token))
+            })
+        {
+            return false;
+        }
+        let mut candidates = layers.iter().enumerate().filter(|(_, (_, update))| {
+            update.sink.as_ref().is_some_and(|sink| {
+                sink.historical_probe_passive()
+                    && sink.name == request.name
+                    && !sink.endpoint.handles().contains(&token)
+            })
+        });
+        let Some((index, (layer, _))) = candidates.next() else {
+            return false;
+        };
+        if candidates.next().is_some()
+            || windows.iter().any(|window| window.layer == *layer)
+            || layers.iter().filter(|(id, _)| id == layer).count() != 1
+        {
+            return false;
+        }
+        layers[index].1.coalesced_historical_retirement = true;
+        true
+    }
+
     // Construct a candidate without changing the current display. The caller
     // installs it only after Scene::apply validates ownership and ancestry.
     pub(super) fn stage(

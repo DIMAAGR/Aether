@@ -2,12 +2,16 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import secrets
+import stat
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 from probe_apk import ROOT, SDK, batch, suite_store
 
@@ -26,6 +30,47 @@ EXPECTED = (ROOT / "tests/fixtures/activity-probe/events.expected").read_text().
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+URI_BUCKET = Path("data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.b")
+
+
+def icing_crc(data):
+    return zlib.crc32(data, 0xffffffff) ^ 0xffffffff
+
+
+def uri_bucket_state(store):
+    path = store / URI_BUCKET
+    require(path.resolve() == store.resolve() / URI_BUCKET, "unexpected URI bucket link")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return dict(state="absent")
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        require(stat.S_ISREG(info.st_mode), "URI bucket is not regular")
+        result = dict(state="invalid", bytes=info.st_size)
+        if not 24 <= info.st_size <= 1 << 20:
+            return result
+        header = source.read(24)
+        require(len(header) == 24, "URI bucket header changed during observation")
+        magic, element, count, vector_crc, header_crc, _ = struct.unpack("<IiiIII", header)
+        result.update(element_size=element, elements=count, header_crc=header_crc == icing_crc(header[:16]))
+        if magic != 0x8bbbe237 or element != 4 or count < 0 or 24 + count * element > info.st_size:
+            return result
+        data = source.read(count * element)
+        require(len(data) == count * element, "URI bucket shortened during observation")
+        result["vector_crc"] = vector_crc == icing_crc(data)
+        if result["header_crc"] and result["vector_crc"]:
+            result["state"] = "valid"
+        return result
+
+
+def observe_bucket(store, case, enabled):
+    if enabled:
+        observation = uri_bucket_state(store)
+        (case / "uri-bucket.json").write_text(json.dumps(observation, sort_keys=True) + "\n")
+        print(f"{case.name} URI bucket: {observation}")
 
 
 def report(text, pid, phase):
@@ -85,7 +130,7 @@ def reference(path):
     (path.parent / ".keep").write_text("AET-169 own ActivityProbe AppSearch reference\n")
 
 
-def hosted(path, store):
+def hosted(path, store, observe_uri=False):
     path.mkdir(mode=0o700)
     require(not store.exists(), "fresh variant volume expected")
     (path.parent / ".keep").write_text("AET-169 AppSearch hosted own fixture volume and phases\n")
@@ -95,6 +140,7 @@ def hosted(path, store):
                  "--install-activity", CLIENT, PIN]
     command(path / "provision", provision, FLAGS)
     initial = custody(store)
+    observe_bucket(store, path / "provision", observe_uri)
     secure = store / "data/system/users/0/settings_secure.xml"
     for n in range(3):
         previous = secure.read_bytes()
@@ -102,6 +148,7 @@ def hosted(path, store):
         command(setup, prepare_args(setup, store, CLIENT, PIN), FLAGS)
         require(custody(store) == initial and not (setup / "logs/activity-probe.stdout").exists(),
                 "prepare identity or unexpected app launch")
+        observe_bucket(store, setup, observe_uri)
         if previous == secure.read_bytes():
             break
     else:
@@ -115,6 +162,7 @@ def hosted(path, store):
                 "--window-manager-boundary", BOUNDARY, "--launch-mode", "direct", "--launch-activity", CLIENT, PIN]
         command(case, args, FLAGS)
         require(custody(store) == initial, "fixture volume owner changed")
+        observe_bucket(store, case, observe_uri)
         logs = case / "logs"
         CHECK(logs / "activation.jsonl", "normal", True, "direct")
         events = [json.loads(line) for line in (logs / "activation.jsonl").read_text().splitlines()]
@@ -130,10 +178,13 @@ def hosted(path, store):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("reference", "hosted"))
+    parser.add_argument("--observe-uri", action="store_true")
     args = parser.parse_args()
+    if args.observe_uri and args.mode != "hosted":
+        parser.error("URI bucket observation requires the own hosted volume")
     require(hashlib.sha256((CLIENT / "activity-probe.apk").read_bytes()).hexdigest() == PIN, "signed fixture differs")
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
     store = WORK / ("aet169-appsearch-volume-" + directory.name)
-    action = reference if args.mode == "reference" else lambda path: hosted(path, store)
+    action = reference if args.mode == "reference" else lambda path: hosted(path, store, args.observe_uri)
     case = batch.Case("appsearch-activity-" + args.mode, "AET-169", "Own ActivityProbe AppSearch reopen", action)
     sys.exit(batch.run([[case]], directory, workers=1))

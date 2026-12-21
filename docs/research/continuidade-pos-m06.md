@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 G11.13aa/G11.16i**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1116i--retirada-coalescida-com-pedido-de-foco-obsoleto-2112), 147/10 display, três replays, Clippy e release. Diagnóstico `032848.in3K9edD` falhou na phase1 por foco obsoleto; novo lote fixado `20261221-063736-1e86f6114d` `033735.OPtEexmc` 1/1, PIDs 87709/87762/87821, status 0 do mesmo Parcel coalescido phase1 id18, 42 recolhidos cada. CRC divergente nas preparações, válido em todas as três fases próprias. G11.7a planeja paridade declaração altitude do LAB; manutenção/visual pendentes.
+
 21/12 · **AET-168/AET-169 G11.14b**. [Saúde AppSearch](../../tasks/evidencias/169/hibrido-g11.md#g1114b--falha-assíncrona-de-manutenção-no-verificador-2112) 11/11 e replay `033005.d4F0OwC2` dos três PIDs, 4 falhas capturadas por fase: Altitude, NetworkStack, Tethering e manutenção. Sem invalidar o contrato local CRUD. Próximas provas: diagnóstico URI em curso, referência de componente/declaração altitude LAB.
 
 21/12 · **AET-146/AET-147 coleta FD em C**. [Resultado](../../tasks/evidencias/146/memoria-build90.md#recorte-c--coleta-de-fds-na-árvore-de-benchmark), 3/4/5 Rust `032437.aIgBD3jZ`, `032452.aXWj7Exj`, `032452.3axHJ1gi`, 7/6 Python e Clippy nos dois perfis. LISTFDS limitado, encarnação e ausência, máximo independente, cobertura e histórico de máquina preservados. G e painel pendentes.
