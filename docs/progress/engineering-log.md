@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · LaunchServices reopen (21/12/2026)
+
+[Launcher integration](../../tasks/079-launcher-macos.md) passed on macOS ARM64. A second open delivered one request to the original receiver (132524.lFxG1SFq). The AppKit fixture restored its original window, focus and synthetic content and deferred closure before presentation (132526.4u4BLlc0). Direct repeated request control passed (132534.W6Yt1Fcu). Physical Dock interaction with Calculator remains unverified.
+
 ### M07 · Incomplete desktop receipts (21/12/2026)
 
 [Build 103](../../tasks/074-instalacao-aet.md). CLI 132203.ym4t7plQ and dashboard 132218.w0IMyHlz built in release mode. Clippy 132153.7tUW1m0N and formatting 132216.88VBHozf passed. CLI listing 3/3 (132230.Tax7StJE), atomic installation 1/1 (132308.WVcFeThj). [Notes](../../tasks/076-execucao-instalada.md) 132307.MmVm1MHn preserved the prior inventory, distinguished missing admission from a malformed receipt and rejected launch. No integrated suite or M00. Website check 130707.GczLC2hd passed and the published data matched the local snapshot at gh-pages f3487f9b.

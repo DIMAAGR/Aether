@@ -62,3 +62,9 @@ Identidade de processo e Dock. Selo de assinatura. Ícones adaptativos e vetoria
 ## Referências
 
 [Aplicativos e modos de uso](../docs/architecture/aplicativos.md) · [AET-032](032-superficie-2d-macos.md)
+
+### Integração do launcher e da janela · 21/12/2026
+
+No macOS ARM64 com sessão gráfica, executar `python3 tasks/evidencias/079/reopen.py` e repetir com `--window`. O [controle](evidencias/079/reopen.py) compila o launcher Swift, assina um bundle temporário com identidade única e usa duas aberturas pelo LaunchServices. A primeira modalidade contou um receptor, um byte de reabertura e EOF (132524.lFxG1SFq). A segunda usou o apresentador AppKit de teste, minimizou, restaurou a mesma janela com foco e texto sintético 7 + 8 = 15, minimizou novamente e confirmou a chegada do pedido de encerramento antes do quadro (132526.4u4BLlc0). O controle direto com dois bytes também passou (132534.W6Yt1Fcu).
+
+O receptor substitui a CLI no teste e não apresenta um quadro Android. A prova de retirada real do Counter continua separada. Resta confirmar a interação física no Dock e a expressão real da Calculator. Nenhum incremento de build por instrumentação.
