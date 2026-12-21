@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare managed resolution, JNI and Binder on the same artifacts."""
+"""Compare managed resolution, hidden-API access, JNI and Binder on the same artifacts."""
 
 import argparse
 import hashlib
@@ -29,23 +29,42 @@ NATIVE = {
     "properties": ("PropertiesProbe", "libaether_properties_probe.so", "properties_probe.c", ("-lc",)),
 }
 RESOLUTION_SHA256 = "d2408e5a012203da66a3a1d7ad7746332f8e53a228fa2641c19ea1750b628bd4"
+HIDDEN_API_SHA256 = "df1c10cebe32cfa103adedf768a9fac5e608ad62c3bf5b7317ba8f05b7f3fbfb"
 JNI_SHA256 = "fc32833e9c05e81cb9368e7ad4585c4a47a6938a90056f1a990b9ca2c9efa2d3"
 BINDER_DEX_SHA256 = "d80e3fa99a6cce70d9908b569d5c59092a7af8e7c186252d325505c8435f5331"
 BINDER_ELF_SHA256 = "28a052b64400fbfc7025080df15c2f6eae5f7047da50c17936d158236a1ef4c0"
 PROPERTIES_DEX_SHA256 = "c8c14a1167efd7e1fb470bb6ed60bdddce55bf839f875a7d8c9c0b763400cccf"
 PROPERTIES_ELF_SHA256 = "0dd406db29e7f38f678750656dbed826b3c4098f70c8ce4470a8eda8318ed0e9"
+# ART options per hidden-API case, as in tests/differential/m03.rs.
+HIDDEN_API_OPTIONS = {
+    "off": (),
+    "policy": ("-Xhidden-api-policy:enabled",),
+    "target-26": ("-Xhidden-api-policy:enabled", "-Xtarget-sdk-version:26"),
+    "target-28": ("-Xhidden-api-policy:enabled", "-Xtarget-sdk-version:28"),
+    "target-36": ("-Xhidden-api-policy:enabled", "-Xtarget-sdk-version:36"),
+}
+MANAGED = {"resolution": "dex-resolution", "hidden-api": "hidden-api"}
+
+
+def hidden_api(method_o, field_q, blocked):
+    return [f"hidden-api: {name}={value}" for name, value in (
+        ("unsupported", "allowed"), ("max-target-o", method_o),
+        ("max-target-q", field_q), ("blocked", blocked))]
 
 
 def build(probe):
     output = OUT / probe
     output.mkdir(parents=True, exist_ok=True)
-    source = FIXTURES / ("dex-resolution" if probe == "resolution" else f"{probe}-probe")
+    source = FIXTURES / MANAGED.get(probe, f"{probe}-probe")
     with tempfile.TemporaryDirectory() as classes:
         if probe == "resolution":
             files = [source / "ResolutionProbe.java", source / "LinkageTarget.java"]
             subprocess.run(["javac", "--release", "11", "-d", classes, *files], check=True)
             subprocess.run(["javac", "--release", "11", "-d", classes,
                             source / "runtime/LinkageTarget.java"], check=True)
+        elif probe == "hidden-api":
+            subprocess.run(["javac", "--release", "11", "-d", classes,
+                            source / "HiddenApiProbe.java"], check=True)
         else:
             subprocess.run(["javac", "--release", "11", "-d", classes, source / f"{NATIVE[probe][0]}.java"],
                            check=True)
@@ -98,17 +117,36 @@ def capture(command, output, name, timeout=70, env=None, publish=None):
 
 def verify(run, environment, case):
     lines = [line for line in run.stdout.splitlines()
-             if line.startswith(("resolution:", "jni:", "binder:", "properties:"))]
+             if line.startswith(("resolution:", "hidden-api:", "jni:", "binder:", "properties:"))]
     expected = {
         "linkage": ["resolution: present=42", "resolution: missing-method=java.lang.NoSuchMethodError",
                     "resolution: resumed=42"],
         "missing-class": [],
+        # hidden_api.cc r1: blocked and max-target-o need a target SDK to be
+        # denied. max-target-q follows its compat change, enabled by default.
+        "off": hidden_api("allowed", "allowed", "allowed"),
+        "policy": hidden_api("allowed", "NoSuchFieldException", "allowed"),
+        "target-26": hidden_api("allowed", "NoSuchFieldException", "NoSuchMethodException"),
+        "target-28": hidden_api("NoSuchMethodException", "NoSuchFieldException",
+                                "NoSuchMethodException"),
+        "target-36": hidden_api("NoSuchMethodException", "NoSuchFieldException",
+                                "NoSuchMethodException"),
         "jni": ["jni: missing-method=java.lang.UnsatisfiedLinkError", "jni: callback=22,-2 local=ok global=ok"],
         "binder": ["binder: activity=present ping=ok absent=not-found"],
         "properties": ["properties: sdk=35 callback=matched absent=not-found wait=timed-out"],
     }
     expected["publication"] = [*expected["properties"], "properties: ready-for-publication",
                                "properties: publication=observed property-serial=changed global-serial=changed"]
+    if environment == "aether" and case == "target-36":
+        # Known laboratory divergence. From target 29 on, ART verifies in the
+        # background a DEX under the process data directory, which is empty
+        # here and matches any path (oat_file_manager.cc r1). It then creates
+        # `oat` beside the DEX, a write this profile does not admit.
+        assert run.returncode == 3 and not lines, (environment, case, run.returncode, lines)
+        assert ('linux: alteração de "/data/local/tmp/aether-diff/oat" fora do diretório admitido\n'
+                in run.stderr), (environment, case)
+        print(f"{environment} {case} status=3: known divergence", flush=True)
+        return
     status = int(case == "missing-class")
     assert run.returncode == status, (environment, case, run.returncode, status)
     assert lines == expected[case], (environment, case, lines)
@@ -153,7 +191,7 @@ def run_host(driver, args, logs, case, extra):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("probe", choices=("resolution", *NATIVE))
+    parser.add_argument("probe", choices=(*MANAGED, *NATIVE))
     parser.add_argument("--logs", type=Path, required=True)
     parser.add_argument("--trace-aether", action="store_true")
     parser.add_argument("--trace-android", action="store_true",
@@ -196,8 +234,9 @@ def main():
         return
     fixture = build(args.probe)
     cases = (("linkage", "missing-class") if args.probe == "resolution"
+             else tuple(HIDDEN_API_OPTIONS) if args.probe == "hidden-api"
              else ("publication",) if args.publication else (args.probe,))
-    dex = f"{GUEST}/" + {"resolution": "m03-resolution.dex", "jni": "m04-jni.dex",
+    dex = f"{GUEST}/" + {"resolution": "m03-resolution.dex", "hidden-api": "m03-hidden-api.dex", "jni": "m04-jni.dex",
                         "binder": "m05-binder.dex", "properties": "m05-properties.dex"}[args.probe]
     subprocess.run([HERE / "reference.sh", "check"], check=True, timeout=30)
     device = ART["Device"]()
@@ -222,8 +261,9 @@ def main():
         device.push(source, destination)
         assert device.digests([destination]).get(destination) == digest
         print(f"{digest} {source.name}", flush=True)
-    if args.probe == "resolution":
-        assert hashlib.sha256((fixture / "classes.dex").read_bytes()).hexdigest() == RESOLUTION_SHA256
+    if args.probe in MANAGED:
+        assert hashlib.sha256((fixture / "classes.dex").read_bytes()).hexdigest() == (
+            RESOLUTION_SHA256 if args.probe == "resolution" else HIDDEN_API_SHA256)
     else:
         if args.probe == "binder":
             assert hashlib.sha256((fixture / "classes.dex").read_bytes()).hexdigest() == BINDER_DEX_SHA256
@@ -260,7 +300,8 @@ def main():
     variant = ART["VARIANT"]
     boot = ":".join(f"{variant}/javalib/{jar}.jar" for jar in ART["JARS"])
     boot += ":/apex/com.android.i18n/javalib/core-icu4j.jar"
-    class_name = "ResolutionProbe" if args.probe == "resolution" else NATIVE[args.probe][0]
+    class_name = {"resolution": "ResolutionProbe", "hidden-api": "HiddenApiProbe"}.get(
+        args.probe) or NATIVE[args.probe][0]
     command = [f"{variant}/bin/dalvikvm64", "-Xgc:SS", *ART["COMMON"],
                f"-Xbootclasspath:{boot}", *ART["HEAP"], "-Xuse-stderr-logger", "-cp", dex, class_name]
     if args.trace_android:
@@ -268,7 +309,10 @@ def main():
                    "trace=openat,faccessat,fstat,close,mmap,ioctl,futex,clone,prctl", *command]
     driver = ART["driver"]()
     for case in cases:
-        extra = [case] if args.probe == "resolution" or case == "publication" else []
+        extra = [case] if args.probe in MANAGED or case == "publication" else []
+        # The guest receives the mode as ART options, never as an argument.
+        reference = (command[:1] + list(HIDDEN_API_OPTIONS[case]) + command[1:]
+                     if args.probe == "hidden-api" else command + extra)
         publish = None
         if case == "publication":
             device.shell("setprop debug.aether.publication before")
@@ -281,7 +325,7 @@ def main():
             android = capture([*device.adb, "shell",
                                f"cd {GUEST} && ANDROID_ROOT={art_root} "
                                f"LD_LIBRARY_PATH={variant}/lib64:/apex/com.android.i18n/lib64 "
-                               f"timeout -k 2 60 {shlex.join(command + extra)}"],
+                               f"timeout -k 2 60 {shlex.join(reference)}"],
                               logs, f"android-{case}", publish=publish)
         finally:
             if case == "publication":

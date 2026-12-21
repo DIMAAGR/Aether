@@ -1649,6 +1649,83 @@ fn publish_selinuxfs(root: &std::path::Path) -> Result<(), Box<dyn std::error::E
     Ok(())
 }
 
+/// Select the installed APK metadata supplied by the supervisor. The lab
+/// ActivityProbe has its own authenticated fixture digest, distinct from an
+/// admitted visual package and from HOME. None of these fields grants Binder.
+fn probe_code<'a>(
+    installed: Option<&'a std::ffi::OsStr>,
+    legacy: Option<&'a std::ffi::OsStr>,
+    home: bool,
+    activity: bool,
+) -> Result<(Option<AdmittedApp>, Option<&'a str>), &'static str> {
+    if (home && activity) || (installed.is_some() && legacy.is_some()) {
+        return Err("conflicting installed APK profiles");
+    }
+    let Some(digest) = installed.or(legacy) else {
+        return Ok((None, None));
+    };
+    let digest = digest.to_str().ok_or("invalid installed APK digest")?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err("invalid installed APK digest");
+    }
+    if legacy.is_some() {
+        if !activity || AdmittedApp::from_digest(digest).is_some() {
+            return Err("unexpected historical ActivityProbe digest");
+        }
+        return Ok((None, Some(digest)));
+    }
+    if home {
+        return Ok((None, Some(digest)));
+    }
+    if !activity {
+        return Err("installed visual APK without an Activity sequence");
+    }
+    let app = AdmittedApp::from_digest(digest).ok_or("installed visual APK not admitted")?;
+    Ok((Some(app), Some(digest)))
+}
+
+#[test]
+fn installed_probe_selection_preserves_historical_and_pinned_profiles() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let unlisted = OsStr::new("0000000000000000000000000000000000000000000000000000000000000000");
+    assert_eq!(probe_code(None, None, false, true), Ok((None, None)));
+    assert_eq!(
+        probe_code(Some(unlisted), None, true, false),
+        Ok((None, unlisted.to_str()))
+    );
+    assert_eq!(
+        probe_code(None, Some(unlisted), false, true),
+        Ok((None, unlisted.to_str()))
+    );
+    assert!(probe_code(Some(unlisted), None, false, true).is_err());
+    assert!(probe_code(None, Some(unlisted), true, false).is_err());
+    assert!(probe_code(None, Some(unlisted), false, false).is_err());
+    assert!(probe_code(Some(unlisted), Some(unlisted), false, true).is_err());
+    assert!(probe_code(None, None, true, true).is_err());
+    for malformed in [
+        OsStr::new(""),
+        OsStr::new("xyz"),
+        OsStr::from_bytes(&[0xff]),
+    ] {
+        assert!(probe_code(Some(malformed), None, false, true).is_err());
+        assert!(probe_code(None, Some(malformed), false, true).is_err());
+    }
+    for app in AdmittedApp::all() {
+        let digest = OsStr::new(app.digest());
+        assert_eq!(
+            probe_code(Some(digest), None, false, true),
+            Ok((Some(app), Some(app.digest())))
+        );
+        assert!(probe_code(None, Some(digest), false, true).is_err());
+        assert!(probe_code(Some(digest), None, false, false).is_err());
+    }
+}
+
 fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn std::error::Error>> {
     // Check the excluded slot before the snapshot opens hundreds of files.
     // A later F_GETFD could observe an unrelated file reusing that number.
@@ -1708,11 +1785,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
     let home_app = std::env::var_os("AETHER_TEST_HOME_SEQUENCE").is_some();
-    let visual = std::env::var("AETHER_TEST_INSTALLED_HASH")
-        .ok()
-        .filter(|_| !home_app)
-        .and_then(|hash| AdmittedApp::from_digest(&hash));
-    let probe_app = home_app || std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
+    let activity_probe = std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
+    let installed = std::env::var_os("AETHER_TEST_INSTALLED_HASH");
+    let legacy = std::env::var_os("AETHER_TEST_ACTIVITY_PROBE_INSTALLED_HASH");
+    let (visual, probe_digest) = probe_code(
+        installed.as_deref(),
+        legacy.as_deref(),
+        home_app,
+        activity_probe,
+    )?;
+    let probe_app = home_app || activity_probe;
     if probe_app && std::env::var_os("AETHER_TEST_SYSTEM_UI_SEQUENCE").is_some() {
         return Err("conflicting launch profiles".into());
     }
@@ -2008,6 +2090,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             "/data/local/tmp/aether-diff/m03-resolution.dex",
             "ResolutionProbe",
         ),
+        ("dex-high-heap", [case, _]) if case == "hidden-api" => (
+            "/data/local/tmp/aether-diff/m03-hidden-api.dex",
+            "HiddenApiProbe",
+        ),
         ("dex-high-heap", [case]) if case == "jni" => {
             ("/data/local/tmp/aether-diff/m04-jni.dex", "JniProbe")
         }
@@ -2192,6 +2278,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     && matches!(mode.as_str(), "linkage" | "missing-class") =>
             {
                 art_argv.push(mode);
+            }
+            // The probe stays in the application domain. The options are the
+            // ones an admitted user app receives, one at a time (AET-170).
+            [case, mode] if case == "hidden-api" && class == "HiddenApiProbe" => {
+                let policy = aether::android::runtime::USER_APP_HIDDEN_API_POLICY;
+                art_argv.splice(
+                    1..1,
+                    match mode.as_str() {
+                        "off" => vec![],
+                        "policy" => vec![policy],
+                        "target-26" => vec![policy, "-Xtarget-sdk-version:26"],
+                        "target-28" => vec![policy, "-Xtarget-sdk-version:28"],
+                        "target-36" => vec![policy, "-Xtarget-sdk-version:36"],
+                        _ => return Err("modo de API oculta inválido".into()),
+                    },
+                );
             }
             [case] if case == "jni" && class == "JniProbe" => {}
             [case] if case == "binder" && class == "BinderProbe" => {}
@@ -2612,17 +2714,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             }
             if matches!(
                 class,
-                "ResolutionProbe" | "JniProbe" | "BinderProbe" | "PropertiesProbe"
+                "ResolutionProbe"
+                    | "HiddenApiProbe"
+                    | "JniProbe"
+                    | "BinderProbe"
+                    | "PropertiesProbe"
             ) {
                 let managed = artifacts.join("managed-probes");
                 let fixture = match class {
                     "JniProbe" => "jni",
                     "BinderProbe" => "binder",
                     "PropertiesProbe" => "properties",
+                    "HiddenApiProbe" => "hidden-api",
                     _ => "resolution",
                 };
                 let directory = managed.join(fixture);
-                if class != "ResolutionProbe" {
+                if !matches!(class, "ResolutionProbe" | "HiddenApiProbe") {
                     bionic_resources::publish_snapshot(&directory.join("files"))?;
                 }
                 aether::linux::publish_readonly_file(
@@ -2776,7 +2883,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         "AETHER_TEST_EGL_FD",
                     )?)?)?;
                     let guest = std::env::var("AETHER_TEST_INSTALLED_PATH")?;
-                    let hash = std::env::var("AETHER_TEST_INSTALLED_HASH")?;
+                    let hash = probe_digest.ok_or("missing installed APK digest")?;
                     if !guest.starts_with("/data/app/~~")
                         || !guest.ends_with("/base.apk")
                         || guest.contains("..")
@@ -2784,10 +2891,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     {
                         return Err("unexpected installed APK".into());
                     }
-                    let apk = Artifact::Apk.open(&snapshot.join("installed.apk"), &hash)?;
+                    let apk = Artifact::Apk.open(&snapshot.join("installed.apk"), hash)?;
                     // Native code of the admitted APK, before the linker or any guest code.
                     let admission = std::time::Instant::now();
-                    let images = aether::linux::admit_package_code(&apk, &hash)?;
+                    let images = aether::linux::admit_package_code(&apk, hash)?;
                     if images > 0 {
                         eprintln!(
                             "native code: {images} images admitted in {} us",

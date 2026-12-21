@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-170 passo 6, controle positivo** [evidência](../../tasks/evidencias/170/api-oculta.md). `managed-probes.py hidden-api`, 4 casos iguais ao Android e `target-36` como divergência conhecida do laboratório. Próximo no passo 6: segundo recorte (Home e Activity Probe) e o controle do `android:ui`. A sessão com janela aguarda a tela livre. AET-170 não está em nenhuma frente do quadro paralelo.
+
 21/12 · [Preparação de interação G](../../tasks/evidencias/169/matriz-validacao-d.md). Encontrada ausência de seleção do asset CounterClicks em Q e ausência de sequência reproduzível entre regimes. Plano C: composição comum do instrumento restrito e atrasos explícitos, preservar caminhos de produção; comparador depois da coleta real de Q. Tela ocupada adia modalidade visual, avanço independente.
 
 21/12 · **G10.3b UiMode R1** [referência SDK](../../tasks/evidencias/169/uimode-g10.md) 1/1 headless, configuração 0x11, tipo 1, night 1, contraste 0, listeners locais sem eventos no perfil fixo. AVD removido/encerrado; 3 controles offline. R2/bytes/demanda real pendentes. Coleta gerenciada build95 adiada 001117.lauQRS4k por tela ocupada; avançar instrumentos independentes. AET062 3D 8/8 CLI (001103.iZfNlMrs).

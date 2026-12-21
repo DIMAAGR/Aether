@@ -141,6 +141,8 @@ Com o snapshot da APEX 0004 preparado e a referência de 16 KiB ativa, execute `
 
 Para inventariar as chamadas do Activity Probe no Android de 16 KiB, use `tests/differential/activity-probe.sh --trace target/differential/aet-028/check` com um diretório de saída novo. O analisador liga o PID da fixture aos IDs de transação Binder, às threads receptoras e aos marcadores AIDL, preservando o trace original e contabilizando as requisições sem método associado.
 
+`python3 -B tests/differential/managed-probes.py hidden-api --logs <pasta nova>` compara o acesso de um DEX de aplicação às listas de API oculta, com a política e o target SDK em cinco combinações. O caso `target-36` tem divergência conhecida e declarada no Aether. [AET-170](../../tasks/evidencias/170/api-oculta.md)
+
 Para repetir o Binder Probe, use `python3 tests/differential/managed-probes.py binder --trace-android --trace-aether --host-timeout 8 --logs target/differential/managed-probes/binder-check`. `--trace-android` usa o `strace` da imagem de referência. O harness usa o namespace da fixture para expor o SONAME público confirmado no Android e conserva os logs se um processo atingir o timeout.
 
 Depois de preparar os artefatos na referência, `--host-only` permite repetir a prova com o emulador encerrado. Use `--trace-aether` e outro diretório de saída. O harness confere os hashes do DEX e do ELF já preparados. Durante a espera, amostre o PID indicado pelo `nativeloader` com `/usr/bin/sample PID 1 10 -file worker.sample.txt`. Correlacione os PCs da amostra com os mapeamentos `mmap RX` do mesmo trace, o deslocamento no arquivo e o `p_vaddr` do segmento executável obtido com `llvm-readelf -lW`. [Diagnóstico](../../tasks/029-binder-transacao.md#localização-do-timeout)

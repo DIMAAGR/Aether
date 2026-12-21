@@ -298,6 +298,8 @@
 
 [AET-169 · G10.3](../../tasks/evidencias/169/operacoes-g10.md) · Etapa C, Android 15 r1, macOS ARM64. Vínculo local com Build.UNKNOWN desde P ou em app instantâneo. Recusa do legado sem autoridade e de Intent fora do perfil de concessões. Captura e testes unitários, sem prova integrada ou diferencial.
 
+[AET-170 · API oculta](../../tasks/evidencias/170/api-oculta.md) · Android 15 ARM64 de 16 KiB e macOS ARM64, mesmo DEX e mesmo ART 0004. Acesso por reflexão às listas `unsupported`, `max-target-o`, `max-target-q` e `blocked`: quatro combinações de política e target iguais. `target-36` com divergência conhecida do laboratório. App em sessão pendente.
+
 [AET-170 · geometria](../../tasks/evidencias/170/geometria.md) · Etapa C, macOS ARM64. Preview avulso com stride alinhado, controles locais de Canvas em 1080×2400 e 1200×2667. A comparação com Android, os recibos nas duas escalas e a validação do OCR permanecem pendentes.
 
 [AET-149 · build 38](../../tasks/149-confinamento-hospedado.md#resultado-do-build-38) · Sonda de isolamento Android 15 ARM64 em macOS com código nativo do APK no worker confinado: arquivos do host inexistentes, /dev/null aberto, socket EACCES, kill do pai EPERM, biblioteca com `svc #0x80` recusada no carregamento e dados próprios graváveis. Duas sessões simultâneas. CLI 8f560f23, nativo b38eb7e0, matriz 38a 44/44.
