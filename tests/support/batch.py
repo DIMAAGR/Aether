@@ -212,14 +212,7 @@ def run(plan, directory, workers=4, *, numbers=None):
                 try:
                     journal.emit(name=case.name, status="RUNNING")
                     case.action(path)
-                    masked = fatal(path, case.expects)
-                    if masked:
-                        for label, source, number in masked:
-                            print(f"falha fatal: {label} em {source}:{number}", file=stream)
-                        result = "FAILED"
-                        reason = "falha fatal mascarada: " + ", ".join(sorted({m[0] for m in masked}))
-                    else:
-                        result = "APPROVED"
+                    result = "APPROVED"
                 except Blocked as error:
                     result = "BLOCKED"
                     reason = str(error) or "pré-requisito externo"
@@ -234,6 +227,21 @@ def run(plan, directory, workers=4, *, numbers=None):
                     else:
                         result = "FAILED"
                         reason = cause(path, error)
+                # ADR 084: a revoked/locked presenter can coexist with a dead
+                # guest thread. Preserve both observations, but fail positives.
+                try:
+                    masked = fatal(path, case.expects)
+                except OSError as error:
+                    traceback.print_exc(file=stream)
+                    if result != "FAILED":
+                        result = "FAILED"
+                        reason = cause(path, error)
+                else:
+                    for label, source, number in masked:
+                        print(f"falha fatal: {label} em {source}:{number}", file=stream)
+                    if masked and result != "FAILED":
+                        result = "FAILED"
+                        reason = "falha fatal mascarada: " + ", ".join(sorted({m[0] for m in masked}))
             for item in sorted(path.rglob("*.log")):
                 print(item, file=stream)
             print(result, file=stream)

@@ -408,20 +408,19 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
             INPUT_CONSUMER
         });
     let mut translation = [0.; 2];
+    let mut input_inverse = window.inverse_scale;
     if let Some((c, popup)) = managed {
         // The attached modal's buffer dimensions are committed by the
         // presenter, and the scene resolves the content frame and input origin.
-        for edge in c
-            .managed_frame(window.inverse_scale, c.extent)
-            .unwrap_or([0; 4])
-        {
+        for edge in c.managed_frame(c.extent).unwrap_or([0; 4]) {
             w.i32(edge);
         }
         w.i32(c.extent[0]).i32(c.extent[1]).i32(popup.inset);
-        if let Some(dialog) = c.dialog {
-            translation = dialog
-                .frame_origin
-                .map(|edge| -(edge as f32) * window.inverse_scale);
+        if let Some(pose) = c.dialog.and_then(|dialog| dialog.managed_pose) {
+            input_inverse = 1. / pose.scale;
+            translation = pose
+                .content_origin(popup.inset)
+                .map(|edge| -edge * input_inverse);
         }
     } else {
         // The established primary/selection contract: inherited bounds and
@@ -431,11 +430,11 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
     for value in [
         sink.scale,
         window.alpha,
-        window.inverse_scale,
+        input_inverse,
         0.,
         translation[0],
         0.,
-        window.inverse_scale,
+        input_inverse,
         translation[1],
     ] {
         w.i32(value.to_bits() as i32);
@@ -876,6 +875,312 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires the retained build 95 managed popup capture"]
+    fn managed_animation_replays_the_captured_leash_transaction() {
+        use super::super::scene::{BUFFER_STATE, CONTAINER, Creation, Error, HIDDEN, Scene};
+        let path = std::env::var_os("AETHER_MANAGED_ANIMATION_REFERENCE").expect("managed capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        // The first object of captures 10 and 12 maps handle 0x43
+        // to Task layer 46. The same handle is the crop in 43 and 50.
+        let id = |sequence: i32| LayerId::from_binder((1 << 32) + sequence as u64).unwrap();
+        let decode = |capture: u32, objects: &[(usize, u64, bool)]| {
+            let prefix = format!("binder-capture id={capture} dir=request ");
+            let line = text.lines().find(|line| line.starts_with(&prefix)).unwrap();
+            let (fields, hex) = line.split_once(" hex=").unwrap();
+            let offsets: Vec<u64> = fields
+                .rsplit_once(" objects=")
+                .unwrap()
+                .1
+                .split(',')
+                .map(|offset| offset.parse().unwrap())
+                .collect();
+            assert_eq!(
+                offsets,
+                objects.iter().map(|o| o.0 as u64).collect::<Vec<_>>()
+            );
+            let mut data: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            for &(offset, value, local) in objects {
+                let mut writer = Writer::default();
+                if local {
+                    let node = (1 << 32) + value;
+                    writer
+                        .i32(0x7362_2a85)
+                        .i32(0)
+                        .i64(node as i64)
+                        .i64(node as i64)
+                        .i32(12);
+                } else {
+                    writer.handle(&mut Vec::new(), value as u32);
+                }
+                data[offset..offset + 28].copy_from_slice(&writer.bytes);
+            }
+            let mut reader = Reader::with_objects(&data, &offsets);
+            reader.interface("android.ui.ISurfaceComposer").unwrap();
+            transaction(&mut reader, screen(), true).unwrap()
+        };
+        let opening = [
+            (120, 52, true),
+            (632, 53, true),
+            (756, 11, false),
+            (988, 12, false),
+            (1200, 46, true),
+            (1228, 13, false),
+            (1676, 49, true),
+            (2196, 14, false),
+            (2236, 11, false),
+        ];
+        let animation = [
+            (120, 49, true),
+            (632, 54, true),
+            (1144, 52, true),
+            (1248, 1, true),
+            (1276, 54, true),
+            (1924, 53, true),
+            (2048, 11, false),
+            (2280, 12, false),
+            (2492, 46, true),
+            (2520, 13, false),
+            (2976, 14, false),
+        ];
+        let tx = decode(50, &animation);
+        assert_eq!(
+            tx.layers
+                .iter()
+                .map(|(id, _)| id.sequence())
+                .collect::<Vec<_>>(),
+            [49, 54, 52, 53]
+        );
+        let leash = &tx.layers[1].1;
+        assert_eq!(leash.position, Some([543.75, 104.]));
+        assert_eq!(leash.matrix, Some([0.9, 0., 0., 0.9]));
+        assert_eq!(leash.hidden, Some(false));
+        assert_eq!(tx.layers[2].1.parent, Some(Some(id(54))));
+        let update = decode(55, &[(120, 54, true), (640, 14, false)]);
+        assert_eq!(update.layers[0].1.position, Some([535.65283, 104.]));
+
+        let mut scene = Scene::default();
+        for n in 1..=54 {
+            let parent = match n {
+                46 => Some(id(41)),
+                47 | 48 => Some(id(46)),
+                49 => Some(id(48)),
+                50 | 51 | 52 | 54 => Some(id(49)),
+                53 => Some(id(52)),
+                _ => None,
+            };
+            let (flags, metadata) = match n {
+                50 | 53 => (
+                    BUFFER_STATE | HIDDEN,
+                    std::collections::BTreeMap::from([
+                        (1, 10009u32.to_le_bytes().to_vec()),
+                        (6, 53507u32.to_le_bytes().to_vec()),
+                    ]),
+                ),
+                46 => (0x24004, std::collections::BTreeMap::from([(3, vec![0; 4])])),
+                54 => (0x24004, Default::default()),
+                _ => (CONTAINER | HIDDEN, Default::default()),
+            };
+            assert_eq!(
+                scene
+                    .create(
+                        1,
+                        Creation {
+                            name: format!("captured layer {n}"),
+                            flags,
+                            parent,
+                            metadata
+                        }
+                    )
+                    .unwrap(),
+                id(n)
+            );
+        }
+        let base = InputSink {
+            uid: 10009,
+            pid: 53507,
+            name: "base".into(),
+            config: 0,
+            scale: 1.,
+            endpoint: Endpoint::Channel(Channel {
+                flags: 0x81810120u32 as i32,
+                extent: [1080, 2400],
+                panel: false,
+                dialog: None,
+                managed_popup: None,
+                package: "org.fossify.math".into(),
+                occlusion: 0,
+                handles: [7, 12, 8],
+                application: "app".into(),
+                crop: id(46),
+            }),
+        };
+        scene
+            .apply(
+                1,
+                vec![
+                    (
+                        id(41),
+                        Update {
+                            layer_stack: Some(0),
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(46),
+                        Update {
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(48),
+                        Update {
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(49),
+                        Update {
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(50),
+                        Update {
+                            sink: Some(base),
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                screen(),
+            )
+            .unwrap();
+        scene.latch(id(50), screen()).unwrap();
+        scene
+            .apply(1, decode(43, &opening).layers, screen())
+            .unwrap();
+        assert_eq!(
+            scene.apply(
+                0,
+                decode(49, &[(120, 41, true), (640, 14, false)]).layers,
+                screen()
+            ),
+            Err(Error::Owner)
+        );
+        scene
+            .apply(
+                1,
+                decode(49, &[(120, 41, true), (640, 14, false)]).layers,
+                screen(),
+            )
+            .unwrap();
+        let mut foreign = decode(50, &animation);
+        foreign.layers[1].1.matrix = Some([0.8, 0., 0., 0.8]);
+        assert_eq!(
+            scene.apply(1, foreign.layers, screen()),
+            Err(Error::Unsupported)
+        );
+        let mut clipped = decode(50, &animation);
+        clipped.layers[1].1.crop = Some([0, 0, 100, 100]);
+        assert_eq!(
+            scene.apply(1, clipped.layers, screen()),
+            Err(Error::Unsupported)
+        );
+        let mut foreign = decode(50, &animation);
+        foreign.layers[1].1.parent = Some(Some(id(46)));
+        assert_eq!(scene.apply(1, foreign.layers, screen()), Err(Error::Owner));
+        // The real 43/50/52/55 sequence preserves the base's compatibility
+        // scale, while the effect layer contributes the animated transform.
+        scene.apply(1, tx.layers, screen()).unwrap();
+        for capture in [52, 55] {
+            scene
+                .apply(
+                    1,
+                    decode(capture, &[(120, 54, true), (640, 14, false)]).layers,
+                    screen(),
+                )
+                .unwrap();
+        }
+        let base = scene.windows.iter().find(|w| w.layer == id(50)).unwrap();
+        let (popup, dialog) = scene.dialog(base).unwrap();
+        assert_eq!(popup.inverse_scale, 1.);
+        assert_eq!(dialog.managed_pose.unwrap().origin, [535.65283, 104.]);
+        assert_eq!(dialog.managed_pose.unwrap().leash, Some(id(54)));
+        assert_eq!(dialog.managed_pose.unwrap().scale, 0.93144524);
+        assert_eq!(popup.region, [0; 4]);
+        scene
+            .latch_managed_popup(id(53), [557, 336], screen())
+            .unwrap();
+        let popup = scene.windows.iter().find(|w| w.layer == id(53)).unwrap();
+        let channel = popup.sink.endpoint.channel().unwrap();
+        assert_eq!(
+            channel.managed_frame(channel.extent),
+            Some([555, 124, 1035, 397])
+        );
+        for capture in [58, 60, 82] {
+            scene
+                .apply(
+                    1,
+                    decode(capture, &[(120, 54, true), (640, 14, false)]).layers,
+                    screen(),
+                )
+                .unwrap();
+        }
+        let popup = scene.windows.iter().find(|w| w.layer == id(53)).unwrap();
+        let channel = popup.sink.endpoint.channel().unwrap();
+        assert_eq!(
+            channel.managed_frame(channel.extent),
+            Some([539, 125, 1054, 419])
+        );
+        // At animation end WMS restores its window container, not a new
+        // owner or input channel. This synthetic return keeps the guard.
+        scene
+            .apply(
+                1,
+                vec![
+                    (
+                        id(52),
+                        Update {
+                            parent: Some(Some(id(49))),
+                            position: Some([518., 104.]),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(54),
+                        Update {
+                            parent: Some(None),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                screen(),
+            )
+            .unwrap();
+        assert_eq!(
+            scene.apply(
+                1,
+                vec![(
+                    id(52),
+                    Update {
+                        position: Some([519., 104.]),
+                        ..Default::default()
+                    }
+                )],
+                screen()
+            ),
+            Err(Error::Unsupported)
+        );
+    }
+
+    #[test]
     #[ignore = "requires the retained build 93 managed WindowInfo capture"]
     fn managed_popup_wire_matches_the_actual_reference() {
         let path = std::env::var_os("AETHER_MANAGED_POPUP_REFERENCE").expect("managed capture");
@@ -934,6 +1239,11 @@ mod tests {
             origin: [518, 104],
             frame_origin: [539, 125],
             dim: 0.,
+            managed_pose: Some(super::super::scene::ManagedPose {
+                origin: [518., 104.],
+                scale: 1.,
+                leash: None,
+            }),
         });
         channel.extent = [557, 336];
         let window = InputWindow {

@@ -414,6 +414,11 @@ mod tests {
             origin: [0; 2],
             frame_origin: [21; 2],
             dim: 0.,
+            managed_pose: Some(super::super::scene::ManagedPose {
+                origin: [0.; 2],
+                scale: 1.,
+                leash: None,
+            }),
         });
         focus.reconcile(&[modal.clone(), base.clone()]);
         assert!(focus.deliver(|| true, |_| Ok(())).unwrap());
@@ -441,6 +446,7 @@ mod tests {
             origin: [0; 2],
             frame_origin: [0; 2],
             dim: 0.5,
+            managed_pose: None,
         });
         let scene = [child, base];
         let mut focus = WindowFocus::default();

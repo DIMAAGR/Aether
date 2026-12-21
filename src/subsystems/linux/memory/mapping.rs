@@ -46,17 +46,20 @@ pub(in crate::subsystems::linux) enum IndexFormat {
     IcingBitmap {
         max_file: u64,
     },
-    EmptyIcingHeader,
+    IcingHeader {
+        backed: bool,
+    },
     IcingArray {
         backed: u64,
         requested: u64,
         max_file: u64,
         offset: u64,
         header: Option<u64>,
+        shared: bool,
     },
 }
 
-/// One admitted shared writable index view. Every fragment keeps the
+/// One admitted writable index view. Every fragment keeps the
 /// volume writer lease until the last fragment goes away. For a growing
 /// array, end bounds the page-rounded reservation, the format bounds the
 /// separate file growth, and shrink is forbidden at any size.
@@ -75,6 +78,10 @@ pub(super) enum ViewSource {
     Index {
         _pin: Arc<IndexPin>,
         key: (u64, u64),
+        // The explicit-flush trie needs the same file after guest descriptor
+        // closure to recreate a private view on MADV_DONTNEED. The shared
+        // SQLite and Icing paths retain no extra file description.
+        private_file: Option<Arc<File>>,
     },
 }
 

@@ -545,6 +545,7 @@ fn drain_offer(
                 geometry: None,
                 bounds: full,
                 modal: Some((id, 0.)),
+                managed_pose: false,
             },
             producer,
             queues,
@@ -745,7 +746,14 @@ impl SurfaceFlinger<'_> {
                     return Ok(());
                 }
                 let dialog = scene.dialog(window);
-                if !self.panel.accepts_input(dialog.map(|(w, _)| w.layer)) {
+                if !self.panel.accepts_input(dialog.map(|(w, _)| w.layer))
+                    || dialog.is_some_and(|(w, d)| {
+                        d.managed_pose.is_some()
+                            && !self
+                                .panel
+                                .accepts_managed_pose(panel::Overlay::pose(w, d, factor))
+                    })
+                {
                     eprintln!("surfaceflinger: input refused during modal transition");
                     return Ok(());
                 }
@@ -931,6 +939,7 @@ impl SurfaceFlinger<'_> {
                     geometry: None,
                     bounds: full,
                     modal: Some((id, 0.)),
+                    managed_pose: false,
                 })
             } else if app.is(VisualFixture::Input) {
                 Some(panel::Overlay {
@@ -939,6 +948,7 @@ impl SurfaceFlinger<'_> {
                     }),
                     bounds: full,
                     modal: None,
+                    managed_pose: false,
                 })
             } else {
                 None

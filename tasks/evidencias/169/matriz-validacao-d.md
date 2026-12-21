@@ -61,3 +61,34 @@ Controles sintéticos do replay local em `matriz_validacao_test.py`: passagem de
 Inspeção: o ramo gerenciado de activity.rs seleciona counter-clicks compilado apenas em counter-audit, com Counter admitido, logs completos, hold25, sem --bench e env explícito. Já presenter.rs do QuickCore só seleciona app-script ou aether-window; portanto ativar AETHER_COUNTER_CLICKS não produz a coleta G equivalente. O Swift CounterClicks atualmente escolhe Int.random entre limites, sem sequência repetível. O verificador counter_clicks.audit e timeline.session exigem o HeadlessServer gerenciado e suas linhas relay/dispatch; em Q o SurfaceFlinger recebe o gesto direto. Não preencher etapas inexistentes com zeros nem reutilizar temporalidade do gerenciado.
 
 Plano do primeiro recorte: compartilhar seleção do asset e validação de carga do instrumento no Core. Para Q, requerer mesmo fixture/hold/logs/env, diretório clicks privado dentro da evidência, mesmos argumentos do presenter e asset verificado; caminho de produção/bench sem mudança. Opcionalmente fornecer uma sequência explícita de N atrasos em ms, validada contra N/limites e incompatível com o controle settle, logar a sequência no instrumento e manter sorteio histórico na sua ausência. O futuro executor usará a mesma sequência fixa de semente registrada em S/H/Q, com inputs e versão pinados, sem aquecimento. Casos locais: seleção de asset restrita, sequência válida, quantidade/limites e formato incorretos, nenhum efeito sem feature. Primeira coleta dirigida Q deverá demonstrar 40/40 mutações observadas no conteúdo apresentado, dono e encerramento; analise então as linhas reais de autoridade/presenter, aproveite replay/OCR e não suponha a lane de dispatch gerenciada. A segunda parte de G implementa comparador após coleta. Coletas D/G completas continuam pendentes.
+
+Complemento do plano C (21/12): preparar a execução dirigida em `counter_reference.py`, exclusivamente para o Counter próprio em Q. Fixar uma semente e a sequência explícita de 40 gaps de 0–400 ms no caso, registrar digest do binário antes da coleta, argumentos, versão, PID e saída com `capture_activity.run_session`. Reutilizar `counter_clicks.calibration` e `replay` para confrontar a sequência, o conteúdo apresentado e os dois eventos de cada clique; verificar `check_bench` para o dono e retirada, e `batch.fatal` antes de aceitar. Sem ociosidade, interromper antes de lançar. Controles offline verificam sequência ausente, divergente ou incompleta, recibos alterados e retirada faltante. A validação se limita aos recibos do presenter e ao vínculo/pós-condição registrados, até a leitura das linhas reais da entrada direta.
+
+No executor comum (`tests/support/batch.py`), a varredura fatal ocorria apenas após o retorno normal da ação; uma exceção com tela bloqueada podia produzir BLOCKED mesmo com morte de thread no log. Aplicar a varredura ao resultado da ação também quando ela lança exceção, manter a causa de uma falha já registrada e promover BLOCKED a FAILED quando houver fatal não esperado. Controles de tela bloqueada isolada, dependência, fatal acompanhado de bloqueio e negativo explícito preservam o ADR 084 e a classificação ambiental.
+
+### Implementação C e coleta dirigida do Counter (21/12)
+
+Base `00226da6`, árvore de trabalho com a instrumentação Counter, macOS ARM64 27.0 (26A428), rustc 1.100.1, Swift 6.4, Python 3.11.6. Fixture própria Counter versão 1, APK `def671541c46fe49423b367629d5bdac4c0afd84ed938f7c4b974d2d4dd70ab9`, conforme `tests/fixtures/visual-probes/verified.lock`. O asset de auditoria é compartilhado nos regimes; o ramo de aprovação de conclusão fica limitado ao Counter, pois `app-script` compartilha hooks de desenho e eventos, mas tem seu próprio oráculo. A sequência explícita também é validada no replay, incluindo quantidade, limites, correspondência com o plano e instante de cada DOWN. O executor comum agora varre fatal mesmo após erro ou bloqueio.
+
+Controles locais, todos exit 0 (`evidence-run` com umask original 022 restaurado no subprocesso):
+
+| Evidência | Resultado |
+| --- | --- |
+| `002848.RL2ZTNY3` | Rust `counter_load_is_restricted_and_accepts_only_a_complete_delay_schedule`, 1/1, compilação com counter-audit (inclui app-script) |
+| `002948.olGGBaS8` | `cargo check --lib --no-default-features` |
+| `003006.GEJrvwqu` | `cargo clippy --lib --features counter-audit -- -D warnings` |
+| `003036.dsmZvgRG` | `cargo build --features counter-audit --bin aether` (debug, build 95) |
+| `003345.ZiFvhMqS` | 15 controles do executor e retenção |
+| `003345.4eVrmPoT` | 8 controles do oráculo Counter |
+| `003345.pFocguhK` | 3 controles de coleta dirigida por replay |
+
+`003356.ClAAwLbc`, lote fixado `20261221-033356-290d2b539d/counter-q`, sessão `activity-8227794a2eb31a555809dd2da5b7823d`. CLI PID 59728, app PID 59736, build 95 debug com counter-audit, SHA-256 `bf7221f3bf119c82fd85c2ad30e76e71b0110527c878ba7fa250cad6697b074f`. Resultado 1/1, 40/40 cliques, 41/41 strips OCR do Count:0 ao Count:40 (zero lido como O), 1080×2400, 559 recibos ordenados, sem fatal. Cada um dos 40 atrasos da semente 169 consta em `schedule.json` e `preview.stdout`; ambos os eventos do gesto e o quadro apresentado passaram na verificação de cronologia e digest. Manifesto, oferta, attach e ciclo `activity.spawn` → `activity.reaped` → `session.core.collected` passaram com `check_bench` e o PID independente. `close sent`, `revoked` e exit 0. Sem linhas gerenciadas de relay/dispatch: a latência interna de entrega em Q não está instrumentada por essa coleta. O tempo do lote debug não é amostra G. Não conclui D, F, G ou M00.
+
+Reprodução dirigida em perfil audit, quando houver ociosidade:
+
+```sh
+python3 tasks/evidencias/169/counter_reference.py target/debug/aether \
+  --build 95 --binary-sha256 bf7221f3bf119c82fd85c2ad30e76e71b0110527c878ba7fa250cad6697b074f
+```
+
+Usar o digest realmente fixado antes de cada nova coleta se o binário mudar. O próximo comparador pode aproveitar o intervalo comum DOWN/UP → recibo Metal dos três regimes após a validação de cada origem; separar relay/dispatch gerenciados e input direto do compositor, sem inventar etapas ou valores ausentes.

@@ -105,6 +105,7 @@ static void modal_packet(int reader, int base, int rights, int64_t sequence, Aet
     if (!accepted) assert(fd == -1);
     else {
         assert(actual == sequence && meta.dim == pose.dim && meta.base_frame == 8);
+        assert(meta.alpha == pose.alpha && meta.scale == pose.scale && meta.x == pose.x && meta.y == pose.y);
         if (rights) {
             assert(fd >= 0 && meta.base_fd >= 0 && fd != meta.base_fd);
             assert(fcntl(meta.base_fd, F_GETFD) == FD_CLOEXEC);
@@ -134,6 +135,15 @@ static void modal_cases(int reader, int writer) {
     pose = (AetherPanel){.base_frame=8};
     modal_packet(reader, reader, 0, first + 1, pose, 48, 1);
     pose.dim = 0.5f;
+    modal_packet(reader, reader, 0, first + 1, pose, 48, 0);
+    pose = (AetherPanel){.base_frame=8, .alpha=0.3f, .scale=0.93f, .x=535.65f, .y=104};
+    modal_packet(reader, reader, 0, first + 1, pose, 48, 1);
+    pose.width = 1;
+    modal_packet(reader, reader, 0, first + 1, pose, 48, 0);
+    pose.width = 0;
+    pose.alpha = 1.1f;
+    modal_packet(reader, reader, 0, first + 1, pose, 48, 0);
+    pose.alpha = -0.1f;
     modal_packet(reader, reader, 0, first + 1, pose, 48, 0);
 }
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from counter_clicks import audit, guest_clock, mutations, dispatches, COMPONENT, FLOW, PACKAGE
+from counter_clicks import audit, calibration, guest_clock, mutations, dispatches, COMPONENT, FLOW, PACKAGE
 
 
 class Receipts(unittest.TestCase):
@@ -113,6 +113,19 @@ class Receipts(unittest.TestCase):
             self.build(5, bad)
             with self.assertRaises(ValueError):
                 audit(self.log)
+
+    def test_explicit_delay_schedule(self):
+        clock = "clock mach_ns=100 monotonic_ns=350 spread_ns=40 target=3 gap_low_ms=0 gap_high_ms=400"
+        self.assertNotIn("delays_ms", calibration(clock))
+        row = "counter delays_ms=0,400,12"
+        self.assertEqual(calibration(row + "\n" + clock)["delays_ms"], [0, 400, 12])
+        for malformed in (row, row + "\n" + row + "\n" + clock,
+                          clock + "\ncounter delays_ms=0,400",
+                          clock + "\ncounter delays_ms=0,401,12",
+                          clock + "\ncounter delays_ms=0,,12",
+                          clock + "\ncounter delays_ms=0,-1,12"):
+            with self.assertRaises(ValueError):
+                calibration(malformed)
 
     def test_reject_altered_strip(self):
         (self.log / "clicks/count-1.png").write_bytes(b"changed")

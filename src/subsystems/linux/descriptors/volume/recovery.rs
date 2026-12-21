@@ -14,6 +14,10 @@ const PATH: &[u8] = b"/data/system/recoverablekeystore.db-shm";
 const HEADER_BYTES: u64 = 32;
 const HEADER: &[u8] =
     b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.m";
+// IntegerIndex::kMetadataFileSize (r1) is sizeof(Crcs) + sizeof(Info).
+const INTEGER_HEADER_BYTES: u64 = 24;
+const INTEGER_HEADER: &[u8] =
+    b"/data/system_ce/0/appsearch/icing/integer_index_dir/integer_index.m";
 // DocumentStore uses a 384 KiB budget per DynamicTrieKeyMapper.
 // Nodes, nexts and suffixes each reserve one third before growing.
 const ARRAY_BYTES: u64 = 128 * 1024;
@@ -30,21 +34,40 @@ const HIT_MAX_FILE: u64 = (PAGE + HIT_BYTES).next_multiple_of(GROW_ELEMENTS * 9)
 const LITE_NODE_BYTES: u64 = 2 * LITE_HIT_CAPACITY * 4;
 const LITE_SUFFIX_BYTES: u64 = (1024 * 1024 * LITE_HIT_CAPACITY) / (100 * 1024);
 const GROW_ELEMENTS: u64 = 1 << 14; // IcingArrayStorage::kGrowElts
+// MainIndex::Init uses the default r1 IcingDynamicTrie::Options with
+// kExplicitFlush. The arrays are private, while the header is shared.
+const MAIN_NODE_BYTES: u64 = (1 << 20) * 4;
+const MAIN_SUFFIX_BYTES: u64 = 5 << 20;
 
 const BITMAP_BLOCK: u64 = 4096; // IcingFlashBitmap::kGrowSize
+
+fn header_size(path: &[u8]) -> Option<u64> {
+    match path {
+        HEADER => Some(HEADER_BYTES),
+        INTEGER_HEADER => Some(INTEGER_HEADER_BYTES),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Copy)]
 enum TrieFile {
     Header,
-    Array { requested: u64, max_file: u64 },
-    Deleted { max_bytes: u64 },
+    Array {
+        requested: u64,
+        max_file: u64,
+        shared: bool,
+    },
+    Deleted {
+        max_bytes: u64,
+    },
 }
 
 impl TrieFile {
-    fn array(requested: u64, element_bytes: u64) -> Self {
+    fn array(requested: u64, element_bytes: u64, shared: bool) -> Self {
         Self::Array {
             requested,
             max_file: requested.next_multiple_of(GROW_ELEMENTS * element_bytes),
+            shared,
         }
     }
 
@@ -61,10 +84,21 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
     if let Some(suffix) = path.strip_prefix(b"index_dir/idx/lite.lexicon.") {
         return match suffix {
             b"h" => Some(TrieFile::Header),
-            b"n" | b"x" => Some(TrieFile::array(LITE_NODE_BYTES, 4)),
-            b"s" => Some(TrieFile::array(LITE_SUFFIX_BYTES, 1)),
+            b"n" | b"x" => Some(TrieFile::array(LITE_NODE_BYTES, 4, true)),
+            b"s" => Some(TrieFile::array(LITE_SUFFIX_BYTES, 1, true)),
             // Value size zero, including the index at the end of a suffix.
             b"deleted" => Some(TrieFile::bitmap(LITE_SUFFIX_BYTES + 1)),
+            _ => None,
+        };
+    }
+    if let Some(suffix) = path.strip_prefix(b"index_dir/idx/main/main-lexicon.") {
+        return match suffix {
+            b"h" => Some(TrieFile::Header),
+            b"n" | b"x" => Some(TrieFile::array(MAIN_NODE_BYTES, 4, false)),
+            b"s" => Some(TrieFile::array(MAIN_SUFFIX_BYTES, 1, false)),
+            // ValueIndexToPropertyBitmapIndex divides by the terminator
+            // plus the four-byte value; include the last possible index.
+            b"deleted" => Some(TrieFile::bitmap((MAIN_SUFFIX_BYTES - 4) / 5 + 1)),
             _ => None,
         };
     }
@@ -76,8 +110,8 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
     };
     match tail.strip_prefix(b"key_mapper_dir/key_mapper.")? {
         b"h" => Some(TrieFile::Header),
-        b"n" | b"x" => Some(TrieFile::array(ARRAY_BYTES, 4)),
-        b"s" => Some(TrieFile::array(ARRAY_BYTES, 1)),
+        b"n" | b"x" => Some(TrieFile::array(ARRAY_BYTES, 4, true)),
+        b"s" => Some(TrieFile::array(ARRAY_BYTES, 1, true)),
         b"deleted" => {
             // One bit per value (terminated suffix plus id), after four u32s.
             let bits = ARRAY_BYTES / (id_bytes + 1);
@@ -118,13 +152,14 @@ impl Index {
         if path == PATH {
             return self.recovery_granted;
         }
-        // Only the observed mappers and lite lexicon of the unlocked user.
+        // Only the observed mappers and lexicon files of the unlocked user.
         const PREFIX: &[u8] =
             b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.";
         self.search_granted
             && (matches!(path.strip_prefix(PREFIX), Some(b"b" | b"e" | b"k" | b"m"))
                 || trie_file(path).is_some()
-                || path == HIT_BUFFER)
+                || path == HIT_BUFFER
+                || path == INTEGER_HEADER)
     }
 
     pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
@@ -151,6 +186,10 @@ impl Index {
                     || length > max_file
                     || length % BITMAP_BLOCK != 0
                 {
+                    return Err(EBUSY);
+                }
+            } else if matches!(pin.format, IndexFormat::IcingHeader { .. }) {
+                if length != pin.end {
                     return Err(EBUSY);
                 }
             } else if length < pin.end {
@@ -209,7 +248,8 @@ impl Volume {
                     metadata.len() == 0 || metadata.len() > max_bytes || metadata.len() % BITMAP_BLOCK != 0,
                 Some(TrieFile::Array { max_file, .. }) => metadata.len() > max_file || metadata.len() % PAGE != 0,
                 None if path == HIT_BUFFER => metadata.len() < PAGE || metadata.len() > HIT_MAX_FILE || metadata.len() % PAGE != 0,
-                None => metadata.len() == 0 && path != HEADER,
+                None if path == INTEGER_HEADER => !matches!(metadata.len(), 0 | INTEGER_HEADER_BYTES),
+                None => metadata.len() == 0 && header_size(path).is_none(),
             }
             || entry.metadata.dev() != key.0
             || entry.metadata.ino() != key.1
@@ -252,12 +292,14 @@ impl Volume {
                     max_file: HIT_MAX_FILE,
                     offset: PAGE,
                     header: Some(HIT_HEADER_BYTES),
+                    shared: true,
                 },
             ));
         }
         if let Some(TrieFile::Array {
             requested,
             max_file,
+            shared,
         }) = trie
         {
             let mapped = requested.next_multiple_of(PAGE);
@@ -271,11 +313,20 @@ impl Volume {
                     max_file,
                     offset: 0,
                     header: None,
+                    shared,
                 },
             ));
         }
-        if metadata.len() == 0 {
-            return Ok(state.pin(key, lease, HEADER_BYTES, IndexFormat::EmptyIcingHeader));
+        if path == INTEGER_HEADER || metadata.len() == 0 {
+            let bytes = header_size(path).ok_or(EACCES)?;
+            return Ok(state.pin(
+                key,
+                lease,
+                bytes,
+                IndexFormat::IcingHeader {
+                    backed: metadata.len() != 0,
+                },
+            ));
         }
         let format = if wal {
             IndexFormat::Wal
@@ -432,15 +483,20 @@ impl Descriptors {
         &self,
         fd: i32,
     ) -> Option<(u64, u64)> {
-        if self.opened.get(&fd)?.name != HEADER
-            || !self.volume.as_ref()?.recovery.borrow().search_granted
-        {
+        let name = &self.opened.get(&fd)?.name;
+        let size = header_size(name)?;
+        if !self.volume.as_ref()?.recovery.borrow().search_granted {
             return None;
         }
         let resource = self.volume_file(fd, true)?.ok()?;
         let meta = resource.file.metadata().ok()?;
         let key = (meta.dev(), meta.ino());
-        (meta.len() >= HEADER_BYTES && resource.observed_inode == Some(key)).then_some(key)
+        let complete = if name == INTEGER_HEADER {
+            meta.len() == size
+        } else {
+            meta.len() >= size
+        };
+        (complete && resource.observed_inode == Some(key)).then_some(key)
     }
 
     pub(in crate::subsystems::linux::descriptors) fn release_recovery_locks(

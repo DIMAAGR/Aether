@@ -82,6 +82,22 @@ pub(super) struct Dialog {
     pub(super) origin: [i32; 2],
     pub(super) frame_origin: [i32; 2],
     pub(super) dim: f32,
+    pub(super) managed_pose: Option<ManagedPose>,
+}
+
+/// Exact display transform of an authenticated managed modal. The optional
+/// leash is owned by WMS; compatibility scale remains on InputWindow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ManagedPose {
+    pub(super) origin: [f32; 2],
+    pub(super) scale: f32,
+    pub(super) leash: Option<LayerId>,
+}
+
+impl ManagedPose {
+    pub(super) fn content_origin(self, inset: i32) -> [f32; 2] {
+        self.origin.map(|edge| edge + inset as f32 * self.scale)
+    }
 }
 
 /// The WMS supplies the modal's input region in its own input space.
@@ -108,21 +124,25 @@ pub(super) struct Channel {
 
 impl Channel {
     /// Content frame from the actual modal buffer, excluding surface insets.
-    pub(super) fn managed_frame(&self, inverse: f32, extent: [i32; 2]) -> Option<[i32; 4]> {
-        let inset = self.managed_popup?.inset.checked_mul(2)?;
-        let [left, top] = self.dialog?.frame_origin;
-        let factor = compat_factor(inverse)?;
-        let w = extent[0].checked_sub(inset)?;
-        let h = extent[1].checked_sub(inset)?;
+    pub(super) fn managed_frame(&self, extent: [i32; 2]) -> Option<[i32; 4]> {
+        let inset = self.managed_popup?.inset;
+        let pose = self.dialog?.managed_pose?;
+        let [left, top] = pose.content_origin(inset);
+        let w = extent[0].checked_sub(inset.checked_mul(2)?)?;
+        let h = extent[1].checked_sub(inset.checked_mul(2)?)?;
         if w <= 0 || h <= 0 {
             return None;
         }
-        Some([
-            left,
-            top,
-            left.checked_add((w as f32 * factor).round() as i32)?,
-            top.checked_add((h as f32 * factor).round() as i32)?,
-        ])
+        // r1 Rect(FloatRect) rounds each transformed edge independently.
+        Some(
+            [
+                left,
+                top,
+                left + w as f32 * pose.scale,
+                top + h as f32 * pose.scale,
+            ]
+            .map(|edge| (edge + 0.5) as i32),
+        )
     }
 }
 
@@ -639,7 +659,7 @@ impl Scene {
             && self.may_submit(id, window.sink.uid, window.sink.pid)
             && extent.into_iter().all(|edge| (1..=16384).contains(&edge))
             && channel
-                .managed_frame(window.inverse_scale, extent)
+                .managed_frame(extent)
                 .is_some_and(|frame| contains_region(base.region, frame))
     }
 
@@ -720,6 +740,14 @@ impl Scene {
                 .channel()
                 .is_some_and(|c| c.managed_popup.is_some());
             let mut origin = [0.0f32; 2];
+            let leash = if managed_popup {
+                p.parent
+                    .and_then(|container| at(container).parent)
+                    .filter(|id| self.layers[id].flags & TYPE_MASK == EFFECT)
+            } else {
+                None
+            };
+            let mut animation_scale = 1.;
             let mut path = Vec::new();
             let mut can_occlude = false;
             let mut hidden = false;
@@ -734,9 +762,33 @@ impl Scene {
                 if (!panel && placement.position != [0., 0.]) || placement.relative_to.is_some() {
                     return Err(Error::Unsupported);
                 }
+                let ancestor = &self.layers[&cursor];
+                let animation = leash == Some(cursor);
+                if animation
+                    && (ancestor.owner != layer.owner
+                        || ancestor.flags & NO_COLOR_FILL == 0
+                        || !ancestor.metadata.is_empty()
+                        || placement.sink.is_some())
+                {
+                    return Err(Error::Owner);
+                }
+                if animation
+                    && (placement.corner_radius != 0.
+                        || !matches!(placement.crop, [0, 0, -1, -1] | [0, 0, 0, 0]))
+                {
+                    return Err(Error::Unsupported);
+                }
                 if placement.matrix != [1., 0., 0., 1.] {
                     let [factor, skew_x, skew_y, factor_y] = placement.matrix;
-                    if matches!(sink.endpoint, Endpoint::Consumer)
+                    if animation {
+                        if [skew_x, skew_y] != [0., 0.]
+                            || factor != factor_y
+                            || !(0.9..=1.).contains(&factor)
+                        {
+                            return Err(Error::Unsupported);
+                        }
+                        animation_scale = factor;
+                    } else if matches!(sink.endpoint, Endpoint::Consumer)
                         || inverse_scale != 1.
                         || [skew_x, skew_y] != [0., 0.]
                         || factor_y != factor
@@ -745,8 +797,9 @@ impl Scene {
                             .any(|&(_, value)| value == factor)
                     {
                         return Err(Error::Unsupported);
+                    } else {
+                        inverse_scale = 1. / factor;
                     }
-                    inverse_scale = 1. / factor;
                 }
                 if managed_popup {
                     origin[0] = origin[0] * placement.matrix[0] + placement.position[0];
@@ -807,6 +860,16 @@ impl Scene {
                             return Err(Error::Capacity);
                         }
                         path.reverse();
+                        let pose = if managed_popup {
+                            Some(ManagedPose {
+                                origin,
+                                scale: compat_factor(inverse_scale).ok_or(Error::Unsupported)?
+                                    * animation_scale,
+                                leash,
+                            })
+                        } else {
+                            None
+                        };
                         ordered.push((
                             path,
                             InputWindow {
@@ -818,7 +881,7 @@ impl Scene {
                                 alpha,
                                 region,
                             },
-                            origin,
+                            pose,
                         ));
                     }
                     break;
@@ -828,7 +891,7 @@ impl Scene {
         ordered.sort_unstable_by(|a, b| b.0.cmp(&a.0));
         for i in 0..ordered.len() {
             let (above, below) = ordered.split_at_mut(i + 1);
-            let (_, window, origin) = &mut above[i];
+            let (_, window, pose) = &mut above[i];
             let Some(popup) = window.sink.endpoint.channel().and_then(|c| c.managed_popup) else {
                 continue;
             };
@@ -849,23 +912,41 @@ impl Scene {
             {
                 return Err(Error::Owner);
             }
-            let factor = compat_factor(window.inverse_scale).ok_or(Error::Unsupported)?;
-            let frame_origin = origin.map(|edge| edge + popup.inset as f32 * factor);
-            // The scoped profile admits simple transforms with exact integral
-            // origins. Never silently round an unsupported input translation.
+            let pose = pose.ok_or(Error::Invalid)?;
+            let base_parent = at(base.layer).parent;
+            let container = at(window.layer).parent.filter(|id| {
+                let layer = &self.layers[id];
+                layer.flags & TYPE_MASK == CONTAINER
+                    && layer.owner == self.layers[&window.layer].owner
+                    && layer.metadata.is_empty()
+                    && at(*id).sink.is_none()
+            });
+            if let Some(leash) = pose.leash {
+                // SurfaceAnimator inserts the effect layer between the
+                // window container and its original parent. Authorize only
+                // this exact relation to the already bound base.
+                if base_parent.is_none()
+                    || container.is_none_or(|id| at(id).parent != Some(leash))
+                    || at(leash).parent != base_parent
+                {
+                    return Err(Error::Owner);
+                }
+            }
+            let frame_origin = pose.content_origin(popup.inset);
+            // Outside an authenticated leash, preserve the static integral
+            // pose contract. Inside it, keep the precise animation transform.
             let limit = display.width.max(display.height) as f32 * 2.;
-            if origin
-                .iter()
-                .chain(&frame_origin)
-                .any(|v| !v.is_finite() || v.fract() != 0. || v.abs() > limit)
-            {
+            if pose.origin.iter().chain(&frame_origin).any(|v| {
+                !v.is_finite() || v.abs() > limit || (pose.leash.is_none() && v.fract() != 0.)
+            }) {
                 return Err(Error::Unsupported);
             }
             let dialog = Dialog {
                 base: base.layer,
-                origin: origin.map(|v| v as i32),
-                frame_origin: frame_origin.map(|v| v as i32),
+                origin: pose.origin.map(|v| (v + 0.5) as i32),
+                frame_origin: frame_origin.map(|v| (v + 0.5) as i32),
                 dim: 0.,
+                managed_pose: Some(pose),
             };
             let extent = self.layers[&window.layer].modal_extent;
             let Endpoint::Channel(channel) = &mut window.sink.endpoint else {
@@ -874,25 +955,41 @@ impl Scene {
             if extent.is_some()
                 && let Some(old) = self.windows.iter().find(|old| old.layer == window.layer)
                 && let Some(old_channel) = old.sink.endpoint.channel()
-                && (old_channel.dialog != Some(dialog)
-                    || old_channel.handles != channel.handles
-                    || old_channel.managed_popup != Some(popup))
             {
-                return Err(Error::Unsupported);
+                let previous = old_channel.dialog.ok_or(Error::Owner)?;
+                if previous.base != dialog.base
+                    || old_channel.handles != channel.handles
+                    || old_channel.managed_popup != Some(popup)
+                {
+                    return Err(Error::Unsupported);
+                }
+                if previous != dialog {
+                    let old_pose = previous.managed_pose.ok_or(Error::Invalid)?;
+                    let animation_change = match (old_pose.leash, pose.leash) {
+                        (None, Some(_)) => true,
+                        (Some(old), Some(new)) => old == new,
+                        (Some(_), None) => {
+                            base_parent.is_some()
+                                && container.is_some_and(|id| at(id).parent == base_parent)
+                        }
+                        (None, None) => false,
+                    };
+                    if !animation_change {
+                        return Err(Error::Unsupported);
+                    }
+                }
             }
             channel.dialog = Some(dialog);
             channel.extent = extent.unwrap_or([0; 2]);
             window.region = [0; 4];
             if let Some(extent) = extent {
-                let frame = channel
-                    .managed_frame(window.inverse_scale, extent)
-                    .ok_or(Error::Invalid)?;
+                let frame = channel.managed_frame(extent).ok_or(Error::Invalid)?;
                 if !contains_region(base.region, frame) {
                     return Err(Error::Unsupported);
                 }
                 let region = popup
                     .region
-                    .map(|edge| (edge as f32 * factor).round() as i32);
+                    .map(|edge| (edge as f32 * pose.scale + 0.5).floor() as i32);
                 let [x, y] = dialog.frame_origin;
                 window.region = [
                     (region[0] + x).max(base.region[0]),
@@ -1170,7 +1267,7 @@ mod tests {
         let channel = modal.sink.endpoint.channel().unwrap();
         assert_eq!(channel.extent, [557, 336]);
         assert_eq!(
-            channel.managed_frame(1., channel.extent),
+            channel.managed_frame(channel.extent),
             Some([539, 125, 1054, 419])
         );
         assert_eq!(

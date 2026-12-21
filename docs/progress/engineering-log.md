@@ -95,6 +95,28 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Combined local stage C after modal projection (21/12/2026)
+
+[Local controls and reference evidence](../../tasks/evidencias/169/hibrido-g11.md). 847 unit tests passed, 27 ignored (`010521.SK19uTxf`). The 144 display controls, two real Parcel replays and host graphics/frame-reader fixture passed. Managed modal geometry now carries the animated pose independently of application compatibility scale and waits for the current presenter receipt before input. A Clippy nested-condition diagnostic (`010553.7ZozkLbY`) was corrected and the audit-profile rerun passed (`010614.rXvSrPaA`). A full managed launch is still required.
+
+Final local leash replay with the unsupported crop control (`010650.3GANm0xI`) and no-feature Clippy (`010720.DXE4juzU`) passed. Prior audit binary and presenter assets are preserved with their fixed lot.
+
+### AET-169 · Integer index metadata and managed-leash replay (21/12/2026)
+
+[G11.13l/G11.16b](../../tasks/evidencias/169/hibrido-g11.md). Managed build95 bitmap reference advanced to the empty integer index metadata. The 24-byte premap and inode-bound append materialization passed nine local index controls (`005656.abOnVjb0`). The actual managed leash transaction reproduced the owner rejection against the old scene model, while the static pose control passed (`005359.Hqg5eK6Y`). These are local controls; the managed modal remains failed.
+
+### AET-169 · Main lexicon deleted bitmap (21/12/2026)
+
+[G11.13k](../../tasks/evidencias/169/hibrido-g11.md#g1113k--bitmap-do-trie-principal-nova-referência-2112). Managed reference `004607.YYdNCpWT` confirmed the three private views and exposed a new missing shared bitmap. The reference still failed with the modal exception. The exact bitmap path and r1 value-index limit are implemented, eight local index controls passed (`004843.oLk7OTl9`). Recollection remains pending.
+
+### AET-169 · Main trie private index views (21/12/2026)
+
+[G11.13j](../../tasks/evidencias/169/hibrido-g11.md#g1113j--trie-principal-e-flush-explícito-investigação-e-plano-2112). Main lexicon's shared header and three private arrays follow the r1 explicit-flush contract. Seven index controls passed, including private-write persistence, discard, descriptor closure, growth and split views (`004223.w7L8LrsU`). Audit Clippy and separate release build passed (`004306.45fsaf5M`, `004324.lbsjwJYy`). Managed recollection was deferred before launch by the idle check.
+
+### AET-169 · Directed QuickCore Counter receipt collection (21/12/2026)
+
+[Stage C receipt evidence](../../tasks/evidencias/169/matriz-validacao-d.md#implementação-c-e-coleta-dirigida-do-counter-2112). Audit debug build 95, 40/40 gestures, 41 content strips and 559 receipts, matching fixed delays, core owner and collected app process. Exit 0, no fatal entries (`003356.ClAAwLbc`). One targeted Rust control, 26 Python controls, no-feature check, feature Clippy and audit debug build all passed. This is a directed diagnostic; integrated and comparative runs remain pending. The separately preserved [managed build 95 reference](../../tasks/evidencias/169/hibrido-g11.md#g1113ig1116a--recoleta-do-build-95-2112) failed on the popup and still has AppSearch initialization errors.
+
 ### AET-170 · Hidden-API denial matches Android (21/12/2026)
 
 [Evidence](../../tasks/evidencias/170/api-oculta.md), batch `aet-170/20261221-031644-hidden-api`. An own DEX in the application domain reads one member of each hidden-API list. With the policy and a target SDK, `blocked` is denied on both sides. With the policy alone it stays reachable, so the worker needs both settings. Four of five option sets match. `target-36` is a known laboratory divergence with a different cause: ART creates an `oat` directory that this profile does not admit. The real app session is still to be checked.
