@@ -184,6 +184,13 @@ impl Studio {
             );
         col()
             .child(bar)
+            .when(self.data.unlisted, |d| {
+                d.child(
+                    notice("The aether command of this checkout does not list applications. Installed state comes from files alone, and opening or installing may be refused. A build without the keystore feature has this limit.")
+                        .named("unlisted")
+                        .pt(px(16.)),
+                )
+            })
             .child(div().pt(px(20.)).child(match selected {
                 Some(a) => split(main, self.app_detail(&a, cx), 360., narrow).into_any_element(),
                 None => main.into_any_element(),

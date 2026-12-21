@@ -28,7 +28,7 @@ fn main() -> std::io::Result<()> {
         println!("batch {} {} {:?}", b.name, b.total, b.counts);
     }
     took("history", t);
-    for a in catalog::load(&history.latest()) {
+    for a in catalog::load(&history.latest()).0 {
         println!(
             "app {:28} {:34} {:?} {}/{}",
             a.name,

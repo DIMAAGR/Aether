@@ -315,9 +315,8 @@ fn external() -> Vec<App> {
 
 /// One line of `aether list apps --json`. The Core owns admission and
 /// installation, so an interface repeats its answer instead of guessing it.
-fn registry() -> String {
-    // Older CLIs refuse the flag. The catalog then shows the files alone.
-    crate::workspace::output(crate::workspace::CLI, &["list", "apps", "--json"]).unwrap_or_default()
+fn registry() -> Option<String> {
+    crate::workspace::output(crate::workspace::CLI, &["list", "apps", "--json"])
 }
 
 fn merge(apps: &mut Vec<App>, listed: &str) {
@@ -380,11 +379,17 @@ fn merge(apps: &mut Vec<App>, listed: &str) {
     }
 }
 
-pub fn load(recent: &HashMap<String, String>) -> Vec<App> {
+/// Applications this checkout knows.
+///
+/// The second value tells whether the command answered. An older one, or one
+/// built without application support, does not know the installations. The
+/// files alone are then all there is, and an interface must say so.
+pub fn load(recent: &HashMap<String, String>) -> (Vec<App>, bool) {
     let mut apps = fixtures(recent);
     apps.extend(external());
-    merge(&mut apps, &registry());
-    apps
+    let listed = registry();
+    merge(&mut apps, listed.as_deref().unwrap_or_default());
+    (apps, listed.is_some())
 }
 
 /// Headline counts. Inspection is a fact about the APK, not a verdict.

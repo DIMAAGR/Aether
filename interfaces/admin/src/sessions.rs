@@ -550,11 +550,22 @@ pub fn opening() -> Vec<PathBuf> {
         .collect()
 }
 
+#[derive(Clone, Copy)]
+pub struct Scan(pub fn() -> Vec<Run>);
+impl Default for Scan {
+    fn default() -> Self {
+        Self(runs::list)
+    }
+}
+
 /// Parsed sessions, reused while the journal has not changed.
 #[derive(Default)]
 pub struct Sessions {
     cache: HashMap<PathBuf, (u64, Session)>,
     dirs: Vec<PathBuf>,
+    /// Lists the runs of the host. Tests replace it, because another checkout
+    /// may be running an app at the same time.
+    pub scan: Scan,
     pub items: Vec<Session>,
     /// Runs in progress, with or without a session that can be read.
     pub runs: Vec<Run>,
@@ -579,7 +590,7 @@ impl Sessions {
     fn read(&mut self) -> bool {
         let mut items = Vec::new();
         let mut seen = HashMap::new();
-        let runs = runs::list();
+        let runs = (self.scan.0)();
         for dir in self.dirs.clone() {
             let len = dir.join(JOURNAL).metadata().map_or(0, |m| m.len());
             let cached = self

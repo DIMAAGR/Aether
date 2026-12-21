@@ -528,6 +528,13 @@ fn dash(s: &str) -> &str {
 pub fn apps(s: &State) -> Vec<Row> {
     let filtering = s.filter != 0 || !s.query.is_empty();
     let mut rows = vec![];
+    if s.unlisted {
+        rows.push(Row::new(
+            "⚠ A CLI deste checkout não lista aplicativos",
+            "só arquivos",
+            "O estado de instalação abaixo vem apenas dos arquivos e pode estar incompleto.\nAbrir e instalar podem ser recusados.\nUma CLI compilada sem a feature keystore tem esse limite.",
+        ));
+    }
     for (own, name, key) in [
         (true, "Fixtures próprias", format!("{CLOSED}a:own")),
         (false, "Catálogo externo", format!("{CLOSED}a:ext")),

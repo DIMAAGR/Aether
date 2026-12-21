@@ -37,7 +37,7 @@ fn main() -> std::io::Result<()> {
     time("batch history", &mut || {
         history::History::load(&names).batches.len()
     });
-    time("applications", &mut || catalog::load(&recent).len());
+    time("applications", &mut || catalog::load(&recent).0.len());
     time("environments", &mut || catalog::environments().len());
     time("task board", &mut || board::Board::load().tasks.len());
     time("measurements", &mut || series::load().len());

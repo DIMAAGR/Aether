@@ -2,7 +2,7 @@
 //! with known data and a stand-in for the `aether` command. See
 //! `tests/fixture.py`. `tests/gui.py` covers the same paths on the desktop.
 use crate::{Launch, collect::Page, overlay::Overlay, prefs::Appearance, studio::Studio};
-use aether_admin::sessions::Regime;
+use aether_admin::{runs::Run, sessions::Regime};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use serde_json::Value;
 use std::{
@@ -91,7 +91,16 @@ impl<'a> Seat<'a> {
         });
         let (studio, cx) = cx.add_window_view(|window, cx| Studio::new(launch, window, cx));
         cx.simulate_resize(size(px(1440.), px(1024.)));
-        Self { studio, cx }
+        let mut seat = Self { studio, cx };
+        seat.host(Vec::new);
+        seat
+    }
+    /// Launches of this Mac, which may belong to another checkout.
+    fn host(&mut self, runs: fn() -> Vec<Run>) {
+        self.studio.update(self.cx, |s, cx| {
+            s.collector.lock().unwrap().scan(runs);
+            s.refresh(cx);
+        });
     }
     fn read<T>(&mut self, f: impl Fn(&Studio) -> T) -> T {
         self.cx.run_until_parked();
@@ -384,6 +393,24 @@ fn launches_are_measured_one_regime_at_a_time_after_the_confirmation(cx: &mut Te
         p.samples = 5;
         p.regimes = vec![Regime::Hybrid, Regime::QuickCore];
     });
+    // Any launch on this Mac would share the processor with the measurement.
+    seat.host(|| {
+        vec![Run {
+            pid: 1,
+            start: 1,
+            at: 1,
+            target: "other".into(),
+            regime: Regime::Hybrid,
+            bench: false,
+            private: false,
+            processes: vec![],
+        }]
+    });
+    seat.until("the other launch", |s| !s.data.runs.is_empty());
+    seat.click("plan-start");
+    assert!(!seat.shows("cancel"));
+    seat.host(Vec::new);
+    seat.until("a free Mac", |s| s.data.runs.is_empty());
     seat.click("plan-start");
     seat.click("cancel");
     assert_eq!(desk.calls(), [""; 0], "measured without the confirmation");
@@ -442,6 +469,19 @@ fn an_app_waiting_for_admission_is_not_offered_to_open(cx: &mut TestAppContext) 
         cx.notify();
     });
     assert!(!seat.shows("open") && !seat.shows("uninstall"));
+}
+
+#[gpui::test]
+fn a_command_that_cannot_list_applications_is_reported(cx: &mut TestAppContext) {
+    let desk = Desk::new();
+    std::fs::write(
+        desk.root.join("target/release/aether"),
+        "#!/bin/sh\nexit 2\n",
+    )
+    .unwrap();
+    let mut seat = Seat::open(desk.launch(Page::Applications), cx);
+    seat.until("the files", |s| !s.data.apps.is_empty());
+    assert!(seat.shows("unlisted") && seat.read(|s| s.data.unlisted));
 }
 
 #[gpui::test]

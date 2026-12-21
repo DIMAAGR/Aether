@@ -56,6 +56,7 @@ impl Palette {
         add("Falhas por causa".into(), "logs", Action::Causes);
         let recent = std::collections::HashMap::new();
         for a in aether_admin::catalog::load(&recent)
+            .0
             .iter()
             .filter(|a| a.installation.is_some())
         {

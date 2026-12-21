@@ -89,6 +89,8 @@ pub struct State {
     pub board: Board,
     pub board_time: Option<SystemTime>,
     pub catalog: Vec<App>,
+    /// The command of the checkout did not list the applications.
+    pub unlisted: bool,
     pub series: Vec<Series>,
     pub sessions: Sessions,
     pub frames: HashMap<String, Frames>,
@@ -284,7 +286,11 @@ impl State {
         match source {
             Source::Index => self.index(),
             Source::Past => self.past = Past::load(&self.names),
-            Source::Catalog => self.catalog = catalog::load(&self.past.latest()),
+            Source::Catalog => {
+                let (apps, listed) = catalog::load(&self.past.latest());
+                self.catalog = apps;
+                self.unlisted = !listed
+            }
             Source::Board => {
                 self.board_time = Board::stamp();
                 self.board = Board::load();

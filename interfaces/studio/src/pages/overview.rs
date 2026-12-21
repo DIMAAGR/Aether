@@ -171,7 +171,9 @@ impl Studio {
                 } else {
                     installed.to_string()
                 },
-                if waiting > 0 {
+                if d.unlisted {
+                    "from files only".into()
+                } else if waiting > 0 {
                     format!("{waiting} pending")
                 } else {
                     String::new()

@@ -168,7 +168,7 @@ pub struct Studio {
     pub shown_logs: Option<LogsCache>,
     pub chosen: usize,
     focus: FocusHandle,
-    collector: Arc<Mutex<Collector>>,
+    pub collector: Arc<Mutex<Collector>>,
     pump: Option<Task<()>>,
     epoch: u64,
     turn: u64,
@@ -899,7 +899,7 @@ impl Studio {
                     (
                         aether_admin::board::Board::load(),
                         aether_admin::library::index(),
-                        aether_admin::catalog::load(&Default::default()),
+                        aether_admin::catalog::load(&Default::default()).0,
                     )
                 })
                 .await;

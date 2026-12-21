@@ -364,6 +364,8 @@ pub struct Data {
     pub logs: Arc<Vec<Record>>,
     pub issues: Option<Result<Issues, String>>,
     pub own: Own,
+    /// The command of the checkout did not list the applications.
+    pub unlisted: bool,
     pub focus: Arc<Focus>,
     pub methods: Arc<Methods>,
     /// Session and the runtimes its logs describe.
@@ -420,6 +422,14 @@ impl Data {
 
 pub type Change = Box<dyn FnOnce(&mut Data) + Send>;
 
+/// Newest batch, environments and date of the command: what an answer about
+/// the applications depends on.
+type Installed = (
+    Option<String>,
+    Vec<Environment>,
+    Option<std::time::SystemTime>,
+);
+
 #[derive(Default)]
 pub struct Collector {
     sessions: Sessions,
@@ -434,8 +444,8 @@ pub struct Collector {
     own: Option<(host::Usage, Instant)>,
     faults: Faults,
     methods: Option<Arc<Methods>>,
-    /// Newest batch and environments when the applications were read.
-    installed: Option<(Option<String>, Vec<Environment>, Instant)>,
+    /// State of the checkout when the applications were read, and the moment.
+    installed: Option<(Installed, Instant)>,
     /// Session on focus with the size of its logs when they were read.
     focus: (u64, Arc<Focus>),
     art: (u64, Arc<(String, Vec<art::Runtime>)>),
@@ -448,6 +458,11 @@ pub struct Collector {
 const RECENT: usize = 48;
 
 impl Collector {
+    /// The reader of the host, replaced so a test sees no launch but its own.
+    #[cfg(test)]
+    pub fn scan(&mut self, list: fn() -> Vec<runs::Run>) {
+        self.sessions.scan = sessions::Scan(list);
+    }
     /// First read of the feed for this acquisition.
     fn first(&mut self, feed: Feed, want: &Want) -> bool {
         self.sent.insert(feed, want.turn) != Some(want.turn)
@@ -489,23 +504,33 @@ impl Collector {
                 let names = journal::discover();
                 // Asking the CLI starts a process, so a session that writes
                 // its journal must not repeat it.
-                let owned = catalog::environments();
-                let known = self.installed.as_ref().is_some_and(|(batch, list, at)| {
-                    names.first() == batch.as_ref()
-                        && owned == *list
-                        && at.elapsed() < Duration::from_secs(30)
-                });
+                let now = (
+                    names.first().cloned(),
+                    catalog::environments(),
+                    Path::new(workspace::CLI)
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .ok(),
+                );
+                let known = self
+                    .installed
+                    .as_ref()
+                    .is_some_and(|(then, at)| *then == now && at.elapsed().as_secs() < 30);
                 if !self.first(feed, want) && known {
                     return None;
                 }
-                self.installed = Some((names.first().cloned(), owned, Instant::now()));
+                self.installed = Some((now, Instant::now()));
                 if !Arc::ptr_eq(&self.history, &Arc::default()) && self.history.batches.is_empty()
                     || self.history.batches.first().map(|b| &b.name) != names.first()
                 {
                     self.history = Arc::new(History::load(&names));
                 }
-                let apps = Arc::new(catalog::load(&self.history.latest()));
-                Some(Box::new(move |d| d.apps = apps))
+                let (apps, listed) = catalog::load(&self.history.latest());
+                let apps = Arc::new(apps);
+                Some(Box::new(move |d| {
+                    d.apps = apps;
+                    d.unlisted = !listed;
+                }))
             }
             Feed::Environments => {
                 let list = Arc::new(catalog::environments());
