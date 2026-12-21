@@ -67,7 +67,8 @@ class OwnAppSearchTest(unittest.TestCase):
         late = lines.pop(4)
         for bad in (valid.replace("phase=1", "phase=0"), valid.replace("documents=1", "documents=0"),
                     valid.replace("AetherAppSearchProbe:", "DifferentTag:"),
-                    "\n".join(lines + [late]) + "\n", valid + valid):
+                    "\n".join(lines + [late]) + "\n", valid + valid,
+                    valid + 'Exception in thread "test"\n'):
             with self.assertRaises(ValueError):
                 report(bad, 31, 1)
         with self.assertRaises(ValueError):

@@ -74,8 +74,8 @@ def observe_bucket(store, case, enabled):
 
 
 def report(text, pid, phase):
-    for _, pattern in batch.FATAL:
-        require(not pattern.search(text.encode()), "fatal app log")
+    require(not any(pattern.search(line.encode()) for line in text.splitlines() for _, pattern in batch.FATAL),
+            "fatal app log")
     events = list(re.finditer(rf"^\S+ +\S+ +{pid} +\d+ I AetherActivityProbe *: (.*)$", text, re.M))
     result = list(re.finditer(rf"^\S+ +\S+ +{pid} +\d+ I AetherAppSearchProbe *: (.*)$", text, re.M))
     failures = re.findall(rf"^\S+ +\S+ +{pid} +\d+ E AetherAppSearchProbe *: (.*)$", text, re.M)
@@ -120,7 +120,7 @@ def reference(path):
                 if "destroy finishing=true" in text:
                     report(text, pid, phase)
                     break
-                if any(pattern.search(text.encode()) for _, pattern in batch.FATAL):
+                if any(pattern.search(line.encode()) for line in text.splitlines() for _, pattern in batch.FATAL):
                     raise ValueError("fatal reference app log")
                 time.sleep(0.25)
             else:

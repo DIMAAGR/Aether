@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Reference maintenance absence and SDK classifier fallback (21/12/2026)
+
+[Maintenance](../../tasks/evidencias/169/hibrido-g11.md#g1114c--contrato-de-ausência-da-manutenção-na-imagem-fixada-2112): 1/1 API35 reference (`034922.58tTxkX7`), same missing job component and exact caught exception as LAB. Explicit managed reference component declaration, 12/4/5 controls, four hosted-log replays and five changed-reference refusals; both Clippy profiles. [TextClassifier](../../tasks/evidencias/169/consumidores-g10.md#textclassification--r1-sdk-de-fallback-local-planejamento-2112): 1/1 (`034925.RGzAha5X`) public NO_OP override and independent session destruction. AVD removed own APK and stopped. Fatal-line oracle strengthened and all retained nine AppSearch phase transcripts replayed. No new QuickCore service or integrated regime approval.
+
 ### AET-169/AET-168 · Altitude declaration in the managed LAB reference (21/12/2026)
 
 [G11.7a](../../tasks/evidencias/169/hibrido-g11.md#g117a--paridade-da-declaração-de-altitude-na-referência-lab-2112-planejamento): XML control and direct reference passed (`034322.z3ZTpg2C`, `034347.q0cZ6fTI`). One altitude offer from SystemServer PID 88243, no corresponding boot failure; 187 total offers, 169 from that PID, 13 with own app first dispatch (`034414.tFtL6T0t`, `034436.20HFDXDk`). Other managed failures preserved.
