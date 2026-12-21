@@ -14,6 +14,7 @@ pub(super) enum Backing {
     SharedReadOnlyFile,
     PendingIndex { backed: u64 },
     RecoveryIndex,
+    ReadOnlyIndex,
     BinderReceiver,
     ExecutableFile,
     Relro { sealed: bool },
@@ -43,6 +44,7 @@ pub(in crate::subsystems::linux) struct FileMapping {
 pub(in crate::subsystems::linux) enum IndexFormat {
     Wal,
     Icing,
+    IcingLog,
     IcingVector {
         max_file: u64,
     },
@@ -62,7 +64,7 @@ pub(in crate::subsystems::linux) enum IndexFormat {
     },
 }
 
-/// One admitted writable index view. Every fragment keeps the
+/// One admitted index view. Every fragment keeps the
 /// volume writer lease until the last fragment goes away. For a growing
 /// array, end bounds the page-rounded reservation, the format bounds the
 /// separate file growth, and shrink is forbidden at any size.
@@ -115,6 +117,7 @@ impl AddressSpace {
                     Backing::BinderReceiver
                         | Backing::PendingIndex { .. }
                         | Backing::RecoveryIndex
+                        | Backing::ReadOnlyIndex
                         | Backing::ExecutableFile
                         | Backing::Relro { sealed: true }
                 )

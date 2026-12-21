@@ -50,6 +50,9 @@ const USAGE_SCORES: &[u8] =
 // UsageScores contains six 32-bit fields per DocumentId.
 const USAGE_SCORES_MAX: u64 =
     (VECTOR_HEADER_BYTES + (1 << 22) * 24).next_multiple_of(GROW_ELEMENTS * 24);
+const DOCUMENT_LOG: &[u8] = b"/data/system_ce/0/appsearch/icing/document_dir/document_log_v1";
+// PortableFileBackedProtoLog reserves 256 bytes for its header.
+const DOCUMENT_LOG_HEADER: u64 = 256;
 // DocumentStore uses a 384 KiB budget per DynamicTrieKeyMapper.
 // Nodes, nexts and suffixes each reserve one third before growing.
 const ARRAY_BYTES: u64 = 128 * 1024;
@@ -223,6 +226,7 @@ impl Index {
             && (matches!(path.strip_prefix(PREFIX), Some(b"b" | b"e" | b"k" | b"m"))
                 || trie_file(path).is_some()
                 || path == HIT_BUFFER
+                || path == DOCUMENT_LOG
                 || path == INTEGER_HEADER
                 || path == JOIN_HEADER
                 || path == EMBEDDING_HEADER
@@ -319,6 +323,7 @@ impl Volume {
                 Some(TrieFile::Deleted { max_bytes }) =>
                     metadata.len() == 0 || metadata.len() > max_bytes || metadata.len() % BITMAP_BLOCK != 0,
                 Some(TrieFile::Array { max_file, .. }) => metadata.len() > max_file || metadata.len() % PAGE != 0,
+                None if path == DOCUMENT_LOG => metadata.len() < DOCUMENT_LOG_HEADER,
                 None if path == HIT_BUFFER => metadata.len() < PAGE || metadata.len() > HIT_MAX_FILE || metadata.len() % PAGE != 0,
                 None if path == INTEGER_HEADER => !matches!(metadata.len(), 0 | INTEGER_HEADER_BYTES),
                 None if path == JOIN_HEADER => !matches!(metadata.len(), 0 | HEADER_BYTES),
@@ -339,7 +344,7 @@ impl Volume {
         {
             return Err(EACCES);
         }
-        let rights = READ | WRITE | OPEN | MAP | GETATTR;
+        let rights = READ | OPEN | MAP | GETATTR | if path == DOCUMENT_LOG { 0 } else { WRITE };
         self.require(LABEL, FILE, if wal { rights | LOCK } else { rights })?;
         let mut state = self.recovery.borrow_mut();
         if wal {
@@ -404,6 +409,8 @@ impl Volume {
         }
         let format = if wal {
             IndexFormat::Wal
+        } else if path == DOCUMENT_LOG {
+            IndexFormat::IcingLog
         } else if let Some(TrieFile::Deleted { max_bytes }) = trie {
             IndexFormat::IcingBitmap {
                 max_file: max_bytes,
@@ -514,7 +521,9 @@ impl Descriptors {
                     .is_some_and(|v| v.recovery.borrow().recovery_granted)
             );
         }
-        if descriptor.status_flags & (3 | O_APPEND | O_PATH) != 2 {
+        let read_only = descriptor.name == DOCUMENT_LOG;
+        let access = if read_only { 0 } else { 2 };
+        if descriptor.status_flags & (3 | O_APPEND | O_PATH) != access {
             return None;
         }
         let volume = self.volume.as_ref()?;
@@ -522,7 +531,7 @@ impl Descriptors {
         if !app && !volume.recovery.borrow().admits(&descriptor.name) {
             return None;
         }
-        let resource = self.volume_file(number, true)?.ok()?;
+        let resource = self.volume_file(number, !read_only)?.ok()?;
         let pin = if app {
             volume.app_index(&descriptor.name, resource)
         } else {

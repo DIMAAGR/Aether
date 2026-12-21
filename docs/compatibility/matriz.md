@@ -304,6 +304,8 @@
 
 [AET-169 · UiMode R1/R2](../../tasks/evidencias/169/uimode-g10.md) · Android 15 API 35 de 16 KiB, Instrumentation própria sem janela. Configuração 0x11, modo normal/claro e contraste 0. Mudança de contraste para 0,5 entregou exatamente uma callback ao listener registrado, zero ao removido, repetição silenciosa, restauração e reabertura confirmadas. Evidência do SDK de referência, bytes Binder e Aether pendentes.
 
+[AET-169 · AppSearch G11.13x](../../tasks/evidencias/169/hibrido-g11.md#g1113x--referência-sdk-de-persistência-local-2112) · Android 15 API35, fixture própria headless, schema, dois documentos, busca por prefixo e namespace, id ausente, usage, reabertura e remoção em três PIDs. SDK 1/1; Aether headless confirmou mapa RO do log e avançou sem EBADF, persistência e manutenção pendentes.
+
 [AET-170 · API oculta](../../tasks/evidencias/170/api-oculta.md) · Android 15 ARM64 de 16 KiB e macOS ARM64, mesmo DEX e mesmo ART 0004. Acesso por reflexão às listas `unsupported`, `max-target-o`, `max-target-q` e `blocked`: quatro combinações de política e target iguais. `target-36` com divergência conhecida do laboratório. Segundo recorte: Activity Probe headless target35/166236554, sete eventos e retirada confirmados. Após G11.16f, direct e event com android:ui aprovados sem fatal (2/3), Home transient 1/1 com usuário bloqueado. A janela HOME após desbloqueio permanece reprovada pelo IVold onUserStarted sem volume de media autenticado.
 
 [AET-170 · geometria](../../tasks/evidencias/170/geometria.md) · Etapa C, macOS ARM64. Preview avulso com stride alinhado, controles locais de Canvas em 1080×2400 e 1200×2667. A comparação com Android, os recibos nas duas escalas e a validação do OCR permanecem pendentes.

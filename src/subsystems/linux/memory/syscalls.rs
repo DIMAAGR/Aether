@@ -108,10 +108,16 @@ impl AddressSpace {
                     name,
                     key,
                 }) => {
-                    let private =
-                        matches!(pin.format, IndexFormat::IcingArray { shared: false, .. });
+                    let read_only = pin.format == IndexFormat::IcingLog;
+                    let private = read_only
+                        || matches!(pin.format, IndexFormat::IcingArray { shared: false, .. });
                     let expected_flags = if private { MAP_PRIVATE } else { MAP_SHARED };
-                    if flags != expected_flags || prot != PROT_READ | PROT_WRITE {
+                    let expected_prot = if read_only {
+                        PROT_READ
+                    } else {
+                        PROT_READ | PROT_WRITE
+                    };
+                    if flags != expected_flags || prot != expected_prot {
                         return Ok(-EACCES);
                     }
                     let (backed, end) = match pin.format {
@@ -165,6 +171,8 @@ impl AddressSpace {
                             !private,
                             if pending {
                                 Protection::None
+                            } else if read_only {
+                                Protection::Read
                             } else {
                                 Protection::ReadWrite
                             },
@@ -179,6 +187,8 @@ impl AddressSpace {
                         start..start + len,
                         if pending {
                             Backing::PendingIndex { backed: 0 }
+                        } else if read_only {
+                            Backing::ReadOnlyIndex
                         } else {
                             Backing::RecoveryIndex
                         },
@@ -190,7 +200,7 @@ impl AddressSpace {
                             source: ViewSource::Index {
                                 _pin: pin,
                                 key,
-                                private_file: private.then_some(file),
+                                private_file: (private && !read_only).then_some(file),
                             },
                         }),
                     );
@@ -530,6 +540,7 @@ impl AddressSpace {
                 matches!(
                     m.backing,
                     Backing::SharedReadOnlyFile
+                        | Backing::ReadOnlyIndex
                         | Backing::BinderReceiver
                         | Backing::Relro { sealed: true }
                         | Backing::SharedMemory { may_write: false }

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Read-only document log and AppSearch SDK reopen (21/12/2026)
+
+[Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113w--vista-somente-leitura-do-log-2112). 18 index tests and Clippy passed, direct historical case approved with a read-only private map of the 628-byte Icing document log. No subsequent mmap EBADF in that case. Recovery of dirty earlier state and maintenance remain unverified. Android API35 SDK reference approved three own-app processes with two documents written/reopened/removed and an empty third reopen (`023507.1orkSFTf`), 2/2 parser controls. AVD stopped.
+
 ### AET-169 · AppSearch persistent vectors and HOME scene (21/12/2026)
 
 [Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113r--documentassociatedscoredata-2112): 17 index tests, real HOME retirement/reactivation Parcel replays, 146 display tests, 858 full library tests and Clippy in both profiles. Historical direct cases passed; event passed with system UI. Actual score, filter and usage vectors and namespace property bitmap advanced through the admitted bounded mappings. The initial stale bitmap header was reconstructed by Icing, and the subsequent EBADF remains open. No integrated or M00 acceptance.

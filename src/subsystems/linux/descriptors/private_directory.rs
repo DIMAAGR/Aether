@@ -2342,6 +2342,88 @@ mod module_state_tests {
     }
 
     #[test]
+    fn search_index_document_log_is_read_only_and_pins_materialized_extent() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        const DIR: &str = "system_ce/0/appsearch/icing/document_dir";
+        const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
+        let (root, mut table, _) = search_volume_for(DIR);
+        let name = format!("/data/{DIR}/document_log_v1");
+        let writer = table
+            .volume_open(name.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.private_write(writer, b"log!"), 4);
+        assert_eq!(table.volume_truncate(writer, 1000), Some(0));
+        let reader = table.volume_open(name.as_bytes(), 0, 0).unwrap().unwrap() as i32;
+        assert!(table.recovery_mapping(reader).is_none());
+        table.grant_search_index().unwrap();
+        assert!(table.recovery_mapping(writer).is_none());
+        let neighbor = table
+            .volume_open(format!("{name}.extra").as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.volume_truncate(neighbor, 1000), Some(0));
+        assert_eq!(table.close(neighbor), 0);
+        let neighbor = table
+            .volume_open(format!("{name}.extra").as_bytes(), 0, 0)
+            .unwrap()
+            .unwrap() as i32;
+        assert!(table.recovery_mapping(neighbor).is_none());
+        assert_eq!(table.close(neighbor), 0);
+
+        let mut space = AddressSpace::new();
+        let map =
+            |space: &mut AddressSpace, table: &Descriptors, fd: i32, len, prot, flags, offset| {
+                space
+                    .map([0, len, prot, flags, fd as u64, offset], |n| {
+                        table.mapping_source(n)
+                    })
+                    .unwrap()
+            };
+        assert_eq!(map(&mut space, &table, reader, 1001, 1, 2, 0), -22);
+        assert_eq!(map(&mut space, &table, reader, 1000, 3, 2, 0), -13);
+        assert_eq!(map(&mut space, &table, reader, 1000, 5, 2, 0), -13);
+        assert_eq!(map(&mut space, &table, reader, 1000, 1, 1, 0), -13);
+        let view = map(&mut space, &table, reader, 1000, 1, 2, 0);
+        assert!(view > 0);
+        let view = view as u64;
+        let mut data = [0; 4];
+        assert!(copy::read(view as usize, &mut data));
+        assert_eq!(&data, b"log!");
+        assert!(!space.accessible(view as usize, 4, true).unwrap());
+        assert_eq!(space.mprotect([view, PAGE, 3, 0, 0, 0]), Ok(-13));
+        assert_eq!(space.mprotect([view, PAGE, 5, 0, 0, 0]), Ok(-13));
+        assert_eq!(space.mmap([view, PAGE, 3, 0x32, u64::MAX, 0]), Ok(-13));
+        assert_eq!(table.close(reader), 0);
+        assert_eq!(table.volume_truncate(writer, 999), Some(-16));
+        assert_eq!(
+            table.volume_truncate(writer, (2 * PAGE + 1000) as i64),
+            Some(0)
+        );
+        assert_eq!(space.munmap([view, 1000, 0, 0, 0, 0]), Ok(0));
+
+        let reader = table.volume_open(name.as_bytes(), 0, 0).unwrap().unwrap() as i32;
+        assert_eq!(
+            map(&mut space, &table, reader, PAGE + 1001, 1, 2, PAGE),
+            -22
+        );
+        let view = map(&mut space, &table, reader, PAGE + 1000, 1, 2, PAGE);
+        assert!(view > 0);
+        let view = view as u64;
+        assert_eq!(table.close(reader), 0);
+        assert_eq!(space.munmap([view, PAGE, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(writer, (2 * PAGE) as i64), Some(-16));
+        assert_eq!(space.munmap([view + PAGE, 1000, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(writer, 255), Some(0));
+        let reader = table.volume_open(name.as_bytes(), 0, 0).unwrap().unwrap() as i32;
+        assert!(table.recovery_mapping(reader).is_none());
+        assert_eq!(table.close(reader), 0);
+        assert_eq!(table.close(writer), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn search_index_usage_scores_pins_its_own_vector() {
         check_search_document_vector(
             "system_ce/0/appsearch/icing/document_dir/usage_store",

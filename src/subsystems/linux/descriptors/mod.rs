@@ -1278,7 +1278,19 @@ impl Descriptors {
             .resource(number)
             .is_some_and(|f| f.private_mode.is_some())
         {
-            return self.recovery_mapping(number);
+            let source = self.recovery_mapping(number);
+            if source.is_none()
+                && std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some()
+                && let Some(path) = descriptor
+                    .name
+                    .strip_prefix(b"/data/system_ce/0/appsearch/icing/")
+            {
+                eprintln!(
+                    "recovery-index: mapping unavailable for {:?}",
+                    String::from_utf8_lossy(path)
+                );
+            }
+            return source;
         }
         let file = self.resolve_io(number)?;
         Some(super::memory::MappingSource::File(
