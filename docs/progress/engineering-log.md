@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Allow a final layout on the existing paused surface (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests, four Calculator replays and both Clippy profiles passed. The converter reached its window add. No image yet. An outgoing cached buffer submission was rejected.
+
 ### AET-169 · Drain an outstanding Metal receipt before offering the next Activity (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The QuickCore menu image shows Settings and About. The picker reached frame 11 acknowledgement but the original window failed a final relayout. Both sessions failed. 44 unit tests and two Clippy profiles passed.

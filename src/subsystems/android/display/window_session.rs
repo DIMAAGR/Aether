@@ -921,7 +921,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
         let stopped = window.background.is_some();
-        if stopped && !matches!(visibility, 4 | 8) {
+        if stopped && (!matches!(visibility, VISIBLE | 4 | 8) || window.layout.is_none()) {
             return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
         }
         let attached = window
@@ -965,6 +965,34 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let inverse = 1. / window.factor;
         let full = scene::app_extent(screen, inverse)
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "compat factor"))?;
+        // r1 WindowManagerService.relayoutWindow: a paused client can
+        // finish drawing on its old surface until it handles invisibility.
+        // Do not change the hidden placement or create another producer.
+        let export = if stopped {
+            if visibility != VISIBLE {
+                compositor.windows.retire_producer(window.app.surface);
+                false
+            } else {
+                let extent = window.frame_extent(params.as_ref(), requested, full)?;
+                if window.layout.is_none_or(|layout| layout.extent != extent)
+                    || params.as_ref().is_some_and(|a| {
+                        // ViewRootImpl may release KEEP_SCREEN_ON while pausing.
+                        // No flag or power request is applied to the hidden base.
+                        const FLAG_KEEP_SCREEN_ON: i32 = 0x80;
+                        (a.flags != window.flags && a.flags != window.flags & !FLAG_KEEP_SCREEN_ON)
+                            || a.package_name.as_deref().unwrap_or_default() != window.package
+                    })
+                {
+                    return Err(refused(EX_ILLEGAL_ARGUMENT, "inactive window changed"));
+                }
+                compositor
+                    .windows
+                    .scene()
+                    .may_submit(window.app.surface, window.uid, window.pid)
+            }
+        } else {
+            true
+        };
         let result = if window.layout.is_some() {
             0
         } else {
@@ -1050,7 +1078,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 compat_scale: 1.0,
             },
             configurations: [&layout.global, &layout.activity, &layout.activity],
-            surface: (!stopped).then_some(&surface),
+            surface: export.then_some(&surface),
             insets: InsetsState::for_display(screen.width as i32, screen.height as i32, inverse),
             sync_seq_id: -1,
             window: &layout.window_info(),

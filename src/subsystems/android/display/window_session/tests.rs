@@ -1149,12 +1149,31 @@ fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
                 );
                 assert!(bench.sessions.owns_handle(17));
                 let (mut body, objects) = msg("61");
-                assert_ne!(exception(&bench.call(RELAYOUT, &msg("61"))), 0);
+                let nodes = bench.next_node;
+                let last = bench.call(RELAYOUT, &msg("61"));
+                assert_eq!(exception(&last), 0);
+                assert_eq!(last.parcel.offsets.len(), 2);
+                assert_eq!(bench.next_node, nodes);
+                assert!(
+                    bench
+                        .windows
+                        .scene()
+                        .windows
+                        .iter()
+                        .all(|w| w.hidden && !bench.windows.permits_input(w))
+                );
+                assert_ne!(
+                    exception(&bench.call(RELAYOUT, &translated("61", Some(18)))),
+                    0
+                );
                 let visibility = body.len() - 16;
                 body[visibility..visibility + 4].copy_from_slice(&4i32.to_le_bytes());
                 let hidden = bench.call(RELAYOUT, &(body, objects));
                 assert_eq!(exception(&hidden), 0);
                 assert!(hidden.parcel.offsets.is_empty());
+                let late = bench.call(RELAYOUT, &msg("61"));
+                assert_eq!(exception(&late), 0);
+                assert!(late.parcel.offsets.is_empty());
                 assert_ne!(
                     exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &msg("54"))),
                     0
@@ -1227,4 +1246,56 @@ fn dialog_cannot_override_display_or_input_policy() {
     params.input_features = 0;
     params.alpha = 0.5;
     assert!(!dialog::supported(&params));
+}
+
+#[test]
+#[ignore = "requires the G12.4am picker window reference"]
+fn calculator_paused_base_releases_keep_screen_on_without_regaining_focus() {
+    let raw = std::fs::read(std::env::var_os("AETHER_PICKER_REFERENCE").unwrap()).unwrap();
+    let log = String::from_utf8_lossy(&raw);
+    let request = |id| translate(capture(&log, id, "request"), Some(17), |_| WINDOW);
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let first = b.call(ADD_TO_DISPLAY_AS_USER, &request("28"));
+    assert_eq!(exception(&first), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &request("30"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &request("31")).drawn, Some(PID));
+    let layer = b.sessions.windows[0].app.surface;
+    b.windows.latch(layer, display()).unwrap();
+    for id in ["35", "39"] {
+        assert_eq!(exception(&b.call(RELAYOUT, &request(id))), 0);
+    }
+    b.sessions
+        .switch_activity(
+            17,
+            18,
+            false,
+            &mut Compositor {
+                presented_base: Some(layer),
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+        .unwrap();
+    let (mut bytes, objects) = request("44");
+    let result = b.call(RELAYOUT, &(bytes.clone(), objects.clone()));
+    assert_eq!(exception(&result), 0);
+    assert_eq!(result.parcel.offsets.len(), 2);
+    // ARM64 IWindow with stability, typed-object marker and five layout fields.
+    let flags = objects[0] as usize + 28 + 4 + 5 * 4;
+    bytes[flags] ^= 8;
+    assert_ne!(exception(&b.call(RELAYOUT, &(bytes, objects))), 0);
+    assert!(
+        b.windows
+            .scene()
+            .windows
+            .iter()
+            .all(|w| w.hidden && !b.windows.permits_input(w))
+    );
 }

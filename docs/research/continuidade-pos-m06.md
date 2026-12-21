@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4aw · Último layout antes de INVISIBLE**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Investigar ciclo do último buffer da janela em segundo plano. Sem liberar acesso a cache de outra camada.
+
 20/12 · **G12.4av · Drenagem e primeira imagem do menu**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Rever a política de último relayout da origem com WindowManagerService r1 2579–2601. Preservar a falha de prioridade independente.
 
 20/12 · **G12.4au · Primeiras divergências no QuickCore**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Drenar o quadro em trânsito ao trocar a base, sem entrada na antiga. Conferir composição estável do menu contra a imagem anterior ao toque.
