@@ -66,6 +66,8 @@ Complemento do plano C (21/12): preparar a execução dirigida em `counter_refer
 
 No executor comum (`tests/support/batch.py`), a varredura fatal ocorria apenas após o retorno normal da ação; uma exceção com tela bloqueada podia produzir BLOCKED mesmo com morte de thread no log. Aplicar a varredura ao resultado da ação também quando ela lança exceção, manter a causa de uma falha já registrada e promover BLOCKED a FAILED quando houver fatal não esperado. Controles de tela bloqueada isolada, dependência, fatal acompanhado de bloqueio e negativo explícito preservam o ADR 084 e a classificação ambiental.
 
+Na referência `010902.4xMVgg6U`, o InputDispatcher original informa ANR do popup após esperar o segundo gesto. Acrescentar a categoria específica do Android ao scan, ancorada nas linhas `ActivityManager`/`WindowManager` que registram ANR. Preservar os negativos declarados e não classificar simples menção textual como ANR. A coleta positiva requer gesto entregue e destino distinto além de imagem e CRC/recibo.
+
 ### Implementação C e coleta dirigida do Counter (21/12)
 
 Base `00226da6`, árvore de trabalho com a instrumentação Counter, macOS ARM64 27.0 (26A428), rustc 1.100.1, Swift 6.4, Python 3.11.6. Fixture própria Counter versão 1, APK `def671541c46fe49423b367629d5bdac4c0afd84ed938f7c4b974d2d4dd70ab9`, conforme `tests/fixtures/visual-probes/verified.lock`. O asset de auditoria é compartilhado nos regimes; o ramo de aprovação de conclusão fica limitado ao Counter, pois `app-script` compartilha hooks de desenho e eventos, mas tem seu próprio oráculo. A sequência explícita também é validada no replay, incluindo quantidade, limites, correspondência com o plano e instante de cada DOWN. O executor comum agora varre fatal mesmo após erro ou bloqueio.
@@ -92,3 +94,7 @@ python3 tasks/evidencias/169/counter_reference.py target/debug/aether \
 ```
 
 Usar o digest realmente fixado antes de cada nova coleta se o binário mudar. O próximo comparador pode aproveitar o intervalo comum DOWN/UP → recibo Metal dos três regimes após a validação de cada origem; separar relay/dispatch gerenciados e input direto do compositor, sem inventar etapas ou valores ausentes.
+
+### Recoleta dirigida e controles de modal gerenciado (21/12)
+
+[G11.13m/n e G11.16c/d](hibrido-g11.md#g1113n--metadata-do-embedding-index-2112). Referência `20261221-040902-8c55890ecc` FAILED, segundo toque ANR, imagem repetida, retirada passiva recusada. Testes locais após correção de retirada e cache RGBA: display 145/5, replay de retirada 3/3, oráculo menu 1/1, executor 16/16, index 11/11. A recaptura `20261221-042454-66abc30dc0` ficou BLOCKED por tela bloqueada, com avanço do mapper qualificado até embedding metadata. Não preencher D/F/G com esses resultados; nova coleta depende da janela.

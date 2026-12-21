@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Managed popup cache and AppSearch embedding metadata (21/12/2026)
+
+[Directed references and local contracts](../../tasks/evidencias/169/hibrido-g11.md#g1113n--metadata-do-embedding-index-2112). The managed menu became visible but the second tap timed out (`010902.4xMVgg6U`). Local popup retirement, restricted buffer cache and navigation controls passed (145 display, five ignored, 16 batch and one menu test). The next reference was blocked by a locked screen (`012454.VmOCXrkq`) after materializing the qualified join mapper. The embedding metadata contract now passes the 11 local index controls (`012746.X2B6mqXT`). Combined local library test passed 850 tests with 28 ignored (`012854.MyC0YpS8`), and audit Clippy passed (`012825.2x9ss49U`). Visual navigation remains pending.
+
 ### AET-062 · Installed probe profile selection (21/12/2026)
 
 [3E.1](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver). The binary selector passed its historical and pinned profile controls (`011755.j28TB4gS`), binary Clippy and Python compilation exited 0 (`011835.9uyFwpac`, `011835.JmuFWp2M`). This is a local driver control.

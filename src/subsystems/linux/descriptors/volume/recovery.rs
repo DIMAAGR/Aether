@@ -18,6 +18,13 @@ const HEADER: &[u8] =
 const INTEGER_HEADER_BYTES: u64 = 24;
 const INTEGER_HEADER: &[u8] =
     b"/data/system_ce/0/appsearch/icing/integer_index_dir/integer_index.m";
+// EmbeddingIndex::kMetadataFileSize (r1) is sizeof(Crcs) + sizeof(Info).
+const EMBEDDING_HEADER_BYTES: u64 = 1024;
+const EMBEDDING_HEADER: &[u8] = b"/data/system_ce/0/appsearch/icing/embedding_index_dir/metadata";
+const JOIN_HEADER: &[u8] = b"/data/system_ce/0/appsearch/icing/qualified_id_join_index_dir/schema_joinable_id_to_posting_list_mapper/persistent_hash_map.m";
+const JOIN_PREFIX: &[u8] = b"/data/system_ce/0/appsearch/icing/qualified_id_join_index_dir/schema_joinable_id_to_posting_list_mapper/persistent_hash_map.";
+const JOIN_MAX_ENTRIES: u64 = 1 << 20;
+const VECTOR_HEADER_BYTES: u64 = 24;
 // DocumentStore uses a 384 KiB budget per DynamicTrieKeyMapper.
 // Nodes, nexts and suffixes each reserve one third before growing.
 const ARRAY_BYTES: u64 = 128 * 1024;
@@ -43,10 +50,23 @@ const BITMAP_BLOCK: u64 = 4096; // IcingFlashBitmap::kGrowSize
 
 fn header_size(path: &[u8]) -> Option<u64> {
     match path {
-        HEADER => Some(HEADER_BYTES),
+        HEADER | JOIN_HEADER => Some(HEADER_BYTES),
         INTEGER_HEADER => Some(INTEGER_HEADER_BYTES),
+        EMBEDDING_HEADER => Some(EMBEDDING_HEADER_BYTES),
         _ => None,
     }
+}
+
+fn join_vector_limit(path: &[u8]) -> Option<u64> {
+    let bytes_per_entry = match path.strip_prefix(JOIN_PREFIX)? {
+        // PersistentHashMap::Options uses load factor 100 for the V2
+        // qualified ID mapper, with four-byte buckets and eight-byte entries.
+        b"b" => 4,
+        b"e" => 8,
+        b"k" => 10,
+        _ => return None,
+    };
+    Some(VECTOR_HEADER_BYTES + JOIN_MAX_ENTRIES * bytes_per_entry)
 }
 
 #[derive(Clone, Copy)]
@@ -159,7 +179,10 @@ impl Index {
             && (matches!(path.strip_prefix(PREFIX), Some(b"b" | b"e" | b"k" | b"m"))
                 || trie_file(path).is_some()
                 || path == HIT_BUFFER
-                || path == INTEGER_HEADER)
+                || path == INTEGER_HEADER
+                || path == JOIN_HEADER
+                || path == EMBEDDING_HEADER
+                || join_vector_limit(path).is_some())
     }
 
     pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
@@ -186,6 +209,10 @@ impl Index {
                     || length > max_file
                     || length % BITMAP_BLOCK != 0
                 {
+                    return Err(EBUSY);
+                }
+            } else if let IndexFormat::IcingVector { max_file } = pin.format {
+                if length < pin.end || length > max_file {
                     return Err(EBUSY);
                 }
             } else if matches!(pin.format, IndexFormat::IcingHeader { .. }) {
@@ -242,6 +269,7 @@ impl Volume {
             || metadata.nlink() != 1
             || (wal && metadata.len() != RECOVERY_INDEX_BYTES)
             || (!wal && (metadata.len() > MAX_FILE_SIZE || id.mode != 0o600))
+            || join_vector_limit(path).is_some_and(|max| !(VECTOR_HEADER_BYTES..=max).contains(&metadata.len()))
             || match trie {
                 Some(TrieFile::Header) => metadata.len() != PAGE,
                 Some(TrieFile::Deleted { max_bytes }) =>
@@ -249,6 +277,8 @@ impl Volume {
                 Some(TrieFile::Array { max_file, .. }) => metadata.len() > max_file || metadata.len() % PAGE != 0,
                 None if path == HIT_BUFFER => metadata.len() < PAGE || metadata.len() > HIT_MAX_FILE || metadata.len() % PAGE != 0,
                 None if path == INTEGER_HEADER => !matches!(metadata.len(), 0 | INTEGER_HEADER_BYTES),
+                None if path == JOIN_HEADER => !matches!(metadata.len(), 0 | HEADER_BYTES),
+                None if path == EMBEDDING_HEADER => !matches!(metadata.len(), 0 | EMBEDDING_HEADER_BYTES),
                 None => metadata.len() == 0 && header_size(path).is_none(),
             }
             || entry.metadata.dev() != key.0
@@ -317,7 +347,7 @@ impl Volume {
                 },
             ));
         }
-        if path == INTEGER_HEADER || metadata.len() == 0 {
+        if matches!(path, INTEGER_HEADER | JOIN_HEADER | EMBEDDING_HEADER) || metadata.len() == 0 {
             let bytes = header_size(path).ok_or(EACCES)?;
             return Ok(state.pin(
                 key,
@@ -334,6 +364,8 @@ impl Volume {
             IndexFormat::IcingBitmap {
                 max_file: max_bytes,
             }
+        } else if let Some(max_file) = join_vector_limit(path) {
+            IndexFormat::IcingVector { max_file }
         } else {
             IndexFormat::Icing
         };
@@ -491,10 +523,10 @@ impl Descriptors {
         let resource = self.volume_file(fd, true)?.ok()?;
         let meta = resource.file.metadata().ok()?;
         let key = (meta.dev(), meta.ino());
-        let complete = if name == INTEGER_HEADER {
-            meta.len() == size
-        } else {
+        let complete = if name == HEADER {
             meta.len() >= size
+        } else {
+            meta.len() == size
         };
         (complete && resource.observed_inode == Some(key)).then_some(key)
     }

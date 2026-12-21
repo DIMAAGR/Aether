@@ -79,6 +79,26 @@ class Storage(unittest.TestCase):
 
 
 class Batch(unittest.TestCase):
+    def test_android_anr_is_a_failed_positive_even_with_a_normal_return(self):
+        line = "12-21 04:09:19.237 63811    72 I WindowManager: ANR in Window{popup}\n"
+
+        def action(contents):
+            def record(path):
+                path.mkdir()
+                (path / "managed.stderr").write_text(contents)
+            return record
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("anr", "A", "positive", action(line)),
+                     Case("mention", "A", "quoted", action("I custom: mentions ANR in Window\n")),
+                     Case("negative", "A", "declared ANR", action(line), expects=("ANR Android",))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = {r["name"]: r for r in map(json.loads, (root / "results.jsonl").read_text().splitlines())}
+            self.assertEqual(rows["anr"]["reason"], "falha fatal mascarada: ANR Android")
+            self.assertEqual(rows["mention"]["status"], "APPROVED")
+            self.assertEqual(rows["negative"]["status"], "APPROVED")
+
     def test_locked_or_blocked_case_with_unexpected_fatal_is_failed(self):
         def action(error):
             def fail(path):

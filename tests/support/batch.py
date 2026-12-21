@@ -124,6 +124,7 @@ FATAL = (
     ("log fatal do Android", re.compile(rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +\d+ +\d+ F ")),
     ("exceção fatal Java", re.compile(rb"FATAL EXCEPTION")),
     ("sinal fatal", re.compile(rb"Fatal signal \d+")),
+    ("ANR Android", re.compile(rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +\d+ +\d+ [IE] (?:ActivityManager|WindowManager): ANR in ")),
     # Java's default handler: the thread died. Fatal in system_server (RuntimeInit).
     ("exceção não capturada", re.compile(rb'^Exception in thread "')),
 )

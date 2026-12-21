@@ -99,6 +99,7 @@ pub(super) struct Queue {
     pub(super) listener: u32,
     pub(super) generation: i32,
     cache: BTreeMap<u64, Cached>,
+    cache_rgba: bool,
     producer: i32,
     frames: VecDeque<(Frame, Arc<File>)>,
     backpressure: bool,
@@ -223,6 +224,7 @@ impl Queue {
             listener: frame.listener,
             generation: frame.generation,
             cache: BTreeMap::new(),
+            cache_rgba: local,
             producer: frame.producer_id,
             frames: VecDeque::new(),
             backpressure: false,
@@ -303,6 +305,12 @@ impl Queue {
             .map(|entry| (self.generation, entry.size, entry.format))
     }
 
+    // The managed window owner has authenticated the modal and its buffer
+    // extent before creating this queue. Its input routing remains remote.
+    pub(super) fn enable_managed_popup_cache(&mut self) {
+        self.cache_rgba = true;
+    }
+
     #[cfg(test)]
     fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<Vec<Frame>> {
         self.enqueue_charged(frame, source, None)
@@ -355,58 +363,57 @@ impl Queue {
     ) -> io::Result<Vec<Frame>> {
         self.check(&frame)?;
         let size = [frame.width, frame.height];
-        let file =
-            if frame.format == 2 || (frame.format == 1 && matches!(self.keys, Keys::Local(_))) {
-                if size != self.displayed && self.requested != Some(size) {
-                    return Err(io::ErrorKind::PermissionDenied.into());
-                }
-                let file = if let Some(reader) = source {
-                    if self.cache.contains_key(&frame.buffer)
-                        || self
-                            .cache
-                            .values()
-                            .filter(|entry| entry.size == size)
-                            .count()
-                            >= 3
-                    {
-                        return Err(io::ErrorKind::InvalidData.into());
-                    }
-                    // The Binder loan ends with this call. Own one read-only
-                    // descriptor per allocation, independently of frame count.
-                    let file = Arc::new(reader.try_clone()?);
-                    self.cache.insert(
-                        frame.buffer,
-                        Cached {
-                            format: frame.format,
-                            size,
-                            file: Arc::clone(&file),
-                            credit: credit.clone(),
-                        },
-                    );
-                    file
-                } else {
-                    let entry = self
+        let file = if frame.format == 2 || (frame.format == 1 && self.cache_rgba) {
+            if size != self.displayed && self.requested != Some(size) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            let file = if let Some(reader) = source {
+                if self.cache.contains_key(&frame.buffer)
+                    || self
                         .cache
-                        .get(&frame.buffer)
-                        .filter(|entry| entry.size == size && entry.format == frame.format)
-                        .ok_or(io::ErrorKind::PermissionDenied)?;
-                    credit = entry.credit.clone();
-                    Arc::clone(&entry.file)
-                };
-                // Android can return to a previous allocation without sending
-                // its descriptor again. Keep at most three size sets per layer.
-                // In-flight frames hold independent rights until their receipt.
-                self.recent.retain(|s| *s != size);
-                self.recent.push_back(size);
-                if self.recent.len() > 3
-                    && let Some(old) = self.recent.pop_front()
+                        .values()
+                        .filter(|entry| entry.size == size)
+                        .count()
+                        >= 3
                 {
-                    self.cache.retain(|_, entry| entry.size != old);
+                    return Err(io::ErrorKind::InvalidData.into());
                 }
+                // The Binder loan ends with this call. Own one read-only
+                // descriptor per allocation, independently of frame count.
+                let file = Arc::new(reader.try_clone()?);
+                self.cache.insert(
+                    frame.buffer,
+                    Cached {
+                        format: frame.format,
+                        size,
+                        file: Arc::clone(&file),
+                        credit: credit.clone(),
+                    },
+                );
                 file
             } else {
-                Arc::new(source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?)
+                let entry = self
+                    .cache
+                    .get(&frame.buffer)
+                    .filter(|entry| entry.size == size && entry.format == frame.format)
+                    .ok_or(io::ErrorKind::PermissionDenied)?;
+                credit = entry.credit.clone();
+                Arc::clone(&entry.file)
             };
+            // Android can return to a previous allocation without sending
+            // its descriptor again. Keep at most three size sets per layer.
+            // In-flight frames hold independent rights until their receipt.
+            self.recent.retain(|s| *s != size);
+            self.recent.push_back(size);
+            if self.recent.len() > 3
+                && let Some(old) = self.recent.pop_front()
+            {
+                self.cache.retain(|_, entry| entry.size != old);
+            }
+            file
+        } else {
+            Arc::new(source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?)
+        };
         let dropped = self.supersede(&mut frame);
         self.charges.insert(frame.buffer, credit);
         self.frames.push_back((frame, file));
@@ -1371,6 +1378,51 @@ mod tests {
         assert!(local.evict(UID, 12, 5));
         assert_eq!(local.cached(5), None);
         assert!(Arc::ptr_eq(&first, &local.frames[0].1));
+    }
+
+    #[test]
+    fn managed_popup_cache_preserves_remote_input_and_buffer_ownership() {
+        let file = File::open("/dev/null").unwrap();
+        let rgba = |id, number| Frame {
+            format: 1,
+            ..frame(id, number)
+        };
+        let mut managed = Queue::new(&rgba(5, 1), false, UID);
+        managed.enable_managed_popup_cache();
+        assert!(matches!(managed.keys, Keys::Remote(_)));
+        managed.enqueue(rgba(5, 1), Some(&file)).unwrap();
+        let (_, original) = managed.frames.pop_front().unwrap();
+        managed.previous = Some((5, 1));
+        assert_eq!(managed.cached(5), Some((7, managed.displayed, 1)));
+        assert!(managed.enqueue(rgba(5, 2), None).is_err());
+        managed.released = true;
+        assert!(
+            managed
+                .enqueue(
+                    Frame {
+                        generation: 8,
+                        ..rgba(5, 2)
+                    },
+                    None
+                )
+                .is_err()
+        );
+        assert!(
+            managed
+                .enqueue(
+                    Frame {
+                        listener: 13,
+                        ..rgba(5, 2)
+                    },
+                    None
+                )
+                .is_err()
+        );
+        assert!(managed.enqueue(rgba((1 << 32) | 5, 2), None).is_err());
+        assert!(managed.enqueue(rgba(6, 2), None).is_err());
+        managed.enqueue(rgba(5, 2), None).unwrap();
+        assert!(Arc::ptr_eq(&original, &managed.frames[0].1));
+        assert!(managed.enqueue(rgba(5, 3), None).is_err());
     }
 
     #[test]

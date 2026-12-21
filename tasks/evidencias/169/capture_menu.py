@@ -1,11 +1,13 @@
 """AET-169 implementation diagnostics. Guard both clicks with the Calculator drawable."""
 import argparse
+import hashlib
 import os
+from pathlib import Path
 import re
 import secrets
 import sys
 
-from capture_activity import ROOT, batch, idle, run_session, suite_store
+from capture_activity import CONTROLLER, ROOT, SPEC, batch, idle, modal_frame, run_session, suite_store
 
 ITEMS = {"settings": (210, "org.fossify.math.activities.SettingsActivity"),
          "about": (338, "org.fossify.commons.activities.AboutActivity")}
@@ -26,7 +28,7 @@ close
 """
 
 
-def collect(path, regime):
+def collect(path, regime, binary=None, binary_digest=None, extended=False):
     if idle() < 60:
         raise batch.Blocked("aguardando ociosidade para diagnóstico da Calculator")
     path.mkdir(mode=0o700)
@@ -36,7 +38,15 @@ def collect(path, regime):
     # Avoid saved state, Binder callbacks and unrelated services.
     env.update(AETHER_APP_SCRIPT=str(source.resolve()), AETHER_BINDER_COUNT="1",
                AETHER_BINDER_CAPTURE="android.app.IActivityTaskManager:1")
-    command = [ROOT / "target/audit-169/release/aether", "run", "org.fossify.math",
+    if extended:
+        env["AETHER_BINDER_CAPTURE"] = (
+            f"{SPEC};{CONTROLLER}:1,2,4,5,7,15,21;android.view.IWindowSession:2,4,6,10;"
+            "android.ui.ISurfaceComposer:8;android.media.IAudioFlingerService:35,36,37")
+        (path.parent / ".keep").write_text("AET-169 · referência dirigida de modal gerenciado\n")
+    binary = binary or ROOT / "target/audit-169/release/aether"
+    if binary_digest and hashlib.sha256(binary.read_bytes()).hexdigest() != binary_digest:
+        raise ValueError("audit binary differs from pinned SHA-256")
+    command = [binary, "run", "org.fossify.math",
                "--regime", regime, "-l", "--hold", "25"]
     _, session = run_session(path, command, env)
     with (session / "authority.stderr").open() as stream:
@@ -50,10 +60,14 @@ def verify(name, regime, preview, authority):
         raise ValueError("missing menu selection or destination snapshot")
     base = re.search(r"^script step=3 tap x=1022 y=80 frame=(\d+) ", preview, re.M)
     tapped = re.search(r"^script step=7 tap x=660 y=\d+ frame=(\d+) ", preview, re.M)
-    destination = re.search(r"^script step=9 snapshot=\w+ frame=(\d+) ", preview, re.M)
-    if not (base and tapped and destination and int(tapped[1]) >= 1 << 62
+    menu = re.search(r"^script step=6 snapshot=menu frame=(\d+) sha256=([0-9a-f]{64}) ", preview, re.M)
+    destination = re.search(r"^script step=9 snapshot=\w+ frame=(\d+) sha256=([0-9a-f]{64}) ", preview, re.M)
+    if not (base and tapped and menu and destination and int(tapped[1]) >= 1 << 62
             and 0 < int(base[1]) < int(destination[1]) < 1 << 62
-            and base.start() < tapped.start() < destination.start()):
+            and base.start() < menu.start() < tapped.start() < destination.start()
+            and int(menu[1]) == int(tapped[1]) and menu[2] != destination[2]
+            and int(menu[1]) in {modal_frame(line) for line in preview[:menu.start()].splitlines()}
+            and preview.endswith("revoked\n")):
         raise ValueError("missing base-frame presentation after modal selection")
     target = "system_server" if regime == "systemserver" else "quickcore_activity"
     requests = []
@@ -84,13 +98,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", action="store_true", help="explicit SystemServer reference collection")
     parser.add_argument("--case", action="append", choices=ITEMS)
+    parser.add_argument("--binary", type=Path, help="specific audit build")
+    parser.add_argument("--binary-sha256", help="digest fixed before collection")
+    parser.add_argument("--extended-capture", action="store_true", help="capture managed modal and audio reference")
     args = parser.parse_args()
+    if bool(args.binary) != bool(args.binary_sha256) or (args.binary_sha256 and not re.fullmatch(r"[0-9a-f]{64}", args.binary_sha256)):
+        parser.error("--binary and --binary-sha256 require each other")
+    if args.extended_capture and not args.reference:
+        parser.error("--extended-capture requires --reference")
     regime = "systemserver" if args.reference else "quickcore"
     if idle() < 60:
         return 3
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
     cases = [[batch.Case(name, "AET-169", regime + " · " + name,
-                         lambda path: collect(path, regime))]
+                         lambda path: collect(path, regime, args.binary.resolve() if args.binary else None,
+                                              args.binary_sha256, args.extended_capture))]
              for name in dict.fromkeys(args.case or ITEMS)]
     return batch.run(cases, directory, workers=1)
 

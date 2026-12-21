@@ -687,6 +687,15 @@ impl SurfaceFlinger<'_> {
             dropped
         } else {
             let mut queue = Queue::new(&frame, self.managed.is_some(), call.uid);
+            if frame.format == 1
+                && self.managed.is_none()
+                && self
+                    .windows
+                    .scene()
+                    .accepts_managed_popup_extent(id, [frame.width, frame.height])
+            {
+                queue.enable_managed_popup_cache();
+            }
             if let Some(size) = self.windows.scene().blast_destination(id) {
                 queue.enable_backpressure(&frame, size)?;
             }

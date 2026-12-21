@@ -155,6 +155,7 @@ pub(super) enum Endpoint {
         handles: [u32; 2],
         application: String,
         occlusion: i32,
+        modal_inset: Option<i32>,
     },
     Channel(Channel),
 }
@@ -208,6 +209,43 @@ impl InputSink {
             && base.handles[1] == child.handles[1]
             && base.handles[0] != child.handles[0]
             && base.handles[2] != child.handles[2]
+    }
+
+    fn retires_managed_popup(&self, previous: &Self) -> bool {
+        if self.uid != previous.uid
+            || self.pid != previous.pid
+            || self.name != previous.name
+            || self.scale != previous.scale
+        {
+            return false;
+        }
+        let Endpoint::Passive {
+            package,
+            flags,
+            handles,
+            application,
+            modal_inset: Some(inset),
+            ..
+        } = &self.endpoint
+        else {
+            return false;
+        };
+        match &previous.endpoint {
+            Endpoint::Channel(channel) => {
+                channel
+                    .managed_popup
+                    .is_some_and(|popup| popup.inset == *inset)
+                    && channel.package == *package
+                    && channel.flags == *flags
+                    && channel.handles[1..] == *handles
+                    && channel.application == *application
+            }
+            Endpoint::Passive {
+                modal_inset: Some(_),
+                ..
+            } => self.endpoint == previous.endpoint,
+            _ => false,
+        }
     }
 }
 
@@ -727,7 +765,15 @@ impl Scene {
             {
                 return Err(Error::Unsupported);
             }
-            let panel = sink.endpoint.channel().is_some_and(|c| c.panel)
+            let passive_modal = matches!(
+                sink.endpoint,
+                Endpoint::Passive {
+                    modal_inset: Some(_),
+                    ..
+                }
+            );
+            let panel = passive_modal
+                || sink.endpoint.channel().is_some_and(|c| c.panel)
                 || matches!(
                     sink.endpoint,
                     Endpoint::Passive {
@@ -735,10 +781,11 @@ impl Scene {
                         ..
                     }
                 );
-            let managed_popup = sink
-                .endpoint
-                .channel()
-                .is_some_and(|c| c.managed_popup.is_some());
+            let managed_popup = passive_modal
+                || sink
+                    .endpoint
+                    .channel()
+                    .is_some_and(|c| c.managed_popup.is_some());
             let mut origin = [0.0f32; 2];
             let leash = if managed_popup {
                 p.parent
@@ -1036,6 +1083,19 @@ impl Scene {
                 next.sink = None;
             }
             if let Some(sink) = update.sink {
+                if matches!(
+                    sink.endpoint,
+                    Endpoint::Passive {
+                        modal_inset: Some(_),
+                        ..
+                    }
+                ) && next
+                    .sink
+                    .as_ref()
+                    .is_none_or(|previous| !sink.retires_managed_popup(previous))
+                {
+                    return Err(Error::Owner);
+                }
                 next.sink = Some(sink);
             }
             if let Some(parent) = update.parent {
@@ -1495,6 +1555,7 @@ mod tests {
                             flags: 0,
                             handles: [14, 0],
                             application: "app".into(),
+                            modal_inset: None,
                         },
                     }),
                     ..Default::default()

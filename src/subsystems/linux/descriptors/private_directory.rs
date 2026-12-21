@@ -2110,12 +2110,21 @@ mod module_state_tests {
 
     #[test]
     fn search_index_integer_header_waits_for_its_complete_metadata() {
+        check_search_index_header("integer_index_dir", "integer_index.m", 24);
+    }
+
+    #[test]
+    fn search_index_embedding_header_waits_for_its_complete_metadata() {
+        check_search_index_header("embedding_index_dir", "metadata", 1024);
+    }
+
+    fn check_search_index_header(directory: &str, file: &str, size: u64) {
         use crate::platforms::memory::copy;
         use crate::subsystems::linux::memory::AddressSpace;
-        const DIR: &str = "system_ce/0/appsearch/icing/integer_index_dir";
-        const SIZE: u64 = 24;
-        let (root, mut table, _) = search_volume_for(DIR);
-        let name = format!("/data/{DIR}/integer_index.m");
+        let dir = format!("system_ce/0/appsearch/icing/{directory}");
+        let (root, mut table, _) = search_volume_for(&dir);
+        let name = format!("/data/{dir}/{file}");
+        let half = vec![0; size as usize / 2];
         let open = |table: &mut Descriptors| {
             table
                 .volume_open(name.as_bytes(), 0x42, 0o600)
@@ -2139,62 +2148,140 @@ mod module_state_tests {
         let fd = open(&mut table);
         assert!(table.recovery_mapping(fd).is_none());
         table.grant_search_index().unwrap();
-        let neighbor = format!("/data/{DIR}/integer_index.m.extra");
+        let neighbor = format!("{name}.extra");
         let other = table
             .volume_open(neighbor.as_bytes(), 0x42, 0o600)
             .unwrap()
             .unwrap() as i32;
         assert!(table.recovery_mapping(other).is_none());
         assert_eq!(
-            table.volume_write(other, &[0; SIZE as usize], None),
-            Some(SIZE as i64)
+            table.volume_write(other, &vec![0; size as usize], None),
+            Some(size as i64)
         );
         assert!(table.written_search_header(other).is_none());
         assert_eq!(table.close(other), 0);
-        assert_eq!(map(&mut space, &mut table, fd, SIZE, 2, 3, 0), -13);
-        assert_eq!(map(&mut space, &mut table, fd, SIZE, 1, 7, 0), -13);
-        assert_eq!(map(&mut space, &mut table, fd, SIZE - 1, 1, 3, 0), -22);
-        assert_eq!(map(&mut space, &mut table, fd, SIZE, 1, 3, 16384), -22);
-        let view = map(&mut space, &mut table, fd, SIZE, 1, 3, 0);
+        assert_eq!(map(&mut space, &mut table, fd, size, 2, 3, 0), -13);
+        assert_eq!(map(&mut space, &mut table, fd, size, 1, 7, 0), -13);
+        assert_eq!(map(&mut space, &mut table, fd, size - 1, 1, 3, 0), -22);
+        assert_eq!(map(&mut space, &mut table, fd, size, 1, 3, 16384), -22);
+        let view = map(&mut space, &mut table, fd, size, 1, 3, 0);
         assert!(view > 0);
         let view = view as u64;
         assert_eq!(table.close(fd), 0);
         assert!(
             !space
-                .accessible(view as usize, SIZE as usize, false)
+                .accessible(view as usize, size as usize, false)
                 .unwrap()
         );
         let writer = open(&mut table);
         assert_eq!(table.seek(writer, 0, 2), Ok(0));
-        assert_eq!(table.private_write(writer, &[0; 12]), 12);
+        assert_eq!(table.private_write(writer, &half), half.len() as i64);
         assert!(table.written_search_header(writer).is_none());
         assert!(table.recovery_mapping(writer).is_none());
         assert!(!space.accessible(view as usize, 1, true).unwrap());
-        assert_eq!(table.private_write(writer, &[0; 12]), 12);
+        assert_eq!(table.private_write(writer, &half), half.len() as i64);
         space
             .materialize_header(table.written_search_header(writer).unwrap())
             .unwrap();
         assert!(
             space
-                .accessible(view as usize, SIZE as usize, true)
+                .accessible(view as usize, size as usize, true)
                 .unwrap()
         );
         // SAFETY: the complete header is now backed by the pinned scratch inode.
         assert!(unsafe { copy::write(view as usize, b"meta") });
-        assert_eq!(space.msync_probe([view, SIZE, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(space.msync_probe([view, size, 4, 0, 0, 0]), Ok(0));
         assert_eq!(table.volume_truncate(writer, 0), Some(-16));
-        assert_eq!(table.volume_truncate(writer, (SIZE + 1) as i64), Some(-16));
-        assert_eq!(space.munmap([view, SIZE, 0, 0, 0, 0]), Ok(0));
-        assert_eq!(map(&mut space, &mut table, writer, SIZE - 1, 1, 3, 0), -22);
-        let reopened = map(&mut space, &mut table, writer, SIZE, 1, 3, 0);
+        assert_eq!(table.volume_truncate(writer, (size + 1) as i64), Some(-16));
+        assert_eq!(space.munmap([view, size, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(map(&mut space, &mut table, writer, size - 1, 1, 3, 0), -22);
+        let reopened = map(&mut space, &mut table, writer, size, 1, 3, 0);
         assert!(reopened > 0);
         let mut data = [0; 4];
         assert!(copy::read(reopened as usize, &mut data));
         assert_eq!(&data, b"meta");
-        assert_eq!(space.munmap([reopened as u64, SIZE, 0, 0, 0, 0]), Ok(0));
-        assert_eq!(table.volume_truncate(writer, (SIZE + 1) as i64), Some(0));
+        assert_eq!(space.munmap([reopened as u64, size, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(writer, (size + 1) as i64), Some(0));
         assert!(table.recovery_mapping(writer).is_none());
         assert_eq!(table.close(writer), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_index_qualified_join_mapper_uses_its_own_vector_bounds() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        const DIR: &str = "system_ce/0/appsearch/icing/qualified_id_join_index_dir/schema_joinable_id_to_posting_list_mapper";
+        let (root, mut table, _) = search_volume_for(DIR);
+        let mut space = AddressSpace::new();
+        let open = |table: &mut Descriptors, suffix: &str| {
+            let name = format!("/data/{DIR}/persistent_hash_map.{suffix}");
+            table
+                .volume_open(name.as_bytes(), 0x42, 0o600)
+                .unwrap()
+                .unwrap() as i32
+        };
+        let map = |space: &mut AddressSpace, table: &mut Descriptors, fd: i32, size, flags| {
+            space
+                .map([0, size, 3, flags, fd as u64, 0], |n| {
+                    table.mapping_source(n)
+                })
+                .unwrap()
+        };
+        let metadata = open(&mut table, "m");
+        assert!(table.recovery_mapping(metadata).is_none());
+        table.grant_search_index().unwrap();
+        let header = map(&mut space, &mut table, metadata, 32, 1);
+        assert!(header > 0);
+        let header = header as u64;
+        assert!(!space.accessible(header as usize, 32, true).unwrap());
+        assert_eq!(table.private_write(metadata, &[0; 32]), 32);
+        space
+            .materialize_header(table.written_search_header(metadata).unwrap())
+            .unwrap();
+        assert!(space.accessible(header as usize, 32, true).unwrap());
+        // SAFETY: the scratch metadata has been materialized in its own inode.
+        assert!(unsafe { copy::write(header as usize, b"join") });
+        assert_eq!(space.msync_probe([header, 32, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(metadata, 0), Some(-16));
+        assert_eq!(space.munmap([header, 32, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(metadata, 33), Some(0));
+        assert!(table.recovery_mapping(metadata).is_none());
+        assert_eq!(table.close(metadata), 0);
+
+        let other = open(&mut table, "b.neighbor");
+        assert_eq!(table.volume_truncate(other, 65536), Some(0));
+        assert!(table.recovery_mapping(other).is_none());
+        assert_eq!(table.close(other), 0);
+
+        for (suffix, size, limit) in [
+            ("b", 65536, 4_194_328),
+            ("e", 24, 8_388_632),
+            ("k", 24, 10_485_784),
+        ] {
+            let fd = open(&mut table, suffix);
+            assert_eq!(table.volume_truncate(fd, size as i64), Some(0));
+            assert_eq!(map(&mut space, &mut table, fd, size, 2), -13);
+            assert_eq!(map(&mut space, &mut table, fd, size + 1, 1), -22);
+            let view = map(&mut space, &mut table, fd, size, 1);
+            assert!(view > 0);
+            let view = view as u64;
+            assert_eq!(space.msync_probe([view, size, 4, 0, 0, 0]), Ok(0));
+            assert_eq!(table.volume_truncate(fd, 0), Some(-16));
+            assert_eq!(table.volume_truncate(fd, limit + 1), Some(-16));
+            assert_eq!(table.volume_truncate(fd, limit), Some(0));
+            assert!(space.msync_probe([view, size + 1, 4, 0, 0, 0]).unwrap() < 0);
+            assert_eq!(space.munmap([view, size, 0, 0, 0, 0]), Ok(0));
+            let reopened = map(&mut space, &mut table, fd, limit as u64, 1);
+            assert!(reopened > 0);
+            assert_eq!(
+                space.munmap([reopened as u64, limit as u64, 0, 0, 0, 0]),
+                Ok(0)
+            );
+            assert_eq!(table.volume_truncate(fd, limit + 1), Some(0));
+            assert!(table.recovery_mapping(fd).is_none());
+            assert_eq!(table.close(fd), 0);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

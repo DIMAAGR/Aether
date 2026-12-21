@@ -43,6 +43,9 @@ pub(in crate::subsystems::linux) struct FileMapping {
 pub(in crate::subsystems::linux) enum IndexFormat {
     Wal,
     Icing,
+    IcingVector {
+        max_file: u64,
+    },
     IcingBitmap {
         max_file: u64,
     },
