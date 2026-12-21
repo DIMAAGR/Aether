@@ -63,8 +63,9 @@ def verify(path):
     return summary
 
 
-def collect(path, capture=False):
-    label = "AET-169 R6c own negative Parcel capture" if capture else "AET-157 E4 drain with complete Binder count"
+def collect(path, capture=False, appops=False):
+    label = ("AET-169 G7.5b own AppOps and denial Parcel capture" if appops else
+             "AET-169 R6c own negative Parcel capture" if capture else "AET-157 E4 drain with complete Binder count")
     (path.parent / ".keep").write_text(label + "\n")
     source = json.loads((SOURCE / "results.jsonl").read_text())
     require(source["status"] == "APPROVED" and source["name"] == "interrupt-reopen", "missing own positive source")
@@ -77,25 +78,35 @@ def collect(path, capture=False):
             "--logs", path / "logs", "--reopen-users", "--keystore", "reopen", "--user-store", STORE,
             "--window-manager-boundary", BOUNDARY,
             "--launch-mode", "direct", "--launch-activity", CLIENT, PIN]
-    if capture:
+    if capture or appops:
+        spec = denials_wire.CAPTURE_APPOPS if appops else denials_wire.CAPTURE
         args = ["env", "AETHER_TEST_BINDER_CAPTURE_ACTIVITY_ONLY=1",
-                "AETHER_TEST_BINDER_CAPTURE=" + denials_wire.CAPTURE, *args]
+                "AETHER_TEST_BINDER_CAPTURE=" + spec, *args]
     command(path, args, FLAGS + ("FIRST_USE", "BINDER_COUNT"))
     require(custody(STORE) == initial, "volume custody changed")
     (path / "recovery-input.json").write_text(json.dumps(dict(source=SOURCE.name, custody_equal=True,
           input_head_sha256=head, output_head_sha256=digest(STORE / "anchor/head")), indent=2) + "\n")
     summary = verify(path)
-    if capture:
-        summary["denial_wire_pairs"] = denials_wire.verify((path / "logs/authority.stderr").read_text())
+    if appops:
+        own_rows = [row.split() for row in (path / "logs/session/data/system/packages.list").read_text().splitlines()
+                    if row.startswith(APP + " ")]
+        require(len(own_rows) == 1 and own_rows[0][1] == str(denials_wire.OWN_UID),
+                "own package UID differs from captured contract")
+    if capture or appops:
+        summary["denial_wire_pairs"] = denials_wire.verify((path / "logs/authority.stderr").read_text(), appops)
     (path / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--denial-wire", action="store_true", help="capture only the three own R6b queries")
+    capture_options = parser.add_mutually_exclusive_group()
+    capture_options.add_argument("--denial-wire", action="store_true", help="capture only the three own R6b queries")
+    capture_options.add_argument("--appops-wire", action="store_true", help="include both own AppOps checks")
     options = parser.parse_args()
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
-    case = (batch.Case("denials-wire", "AET-169", "Own R6b denied read-only Parcel pairs",
+    case = (batch.Case("appops-wire", "AET-169", "Own R6b default AppOps and denial Parcel pairs",
+                       lambda path: collect(path, appops=True)) if options.appops_wire else
+            batch.Case("denials-wire", "AET-169", "Own R6b denied read-only Parcel pairs",
                        lambda path: collect(path, capture=True)) if options.denial_wire else
             batch.Case("drain-count", "AET-157", "Own warm SDK state and complete Binder count", collect))
     sys.exit(batch.run([[case]], directory, workers=1))

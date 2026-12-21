@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from denials_wire import OPERATIONS, PACKAGE, exception_reply, string16, verify
+from denials_wire import APPOPS, GET_USAGE_STATS, MODE_DEFAULT, OPERATIONS, OWN_UID, PACKAGE, exception_reply, string16, verify
 
 
 def example():
@@ -42,6 +42,24 @@ class DenialsWireTest(unittest.TestCase):
         ):
             with self.subTest(candidate=candidate[-1]), self.assertRaises(ValueError):
                 verify("\n".join(candidate))
+
+    def test_own_appops_default(self):
+        interface, code = APPOPS
+        tail = struct.pack("<ii", GET_USAGE_STATS, OWN_UID) + string16(PACKAGE)
+        data = bytes(8) + b"TSYS" + string16(interface) + tail
+        request = (f"binder-capture id=7 dir=request sender={PACKAGE} target=system_server "
+                   f"interface={interface} code={code} objects=- hex={data.hex()}")
+        reply = f"binder-capture id=7 dir=reply status=0 objects=- hex={struct.pack('<ii', 0, MODE_DEFAULT).hex()}"
+        lines = [request, reply, *example(), request.replace("id=7", "id=8"), reply.replace("id=7", "id=8")]
+        self.assertEqual(verify("\n".join(lines), appops=True), 8)
+        for wrong in (
+            [*lines[:1], reply[:-8] + "00000000", *lines[2:]],
+            [lines[0].replace(tail.hex(), (struct.pack("<ii", GET_USAGE_STATS, OWN_UID+1)+string16(PACKAGE)).hex()), *lines[1:]],
+            [lines[0].replace(tail.hex(), (struct.pack("<ii", GET_USAGE_STATS+1, OWN_UID)+string16(PACKAGE)).hex()), *lines[1:]],
+            lines[2:], lines[:-2], [*lines[2:4], *lines[:2], *lines[4:]],
+        ):
+            with self.assertRaises(ValueError):
+                verify("\n".join(wrong), appops=True)
 
     def test_exception_framing(self):
         message = struct.pack("<i", -1) + string16("Permission denied")
