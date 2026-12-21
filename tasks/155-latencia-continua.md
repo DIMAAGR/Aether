@@ -18,6 +18,8 @@ O mantenedor considerou suficiente, para cliques, o resultado do build 49 (toque
 
 ## Fixtures previstas
 
+20/12 · O mantenedor pediu medir e otimizar a fluidez da passagem entre Activities depois de estabilizar a navegação. Usar Settings, About e conversor da Calculator, ida e volta à expressão 7+8, com os três regimes quando os respectivos contratos estiverem demonstrados. Correlacionar toque, despacho, retirada do popup, primeiro quadro do destino, recebimento e apresentação Metal, quadros intermediários e volta; medir congelamentos, intervalos, p95/p99 e ritmo do display com IDs e relógios existentes. A investigação de Latency da AET-169 prepara o instrumento; implementação e medições integradas entram após completar a estabilidade funcional. Manter os demais itens herdados como planejados.
+
 - Input Probe para digitação.
 - Uma fixture própria de animação contínua com entrada por arrasto, medida pela mesma linha do tempo (`tasks/evidencias/152/timeline.py`).
 - Apps do catálogo da [AET-154](154-catalogo-de-compatibilidade.md) com rolagem longa ou jogo (Mindustry), só depois de admitidos.
@@ -33,3 +35,4 @@ Os mesmos da AET-152: antes e depois de cada candidato, mesmo APK, artefatos e p
 - [ ] I4.
 - [ ] Fixture de interação contínua.
 - [ ] Decomposição e escolha do lote (C3, C4, C5, C6, C12 conforme a evidência).
+- [ ] Medir e otimizar a fluidez de transições entre Activities da Calculator, preservando foco, cálculo, cadência e recibos. Planejado em 20/12.

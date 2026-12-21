@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · O mantenedor pediu registrar a fluidez da troca entre Activities para otimização posterior, na [AET-155](../../tasks/155-latencia-continua.md). Agente Latency Sol Medium investiga instrumentos e intervalos sem executar baterias gráficas. Primeiro estabilizar ida/volta, depois comparar a apresentação e custos. AET-155 continua fora dos critérios de saída atuais.
+
 20/12 · [Build 90](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.13. Etapa C, 66/86. Conferir Settings e About, expressão 7+8 e retorno. AET-062 Sol Medium prossegue com instalação persistente; Matrix e Dashboard ativos.
 
 20/12 · **G12.4bk · Identidade da sessão de teste**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Build 90 disponível, usar diagnóstico dirigido --case settings --case about quando sessão livre.
