@@ -239,3 +239,35 @@ fn one_host_runner_dispatches_the_queue_without_workers_or_reply() -> io::Result
         Ok(())
     })
 }
+
+/// An idle pool thread must not hold the process channel while it waits,
+/// whatever the process: the thread that owes a reply uses the same channel.
+#[test]
+fn idle_linux_readers_of_every_process_wait_outside_the_channel() -> io::Result<()> {
+    use FixturePrincipal::*;
+    for principal in [Artd, ServiceManager, Apexd, Shell, SystemServer] {
+        let endpoint = Endpoint::new(23, principal, None);
+        let (policy, _script) = UnixStream::pair()?;
+        let authority = Authority::new(policy, None)?;
+        let (mut server, client) = UnixStream::pair()?;
+        let domain = Domain::remote(client, principal)?;
+        server.read_exact(&mut [0; 4])?;
+        std::thread::scope(|scope| -> io::Result<()> {
+            let worker = scope.spawn(|| serve_endpoint(&authority, &endpoint, server, None, false));
+            let Some(Delivery::Wait(mut signal)) = domain.receive_or_wait(1, 0)? else {
+                panic!("{}: idle reader kept the channel", principal.name());
+            };
+            // Another thread is served while the first one still waits.
+            assert!(domain.receive_parcel(2, 0, true)?.is_none());
+            endpoint.post(Message::Death(5))?;
+            assert_eq!(signal.read(&mut [0])?, 0);
+            assert!(matches!(
+                domain.receive_or_wait(1, 0)?,
+                Some(Delivery::Death(5))
+            ));
+            drop(domain);
+            worker.join().unwrap()
+        })?;
+    }
+    Ok(())
+}
