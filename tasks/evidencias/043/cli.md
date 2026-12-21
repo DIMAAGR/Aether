@@ -6,7 +6,9 @@
 
 Mac ARM64, perfil de testes. Em ~/.local/share/aether-context-tools/logs/run-20261221- saíram com zero 090633.rcy0i8uJ (dashboard, 28 e 27 testes, 3 ignorados), 090645.G2CYJWO9 (modelo, 69 testes) e 090802.DOdQ2yy7, 090806.YGNJLNdh e 090807.vOV5XM4w (Clippy do dashboard, do modelo e do Studio). O Studio passou em 24 de 24, em quatro processos, sem registro pelo evidence-run.
 
-A M00 [não foi aprovada](../../161-aether-studio.md#m00-de-21122026), por 20 testes ignorados entre os 796 planejados. O M06 não rodou nesta árvore. Sem boot ou medição de desempenho.
+Depois da integração, em `0a7db960`, perfil release, saíram com zero 090837.6Q4QFym7 (CLI com keystore), 090900.jf8OHncj (dashboard), 090907.TOVQDvbM e 090907.QNK12yzN (versões) e 090959.sxTDeCy8 (Aether Studio.app). O Studio instalado em Aplicativos passou do build 30 para o 96.
+
+A M00 [não foi aprovada](../../161-aether-studio.md#m00-de-21122026), por 20 testes ignorados entre os 796 planejados. O M06 [também não](../../161-aether-studio.md#m06-de-21122026), com 41 de 46 casos aprovados.
 
 ## Build 95
 

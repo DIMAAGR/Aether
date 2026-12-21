@@ -98,4 +98,17 @@ Consumo com sessão viva não foi medido nesta etapa.
 
 `correctness.py` reprova quando há teste ignorado. São 20: 18 pedem capturas ou APKs locais, um pede bibliotecas do AppSearch e um é medição de custo. Mudar essa regra ou esses testes cabe ao dono do Core e, se enfraquecer a baseline, exige ADR.
 
+#### M06 de 21/12/2026
+
+**Não aprovado.** `aether test m06` sobre `0a7db960` (build 96), do início ao fim na mesma revisão. 41 casos aprovados, 3 reprovados e 2 bloqueados, em 429 s. Evidência `run-20261221-091026.LWvhI3M1`, lote fixado `m06/20261221-121026-7c524a3a82`. As falhas estão no runtime, que esta frente não altera, e foram entregues ao dono do Core.
+
+| Caso | O que aconteceu | Causa |
+| --- | --- | --- |
+| `unit` | 872 passaram e um falhou, `changed_package_set_cannot_claim_reviewed_properties` | Confirmada. `1e6d8645` trocou os hashes do Tethering em `role_apex.lock` sem atualizar o hash revisado em `system_profile.rs`. Com isso `packages()` devolve `None` também em produção. A M00 usa as features padrão e não roda esse teste |
+| `v6-input` | exceção não capturada em `AsyncTask #2` | `Process.setThreadPriority(11)` recusado com `SecurityException`. A mesma exceção aparece no lote de 19/12, que constava como aprovado |
+| `v6-pixels-input`, `v6-metrics-input` | bloqueados | dependem de `v6-input` |
+| `v6-temporary` | a instalação passou de 60 s e foi encerrada | Intermitente, causa aberta. Repetido duas vezes, passou em 81,5 s (`094555.uQd70Nd5`, com repouso do Mac no meio) e em 39,6 s (`095634.LQgaW97d`, com o repouso bloqueado) |
+
+Os hashes só podem ser atualizados depois de rever os APKs com o teste da imagem fixada, como pede o comentário em `system_profile.rs`. As repetições não mudam o resultado do lote.
+
 A regressão M06 não foi iniciada. Ela roda no checkout principal, que recebia commits de outro agente, e restavam 3,2 GB em disco. O último lote M06 ocupou 2,2 GB.
