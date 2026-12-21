@@ -70,6 +70,7 @@ CASES = {
     "denials-wire": ("AET-169", "Own R6b denied read-only Parcel pairs"),
     "appops-wire": ("AET-169", "Own R6b default AppOps and denial Parcel pairs"),
     "jni-inventory": ("AET-156", "Own historical ART JNI registration attempts"),
+    "jni-startreg": ("AET-156", "Own canonical JNI registration reduction"),
 }
 
 
@@ -78,7 +79,7 @@ def collect(path, mode="drain-count"):
     (path.parent / ".keep").write_text(f"{component} {contract}\n")
     capture = mode in ("denials-wire", "appops-wire")
     appops = mode == "appops-wire"
-    jni = mode == "jni-inventory"
+    jni = mode in ("jni-inventory", "jni-startreg")
 
     source = json.loads((SOURCE / "results.jsonl").read_text())
     require(source["status"] == "APPROVED" and source["name"] == "interrupt-reopen", "missing own positive source")
@@ -112,6 +113,15 @@ def collect(path, mode="drain-count"):
     if jni:
         summary["jni_inventory"] = jni_inventory.collect(path / "logs", path / "jni-inventory.json")
         print(json.dumps(summary["jni_inventory"], sort_keys=True), flush=True)
+        if mode == "jni-startreg":
+            previous = WORK / "suites/aet-169/20261221-094927-8e4e2faa11/jni-inventory"
+            approval = json.loads((previous.parent / "results.jsonl").read_text())
+            require(approval["name"] == "jni-inventory" and approval["status"] == "APPROVED"
+                    and (previous.parent / ".keep").is_file(), "missing approved JNI baseline")
+            baseline = json.loads((previous / "jni-inventory.json").read_text())
+            candidate = json.loads((path / "jni-inventory.json").read_text())
+            summary["jni_startreg_comparison"] = jni_inventory.compare(baseline, candidate)
+            print(json.dumps(summary["jni_startreg_comparison"], sort_keys=True), flush=True)
     (path / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
@@ -124,6 +134,8 @@ if __name__ == "__main__":
                                  help="include both own AppOps checks")
     capture_options.add_argument("--jni-inventory", dest="mode", action="store_const", const="jni-inventory",
                                  help="observe own historical ART JNI registration attempts")
+    capture_options.add_argument("--jni-startreg-control", dest="mode", action="store_const", const="jni-startreg",
+                                 help="compare canonical registration reduction with the owned pre-change lot")
     parser.set_defaults(mode="drain-count")
     mode = parser.parse_args().mode
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))

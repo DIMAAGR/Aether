@@ -79,3 +79,55 @@ def collect(logs, destination):
                    "repeated_methods", "multi_context_methods", "classes",
                    "jni_on_load_calls", "jni_on_load_successes", "unregisters")}
             for role, item in result.items()}
+
+BINDER_CONTEXT = "/system/lib64/libaether_framework_binder.so"
+SERVER_CONTEXT = "/system/lib64/libandroid_servers.so"
+REDUNDANT_HELPERS = {"/system/lib64/libaether_framework_asset_manager.so",
+                     "/system/lib64/libaether_framework_queue.so",
+                     "/system/lib64/libaether_classloader.so"}
+RETAINED_SERVER_METHODS = {
+    "android.os.Process.readProcLines", "android.os.Process.readProcFile",
+    "android.os.Process.freezeCgroupUid", "android.os.Process.getPids",
+    "android.os.Process.getPidsForCommands", "android.os.Process.getFreeMemory",
+    "android.os.Process.getTotalMemory", "com.android.internal.os.Zygote.nativeSupportsMemoryTagging",
+    "com.android.internal.os.Zygote.nativeSupportsTaggedPointers",
+    "com.android.server.stats.pull.StatsPullAtomService.initializeNativePullers",
+}
+
+
+def compare(before, after):
+    """The canonical managed recut must retain every observed registered method."""
+    if before["activity-probe"] != after["activity-probe"]:
+        raise ValueError("historical app JNI registration inventory changed")
+    previous, current = before["managed"], after["managed"]
+    for report in (previous, current):
+        methods, contexts = report["method_attempts"], report["method_contexts"]
+        if methods.keys() != contexts.keys() or any(sum(contexts[name].values()) != attempts
+                                                       for name, attempts in methods.items()):
+            raise ValueError("method and registration-context inventories differ")
+    missing = previous["method_attempts"].keys() - current["method_attempts"].keys()
+    added = current["method_attempts"].keys() - previous["method_attempts"].keys()
+    if missing or added:
+        raise ValueError(f"managed unique methods changed: missing={len(missing)} {sorted(missing)[:5]}, "
+                         f"added={len(added)} {sorted(added)[:5]}")
+    if not REDUNDANT_HELPERS <= previous["context_attempts"].keys() or REDUNDANT_HELPERS & current["context_attempts"].keys():
+        raise ValueError("canonical helper loading differs")
+    if previous["jni_on_load_calls"] - current["jni_on_load_calls"] != len(REDUNDANT_HELPERS):
+        raise ValueError("unexpected JNI_OnLoad count difference")
+    old_server = {name for name, contexts in previous["method_contexts"].items() if SERVER_CONTEXT in contexts}
+    new_server = {name for name, contexts in current["method_contexts"].items() if SERVER_CONTEXT in contexts}
+    removed = old_server - new_server
+    if not removed or new_server - old_server or any(BINDER_CONTEXT not in current["method_contexts"][name]
+                                                    for name in removed):
+        raise ValueError("server registration reduction did not retain original context")
+    retained = {name.split(" ", 1)[1].split("(", 1)[0] for name in new_server}
+    if not RETAINED_SERVER_METHODS <= retained:
+        raise ValueError(f"missing hosted server overrides: {sorted(RETAINED_SERVER_METHODS-retained)}")
+    reduction = previous["repeat_attempts"] - current["repeat_attempts"]
+    if reduction <= 0 or current["multi_context_methods"] >= previous["multi_context_methods"]:
+        raise ValueError("expected reduction in repeated registrations absent")
+    return dict(removed_server_context_methods=len(removed), removed_repeat_attempts=reduction,
+                before_attempts=previous["attempts"], after_attempts=current["attempts"],
+                before_multi_context_methods=previous["multi_context_methods"],
+                after_multi_context_methods=current["multi_context_methods"],
+                managed_unique_methods=current["unique_methods"], app_unique_methods=after["activity-probe"]["unique_methods"])

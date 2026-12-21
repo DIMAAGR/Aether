@@ -145,8 +145,11 @@ bool register_audio_capabilities(JNIEnv* env) {
 
     using Register = int (*)(JNIEnv*);
     const Register methods[] = {
+#ifndef AETHER_CANONICAL_RUNTIME
         android::register_com_android_internal_os_KernelCpuBpfTracking,
+#endif
         registerPullers,
+#ifndef AETHER_CANONICAL_RUNTIME
         android::register_android_app_admin_SecurityLog,
         android::register_android_util_jar_StrictJarFile,
         android::register_android_os_HidlSupport,
@@ -162,6 +165,7 @@ bool register_audio_capabilities(JNIEnv* env) {
         register_android_media_AudioVolumeGroups,
         register_android_graphics_classes,
         register_android_graphics_GraphicsStatsService,
+#endif
     };
     for (auto method : methods) {
         if (method(env) != 0 || env->ExceptionCheck()) return false;

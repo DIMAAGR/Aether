@@ -256,20 +256,8 @@ use aether::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
-const FRAMEWORK_PROPERTIES: &[(&str, &str)] = &[
-    (
-        "/dev/__properties__/property_info",
-        "936357d3014a8a4b6b257626f6292e1fe4f7849e355bb34ae32ed3bb1646d735",
-    ),
-    (
-        SERIAL_AREA,
-        "c1a111f99bad8b766c51a779435e4656d51a25df885128a093f8733c2099a60b",
-    ),
-    (
-        "/dev/__properties__/u:object_r:build_prop:s0",
-        "d31b2e48579948d74a1d4908316010e9e2572c156761492d6369c9fe6e79a40c",
-    ),
-];
+const FRAMEWORK_PROPERTIES: &str =
+    include_str!("../../src/core/app/activity/framework_properties.lock");
 const BCP: &str = concat!(
     "-Xbootclasspath:",
     "/apex/com.android.art/javalib/core-oj.jar:",
@@ -1233,7 +1221,7 @@ fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn st
     let probe = artifacts.join("framework-probe/classes.dex");
     let probe = verified_classpath_file(
         &probe,
-        "883146fa4bd6fc14de3488fd3e6755d1e13e3887b9f2c4e0d53093103e91b269",
+        "2dcab669f0997f8fb10e47f7709c992d92f2cdcdc027f5161904e739ffda9999",
     )?;
     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
     Ok(())
@@ -2334,13 +2322,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             [_, _, _] if process_name_probe => art_argv.push("process-name"),
             [_, _, _] if server_classes_probe => art_argv.extend(["server-classes", SERVER_JAR]),
             [_, _, _] if server_bootstrap_probe => {
-                art_argv.extend([
-                    args[2].as_str(),
-                    FRAMEWORK_BINDER,
-                    FRAMEWORK_ASSET_MANAGER,
-                    FRAMEWORK_QUEUE,
-                    server_classpath.as_str(),
-                ]);
+                if canonical_server {
+                    let mode = if args[2] == "server-rule-updates" {
+                        "server-rule-updates-canonical"
+                    } else {
+                        "server-bootstrap-canonical"
+                    };
+                    art_argv.extend([mode, FRAMEWORK_BINDER, server_classpath.as_str()]);
+                } else {
+                    art_argv.extend([
+                        args[2].as_str(),
+                        FRAMEWORK_BINDER,
+                        FRAMEWORK_ASSET_MANAGER,
+                        FRAMEWORK_QUEUE,
+                        server_classpath.as_str(),
+                    ]);
+                }
                 if standalone {
                     art_argv.push(&standalone_jars);
                 }
@@ -2720,10 +2717,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     )?;
                 }
             } else if asset_manager_probe {
-                let owned_paths: Vec<_> =
-                    FRAMEWORK_PROPERTIES.iter().map(|(path, _)| *path).collect();
+                let properties: Vec<_> = FRAMEWORK_PROPERTIES
+                    .lines()
+                    .map(|line| line.split_once(' ').expect("digest e propriedade"))
+                    .collect();
+                let owned_paths: Vec<_> = properties.iter().map(|(_, path)| *path).collect();
                 bionic_resources::publish_snapshot_except(&snapshot, &owned_paths)?;
-                for &(guest, digest) in FRAMEWORK_PROPERTIES {
+                for (digest, guest) in properties {
                     let file = snapshot.join(guest.trim_start_matches('/'));
                     if sha256(&fs::read(&file)?) != digest {
                         return Err(format!(
@@ -2787,25 +2787,26 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     } else {
                         "framework-probe/direct/classes.dex"
                     });
-                    let probe = verified_classpath_file(
-                        &path,
-                        "c83291809c8b33a39dc7e331ab501abdd9efd9a048932cf1f828090d0e31ce24",
-                    )
-                    .or_else(|error| {
-                        if visual {
-                            return Err(error);
-                        }
-                        verified_classpath_file(
-                            &path,
+                    const SERVER: &str =
+                        "be914adbce47ac8bfd88768f84928945ead067a656f4481e069376a5c87e38fe";
+                    let pins: &[&str] = if visual || canonical_server {
+                        &[SERVER]
+                    } else {
+                        &[
+                            SERVER,
+                            "c83291809c8b33a39dc7e331ab501abdd9efd9a048932cf1f828090d0e31ce24",
                             "8cc8a4df3d18f06339cc8af50923f6871957f8013f126878afbce3e1f4c95306",
-                        )
-                        .or_else(|_| {
-                            verified_classpath_file(
-                                &path,
-                                "8b96574a4c34df477ca5a5f073dd24356a366be6e41fa0fa61e98504f6f936eb",
+                            "8b96574a4c34df477ca5a5f073dd24356a366be6e41fa0fa61e98504f6f936eb",
+                        ]
+                    };
+                    let probe = Artifact::Classpath
+                        .open_with(&path, pins, 0..=u64::MAX)
+                        .map_err(|err| {
+                            format!(
+                                "classpath fora da referência fixada: {}: {err}",
+                                path.display()
                             )
-                        })
-                    })?;
+                        })?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
@@ -2826,7 +2827,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )?;
                     }
                 }
-                if standalone || probe_app {
+                if (standalone && !canonical_server) || probe_app {
                     let (library, digest) = if canonical_runtime {
                         runtime_integration(aether::android::runtime::CLASS_LOADER)
                     } else {
@@ -3267,7 +3268,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     || (activity_thread_probe
                         && ui_start.is_none()
                         && !(launch_activity && shell_fixture.is_some()))
-                    || server_bootstrap_probe
+                    || (server_bootstrap_probe && !canonical_server)
                 {
                     let (library, digest) = if canonical_runtime {
                         runtime_integration(aether::android::runtime::QUEUE)
@@ -3333,7 +3334,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         // M03 probes without libandroid_runtime: the copied control.
                         (
                             artifacts.join("framework-probe/libaether_framework_binder.so"),
-                            "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
+                            "2979bdd6be2e83eb875f89d5fa632d7019e6c093b2d6a06f3b441ea50ab1259a",
                         )
                     };
                     for (guest, host, digest) in [
@@ -3474,32 +3475,34 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             aether::linux::publish_filesystem(guest, system_fs)?;
                         }
                     }
-                    let asset_component = if (asset_manager_probe || manifest_probe)
-                        && canonical_runtime
-                    {
-                        let (host, digest) = runtime_integration(aether::android::runtime::ASSETS);
-                        (FRAMEWORK_ASSET_MANAGER, host, digest)
-                    } else if asset_manager_probe || manifest_probe {
-                        (
-                            FRAMEWORK_ASSET_MANAGER,
-                            native.join("libaether_framework_asset_manager.so"),
-                            "b2a3d39c8c7bfc88a63c71ac4e57766e6f27376b3a6ba3ce8ea62caad22ee078",
-                        )
-                    } else {
-                        (
-                            FRAMEWORK_ASSETS,
-                            native.join("libaether_framework_assets.so"),
-                            "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0",
-                        )
-                    };
-                    let mut components = vec![
-                        asset_component,
-                        (
-                            "/system/lib64/libandroidfw.so",
-                            staged.join("libandroidfw.so"),
-                            "531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced",
-                        ),
-                    ];
+                    let mut components = Vec::new();
+                    if !canonical_server {
+                        let asset_component = if (asset_manager_probe || manifest_probe)
+                            && canonical_runtime
+                        {
+                            let (host, digest) =
+                                runtime_integration(aether::android::runtime::ASSETS);
+                            (FRAMEWORK_ASSET_MANAGER, host, digest)
+                        } else if asset_manager_probe || manifest_probe {
+                            (
+                                FRAMEWORK_ASSET_MANAGER,
+                                native.join("libaether_framework_asset_manager.so"),
+                                "b2a3d39c8c7bfc88a63c71ac4e57766e6f27376b3a6ba3ce8ea62caad22ee078",
+                            )
+                        } else {
+                            (
+                                FRAMEWORK_ASSETS,
+                                native.join("libaether_framework_assets.so"),
+                                "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0",
+                            )
+                        };
+                        components.push(asset_component);
+                    }
+                    components.push((
+                        "/system/lib64/libandroidfw.so",
+                        staged.join("libandroidfw.so"),
+                        "531aeb9ca7669816dff2d93cb31e3fe1051d3d844b3bc7a389358549ff49bced",
+                    ));
                     if asset_manager_probe || manifest_probe {
                         components.extend([
                             (

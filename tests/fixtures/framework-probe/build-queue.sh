@@ -132,7 +132,7 @@ if [ "$mode" = assets ] || [ "$mode" = asset-manager ]; then
             "$upstream/android_util_XmlBlock.cpp" > "$work/xml_block.cpp"
         cp "$upstream/com_android_internal_content_om_OverlayConfig.cpp" "$work/overlay_config.cpp"
         binder_library="$work/libaether_framework_binder.so"
-        test "$(shasum -a 256 "$binder_library" | cut -d ' ' -f 1)" = 60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510
+        test "$(shasum -a 256 "$binder_library" | cut -d ' ' -f 1)" = 2979bdd6be2e83eb875f89d5fa632d7019e6c093b2d6a06f3b441ea50ab1259a
         tracing_library="$asset_libs/libtracing_perfetto.so"
         test "$(shasum -a 256 "$tracing_library" | cut -d ' ' -f 1)" = b24d5fe54078538018c4e455b6fd37f458b6805090173bc4b16bfa7900e3d7f1
         library=libaether_framework_asset_manager.so
@@ -311,6 +311,12 @@ elif [ "$mode" = process ] || [ "$mode" = system-server ] || [ "$mode" = system-
 else
     library=libaether_framework_queue.so
     set -- "$work/message_queue.cpp" tests/fixtures/framework-probe/register_queue.cpp
+fi
+
+if [ "$mode" = binder ]; then
+    # The generated source name is used by the guest's native diagnostic
+    # strings. Preserve the original stable name across private scratch builds.
+    set -- "$@" "-ffile-prefix-map=$generated=$work"
 fi
 
 "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIC -shared \

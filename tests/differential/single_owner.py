@@ -40,8 +40,6 @@ ROLES = {
     # libandroid_servers without runtime copies, shared by the visual server.
     "system_server": [
         f"{RUNTIME}/libaether_runtime_server.so",
-        f"{RUNTIME}/libaether_runtime_queue.so",
-        f"{RUNTIME}/libaether_runtime_assets.so",
         f"{PROBE}/libaether_system_server_process_cpuset.so",
         f"{PROBE}/libaether_alarm_session.so",
         "target/m05-window-manager/layer-profile/" +

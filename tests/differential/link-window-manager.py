@@ -350,7 +350,8 @@ def main():
                     "    if (android::register_android_window_ScreenCapture(env) != 0 || "
                     "env->ExceptionCheck()) return JNI_ERR;\n" + private))
                 if args.canonical_runtime:
-                    arguments.extend(["-DAETHER_SDR_OUTPUT", "-DAETHER_NO_SUSPEND_EVENTS"])
+                    arguments.extend(["-DAETHER_SDR_OUTPUT", "-DAETHER_NO_SUSPEND_EVENTS",
+                                      "-DAETHER_CANONICAL_RUNTIME"])
                     rails = source.with_name("register_battery_rails.cpp")
                     (stage / rails).write_bytes((ROOT / rails).read_bytes())
                     # The hosted product has no Android thermal HAL. Keep the
@@ -370,7 +371,7 @@ def main():
                         "    if (android::register_hosted_hardware_properties(env) != 0 || env->ExceptionCheck()) return JNI_ERR;\n" + private))
                     canonical_runtime(stage, args.audio_policy, arguments, registrar, (
                         "register_android_view_SurfaceControl", "register_android_window_ScreenCapture",
-                        "register_com_android_internal_content_NativeLibraryHelper",
+                        "register_android_graphics_classes", "register_com_android_internal_content_NativeLibraryHelper",
                         *(("register_android_view_VelocityTracker",) if args.visual else ())))
                     cpu_power_stats(stage, args.audio_policy, arguments, registrar)
                 power = stage / next(arg for arg in arguments if arg.endswith("/power_init_input.cpp"))

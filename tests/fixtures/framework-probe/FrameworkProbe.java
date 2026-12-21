@@ -53,8 +53,8 @@ public final class FrameworkProbe {
         return checkServerClasses(new PathClassLoader(path, Object.class.getClassLoader()));
     }
 
-    private static ClassLoader prefetchServerClasses(String path, String standalone) throws Exception {
-        System.load("/system/lib64/libaether_classloader.so");
+    private static ClassLoader prefetchServerClasses(String path, String standalone, boolean canonical) throws Exception {
+        if (!canonical) System.load("/system/lib64/libaether_classloader.so");
         if (!path.equals(System.getenv("SYSTEMSERVERCLASSPATH"))
                 || !standalone.equals(System.getenv("STANDALONE_SYSTEMSERVER_JARS"))) {
             throw new AssertionError("unexpected system server class paths");
@@ -326,20 +326,30 @@ public final class FrameworkProbe {
         resolve("android.os.Looper");
         resolve("android.os.MessageQueue");
         System.out.println("framework: boot classes and context hierarchy resolved");
+        boolean canonical = args.length > 0 && (args[0].equals("server-bootstrap-canonical")
+                || args[0].equals("server-rule-updates-canonical"));
         if (args.length == 1 && args[0].equals("crypto")) {
             checkCrypto();
         } else if (args.length == 1 && args[0].equals("process-name")) {
             checkProcessName();
         } else if (args.length == 2 && args[0].equals("server-classes")) {
             checkServerClasses(args[1]);
-        } else if ((args.length == 5 || args.length == 6) && (args[0].equals("server-bootstrap") || args[0].equals("server-rule-updates"))) {
+        } else if ((canonical && (args.length == 3 || args.length == 4))
+                || ((args.length == 5 || args.length == 6)
+                && (args[0].equals("server-bootstrap") || args[0].equals("server-rule-updates")))) {
             System.load(args[1]);
-            System.load(args[2]);
-            System.load(args[3]);
-            ClassLoader loader = args.length == 6 ? prefetchServerClasses(args[4], args[5])
-                    : checkServerClasses(args[4]);
+            if (!canonical) {
+                System.load(args[2]);
+                System.load(args[3]);
+            }
+            int classpath = canonical ? 2 : 4;
+            ClassLoader loader = args.length == classpath + 2
+                    ? prefetchServerClasses(args[classpath], args[classpath + 1], canonical)
+                    : checkServerClasses(args[classpath]);
             Thread.currentThread().setContextClassLoader(loader);
-            if (args[0].equals("server-rule-updates")) exerciseRuleUpdates();
+            if (args[0].equals("server-rule-updates") || args[0].equals("server-rule-updates-canonical")) {
+                exerciseRuleUpdates();
+            }
             System.out.println("framework: entering upstream SystemServer.main");
             Class.forName("com.android.server.SystemServer", true, loader)
                     .getMethod("main", String[].class).invoke(null, (Object) new String[0]);
