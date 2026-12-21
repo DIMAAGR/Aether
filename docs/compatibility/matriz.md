@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-062 · Notes 13](../../tasks/062-admissao-apks-terceiros.md) · identidade e vínculo inicial singleTask conferidos no volume parado em 21/12. Reuso, entrada no worker e apresentação pendentes.
+
 [Build 103 · Notes 13](../../tasks/076-execucao-instalada.md) · Listagem com vizinha incompleta, diagnóstico de recibo inválido e recusa pré-execução nos três regimes. Sem promoção de compatibilidade.
 
 [Build 102 · instalação gerenciada](../../tasks/076-execucao-instalada.md) · Counter abriu duas vezes pelo caminho da pasta em QuickCore. Notes 13 instalado sem admissão, recusado antes do vínculo em três regimes. [Dock](../../tasks/079-launcher-macos.md) · teste AppKit de restauração e encerramento do Counter com outra sessão ativa. Resta a confirmação visual com cálculo real.

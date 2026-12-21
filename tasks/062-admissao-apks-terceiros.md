@@ -39,3 +39,7 @@ A implementação por perfil e identidade acompanha o Pós-M06. Começar pelo pr
 
 - [x] Conferir publicação isolada pelo instalador, falha recuperável sem perda do APK e nova tentativa pela CLI, reabertura com a mesma identidade e preservação de instalações anteriores.
 - [ ] Conferir ícone no bundle assinado e apresentação pelo Finder até o primeiro quadro, falha e encerramento. Manter instalação sem execução em perfil inadmitido. Não duplicar a imagem comum nem promover uma preparação a aceite funcional.
+
+## M07 · 21/12/2026 · Vínculo inicial
+
+[Plano e referência r1](evidencias/062/prova-instalada-plano.md). A falha do Notes em 140436.tP9iHDSQ era launchMode=2 no alvo privado do alias exportado. A prova agora constrói o Intent inicial do QuickCore para tarefa vazia, preserva o alias, retira NEW_DOCUMENT e MULTIPLE_TASK e mantém NEW_TASK. O volume permaneceu parado. [Regressão dirigida](evidencias/062/stopped_proof_cases.py) 20261221-170636-e1883c6d60, 8/8. OpenCalc ainda recusa atributos distintos. Sem evidência de reutilização de tarefa, execução ou equivalência diferencial. Próxima etapa é vincular o APK da instalação comum ao volume autenticado.

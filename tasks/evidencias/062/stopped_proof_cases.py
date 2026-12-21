@@ -34,8 +34,11 @@ def verify_catalog(path, cli, package, source):
     pinned(source)
     directory = installed_dir(package)
     before = snapshot_installation(directory)
-    _, err = command(path / "verify", [cli, "install", "--verify", package], 3)
-    assert "identidade autenticada, contratos de vínculo QuickCore incompatíveis: launcher: unknown or duplicate launcher attribute" in err
+    if source == NOTES:
+        verify_binding(path, cli, package, directory)
+    else:
+        _, err = command(path / "verify", [cli, "install", "--verify", package], 3)
+        assert "identidade autenticada, contratos de vínculo QuickCore incompatíveis: launcher: unknown or duplicate launcher attribute" in err
     assert snapshot_installation(directory) == before
     assert not (directory / "launcher-v1").exists()
     list_pending(path / "listing", cli, package, source)
@@ -69,7 +72,7 @@ def main():
         case("binding", "Segundo ambiente próprio e vínculo puro confirmado", lambda path: verify_own(path, cli, BINDING)),
         case("binding-negative", "Vínculo recusado em ambiente próprio", lambda path: verify_own(path, cli, BINDING + ".unsupported", incompatible=True)),
         case("optional", "Bibliotecas ausentes, prova do 94 reaberta", lambda path: verify_own(path, cli, OPTIONAL)),
-        case("notes", "Notes pinado permanece inativo e launcher recusado", lambda path: verify_catalog(path, cli, "org.fossify.notes", NOTES)),
+        case("notes", "Notes pinado com launcher singleTask conferido, ainda inativo", lambda path: verify_catalog(path, cli, "org.fossify.notes", NOTES)),
         case("opencalc", "OpenCalc pinado permanece inativo e launcher recusado", lambda path: verify_catalog(path, cli, "com.darkempire78.opencalculator", OPENCALC)),
         case("container", "Entrada de diretório .aet sem suporte, preservada", lambda path: container_refused(path, cli)),
     ]

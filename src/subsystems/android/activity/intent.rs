@@ -21,7 +21,7 @@ impl Intent {
         const MULTIPLE_TASK: i32 = 0x0800_0000;
         const NEW_DOCUMENT: i32 = Intent::CLEAR_WHEN_TASK_RESET;
         let component = &info.component;
-        if info.launch_mode != 0 || !component.enabled || !component.exported {
+        if !component.enabled || !component.exported {
             return Err(io::Error::from(ErrorKind::Unsupported));
         }
         let package = component
@@ -43,10 +43,13 @@ impl Intent {
         {
             return Err(ErrorKind::InvalidData.into());
         }
-        let flags = match info.document_launch_mode {
-            0 | 1 => NEW_TASK | NEW_DOCUMENT,
-            2 => NEW_TASK | NEW_DOCUMENT | MULTIPLE_TASK,
-            3 => NEW_TASK,
+        // ActivityStarter.adjustLaunchFlagsToDocumentMode: singleTask wins
+        // over NEW_DOCUMENT on this first launch into an empty session.
+        let flags = match (info.launch_mode, info.document_launch_mode) {
+            (2, 0..=3) => NEW_TASK,
+            (0, 0 | 1) => NEW_TASK | NEW_DOCUMENT,
+            (0, 2) => NEW_TASK | NEW_DOCUMENT | MULTIPLE_TASK,
+            (0, 3) => NEW_TASK,
             _ => return Err(io::Error::from(ErrorKind::Unsupported)),
         };
         Ok(Self {

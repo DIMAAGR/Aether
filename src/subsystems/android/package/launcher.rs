@@ -6,6 +6,7 @@ use crate::android::package::manifest::EXPORTED;
 const PARENT_ACTIVITY: AndroidAttr = attr("parentActivityName", 0x0101_03a7);
 const SCREEN_ORIENTATION: AndroidAttr = attr("screenOrientation", 0x0101_001e);
 const CONFIG_CHANGES: AndroidAttr = attr("configChanges", 0x0101_001f);
+const LAUNCH_MODE: AndroidAttr = attr("launchMode", 0x0101_001d);
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
 
 fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr]) -> io::Result<()> {
@@ -111,6 +112,7 @@ fn project(
             NAME,
             ENABLED,
             EXPORTED,
+            LAUNCH_MODE,
             DOCUMENT_MODE,
             THEME,
             HARDWARE_ACCELERATED,
@@ -168,6 +170,10 @@ fn project(
     if !(-1..=14).contains(&screen_orientation) {
         return Err(invalid("screenOrientation"));
     }
+    let launch_mode = element.int(0, LAUNCH_MODE)?;
+    if !matches!(launch_mode, 0 | 2) {
+        return Err(unsupported("launchMode"));
+    }
     let document_launch_mode = element.int(0, DOCUMENT_MODE)?;
     if !(0..=3).contains(&document_launch_mode) {
         return Err(invalid("documentLaunchMode"));
@@ -209,6 +215,7 @@ fn project(
             ..ComponentInfo::default()
         },
         theme: element.resource(THEME)?,
+        launch_mode,
         document_launch_mode,
         permission: if target_activity.is_none() {
             app.permission.clone()

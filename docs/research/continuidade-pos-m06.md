@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · [AET-062](../../tasks/062-admissao-apks-terceiros.md) · Notes passou no vínculo inicial pelo alias singleTask. 8/8 controles inativos. Seguir com a identidade do volume na instalação comum e o transporte ao worker. Não confundir a verificação inativa com execução.
+
 21/12 · **M07, build 103**. [Inventário](../../tasks/074-instalacao-aet.md) tolera recibos incompletos e [consulta dirigida](../../tasks/076-execucao-instalada.md) separa manifesto inválido de admissão pendente. O Notes possui registro anterior no workspace mesmo com HOME temporário. Conservar esse estado nas provas da AET-062. [LaunchServices](../../tasks/079-launcher-macos.md) restaurou a mesma janela de teste pelo launcher e confirmou encerramento diferido. Seguem pendentes o clique físico na Calculator atualizada e a prova operacional de identidade.
 
 21/12 · **M07, build 102**. [AET-079](../../tasks/079-launcher-macos.md) trata reabertura e encerramento via pipe da sessão. O launcher instalado da Calculator foi trocado atomicamente após comparar o anterior com o original gerado, sem encerrar o processo do mantenedor. O processo antigo mantém seu código até sair. Provar o ciclo real com cálculo quando a sessão pessoal estiver livre. [AET-076](../../tasks/076-execucao-instalada.md) resolve e abre a pasta gerenciada. [AET-172](../../tasks/172-navegacao-local.md) iniciou pelo Notes, bloqueado antes do vínculo por admissão. Prosseguir pelo contrato de primeira utilização na AET-062, sem ampliar autorização. Não excluir runtime com dados de usuário. Sob carga baixa de bateria evitar bateria funcional longa.

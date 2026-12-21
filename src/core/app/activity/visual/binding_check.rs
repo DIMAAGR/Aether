@@ -20,6 +20,7 @@ fn launcher(
     expected: &str,
 ) -> io::Result<()> {
     let launcher = app_info::launcher_info(manifest, app, low_ram)?;
+    crate::android::intent::Intent::launcher(&launcher)?;
     if launcher.component.item.name.as_deref() != Some(expected)
         || launcher.component.item.package_name.as_deref() != Some(manifest.package.as_str())
         || launcher.component.application.uid != app.uid

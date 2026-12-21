@@ -800,7 +800,14 @@ fn visual_intent_applies_the_document_mode_before_delivery() {
         info.document_launch_mode = mode;
         assert_eq!(Intent::launcher(&info).unwrap().flags, flags);
     }
+    info.launch_mode = 2;
+    for mode in 0..=3 {
+        info.document_launch_mode = mode;
+        assert_eq!(Intent::launcher(&info).unwrap().flags, 0x1000_0000);
+    }
     info.document_launch_mode = 4;
+    assert!(Intent::launcher(&info).is_err());
+    info.launch_mode = 0;
     assert!(Intent::launcher(&info).is_err());
     info.document_launch_mode = 0;
     info.launch_mode = 1;

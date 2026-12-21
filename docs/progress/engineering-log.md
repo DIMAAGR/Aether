@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · Initial singleTask intent (21/12/2026)
+
+[AET-062](../../tasks/062-admissao-apks-terceiros.md). Notes stopped verification changed from exit 3 (140436.tP9iHDSQ) to 0 (140632.NbPlTS4h). Stopped controls 8/8 (140636.2rjYz5Uy), launcher 10/10 (140553.qPwBkhHl), alias and intent 1/1 each (140626.CTvn7pbt, 140617.yHt3JuMP). Debug CLI, formatting and Clippy passed (140617.4O1wvirH, 140659.qsvZ53di, 140700.yIhWqMM3). No guest launch.
+
 ### M07 · LaunchServices reopen (21/12/2026)
 
 [Launcher integration](../../tasks/079-launcher-macos.md) passed on macOS ARM64. A second open delivered one request to the original receiver (132524.lFxG1SFq). The AppKit fixture restored its original window, focus and synthetic content and deferred closure before presentation (132526.4u4BLlc0). Direct repeated request control passed (132534.W6Yt1Fcu). Physical Dock interaction with Calculator remains unverified.

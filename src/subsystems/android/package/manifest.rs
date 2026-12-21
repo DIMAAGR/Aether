@@ -1014,9 +1014,10 @@ mod tests {
     // A tree element: name, android: attributes, children.
     struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
 
-    const IDS: [(&str, u32); 16] = [
+    const IDS: [(&str, u32); 17] = [
         ("theme", 0x0101_0000),
         ("label", 0x0101_0001),
+        ("launchMode", 0x0101_001d),
         ("configChanges", 0x0101_001f),
         ("parentActivityName", 0x0101_03a7),
         ("icon", 0x0101_0002),
@@ -1355,6 +1356,21 @@ mod tests {
             let manifest = parse(&compile(&root, "dev.calc")).unwrap();
             launcher_info(&manifest, &app, false)
         };
+        let mut single = target();
+        single.1.push(("launchMode", V::I(2)));
+        let inherited = project(vec![single, alias(true)]).unwrap();
+        assert_eq!(inherited.launch_mode, 2);
+        let intent = Intent::launcher(&inherited).unwrap();
+        assert_eq!(intent.flags, 0x1000_0000);
+        assert_eq!(intent.component.unwrap().1, "dev.calc.Green");
+        let mut duplicate = target();
+        duplicate
+            .1
+            .extend([("launchMode", V::I(2)), ("launchMode", V::I(0))]);
+        assert!(project(vec![duplicate, alias(true)]).is_err());
+        let mut invalid = alias(true);
+        invalid.1.push(("launchMode", V::I(2)));
+        assert!(project(vec![target(), invalid]).is_err());
         let info = project(vec![target(), alias(true)]).unwrap();
         assert_eq!(info.target_activity.as_deref(), Some("dev.calc.Splash"));
         assert_eq!((info.theme, info.component.item.icon), (42, 31));
