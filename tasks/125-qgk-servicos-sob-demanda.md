@@ -1,8 +1,10 @@
 # AET-125 — Aplicar o ciclo do QGK aos serviços da sessão
 
-[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Exigir [prontidão por operação](134-prontidao.md), [workers](136-workers.md), [WAL](138-wal.md), [autorização](139-chaves.md) e [serviços](140-servicos.md).
+**Marco de aceite** · [M15](../docs/roadmap/roadmap.md#provas-incrementais)
 
-[Frente pós-M06](evidencias/043/README.md) · Await local sem polling em logs. A observação de prontidão do Service Manager em memória compartilhada e os contratos internos do SystemServer seguem abertos.
+[Critérios de consolidação](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Exigir [prontidão por operação](134-prontidao.md), [workers](136-workers.md), [WAL](138-wal.md), [autorização](139-chaves.md) e [serviços](140-servicos.md).
+
+[Medições de referência](evidencias/043/README.md) · Await local sem polling em logs. A observação de prontidão do Service Manager em memória compartilhada e os contratos internos do SystemServer seguem abertos.
 
 [AET-132 · caminho de abertura](132-caminho-run.md) · Medir sessões públicas separadas do laboratório. Manter a prova de autorização, revogação e limpeza por consumidor ao adiar serviços e reutilizar artefatos.
 

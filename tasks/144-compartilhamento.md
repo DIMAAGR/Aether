@@ -1,6 +1,6 @@
 # AET-144 — Separar infraestrutura comum de estado privado
 
-**Em investigação** · Pós-M06 · QuickCore, Binder e memória · referência AET-133, aceite após AET-136.
+**Em investigação** · M11 · QuickCore, Binder e memória · referência AET-133, aceite após AET-136.
 
 ## O que já se sabe
 

@@ -1,6 +1,8 @@
 # AET-150 — Custo da camada Linux no caminho do ART
 
-**Build 44 concluído** · Pós-M06 · Camada Linux (memória do convidado) · referência AET-133, complementa AET-134 e AET-144.
+**Marco de aceite** · [M11](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Build 44 concluído** · M11 · Camada Linux (memória do convidado) · referência AET-133, complementa AET-134 e AET-144.
 
 ## Investigação de 18/12/2026
 

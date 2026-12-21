@@ -1,5 +1,7 @@
 # AET-043 — Medir startup, memória, CPU, IPC e frames
 
+**Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
+
 G12.2am · O tempo mínimo de dez segundos não basta para demonstrar repouso. No apresentador real emitir a confirmação do temporizador e detectar interação entregue, resize ao vivo e mudança de tela cheia, sem registrar o conteúdo da entrada. Preservar a geometria inicial de AppKit e animações do app. No supervisor, conferir a ordem até revogação e excluir sessão alterada. Controles de fechamento manual, inversão de eventos, recebimento de quadros durante espera e variação do layout inicial.
 
 G12.2al · Na CLI e no comparador de G, preservar nanossegundos das nove fases observáveis em cada amostra, conferir soma contra CLI → Metal e agregar cada coluna. Controlar truncamento, sinal, excesso e inclusão acidental de teardown. Sem alterar o supervisor ou repetir lançamentos na etapa C.

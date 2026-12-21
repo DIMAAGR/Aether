@@ -1,6 +1,8 @@
 # AET-133 — Correlação causal do Counter instalado
 
-**Concluída no recorte de correlação do Counter em 16/12/2026** · pós-M06 · QuickCore e apresentação · depende de AET-032/033 e dos marcos de AET-043/132. Alimenta 119/125/130.
+**Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Concluída no recorte de correlação do Counter em 16/12/2026** · M07 · QuickCore e apresentação · depende de AET-032/033 e dos marcos de AET-043/132. Alimenta 119/125/130.
 
 O mapa manual identifica o caminho provável. A contagem de quadros não distingue uma repintura do efeito do clique. Relacionar a entrada pública, a sessão, PID, gesto e drawable sem modificar o APK ou expor dados de outras janelas. AET-043 mantém o profiling geral, AET-119 mantém a autoridade de janelas. Aqui o produto é uma prova reproduzível por gesto e um quadro navegável.
 

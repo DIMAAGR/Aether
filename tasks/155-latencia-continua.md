@@ -1,6 +1,6 @@
 # AET-155 — Latência em interação contínua (jogos, arrasto e digitação)
 
-**Estado:** futura, sem início autorizado. Criada em 18/12/2026 por decisão do mantenedor ao pausar a [AET-152](152-latencia-de-interacao.md). Fora dos critérios de saída do Pós-M06.
+**Estado:** futura, sem início autorizado. Criada em 18/12/2026 por decisão do mantenedor ao pausar a [AET-152](152-latencia-de-interacao.md). Aceite previsto em M10.
 
 ## Origem
 

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### M07 · Engineering work assigned to app milestones (21/12/2026)
+
+[Allocation and acceptance](../roadmap/decomposicao-169.md#distribuição-da-infraestrutura). All 22 former foundation tasks moved into M07–M16, preserving 20 open and two closed issues. M07 now has one closed task out of 25. Eighteen roadmap tests passed (124052.EhmsFJYo). The native tracker has 17 milestones with no assignment conflicts (124337.71ckNM7s). All 181 board items were checked before removing the unused field option (124331.pRJpwxnY). Final issue and project previews reported no pending writes (124357.gX71AmH2 and 124401.42gtbPF4). This changes planning and reporting only.
+
 ### M07 · Calculator startup comparison (21/12/2026)
 
 [QuickCore, builds 100 and 101](../../tasks/evidencias/043/cli.md#calculator--builds-100-e-101-no-quickcore--21122026). Ten interleaved launches on the same prepared volume. Median CLI to Metal decreased from 2159.67 to 2134.58 ms. The difference is small relative to run variability. A separate five-run series on 101 measured 2543.48 ms. No first-install speedup established. The installed Calculator launcher passed signature and icon checks. [Two Dock actions](../../tasks/079-launcher-macos.md) remain open.

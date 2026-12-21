@@ -1,6 +1,6 @@
 # AET-160 — Compartilhar o modelo administrativo entre TUI e Studio
 
-**Em andamento** · Interfaces administrativas · Independente do Pós-M06 · [ADR 090](../docs/decisions/decisoes.md#adr-090--modelo-administrativo-compartilhado)
+**Em andamento** · Interfaces administrativas · Entrega administrativa em M10 · [ADR 090](../docs/decisions/decisoes.md#adr-090--modelo-administrativo-compartilhado)
 
 ## Critérios de aceite
 

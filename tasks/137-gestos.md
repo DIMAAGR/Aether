@@ -1,6 +1,6 @@
 # AET-137 — Localizar a latência do Counter
 
-**Em andamento** · Pós-M06 · Entrada e apresentação · depende de AET-133.
+**Em andamento** · M07 · Entrada e apresentação · depende de AET-133.
 
 ## Implementação
 

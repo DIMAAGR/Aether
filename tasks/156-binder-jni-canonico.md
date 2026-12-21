@@ -1,6 +1,8 @@
 # AET-156 — Uma implementação canônica de JNI do framework por processo
 
-**Estado:** implementação dirigida C do SystemServer canônico e ordem do launcher verificadas em 21/12 (startReg original, 2118 tentativas repetidas retiradas na fixture histórica). I4 parcial, I5–I6, provas visuais e validação integrada permanecem abertas. Pós-M06, frente estrutural. Origem: [AET-153](153-mediaplayer-system-server.md). Decisão do mantenedor: [ADR 080](../docs/decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo).
+**Marco de aceite** · [M13](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Estado:** implementação dirigida C do SystemServer canônico e ordem do launcher verificadas em 21/12 (startReg original, 2118 tentativas repetidas retiradas na fixture histórica). I4 parcial, I5–I6, provas visuais e validação integrada permanecem abertas. M13, frente estrutural. Origem: [AET-153](153-mediaplayer-system-server.md). Decisão do mantenedor: [ADR 080](../docs/decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo).
 
 ## Pedido do mantenedor (18/12/2026)
 

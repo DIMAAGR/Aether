@@ -1,6 +1,6 @@
-# Consolidação arquitetural e operacional entre M06 e M07
+# Consolidação arquitetural e operacional de M07 a M16
 
-**Atualização de 21/12, ADR 092.** A base acompanha M07–M16. Os requisitos técnicos de saída continuam ativos. A precedência global sobre M07 abaixo é histórica. Ver [marcos e coortes](../roadmap/roadmap.md).
+**Atualização de 21/12, ADR 092.** As [tarefas redistribuídas](../roadmap/decomposicao-169.md#distribuição-da-infraestrutura) pertencem diretamente a M07–M16. Os requisitos técnicos de saída continuam ativos. A precedência global sobre M07 abaixo é histórica. Ver [marcos e coortes](../roadmap/roadmap.md).
 
 [ADR 077](../decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação) · [Mapa do caminho atual, recortes e medições](../../tasks/evidencias/125/README.md).
 

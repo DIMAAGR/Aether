@@ -1,6 +1,8 @@
 # AET-157 — Qualidade arquitetural idiomática em Rust sobre o QGK
 
-**Estado:** fase 1 (investigação) iniciada em 18/12/2026. Pós-M06, frente estrutural, em paralelo com a [AET-156](156-binder-jni-canonico.md) sem interrompê-la. Precedência do QGK: [ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk). Princípios subordinados: [ADR 082](../docs/decisions/decisoes.md#adr-082--qualidade-idiomática-de-custo-zero-sobre-o-qgk) e [ADR 081](../docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
+**Marco de aceite** · [M14](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Estado:** fase 1 (investigação) iniciada em 18/12/2026. M14, frente estrutural, em paralelo com a [AET-156](156-binder-jni-canonico.md) sem interrompê-la. Precedência do QGK: [ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk). Princípios subordinados: [ADR 082](../docs/decisions/decisoes.md#adr-082--qualidade-idiomática-de-custo-zero-sobre-o-qgk) e [ADR 081](../docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
 
 ## Pedido do mantenedor (18/12/2026)
 

@@ -1,10 +1,10 @@
 # AET-044 — Avaliar ativação sob demanda e cache
 
-[Frente pós-M06](evidencias/043/README.md) · Sem retenção nova nesta frente. Medir reuso, memória residual e invalidação antes de manter um recurso preparado.
+[Medições de referência](evidencias/043/README.md) · Sem retenção nova nesta frente. Medir reuso, memória residual e invalidação antes de manter um recurso preparado.
 
 **Dependências** — AET-039, AET-043 gráfica e capacidades isoladas e validadas na AET-125.
 
-**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — Uma preparação antecipada pode apenas deslocar o custo. Comparar frio, antecipação seletiva, retenção limitada e dormência por capacidade. Implementar política apenas com vantagem líquida.
+**[Consolidação dos marcos](../docs/research/consolidacao-pos-m06.md)** — Uma preparação antecipada pode apenas deslocar o custo. Comparar frio, antecipação seletiva, retenção limitada e dormência por capacidade. Implementar política apenas com vantagem líquida.
 
 **Aceite e reversão** — Medir taxa de uso, preparação perdida, bytes × tempo, wakeups e latência de retomada. Exercitar pressão, mudança de pacote, autorização expirada e último consumidor. Exigir limites e invalidação. Desativar retenção e descartar caches do candidato na reversão. Aplicar os controles comuns de segurança, lote e evidência do plano.
 

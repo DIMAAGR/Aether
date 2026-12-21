@@ -156,7 +156,6 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ✅ | **M04** JNI | Java ↔ native calls |
 | ✅ | **M05** App lifecycle | Install, Activity lifecycle, SystemServer on macOS |
 | ✅ | **M06** Graphical apps | [43/43 graphical checks](tasks/evidencias/118/lote-m06.md): windows, Metal, pointer, keyboard, resize |
-| 🔧 | **Post-M06** | Shared foundations |
 | 🔧 | **M07** | Installation and navigation |
 | ⏳ | **M08** | Audio playback |
 | ⏳ | **M09** | Files and documents |
@@ -268,17 +267,16 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| Pós-M06 · Base compartilhada | `██░░░░░░░░░░░░░░░░░░` 9% (2/22) |
-| M07 · Instalação e navegação local | `░░░░░░░░░░░░░░░░░░░░` 0% (0/19) |
-| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/5) |
-| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
-| M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/8) |
-| M11 · Conectividade e catálogos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
-| M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
-| M13 · Captura e sensores | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
-| M14 · Mapas e localização | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
-| M15 · Comunicação e segundo plano | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
-| M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/3) |
+| M07 · Instalação e navegação local | `█░░░░░░░░░░░░░░░░░░░` 4% (1/25) |
+| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
+| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/8) |
+| M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
+| M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% (1/6) |
+| M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
+| M13 · Captura e sensores | `░░░░░░░░░░░░░░░░░░░░` 0% (0/7) |
+| M14 · Mapas e localização | `░░░░░░░░░░░░░░░░░░░░` 0% (0/5) |
+| M15 · Comunicação e segundo plano | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
+| M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | Android Runtime | `█████████████░░░░░░░` 67% (20/30) |
 | Architecture | `███████████░░░░░░░░░` 55% (11/20) |
 | Compatibility | `██████████████░░░░░░` 68% (25/37) |
@@ -446,7 +444,7 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | [AET-087](tasks/087-ides.md) · [#90](https://github.com/DIMAAGR/Aether/issues/90) | Verify Flutter workflows in VS Code and Android Studio | Conditional |
 | [AET-089](tasks/089-testes-flutter-e-ci.md) · [#92](https://github.com/DIMAAGR/Aether/issues/92) | Run Flutter and Aether tests in CI | Conditional |
 | [AET-131](tasks/131-dashboard.md) · [#136](https://github.com/DIMAAGR/Aether/issues/136) | Build the Rust engineering dashboard | In progress |
-| [AET-147](tasks/147-painel.md) · [#152](https://github.com/DIMAAGR/Aether/issues/152) | Connect post-M06 evidence to the dashboard and CLI | In progress |
+| [AET-147](tasks/147-painel.md) · [#152](https://github.com/DIMAAGR/Aether/issues/152) | Connect milestone evidence to the dashboard and CLI | In progress |
 | [AET-154](tasks/154-catalogo-de-compatibilidade.md) · [#159](https://github.com/DIMAAGR/Aether/issues/159) | Maintain a progressive compatibility catalogue | In progress |
 | [AET-160](tasks/160-modelo-administrativo.md) · [#163](https://github.com/DIMAAGR/Aether/issues/163) | Share the administrative model across interfaces | In progress |
 | [AET-161](tasks/161-aether-studio.md) · [#164](https://github.com/DIMAAGR/Aether/issues/164) | Create Aether Studio | In progress |

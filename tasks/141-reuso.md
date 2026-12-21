@@ -1,6 +1,6 @@
 # AET-141 — Eliminar consultas e cargas repetidas
 
-**Em andamento** · Pós-M06 · QuickCore, PackageManager e ART · depende de AET-133.
+**Em andamento** · M09 · QuickCore, PackageManager e ART · depende de AET-133.
 
 ## Implementação
 

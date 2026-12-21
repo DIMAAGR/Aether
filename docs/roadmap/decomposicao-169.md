@@ -60,3 +60,22 @@ O [quadro](../../tasks/README.md) e [MARCOS](../../MARCOS.md) atribuem cada tare
 3. Implementar com testes locais e preparar a matriz do lote antes da bateria funcional. Ao corrigir uma falha, repetir o caso e os dependentes e conservar os casos anteriores na regressão acumulada. Preservar as saídas originais, fechar o lote antes das correções e respeitar os ADRs 075 e 084. Falha fatal reprova um caso positivo mesmo com saída zero.
 4. Para otimização, declarar hipótese e métrica antes de comparar. Usar as mesmas entradas, energia e pressão de memória registradas, ordem intercalada e nenhuma preparação artificial. Para abertura, separar primeiro conteúdo apresentado pelo Metal de encerramento. Reportar amostras, falhas, mediana, p95 e dispersão. Não atribuir ganho a uma amostra inválida.
 5. Publicar por marco quantos candidatos tiveram cada fluxo testado, quantos passaram, quantos falharam e quantos ficaram bloqueados ou não executados. Separar o conjunto novo da regressão das coortes anteriores. Não contar a mesma evidência duas vezes no aceite.
+
+## Distribuição da infraestrutura
+
+O [ADR 092](../decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) incorpora as 22 tarefas do antigo Pós-M06 aos marcos numerados. Cada linha indica onde cobrar o aceite final. A implementação, as medições e os controles necessários ao consumidor começam no primeiro uso. Uma dependência de uma tarefa cujo aceite global vem depois exige a prova do contrato usado agora. Falta de autorização, isolamento ou integridade bloqueia a operação. Registrar a prova na tarefa proprietária e citar o resultado nas coortes seguintes.
+
+| Marco | AET incorporadas | Resultado a verificar com a coorte |
+| --- | --- | --- |
+| M07 | 043, 133, 135, 148, 149, 171 | Da instalação à janela, medir criação e retomada, conferir identidade, confinamento, encerramento e reabertura após reiniciar o Mac. Preservar a correlação do Counter já concluída. |
+| M08 | 140 | Ativar os serviços necessários à reprodução, recuperar foco e retirar recursos ao parar. |
+| M09 | 138, 139 | Proteger documentos, persistir escritas e revogar mapeamentos e chaves após falha. |
+| M10 | 132, 134 | Abrir e retomar o editor pela CLI sem depender do laboratório ou de prontidão global. |
+| M11 | 150, 151 | Medir o custo da camada Linux e do ART ao abrir catálogos. Manter encerrada a hipótese de leitura antecipada sem ganho. |
+| M12 | 119, 170 | Validar janelas, escala e configuração por sessão nos fluxos gráficos e Flutter. |
+| M13 | 156 | Preservar propriedade única do JNI ao usar câmera e sensores. |
+| M14 | 157 | Revisar fronteiras de responsabilidade, aquisição e liberação durante navegação e localização. |
+| M15 | 125, 168 | Verificar serviços sob demanda, autoridade por operação, retomada e retirada em segundo plano. |
+| M16 | 116, 130, 169 | Consolidar medições e controles acumulados e demonstrar equivalência nos três regimes. |
+
+As AET-172 a 181 entregam as operações do QuickCore em sequência desde M07. AET-169 mantém o trabalho em andamento da etapa C e reúne a validação integrada no M16. AET-043 mede desde M07 e AET-116 acompanha os resultados de cada marco. Essa redistribuição preserva os critérios, o histórico das duas tarefas encerradas e as referências das issues.

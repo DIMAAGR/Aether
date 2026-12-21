@@ -1,6 +1,8 @@
 # AET-139 — Validar autorização e prontidão protegida
 
-**Em andamento** · Pós-M06 · Identidade, IVold e Keystore · depende de AET-133.
+**Marco de aceite** · [M09](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Em andamento** · M09 · Identidade, IVold e Keystore · depende de AET-133.
 
 ## Implementação
 

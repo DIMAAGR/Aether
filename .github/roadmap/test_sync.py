@@ -14,22 +14,36 @@ class CatalogueTests(unittest.TestCase):
     def test_window_migration_follows_graphics(self):
         tasks, milestones = catalog.load()
         order = list(milestones)
-        self.assertLess(order.index("M06"), order.index("Pós-M06"))
-        self.assertLess(order.index("Pós-M06"), order.index("M07"))
+        self.assertEqual(order, [f"M{i:02}" for i in range(17)])
         for number in ("032", "033", "036", "039", "069"):
             task = tasks["AET-" + number]
             self.assertIn("M06", task["milestones"])
             self.assertNotIn("AET-119", task["dependencies"])
         self.assertIn("AET-036", tasks["AET-032"]["dependencies"])
-        for number in ("119", "125", "130"):
-            self.assertEqual(tasks["AET-" + number]["milestones"], ["Pós-M06"])
 
-    def test_post_m06_membership_and_public_fields(self):
+    def test_infrastructure_has_one_acceptance_milestone(self):
         tasks, _ = catalog.load()
-        active = {k for k, v in tasks.items() if "Pós-M06" in v["milestones"]}
-        self.assertEqual(active, {f"AET-{i:03}" for i in (119, 125, 130, 132, 133, 134, 135, 138, 139, 140, 148, 149, 150, 151, 156, 157, 168, 169, 170, 171, 43, 116)})
+        expected = {
+            "M07": (43, 133, 135, 148, 149, 171),
+            "M08": (140,),
+            "M09": (138, 139),
+            "M10": (132, 134),
+            "M11": (150, 151),
+            "M12": (119, 170),
+            "M13": (156,),
+            "M14": (157,),
+            "M15": (125, 168),
+            "M16": (116, 130, 169),
+        }
+        active = set()
+        for milestone, numbers in expected.items():
+            for number in numbers:
+                key = f"AET-{number:03}"
+                active.add(key)
+                self.assertEqual(tasks[key]["milestones"], [milestone])
+        self.assertEqual(len(active), 22)
         schema = sync.project_schema(tasks)
-        self.assertIn("Pós-M06", schema["Roadmap milestone"])
+        self.assertNotIn("Pós-M06", schema["Roadmap milestone"])
         self.assertEqual(len(schema["Roadmap status"]), len(set(schema["Roadmap status"])))
         self.assertEqual(tasks["AET-138"]["status"], "In progress")
         for i in range(10):

@@ -1,6 +1,6 @@
-# Coortes de aplicativos após o Pós-M06
+# Coortes de aplicativos de M07 a M16
 
-Dez candidatos distintos por marco de M07 a M16 no [roadmap](roadmap.md). O trabalho compartilhado do [QuickCore](../../tasks/169-quickcore-autoridade.md) continua em paralelo. A [decomposição da AET-169](decomposicao-169.md) registra os responsáveis e o destino das tarefas anteriores. A lista de candidatos é uma proposta de cobertura para o [ADR 092](../decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte). A entrada de cada APK depende dos pré-requisitos técnicos da operação.
+Dez candidatos distintos por marco de M07 a M16 no [roadmap](roadmap.md). Cada marco reúne contratos do [QuickCore](../../tasks/169-quickcore-autoridade.md), otimizações e testes de aplicativos. A [decomposição da AET-169](decomposicao-169.md) registra os responsáveis e o destino das tarefas anteriores. A lista de candidatos é uma proposta de cobertura para o [ADR 092](../decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte). A entrada de cada APK depende dos pré-requisitos técnicos da operação.
 
 ## Leitura e disponibilidade
 

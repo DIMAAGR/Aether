@@ -1,8 +1,12 @@
-# Continuidade do Pós-M06
+# Continuidade do Aether · M07 a M16
 
-Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
+Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. M07 em andamento. O nome do arquivo preserva os links históricos.
 
 ## Ponto de retomada
+
+21/12 · **M07 é o marco atual**. O [ADR 092](../decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) distribui integralmente as 22 tarefas da antiga base pelos [dez marcos](../roadmap/decomposicao-169.md#distribuição-da-infraestrutura). Consultar [MARCOS](../../MARCOS.md). Priorizar restauração e encerramento do Dock na AET-079, admissão na AET-062 e navegação na AET-172. AET-169 continua em C, com integração incremental e aceite final no M16. As referências abaixo à campanha separada documentam o histórico.
+
+## Histórico de retomadas
 
 21/12 · **main, build 101**. [AET-062](../../tasks/evidencias/062/cli-isolada-e-launcher.md) antecipa o volume privado para pacotes admitidos e recupera a ausência na abertura. Cinco ícones e bundles verificados. Executável de launcher da Calculator e revogação exercitados. Restam a confirmação visual do Dock, Finder, atualização de bundles antigos e troca de regime. Em Mac de 8 GB, monitorar disco, bateria e swap antes de builds, um build por vez e sem incremental sob pressão. AET-169 continua em C.
 

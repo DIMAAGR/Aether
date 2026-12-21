@@ -1,6 +1,8 @@
-# AET-147 — Integrar evidências do Pós-M06 ao painel e à CLI
+# AET-147 — Integrar evidências dos marcos ao painel e à CLI
 
-**Em andamento** · Pós-M06 · AET-133, resultados de AET-146 para aceite.
+**Marco de aceite** · [M11](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Em andamento** · M11 · AET-133, resultados de AET-146 para aceite.
 
 ## Critérios de aceite
 

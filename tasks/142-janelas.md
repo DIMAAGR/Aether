@@ -1,6 +1,6 @@
 # AET-142 — Reduzir latência de entrada e geometria
 
-**Em andamento** · Pós-M06 · Autoridade Rust e AppKit · depende de AET-137.
+**Em andamento** · M07 · Autoridade Rust e AppKit · depende de AET-137.
 
 ## Implementação
 

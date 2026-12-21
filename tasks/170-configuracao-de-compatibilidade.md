@@ -1,6 +1,8 @@
 # AET-170 — Configuração de compatibilidade da plataforma na imagem da sessão
 
-**Estado:** em andamento desde 19/12/2026 (implementação dos passos 1–3, exceto 1b parcial, e 4a, passo 6 parcial), Pós-M06. Encontrada pela [AET-169](169-quickcore-autoridade.md) no G9.9, ao decodificar o `IWindowSession` da captura do G9.1. A AET-170 afeta o regime SystemServer, a referência das demais tarefas. A implementação segue a validação em lote ([ADR 075](../docs/decisions/decisoes.md#adr-075--implementação-integral-e-validação-por-lote)) e é publicada num build próprio, sem ampliar outros escopos.
+**Marco de aceite** · [M12](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Estado:** em andamento desde 19/12/2026 (implementação dos passos 1–3, exceto 1b parcial, e 4a, passo 6 parcial), M12. Encontrada pela [AET-169](169-quickcore-autoridade.md) no G9.9, ao decodificar o `IWindowSession` da captura do G9.1. A AET-170 afeta o regime SystemServer, a referência das demais tarefas. A implementação segue a validação em lote ([ADR 075](../docs/decisions/decisoes.md#adr-075--implementação-integral-e-validação-por-lote)) e é publicada num build próprio, sem ampliar outros escopos.
 
 ## Fatos medidos
 

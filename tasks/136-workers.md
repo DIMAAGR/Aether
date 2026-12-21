@@ -1,6 +1,6 @@
 # AET-136 — Reduzir workers por consumidor
 
-**Em andamento** · Pós-M06 · Supervisor e QGK · depende de AET-133.
+**Em andamento** · M08 · Supervisor e QGK · depende de AET-133.
 
 ## Implementação
 

@@ -1,6 +1,6 @@
 # AET-146 — Medir escala, responsividade e pressão de memória
 
-**Em investigação** · Pós-M06 · Instrumentação e laboratório · referência AET-133. Consolidar após AET-144 e 145.
+**Em investigação** · M12 · Instrumentação e laboratório · referência AET-133. Consolidar após AET-144 e 145.
 
 Reutilizar session.py (activation_event), worker_inventory.py, graphics_profile.py, visual_frames.py e visual_cohort.py (exercise e pair). Separar custo de provisionamento, CLI, Core, ART, IPC, Binder, JNI, ELF, syscalls, I/O, APK, CPU, GPU e espera. Correlacionar sequência, relógio monotônico, geração, PID, TID, sessão, janela, quadro e consumidor. Descontar união de filhos na mesma thread. Não somar intervalos concorrentes. Controles com e sem coleta, sem OCR ou automação no intervalo de resposta humana.
 

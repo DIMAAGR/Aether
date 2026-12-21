@@ -1,6 +1,8 @@
 # AET-171 — Instalações que sobrevivem à renumeração do volume do host
 
-**Estado:** implementada em 19/12/2026, com a abertura comprovada em sessão e o critério de logs fatais (passo 3) reaberto em 21/12, Pós-M06; concluída no encerramento do lote com a M00 (robustez estrutural). Encontrada pela [AET-169](169-quickcore-autoridade.md), ao preparar as capturas do G10.2. Implementada no branch `quickcore/aet-169`, porque bloqueia as sessões com janela das AET-169, 170 e 154.
+**Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Estado:** implementada em 19/12/2026, com a abertura comprovada em sessão e o critério de logs fatais (passo 3) reaberto em 21/12, M07; concluída no encerramento do lote com a M00 (robustez estrutural). Encontrada pela [AET-169](169-quickcore-autoridade.md), ao preparar as capturas do G10.2. Implementada no branch `quickcore/aet-169`, porque bloqueia as sessões com janela das AET-169, 170 e 154.
 
 ## Fatos medidos (19/12)
 

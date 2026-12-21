@@ -1,6 +1,8 @@
 # AET-134 — Separar lançamento e boot global
 
-**Em andamento** · Pós-M06 · QuickCore e sessão · depende de AET-133, AET-138, AET-139, AET-140.
+**Marco de aceite** · [M10](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Em andamento** · M10 · QuickCore e sessão · depende de AET-133, AET-138, AET-139, AET-140.
 
 ## Implementação
 

@@ -1,6 +1,8 @@
 # AET-151 — Leitura antecipada do classpath do ART
 
-**Encerrada sem ganho · hipótese refutada** · Pós-M06 · Camada Linux e plataforma macOS · segue a [AET-150](150-camada-linux.md), referência AET-133 e AET-134.
+**Marco de aceite** · [M11](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Encerrada sem ganho · hipótese refutada** · M11 · Camada Linux e plataforma macOS · segue a [AET-150](150-camada-linux.md), referência AET-133 e AET-134.
 
 ## Investigação de 18/12/2026
 

@@ -1,10 +1,12 @@
 # AET-116 — Coordenar otimizações medidas nas trilhas existentes
 
-[Saída do Pós-M06](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Acompanhar o grafo das AET-134 a 147. Cada redução requer validação própria antes da integração.
+**Marco de aceite** · [M16](../docs/roadmap/roadmap.md#provas-incrementais)
+
+[Critérios de consolidação](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) · Acompanhar o grafo das AET-134 a 147. Cada redução requer validação própria antes da integração.
 
 Cruzar [ofertas e callbacks](evidencias/125/README.md) por geração. Separar a eliminação de trabalho da variação de carga e observar dependências internas antes de retirar outros serviços.
 
-[Frente pós-M06](evidencias/043/README.md) · Atribuir a espera observada ao supervisor e separar o custo inclusivo da criação do PackageManager.
+[Medições de referência](evidencias/043/README.md) · Atribuir a espera observada ao supervisor e separar o custo inclusivo da criação do PackageManager.
 
 **Dependências** — AET-043 gráfica e casos iniciais da AET-118. AET-071 e AET-095 a 102 conforme causa.
 

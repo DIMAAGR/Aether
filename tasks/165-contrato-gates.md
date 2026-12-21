@@ -1,6 +1,6 @@
 # AET-165 — Contrato de inspeção de gates
 
-**Planejada** · Interfaces administrativas · Relacionada à [AET-125](125-qgk-servicos-sob-demanda.md) · Exige coordenação com a campanha Pós-M06
+**Planejada** · Interfaces administrativas · Relacionada à [AET-125](125-qgk-servicos-sob-demanda.md) · Coordenação com os controles de M11
 
 ## Necessidade
 

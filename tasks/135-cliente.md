@@ -1,6 +1,8 @@
 # AET-135 — Retirar o ART auxiliar do lançamento
 
-**Em andamento** · Pós-M06 · QuickCore e Binder · depende de AET-133.
+**Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Em andamento** · M07 · QuickCore e Binder · depende de AET-133.
 
 ## Implementação
 

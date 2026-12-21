@@ -53,7 +53,7 @@ generate() {
     }
 
     # Roadmap: | **M00 · Nome** | Dependência | Evidência | Tarefas |
-    FILENAME == ARGV[2] && /^\| \*\*(Pós-)?M[0-9]+ · / {
+    FILENAME == ARGV[2] && /^\| \*\*M[0-9]+ · / {
         split($0, c, "|")
         name = trim(c[2]); gsub(/\*/, "", name)
         n_ms++
@@ -106,9 +106,9 @@ generate() {
         for (m = 1; m <= n_ms; m++) {
             print ""
             printf "## %s · %d%%\n\n", ms_name[m], pct[m]
-            if (ms_name[m] ~ /^Pós-M06 /) {
+            if (ms_name[m] ~ /^M(0[789]|1[0-6]) /) {
                 printf "Subtarefas marcadas: %d de %d (%d%%).\n\n", sub_done[m], sub_total[m], sub_total[m] ? int(100 * sub_done[m] / sub_total[m] + 0.5) : 0
-                print "[ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · A base evolui em paralelo às [coortes](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md)."
+                print "[ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md)."
                 print ""
             }
             print "| Tarefa | Estado | Dependências ainda abertas |"
@@ -127,7 +127,7 @@ generate() {
                 label = state[id]
                 gsub(/\]\(evidencias\//, "](tasks/evidencias/", label)
                 if (label ~ /\]\([0-9][0-9][0-9]-/) sub(/\]\(/, "](tasks/", label)
-                if (ms_name[m] ~ /^Pós-M06 /) {
+                if (ms_name[m] ~ /^M(0[789]|1[0-6]) /) {
                     subtasks(id)
                     if (sub_count) label = label " · " sub_checked "/" sub_count " subtarefas"
                 }

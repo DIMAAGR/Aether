@@ -144,7 +144,7 @@
 144	Separate shared infrastructure from private app state
 145	Compare graphics buffer transport and presentation paths
 146	Measure scaling, responsiveness and memory pressure
-147	Connect post-M06 evidence to the dashboard and CLI
+147	Connect milestone evidence to the dashboard and CLI
 148	Migrate session ownership to Rust
 149	Confine the hosted Android worker
 150	Reduce Linux compatibility costs in ART

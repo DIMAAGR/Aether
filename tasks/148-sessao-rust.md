@@ -1,6 +1,8 @@
 # AET-148 · Sessão de aplicativos em Rust
 
-Em andamento no Pós-M06, sobre 5be65da. AET-135 → AET-148 → AET-130. Manter AET-138/139/140 observáveis durante a migração. A CLI e a composição são Rust. Inicialmente activity.rs::session chama hosted.py, que seleciona o perfil de session.py::bootstrap → exercise_readiness. A sessão usa Binder, workers, descritores herdados, catálogo, inventário ABX, apresentação e encerramento. Seis arquivos Python em src, 4943 linhas. Também depende de scripts em tests/differential e tests/support.
+**Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
+
+Em andamento no M07, sobre 5be65da. AET-135 → AET-148 → AET-130. Manter AET-138/139/140 observáveis durante a migração. A CLI e a composição são Rust. Inicialmente activity.rs::session chama hosted.py, que seleciona o perfil de session.py::bootstrap → exercise_readiness. A sessão usa Binder, workers, descritores herdados, catálogo, inventário ABX, apresentação e encerramento. Seis arquivos Python em src, 4943 linhas. Também depende de scripts em tests/differential e tests/support.
 
 1. Core assume diretório transitório, retenção, classificação e diagnóstico final em Rust. Isolar a implementação de transição em tools/android_session, compartilhada com o laboratório. Preservar -I, canal privado, seleção do perfil, argumentos e distinção LAB. Reverter supervisor e entrada juntos se houver divergência. Mover o adaptador sozinho não elimina o interpretador.
 2. Portar leitura de inode e espera kqueue em platforms, ABX e validação do inventário nos contratos Android. Comparar entradas truncadas, troca de inode, saída concorrente e catálogo adulterado. Depois portar projeções, domain, start_*, supervisão de setup e UI e encerramento em core/app com os mesmos FDs, prazos, autorização e limpeza. Preservar o backend diferencial como controle. Evitar embarcar CPython.

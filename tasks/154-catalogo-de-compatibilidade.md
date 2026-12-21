@@ -1,12 +1,12 @@
 # AET-154 — Catálogo progressivo de compatibilidade
 
-**Estado:** aberta (18/12/2026). É uma frente paralela às otimizações estruturais do Pós-M06.
+**Estado:** aberta (18/12/2026). O catálogo recebe evidências desde M07.
 **Dependências:** [AET-062](062-admissao-apks-terceiros.md) (admissão), [AET-118](evidencias/118/README.md) (baterias), [AET-149](149-confinamento-hospedado.md) (worker confinado), [AET-152](152-latencia-de-interacao.md) (latência), [AET-153](153-mediaplayer-system-server.md) (multimídia).
 
 ## Pedido do mantenedor (18/12/2026)
 
 - Iniciar uma frente paralela de expansão da compatibilidade com aplicativos reais, sem interromper as otimizações estruturais. As duas frentes avançam juntas.
-- **Catálogo progressivo, não critério de saída.** Os 20 aplicativos não são critério obrigatório para encerrar o Pós-M06. Nada antecipa o M07 nem altera os critérios existentes sem autorização.
+- **Catálogo progressivo, não critério de saída.** A amostra de 20 aplicativos é histórica. Avaliar os cenários da [coorte de cada marco](../docs/roadmap/coortes-pos-m06.md), preservando os critérios de aceite.
 - **Sem exceções por aplicativo.** Toda correção beneficia genericamente os aplicativos que usam o mesmo contrato Android.
 - **Cadência:** um aplicativo novo a cada três builds, preservando as regressões dos anteriores.
 - **Prioridade inicial:** Fossify Calculator, Fossify Notes, AOSP Music e OpenCalc.

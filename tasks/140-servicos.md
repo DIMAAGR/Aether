@@ -1,6 +1,8 @@
 # AET-140 — Extrair serviços e subgates do SystemServer
 
-**Em andamento** · Pós-M06 · Composição QGK · depende de AET-133.
+**Marco de aceite** · [M08](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Em andamento** · M08 · Composição QGK · depende de AET-133.
 
 ## Implementação
 

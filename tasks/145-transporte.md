@@ -1,6 +1,6 @@
 # AET-145 — Comparar transporte e apresentação de buffers
 
-**Em investigação** · Pós-M06 · AET-137 e AET-143 · compositor Rust e host macOS.
+**Em investigação** · M12 · AET-137 e AET-143 · compositor Rust e host macOS.
 
 ## Caminho observado e limites
 

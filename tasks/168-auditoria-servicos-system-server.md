@@ -1,6 +1,8 @@
 # AET-168 — Auditoria arquitetural dos serviços do SystemServer
 
-**Estado:** fase 1 (investigação) aberta em 19/12/2026. Pós-M06, frente estrutural. Vinculada à [AET-157](157-qualidade-arquitetural.md) (encerramento ordenado e QGK) e ao [ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk). Insumo da [AET-169](169-quickcore-autoridade.md) ([ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado)): as classes desta tarefa correspondem aos quatro destinos do ADR 085. Bloqueia a aprovação, sob o [ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo), de todo caso positivo que inicia o SystemServer.
+**Marco de aceite** · [M15](../docs/roadmap/roadmap.md#provas-incrementais)
+
+**Estado:** fase 1 (investigação) aberta em 19/12/2026. M15, frente estrutural. Vinculada à [AET-157](157-qualidade-arquitetural.md) (encerramento ordenado e QGK) e ao [ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk). Insumo da [AET-169](169-quickcore-autoridade.md) ([ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado)): as classes desta tarefa correspondem aos quatro destinos do ADR 085. Bloqueia a aprovação, sob o [ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo), de todo caso positivo que inicia o SystemServer.
 
 ## Pedido do mantenedor (19/12/2026)
 

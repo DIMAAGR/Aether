@@ -2,7 +2,7 @@
 
 **Dependências** — M06, AET-043, recortes da AET-125 e casos iniciais da AET-118. Exclui janelas da AET-119.
 
-**[Consolidação pós-M06](../docs/research/consolidacao-pos-m06.md)** — Separar exigências do app de infraestrutura de dispositivo nos demais serviços. Escolher por contrato entre preservar upstream, extrair biblioteca ou adaptar primitivas do host. Justificar candidatos por dependência, custo, isolamento ou manutenção.
+**[Consolidação dos marcos](../docs/research/consolidacao-pos-m06.md)** — Separar exigências do app de infraestrutura de dispositivo nos demais serviços. Escolher por contrato entre preservar upstream, extrair biblioteca ou adaptar primitivas do host. Justificar candidatos por dependência, custo, isolamento ou manutenção.
 
 **Aceite e reversão** — Anexar ABI, licença, chamadas, métricas de criação e repouso. Comparar erros e operações negadas com o controle, incluindo ausência de hardware. Reverter um adaptador sem alterar o APK ou desativar a política. Aplicar os controles comuns de segurança, lote e evidência do plano.
 
