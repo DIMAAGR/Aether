@@ -206,6 +206,24 @@ fn allocate<'a>(
     })
 }
 
+/// Build the permission projection using the same ordered, pinned product
+/// manifests as an installation. Diagnostics may compare it with a second
+/// projection, without publishing grants or creating a package.
+pub(crate) fn image_permissions(
+    system: &[ImageApk],
+    app: &Manifest,
+    uid: u32,
+    splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
+) -> io::Result<Permissions> {
+    let platform = system.first().ok_or(io::ErrorKind::InvalidData)?;
+    let mut registry = Permissions::new(&platform.manifest)?;
+    for apk in &system[1..] {
+        registry.register_image(&apk.manifest)?;
+    }
+    registry.install(uid, app, None, splits)?;
+    Ok(registry)
+}
+
 /// The caller authenticates the complete product inventory before scanning.
 /// No use of the installed package database to allocate IDs or order owners.
 fn scan<'a>(
@@ -214,11 +232,7 @@ fn scan<'a>(
     splits: impl FnOnce() -> io::Result<Vec<crate::android::package::system_config::SplitPermission>>,
 ) -> io::Result<Scan<'a>> {
     let ids = allocate(system.iter().map(|apk| &apk.manifest), app)?;
-    let mut registry = Permissions::new(&system[0].manifest)?;
-    for apk in &system[1..] {
-        registry.register_image(&apk.manifest)?;
-    }
-    registry.install(ids.app, app, None, splits)?;
+    let registry = image_permissions(system, app, ids.app, splits)?;
     let mut entries = Vec::new();
     let mut platform = None;
     for apk in system {

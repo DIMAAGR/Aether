@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-062 · Stopped-package identity and binding contract controls (20/12/2026)
+
+[Identity verification](../../tasks/evidencias/062/identidade-instalacao-c.md). Build 92 passed 9/9 directed CLI controls (231422.Tysbl36n) and installation regression 7/7 (231458.d0Hrujvk). [Binding contract diagnostic](../../tasks/evidencias/062/contratos-vinculo-c.md) prepares launcher, provider, compatibility and a comparison of the permission registries, without publishing capabilities or executing the APK. Included in the 827/25 unit test lot and both Clippy profiles; directed CLI control pending build 93.
+
 ### AET-153 · Logical AudioFlinger client and session identities (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/153/identidade-logica.md). Bounded allocation in the existing Policy, authenticated registration for session references, death/node cleanup. Six controls passed 232945.6X2NM2tn after the identity_op correction; combined 827/25 and both Clippy profiles passed. Real 35–37 parcels and codec/route chain remain pending. [MIDI catalog review](../../tasks/evidencias/153/fossify.md) found format classification but no demonstrated synthesis consumer.

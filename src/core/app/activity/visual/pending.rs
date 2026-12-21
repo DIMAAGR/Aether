@@ -183,9 +183,23 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     )?;
     // Exercise the existing Settings binding and coverage without starting
     // a session, registering a URI observer, or publishing a service.
-    regime::SessionSettings::prepare(tables, &info)?;
+    let settings = regime::SessionSettings::prepare(tables, &info);
+    let mut failures =
+        super::binding_check::failures(&report.inventory.manifest, &info, &app.launcher);
+    if let Err(e) = settings {
+        failures.push(format!("Settings: {e}"));
+    }
     check_current()?;
     lease.native_fresh_settings(&store, &origin)?;
+    if !failures.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!(
+                "identidade autenticada, contratos de vínculo QuickCore incompatíveis: {}",
+                failures.join("; ")
+            ),
+        ));
+    }
     Ok(app)
 }
 

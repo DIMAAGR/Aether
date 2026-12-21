@@ -36,13 +36,14 @@ def command(path, argv, expected=0, *, env=None):
     return (path / "stdout.log").read_text(), (path / "stderr.log").read_text()
 
 
-def unsigned(path, package, version):
+def unsigned(path, package, version, *, edit_manifest=None):
     path.mkdir(parents=True)
     manifest = path / "AndroidManifest.xml"
-    manifest.write_text((FIXTURE / "AndroidManifest.xml.in").read_text()
-                        .replace("@PACKAGE@", package)
-                        .replace("@LABEL@", "Installation Probe")
-                        .replace("@ACTIVITY@", "HelloActivity"))
+    template = ((FIXTURE / "AndroidManifest.xml.in").read_text()
+                .replace("@PACKAGE@", package)
+                .replace("@LABEL@", "Installation Probe")
+                .replace("@ACTIVITY@", "HelloActivity"))
+    manifest.write_text(edit_manifest(template) if edit_manifest else template)
     base = path / "base.apk"
     command(path / "aapt2", [TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest", manifest,
                               "--min-sdk-version", "35", "--target-sdk-version", "35",
@@ -61,15 +62,12 @@ def unsigned(path, package, version):
     return output
 
 
-def fixture(path, package):
+def sign_batches(path, groups):
     # Credential and key material are disposable, never stored in the batch.
     # Test password is public and the key has no authority outside this fixture.
-    original = unsigned(path / "version-one", package, "1")
-    update = unsigned(path / "version-two", package, "2")
-    outputs = [path / name for name in ("signed.apk", "update.apk", "different-signer.apk")]
     with tempfile.TemporaryDirectory(prefix="aether-aet062-sign-") as scratch:
         scratch = Path(scratch)
-        for count, filenames in enumerate(([(original, outputs[0]), (update, outputs[1])], [(original, outputs[2])])):
+        for count, filenames in enumerate(groups):
             key = scratch / f"signer-{count}.p12"
             password = scratch / "password"
             password.write_text("aet062-disposable-test-key\n")
@@ -84,6 +82,13 @@ def fixture(path, package):
                         "--v1-signing-enabled", "false", "--v2-signing-enabled", "true",
                         "--v3-signing-enabled", "true", "--v4-signing-enabled", "false",
                         "--min-sdk-version", "35", "--out", dest, source])
+
+
+def fixture(path, package):
+    original = unsigned(path / "version-one", package, "1")
+    update = unsigned(path / "version-two", package, "2")
+    outputs = [path / name for name in ("signed.apk", "update.apk", "different-signer.apk")]
+    sign_batches(path, ([(original, outputs[0]), (update, outputs[1])], [(original, outputs[2])]))
     (path / "sha256.json").write_text(json.dumps({p.name: sha256(p.read_bytes()).hexdigest() for p in [original, *outputs]}))
 
 

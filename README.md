@@ -208,8 +208,10 @@ cargo build --release --locked --features keystore
 ./target/release/aether install path/to/counter.apk
 ./target/release/aether run counter                # installed app
 ./target/release/aether run counter --regime quickcore --bench --repeat 5
-./target/release/aether list apps                  # admitted apps and their state
+./target/release/aether list apps                  # app and pending-admission state
 ```
+
+On the QuickCore branch, `install --preflight path/to/app.apk` checks the static APK profile and signature. A compatible external package can be installed in a stopped state while awaiting execution admission. `install --verify <package>` reauthenticates that pending installation and checks its native Settings origin.
 
 On the QuickCore branch, `run` accepts `--regime systemserver` (default), `--regime hybrid` (the original core with existing host services), or `--regime quickcore` (experimental direct launch). QuickCore opens installed apps and can provision an admitted APK path on a temporary volume. It never starts SystemServer. Temporary installation, startup and presentation are still under validation. Add `-l` for the session manifest and diagnostics. With full logs, set `AETHER_BINDER_COUNT=1` to record Binder counts in `authority.stderr`.
 

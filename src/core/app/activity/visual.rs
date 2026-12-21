@@ -5,6 +5,7 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
+mod binding_check;
 mod installation_identity;
 mod pending;
 pub(super) use installation_identity::NativeFreshSettingsProof;
