@@ -16,7 +16,9 @@ Cada série tem roteiro próprio em `tools` ou `tests`, com preparo e ambiente d
 
 `aether run <app> --bench` mede a abertura e imprime o resultado, mas não o guarda. As interfaces passam a pedir a série pela CLI, com regime e repetições, e guardam a saída original em `target/dashboard/bench`. Um texto copiado do terminal pode ser importado. As séries dos laboratórios continuam sem plano comum.
 
-- [ ] S1. Pedido de `--bench` com confirmação, regime e repetições, sem execução automática.
-- [ ] S2. Saída original preservada com aplicativo, regime e condições.
-- [ ] S3. Importação de um log existente, sem alterar o original.
+- [x] S1. Pedido de `--bench` com confirmação, regime e repetições, sem execução automática.
+- [x] S2. Saída original preservada com aplicativo, regime e condições.
+- [x] S3. Importação de um log existente, sem alterar o original.
 - [ ] S4. Plano comum para as séries dos laboratórios.
+
+S1 a S3 têm teste sem tela com um `aether` falso, que registra os pedidos e confirma que nada roda antes da confirmação. Nenhuma medição real foi iniciada pelas interfaces até 21/12/2026. As capturas de Benchmarks com amostras usam dados sintéticos fora do checkout.

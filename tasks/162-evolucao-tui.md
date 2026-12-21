@@ -16,9 +16,16 @@ Teclas 1 a 7 trocam de aba. Ctrl+P abre a paleta. g muda o agrupamento em Tests 
 
 ## Segunda etapa · plano de 20/12/2026
 
-- [ ] S1. Sessões, regimes e ausência de medida iguais aos do Studio.
-- [ ] S2. Aba Runtime com serviços publicados e usados e com processos vivos sem diário.
-- [ ] S3. Aba Performance com resultados do `--bench` e quadros da sessão.
-- [ ] S4. Aba Tasks com subtarefas parciais e com implementação, validação e aceite separados.
-- [ ] S5. Falhas por causa em Logs.
-- [ ] S6. Terminal de 40 a 200 colunas, modos compacto, inline e textual, e PTY.
+- [x] S1. Sessões, regimes e ausência de medida iguais aos do Studio.
+- [x] S2. Aba Runtime com serviços publicados e usados e com processos vivos sem diário.
+- [x] S3. Aba Performance com resultados do `--bench` e quadros da sessão.
+- [x] S4. Aba Tasks com subtarefas parciais e com implementação, validação e aceite separados.
+- [x] S5. Falhas por causa em Logs.
+- [x] S6. Terminal de 40 a 200 colunas, modos compacto, inline e textual, e PTY.
+
+### Resultado de 21/12/2026
+
+- Performance mostra as aberturas medidas por regime, com amostras recusadas fora da estatística. Runtime mostra serviços usados, não usados e procurados sem oferta. Tasks separa Implementação, Validação e Aceite e marca o que falta em cada subtarefa parcial.
+- Em Logs, `g` agrupa as falhas por causa, `l` abre o log de origem e Esc volta.
+- 16 + 26 testes e Clippy sem avisos depois da fusão com o build 94. O ensaio em PTY passou nos modos normal, compacto e inline, no encerramento do terminal e na atualização ao vivo. `terminal_test.py --cli` escolhe o painel do worktree, porque `aether dashboard` abre o do checkout que compilou a CLI.
+- M00 pendente do encerramento.

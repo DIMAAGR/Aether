@@ -30,11 +30,21 @@ Branch fundida com `quickcore/aet-169` no build 92. O modelo lia só o diário d
 
 ## Subtarefas
 
-- [ ] S1. Sessões dos três regimes, com regime, pacote, resultado e ausência distinta de zero.
-- [ ] S2. Processos vivos pela árvore de `aether run`, sem depender do diário. Sessão `--no-evidence` aparece só como processo, sem alvo nem leitura de arquivo.
-- [ ] S3. Serviços Binder por sessão: publicado, consultado, usado, sem consumidor e procurado sem oferta.
-- [ ] S4. Resultados do `--bench`: leitura do texto, amostras inválidas com motivo, condições, percentis e comparação.
-- [ ] S5. Falhas agrupadas por causa, com a primeira falha fatal da sessão.
-- [ ] S6. Janelas, camadas, foco, quadros, painéis e transações recusadas.
-- [ ] S7. Evolução por build: testes, subtarefas concluídas, commits e resumo.
-- [ ] S8. Subtarefas com hierarquia, estado parcial e separação entre implementação, validação e aceite.
+- [x] S1. Sessões dos três regimes, com regime, pacote, resultado e ausência distinta de zero. (`sessions.rs`)
+- [x] S2. Processos vivos pela árvore de `aether run`, sem depender do diário. Sessão `--no-evidence` aparece só como processo, sem alvo nem leitura de arquivo. (`runs.rs`, `host.rs`)
+- [x] S3. Serviços Binder por sessão: publicado, consultado, usado, sem consumidor e procurado sem oferta. (`services.rs`)
+- [x] S4. Resultados do `--bench`: leitura do texto, amostras inválidas com motivo, condições, percentis e comparação. (`bench.rs`)
+- [x] S5. Falhas agrupadas por causa, com a primeira falha fatal da sessão. (`faults.rs`)
+- [x] S6. Janelas, camadas, foco, quadros, painéis e transações recusadas. (`windows.rs`)
+- [x] S7. Evolução por build: testes, subtarefas concluídas, commits e resumo. (`builds.rs`)
+- [x] S8. Subtarefas com hierarquia, estado parcial e separação entre implementação, validação e aceite. (`board.rs`)
+- [x] S9. Heap e coletas do ART por processo, a partir dos logs da sessão (`art.rs`).
+
+### Correções encontradas na revisão
+
+- **Falsa negação de política.** O Core registra toda decisão, inclusive as concessões, e o leitor contava todas como falha. Agora só conta a que tem bit pedido e não concedido. As sessões guardadas no checkout não têm nenhuma negação real.
+- **Instalados.** O modelo contava diretórios de ambiente. Passou a consultar `aether list apps --json`, o registro do Core, e separa instalado de pendente de admissão.
+- **Gates retidos depois do fim.** `session.core.collected` prova a liberação e agora encerra o estado.
+- **Sessões vivas.** O runtime escreve em `activity-<id>.scratch/session` e renomeia no fim. As duas formas são lidas como a mesma sessão.
+
+Validação em 21/12/2026, depois da fusão com o build 94: 67 testes, Clippy sem avisos e formatação. M00 pendente do encerramento.

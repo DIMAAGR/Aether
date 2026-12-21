@@ -7,7 +7,8 @@ O Aether tem três interfaces administrativas sobre o mesmo runtime. A CLI abre 
 ```mermaid
 flowchart LR
     subgraph arquivos[Fontes no checkout]
-        S[activation.jsonl e logs da sessão]
+        S[activation.jsonl, regime.json e logs da sessão]
+        B[resultados do --bench guardados pela interface]
         E[events.jsonl e results.jsonl do executor]
         T[tarefas, marcos, ADRs, evidências e Git]
     end
@@ -20,6 +21,9 @@ flowchart LR
     STU[interfaces/studio · GPUI]
     CLI[aether]
     S --> M
+    B --> M
+    H[árvore de processos do host] --> M
+    CLI -->|list apps --json| M
     E --> M
     T --> M
     W --> TUI
@@ -34,7 +38,7 @@ flowchart LR
 
 | Parte | Dono de | Não faz |
 | --- | --- | --- |
-| [interfaces/admin](../../interfaces/admin) | Leitura dos diários, estados derivados, séries, aplicativos, quadro, documentos, uso dos processos e montagem dos comandos. | Não desenha, não decide admissão e não abre sessão sozinho. |
+| [interfaces/admin](../../interfaces/admin) | Leitura dos diários, dos três regimes, do `--bench`, dos serviços Binder, das janelas e das falhas. Estados derivados, séries, aplicativos, quadro, builds, documentos, uso dos processos e montagem dos comandos. | Não desenha, não decide admissão e não abre sessão sozinho. |
 | [interfaces/studio](../../interfaces/studio) | Janela, páginas, componentes visuais, preferências e coletores por página. | Não lê formato do runtime por conta própria. |
 | [tests/support/dashboard](../../tests/support/dashboard) | Terminal, abas, paleta de comandos e saída textual. | Idem. |
 
@@ -54,18 +58,29 @@ As regras do [QGK](qgk.md) valem para a própria interface. Cada página ou aba 
 
 | Tela | Fonte |
 | --- | --- |
-| Overview | Sessões, lote, quadro, séries, Git e versão instalada. |
-| Applications e Compatibility | Fixtures, ambientes instalados, relatórios estáticos e casos aprovados por aplicativo. Abrir ou mostrar o primeiro quadro não basta para "funcional". |
-| Runtime e Environments | `activation.jsonl`, libproc dos PIDs publicados com a mesma hora de início, diretórios `installed-*`, `m06-*` e `temporary-*`. |
-| QGK Inspector | Etapas IN, Await, Couple, Execute, OUT, Retain e Free derivadas dos eventos da sessão. Gate sem evento aparece como não observado. |
+| Overview | Sessões, última medição de abertura por regime, falhas por causa, lote, quadro com subtarefas, builds, Git e versão instalada. |
+| Applications e Compatibility | Registro do Core por `aether list apps --json`, fixtures, ambientes instalados, relatórios estáticos e casos aprovados por aplicativo. Abrir ou mostrar o primeiro quadro não basta para "funcional". |
+| Runtime e Environments | `activation.jsonl`, árvore de processos de `aether run`, libproc dos PIDs com a mesma hora de início, linhas `heap.cc` do ART nos logs, diretórios `installed-*`, `m06-*` e `temporary-*`. |
+| QGK Inspector | Etapas IN, Await, Couple, Execute, OUT, Retain e Free derivadas dos eventos da sessão. Gate sem evento aparece como não observado. Serviços vêm do broker (`binder-offer`, interesse e primeiro uso) e separam publicado, consultado, usado e procurado sem oferta. |
 | Tests | Plano, diário e resultados do [executor](../../tests/differential/README.md). A repetição passa pelo mesmo `request.py` da TUI. |
-| Performance e Benchmarks | Diários de laboratório em `tasks/evidencias`. Só compara medidas do mesmo escopo. |
+| Performance | Diários de laboratório em `tasks/evidencias` e marcas da sessão. Só compara medidas do mesmo escopo. |
+| Benchmarks | Saída original de `aether run --bench` em `target/dashboard/bench`, separada por aplicativo, regime, build, energia e pressão de memória. Amostra inválida fica com o motivo e fora da estatística. P99 só com 100 amostras. |
+| Graphics | Logs do SurfaceFlinger e do apresentador: camadas, buffers, quadros, foco, navegação e transações recusadas. O QuickCore não publica camadas do SurfaceFlinger. |
+| Diagnostics | Falhas dos logs guardados, agrupadas por causa sem os números voláteis. A primeira falha fatal da sessão é apontada quando a ordem dos registros a demonstra. |
 | Logs | Logs por worker, executor e tarefas, com valores sensíveis ocultos antes de exibir. |
 | Roadmap, Tasks, Releases e Documentation | `MARCOS.md`, `tasks/`, `docs/`, Git e, se ligado em Settings, `gh` somente para leitura. |
 
+### Ausência, falha e zero
+
+- **Ausência** é escrita: `not recorded`, `not sampled`, `not measured` no Studio e o equivalente em português na TUI.
+- **Zero** só aparece quando foi observado.
+- **Sessão recolhida sem retirada** significa falha. O registro `session.core.collected` prova que o Core soltou tudo, então nenhum gate fica como retido.
+- **Negação de política** exige bit pedido e não concedido. O registro de uma concessão não é falha.
+- **`--no-evidence`** aparece apenas como processo, sem aplicativo e sem leitura de arquivo.
+
 ## Operações
 
-O Studio e a TUI pedem operações que a CLI já oferece: inspecionar, instalar, abrir um instalado, abrir em ambiente temporário e executar grupos ou casos de teste. Cada pedido vira um processo próprio, com argumentos separados e sem shell. A CLI continua responsável por assinatura, admissão e isolamento. APK de terceiros recebe a recusa da [AET-062](../../tasks/062-admissao-apks-terceiros.md).
+O Studio e a TUI pedem operações que a CLI já oferece: inspecionar, instalar, abrir um instalado, abrir em ambiente temporário e executar grupos ou casos de teste e medir uma abertura com `--bench`. A medição só começa depois da confirmação, um regime de cada vez, e a saída original fica guardada. Cada pedido vira um processo próprio, com argumentos separados e sem shell. A CLI continua responsável por assinatura, admissão e isolamento. APK de terceiros recebe a recusa da [AET-062](../../tasks/062-admissao-apks-terceiros.md).
 
 Controles desenhados sem contrato correspondente ficam visíveis, inativos e com o motivo.
 
@@ -74,7 +89,7 @@ Controles desenhados sem contrato correspondente ficam visíveis, inativos e com
 | Uninstall, Reset e Delete | [AET-163](../../tasks/163-contrato-instalacoes.md) |
 | Stop e Request stop | [AET-164](../../tasks/164-contrato-sessoes.md) |
 | Trim e estados publicados pelo próprio gate | [AET-165](../../tasks/165-contrato-gates.md) |
-| Run selected em Benchmarks | [AET-166](../../tasks/166-contrato-benchmarks.md) |
+| Run selected nas séries dos laboratórios | [AET-166](../../tasks/166-contrato-benchmarks.md) |
 | Instalador, Developer ID e notarização | [AET-167](../../tasks/167-distribuicao-studio.md) |
 
 ## Uso
@@ -91,7 +106,7 @@ cargo build --release --locked --manifest-path tests/support/dashboard/Cargo.tom
 
 No Studio, ⌘K abre a paleta, ⌘1 a ⌘9 trocam de página, ⌘F busca, ⌘O instala um APK e ⌘\ recolhe a barra lateral. Arrastar um APK para a janela inicia a inspeção. Na primeira abertura, sem checkout conhecido, o Studio pede a pasta.
 
-Na TUI, 1 a 7 trocam de aba, Ctrl+P abre a paleta, g muda o agrupamento, x pede a abertura do aplicativo e ? mostra todas as teclas.
+Na TUI, 1 a 7 trocam de aba, Ctrl+P abre a paleta, g muda o agrupamento e, em Logs, mostra as falhas por causa. x pede a abertura do aplicativo e ? mostra todas as teclas.
 
 User Mode mostra Overview, Applications, Environments, Compatibility e Settings. Developer Mode acrescenta as páginas de engenharia.
 

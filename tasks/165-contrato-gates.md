@@ -25,4 +25,8 @@ Lacunas encontradas ao ler as sessões dos três regimes. São pedidos ao dono d
 | Liberação de cada oferta Binder | `binder-release us= pid= name=` ao lado de `binder-offer` | Provar revogação. Hoje só há oferta, interesse e primeiro uso. |
 | Uso acumulado por transação | Contagem ao encerrar, no formato da contagem do G5 | Tráfego Binder. Hoje só existe a primeira chamada de cada código. |
 
+| Estado do ART por período: heap, coletas e compilação | Linha própria ao encerrar e a pedido | As interfaces já leem o que o ART escreve em `heap.cc`: coletor, coletas registradas, pausas e heap após a última. O ART só registra coletas lentas ou pedidas. |
+| Camadas, posição e escala no QuickCore | Mesmo formato das linhas do SurfaceFlinger ou evento próprio | Árvore de janelas. Hoje a página Graphics diz que o regime não publica camadas. |
+| Relógio nos eventos da janela | Campo de tempo monotônico em `preview.stdout` | Ordenar foco, fechamento e falha. Hoje só se conhece o último quadro antes de cada evento. |
+
 Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evidência.
