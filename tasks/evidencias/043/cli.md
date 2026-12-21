@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 87
+
+20/12/2026 · 0.10.10+87, ADR 078. Pacotes ausentes por inventário, configuração BLAST, ordem de quadros, opacidade, callback sem superfície e devolução no encerramento. Capturas instrumentadas be7a04ff e c2aa0b13 sem recusas de camada. Menu aberto e 7+8 preservado no retorno do conversor. Sessões ainda reprovadas pela prioridade. Primeira passagem 213037.xwAePoPW até 213234.FEmKCvTK com zero, 213258.Z9fBH8cT falhou sem keystore, corrigida a dependência do inventário em 60d23e04.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 213337.0i0sz5Ao e 213502.kxikAcWD (Clippy sem e com keystore), 213343.K2rmvi8M (áudio offline), 213418.X2s6FfSO (formatação), 213418.CXP9uOER (9 CLI), 213445.xikejr30 (AppSearch), 213446.ST5LkAdi e 213446.jB8H2s8i (builds), 213450.FdAItI18 e 213451.vfKmqUX8 (versões), 213451.tGVERt4U (PTY e dados ao vivo), 213459.MhaHSU7P (786 passaram, 22 ignorados), 213502.eEVZwIdx e 213502.NmXIgIr0 (4 Calculator e 1 Counter), 213512.fZRWX9NL e 213516.YXF6YYBS (dashboard e Clippy). Sem boot ou medição de desempenho.
+
 ## Build 86
 
 20/12/2026 · 0.10.9+86, ADR 078. Entrega o último layout da janela pausada e a conclusão dos quadros em trânsito na troca de Activity. Menu e ida e volta com 7+8 preservado observados separadamente em coletas instrumentadas. Sessões reprovadas pela SecurityException em queued-work-looper. O PTY em 210741.AMrY8snZ pediu d7801eed0a já fora da retenção. Repetição com o lote 46d02f8460.

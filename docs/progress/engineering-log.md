@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 87 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.10 build 87. The instrumented menu and Activity return no longer rejected layer transactions. Priority remains a fatal gate. 786 active tests, offline audio replay, both Clippy profiles and dashboard checks passed.
+
 ### AET-169 · Replay Calculator audio requests and keep the package inventory independent of keystore (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Calculator sent one audio query and four one-way click effects. Offline replay matched the captured response. The managed reference failed on the priority exception and missing libsoundpool.so. The package inventory now compiles without keystore.
