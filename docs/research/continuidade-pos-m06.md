@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bk · Identidade da sessão de teste**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Build 90 disponível, usar diagnóstico dirigido --case settings --case about quando sessão livre.
+
 20/12 · **G11.15b · Oferta de Clipboard na série G**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). C. Compilar build 90 e testar reparos dirigidos quando houver disponibilidade gráfica.
 
 20/12 · **G9.8i · Recibo de coleta do vsync**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. G9.8i recorte implementado; encerramento funcional e recursos em D.

@@ -1,7 +1,14 @@
 """Offline checks for the post-draw Activity reference collector."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from capture_activity import launches, menu_presented, picker_image, picker_script, return_image
+from capture_activity import launches, menu_presented, picker_image, picker_script, return_image, run_session
 
 
 def pair(index):
@@ -13,6 +20,35 @@ def pair(index):
 
 
 class ActivityReference(unittest.TestCase):
+    def test_session_records_binary_identity_and_original_exit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            session = folder / "session"
+            session.mkdir()
+            (session / "authority.stderr").touch()
+            script = folder / "script"
+            script.write_text("close\n")
+            for code in (0, 7):
+                path = folder / str(code)
+                path.mkdir()
+                command = [Path(sys.executable), "-c", f"print('test'); raise SystemExit({code})"]
+                with patch("capture_activity.batch.sessions", return_value=[path, session]):
+                    if code:
+                        with self.assertRaises(subprocess.CalledProcessError) as failure:
+                            run_session(path, command, {"AETHER_APP_SCRIPT": str(script)})
+                        self.assertEqual(failure.exception.returncode, code)
+                    else:
+                        self.assertEqual(run_session(path, command, {"AETHER_APP_SCRIPT": str(script)}),
+                                         [path, session])
+                self.assertGreater(int((path / "cli.pid").read_text()), 0)
+                self.assertEqual(int((path / "exit.txt").read_text()), code)
+                self.assertEqual(json.loads((path / "argv.json").read_text()), list(map(str, command)))
+                self.assertTrue((path / "version.stdout").read_text().startswith("Python"))
+                self.assertEqual((path / "binary.sha256").read_text().strip(),
+                                 hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest())
+                self.assertEqual((path / "script.sha256").read_text().strip(),
+                                 hashlib.sha256(script.read_bytes()).hexdigest())
+
     def test_picker_requires_pause_reply_and_oneway_stop_from_the_same_activity(self):
         token = "852a68730000000021000000" + "00" * 16
         request, reply = pair(2)

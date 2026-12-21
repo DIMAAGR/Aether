@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Record the independent CLI and binary identity in graphical collections (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Graphical collection metadata now binds the CLI PID, command, version, binary digest and script digest independently of the Binder evidence. All 46 local instrumentation tests passed.
+
 ### AET-169 · Require the Clipboard facade in build 90 benchmark profiles (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Updated the build-specific facade ownership check to include Clipboard in build 90. All 45 offline instrumentation controls passed.

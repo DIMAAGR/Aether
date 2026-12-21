@@ -1,6 +1,8 @@
 """AET-169 G12.4ad/ai. Collect SystemServer handoffs or diagnose guarded QuickCore navigation."""
 from pathlib import Path
 import argparse
+import hashlib
+import json
 import os
 import re
 import secrets
@@ -165,10 +167,28 @@ def return_image(output):
 
 
 def run_session(path, command, env):
+    binary = Path(command[0])
+    with binary.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    (path / "argv.json").write_text(json.dumps(list(map(str, command))) + "\n")
+    (path / "binary.sha256").write_text(digest + "\n")
+    script = env.get("AETHER_APP_SCRIPT")
+    if script:
+        (path / "script.sha256").write_text(hashlib.sha256(Path(script).read_bytes()).hexdigest() + "\n")
+    with (path / "version.stdout").open("wb") as out, (path / "version.stderr").open("wb") as err:
+        version = subprocess.run([binary, "--version"], cwd=ROOT, stdout=out, stderr=err, env=env)
+    (path / "version.exit").write_text(str(version.returncode) + "\n")
+    version.check_returncode()
     with (path / "stdout.log").open("wb") as out, (path / "stderr.log").open("wb") as err:
-        result = subprocess.run(command, cwd=ROOT, stdout=out, stderr=err, env=env)
-    (path / "exit.txt").write_text(str(result.returncode) + "\n")
-    result.check_returncode()
+        with subprocess.Popen(command, cwd=ROOT, stdout=out, stderr=err, env=env) as child:
+            (path / "cli.pid").write_text(f"{child.pid}\n")
+            code = child.wait()
+    (path / "exit.txt").write_text(f"{code}\n")
+    if code:
+        raise subprocess.CalledProcessError(code, command)
+    with binary.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise ValueError("binary changed during the session")
     sessions = batch.sessions(path)
     if len(sessions) != 2 or not (sessions[1] / "authority.stderr").is_file():
         raise RuntimeError("missing reference session")
