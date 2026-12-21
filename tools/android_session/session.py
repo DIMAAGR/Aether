@@ -2566,6 +2566,18 @@ def verify_activity(directory, digest):
         return verify_fixture(directory / name, digest, VISUAL_ROOT / "build" / original, pins[original],
                               {"META-INF/VISUAL-P.EC", "META-INF/VISUAL-P.SF"})
     apk = directory / "activity-probe.apk"
+    if LAB:
+        # AET-169: an independent own historical AppSearch consumer. Keep the
+        # original unsigned Activity fixture and every product path unchanged.
+        variant = ROOT / "tests/fixtures/activity-probe-appsearch"
+        pins = {name: value for value, name in
+                map(str.split, (variant / "sha256.lock").read_text().splitlines())}
+        if digest == pins["signed"]:
+            signer = verify_fixture(apk, digest, variant / "build/activity-probe-unsigned.apk",
+                                    pins["unsigned"], {"META-INF/ACTIVITY.EC", "META-INF/ACTIVITY.SF"})
+            if signer != pins["signer"]:
+                raise ValueError("unexpected AppSearch fixture signer")
+            return signer
     base = ROOT / "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk"
     return verify_fixture(apk, digest, base,
                           "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3",

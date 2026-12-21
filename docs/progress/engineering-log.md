@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Own Activity AppSearch reference and hosted divergence (21/12/2026)
+
+[Fixture and directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113y--consumidor-próprio-histórico-de-appsearch-planejamento-2112). Reproducible unsigned build, exact separately signed own APK, 2/2 pin and lifecycle controls. Android reference approved three different Activity processes with schema/write/reopen/remove (`025652.o7bQtc3K`). Hosted first provision failed on optional artd maintenance; fresh second provision and preparation passed, phase0 reached AppSearch creation and setSchema, then failed put on prefix bitmap and fatal historical window transaction (`025938.ybSdL27d`). Dependent hosted phases unexecuted.
+
 ### AET-145 · Counter Q per-frame transport replay (21/12/2026)
 
 [Transport evidence](../../tasks/evidencias/145/counter-q-transporte.md): 559 frames tied to the same Activity PID, layer, generation and three admitted buffer handles; 558 broker acknowledgements and one final host presentation after revocation, without broker ack. Five controls and pinned-batch replay passed (`025016.gTBtLdR0`, `025016.NZraUYKu`). Three allocations occupy 31,104,000 logical bytes; no copy or GPU memory estimate.

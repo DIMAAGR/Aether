@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 G11.13y ActivityProbe AppSearch própria**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1113y--consumidor-próprio-histórico-de-appsearch-planejamento-2112). Variante LAB pinada, original intacto, 2/2 teste; SDK 3 PIDs 1/1 `025652.o7bQtc3K`. Mac `025938.ybSdL27d` provision/prepare aprovados, phase0 FAILED put prop.0 e android.anim kind1 do ActivityProbe. Fases 1/2 bloqueadas, volumes/lotes fixados. Novo recorte prop.0 e captura real de cena antes de mudar permissão.
+
 21/12 · **AET-145 S4, Counter Q transporte offline**. [Evidência](../../tasks/evidencias/145/counter-q-transporte.md), lote fixado `20261221-055016-3c1d56e59e`, 5/5 controles e replay 1/1 `025016.NZraUYKu`, 559 quadros, 558 broker ack, final 559 host após revoke sem ack, 3 alocações. Cópias/VRAM e demais variantes pendentes.
 
 21/12 · **AET-146 identidade da amostra C**. [Resultado](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem), 4/4 startup `024601.pEOdbN35`, 2/2 session_usage `024620.SODpCIFw`, Clippy dois perfis. PID/start do Child e revalidação da amostra Darwin. G e outros campos abertos.
