@@ -195,6 +195,18 @@ pub(super) struct InputSink {
 }
 
 impl InputSink {
+    fn historical_probe(&self) -> bool {
+        match &self.endpoint {
+            Endpoint::Channel(channel) => {
+                historical_probe_window(self.uid, &channel.package, channel.flags)
+            }
+            Endpoint::Passive { package, flags, .. } => {
+                historical_probe_window(self.uid, package, *flags)
+            }
+            Endpoint::Consumer => false,
+        }
+    }
+
     fn requires_channel_retirement(&self) -> bool {
         match &self.endpoint {
             Endpoint::Passive {
@@ -202,7 +214,11 @@ impl InputSink {
                 flags,
                 modal_inset,
                 ..
-            } => modal_inset.is_some() || home_window(self.uid, package, *flags),
+            } => {
+                modal_inset.is_some()
+                    || home_window(self.uid, package, *flags)
+                    || self.historical_probe()
+            }
             _ => false,
         }
     }
@@ -249,7 +265,10 @@ impl InputSink {
                     Some(inset) => channel
                         .managed_popup
                         .is_some_and(|popup| popup.inset == *inset),
-                    None => !channel.panel && home_window(self.uid, package, *flags),
+                    None => {
+                        !channel.panel
+                            && (home_window(self.uid, package, *flags) || self.historical_probe())
+                    }
                 }) && channel.package == *package
                     && channel.flags == *flags
                     && channel.handles[1..] == *handles
@@ -305,6 +324,10 @@ pub(super) fn home_window(uid: u32, package: &str, flags: i32) -> bool {
     )
 }
 
+pub(super) fn historical_probe_window(uid: u32, package: &str, flags: i32) -> bool {
+    uid == 10009 && package == "dev.aether.activityprobe" && flags as u32 == 0x81810120
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct InputWindow {
     pub(super) inverse_scale: f32,
@@ -346,6 +369,15 @@ struct Layer {
     blast_destination: Option<[i32; 2]>,
     modal_extent: Option<[i32; 2]>,
     placement: Placement,
+}
+
+impl Layer {
+    fn historical_probe(&self) -> bool {
+        self.placement
+            .sink
+            .as_ref()
+            .is_some_and(InputSink::historical_probe)
+    }
 }
 
 pub(super) struct Creation {
@@ -530,7 +562,7 @@ impl Scene {
 
     pub(super) fn may_submit(&self, id: LayerId, uid: u32, pid: u32) -> bool {
         self.producer_layer(id, uid, pid)
-            .is_some_and(|layer| !layer.producer_retired)
+            .is_some_and(|layer| !layer.producer_retired && !layer.historical_probe())
     }
 
     pub(super) fn producer(&self, id: LayerId, uid: u32, pid: u32) -> bool {
@@ -714,7 +746,10 @@ impl Scene {
         display: super::DisplayConfiguration,
     ) -> Result<(), Error> {
         if !self.layers.get(&id).is_some_and(|layer| {
-            layer.handle_alive && !layer.producer_retired && layer.flags & TYPE_MASK == BUFFER_STATE
+            layer.handle_alive
+                && !layer.producer_retired
+                && !layer.historical_probe()
+                && layer.flags & TYPE_MASK == BUFFER_STATE
         }) {
             return Err(Error::Owner);
         }
@@ -935,7 +970,7 @@ impl Scene {
                         }
                         // The app's buffer, in its own scale, maps back to the
                         // display. Clip to the inherited bounds after latch.
-                        if self.latched == Some(id) {
+                        if self.latched == Some(id) && !sink.historical_probe() {
                             let shown =
                                 |extent: i32| (extent as f32 / inverse_scale).round() as i32;
                             region = [
@@ -1767,6 +1802,119 @@ mod tests {
         for refused in [1.1, 0.9, 2.4, f32::NAN, f32::INFINITY, 0.] {
             assert_eq!(app_extent(display, refused), None, "{refused}");
         }
+    }
+
+    #[test]
+    fn headless_historical_probe_keeps_window_identity_without_presenting() {
+        let mut scene = Scene::default();
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let root = create(&mut scene, 1, None);
+        let layer = scene
+            .create(
+                1,
+                Creation {
+                    name: "historical Activity".into(),
+                    flags: BUFFER_STATE | HIDDEN,
+                    parent: Some(root),
+                    metadata: BTreeMap::from([
+                        (1, 10009u32.to_le_bytes().to_vec()),
+                        (6, 84u32.to_le_bytes().to_vec()),
+                    ]),
+                },
+            )
+            .unwrap();
+        scene
+            .apply(
+                1,
+                vec![(
+                    root,
+                    Update {
+                        hidden: Some(false),
+                        layer_stack: Some(0),
+                        ..Default::default()
+                    },
+                )],
+                display,
+            )
+            .unwrap();
+        let sink = InputSink {
+            uid: 10009,
+            pid: 84,
+            name: "historical Activity".into(),
+            config: 0,
+            scale: 1.,
+            endpoint: Endpoint::Channel(Channel {
+                flags: 0x81810120u32 as i32,
+                extent: [1080, 2400],
+                panel: false,
+                dialog: None,
+                home_application: false,
+                managed_popup: None,
+                occlusion: 1,
+                package: "dev.aether.activityprobe".into(),
+                handles: [1, 2, 3],
+                application: "ActivityRecord{historical}".into(),
+                crop: root,
+            }),
+        };
+        let update = |sink| {
+            vec![(
+                layer,
+                Update {
+                    sink: Some(sink),
+                    hidden: Some(false),
+                    ..Default::default()
+                },
+            )]
+        };
+        let mut foreign = sink.clone();
+        foreign.pid = 85;
+        assert_eq!(scene.apply(1, update(foreign), display), Err(Error::Owner));
+        assert_eq!(
+            scene.apply(2, update(sink.clone()), display),
+            Err(Error::Owner)
+        );
+        let passive = InputSink {
+            config: 29,
+            endpoint: Endpoint::Passive {
+                package: "dev.aether.activityprobe".into(),
+                flags: 0x81810120u32 as i32,
+                handles: [2, 3],
+                application: "ActivityRecord{historical}".into(),
+                occlusion: 0,
+                modal_inset: None,
+            },
+            ..sink.clone()
+        };
+        assert_eq!(
+            scene.apply(1, update(passive.clone()), display),
+            Err(Error::Owner)
+        );
+        scene.apply(1, update(sink), display).unwrap();
+        assert!(scene.producer(layer, 10009, 84));
+        assert!(!scene.may_submit(layer, 10009, 84));
+        assert_eq!(scene.latch(layer, display), Err(Error::Owner));
+        let window = scene
+            .windows
+            .iter()
+            .find(|window| window.layer == layer)
+            .unwrap();
+        assert_eq!(window.region, [0; 4]);
+        let mut foreign = passive.clone();
+        let Endpoint::Passive { handles, .. } = &mut foreign.endpoint else {
+            unreachable!()
+        };
+        handles[1] = 4;
+        assert_eq!(scene.apply(1, update(foreign), display), Err(Error::Owner));
+        let mut foreign = passive.clone();
+        foreign.pid += 1;
+        assert_eq!(scene.apply(1, update(foreign), display), Err(Error::Owner));
+        scene.apply(1, update(passive.clone()), display).unwrap();
+        scene.apply(1, update(passive), display).unwrap();
+        assert!(!scene.may_submit(layer, 10009, 84));
+        assert_eq!(scene.latch(layer, display), Err(Error::Owner));
+        assert_eq!(scene.windows[0].region, [0; 4]);
+        assert!(scene.windows[0].sink.endpoint.channel().is_none());
     }
 
     #[test]

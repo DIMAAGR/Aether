@@ -886,6 +886,7 @@ impl SurfaceFlinger<'_> {
             &mut request,
             display,
             self.interactive_schedule,
+            self.preview.is_none(),
         )
         .inspect_err(|err| {
             eprintln!(

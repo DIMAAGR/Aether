@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 G11.13y/z, G11.16g/h em C**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1116h--retirada-do-canal-histórico-headless-2112) 18 index, 147/9 display, dois replays reais, Clippy dois perfis. Lote fixado `20261221-062003-9db61e3ba4`, `032003.DwhOqNAf` 1/1, PIDs 84724/84777/84860, schema/documento/busca/usage, reabertura/remoção e ausência, sem fatal, 42 retirados por fase. AppSearch próprio SystemServer comprovado, URI mapper regenerado inicialmente e manutenção ausente; visual, G11 e oferta QuickCore pendentes. Próximo recorte de investigação: validade inicial URI mapper e manutenção conforme imagem, sem nova concessão.
+
 21/12 · **AET-146 semântica de FDs**. [Controle próprio](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin) `031930.UxbMqzta` cinco estados, pbi_nfiles capacidade 25/128, abertos 5/8/7/8/5 e lista truncada quando buffer cheio. Próximo recorte de coleta limitada por identidade.
 
 21/12 · **AET-144 aquisição RO**. [Evidência](../../tasks/evidencias/144/projecao-vm.md#segundo-recorte-de-2112--aquisição-da-mesma-versão-pelo-dono) 4/4 Artifact `030608.DXCAcvey`, dois FDs mesmo inode, cursores separados, escrita negada, versão nova exige SHA, sobrevivente e hardlink conferidos. Custódia imutável pós-aquisição e revogação ainda pendentes.

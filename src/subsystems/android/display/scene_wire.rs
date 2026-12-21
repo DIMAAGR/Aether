@@ -2,7 +2,8 @@
 //! The AOSP client writes every layer-state field, even if its bit is clear.
 pub(super) mod drawing;
 use super::scene::{
-    Channel, Endpoint, InputSink, InputWindow, LayerId, ManagedPopup, Update, home_window,
+    Channel, Endpoint, InputSink, InputWindow, LayerId, ManagedPopup, Update,
+    historical_probe_window, home_window,
 };
 use super::window_focus::Focus;
 use crate::subsystems::android::binder::wire::{Reader, Writer};
@@ -120,7 +121,11 @@ fn no_binder(r: &mut Reader<'_>) -> io::Result<()> {
     Ok(())
 }
 
-fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Result<InputSink> {
+fn input_sink(
+    r: &mut Reader<'_>,
+    screen: super::DisplayConfiguration,
+    headless: bool,
+) -> io::Result<InputSink> {
     if r.i32()? != 1 {
         return Err(unsupported());
     }
@@ -156,11 +161,18 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
         && crate::android::admission::AdmittedApp::all().any(|app| app.package() == package);
     let home_application =
         kind == 2 && home_window(uid as u32, &package, flags) && occlusion == 0 && config == 0;
+    let historical_window = headless
+        && historical_probe_window(uid as u32, &package, flags)
+        && inset == 0
+        && scale == 1.
+        && name.ends_with(" dev.aether.activityprobe/dev.aether.activityprobe.ProbeActivity");
+    let historical_probe = historical_window && kind == 1 && config == 0 && occlusion == 1;
     if let Some(channel) = channel {
         if name.is_empty()
             || name.len() > 512
             || !panel
                 && !managed_popup
+                && !historical_probe
                 && !(home_window(uid as u32, &package, flags) && occlusion == 0)
                 && !(uid == 10009
                     && visual_flags(flags)
@@ -201,7 +213,9 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
             region.i32()?,
             region.i32()?,
         ];
-        let valid_region = if managed_popup {
+        let valid_region = if historical_probe {
+            bounds == [1, 0, 0, width, height]
+        } else if managed_popup {
             let [count, left, top, right, bottom] = bounds;
             count == 1
                 && (-width..=width).contains(&left)
@@ -280,6 +294,7 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
         && home_window(uid as u32, &package, flags)
         && inset == 0
         && occlusion == 1;
+    let passive_historical = historical_window && config == passive_config && occlusion == 0;
     let passive_app = config == passive_config
         && uid == 10009
         && (passive_modal
@@ -291,7 +306,7 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
                             .any(|app| app.package() == package)))));
     if kind == 2
         && pid != 0
-        && (passive_home || passive_app)
+        && (passive_home || passive_app || passive_historical)
         && !name.is_empty()
         && name.len() <= 512
         && timeout == 0
@@ -619,6 +634,7 @@ fn layer(
     r: &mut Reader<'_>,
     group: &mut Option<Completion>,
     display: super::DisplayConfiguration,
+    headless: bool,
 ) -> io::Result<(LayerId, Update)> {
     let (id, what) = layer_header(r)?;
     if what & !CHANGES != 0 || what & (Z | RELATIVE_Z) == Z | RELATIVE_Z {
@@ -648,7 +664,7 @@ fn layer(
     r.take(12)?; // RGB, unused when eColorChanged is unset
     let alpha = float(r)?;
     let sink = if what & INPUT != 0 {
-        Some(input_sink(r, display)?)
+        Some(input_sink(r, display, headless)?)
     } else {
         empty(r)?;
         None
@@ -843,12 +859,13 @@ pub(super) fn transaction(
     r: &mut Reader<'_>,
     display: super::DisplayConfiguration,
     interactive: bool,
+    headless: bool,
 ) -> io::Result<Transaction> {
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
     }
     let mut completion = None;
-    let layers = r.list(|r| layer(r, &mut completion, display))?;
+    let layers = r.list(|r| layer(r, &mut completion, display, headless))?;
     match r.i32()? {
         0 => {}
         1 => display_state(r, display)?,
@@ -936,7 +953,7 @@ mod tests {
             }
             let mut reader = Reader::with_objects(&data, &offsets);
             reader.interface("android.ui.ISurfaceComposer").unwrap();
-            transaction(&mut reader, screen(), true).unwrap()
+            transaction(&mut reader, screen(), true, false).unwrap()
         };
         let opening = [
             (120, 52, true),
@@ -1299,7 +1316,7 @@ mod tests {
             wire[offset..offset + 28].copy_from_slice(&writer.bytes);
         }
         let mut reader = Reader::with_objects(&wire, &offsets);
-        let sink = input_sink(&mut reader, screen()).unwrap();
+        let sink = input_sink(&mut reader, screen(), false).unwrap();
         assert!(reader.is_empty());
         assert_eq!((sink.uid, sink.pid, sink.config), (10009, 63847, 29));
         assert!(
@@ -1309,7 +1326,14 @@ mod tests {
         for (offset, value) in [(136, 541i32), (428, 1)] {
             let mut invalid = wire.clone();
             invalid[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-            assert!(input_sink(&mut Reader::with_objects(&invalid, &offsets), screen()).is_err());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&invalid, &offsets),
+                    screen(),
+                    false
+                )
+                .is_err()
+            );
         }
         let window = InputWindow {
             layer: LayerId::from_binder((1 << 32) + 53).unwrap(),
@@ -1323,8 +1347,12 @@ mod tests {
         let mut writer = Writer::default();
         let mut objects = Vec::new();
         write_window(&mut writer, &mut objects, &window);
-        let projected =
-            input_sink(&mut Reader::with_objects(&writer.bytes, &objects), screen()).unwrap();
+        let projected = input_sink(
+            &mut Reader::with_objects(&writer.bytes, &objects),
+            screen(),
+            false,
+        )
+        .unwrap();
         assert_eq!(projected, window.sink);
     }
 
@@ -1377,7 +1405,7 @@ mod tests {
                 wire[offset..offset + 28].copy_from_slice(&writer.bytes);
             }
             let mut reader = Reader::with_objects(&wire, &offsets);
-            let sink = input_sink(&mut reader, screen()).unwrap();
+            let sink = input_sink(&mut reader, screen(), false).unwrap();
             assert!(reader.is_empty());
             assert_eq!((sink.uid, sink.pid, sink.config), (uid, pid, 157));
             assert!(
@@ -1385,7 +1413,14 @@ mod tests {
             );
             let mut invalid = wire.clone();
             invalid[config_offset..config_offset + 4].copy_from_slice(&29i32.to_le_bytes());
-            assert!(input_sink(&mut Reader::with_objects(&invalid, &offsets), screen()).is_err());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&invalid, &offsets),
+                    screen(),
+                    false
+                )
+                .is_err()
+            );
             let window = InputWindow {
                 layer: LayerId::from_binder((1 << 32) + 50).unwrap(),
                 inverse_scale: 1.,
@@ -1398,9 +1433,119 @@ mod tests {
             let mut writer = Writer::default();
             let mut objects = Vec::new();
             write_window(&mut writer, &mut objects, &window);
-            let projected =
-                input_sink(&mut Reader::with_objects(&writer.bytes, &objects), screen()).unwrap();
+            let projected = input_sink(
+                &mut Reader::with_objects(&writer.bytes, &objects),
+                screen(),
+                false,
+            )
+            .unwrap();
             assert_eq!(projected, window.sink);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical AppSearch Activity scene capture"]
+    fn historical_probe_channel_matches_the_actual_headless_reference() {
+        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_REFERENCE").expect("Activity capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("binder-capture id=16 dir=request "))
+            .unwrap();
+        let hex = line.split_once(" hex=").unwrap().1;
+        let mut wire: Vec<u8> = (240 * 2..876 * 2)
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let offsets = [4u64, 340, 548, 576];
+        let crop = LayerId::from_binder((1 << 32) + 67).unwrap();
+        for (index, offset) in offsets.into_iter().enumerate() {
+            let mut writer = Writer::default();
+            if index == 2 {
+                writer
+                    .i32(0x7362_2a85)
+                    .i32(0)
+                    .i64(crop.binder() as i64)
+                    .i64(crop.binder() as i64)
+                    .i32(12);
+            } else {
+                writer.handle(&mut Vec::new(), [14, 12, 0, 13][index]);
+            }
+            let offset = offset as usize;
+            wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+        }
+        let mut reader = Reader::with_objects(&wire, &offsets);
+        let sink = input_sink(&mut reader, screen(), true).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!((sink.uid, sink.pid, sink.config), (10009, 82671, 0));
+        let channel = sink.endpoint.channel().unwrap();
+        assert_eq!(channel.package, "dev.aether.activityprobe");
+        assert_eq!(
+            (
+                channel.flags as u32,
+                channel.handles,
+                channel.extent,
+                channel.crop
+            ),
+            (0x81810120, [14, 12, 13], [1080, 2400], crop)
+        );
+        assert!(input_sink(&mut Reader::with_objects(&wire, &offsets), screen(), false).is_err());
+        for (offset, invalid) in [
+            (192usize, 0x818101a0u32),
+            (268, 10010),
+            (264, 0),
+            (536, 540),
+        ] {
+            let mut other = wire.clone();
+            other[offset..offset + 4].copy_from_slice(&invalid.to_le_bytes());
+            assert!(
+                input_sink(&mut Reader::with_objects(&other, &offsets), screen(), true).is_err()
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical AppSearch Activity retirement capture"]
+    fn historical_probe_retirement_matches_the_actual_headless_reference() {
+        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_RETIREMENT_REFERENCE")
+            .expect("Activity capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("binder-capture id=19 dir=request "))
+            .unwrap();
+        let hex = line.split_once(" hex=").unwrap().1;
+        let mut wire: Vec<u8> = (240 * 2..876 * 2)
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let offsets = [340u64, 576];
+        for (offset, handle) in offsets.into_iter().zip([12, 13]) {
+            let mut writer = Writer::default();
+            writer.handle(&mut Vec::new(), handle);
+            let offset = offset as usize;
+            wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+        }
+        let mut reader = Reader::with_objects(&wire, &offsets);
+        let sink = input_sink(&mut reader, screen(), true).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!((sink.uid, sink.pid, sink.config), (10009, 83829, 29));
+        assert!(
+            matches!(&sink.endpoint, Endpoint::Passive { package, flags, occlusion: 0, handles: [12,13], modal_inset: None, .. } if package == "dev.aether.activityprobe" && *flags as u32 == 0x81810120)
+        );
+        assert!(input_sink(&mut Reader::with_objects(&wire, &offsets), screen(), false).is_err());
+        for (offset, invalid) in [
+            (192usize, 0x818101a0u32),
+            (268, 10010),
+            (264, 0),
+            (328, 157),
+            (260, 1),
+        ] {
+            let mut other = wire.clone();
+            other[offset..offset + 4].copy_from_slice(&invalid.to_le_bytes());
+            assert!(
+                input_sink(&mut Reader::with_objects(&other, &offsets), screen(), true).is_err()
+            );
         }
     }
 
@@ -1463,7 +1608,7 @@ mod tests {
                 wire[offset..offset + 28].copy_from_slice(&writer.bytes);
             }
             let mut reader = Reader::with_objects(&wire, &offsets);
-            let sink = input_sink(&mut reader, screen()).unwrap();
+            let sink = input_sink(&mut reader, screen(), false).unwrap();
             assert!(reader.is_empty());
             assert_eq!((sink.uid, sink.pid, sink.config), (uid, pid, 0));
             let channel = sink.endpoint.channel().unwrap();
@@ -1479,7 +1624,14 @@ mod tests {
             );
             let mut invalid = wire.clone();
             invalid[config_offset..config_offset + 4].copy_from_slice(&128i32.to_le_bytes());
-            assert!(input_sink(&mut Reader::with_objects(&invalid, &offsets), screen()).is_err());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&invalid, &offsets),
+                    screen(),
+                    false
+                )
+                .is_err()
+            );
             let window = InputWindow {
                 layer: LayerId::from_binder((1 << 32) + 50).unwrap(),
                 inverse_scale: 1.,
@@ -1532,7 +1684,7 @@ mod tests {
         crop.i32(0x7362_2a85).i32(0).i64(node).i64(node).i32(12);
         wire[444..472].copy_from_slice(&crop.bytes);
         let mut r = Reader::with_objects(&wire, &objects);
-        let mut sink = input_sink(&mut r, screen()).unwrap();
+        let mut sink = input_sink(&mut r, screen(), false).unwrap();
         assert!(r.is_empty());
         assert_eq!(
             (sink.uid, sink.pid, sink.config),
@@ -1553,9 +1705,23 @@ mod tests {
         for (at, value) in [(100, 0x41860230i32), (132, 1081), (432, 2000)] {
             let mut rejected = wire.clone();
             rejected[at..at + 4].copy_from_slice(&value.to_le_bytes());
-            assert!(input_sink(&mut Reader::with_objects(&rejected, &objects), screen()).is_err());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&rejected, &objects),
+                    screen(),
+                    false
+                )
+                .is_err()
+            );
         }
-        assert!(input_sink(&mut Reader::with_objects(&wire, &[4, 232, 472]), screen()).is_err());
+        assert!(
+            input_sink(
+                &mut Reader::with_objects(&wire, &[4, 232, 472]),
+                screen(),
+                false
+            )
+            .is_err()
+        );
 
         channel.dialog = Some(super::super::scene::Dialog {
             base: LayerId::from_binder((1 << 32) + 4).unwrap(),
@@ -1669,17 +1835,18 @@ mod tests {
         write_window(&mut w, &mut offsets, &window);
         assert_eq!(offsets.len(), 1);
         let mut r = Reader::with_objects(&w.bytes, &offsets);
-        let sink = input_sink(&mut r, screen()).unwrap();
+        let sink = input_sink(&mut r, screen(), false).unwrap();
         assert_eq!(sink, window.sink);
         assert_eq!(sink.endpoint.handles(), &[14]);
         assert!(sink.endpoint.channel().is_none());
         assert!(r.is_empty());
-        assert!(input_sink(&mut Reader::new(&w.bytes), screen()).is_err());
+        assert!(input_sink(&mut Reader::new(&w.bytes), screen(), false).is_err());
         for end in 0..w.bytes.len() {
             assert!(
                 input_sink(
                     &mut Reader::with_objects(&w.bytes[..end], &offsets),
-                    screen()
+                    screen(),
+                    false
                 )
                 .is_err()
             );
@@ -1711,13 +1878,13 @@ mod tests {
         };
         write_window(&mut w, &mut Vec::new(), &window);
         let mut r = Reader::new(&w.bytes);
-        assert_eq!(input_sink(&mut r, screen()).unwrap(), window.sink);
+        assert_eq!(input_sink(&mut r, screen(), false).unwrap(), window.sink);
         assert!(r.is_empty());
         for end in 0..w.bytes.len() {
-            assert!(input_sink(&mut Reader::new(&w.bytes[..end]), screen()).is_err());
+            assert!(input_sink(&mut Reader::new(&w.bytes[..end]), screen(), false).is_err());
         }
         w.bytes[12] = 1;
-        assert!(input_sink(&mut Reader::new(&w.bytes), screen()).is_err());
+        assert!(input_sink(&mut Reader::new(&w.bytes), screen(), false).is_err());
     }
 
     #[test]

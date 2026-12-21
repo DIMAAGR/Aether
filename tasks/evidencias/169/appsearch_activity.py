@@ -1,6 +1,7 @@
 """Isolated own ActivityProbe AppSearch consumer, reference or hosted LAB."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 import secrets
@@ -108,7 +109,8 @@ def hosted(path, store):
     pids = set()
     for phase in range(3):
         case = path / f"phase-{phase}"
-        args = [sys.executable, HERE / "binder-domain.py", *(ROOT / "src/core/app/activity.args").read_text().split(),
+        args = ["env", "AETHER_TEST_BINDER_CAPTURE=android.ui.ISurfaceComposer:8",
+                sys.executable, HERE / "binder-domain.py", *(ROOT / "src/core/app/activity.args").read_text().split(),
                 "--logs", case / "logs", "--reopen-users", "--keystore", "reopen", "--user-store", store,
                 "--window-manager-boundary", BOUNDARY, "--launch-mode", "direct", "--launch-activity", CLIENT, PIN]
         command(case, args, FLAGS)

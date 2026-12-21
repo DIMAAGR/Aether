@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Hosted own AppSearch CRUD and reopening (21/12/2026)
+
+[Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1116h--retirada-do-canal-histórico-headless-2112): 18/18 index, 147 display tests, both actual window Parcel replays and Clippy in both profiles. Three fresh hosted Activity incarnations share one own installation and volume (`032003.DwhOqNAf`, 1/1, 202.587 s). Schema/search/usage then reopen/remove then absence match the API35 reference. Each PID has seven lifecycle events, 42 processes reaped, no fatal. Initial derived URI mapper regeneration and missing maintenance component remain observed. Earlier failed lots preserved.
+
 ### AET-146 · Darwin descriptor count contract (21/12/2026)
 
 [Own-child control](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin) passed compilation and five synchronized states (`031930.SQDex3tR`, `031930.UxbMqzta`). Open counts 5/8/7/8/5, allocated capacities 25/128/128/128/128. Duplicated descriptors count separately and a full one-record buffer returns a prefix. Runtime and benchmark collection remain pending.

@@ -1869,7 +1869,11 @@ mod module_state_tests {
             assert_eq!(table.close(fd), 0);
         }
 
-        for name in ["lite.lexicon.deleted", "lite.lexicon.prop.2"] {
+        for name in [
+            "lite.lexicon.deleted",
+            "lite.lexicon.prop.0",
+            "lite.lexicon.prop.2",
+        ] {
             let bitmap = open(&mut table, name);
             const BITMAP_START: u64 = 4096;
             const BITMAP_LIMIT: u64 = 634880;

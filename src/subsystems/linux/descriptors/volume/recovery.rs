@@ -150,7 +150,7 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
             b"n" | b"x" => Some(TrieFile::array(LITE_NODE_BYTES, 4, true)),
             b"s" => Some(TrieFile::array(LITE_SUFFIX_BYTES, 1, true)),
             // Value size zero, including the index at the end of a suffix.
-            b"deleted" | b"prop.2" => Some(TrieFile::bitmap(LITE_SUFFIX_BYTES + 1)),
+            b"deleted" | b"prop.0" | b"prop.2" => Some(TrieFile::bitmap(LITE_SUFFIX_BYTES + 1)),
             _ => None,
         };
     }
