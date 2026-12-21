@@ -41,7 +41,8 @@ pub(in crate::subsystems::android::display::surface_flinger) struct Panel {
     serial: i64,
     active: Option<Geometry>,
     flight: Option<(i64, Option<scene::LayerId>)>,
-    modal: bool,
+    // The base supplying the actual composition, until its removal receipt.
+    modal_base: Option<scene::LayerId>,
     displayed_dialog: Option<scene::LayerId>,
 }
 
@@ -57,15 +58,22 @@ impl Panel {
     }
 
     pub(in crate::subsystems::android::display::surface_flinger) fn idle_for_switch(&self) -> bool {
-        !self.modal && !self.busy() && self.displayed_dialog.is_none()
+        self.modal_base.is_none() && !self.busy() && self.displayed_dialog.is_none()
+    }
+
+    pub(in crate::subsystems::android::display::surface_flinger) fn uses_base(
+        &self,
+        base: scene::LayerId,
+    ) -> bool {
+        self.modal_base == Some(base)
     }
 
     pub(super) fn modal(&self) -> bool {
-        self.modal
+        self.modal_base.is_some() && self.active.is_some()
     }
 
     pub(super) fn accepts_input(&self, target: Option<scene::LayerId>) -> bool {
-        if !self.modal {
+        if !self.modal() {
             return target.is_none() && !self.flight.is_some_and(|(wire, _)| wire & MODAL_BIT != 0);
         }
         target.is_some() && self.active.map(|g| g.0) == target && self.displayed_dialog == target
@@ -82,6 +90,9 @@ impl Panel {
             .ok_or(io::ErrorKind::InvalidData)?;
         if receipt & MODAL_BIT != 0 {
             self.displayed_dialog = change;
+            if change.is_none() {
+                self.modal_base = None;
+            }
         }
         self.flight = None;
         Ok(change)
@@ -91,8 +102,9 @@ impl Panel {
         &mut self,
         receipt: i64,
         queues: &mut BTreeMap<scene::LayerId, Queue>,
-        binder: &HostService,
-    ) -> io::Result<()> {
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<Option<scene::LayerId>> {
+        let displayed = self.displayed_dialog;
         let change = self.take_receipt(receipt)?;
         if let Some(id) = change {
             // A producer can die between submit and display. Never call
@@ -101,7 +113,7 @@ impl Panel {
                 let latch = q.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
                 let (frame, _) = q.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
                 if let Some(parcel) = stats(id, &frame, q.previous, true, latch, false) {
-                    binder.notify_parcel(frame.listener, 1, parcel)?;
+                    send(frame.listener, 1, parcel)?;
                 }
                 eprintln!(
                     "surfaceflinger: panel presented layer={} frame={} buffer={} previous={:?} serial={}",
@@ -115,7 +127,7 @@ impl Panel {
                 q.previous = Some((frame.buffer, frame.number));
             }
         }
-        Ok(())
+        Ok(displayed.filter(|_| receipt & MODAL_BIT != 0 && change.is_none()))
     }
 
     pub(super) fn update(
@@ -128,7 +140,7 @@ impl Panel {
         producer: u32,
         queues: &mut BTreeMap<scene::LayerId, Queue>,
         endpoint: &mut UnixStream,
-        binder: &HostService,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
         idle: bool,
     ) -> io::Result<bool> {
         geometry = geometry.filter(|(id, _)| queues.contains_key(id));
@@ -139,15 +151,18 @@ impl Panel {
         let mut base_frame = 0;
         let mut dim = 0.;
         if let Some((base, darkness)) = modal {
+            if self.modal_base.is_some_and(|old| old != base) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
             if self.active.is_some() && self.active.map(|g| g.0) != geometry.map(|g| g.0) {
                 // Remove the preceding generation before mapping its replacement.
                 geometry = None;
             }
-            if geometry.is_none() && !self.modal {
+            if geometry.is_none() && !self.modal() {
                 return Ok(false);
             }
             let q = queues.get(&base).ok_or(io::ErrorKind::NotFound)?;
-            let opening = geometry.is_some() && !self.modal;
+            let opening = geometry.is_some() && !self.modal();
             (base_frame, base_file) = q.modal_base(producer, opening)?;
             if geometry.is_some() {
                 dim = darkness;
@@ -185,7 +200,7 @@ impl Panel {
             let latch = now()?;
             q.in_flight = Some(latch);
             if let Some(parcel) = stats(id, f, q.previous, true, latch, true) {
-                binder.notify_parcel(f.listener, 1, parcel)?;
+                send(f.listener, 1, parcel)?;
             }
             submitted = Some(id);
         } else {
@@ -218,7 +233,7 @@ impl Panel {
             endpoint.write_all(&0u32.to_le_bytes())?;
         }
         if let Some((base, _)) = modal
-            && self.modal != geometry.is_some()
+            && self.modal() != geometry.is_some()
         {
             let q = queues.get_mut(&base).ok_or(io::ErrorKind::NotFound)?;
             q.gesture = None;
@@ -226,8 +241,10 @@ impl Panel {
                 held.clear();
             }
         }
+        if let Some((base, _)) = modal {
+            self.modal_base = Some(base);
+        }
         self.active = geometry;
-        self.modal = modal.is_some() && geometry.is_some();
         self.flight = Some((wire, submitted));
         Ok(true)
     }
@@ -280,10 +297,11 @@ fn modal_receipts_require_the_exact_family_and_sequence_once() {
 #[test]
 fn modal_input_waits_for_opening_and_removal_but_not_repaints() {
     let id = scene::LayerId::from_binder((1 << 32) + 2).unwrap();
+    let base = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
     let wire = TAG | MODAL_BIT | 1;
     let mut p = Panel {
         active: Some((id, [0., 0., 1., 1.])),
-        modal: true,
+        modal_base: Some(base),
         flight: Some((wire, Some(id))),
         ..Default::default()
     };
@@ -296,12 +314,160 @@ fn modal_input_waits_for_opening_and_removal_but_not_repaints() {
     assert!(p.accepts_input(Some(id)));
     p.take_receipt(wire + 1).unwrap();
     p.flight = Some((wire + 2, None));
-    p.modal = false;
     p.active = None;
     assert!(!p.accepts_input(None));
     assert!(p.holds_dialog(id));
+    assert!(p.uses_base(base));
     p.take_receipt(wire + 2).unwrap();
     assert!(!p.holds_dialog(id));
+    assert!(!p.uses_base(base));
     assert!(p.accepts_input(None));
     assert!(!p.accepts_input(Some(id)));
+}
+
+#[test]
+fn retired_modal_and_queued_buffers_drain_before_the_next_base() {
+    use super::tests::{UID, frame};
+
+    let base = scene::LayerId::from_binder((1 << 32) + 2).unwrap();
+    let dialog = scene::LayerId::from_binder((1 << 32) + 4).unwrap();
+    let next = scene::LayerId::from_binder((1 << 32) + 6).unwrap();
+    let pid = 84u32;
+    let buffer = |n| (u64::from(pid) << 32) | n;
+    let file = File::open("/dev/null").unwrap();
+    for in_flight in [true, false] {
+        let mut base_queue = Queue::new(&frame(buffer(1), 37), true, UID);
+        base_queue.previous = Some((buffer(1), 37));
+        base_queue.serial = 37;
+        base_queue.held = Some(Arc::new(file.try_clone().unwrap()));
+        base_queue.withdraw();
+        let rgba = |n| Frame {
+            format: 1,
+            ..frame(buffer(n), n as i64)
+        };
+        let mut popup = Queue::new(&rgba(5), true, UID);
+        popup.previous = Some((buffer(5), 5));
+        popup.held = Some(Arc::new(file.try_clone().unwrap()));
+        if in_flight {
+            popup
+                .enqueue_charged(
+                    rgba(6),
+                    Some(&file),
+                    Some(Arc::new(file.try_clone().unwrap())),
+                )
+                .unwrap();
+            popup.in_flight = Some(12);
+        }
+        popup.enqueue(rgba(7), Some(&file)).unwrap();
+        let wire = TAG | MODAL_BIT | 6;
+        let mut panel = Panel {
+            serial: 6,
+            active: Some((dialog, [0., 0., 1., 1.])),
+            flight: in_flight.then_some((wire, Some(dialog))),
+            modal_base: Some(base),
+            displayed_dialog: Some(dialog),
+        };
+        let mut queues = BTreeMap::from([(base, base_queue), (dialog, popup)]);
+        assert!(!panel.idle_for_switch());
+        assert!(panel.uses_base(base));
+        assert!(!panel.uses_base(next));
+        assert!(panel.holds_dialog(dialog));
+
+        // An eviction of the removed layer can release only its cache
+        // reference. The queued reader and the previous held credit remain.
+        let popup = queues.get_mut(&dialog).unwrap();
+        let reader = Arc::downgrade(&popup.frames.back().unwrap().1);
+        assert!(!popup.evict(UID + 1, 12, buffer(7)));
+        assert!(!popup.evict(UID, 13, buffer(7)));
+        assert!(!popup.evict(UID, 12, (u64::from(pid + 1) << 32) | 7));
+        assert!(popup.evict(UID, 12, buffer(7)));
+        assert!(!popup.evict(UID, 12, buffer(7)));
+        assert!(reader.upgrade().is_some());
+
+        let (mut socket, mut peer) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let mut sent = Vec::new();
+        let mut drain = |queues: &mut BTreeMap<_, _>, panel: &mut Panel| {
+            super::drain_offer(
+                base,
+                queues,
+                panel,
+                &mut socket,
+                |listener, code, parcel| {
+                    sent.push((listener, code, parcel));
+                    Ok(())
+                },
+            )
+        };
+        if in_flight {
+            assert!(matches!(
+                drain(&mut queues, &mut panel).unwrap(),
+                super::DrainProgress::Waiting
+            ));
+            peer.write_all(&(wire + 1).to_le_bytes()).unwrap();
+            assert!(drain(&mut queues, &mut panel).is_err());
+            assert!(panel.busy());
+            peer.write_all(&wire.to_le_bytes()).unwrap();
+            assert!(matches!(
+                drain(&mut queues, &mut panel).unwrap(),
+                super::DrainProgress::Confirmed(None)
+            ));
+            assert_eq!(queues[&dialog].previous, Some((buffer(6), 6)));
+        }
+        assert!(matches!(
+            drain(&mut queues, &mut panel).unwrap(),
+            super::DrainProgress::Waiting
+        ));
+        assert!(panel.holds_dialog(dialog) && panel.uses_base(base));
+        assert!(queues[&base].held.is_some());
+        assert!(queues[&dialog].held.is_some());
+        assert_eq!(queues[&dialog].frames.len(), 1);
+        let mut removal = [0u8; 49];
+        peer.read_exact(&mut removal).unwrap();
+        assert_eq!(removal[0], 2); // no new file or Android buffer
+        assert_eq!(u32::from_le_bytes(removal[1..5].try_into().unwrap()), pid);
+        assert_eq!(
+            i64::from_le_bytes(removal[5..13].try_into().unwrap()),
+            wire + 1
+        );
+        assert_eq!(u32::from_le_bytes(removal[33..37].try_into().unwrap()), 0);
+        assert_eq!(u32::from_le_bytes(removal[37..41].try_into().unwrap()), 37);
+
+        peer.write_all(&wire.to_le_bytes()).unwrap();
+        assert!(drain(&mut queues, &mut panel).is_err());
+        assert!(panel.holds_dialog(dialog));
+        peer.write_all(&(wire + 1).to_le_bytes()).unwrap();
+        assert!(
+            matches!(drain(&mut queues, &mut panel).unwrap(), super::DrainProgress::Confirmed(Some(id)) if id == dialog)
+        );
+        assert!(panel.idle_for_switch());
+        assert!(!panel.holds_dialog(dialog));
+        let popup = queues.get_mut(&dialog).unwrap();
+        popup.withdraw();
+        let mut released = Vec::new();
+        popup
+            .release_hidden(dialog, |listener, code, parcel| {
+                released.push((listener, code, parcel));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(released[0].1, 2); // last frame seen by Metal
+        assert_eq!(released[1].2.bytes, release(&rgba(7)).bytes);
+        assert_eq!(released[2].1, 1); // callback without latch
+        assert_eq!(released.len(), 3);
+        assert!(reader.upgrade().is_none());
+        assert!(popup.held.is_none());
+        assert!(queues[&base].held.is_some());
+        assert!(matches!(
+            drain(&mut queues, &mut panel).unwrap(),
+            super::DrainProgress::Complete
+        ));
+        assert!(queues[&base].held.is_none());
+        assert!(queues[&base].released);
+        assert_eq!(next_serial(37, 1).unwrap(), 38);
+        assert_eq!(
+            sent.last().unwrap().2.bytes,
+            release(&frame(buffer(1), 37)).bytes
+        );
+    }
 }

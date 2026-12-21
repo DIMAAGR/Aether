@@ -24,20 +24,21 @@ class Navigation(unittest.TestCase):
             if op == "tap":
                 message = f"tap x={args[0]} y={args[1]} frame={frame}"
                 frame += 1
-                if args == ["120", "600"]:
+                if args in (["120", "600"], ["660", "210"], ["660", "338"]):
                     frame = 30
             elif op == "wait":
                 message = f"wait={args[0]}"
             elif op == "close":
                 prefix, message = "script ", f"complete steps={i}"
             else:
-                if case == "menu" and i == 9:
+                if op == "match" and args[-1].startswith("1ca47570f5b37077"):
                     lines.append("panel receipt=2305843009213693970 alpha=1.0 time=13")
                     frame = 6917529027641081874
-                name = "match" if op == "match" else args[0]
+                name = op if op in ("match", "expect") else args[0]
                 image = name.encode()
                 (self.session / f"{i}-{name}.png").write_bytes(image)
-                message = f"{op}={args[-1][:16]} frame={frame} sha256={hashlib.sha256(image).hexdigest()}"
+                marker = args[-1][:16] if op == "match" else args[-1]
+                message = f"{op}={marker} frame={frame} sha256={hashlib.sha256(image).hexdigest()}"
             lines.append(f"{prefix}{message} at_ms={i}")
         self.log.write_text("\n".join(lines))
         verify(self.session, case)
@@ -55,6 +56,21 @@ class Navigation(unittest.TestCase):
         for i, entry in [(6, receipt), (9, receipt.replace("1.0", "0.0")),
                          (9, receipt.replace("3970", "3971"))]:
             self.reject("menu", lines[:i] + [entry] + lines[i:])
+
+    def test_destination_requires_fresh_base_and_the_preserved_expression(self):
+        for case in ("settings", "about"):
+            lines = self.make_log(case)
+            heading = next(i for i, line in enumerate(lines) if " expect=" in line)
+            returned = next(i for i, line in enumerate(lines) if " snapshot=returned " in line)
+            for bad in (
+                lines[:heading] + [lines[heading].replace("frame=30", "frame=6917529027641081874")] + lines[heading+1:],
+                lines[:heading] + [lines[heading].replace("expect=", "foreign=")] + lines[heading+1:],
+                lines[:returned-1] + lines[returned:],
+                lines[:-2],
+            ):
+                self.reject(case, bad)
+            (self.session / "19-returned.png").write_bytes(b"wrong image")
+            self.reject(case, lines)
 
     def test_return_needs_fresh_content_and_evaluation(self):
         lines = self.make_log("visit")

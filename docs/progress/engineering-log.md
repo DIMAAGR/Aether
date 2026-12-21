@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Drain the retiring popup before presenting the next Activity (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Resolved the popup handoff race in the presentation owner and added independent Settings/About return-and-evaluate controls. All 804 unit tests, the real-manifest sequential visit test, both Clippy profiles and 45 instrumentation tests passed. Functional visual checks remain pending.
+
 ### AET-169 · Offer a session scoped clipboard reader and the enabled accessibility list (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Implemented bounded initial clipboard read contracts and the enabled accessibility list for the SettingsActivity consumer. All 804 release unit tests and both Clippy profiles passed after the profile inventory was updated. No host pasteboard access was granted.

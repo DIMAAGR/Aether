@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bi–bk · Retirada modal e duas seleções do menu**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Construir build 90, depois testar Settings e About separadamente após os cliques e voltar ao valor 15, mantendo ADR084.
+
 20/12 · **G10.2e–f · Consumidores da SettingsActivity**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). C, build 90 em preparação. Clipboard e acessibilidade agora têm contrato inicial; confirmar Settings e About com testes dirigidos.
 
 20/12 · [AET-062 C](../../tasks/evidencias/062/preflight-c.md). Build 89 provou o preflight estático de APK autenticado de terceiros, sem admissão. Dez controles no lote inicial e um após corrigir o controle de integridade, preservando a primeira saída. Próximos recortes 2/3 de instalação e identidade da sessão seguem a fila da frente Instalação. A AET-169 C continua com G12.4bi, Clipboard, acessibilidade e G9.8i.

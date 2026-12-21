@@ -1,4 +1,5 @@
-"""Stage D only. Run separate QuickCore sessions for the popup and Activity visit."""
+"""Calculator navigation cases. Full matrix in D; --case for a focused repair check."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ def verify(session, case):
     if output.count(f"script steps={len(script)} drawable=1080x2400") != 1:
         raise ValueError("missing Calculator fixture geometry")
     index = 0
-    modal = previous = None
+    modal = previous = last_base = None
     for line in output:
         if line.startswith("panel receipt="):
             modal = modal_frame(line)
@@ -30,7 +31,8 @@ def verify(session, case):
             raise ValueError("unexpected extra step")
         op, *args = script[index]
         step = index + 1
-        if line.startswith(f"script step={step} waiting digest=") and op == "match":
+        if ((op == "match" and line.startswith(f"script step={step} waiting digest="))
+                or (op == "expect" and line.startswith(f"script step={step} waiting seen="))):
             continue
         if op == "close":
             expected = f"script complete steps={step}"
@@ -42,6 +44,8 @@ def verify(session, case):
                 modal = None
             elif op == "match":
                 marker = f"match={args[-1][:16]}"
+            elif op == "expect":
+                marker = f"expect={args[-1]}"
             elif op == "snapshot":
                 marker = f"snapshot={args[0]}"
             else:
@@ -53,14 +57,25 @@ def verify(session, case):
             expected = f"script step={step} {marker} frame={number}"
             if op == "snapshot" and number != previous:
                 raise ValueError("snapshot detached from match")
-            if case == "menu" and marker == "snapshot=menu" and number != modal:
+            if marker == "snapshot=menu" and number != modal:
                 raise ValueError("missing post-tap modal receipt")
+            if case in ("settings", "about"):
+                if marker == f"snapshot={case}" and number >= 1 << 62:
+                    raise ValueError("destination still in modal frame")
+                if op == "expect" and (number >= 1 << 62 or last_base is None or number <= last_base):
+                    raise ValueError("missing fresh destination")
+                if op == "match" and number < 1 << 62 and last_base is not None and number <= last_base:
+                    raise ValueError("stale Calculator frame")
+                if number < 1 << 62:
+                    if last_base is not None and number < last_base:
+                        raise ValueError("base presentation regressed")
+                    last_base = number
             if case == "visit" and (number >= 1 << 62 or
                                     (op == "match" and previous is not None and number <= previous)):
                 raise ValueError("stale Activity frame")
             previous = number
             if op != "tap":
-                name = "match" if op == "match" else args[0]
+                name = op if op in ("match", "expect") else args[0]
                 png = (session / f"{step}-{name}.png").read_bytes()
                 expected += f" sha256={hashlib.sha256(png).hexdigest()}"
         if not re.fullmatch(re.escape(expected) + r" at_ms=\d+", line):
@@ -71,6 +86,8 @@ def verify(session, case):
 
 
 def collect(path):
+    if idle() < 60:
+        raise batch.Blocked("sessão gráfica ocupada")
     path.mkdir(mode=0o700)
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
     env["AETHER_APP_SCRIPT"] = str(script_for(path.name))
@@ -81,12 +98,17 @@ def collect(path):
 
 
 def main():
+    cases = {"menu": "Abrir e dispensar o menu", "visit": "Conversor e volta com cálculo",
+             "settings": "Configurações e volta com cálculo", "about": "About e volta com cálculo"}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", action="append", choices=cases, help="casos independentes selecionados")
+    args = parser.parse_args()
+    selected = list(dict.fromkeys(args.case or cases))
     if idle() < 60:
         print("aguardando ociosidade para validar a Calculator")
         return 3
     run = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
-    return batch.run([[batch.Case("menu", "AET-169", "Abrir e dispensar o menu", collect)],
-                      [batch.Case("visit", "AET-169", "Conversor e volta com cálculo", collect)]],
+    return batch.run([[batch.Case(name, "AET-169", cases[name], collect)] for name in selected],
                      run, workers=1)
 
 

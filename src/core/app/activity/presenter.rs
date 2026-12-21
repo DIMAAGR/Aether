@@ -187,19 +187,80 @@ pub(in super::super::super) fn show(
                 Ok(())
             },
         );
-        if let Some(thread) = presenter {
-            thread
+        let presented = match presenter {
+            Some(thread) => thread
                 .join()
-                .map_err(|_| io::Error::other("window supervisor"))??;
-        }
-        result
+                .map_err(|_| io::Error::other("window supervisor"))
+                .and_then(|result| result.map(drop)),
+            None => Ok(()),
+        };
+        supervision_result(logs, result, presented)
     })?;
     diagnostics::check_direct(logs)
+}
+
+// Both supervisors have joined. Preserve both errors when withdrawal
+// propagates across their channel; either one alone can hide its cause.
+fn supervision_result(
+    logs: &Path,
+    domain: io::Result<()>,
+    window: io::Result<()>,
+) -> io::Result<()> {
+    let failure = match (domain, window) {
+        (Ok(()), Ok(())) => return Ok(()),
+        (Err(error), Ok(())) => io::Error::new(error.kind(), format!("domínio: {error}")),
+        (Ok(()), Err(error)) => io::Error::new(error.kind(), format!("apresentador: {error}")),
+        (Err(domain), Err(window)) => io::Error::new(
+            domain.kind(),
+            format!("domínio: {domain}; apresentador: {window}"),
+        ),
+    };
+    // The full session keeps this file. Compact/no-evidence launches
+    // already own a private scratch directory and its retention policy.
+    if let Err(error) =
+        log(logs, "supervision.stderr").and_then(|mut file| writeln!(file, "{failure}"))
+    {
+        eprintln!("evidência da supervisão: {error}");
+    }
+    Err(failure)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joined_supervisors_keep_each_failure() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+        let (scratch, _host) = diagnostics::Scratch::new(&dest)?;
+        let temp = &scratch.work;
+        std::fs::create_dir(temp)?;
+        assert!(supervision_result(temp, Ok(()), Ok(())).is_ok());
+        assert!(!temp.join("supervision.stderr").exists());
+        let failure = supervision_result(
+            temp,
+            Err(io::Error::new(io::ErrorKind::ResourceBusy, "transfer")),
+            Err(io::Error::new(io::ErrorKind::NotConnected, "retirada")),
+        )
+        .unwrap_err();
+        assert_eq!(failure.kind(), io::ErrorKind::ResourceBusy);
+        let evidence = std::fs::read_to_string(temp.join("supervision.stderr"))?;
+        assert!(evidence.contains("domínio: transfer"));
+        assert!(evidence.contains("apresentador: retirada"));
+        // A failure to create a second log must not replace the underlying
+        // operation's error or truncate the first record.
+        let failure =
+            supervision_result(temp, Ok(()), Err(io::ErrorKind::TimedOut.into())).unwrap_err();
+        assert_eq!(failure.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            std::fs::read_to_string(temp.join("supervision.stderr"))?,
+            evidence
+        );
+        Ok(())
+    }
+
     fn packet(action: u8, pid: u32, w: u32, h: u32) -> [u8; 13] {
         let mut p = [0; 13];
         p[0] = action;

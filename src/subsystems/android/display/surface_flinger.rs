@@ -282,16 +282,27 @@ impl Service for SurfaceFlinger<'_> {
                 call.code,
                 super::window_manager::PUSH_ACTIVITY | super::window_manager::POP_ACTIVITY
             );
+            let presented_base = self.offered.filter(|id| {
+                let scene = self.windows.scene();
+                // WindowSessions still verifies the originating token,
+                // live focus and absence of a modal window. A removed
+                // modal's composition may outlive the logical window.
+                let retiring_modal = self.panel.uses_base(*id)
+                    && scene
+                        .windows
+                        .iter()
+                        .find(|w| w.layer == *id)
+                        .is_some_and(|base| scene.dialog(base).is_none());
+                matches!(self.preview, Some((_, _, Some(_))))
+                    && self.pending.get(id).is_some_and(Queue::presented_base)
+                    && (!transition
+                        || ((self.panel.idle_for_switch() || retiring_modal)
+                            && self.pending.get(id).is_some_and(Queue::can_switch)))
+            });
             let answer = manager.answer(
                 call,
                 &mut Compositor {
-                    presented_base: self.offered.filter(|id| {
-                        matches!(self.preview, Some((_, _, Some(_))))
-                            && self.pending.get(id).is_some_and(Queue::presented_base)
-                            && (!transition
-                                || (self.panel.idle_for_switch()
-                                    && self.pending.get(id).is_some_and(Queue::can_switch)))
-                    }),
+                    presented_base,
                     windows: &mut self.windows,
                     display,
                     next_node: &mut self.next_connection,
@@ -671,14 +682,14 @@ impl SurfaceFlinger<'_> {
         );
         let dropped = if let Some(queue) = self.pending.get_mut(&id) {
             let dropped = queue.enqueue_charged(frame, reader, credit)?;
-            if queue.withdrawn() {
+            if queue.withdrawn() && self.draining != Some(id) {
                 queue.release_hidden(id, |listener, code, parcel| {
                     self.binder.notify_parcel(listener, code, parcel)
                 })?;
             }
             dropped
         } else {
-            let mut queue = Queue::new(&frame, self.managed.is_some());
+            let mut queue = Queue::new(&frame, self.managed.is_some(), call.uid);
             if let Some(size) = self.windows.scene().blast_destination(id) {
                 queue.enable_backpressure(&frame, size)?;
             }
@@ -808,9 +819,9 @@ impl SurfaceFlinger<'_> {
             // another one has been offered or the preview has closed.
             // This grants no right to configure, draw or reopen a queue.
             let mut owners = self.pending.iter().filter_map(|(&id, q)| {
-                (q.listener == listener
-                    && q.cached(buffer).is_some()
-                    && self.windows.scene().may_submit(id, call.uid, producer))
+                (q.owns_cache(call.uid, listener, buffer)
+                    && (self.windows.scene().may_submit(id, call.uid, producer)
+                        || self.panel.holds_dialog(id)))
                 .then_some(id)
             });
             let id = owners.next().ok_or(-1)?;
@@ -818,7 +829,7 @@ impl SurfaceFlinger<'_> {
                 || !self
                     .pending
                     .get_mut(&id)
-                    .is_some_and(|q| q.evict(listener, buffer))
+                    .is_some_and(|q| q.evict(call.uid, listener, buffer))
             {
                 return Err(-1);
             }

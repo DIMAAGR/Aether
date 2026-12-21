@@ -936,6 +936,80 @@ fn attached_dropdown_uses_its_parent_window_not_the_activity_token() {
 }
 
 #[test]
+fn activity_transfer_waits_for_logical_dropdown_removal_and_retains_the_base() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let main = |id| translated(id, Some(17));
+    let switch = |b: &mut Bench<'_>, from, to, returning| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            returning,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    let base_channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
+    assert_eq!(exception(&base_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    let base = b.sessions.windows[0].app.surface;
+    let channel = b.sessions.windows[0].token;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    let popup = b.call(ADD_TO_DISPLAY_AS_USER, &dropdown("54", WINDOW));
+    assert_eq!(exception(&popup), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &dropdown("61", WINDOW))), 0);
+    let layer = b.sessions.windows[1].app.surface;
+    b.call(FINISH_DRAWING, &modal_request("64"));
+    assert!(b.windows.scene().may_submit(layer, UID, PID));
+    assert_eq!(
+        switch(&mut b, 17, 18, false).unwrap_err().kind(),
+        io::ErrorKind::ResourceBusy
+    );
+    assert_eq!(b.sessions.processes[0].activity_token, Binder::Handle(17));
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    assert!(!b.windows.scene().may_submit(layer, UID, PID));
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    switch(&mut b, 17, 18, false).unwrap();
+    assert!(
+        b.windows
+            .scene()
+            .windows
+            .iter()
+            .all(|w| !b.windows.permits_input(w))
+    );
+
+    let child = |id| translate(line(id, "request"), Some(18), |_| WINDOW + 1);
+    let child_channel = b.call(ADD_TO_DISPLAY_AS_USER, &child("54"));
+    assert_eq!(exception(&child_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &child("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &child("64")).drawn, Some(PID));
+    let top = b.sessions.windows[1].app.surface;
+    b.windows.latch(top, display()).unwrap();
+    switch(&mut b, 18, 17, true).unwrap();
+    assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    assert_eq!(b.sessions.windows[0].token, channel);
+    assert_eq!(b.sessions.windows[0].client, WINDOW);
+    assert_ne!(b.sessions.windows[0].app.surface, base);
+    assert_eq!(b.sessions.processes[0].activity_token, Binder::Handle(17));
+    assert_eq!(exception(&b.call(REMOVE, &child("80"))), 0);
+    assert_eq!(b.sessions.windows.len(), 1);
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    b.sessions.revoke_all(&mut b.windows);
+}
+
+#[test]
 #[ignore = "requires the local G12.4am Calculator window reference"]
 fn calculator_menu_uses_the_base_client_as_its_attachment() {
     let path = std::env::var_os("AETHER_MENU_REFERENCE").expect("menu capture");
