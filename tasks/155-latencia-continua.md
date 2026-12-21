@@ -35,4 +35,4 @@ Os mesmos da AET-152: antes e depois de cada candidato, mesmo APK, artefatos e p
 - [ ] I4.
 - [ ] Fixture de interação contínua.
 - [ ] Decomposição e escolha do lote (C3, C4, C5, C6, C12 conforme a evidência).
-- [ ] Medir e otimizar a fluidez de transições entre Activities da Calculator, preservando foco, cálculo, cadência e recibos. Planejado em 20/12.
+- [ ] Medir e otimizar a fluidez de transições entre Activities da Calculator, preservando foco, cálculo, cadência e recibos. [Investigação e plano de 20/12](evidencias/152/atividade-fluida.md).

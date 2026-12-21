@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-155 · Inspect Activity transition cadence (20/12/2026)
+
+[Offline investigation](../../tasks/evidencias/152/atividade-fluida.md). The preserved build 88 traces show gaps in modal presentation timing and wire serial to Android frame correlation. The identified Settings session had 47 base receipt intervals with median 15.794 ms and maximum 25.670 ms. Its later frame does not identify a successful destination. Transition benchmarks require complete functional sessions and explicit correlation.
+
 ### AET-169 · Prepare the integrated validation matrix (20/12/2026)
 
 [Matrix](../../tasks/evidencias/169/matriz-validacao-d.md) and offline replay. Four local tests passed in 223710.Bpl5kwQd. The replay checks the independently recorded executable, PID, script, presentation, retirement and fatal logs. The matrix retains D–G prerequisites, identifies missing selective-replay metadata and describes acceptance for each regime. No integrated validation was run.

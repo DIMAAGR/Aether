@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Fluidez de Activities](../../tasks/evidencias/152/atividade-fluida.md). A frente Latency registrou lacunas de timestamps de painel e correlação com o caminho direto. A medição offline de quatro logs antigos não constitui baseline funcional. Otimização posterior na AET-155, depois dos contratos de ida/volta.
+
 20/12 · [Matriz D–G](../../tasks/evidencias/169/matriz-validacao-d.md) preparada pela frente Matrix, quatro controles locais aprovados. Usar o replay após a coleta dirigida. D–G e M00 pendentes. O mantenedor relatou abertura funcional mais recente no build 90. Uma execução preservada de Settings ainda registrou ContentObserver fora da sessão; a correção G10.2g segue em C.
 
 20/12 · O mantenedor pediu registrar a fluidez da troca entre Activities para otimização posterior, na [AET-155](../../tasks/155-latencia-continua.md). Agente Latency Sol Medium investiga instrumentos e intervalos sem executar baterias gráficas. Primeiro estabilizar ida/volta, depois comparar a apresentação e custos. AET-155 continua fora dos critérios de saída atuais.
