@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3ak**. [Plano de prioridade por thread](../../tasks/evidencias/169/prioridade-thread.md), autorização experimental expressa. Revisão ADR021 aberta; implementação e controles locais antes da integração. As cinco amostras manuais (PID 96588, 96737, 96827, 96887, 97001) não foram localizadas em activation.jsonl do histórico preservado. Não imputar a cada uma a exceção observada nos quatro controles de navegação. Diagnóstico dirigido do benchmark build91 pendente de ociosidade do host. Prosseguir frentes independentes.
+
 20/12 · [G10.3b por consumidor](../../tasks/evidencias/169/consumidores-g10.md). C, nove APKs, 101 contratos, 210 operações/APK, 61 consultas; sem despacho observado na baseline b55 dos seis candidatos sob demanda. Próximo recorte UiMode em investigação dirigida. [AET-154](../../tasks/evidencias/154/plano-catalogo.md) plano de recortes, precedência e oráculos; AET-062 autenticação e instalação inativa validadas em sete casos do build 91, resta identidade e admissão.
 
 20/12 · [Build 91](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.14. Etapa C, 66/86. Os quatro roteiros de navegação e os sete controles de instalação inativa foram coletados. Nenhuma admissão de execução nova e nenhuma amostra G válida. Prosseguir G10/G11 e identidade AET-062.
