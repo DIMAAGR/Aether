@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Managed audio identity capture and native packet extraction controls (20/12/2026)
+
+[Identity evidence](../../tasks/evidencias/153/identidade-logica.md), build93 capture 233930.jF4ZxJb3. Real r1 requests 35 CLIENT/SESSION and 36 acquire returned the observed IDs/refcount; no 37 dispatched, reference case still failed. [Native packet extraction](../../tasks/evidencias/153/extracao-pacotes.md), 235110.1eaeQzCC and 235126.0h707C9j exit0, 7/7 Ogg and 163/163 compressed packets, CSD0/1 match. Priming/trimming, two comments and truncated-tail divergence preserved. Bounded file reads and six negative CLI controls, no output, codec acceptance or Android publication.
+
 ### AET-169 · Explicit managed build 93 reference and actual modal transaction (20/12/2026)
 
 [Evidence](../../tasks/evidencias/169/hibrido-g11.md), 233704.u0k2iaF0, CLI exit 3, case failed. Mapped lite header and arrays confirmed, next missing mandatory deleted bitmap. Original AudioFlinger client/session allocation and acquire observed. WindowInfo in actual transaction 45 shows the WMS modal inset and task-local region; its rejection causes the android.anim exception. NetworkStack/Tethering remain unresolved. No comparative acceptance.
