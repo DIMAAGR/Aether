@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Authenticated SoundPool inputs and independent service contracts (20/12/2026)
+
+[SoundPool inputs](../../tasks/evidencias/153/referencia-soundpool.md), source and AudioToolbox decoding 230412.f1u4ATuF, CAS publication 230658.Ga9jnJQa, idempotence and rejection controls 230735.mldIrv9y (exit 0). Six pinned input assets, 38,850 compressed bytes and 74,140 decoded PCM16 bytes. Assets remain outside the guest projection until the extractor/codec path is verified. [UiMode](../../tasks/evidencias/169/uimode-g10.md), sources 230136.rEupDQFu and 230334.v4W6S9o0, Player manifest 230322.Wug5xws1. Candidate operations and negatives prepared; no new service offered.
+
+### AET-062 · Reauthentication and explicit native Settings origin (20/12/2026)
+
+[Implementation and local evidence](../../tasks/evidencias/062/identidade-instalacao-c.md). The new receipt binds the initial immutable Settings origin and preserves older pending installations. `install --verify` reauthenticates the stopped package and checks the pure Settings binding without publication or launch. All 817 grouped library tests and both Clippy profiles passed. Integrated CLI verification awaits build 92.
+
 ### AET-169 · Explicit SystemServer reference on build 91 (20/12/2026)
 
 [Reference collection](../../tasks/evidencias/169/hibrido-g11.md), 225911.SoINXPl8, rejected (CLI exit 3). Original SoundPool loaded, six assets unavailable; AppSearch advanced through namespace and corpus mappers to the lite lexicon. NetworkStack/Tethering resolution and the independent android.anim transaction remain unresolved. Mapped and growth extents for the lite trie were reconstructed from the existing file and pinned r1 source. No comparative result.
