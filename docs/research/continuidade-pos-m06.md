@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 91](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.14. Etapa C, 66/86. Os quatro roteiros de navegação e os sete controles de instalação inativa foram coletados. Nenhuma admissão de execução nova e nenhuma amostra G válida. Prosseguir G10/G11 e identidade AET-062.
+
 20/12 · **G12.4bk · Quatro controles dirigidos build 91**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Build 91, destinos e cálculo preservados nos quatro roteiros; a exceção de prioridade continua a reprovar todos pelo ADR084. Referências dos títulos restritas ao laboratório, replay offline verificado. AET-155 mantém a otimização de transições para depois da correção contratual.
 
 20/12 · [AET-157 qualidade](../../tasks/evidencias/157/qualidade-c.md). Recorte dirigido da fase 1, onze oportunidades e sete capacidades. Priorizar identidade AET-062 e coerência de fachadas AET-169, demais refatorações após os controles de ABI e evidências previstos.

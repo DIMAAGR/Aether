@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 91 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.14 build 91. Build 91 contains the scoped animation-scale observer, the first fatal log diagnostic for invalid benchmarks, and authenticated inactive installation of ordinary APKs. 810 unit tests passed, 25 ignored; the selected APK manifest control, Clippy, CLI, dashboard and counter audit passed. The AET-062 installation fixture passed seven directed controls in 225559.3wSgVxLK. The directed navigation controls remain failed under ADR 084, recorded separately.
+
 ### AET-169 · Verify Calculator destinations and preserved calculation using presented frames (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). All four build 91 directed navigation scripts reached their destinations, preserved the expression and evaluated it, with presentation receipts, collected PID and revoked resources. Each positive run remains failed under ADR 084 because the independent queued-work-looper priority exception is still present. The lab verifier associates retained identical pixels with their own post-tap visible receipt. 56 offline instrumentation controls passed, and replay confirmed the four observations without promoting invalid samples.

@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 91
+
+20/12/2026 · 0.10.14+91, ADR 078. Correção do observer público de duração de animação na sessão imutável; diagnóstico causal de amostras inválidas; AET-062 instala APK autenticado ordinário inativo e registra recibo persistente, mantém execução dependente da admissão. Quatro controles dirigidos de navegação descritos no G12.4bk preservam cálculo e retorno, reprovados ainda pela exceção de prioridade.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 225024.YK9h0u6r (810 unitários, 25 ignorados), 225055.VkyvAwoR (manifesto APK real), 225056.tiq6yAgA e 225102.sveGqMqO (Clippy), 225130.kG9mdJjp (CLI), 225200.v47ye1wV (dashboard), 225203.jENrBpmM e 225204.IArmbSV9 (versões), 225204.JxU6hOSH (10 CLI), 225205.8qxTd111 (audit). Sem boot ou medição de desempenho.
+
 ## Série manual de Calculator em 20/12 · 22h40
 
 O mantenedor enviou o terminal de cinco aberturas QuickCore com `--bench --repeat 5`, sem `-l`. Texto original de 23667 bytes, SHA-256 6c6cac6772951ba99168b3324cb5e58368b4ef4f64ed948a1216aea565cacb9e. Checagem do anexo em 224505.p5InfM5a confirmou cinco códigos 3 e nenhuma amostra válida. Houve apresentação de quadros, mas o detector de falha fatal em activity-probe.stderr recusou as cinco sessões. O resumo não fornece tempos nem memória comparáveis. n/d de memória compartilhada não significa zero.

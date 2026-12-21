@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 91
+
+[CLI e dashboard](../043/cli.md) em 0.10.14. Correção do observer público de duração de animação na sessão imutável; diagnóstico causal de amostras inválidas; AET-062 instala APK autenticado ordinário inativo e registra recibo persistente, mantém execução dependente da admissão. Quatro controles dirigidos de navegação descritos no G12.4bk preservam cálculo e retorno, reprovados ainda pela exceção de prioridade.
+
 ## Build 90
 
 [CLI e dashboard](../043/cli.md) em 0.10.13. G12.4bi retirada modal com confirmação real e liberação de quadro pendente; G10.2e/f Clipboard e lista de acessibilidade; G9.8i coleta e recibo dos fios de vsync; G12.4bj/bk erros de supervisão e identificação independente da CLI/roteiro. Controle local de visita real no manifesto, não execução funcional. A validação de Settings e About será dirigida após a compilação.
