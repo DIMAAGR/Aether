@@ -23,7 +23,7 @@ def check_profile(path, name, profile):
         raise ValueError(f"missing specialization before ActivityThread in {name}")
 
 
-def collect(path, mode, capture_scene=False):
+def collect(path, mode, capture_scene=False, first_use=False):
     own_home = mode in ("window", "transient")
     store, client = (HOME / "volume", HOME / "client") if own_home else (WORK / "m05-close-b", APK)
     if not (store / "data").is_dir() or not (client / "activity-probe.apk").is_file():
@@ -33,7 +33,7 @@ def collect(path, mode, capture_scene=False):
     if own_home and hashlib.sha256((client / "home.apk").read_bytes()).hexdigest() != HOME_SHA:
         raise ValueError("unexpected Home Probe")
     before = custody(store)
-    flags = FLAGS + (("HOME_PROFILE",) if own_home else ())
+    flags = FLAGS + (("HOME_PROFILE",) if own_home else ()) + (("FIRST_USE",) if first_use else ())
     argv = [sys.executable, HERE / "binder-domain.py",
             *(ROOT / "src/core/app/activity.args").read_text().split(),
             "--logs", path / "logs", "--reopen-users", "--keystore", "reopen",
@@ -42,6 +42,8 @@ def collect(path, mode, capture_scene=False):
     if capture_scene:
         argv = ["env", "AETHER_TEST_BINDER_CAPTURE=android.ui.ISurfaceComposer:8", *argv]
         (path.parent / ".keep").write_text("AET-170 · referência dirigida de cena histórica\n")
+    elif first_use:
+        (path.parent / ".keep").write_text("AET-170 · referência dirigida de donos Binder históricos\n")
     command(path, argv, flags)
     if custody(store) != before:
         raise ValueError("fixture volume custody changed")
@@ -61,10 +63,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", action="append", choices=("direct", "event", "window", "transient"))
     parser.add_argument("--capture-scene", action="store_true", help="pin original managed scene transactions")
+    parser.add_argument("--first-use", action="store_true", help="pin original Binder offers and first dispatch")
     args = parser.parse_args()
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
     cases = [[Case(mode, "AET-170", mode + " · especialização ART histórica",
-                   lambda path, mode=mode: collect(path, mode, args.capture_scene))]
+                   lambda path, mode=mode: collect(path, mode, args.capture_scene, args.first_use))]
              for mode in dict.fromkeys(args.case or ("direct", "event", "window"))]
     return run(cases, directory, workers=1)
 

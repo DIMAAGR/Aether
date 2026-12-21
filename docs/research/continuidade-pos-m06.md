@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 G11.7a/AET-168**. [Resultado](../../tasks/evidencias/169/hibrido-g11.md#g117a--paridade-da-declaração-de-altitude-na-referência-lab-2112-planejamento) `034322.z3ZTpg2C` 1/1 XML, direct `034347.q0cZ6fTI` 1/1 lote fixado `20261221-064347-b4be23ab8e`, altitude offer único PID88243 e ausência de falha de declaração. Replay 187 ofertas/169 servidor, 134 componentes/127 inícios, 13 ofertas com primeiro despacho app; três falhas capturadas restantes. Próximo recorte: consultar manutenção AppSearch no Android de referência e continuar contratos G10.
+
 21/12 · **AET-157 insumos de compilação**. [Recorte](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção), dep-info real default 3/keystore 40, lock por dono, 2/2 e dois perfis conferidos `034205.v1G11cmV`/`034205.NEJZazHQ`/`034205.uNpnzX94`, keystore restaurado. Caminho runtime e direção de dependências ainda pendentes, Q3a após D.
 
 21/12 · **AET-169 G11.13aa/G11.16i**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1116i--retirada-coalescida-com-pedido-de-foco-obsoleto-2112), 147/10 display, três replays, Clippy e release. Diagnóstico `032848.in3K9edD` falhou na phase1 por foco obsoleto; novo lote fixado `20261221-063736-1e86f6114d` `033735.OPtEexmc` 1/1, PIDs 87709/87762/87821, status 0 do mesmo Parcel coalescido phase1 id18, 42 recolhidos cada. CRC divergente nas preparações, válido em todas as três fases próprias. G11.7a planeja paridade declaração altitude do LAB; manutenção/visual pendentes.

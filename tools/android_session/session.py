@@ -3224,6 +3224,26 @@ def hosted_visual_install(request, mode, reopen, lab):
                 and len(request) == 2 and request[1] in VISUAL_FILES)
 
 
+def framework_vintf_payload(keystore, companions):
+    directory = ROOT / "tests/fixtures/system-server"
+    payload = (directory / "istats-framework-manifest.xml").read_bytes()
+    if not keystore:
+        return payload
+    # Same selected framework declarations as the managed Rust composition.
+    fragments = [("android.system.keystore2-service.xml",
+                  "d6b3ec8fd3bff9f57fb0c845843b0bab6221368b9e9819f1cabdb45c56064be9")]
+    if LAB and companions:
+        fragments.append(("altitude-framework-manifest.xml",
+                          "dbe3c2cbe695388b40c268b6d046a0e8efbb1a69642a06d3351db466c2d83c0b"))
+    manifest = ET.fromstring(payload)
+    for name, digest in fragments:
+        fragment = (directory / name).read_bytes()
+        if hashlib.sha256(fragment).hexdigest() != digest:
+            raise RuntimeError(f"unexpected VINTF declaration: {name}")
+        manifest.extend(ET.fromstring(fragment).findall("hal"))
+    return ET.tostring(manifest, encoding="utf-8", xml_declaration=True)
+
+
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
@@ -3322,18 +3342,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 manifest.write("dir /data/system 1000 1000\n")
         if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
             guest = "/system/etc/vintf/manifest.xml"
-            source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
             target = snapshot / guest[1:]
             target.parent.mkdir(parents=True, exist_ok=True)
-            payload = source.read_bytes()
-            if keystore:
-                # system/security/keystore2, android-15.0.0_r1, Apache 2.0.
-                fragment = source.with_name("android.system.keystore2-service.xml").read_bytes()
-                if hashlib.sha256(fragment).hexdigest() != "d6b3ec8fd3bff9f57fb0c845843b0bab6221368b9e9819f1cabdb45c56064be9":
-                    raise RuntimeError("unexpected keystore2 VINTF declaration")
-                vintf_manifest = ET.fromstring(payload)
-                vintf_manifest.extend(ET.fromstring(fragment).findall("hal"))
-                payload = ET.tostring(vintf_manifest, encoding="utf-8", xml_declaration=True)
+            payload = framework_vintf_payload(keystore, companions)
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")

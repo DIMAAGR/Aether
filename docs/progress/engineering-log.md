@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169/AET-168 · Altitude declaration in the managed LAB reference (21/12/2026)
+
+[G11.7a](../../tasks/evidencias/169/hibrido-g11.md#g117a--paridade-da-declaração-de-altitude-na-referência-lab-2112-planejamento): XML control and direct reference passed (`034322.z3ZTpg2C`, `034347.q0cZ6fTI`). One altitude offer from SystemServer PID 88243, no corresponding boot failure; 187 total offers, 169 from that PID, 13 with own app first dispatch (`034414.tFtL6T0t`, `034436.20HFDXDk`). Other managed failures preserved.
+
 ### AET-157 · Resolved production compile inputs (21/12/2026)
 
 [Architecture control](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção): default 3 and keystore 40 paths under tests in actual release dependency records. Reviewed per-profile lock matches both builds and 2/2 controls (`034205.v1G11cmV`, `034205.NEJZazHQ`, `034205.uNpnzX94`). New or retired entries require a lock review. Keystore distribution build restored. Runtime path and semantic dependency direction audits remain pending.
