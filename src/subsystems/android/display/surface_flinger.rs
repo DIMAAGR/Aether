@@ -776,7 +776,6 @@ impl SurfaceFlinger<'_> {
                 call.uid,
                 call.security_context,
             )
-            && matches!(self.preview, Some((_, _, Some(_))))
             && self.display.configuration().is_some()
         {
             let mut r = Reader::with_objects(call.parcel, call.objects);
@@ -791,7 +790,8 @@ impl SurfaceFlinger<'_> {
             })? {
                 Control::Evict(listener, buffer) => (listener, buffer),
                 Control::Configure(id, size) => {
-                    if self.pending.contains_key(&id)
+                    if !matches!(self.preview, Some((_, _, Some(_))))
+                        || self.pending.contains_key(&id)
                         || !self.windows.configure_blast(id, call.uid, size)
                     {
                         return Err(-1);
@@ -805,7 +805,8 @@ impl SurfaceFlinger<'_> {
             };
             let producer = (buffer >> 32) as u32;
             // An outgoing surface can release a cached allocation after
-            // another one has been offered. This grants no right to draw.
+            // another one has been offered or the preview has closed.
+            // This grants no right to configure, draw or reopen a queue.
             let mut owners = self.pending.iter().filter_map(|(&id, q)| {
                 (q.listener == listener
                     && q.cached(buffer).is_some()

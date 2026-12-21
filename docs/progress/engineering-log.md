@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Release remaining panel allocations after closing the preview (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). All six allocations were released in the menu capture. No layer transaction was rejected. The menu matched its prior image and a separate return capture preserved the expression pixel for pixel. Priority still failed both sessions. 35 compositor tests passed and Clippy passed.
+
 ### AET-169 · Return an unlatched completion to the local transaction listener (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The return capture recorded three empty completions, nine cache releases and no rejected layer transactions. The expression image was identical on return. The priority exception still fails the session. 786 tests passed, 21 ignored and Clippy passed.

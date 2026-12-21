@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4be · Últimas referências do painel**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Menu be7a04ff e retorno c2aa0b13 sem recusas gráficas. Continuar G10.2 e manter avaliação final e tratamento da falha fatal para a matriz.
+
 20/12 · **G12.4bd · Listener sem superfície**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Sem recusas de camada no retorno. Separar devolução tardia de buffer e abertura de fila na remoção do menu.
 
 20/12 · **G12.4bc · Opacidade e referências de saída**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Próximo consumidor ON_COMPLETE sem camada. Verificar a origem do listener antes de traduzir o handle e não sintetizar fence. Investigar retirada separadamente.
