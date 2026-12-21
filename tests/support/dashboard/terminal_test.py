@@ -180,7 +180,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("batch")
     parser.add_argument("--inspect", type=Path)
+    # The CLI starts the dashboard of the checkout that built it. Another
+    # worktree names its own dashboard, which takes the same command.
+    parser.add_argument("--cli", default=CLI)
     args = parser.parse_args()
+    CLI = args.cli
     for mode in ([], ["--compact"], ["--inline"]):
         session(args.batch, mode)
     hangup(args.batch)
