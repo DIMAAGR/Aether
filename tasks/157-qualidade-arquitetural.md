@@ -264,7 +264,7 @@ O resultado são 7 threads do SystemServer mortas em todo caso com SystemServer,
 |---|---|---|
 | `single_owner.py` | Um único dono por símbolo exportado em cada papel (ADR 080) | Existe (AET-156) |
 | `android::runtime` (unitários) | Cada integração tem digest, caminho e linha RX/RELRO admitida | Existe (AET-156) |
-| Produção sem `tests/` | Nenhum `include_str!`, `#[path]` ou caminho de `tests/` em `src`, com lista de exceções que só diminui | [Recorte C](evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção): dep-info real default 3/keystore 40 com lock e controles 2/2. Caminhos de execução e migração Q3 pendentes |
+| Produção sem `tests/` | Nenhum `include_str!`, `#[path]` ou caminho de `tests/` em `src`, com lista de exceções que só diminui | [Recorte C](evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção): dep-info real default 3/keystore 40 com lock e controles 2/2, revalidado após E6/E4/R6c (21/12 06:25). Caminhos de execução e migração Q3 pendentes |
 | Direção das dependências | Sem import proibido entre pilares (RULES) | A criar |
 | Dois consumidores e último OUT | Por capacidade integrada: a saída de um preserva o outro e Free só ocorre depois do último | Parcial (vários donos), completar por linha da matriz |
 

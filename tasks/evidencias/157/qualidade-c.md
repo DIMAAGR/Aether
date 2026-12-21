@@ -91,3 +91,5 @@ python3 -B tests/support/production_inputs.py default
 cargo build --release --locked --features keystore
 python3 -B tests/support/production_inputs.py keystore
 ```
+
+**Revalidação 21/12 após E6/E4/R6c:** build default `062507.7sSsYcRv` exit0 12,34 s, lock default `062520.4LczZSTl` 3 insumos, build keystore `062520.CSWJsTw7` exit0 0,01 s reutilizado, lock keystore `062520.sFSP6ECT` 40 insumos, controles `062520.Yd52859m` 2/2. O novo trabalho dirigido não acrescentou insumo de compilação sob tests; a direção semântica e Q3a após D permanecem abertas.
