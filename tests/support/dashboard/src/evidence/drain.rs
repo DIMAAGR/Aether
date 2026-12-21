@@ -247,7 +247,13 @@ pub(super) fn observation(
     let (mut metrics, workers, start) = trace_metrics(&trace, summary)?;
     metrics.extend(binder_metrics(summary, case)?);
     if matches!(case, "jni-inventory" | "jni-startreg") {
-        metrics.extend(super::jni::metrics(batch, case, summary)?);
+        let (_, managed) = row(&trace, "worker.managed.started")?;
+        metrics.extend(super::jni::metrics(
+            batch,
+            case,
+            summary,
+            count(managed, "pid")?,
+        )?);
     }
     Ok(Observation {
         schema: SCHEMA,

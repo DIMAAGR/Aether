@@ -149,7 +149,135 @@ fn compare(before: &Value, after: &Value, report: &Value) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn metrics(batch: &Path, case: &str, summary: &Value) -> io::Result<Vec<Metric>> {
+const DEBUG_BASELINE: &str = "20261221-103901-20057fefd4";
+const LAUNCHER_METHODS: [&str; 7] = [
+    "int android.os.Process.getThreadPriority(int)",
+    "void android.os.Process.setArgV0Native(java.lang.String)",
+    "void android.os.Process.setCanSelfBackground(boolean)",
+    "void android.os.Process.setThreadGroup(int, int)",
+    "void android.os.Process.setThreadGroupAndCpuset(int, int)",
+    "void android.os.Process.setThreadPriority(int)",
+    "void android.os.Process.setThreadPriority(int, int)",
+];
+
+fn own_controls(
+    batch: &Path,
+    case: &str,
+    summary: &Value,
+    inventory: &Value,
+    managed_pid: u64,
+) -> io::Result<Vec<Metric>> {
+    let order = summary.get("jni_launcher_order");
+    let memory = summary.get("jni_debug_memory");
+    let comparison = summary.get("jni_debug_comparison");
+    if (case == "jni-inventory" && (order.is_some() || memory.is_some() || comparison.is_some()))
+        || (memory.is_some() && order.is_none())
+        || (comparison.is_some() && memory.is_none())
+    {
+        return Err(BAD.into());
+    }
+    if let Some(order) = order
+        && (*order
+            != json!({"process_methods":7,"original_before_return":true,"launcher_after_return":true})
+            || LAUNCHER_METHODS.iter().any(|name| {
+                inventory["managed"]["method_contexts"][*name]
+                    != json!({BINDER:1,"outside JNI_OnLoad":1})
+            }))
+    {
+        return Err(BAD.into());
+    }
+    let mut metrics = vec![Metric {
+        name: "Process · métodos registrados após OnLoad",
+        value: order.map(|_| Number::from(7)),
+        unit: "métodos",
+        source: "summary.json · jni_launcher_order",
+        interval: "retorno JNI_OnLoad e registro pelo launcher no mesmo fio",
+        population: "SystemServer histórico próprio",
+    }];
+    let (total, own, pss, dirty) = if let Some(memory) = memory {
+        let total = count(memory, "total_kb")?;
+        let own = memory["own_ok"].as_bool().ok_or(BAD)?;
+        let pss = count(memory, "pss_kb")?;
+        let dirty = count(memory, "private_dirty_kb")?;
+        if count(memory, "pid")? != managed_pid
+            || managed_pid == 0
+            || count(memory, "count")? != 26
+            || total == 0
+            || memory["short_rejected"] != true
+            || (!own && (pss != 0 || dirty != 0))
+        {
+            return Err(BAD.into());
+        }
+        (
+            Some(total),
+            Some(own),
+            own.then_some(pss),
+            own.then_some(dirty),
+        )
+    } else {
+        (None, None, None, None)
+    };
+    for (name, value, unit) in [
+        ("Debug · total de memória", total, "KiB"),
+        (
+            "Debug · array curto recusado (1=sim)",
+            memory.map(|_| 1),
+            "resultado",
+        ),
+        (
+            "Debug · getMemoryInfo próprio (1=sucesso, 0=falha)",
+            own.map(u64::from),
+            "resultado",
+        ),
+        ("Debug · PSS próprio", pss, "KiB"),
+        ("Debug · private dirty próprio", dirty, "KiB"),
+    ] {
+        metrics.push(Metric {
+            name,
+            value: value.map(Number::from),
+            unit,
+            source: "summary.json · jni_debug_memory",
+            interval: "consulta antes da drenagem original",
+            population: "visão do convidado · SystemServer histórico próprio",
+        });
+    }
+    if let Some(comparison) = comparison {
+        let baseline = batch.parent().ok_or(BAD)?.join(DEBUG_BASELINE);
+        if baseline == batch
+            || *comparison
+                != json!({"same_total":true,"same_short_rejection":true,"same_own_result":true,"own_ok":own.ok_or(BAD)?})
+        {
+            return Err(BAD.into());
+        }
+        observation(&baseline, "jni-startreg")?;
+        let previous: Value =
+            serde_json::from_str(&text(&baseline.join("jni-startreg/summary.json"))?)?;
+        let before = &previous["jni_debug_memory"];
+        let after = memory.ok_or(BAD)?;
+        if ["total_kb", "count", "short_rejected", "own_ok"]
+            .iter()
+            .any(|key| before[*key] != after[*key])
+        {
+            return Err(BAD.into());
+        }
+    }
+    metrics.push(Metric {
+        name: "Debug · contrato preservado (1=sim)",
+        value: comparison.map(|_| Number::from(1)),
+        unit: "resultado",
+        source: "jni_debug_comparison · 20261221-103901-20057fefd4/jni-startreg",
+        interval: "duas consultas próprias aprovadas",
+        population: "SystemServer histórico próprio",
+    });
+    Ok(metrics)
+}
+
+pub(super) fn metrics(
+    batch: &Path,
+    case: &str,
+    summary: &Value,
+    managed_pid: u64,
+) -> io::Result<Vec<Metric>> {
     let inventory = detail(&batch.join(case), summary)?;
     let mut result = Vec::new();
     // Separate metric names keep the two VM populations distinct in the UI.
@@ -179,6 +307,7 @@ pub(super) fn metrics(batch: &Path, case: &str, summary: &Value) -> io::Result<V
             });
         }
     }
+    result.extend(own_controls(batch, case, summary, &inventory, managed_pid)?);
     if case == "jni-inventory" {
         if summary.get("jni_startreg_comparison").is_some() {
             return Err(BAD.into());
@@ -276,6 +405,76 @@ mod tests {
             wrong["method_attempts"] = json!({});
             assert!(validate(&wrong, &wrong).is_err());
         }
+    }
+
+    #[test]
+    fn own_controls_distinguish_failed_read_from_measured_zero() {
+        let mut inventory = json!({"managed":{"method_contexts":{}}});
+        for name in LAUNCHER_METHODS {
+            inventory["managed"]["method_contexts"][name] =
+                json!({BINDER:1,"outside JNI_OnLoad":1});
+        }
+        let batch = Path::new("/unused-batch");
+        let read = |summary: &Value| own_controls(batch, "jni-startreg", summary, &inventory, 42);
+        let value = |metrics: &[Metric], name| {
+            metrics
+                .iter()
+                .find(|m| m.name == name)
+                .unwrap()
+                .value
+                .as_ref()
+                .and_then(Number::as_u64)
+        };
+        let absent = read(&json!({})).unwrap();
+        assert_eq!(
+            value(&absent, "Process · métodos registrados após OnLoad"),
+            None
+        );
+        assert_eq!(value(&absent, "Debug · PSS próprio"), None);
+        let mut summary = json!({
+            "jni_launcher_order":{"process_methods":7,"original_before_return":true,"launcher_after_return":true},
+            "jni_debug_memory":{"pid":42,"count":26,"total_kb":8192,"short_rejected":true,
+                "own_ok":false,"pss_kb":0,"private_dirty_kb":0},
+        });
+        let failed = read(&summary).unwrap();
+        assert_eq!(
+            value(&failed, "Process · métodos registrados após OnLoad"),
+            Some(7)
+        );
+        assert_eq!(
+            value(
+                &failed,
+                "Debug · getMemoryInfo próprio (1=sucesso, 0=falha)"
+            ),
+            Some(0)
+        );
+        assert_eq!(value(&failed, "Debug · PSS próprio"), None);
+        assert_eq!(value(&failed, "Debug · private dirty próprio"), None);
+        assert_eq!(value(&failed, "Debug · total de memória"), Some(8192));
+        summary["jni_debug_memory"]["own_ok"] = json!(true);
+        let measured = read(&summary).unwrap();
+        assert_eq!(value(&measured, "Debug · PSS próprio"), Some(0));
+        summary["jni_debug_memory"]["own_ok"] = json!(false);
+        for (field, wrong) in [
+            ("pid", json!(43)),
+            ("count", json!(25)),
+            ("total_kb", json!(0)),
+            ("short_rejected", json!(false)),
+            ("own_ok", json!(0)),
+            ("pss_kb", json!(1)),
+            ("private_dirty_kb", Value::Null),
+        ] {
+            let mut invalid = summary.clone();
+            invalid["jni_debug_memory"][field] = wrong;
+            assert!(read(&invalid).is_err());
+        }
+        let mut wrong = summary.clone();
+        wrong["jni_launcher_order"]["launcher_after_return"] = json!(false);
+        assert!(read(&wrong).is_err());
+        wrong = summary.clone();
+        wrong["jni_debug_comparison"] = json!({"same_total":false});
+        assert!(read(&wrong).is_err());
+        assert!(own_controls(batch, "jni-inventory", &summary, &inventory, 42).is_err());
     }
 
     #[test]
