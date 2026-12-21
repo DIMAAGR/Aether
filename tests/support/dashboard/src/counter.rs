@@ -20,7 +20,7 @@ fn ms(v: &Value) -> String {
 }
 
 fn render(label: &str, data: &Observation) -> Vec<Row> {
-    let context = format!(
+    let mut context = format!(
         "{} · {}\nGeração {}\nRegime {} · lote exit {}\nContrato v{} · build/pressão não confirmados · n=1 rota",
         data.batch,
         data.case,
@@ -29,6 +29,9 @@ fn render(label: &str, data: &Observation) -> Vec<Row> {
         data.batch_exit,
         data.schema
     );
+    if let Some(origin) = &data.origin_batch {
+        context.push_str(&format!("\nLote fonte {origin}"));
+    }
     let mut rows = Vec::new();
     for metric in &data.metrics {
         let value = metric
@@ -72,7 +75,7 @@ fn render(label: &str, data: &Observation) -> Vec<Row> {
 pub fn rows(run: &Run) -> Vec<Row> {
     let mut rows = Vec::new();
     for &(case, label, _) in CASES {
-        let suite = if case == "counter-q" {
+        let suite = if matches!(case, "counter-q" | "counter-q-transport") {
             "suites/aet-169/"
         } else {
             "suites/m06/"
@@ -128,5 +131,8 @@ mod tests {
         assert_eq!(rows(&run)[0].state, "sem encerramento");
         run.name = "suites/m06/test".into();
         assert!(rows(&run).is_empty());
+        run.name = "suites/aet-169/test".into();
+        run.cases = vec![json!({"name":"counter-q-transport","status":"APPROVED"})];
+        assert_eq!(rows(&run)[0].state, "sem encerramento");
     }
 }

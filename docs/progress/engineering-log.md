@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-147 · Linked transport replay in the dashboard (21/12/2026)
+
+[Reader](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--replay-de-transporte-q-aet-145) passed 33 tests, explicit real replay, and Clippy (`030358.ZMIsWcTa`, `030401.jBjnbJf3`, `030401.rq9Vwu8t`). Displays source and replay generations with 558 broker confirmations and one final revoked host presentation; copy and GPU measurements remain absent.
+
 ### AET-169 · Own Activity AppSearch reference and hosted divergence (21/12/2026)
 
 [Fixture and directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113y--consumidor-próprio-histórico-de-appsearch-planejamento-2112). Reproducible unsigned build, exact separately signed own APK, 2/2 pin and lifecycle controls. Android reference approved three different Activity processes with schema/write/reopen/remove (`025652.o7bQtc3K`). Hosted first provision failed on optional artd maintenance; fresh second provision and preparation passed, phase0 reached AppSearch creation and setSchema, then failed put on prefix bitmap and fatal historical window transaction (`025938.ybSdL27d`). Dependent hosted phases unexecuted.

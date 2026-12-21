@@ -19,6 +19,7 @@ pub struct Metric {
 pub struct Observation {
     pub schema: u32,
     pub batch: String,
+    pub origin_batch: Option<String>,
     pub case: String,
     pub generation: String,
     pub regime: Option<String>,
@@ -35,6 +36,11 @@ pub const CASES: &[(&str, &str, &str)] = &[
     ("v6-layout", "Layout · fixture", "summary.json"),
     ("v6-input", "Input · fixture", "summary.json"),
     ("counter-q", "Counter · Q dirigido", "receipt-summary.json"),
+    (
+        "counter-q-transport",
+        "Counter · transporte Q",
+        "summary.json",
+    ),
 ];
 
 fn numeric(v: &Value) -> Option<Number> {
@@ -445,6 +451,7 @@ fn counter_q(
     Ok(Observation {
         schema: SCHEMA,
         batch: id.to_owned(),
+        origin_batch: None,
         case: "counter-q".into(),
         generation: path
             .file_name()
@@ -452,6 +459,180 @@ fn counter_q(
             .ok_or(BAD)?
             .to_owned(),
         regime: Some("quickcore".into()),
+        batch_exit: exit,
+        metrics: data,
+        workers: None,
+    })
+}
+
+/// Compact evidence emitted by the approved AET-145 offline replay.
+fn transport_metrics(summary: &Value, frame_count: usize) -> io::Result<Vec<Metric>> {
+    let read = |key: &str| summary[key].as_u64().ok_or(BAD);
+    let frames = read("frames")?;
+    let confirmed = read("broker_confirmed")?;
+    let host_only = read("revoked_host_only")?;
+    let handles = read("buffer_handles")?;
+    let allocations = read("allocations")?;
+    let bytes = read("logical_allocated_bytes")?;
+    if frames < 2
+        || frames != frame_count as u64
+        || confirmed.checked_add(host_only) != Some(frames)
+        || host_only != 1
+        || handles != allocations
+        || handles == 0
+        || handles > frames
+        || allocations.checked_mul(10_368_000) != Some(bytes)
+        || ["copy_bytes", "gpu_completion_counter", "gpu_memory_bytes"]
+            .iter()
+            .any(|key| !summary[*key].is_null())
+    {
+        return Err(BAD.into());
+    }
+    Ok([
+        ("quadros host apresentados", Some(frames), "frames"),
+        (
+            "recibos confirmados pelo broker",
+            Some(confirmed),
+            "recibos",
+        ),
+        ("quadros host após revogação", Some(host_only), "frames"),
+        ("handles de buffer", Some(handles), "buffers"),
+        ("alocações gráficas", Some(allocations), "alocações"),
+        ("extensão lógica alocada", Some(bytes), "B"),
+        ("bytes copiados", None, "B"),
+        ("conclusões GPU", None, "eventos"),
+        ("memória GPU", None, "B"),
+    ]
+    .into_iter()
+    .map(|(name, value, unit)| Metric {
+        name,
+        value: value.map(Number::from),
+        unit,
+        source: "summary.json / frames.tsv · replay AET-145",
+        interval: "primeiro quadro → revogação",
+        population: "1 Activity Counter Q",
+    })
+    .collect())
+}
+
+fn transport_frame_count(summary: &Value, tsv: &str) -> io::Result<usize> {
+    let mut lines = tsv.lines();
+    if lines.next()
+        != Some(
+            "layer\tgeneration\tpid\tframe\tbuffer\textent\tstride\tacquire\tnew_buffer_extent_bytes\tbroker_queued_ns\tbroker_sent_ns\tbroker_ack_ns\thost_received_ns\thost_submit_ns\thost_presented_ns\thost_receipt_ns\tstatus",
+        )
+    {
+        return Err(BAD.into());
+    }
+    let pid = summary["app_pid"].as_u64().ok_or(BAD)?;
+    let layer = summary["layer"].as_u64().ok_or(BAD)?;
+    let frames = summary["frames"].as_u64().ok_or(BAD)?;
+    let mut count = 0;
+    let mut buffers = BTreeSet::new();
+    for (i, line) in lines.enumerate() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [
+            l,
+            generation,
+            owner,
+            frame,
+            buffer,
+            extent,
+            stride,
+            fence,
+            bytes,
+            queued,
+            sent,
+            ack,
+            received,
+            submit,
+            presented,
+            receipt,
+            status,
+        ] = fields.as_slice()
+        else {
+            return Err(BAD.into());
+        };
+        let parse = |s: &str| s.parse::<u64>().map_err(|_| BAD);
+        let frame_number = i as u64 + 1;
+        let last = frame_number == frames;
+        let buffer = parse(buffer)?;
+        let new = buffers.insert(buffer);
+        if parse(l)? != layer
+            || *generation != "0"
+            || parse(owner)? != pid
+            || parse(frame)? != frame_number
+            || buffer >> 32 != pid
+            || (*extent, *stride, *fence) != ("1080x2400", "1080", "NO_FENCE")
+            || if new {
+                *bytes != "10368000"
+            } else {
+                !bytes.is_empty()
+            }
+            || parse(queued)? > parse(sent)?
+            || parse(received)? > parse(submit)?
+            || parse(submit)? > parse(presented)?
+            || parse(presented)? > parse(receipt)?
+            || if last {
+                *status != "revoked_host_only" || !ack.is_empty()
+            } else {
+                *status != "broker_confirmed" || parse(sent)? > parse(ack)?
+            }
+        {
+            return Err(BAD.into());
+        }
+        count += 1;
+    }
+    if buffers.len() as u64 != summary["buffer_handles"].as_u64().ok_or(BAD)? {
+        return Err(BAD.into());
+    }
+    Ok(count)
+}
+
+fn counter_transport(
+    batch: &Path,
+    id: &str,
+    exit: i64,
+    events: &[Value],
+    summary: &Value,
+) -> io::Result<Observation> {
+    let parent = batch.parent().ok_or(BAD)?;
+    let source = summary["source"]
+        .as_str()
+        .filter(|name| {
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        .ok_or(BAD)?;
+    let origin = parent.join(source);
+    if parent.file_name().and_then(|n| n.to_str()) != Some("aet-169")
+        || origin.canonicalize()? != origin
+        || !events
+            .iter()
+            .rev()
+            .find(|e| e["name"] == "counter-q-transport")
+            .is_some_and(|e| e["component"] == "AET-145")
+    {
+        return Err(BAD.into());
+    }
+    let original = observation(&origin, "counter-q")?;
+    let receipts: Value =
+        serde_json::from_str(&text(&origin.join("counter-q/receipt-summary.json"))?)?;
+    if summary["session"] != original.generation
+        || summary["app_pid"] != receipts["app_pid"]
+        || summary["layer"].as_u64().is_none_or(|n| n == 0)
+    {
+        return Err(BAD.into());
+    }
+    let tsv = text(&batch.join("counter-q-transport/frames.tsv"))?;
+    let count = transport_frame_count(summary, &tsv)?;
+    let data = transport_metrics(summary, count)?;
+    Ok(Observation {
+        schema: SCHEMA,
+        batch: id.into(),
+        origin_batch: Some(source.into()),
+        case: "counter-q-transport".into(),
+        generation: original.generation,
+        regime: original.regime,
         batch_exit: exit,
         metrics: data,
         workers: None,
@@ -473,6 +654,9 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
     let dir = batch.join(case);
     let temporary = case == "v6-temporary";
     let summary: Value = serde_json::from_str(&text(&dir.join(filename))?)?;
+    if case == "counter-q-transport" {
+        return counter_transport(&batch, id, exit, &events, &summary);
+    }
     if *filename == "summary.json" {
         if summary["exit"] != 0
             || summary["content"] != "verified"
@@ -524,6 +708,7 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
         return Ok(Observation {
             schema: SCHEMA,
             batch: id.to_owned(),
+            origin_batch: None,
             case: case.to_owned(),
             generation: path
                 .file_name()
@@ -702,6 +887,49 @@ mod tests {
             assert_eq!(value(name), None);
         }
         assert!(data.workers.is_none());
+        let replay = base.join("suites/aet-169/replay-b");
+        let replay_case = replay.join("counter-q-transport");
+        fs::create_dir_all(&replay_case).unwrap();
+        let replay_event =
+            json!({"name":"counter-q-transport","component":"AET-145","status":"APPROVED"});
+        fs::write(
+            replay.join("events.jsonl"),
+            format!("{replay_event}\n{done}\n"),
+        )
+        .unwrap();
+        let transport = replay_case.join("summary.json");
+        let mut t = json!({"source":"batch-a","session":generation,"app_pid":10,"layer":2,
+            "frames":2,"broker_confirmed":1,"revoked_host_only":1,"buffer_handles":1,"allocations":1,
+            "logical_allocated_bytes":10368000});
+        write(&transport, &t);
+        let tsv = concat!(
+            "layer\tgeneration\tpid\tframe\tbuffer\textent\tstride\tacquire\tnew_buffer_extent_bytes\tbroker_queued_ns\tbroker_sent_ns\tbroker_ack_ns\thost_received_ns\thost_submit_ns\thost_presented_ns\thost_receipt_ns\tstatus\n",
+            "2\t0\t10\t1\t42949672960\t1080x2400\t1080\tNO_FENCE\t10368000\t1\t2\t3\t10\t11\t12\t13\tbroker_confirmed\n",
+            "2\t0\t10\t2\t42949672960\t1080x2400\t1080\tNO_FENCE\t\t4\t5\t\t14\t15\t16\t17\trevoked_host_only\n"
+        );
+        let tsv_path = replay_case.join("frames.tsv");
+        fs::write(&tsv_path, tsv).unwrap();
+        let transport_observe = || observation(&replay, "counter-q-transport");
+        assert_eq!(
+            transport_observe().unwrap().origin_batch.as_deref(),
+            Some("batch-a")
+        );
+        t["app_pid"] = json!(11);
+        write(&transport, &t);
+        assert!(transport_observe().is_err());
+        t["app_pid"] = json!(10);
+        t["session"] = json!("activity-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        write(&transport, &t);
+        assert!(transport_observe().is_err());
+        t["session"] = json!(generation);
+        write(&transport, &t);
+        fs::write(
+            &tsv_path,
+            tsv.replace("revoked_host_only", "broker_confirmed"),
+        )
+        .unwrap();
+        assert!(transport_observe().is_err());
+        fs::write(&tsv_path, tsv).unwrap();
         row["app_pid"] = json!(11);
         write(&summary, &row);
         assert!(observe().is_err());
@@ -749,6 +977,58 @@ mod tests {
             Some(Number::from(40))
         );
         assert!(data.workers.is_none());
+    }
+
+    #[test]
+    fn transport_receipt_counts_distinguish_revoked_host_and_absent_fields() {
+        let mut summary = json!({"frames":559,"broker_confirmed":558,"revoked_host_only":1,
+            "buffer_handles":3,"allocations":3,"logical_allocated_bytes":31104000,
+            "copy_bytes":null,"gpu_completion_counter":null,"gpu_memory_bytes":null});
+        let data = transport_metrics(&summary, 559).unwrap();
+        let value = |name| {
+            data.iter()
+                .find(|m| m.name == name)
+                .unwrap()
+                .value
+                .as_ref()
+                .and_then(Number::as_u64)
+        };
+        assert_eq!(value("quadros host apresentados"), Some(559));
+        assert_eq!(value("recibos confirmados pelo broker"), Some(558));
+        assert_eq!(value("quadros host após revogação"), Some(1));
+        assert_eq!(value("extensão lógica alocada"), Some(31_104_000));
+        for name in ["bytes copiados", "conclusões GPU", "memória GPU"] {
+            assert_eq!(value(name), None);
+        }
+        assert!(transport_metrics(&summary, 558).is_err());
+        summary["broker_confirmed"] = json!(559);
+        assert!(transport_metrics(&summary, 559).is_err());
+        summary["broker_confirmed"] = json!(558);
+        summary["logical_allocated_bytes"] = json!(0);
+        assert!(transport_metrics(&summary, 559).is_err());
+        summary["logical_allocated_bytes"] = json!(31_104_000);
+        summary["copy_bytes"] = json!(0);
+        assert!(transport_metrics(&summary, 559).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires the pinned AET-145 and Counter Q evidence"]
+    fn replay_counter_q_transport() {
+        let batch = PathBuf::from(std::env::var_os("AETHER_COUNTER_TRANSPORT_EVIDENCE").unwrap());
+        let data = observation(&batch, "counter-q-transport").unwrap();
+        assert_eq!(
+            data.origin_batch.as_deref(),
+            Some("20261221-033356-290d2b539d")
+        );
+        assert_eq!(data.regime.as_deref(), Some("quickcore"));
+        assert_eq!(
+            data.metrics
+                .iter()
+                .find(|m| m.name == "recibos confirmados pelo broker")
+                .unwrap()
+                .value,
+            Some(Number::from(558))
+        );
     }
 
     #[test]
