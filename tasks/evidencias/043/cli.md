@@ -1,5 +1,15 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 96
+
+21/12/2026 · 0.11.0+96, ADR 078. MINOR porque o Aether Studio e o modelo administrativo compartilhado entram como capacidade nova. A branch `interfaces/studio` se junta à `quickcore/aet-169`. No runtime só mudam o número da versão e a formatação de dois arquivos (`155bc7c6`).
+
+Mac ARM64, perfil de testes. Em ~/.local/share/aether-context-tools/logs/run-20261221- saíram com zero 090633.rcy0i8uJ (dashboard, 28 e 27 testes, 3 ignorados), 090645.G2CYJWO9 (modelo, 69 testes) e 090802.DOdQ2yy7, 090806.YGNJLNdh e 090807.vOV5XM4w (Clippy do dashboard, do modelo e do Studio). O Studio passou em 24 de 24, em quatro processos, sem registro pelo evidence-run.
+
+Depois da integração, em `0a7db960`, perfil release, saíram com zero 090837.6Q4QFym7 (CLI com keystore), 090900.jf8OHncj (dashboard), 090907.TOVQDvbM e 090907.QNK12yzN (versões) e 090959.sxTDeCy8 (Aether Studio.app). O Studio instalado em Aplicativos passou do build 30 para o 96.
+
+A M00 [não foi aprovada](../../161-aether-studio.md#m00-de-21122026), por 20 testes ignorados entre os 796 planejados. O M06 [também não](../../161-aether-studio.md#m06-de-21122026), com 41 de 46 casos aprovados.
+
 ## Build 95
 
 21/12/2026 · 0.10.18+95, ADR 078. G11.13i admite o hit buffer real do lite index com vistas de header e dados separadas no mesmo inode pinado, crescimento por página comprovado e recusa de redução enquanto houver vista. AET062 3D mantém a prova da identidade física da instalação parada durante reacquisição. O APK de teste continua inativo.

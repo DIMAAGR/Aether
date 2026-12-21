@@ -1,0 +1,19 @@
+[package]
+name = "aether-admin"
+version = "0.1.0+1"
+edition = "2024"
+rust-version = "1.89"
+description = "Modelo administrativo compartilhado pelas interfaces do Aether"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+libc = "0.2.191"
+serde_json = "1"
+sha2 = "0.11.0"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"

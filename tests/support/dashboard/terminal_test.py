@@ -57,6 +57,10 @@ def session(batch, mode, apk=None):
             return [inspect(apk) for _ in range(10)]
         os.write(master, b"2")
         screen(master, b"Tests")
+        os.write(master, b"6g")
+        screen(master, b"falhas por causa")
+        os.write(master, b"g7")
+        screen(master, b"Runtime")
         os.write(master, b"?")
         screen(master, b"Ctrl+P")
         os.write(master, b"\033")
@@ -176,7 +180,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("batch")
     parser.add_argument("--inspect", type=Path)
+    # The CLI starts the dashboard of the checkout that built it. Another
+    # worktree names its own dashboard, which takes the same command.
+    parser.add_argument("--cli", default=CLI)
     args = parser.parse_args()
+    CLI = args.cli
     for mode in ([], ["--compact"], ["--inline"]):
         session(args.batch, mode)
     hangup(args.batch)

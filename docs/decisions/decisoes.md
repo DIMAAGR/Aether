@@ -1344,3 +1344,32 @@ Na abertura de instalação existente em SystemServer/Hybrid, o Core pode decidi
 
 **Revisão.** Só por decisão do mantenedor.
 
+## ADR 090 — Modelo administrativo compartilhado
+
+**Decisão de 17/12/2026.** A TUI interpretava diários, quadro e evidências dentro do próprio crate. Um segundo cliente duplicaria formatos e regras de estado. Extrair esse código para `interfaces/admin` e usá-lo na TUI e no Aether Studio. As interfaces consomem arquivos que o runtime e o executor já publicam, libproc para os PIDs publicados na sessão e comandos da CLI. Nenhuma delas recebe autoridade do QuickCore, e o runtime não depende delas.
+
+A coleta segue o QGK. A página aberta é o consumidor, adquire suas fontes e as libera ao sair. Alterações chegam por kqueue. Um timer só existe com sessão viva, lote em andamento ou página que mede o próprio processo.
+
+**Alternativas.** Um daemon administrativo exigiria protocolo, autenticação e ciclo de vida antes de existir consumidor que precise deles. Ler formatos em cada interface repetiria regras. Colocar o modelo na biblioteca do runtime ligaria ciclos de entrega distintos.
+
+**Consequências.** Mudanças no formato do diário passam por um leitor só. Estados de gate são derivados de eventos e aparecem como não observados quando o provedor não publica. Encerrar sessão, desinstalar, redefinir e liberar um gate dependem de contratos novos (AET-163 a AET-166) e ficam visíveis e inativos até lá. Os números 079 a 089 permanecem livres para a campanha Pós-M06, que corre em paralelo.
+
+**Revisão.** Reavaliar quando o runtime publicar sessões por contrato próprio (AET-164) ou houver cliente fora do checkout.
+
+## ADR 091 — Aether Studio em Rust com GPUI
+
+**Decisão de 17/12/2026.** O Aether Studio.app é um aplicativo macOS separado, em Rust, com GPUI 0.3.0. O design fornecido pelo mantenedor é a referência visual. GPUI desenha em Metal, aceita o layout do design sem tema próprio, redesenha por notificação e permite testar cliques e teclas sem tela. Publicado sob Apache-2.0.
+
+**Alternativas.**
+
+| Opção | Motivo da recusa |
+| --- | --- |
+| Slint | Licença livre com condições de atribuição ou GPL, e estilo próprio a contornar. |
+| Iced | Tipografia, menus e integração com o macOS exigiriam mais código próprio para alcançar o design. |
+| Tauri | Introduz WebView e JavaScript num aplicativo que fica aberto ao lado do runtime medido. |
+| SwiftUI | Boa integração, mas o modelo em Rust precisaria de FFI e a interface não seria portável. |
+| gpui-component | Traz identidade visual e dependências que o design não usa. |
+
+**Consequências.** O crate tem Cargo.lock próprio, e suas dependências não entram no runtime. A versão exibida vem do manifesto da raiz (ADR 078). O bundle local recebe assinatura ad hoc. Developer ID, notarização e instalador ficam na AET-167. GPUI ainda muda entre versões, por isso a versão está fixada no lock. A suavização de fontes do macOS é desligada só no domínio de preferências do Studio, para respeitar o peso tipográfico do design, e um valor definido pela pessoa prevalece.
+
+**Revisão.** Reavaliar se GPUI deixar de ser mantido, se o consumo em repouso regredir em relação à [medição da AET-161](../../tasks/161-aether-studio.md#consumo) ou ao portar para Windows.

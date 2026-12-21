@@ -11,7 +11,7 @@
 *Between worlds. Beyond platforms.*
 
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
-![Version](https://img.shields.io/badge/0.10.18-build%2095-2a1e5c?style=flat-square)
+![Version](https://img.shields.io/badge/0.11.0-build%2096-2a1e5c?style=flat-square)
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3321d6?style=flat-square)](LICENSE)
@@ -420,6 +420,14 @@ Overall `█████████░░░░░░░░░░░` 47% (69/1
 | [AET-131](tasks/131-dashboard.md) · [#136](https://github.com/DIMAAGR/Aether/issues/136) | Build the Rust engineering dashboard | In progress |
 | [AET-147](tasks/147-painel.md) · [#152](https://github.com/DIMAAGR/Aether/issues/152) | Connect post-M06 evidence to the dashboard and CLI | Planned |
 | [AET-148](tasks/148-sessao-rust.md) | Migrate Android session supervision to Rust | In progress |
+| [AET-160](tasks/160-modelo-administrativo.md) | Share one administrative model between the dashboard and Studio | In progress |
+| [AET-161](tasks/161-aether-studio.md) | Build Aether Studio for macOS | In progress |
+| [AET-162](tasks/162-evolucao-tui.md) | Extend the terminal dashboard with Runtime and QGK views | In progress |
+| [AET-163](tasks/163-contrato-instalacoes.md) | Define the contract for listing, resetting and removing installed apps | Planned |
+| [AET-164](tasks/164-contrato-sessoes.md) | Define the contract for publishing and stopping sessions | Planned |
+| [AET-165](tasks/165-contrato-gates.md) | Define the contract for inspecting runtime gates | Planned |
+| [AET-166](tasks/166-contrato-benchmarks.md) | Run one benchmark series from the CLI | Planned |
+| [AET-167](tasks/167-distribuicao-studio.md) | Sign, notarize and distribute Aether Studio | Planned |
 
 </details>
 

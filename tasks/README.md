@@ -242,7 +242,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
 | AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
-| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento · [CLI no build 95](evidencias/043/cli.md), validação em lote pendente | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
+| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento · [CLI no build 96](evidencias/043/cli.md), validação em lote pendente | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
 | AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | AET-039, AET-043 gráfica e capacidades isoladas e validadas na AET-125. |
 | AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Condicional | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |
 | AET-090 | [Otimizar o hot path de TLS do convidado](090-otimizacao-tls.md) | Concluída | [AET-014](014-tls-e-registros.md) |
@@ -310,6 +310,21 @@ Trilha do [M10 · Developer Workflow](../docs/roadmap/roadmap.md#provas-incremen
 | AET-087 | [Validar o fluxo Flutter no VS Code e no Android Studio](087-ides.md) | Condicional | [AET-051](051-flutter-debug.md) |
 | AET-088 | [Medir o ciclo de desenvolvimento contra o Android Emulator](088-bench-ciclo-dev.md) | Condicional | [AET-051](051-flutter-debug.md), [AET-043](043-bench-sessao.md) |
 | AET-089 | [Executar testes Flutter e o Aether em CI](089-testes-flutter-e-ci.md) | Condicional | [AET-051](051-flutter-debug.md), [AET-054](054-perfis-e-automacao.md), [AET-010](010-toolchain-e-regressao.md) |
+
+## Interfaces administrativas
+
+Trilha independente dos marcos. Não atrasa nem bloqueia o Pós-M06. CLI, TUI e Studio observam o mesmo runtime sem assumir autoridade sobre ele. [Arquitetura](../docs/architecture/interfaces.md) · [ADR 090](../docs/decisions/decisoes.md#adr-090--modelo-administrativo-compartilhado) · [ADR 091](../docs/decisions/decisoes.md#adr-091--aether-studio-em-rust-com-gpui)
+
+| ID | Tarefa | Estado | Depende de |
+| --- | --- | --- | --- |
+| AET-160 | [Compartilhar o modelo administrativo entre TUI e Studio](160-modelo-administrativo.md) | Em andamento | AET-131 |
+| AET-161 | [Criar o Aether Studio.app](161-aether-studio.md) | Em andamento | AET-160 |
+| AET-162 | [Evoluir a TUI sobre o modelo compartilhado](162-evolucao-tui.md) | Em andamento | AET-131, AET-147, AET-160 |
+| AET-163 | [Contrato administrativo de instalações](163-contrato-instalacoes.md) | Planejada | AET-074 |
+| AET-164 | [Contrato administrativo de sessões](164-contrato-sessoes.md) | Planejada | AET-046, AET-148 |
+| AET-165 | [Contrato de inspeção de gates](165-contrato-gates.md) | Planejada | AET-125 |
+| AET-166 | [Executar uma série de benchmark pela CLI](166-contrato-benchmarks.md) | Em andamento | AET-043, AET-146 |
+| AET-167 | [Distribuir o Aether Studio.app](167-distribuicao-studio.md) | Planejada | AET-161 |
 
 ## Expansão de plataforma e experiência desktop
 

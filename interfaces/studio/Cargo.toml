@@ -1,0 +1,38 @@
+[package]
+name = "aether-studio"
+version = "0.1.0+1"
+edition = "2024"
+rust-version = "1.89"
+description = "Aplicativo administrativo do Aether para macOS"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+aether-admin = { path = "../admin" }
+async-channel = "2"
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+futures = { version = "0.3", default-features = false }
+gpui = { version = "0.3.0", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSRunningApplication", "libc"] }
+serde_json = "1"
+unicode-segmentation = "1"
+
+[dev-dependencies]
+gpui = { version = "0.3.0", default-features = false, features = ["font-kit", "test-support"] }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "runtime_shaders", "test-support"] }
+gpui_platform_apple = { version = "0.3.0", default-features = false, features = ["font-kit"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Headless tests need debug assertions. Line tables would only fill the disk.
+[profile.dev]
+debug = 0
+
+[profile.release]
+debug = 0
+strip = "debuginfo"
+incremental = true
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-160/161/162 build 96](../../tasks/evidencias/043/cli.md#build-96). Aether Studio, the shared administrative model and the extended terminal dashboard join `quickcore/aet-169` as 0.11.0 build 96. No runtime behavior change. 24 Studio, 69 model and 55 dashboard tests passed, three ignored. The M00 baseline is not approved: 776 of 776 executed tests passed, but 20 of the 796 planned are ignored. The M06 regression is not approved either: 41 of 46 cases passed, three failed in the runtime and two were blocked. [Causes](../../tasks/161-aether-studio.md#m06-de-21122026).
+
 - 2026-12-21 · [AET-146/157 explicit termination coverage](../../tasks/evidencias/146/memoria-build90.md#recorte-c-de-2112--cobertura-no-término-explícito-de-cinco-workers-planejamento). Five existing long-lived workers sampled before termination, own R6b pinned 20261221-110559-4c22d3a817 1/1, 42/fatal0/drain and all SDK/JNI/Debug/entropy controls, 9→14 paired CPU and energy observations. Previous missing values remained unavailable, strict replay rejected missing pairs. Provider observed CPU214.954 ms and max among samples footprint17.122 MB, no causal regime claim. Hosted import lock2 passed.
 
 - 2026-12-21 · [AET-169 G11.17a storaged measurement](../../tasks/evidencias/169/hibrido-g11.md#g1117a--medida-do-storaged-existente-no-restore-planejamento-2112). Owned restore pinned 20261221-110238-47750081a5 1/1, 43 workers/fatal0, existing storaged offer and first onUserStarted from managed. Live paired sample 8.095 s, CPU3.438 ms, energy11.746 mJ, max observed footprint1.819 MB/one thread, no idle/interrupt wakeups. Prior restore has one sample only and unavailable deltas. Initial incompatible marker and replay retained as failed; corrected producer to existing before_stop convention, original lifecycle oracle preserved. No new service offer or regime performance claim.
@@ -349,6 +351,10 @@ Final local leash replay with the unsupported crop control (`010650.3GANm0xI`) a
 ### AET-170 · Hidden-API denial matches Android (21/12/2026)
 
 [Evidence](../../tasks/evidencias/170/api-oculta.md), batch `aet-170/20261221-031644-hidden-api`. An own DEX in the application domain reads one member of each hidden-API list. With the policy and a target SDK, `blocked` is denied on both sides. With the policy alone it stays reachable, so the worker needs both settings. Four of five option sets match. `target-36` is a known laboratory divergence with a different cause: ART creates an `oat` directory that this profile does not admit. The real app session is still to be checked.
+
+### AET-160 to AET-162 · Administrative interfaces, second stage (21/12/2026)
+
+[Studio result](../../tasks/161-aether-studio.md#resultado-de-21122026), [shared model](../../tasks/160-modelo-administrativo.md), [dashboard](../../tasks/162-evolucao-tui.md). Studio gains launch benchmarks per regime, Graphics, Diagnostics and a service view in the QGK Inspector. Both interfaces read the three regimes, Binder services, grouped failures, ART heaps and partial subtasks. False policy denials and the installed count were corrected. After merging build 95: Studio 24/24, model 69/69, dashboard 16 + 27, Clippy clean and the PTY rehearsal passed. At rest most Studio pages use up to 0.044% CPU and 28 to 36 MB. A Settings regression to 1.5% was found and corrected, with four repetitions between 0.14% and 0.44%. M00 did not pass on 21/12/2026 ([detail](../../tasks/161-aether-studio.md#m00-de-21122026)). Integrated regression, a real launch from the interfaces and consumption with a live session are pending.
 
 ### AET-169 · UiMode SDK reference (21/12/2026)
 

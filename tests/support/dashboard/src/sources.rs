@@ -1,12 +1,32 @@
-use crate::journal::*;
+use crate::{journal::*, rows::CLOSED};
+use aether_admin::{
+    board::{Claim, Detail, Progress},
+    format,
+    series::{self, Series},
+    timeline::Stage,
+};
+use ratatui::style::Color;
 use serde_json::Value;
 use std::{
     collections::HashMap,
-    fs,
     path::{Path, PathBuf},
     process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
+
+/// Drawn above the text of a selected row.
+#[derive(Default, Clone)]
+pub enum Visual {
+    #[default]
+    None,
+    /// Done, total.
+    Progress(usize, usize),
+    /// Milliseconds of IN, Await, Couple, Execute, OUT and Free.
+    Life([Option<f64>; 6]),
+    Stages(Vec<Stage>),
+    /// Label, share of the largest, value.
+    Bars(Vec<(String, f64, String, Color)>),
+}
 
 #[derive(Default, Clone)]
 pub struct Row {
@@ -17,7 +37,14 @@ pub struct Row {
     pub file: PathBuf,
     pub group: bool,
     pub samples: Vec<f64>,
+    /// Unit of the samples.
+    pub unit: &'static str,
     pub image: String,
+    /// Filters the row answers to besides its state.
+    pub tags: Vec<&'static str>,
+    pub visual: Visual,
+    /// Package the CLI can open.
+    pub app: String,
 }
 impl Row {
     pub fn new(
@@ -91,143 +118,95 @@ pub fn metadata() -> String {
         std::env::consts::ARCH
     )
 }
-pub fn checklist(text: &str) -> String {
-    let mut lines = Vec::new();
-    let mut done = 0;
-    for line in text.lines() {
-        let line = line.trim_start();
-        let (mark, item) = if let Some(item) = line
-            .strip_prefix("- [x] ")
-            .or_else(|| line.strip_prefix("- [X] "))
-        {
-            done += 1;
-            ("✓", item)
-        } else if let Some(item) = line.strip_prefix("- [ ] ") {
-            ("○", item)
-        } else {
+/// Subtasks of a task. What was built, what was measured and what was accepted
+/// are counted apart, and a partial item never counts as finished.
+pub fn checklist(d: &Detail) -> String {
+    let mut text = String::new();
+    for claim in Claim::ALL {
+        let t = d.tally(Some(claim));
+        if t.total() == 0 {
             continue;
+        }
+        let name = match claim {
+            Claim::Implementation => "Implementação",
+            Claim::Validation => "Validação",
+            Claim::Acceptance => "Aceite",
         };
-        lines.push(format!("{mark} {}", clean(item)));
+        text += &format!("{name}  {}/{}", t.done, t.total());
+        text += &match t.partial {
+            0 => "\n".into(),
+            1 => " · 1 parcial\n".into(),
+            n => format!(" · {n} parciais\n"),
+        };
     }
-    if lines.is_empty() {
-        return String::new();
+    for (title, open) in [("Abertas", true), ("Concluídas", false)] {
+        let own: Vec<_> = d
+            .items
+            .iter()
+            .filter(|i| !i.parent && (i.progress != Progress::Done) == open)
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
+        text += &format!("\n{title}\n");
+        for i in own {
+            let mark = match i.progress {
+                Progress::Done => "✓",
+                Progress::Partial => "◐",
+                Progress::Pending => "○",
+            };
+            let key = if i.key.is_empty() {
+                String::new()
+            } else {
+                format!("{} ", i.key)
+            };
+            text += &format!("{mark} {key}{}\n", i.text);
+            if !i.missing.is_empty() {
+                text += &format!("⚠ Falta  {}\n", i.missing);
+            }
+        }
     }
-    format!(
-        "Critérios  {done}/{}\n{}\n\n",
-        lines.len(),
-        lines.join("\n")
-    )
+    if !text.is_empty() {
+        text += "\n";
+    }
+    text
 }
 
-pub fn tasks() -> Vec<Row> {
-    let mut marks = HashMap::new();
-    let mut mark = "";
-    let roadmap = fs::read_to_string("MARCOS.md").unwrap_or_default();
-    for l in roadmap.lines() {
-        if let Some(h) = l.strip_prefix("## ") {
-            mark = h.split(" ·").next().unwrap_or("")
-        }
-        if let Some(t) = l.strip_prefix("| [AET-") {
-            marks
-                .entry(t.split(']').next().unwrap_or(""))
-                .or_insert(mark);
-        }
-    }
-    let mut items = vec![];
-    for l in read(Path::new("tasks/README.md"))
-        .lines()
-        .filter(|s| s.starts_with("| AET-"))
-    {
-        let cols: Vec<_> = l.split('|').map(str::trim).collect();
-        if cols.len() < 6 {
-            continue;
-        }
-        let Some((title, path)) = cols[2].split_once("](") else {
-            continue;
-        };
-        let file = Path::new("tasks").join(path.split([')', '#']).next().unwrap_or(""));
-        let m = marks.get(&cols[1][4..]).unwrap_or(&"—");
-        items.push(Row {
-            key: cols[1].into(),
-            file,
-            ..Row::new(
-                format!("{}  {}", cols[1], title.trim_start_matches('[')),
-                cols[3],
-                format!("{m}  {}\nDependências / bloqueios\n{}", cols[3], cols[4]),
-            )
-        });
-    }
-    items
-}
-pub fn agent(v: &Value) -> String {
-    let at = v["at"].as_u64().unwrap_or(0);
-    let state = if v["event"] == "finish" {
+/// Publications older than five minutes say nothing about the present.
+pub fn presence(v: &Value) -> &'static str {
+    if v["event"] == "finish" {
         "encerrado"
-    } else if now().saturating_sub(at) > 300 {
+    } else if now().saturating_sub(v["at"].as_u64().unwrap_or(0)) > 300 {
         "desatualizado"
     } else {
         "recente"
-    };
-    format!(
-        "{} {} · {} · {} · {} · {} UTC(s) {}",
-        field(v, "task"),
-        field(v, "agent"),
-        state,
-        field(v, "event"),
-        field(v, "stage"),
-        at,
-        field(v, "message")
-    )
-}
-pub fn apps() -> Vec<Row> {
-    let data = json(Path::new("tasks/evidencias/118/inventory.json"));
-    let mut items = vec![];
-    for v in data["packages"].as_array().into_iter().flatten() {
-        let name = field(v, "name");
-        let pkg = field(v, "package");
-        let source = if field(v, "source").starts_with('/') {
-            "AOSP"
-        } else if pkg.is_empty() {
-            "—"
-        } else {
-            "F-Droid"
-        };
-        let state = if v["inspected"] == true {
-            "BLOCKED"
-        } else {
-            "ausente"
-        };
-        let mut detail = format!(
-            "{pkg}\n{source}  v{}  ABI {}\nAdmissão {}  {}\n{}\nInstalação / início / quadro / interação / persistência / retirada —\nLote {}\n",
-            field(v, "version"),
-            v["abi"],
-            field(v, "admission"),
-            field(v, "doctor"),
-            field(v, "reason"),
-            field(&data, "batch")
-        );
-        for dep in v["deps"].as_array().into_iter().flatten() {
-            detail.push_str(&clean(dep.as_str().unwrap_or("")));
-            detail.push('\n')
-        }
-        items.push(Row {
-            file: "tasks/evidencias/118/matrix.md".into(),
-            ..Row::new(format!("{name}  {pkg}"), state, detail)
-        })
     }
-    items
 }
-
-pub fn runs(names: &[String]) -> Vec<Row> {
-    names
-        .iter()
-        .map(|name| Row {
-            key: name.clone(),
-            ..Row::new(name, "↵", "Enter  anexar à campanha")
-        })
-        .collect()
+pub fn agent(v: &Value) -> String {
+    let mut text = format!(
+        "{}  {} · {} · {}",
+        ago(v["at"].as_u64().unwrap_or(0)),
+        field(v, "agent"),
+        presence(v),
+        field(v, "event")
+    );
+    for key in ["stage", "message"] {
+        let part = field(v, key);
+        if !part.is_empty() {
+            text += &format!(" · {part}")
+        }
+    }
+    text
 }
-fn visual_case(key: &str) -> bool {
+pub fn ago(at: u64) -> String {
+    match now().saturating_sub(at) {
+        0..60 => "agora".into(),
+        s @ 60..3600 => format!("há {} min", s / 60),
+        s @ 3600..86400 => format!("há {} h", s / 3600),
+        s => format!("há {} d", s / 86400),
+    }
+}
+pub fn visual_case(key: &str) -> bool {
     key.starts_with("m06-") || matches!(key, "v6-hello" | "v6-counter" | "v6-input" | "v6-layout")
 }
 
@@ -254,35 +233,78 @@ pub fn history(names: &[String]) -> HashMap<String, Vec<(String, Value)>> {
     all
 }
 pub type History = HashMap<String, Vec<(String, Value)>>;
-pub fn probes(h: &History) -> Vec<Row> {
-    let mut items = vec![];
-    for (volume, runs) in h {
-        let Some(name) = volume.split('-').nth(1) else {
-            continue;
-        };
-        if !visual_case(volume) || !matches!(name, "hello" | "counter" | "layout" | "input") {
+/// Comparable measurements kept in the repository, grouped by kind.
+pub fn measurements(list: &[Series], closed: &dyn Fn(&str) -> bool) -> Vec<Row> {
+    let mut rows = vec![];
+    for (kind, name, tag) in [
+        (series::Kind::Macro, "Macrobenchmarks", "MACRO"),
+        (series::Kind::Meso, "Mesobenchmarks", "MESO"),
+        (series::Kind::Micro, "Microbenchmarks", "MICRO"),
+        (series::Kind::Profiling, "Perfis", "PERFIL"),
+        (
+            series::Kind::Differential,
+            "Comparações diferenciais",
+            "DIFERENCIAL",
+        ),
+    ] {
+        let own: Vec<_> = list.iter().filter(|s| s.kind == kind).collect();
+        if own.is_empty() {
             continue;
         }
-        let (batch, v) = &runs[0];
-        let s = &v["summary"];
-        let ok = v["status"] == "APPROVED" && s["content"] == "verified";
-        let mut detail = format!(
-            "dev.aether.probes.{name}\nFixture própria 1.0 · DEX\n{volume}\nAdmissão / instalação / início / quadro / retirada  {}\nInteração  {}  Persistência —\n",
-            if ok { "✓" } else { "—" },
-            if ok && name != "hello" { "✓" } else { "—" }
-        );
-        for (b, v) in runs {
-            detail += &format!("{}  {}  {}s\n", b, field(v, "status"), v["seconds"])
+        let key = format!("{CLOSED}p:{tag}");
+        let hidden = closed(&key);
+        rows.push(Row {
+            group: true,
+            key,
+            tags: vec![tag],
+            ..Row::new(
+                format!("{} {name}", if hidden { "▸" } else { "▾" }),
+                own.len().to_string(),
+                format!("{name}\n{} séries registradas", own.len()),
+            )
+        });
+        if !hidden {
+            rows.extend(own.into_iter().filter_map(|s| measurement(s, tag)));
         }
-        items.push(Row {
-            key: volume.clone(),
-            image: field(s, "session"),
-            file: Path::new(ROOT).join(batch).join(format!("{volume}.log")),
-            ..Row::new(name, if ok { "parcial" } else { "sem prova" }, detail)
-        })
     }
-    items.sort_by(|a, b| a.key.cmp(&b.key));
-    items
+    rows
+}
+fn measurement(s: &Series, tag: &'static str) -> Option<Row> {
+    let t = s.stats()?;
+    let show = |v| format::value(v, s.unit);
+    let mut detail = format!(
+        "Mediana  {}\np95  {}\nMelhor  {}\nÚltima  {}\nDispersão (MAD)  {}\nAmostras  {}\n",
+        show(t.median),
+        show(t.p95),
+        show(t.best),
+        show(t.last),
+        show(t.spread),
+        t.n
+    );
+    if let (Some(v), Some((label, control))) = (s.versus(), &s.control) {
+        detail += &format!(
+            "{} Ante {label}  {:+.1}% · n={}\n",
+            if v <= 0. { "✓" } else { "⚠" },
+            v * 100.,
+            control.len()
+        );
+    }
+    if let Some(goal) = s.goal {
+        detail += &format!(
+            "{} Meta  {} · distância {}\n",
+            if t.median <= goal { "✓" } else { "○" },
+            show(goal),
+            show(t.median - goal)
+        );
+    }
+    detail += &format!("\nMenor é melhor\n{}\n{}", s.scope, s.conditions);
+    Some(Row {
+        file: s.file.clone(),
+        samples: s.samples.clone(),
+        unit: s.unit,
+        tags: vec![tag],
+        ..Row::new(format!("  {}", s.id), show(t.median), detail)
+    })
 }
 
 fn historical(label: &str, origin: &str, observations: Vec<(String, f64)>) -> Row {
@@ -295,6 +317,7 @@ fn historical(label: &str, origin: &str, observations: Vec<(String, f64)>) -> Ro
     }
     Row::new(label, format!("n={n}"), detail)
 }
+/// What the executor measured on each visual case of the local history.
 pub fn performance(h: &History) -> Vec<Row> {
     let mut rows = vec![];
     let lab = read(Path::new("tasks/evidencias/130-lab/m05-guarded.jsonl"));
@@ -376,15 +399,6 @@ pub fn performance(h: &History) -> Vec<Row> {
                 ));
             }
         }
-    }
-    for label in [
-        "Warm startup · meta 100 ms",
-        "FPS / frame time",
-        "Input latency",
-        "GPU / pressão de memória",
-        "IPC / Binder / ART / syscalls / I/O",
-    ] {
-        rows.push(Row::new(label, "—", "Sem série comparável"))
     }
     rows
 }

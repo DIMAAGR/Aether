@@ -1,0 +1,504 @@
+use super::{choice, when};
+use crate::{
+    collect::{Page, Scope},
+    overlay::severity,
+    studio::Studio,
+    theme::{MONO, t},
+    ui::*,
+};
+use aether_admin::{
+    history,
+    records::{Record, Severity, Source},
+};
+use gpui::{
+    AnyElement, Context, Hsla, ScrollStrategy, SharedString, div, prelude::*, px, uniform_list,
+};
+use std::sync::Arc;
+
+fn color(s: Source) -> Hsla {
+    match s {
+        Source::Executor => t().cyan,
+        Source::Runtime => t().violet,
+        Source::Application => t().muted,
+        Source::Administrative => t().amber,
+    }
+}
+fn key(r: &Record) -> (std::path::PathBuf, usize, u64) {
+    (r.file.clone(), r.number, r.at)
+}
+
+impl Studio {
+    /// Records after every filter. A paused view keeps its own copy. The
+    /// result is kept until the records or a filter change, so a redraw
+    /// from the pointer does not filter and copy the journal again.
+    fn lines(&mut self, cx: &Context<Self>) -> Arc<Vec<Record>> {
+        let needle = self.inputs.logs.read(cx).text().to_lowercase();
+        let all = self.view.paused.as_ref().unwrap_or(&self.data.logs).clone();
+        let key = (self.view.source, self.view.severity, needle);
+        if let Some((base, k, list)) = &self.shown_logs
+            && Arc::ptr_eq(base, &all)
+            && *k == key
+        {
+            return list.clone();
+        }
+        let list: Arc<Vec<Record>> = Arc::new(
+            all.iter()
+                .filter(|r| key.0.is_none_or(|s| r.source == s))
+                .filter(|r| r.severity.rank() >= key.1)
+                .filter(|r| r.matches(&key.2))
+                .cloned()
+                .collect(),
+        );
+        self.shown_logs = Some((all, key, list.clone()));
+        list
+    }
+    pub fn move_record(&mut self, by: i32, cx: &mut Context<Self>) {
+        let list = self.lines(cx);
+        if list.is_empty() {
+            return;
+        }
+        let last = list.len() as i32 - 1;
+        let at = self
+            .view
+            .record
+            .as_ref()
+            .and_then(|k| list.iter().position(|r| key(r) == *k))
+            .map_or(last, |i| i as i32);
+        let to = (at + by).clamp(0, last) as usize;
+        self.view.record = Some(key(&list[to]));
+        self.lines.scroll_to_item(to, ScrollStrategy::Center);
+    }
+
+    pub fn logs(&mut self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
+        let list = self.lines(cx);
+        let at = self
+            .view
+            .record
+            .as_ref()
+            .and_then(|k| list.iter().position(|r| key(r) == *k));
+        let shown = at.unwrap_or(list.len().saturating_sub(1));
+        let paused = self.view.paused.is_some();
+        // Follow the end of the list until a record is chosen.
+        // A reader who scrolled up stays where they are.
+        let below = {
+            let state = self.lines.0.borrow();
+            state.base_handle.max_offset().y + state.base_handle.offset().y
+        };
+        if at.is_none() && !list.is_empty() && self.tail != list.len() && below < px(40.) {
+            self.lines
+                .scroll_to_item(list.len() - 1, ScrollStrategy::Bottom);
+        }
+        self.tail = list.len();
+        let scope = match &self.view.scope {
+            Scope::Any => "any".to_string(),
+            Scope::Session(id) => format!("session {}", &id[..id.len().min(8)]),
+            Scope::Batch(b) => format!("batch {}", history::short(b)),
+        };
+        let set = |s: Scope| {
+            move |this: &mut Studio, cx: &mut Context<Studio>| {
+                this.view.scope = s.clone();
+                this.view.paused = None;
+                this.view.record = None;
+                this.acquire(cx);
+            }
+        };
+        let mut scopes = vec![choice(
+            "Any · two newest sessions and batches",
+            self.view.scope == Scope::Any,
+            set(Scope::Any),
+        )];
+        scopes.extend(self.data.sessions.iter().take(14).map(|s| {
+            let x = Scope::Session(s.id.clone());
+            choice(
+                format!("{} · {} · {}", s.app(), s.short(), when(s.started)),
+                self.view.scope == x,
+                set(x.clone()),
+            )
+        }));
+        scopes.extend(self.data.batches.iter().take(14).map(|b| {
+            let x = Scope::Batch(b.clone());
+            choice(
+                format!("{} batch {}", history::suite(b), history::short(b)),
+                self.view.scope == x,
+                set(x.clone()),
+            )
+        }));
+        let sources = std::iter::once((None, "All"))
+            .chain([
+                (Some(Source::Executor), "Executor"),
+                (Some(Source::Runtime), "Runtime"),
+                (Some(Source::Application), "Applications"),
+                (Some(Source::Administrative), "Administrative"),
+            ])
+            .enumerate()
+            .map(|(i, (s, name))| {
+                filter(
+                    SharedString::from(format!("source-{i}")),
+                    name,
+                    self.view.source == s,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.view.source = s;
+                    cx.notify();
+                }))
+            });
+        let level = self.view.severity;
+        let names = ["any", "warnings", "failures"];
+        let copy = list.clone();
+        let file = list.get(shown).map(|r| r.file.clone());
+        let bar = row()
+            .flex_none()
+            .flex_wrap()
+            .gap(px(8.))
+            .child(
+                field(&self.inputs.logs, 260.).child(
+                    mono(if at.is_some() {
+                        format!("{} / {}", shown + 1, list.len())
+                    } else {
+                        list.len().to_string()
+                    })
+                    .text_color(t().muted),
+                ),
+            )
+            .child(row().gap(px(2.)).children(sources))
+            .child(
+                self.dropdown(
+                    filter(
+                        "severity",
+                        format!("Severity: {}", names[level.min(2) as usize]),
+                        level > 0,
+                    ),
+                    names
+                        .iter()
+                        .enumerate()
+                        .map(|(i, n)| {
+                            choice(*n, i == level as usize, move |this, _| {
+                                this.view.severity = i as u8
+                            })
+                        })
+                        .collect(),
+                    cx,
+                ),
+            )
+            .child(self.dropdown(
+                filter(
+                    "scope",
+                    format!("Scope: {scope}"),
+                    self.view.scope != Scope::Any,
+                ),
+                scopes,
+                cx,
+            ))
+            .child(grow())
+            .child(
+                marked(
+                    "pause",
+                    if paused { "play" } else { "pause" },
+                    if paused { "Resume" } else { "Pause view" },
+                    Look::Plain,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.view.paused = if this.view.paused.is_some() {
+                        None
+                    } else {
+                        Some(this.data.logs.clone())
+                    };
+                    cx.notify();
+                })),
+            )
+            .child(
+                button("export", "Export", Look::Plain).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        let text: String = copy.iter().map(|r| r.line() + "\n").collect();
+                        this.export("aether.log".into(), text, cx);
+                    },
+                )),
+            )
+            .when_some(file, |d, f| {
+                d.child(
+                    button("file", "Open file", Look::Plain)
+                        .on_click(cx.listener(move |this, _, _, cx| this.edit(f.clone(), cx))),
+                )
+            });
+        let head = |text: &'static str, w: f32| {
+            label(text)
+                .font_family(MONO)
+                .text_size(px(10.5))
+                .flex_none()
+                .w(px(w))
+        };
+        let body_rows = if list.is_empty() {
+            let (title, text) = if self.data.logs.is_empty() {
+                (
+                    "No record yet",
+                    "Sessions, test batches and task updates appear here as their files grow.",
+                )
+            } else {
+                (
+                    "No record matches",
+                    "Change the text, the source, the severity or the scope.",
+                )
+            };
+            empty(title, text).into_any_element()
+        } else {
+            let rows = list.clone();
+            let chosen = at;
+            uniform_list(
+                "records",
+                list.len(),
+                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .filter_map(|i| {
+                            let r = rows.get(i)?;
+                            let k = key(r);
+                            Some(
+                                row()
+                                    .named(i)
+                                    .w_full()
+                                    .h(px(28.))
+                                    .font_family(MONO)
+                                    .text_size(px(12.))
+                                    .when(chosen == Some(i), |d| d.bg(t().raised))
+                                    .cursor_pointer()
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .w(px(82.))
+                                            .text_color(t().muted)
+                                            .child(r.time.chars().take(8).collect::<String>()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .w(px(56.))
+                                            .text_color(severity(r.severity))
+                                            .child(r.severity.name()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .w(px(86.))
+                                            .text_color(color(r.source))
+                                            .child(r.source.name()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .w(px(140.))
+                                            .pr(px(10.))
+                                            .truncate()
+                                            .text_color(t().sub)
+                                            .child(r.scope.clone()),
+                                    )
+                                    .child(div().flex_1().min_w_0().truncate().child(
+                                        if r.tag.is_empty() {
+                                            r.text.clone()
+                                        } else {
+                                            format!("{}: {}", r.tag, r.text)
+                                        },
+                                    ))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.view.record = Some(k.clone());
+                                        cx.notify();
+                                    })),
+                            )
+                        })
+                        .collect()
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .track_scroll(&self.lines)
+            .into_any_element()
+        };
+        let table = col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .child(
+                row()
+                    .flex_none()
+                    .h(px(26.))
+                    .child(head("Time", 82.))
+                    .child(head("Level", 56.))
+                    .child(head("Source", 86.))
+                    .child(head("Scope", 140.))
+                    .child(head("Message", 100.)),
+            )
+            .child(body_rows);
+        let detail = list.get(shown).map(|r| self.record(r, &list, cx));
+        col()
+            .size_full()
+            .min_h_0()
+            .child(bar)
+            .child(small("Pausing freezes the view only. Collection continues in the background. Sensitive values are redacted before display.").flex_none().py(px(10.)))
+            .child(
+                div()
+                    .flex()
+                    .when(narrow, |d| d.flex_col())
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(32.))
+                    .pb(px(16.))
+                    .child(table)
+                    .children(detail.map(|d| {
+                        div()
+                            .named("record")
+                            .flex_none()
+                            .overflow_y_scroll()
+                            .when(!narrow, |x| x.w(px(360.)).h_full().pl(px(32.)).border_l_1())
+                            .when(narrow, |x| x.max_h(px(220.)).pt(px(12.)).border_t_1())
+                            .border_color(t().line)
+                            .child(d)
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn record(&self, r: &Record, list: &[Record], cx: &mut Context<Self>) -> AnyElement {
+        let mut facts = vec![
+            (
+                "time",
+                format!("{} {}", aether_admin::format::date(r.at), r.time),
+            ),
+            ("source", r.source.name().to_string()),
+            ("scope", r.scope.clone()),
+        ];
+        for (k, v) in [
+            ("app", &r.app),
+            ("tag", &r.tag),
+            ("process", &r.pid),
+            ("thread", &r.tid),
+        ] {
+            if !v.is_empty() {
+                facts.push((k, v.clone()));
+            }
+        }
+        if let Some(s) = &r.session {
+            facts.push(("session", s[..s.len().min(12)].into()));
+        }
+        if let Some(b) = &r.batch {
+            facts.push(("batch", history::short(b).into()));
+        }
+        if let Some(g) = r.gate() {
+            facts.push(("gate", g.into()));
+        }
+        let name = r.file.file_name().unwrap_or_default().to_string_lossy();
+        facts.push((
+            "file",
+            if r.number > 0 {
+                format!("{name}:{}", r.number)
+            } else {
+                name.into_owned()
+            },
+        ));
+        // Warnings and failures around the same moment, whatever the source.
+        let near: Vec<&Record> = list
+            .iter()
+            .filter(|o| o.severity.rank() > 0 && key(o) != key(r) && o.at.abs_diff(r.at) <= 2)
+            .take(5)
+            .collect();
+        let past = (r.severity == Severity::Fail && r.source == Source::Executor)
+            .then(|| self.data.history.cases.get(&r.scope))
+            .flatten()
+            .map(|l| {
+                l.iter()
+                    .filter(|e| e.status == "FAILED")
+                    .map(|e| history::short(&e.batch).to_string())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|l| l.len() > 1);
+        let (text, case, batch, session, gate) = (
+            r.line(),
+            r.scope.clone(),
+            r.batch.clone(),
+            r.session.clone(),
+            r.gate(),
+        );
+        col()
+            .child(
+                row()
+                    .child(grow().child(strong("Record", 13.)))
+                    .child(mono(r.severity.name()).text_color(severity(r.severity))),
+            )
+            .child(
+                div()
+                    .py(px(12.))
+                    .font_family(MONO)
+                    .text_size(px(12.))
+                    .line_height(px(19.))
+                    .child(r.text.clone()),
+            )
+            .children(facts.into_iter().map(|(k, v)| {
+                row()
+                    .items_start()
+                    .min_h(px(25.))
+                    .font_family(MONO)
+                    .text_size(px(12.))
+                    .child(div().flex_none().w(px(84.)).text_color(t().sub).child(k))
+                    .child(div().flex_1().min_w_0().child(v))
+            }))
+            .when(!near.is_empty() || past.is_some(), |d| {
+                d.child(label("Correlated").pt(px(16.)).pb(px(6.)))
+            })
+            .children(near.into_iter().enumerate().map(|(i, o)| {
+                let k = key(o);
+                row()
+                    .named(("near", i))
+                    .h(px(24.))
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .child(dot(severity(o.severity), 5.))
+                    .child(grow().truncate().child(o.text.clone()))
+                    .child(mono(o.time.chars().take(8).collect::<String>()).text_color(t().sub))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.view.record = Some(k.clone());
+                        cx.notify();
+                    }))
+            }))
+            .children(past.map(|l| {
+                row().h(px(24.)).text_size(px(12.)).child(
+                    grow()
+                        .truncate()
+                        .child(format!("Same failure in batches {}", l.join(", "))),
+                )
+            }))
+            .child(
+                row()
+                    .flex_wrap()
+                    .pt(px(14.))
+                    .gap(px(8.))
+                    .when(batch.is_some(), |d| {
+                        d.child(
+                            button("to-test", "Open test", Look::Plain).on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.view.batch = batch.clone();
+                                    this.view.case = Some(case.clone());
+                                    this.go(Page::Tests, cx);
+                                },
+                            )),
+                        )
+                    })
+                    .when_some(session.clone(), |d, id| {
+                        d.child(
+                            button("to-timeline", "Show on timeline", Look::Plain).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.view.gate_session = Some(id.clone());
+                                    this.view.gate = gate.map(Into::into).or(this.view.gate.take());
+                                    this.view.gates = 1;
+                                    this.go(Page::Qgk, cx);
+                                }),
+                            ),
+                        )
+                    })
+                    .child(
+                        button("copy", "Copy", Look::Plain).on_click(
+                            cx.listener(move |this, _, _, cx| this.copy(text.clone(), cx)),
+                        ),
+                    ),
+            )
+            .into_any_element()
+    }
+}

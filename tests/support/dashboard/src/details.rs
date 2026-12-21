@@ -48,6 +48,23 @@ impl Details {
             self.poll();
         }
     }
+    /// Files that tell what happens inside the selected case.
+    pub fn watched(&self) -> Vec<PathBuf> {
+        if self.case.as_os_str().is_empty() {
+            return vec![];
+        }
+        let mut all = vec![
+            self.case.parent().unwrap_or(Path::new("")).to_path_buf(),
+            self.case.clone(),
+            self.case.join("tests.jsonl"),
+            self.case.join("stdout.log"),
+        ];
+        for (name, ..) in &self.sessions {
+            let file = name.join("activation.jsonl");
+            all.extend([self.case.join(&file), Path::new(ROOT).join(file)]);
+        }
+        all
+    }
     pub fn poll(&mut self) -> bool {
         if self.case.as_os_str().is_empty() {
             return false;

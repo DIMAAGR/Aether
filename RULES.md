@@ -35,6 +35,10 @@ Em `execution`, o loader mapeia a imagem admitida, o módulo `abi` invoca códig
 
 `platforms` oferece operações do hospedeiro. O backend macOS consulta a granularidade real das páginas, reserva e protege memória e interpreta o status nativo de processos. A semântica de memória visível ao convidado permanece com o subsistema que a oferece. Use uma interface de plataforma independente de um sistema operacional quando houver uma fronteira concreta de teste ou de implementação.
 
+## Interfaces administrativas
+
+`interfaces/admin` lê diários, evidências, quadro e uso de processos e monta os comandos da CLI. `interfaces/studio` e `tests/support/dashboard` desenham esse modelo. Um formato lido por duas interfaces pertence a `interfaces/admin`. Nenhuma delas importa a implementação do runtime, decide admissão ou sinaliza processos do runtime. Cada crate tem Cargo.lock próprio. [Arquitetura](docs/architecture/interfaces.md)
+
 ## Direção das dependências
 
 | Área | Pode depender de |
@@ -116,7 +120,7 @@ Seguir o [ADR 082](docs/decisions/decisoes.md#adr-082--qualidade-idiomática-de-
 
 Seguir o [ADR 078](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether). Antes de entregar, avaliar se houve nova capacidade pública ou marco (MINOR), correção compatível (PATCH) ou nova candidata da mesma versão. Incrementar o número global depois de `+` uma vez por entrega executável distinta. Não reiniciar a contagem nem incrementá-la por compilação local, documentação ou testes isolados. Registrar o motivo no histórico da tarefa.
 
-Usar `package.version` do Cargo.toml da raiz como referência. Sincronizar o manifesto de tests/support/dashboard e os dois Cargo.lock. Verificar a CLI com `aether --version`, o dashboard direto e `aether dashboard`, inclusive em terminal compacto. Conservar revisão Git e identificação do lote separadas da versão.
+Usar `package.version` do Cargo.toml da raiz como referência. Sincronizar o manifesto de tests/support/dashboard e os dois Cargo.lock. O Studio lê a versão da raiz ao compilar e não precisa de ajuste. Os crates `aether-admin` e `aether-studio` ficam fixos em `0.1.0+1`, no formato do ADR 078, porque não identificam entrega. Verificar a CLI com `aether --version`, o dashboard direto e `aether dashboard`, inclusive em terminal compacto. Conservar revisão Git e identificação do lote separadas da versão.
 
 ## Organização de target/differential
 

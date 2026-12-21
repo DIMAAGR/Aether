@@ -1,11 +1,12 @@
 [package]
 name = "aether-dashboard"
-version = "0.10.18+95"
+version = "0.11.0+96"
 edition = "2024"
 rust-version = "1.89"
 publish = false
 
 [dependencies]
+aether-admin = { path = "../../../interfaces/admin" }
 libc = "0.2.191"
 ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
 crossterm = "0.28"

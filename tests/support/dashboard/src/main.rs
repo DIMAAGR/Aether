@@ -1,16 +1,17 @@
-mod commands;
 mod counter;
 mod details;
 mod images;
-mod journal;
 mod navigation;
-#[path = "../../../../src/release.rs"]
-mod release;
+mod palette;
+mod rows;
 mod sources;
 mod state;
 mod theme;
 mod views;
+mod wake;
 mod widgets;
+use aether_admin::{actions as commands, journal, release};
+use aether_admin::{format, watch::Watch};
 use crossterm::{
     event::{self, DisableMouseCapture},
     execute,
@@ -20,12 +21,34 @@ use ratatui::{Terminal, TerminalOptions, Viewport, backend::CrosstermBackend};
 use state::State;
 use std::{
     io::{self, IsTerminal, stdout},
+    os::fd::AsRawFd,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
+
+fn host(system: &mut sysinfo::System, again: bool) -> String {
+    system.refresh_cpu_usage();
+    system.refresh_memory();
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let free = disks
+        .iter()
+        .find(|d| d.mount_point() == std::path::Path::new("/"))
+        .map_or("—".into(), |d| format::bytes(d.available_space()));
+    // The first reading has no interval to average.
+    let cpu = if again {
+        format!("{:.0}%", system.global_cpu_usage())
+    } else {
+        "—".into()
+    };
+    format!(
+        "CPU do host  {cpu}\nMemória em uso  {} de {}\nDisco livre  {free}",
+        format::bytes(system.used_memory()),
+        format::bytes(system.total_memory())
+    )
+}
 
 struct Restore(bool);
 impl Drop for Restore {
@@ -101,7 +124,9 @@ fn main() -> io::Result<()> {
                 let suffix = n.strip_prefix("m05-suite-").unwrap_or(n);
                 let key = journal::discover()
                     .into_iter()
-                    .find(|k| k.rsplit('-').next() == Some(suffix))
+                    .find(|k| {
+                        k.rsplit('-').next() == Some(suffix) || k.rsplit('/').next() == Some(n)
+                    })
                     .ok_or_else(|| io::Error::other("campanha indisponível"))?;
                 if !journal::safe(
                     &std::path::Path::new(journal::ROOT)
@@ -139,6 +164,7 @@ fn main() -> io::Result<()> {
     s.inline = inline;
     s.compact = compact;
     s.select(tab);
+    s.acquire();
     if !stdout().is_terminal()
         || !io::stdin().is_terminal()
         || std::env::var("TERM").is_ok_and(|v| v == "dumb")
@@ -182,49 +208,59 @@ fn main() -> io::Result<()> {
             },
         },
     )?;
+    let mut wake = wake::Wake::new()?;
+    let mut files = None::<Watch>;
     let mut system = sysinfo::System::new();
-    let mut last = None;
-    let mut next = Instant::now();
+    let mut sampled = None;
+    s.acquire();
+    let mut last = Instant::now();
     let mut dirty = true;
     while !stop.load(Ordering::Relaxed) {
-        if Instant::now() >= next {
-            dirty |= s.refresh();
-            if last.is_none_or(|t: Instant| {
-                t.elapsed().as_secs() >= if s.run.exit.is_some() { 15 } else { 5 }
-            }) {
-                system.refresh_cpu_usage();
-                system.refresh_memory();
-                let disk = sysinfo::Disks::new_with_refreshed_list();
-                let free = disk
-                    .iter()
-                    .find(|d| d.mount_point() == std::path::Path::new("/"))
-                    .map(|d| format!("{:.1} GiB livres", d.available_space() as f64 / 1073741824.))
-                    .unwrap_or_else(|| "—".into());
-                let cpu = if last.is_some() {
-                    format!("{:.1}%", system.global_cpu_usage())
-                } else {
-                    "—".into()
-                };
-                s.host = format!(
-                    "Host · CPU {cpu} · GPU —\nRAM {:.1} GiB · {free}",
-                    system.used_memory() as f64 / 1073741824.
-                );
-                last = Some(Instant::now());
-                dirty = true;
-            }
-            next = Instant::now()
-                + Duration::from_millis(if s.run.exit.is_some() { 1000 } else { 350 });
+        let pause = if s.warming() { 1 } else { 5 };
+        if s.tab == state::OVERVIEW
+            && sampled.is_none_or(|t: Instant| {
+                t.elapsed()
+                    >= s.period()
+                        .unwrap_or_default()
+                        .max(Duration::from_secs(pause))
+            })
+        {
+            s.host = host(&mut system, sampled.is_some());
+            sampled = Some(Instant::now());
+            dirty = true;
         }
         if dirty {
             terminal.draw(|f| views::draw(f, &mut s))?;
             dirty = false
         }
-        if event::poll(next.saturating_duration_since(Instant::now()))? {
+        // Selecting a row or a tab changes the files that matter.
+        let paths = s.watched();
+        if files.as_ref().is_none_or(|w| !w.covers(&paths)) {
+            files = Some(Watch::new(&paths, wake.notifier()?)?);
+            // A change between the last read and the new watch is not lost.
+            dirty |= s.refresh();
+            last = Instant::now();
+            if dirty {
+                continue;
+            }
+        }
+        let period = s.period();
+        wake.wait(io::stdin().as_raw_fd(), period.map(|p| last + p))?;
+        dirty |= s.reap();
+        if wake.changed() {
+            dirty |= s.refresh();
+            last = Instant::now();
+        } else if period.is_some_and(|p| last.elapsed() >= p) {
+            dirty |= s.beat();
+            last = Instant::now();
+        }
+        while event::poll(Duration::ZERO)? {
             if !navigation::handle(&mut s, event::read()?) {
-                break;
+                return Ok(());
             }
             dirty = true;
         }
+        dirty |= s.acquire();
     }
     Ok(())
 }

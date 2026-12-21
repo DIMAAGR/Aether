@@ -1,0 +1,1117 @@
+//! Sessions reconstructed from the activation journal each run publishes.
+//!
+//! A live run writes under `activity-<id>.scratch/session`. With `-l` the
+//! directory is kept as `activity-<id>`, and the executor moves it into its
+//! case. Reading never starts, renews or delays a session.
+use crate::{
+    format, host,
+    journal::{ROOT, clean, id},
+    runs::{self, Run},
+    workspace::unix,
+};
+use serde_json::Value;
+use std::{
+    collections::HashMap,
+    fs::{self, File},
+    io::{self, Read},
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+
+const JOURNAL: &str = "activation.jsonl";
+const MAX_EVENTS: usize = 4096;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sample {
+    pub cpu_ms: f64,
+    pub footprint: u64,
+    pub resident: u64,
+    pub threads: u32,
+    pub idle_wakeups: u64,
+    pub interrupt_wakeups: u64,
+    pub mach_calls: u64,
+    pub unix_calls: u64,
+    pub switches: u64,
+    pub pageins: u64,
+    pub disk_read: u64,
+    pub disk_write: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub name: String,
+    pub ms: f64,
+    pub pid: Option<i32>,
+    pub code: Option<i64>,
+    pub sample: Option<Sample>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Worker {
+    pub name: String,
+    pub pid: i32,
+    /// Darwin start time. A PID alone never identifies a worker.
+    pub start: u64,
+    pub started: f64,
+    pub ended: Option<f64>,
+    pub code: Option<i64>,
+    /// The runtime samples workers in some regimes only.
+    pub last: Option<Sample>,
+}
+
+/// Worker that hosts the Activity of an app.
+pub const APP: &str = "activity-probe";
+
+/// Who answers the Android services of a session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Regime {
+    /// What `aether run` uses without `--regime`.
+    #[default]
+    SystemServer,
+    Hybrid,
+    QuickCore,
+}
+impl Regime {
+    pub const ALL: [Self; 3] = [Self::SystemServer, Self::Hybrid, Self::QuickCore];
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.name() == name)
+    }
+    /// Value of `--regime`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::SystemServer => "systemserver",
+            Self::Hybrid => "hybrid",
+            Self::QuickCore => "quickcore",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::SystemServer => "SystemServer",
+            Self::Hybrid => "Hybrid",
+            Self::QuickCore => "QuickCore",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum State {
+    Live,
+    Closing,
+    #[default]
+    Ended,
+    /// The journal stops before the withdrawal and no worker is left.
+    Interrupted,
+}
+
+/// Failure of a session whose journal proves one without naming it.
+pub const COLLECTED: &str = "The Core collected this session after a worker or a check failed.";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Session {
+    pub id: String,
+    pub path: PathBuf,
+    pub package: String,
+    /// `batch · case` for executor runs, empty for the public command.
+    pub origin: String,
+    pub started: u64,
+    pub events: Vec<Event>,
+    pub workers: Vec<Worker>,
+    pub state: State,
+    pub duration: f64,
+    /// Absent in records older than the choice of a regime.
+    pub regime: Option<Regime>,
+    /// Uptime clock at the first event, the zero of every `ms`.
+    pub origin_ns: u64,
+    /// What the supervisor recorded when the session did not end in order.
+    pub failure: Option<String>,
+}
+
+fn number(v: &Value, key: &str) -> u64 {
+    v[key].as_u64().unwrap_or(0)
+}
+
+fn sample(v: &Value) -> Option<Sample> {
+    v["threads"].as_u64()?;
+    let (n, d) = (
+        v["timebase"][0].as_f64().unwrap_or(1.),
+        v["timebase"][1].as_f64().unwrap_or(1.).max(1.),
+    );
+    let ticks = (number(v, "user_ticks") + number(v, "system_ticks")) as f64;
+    Some(Sample {
+        cpu_ms: ticks * n / d / 1e6,
+        footprint: number(v, "footprint_bytes"),
+        resident: number(v, "resident_bytes"),
+        threads: number(v, "threads") as u32,
+        idle_wakeups: number(v, "idle_wakeups"),
+        interrupt_wakeups: number(v, "interrupt_wakeups"),
+        mach_calls: number(v, "mach_calls"),
+        unix_calls: number(v, "unix_calls"),
+        switches: number(v, "switches"),
+        pageins: number(v, "pageins"),
+        disk_read: number(v, "disk_read"),
+        disk_write: number(v, "disk_write"),
+    })
+}
+
+/// `worker.<name>.<step>`, where the step itself can contain dots.
+pub fn worker_step(event: &str) -> Option<(&str, &str)> {
+    event.strip_prefix("worker.")?.split_once('.')
+}
+
+fn event(line: &str) -> Option<(Value, String, u64)> {
+    let v = serde_json::from_str::<Value>(line).ok()?;
+    let (name, at) = (clean(v["event"].as_str()?), v["monotonic_ns"].as_u64()?);
+    Some((v, name, at))
+}
+
+pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
+    let mut origin = None;
+    let mut events = Vec::new();
+    let mut workers: Vec<Worker> = Vec::new();
+    // Regimes that supervise only the Activity process name it differently.
+    let bare = !text.contains("\"worker.");
+    for line in text.lines().take(MAX_EVENTS) {
+        let Some((v, name, at)) = event(line) else {
+            continue;
+        };
+        let base = *origin.get_or_insert(at);
+        let ms = at.saturating_sub(base) as f64 / 1e6;
+        let pid = v["pid"].as_i64().map(|p| p as i32);
+        let code = v["returncode"].as_i64();
+        let taken = sample(&v);
+        if let Some((worker, step)) = worker_step(&name)
+            && let Some(pid) = pid
+        {
+            if step == "started" {
+                workers.push(Worker {
+                    name: worker.into(),
+                    pid,
+                    start: number(&v, "start_ticks"),
+                    started: ms,
+                    ended: None,
+                    code: None,
+                    last: None,
+                });
+            } else if step.ends_with("reaped")
+                && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
+            {
+                w.ended = Some(ms);
+                w.code = code;
+            }
+        }
+        if let (true, Some(pid)) = (bare, pid) {
+            if name == "activity.spawn" {
+                workers.push(Worker {
+                    name: APP.into(),
+                    pid,
+                    // The journal has no start time. See `Session::load`.
+                    start: 0,
+                    started: ms,
+                    ended: None,
+                    code: None,
+                    last: None,
+                });
+            } else if name == "activity.reaped"
+                && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
+            {
+                w.ended = Some(ms);
+                w.code = code;
+            }
+        }
+        if let (Some(pid), Some(s)) = (pid, &taken)
+            && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
+        {
+            w.last = Some(s.clone());
+        }
+        events.push(Event {
+            name,
+            ms,
+            pid,
+            code,
+            sample: taken,
+        });
+    }
+    (events, workers)
+}
+
+impl Session {
+    pub fn load(dir: &Path) -> Option<Self> {
+        let journal = dir.join(JOURNAL);
+        let meta = journal.symlink_metadata().ok()?;
+        if !meta.is_file() || meta.len() > 8 << 20 {
+            return None;
+        }
+        let text = fs::read_to_string(&journal).ok()?;
+        let (events, mut workers) = parse(&text);
+        let origin_ns = text.lines().find_map(event).map_or(0, |(_, _, at)| at);
+        for w in workers.iter_mut().filter(|w| w.start == 0) {
+            w.start = started(w.pid, origin_ns, w.started);
+        }
+        let last = events.last()?;
+        let duration = last.ms;
+        let ended = events
+            .iter()
+            .any(|e| e.name == "session.readiness.withdrawn" || e.name == "session.core.collected")
+            || (!workers.is_empty() && workers.iter().all(|w| w.ended.is_some()));
+        let stopping = events.iter().any(|e| e.name == "session.stop.requested");
+        let state = if ended {
+            State::Ended
+        } else if workers
+            .iter()
+            .any(|w| w.ended.is_none() && host::alive(w.pid, w.start))
+            || (workers.is_empty() && open(dir) && meta.modified().ok().is_some_and(recent))
+        {
+            if stopping {
+                State::Closing
+            } else {
+                State::Live
+            }
+        } else {
+            State::Interrupted
+        };
+        let seen = |name: &str| events.iter().any(|e| e.name == name);
+        // With supervised workers the Core writes this event only for a run
+        // that failed. A good one ends with its readiness withdrawn.
+        let refused = seen("session.core.collected")
+            && !seen("session.readiness.withdrawn")
+            && events.iter().any(|e| e.name.starts_with("worker."));
+        let failure = failure(dir).or_else(|| refused.then(|| COLLECTED.into()));
+        let (id, origin) = identity(dir)?;
+        Some(Self {
+            id,
+            path: dir.to_owned(),
+            package: package(dir, &workers),
+            origin,
+            started: meta.created().map(unix).unwrap_or(meta.ctime() as u64),
+            events,
+            workers,
+            state,
+            duration,
+            regime: regime(dir),
+            origin_ns,
+            failure,
+        })
+    }
+    /// Adds the processes of the run that owns this session. A journal of the
+    /// core-only regimes names one process, and the run has all of them.
+    pub fn adopt(&mut self, run: &crate::runs::Run) {
+        for p in &run.processes {
+            let own = |w: &Worker| w.pid == p.pid && (w.start == p.start || w.start == 0);
+            if !self.workers.iter().any(own) {
+                self.workers.push(Worker {
+                    name: p.name.clone(),
+                    pid: p.pid,
+                    start: p.start,
+                    started: (host::nanoseconds(p.start) as f64 - self.origin_ns as f64).max(0.)
+                        / 1e6,
+                    ended: None,
+                    code: None,
+                    last: None,
+                });
+            }
+        }
+        self.regime.get_or_insert(run.regime);
+        if self.package.is_empty() && run.target.contains('.') && !run.target.ends_with(".apk") {
+            self.package = run.target.clone();
+        }
+    }
+    pub fn at(&self, name: &str) -> Option<f64> {
+        self.events.iter().find(|e| e.name == name).map(|e| e.ms)
+    }
+    pub fn short(&self) -> &str {
+        &self.id[..self.id.len().min(8)]
+    }
+    /// Milliseconds so far. A quiet journal does not stop a live session.
+    pub fn elapsed(&self) -> f64 {
+        if self.is_live() {
+            let now = unix(std::time::SystemTime::now());
+            self.duration
+                .max(now.saturating_sub(self.started) as f64 * 1000.)
+        } else {
+            self.duration
+        }
+    }
+    pub fn is_live(&self) -> bool {
+        matches!(self.state, State::Live | State::Closing)
+    }
+    pub fn running(&self) -> impl Iterator<Item = &Worker> {
+        self.workers.iter().filter(|w| w.ended.is_none())
+    }
+    /// Sum of the last sample of each worker. Samples are not simultaneous.
+    /// Nothing when the runtime sampled no worker, which is not zero.
+    pub fn totals(&self) -> Option<Sample> {
+        self.workers.iter().find_map(|w| w.last.as_ref())?;
+        let mut t = Sample::default();
+        for s in self.workers.iter().filter_map(|w| w.last.as_ref()) {
+            t.cpu_ms += s.cpu_ms;
+            t.footprint += s.footprint;
+            t.resident += s.resident;
+            t.threads += s.threads;
+            t.idle_wakeups += s.idle_wakeups;
+            t.interrupt_wakeups += s.interrupt_wakeups;
+            t.mach_calls += s.mach_calls;
+            t.unix_calls += s.unix_calls;
+            t.switches += s.switches;
+            t.pageins += s.pageins;
+            t.disk_read += s.disk_read;
+            t.disk_write += s.disk_write;
+        }
+        Some(t)
+    }
+    /// Preparation sessions run the system without an application.
+    pub fn app(&self) -> String {
+        if self.package.is_empty() && self.workers.iter().any(|w| w.name == APP) {
+            "Opening app".into()
+        } else if self.package.is_empty() {
+            "System only".into()
+        } else {
+            app_name(&self.package)
+        }
+    }
+}
+
+/// Start time of the process a journal spawned at `ms`, or zero when the PID
+/// is gone or belongs to another process.
+fn started(pid: i32, origin_ns: u64, ms: f64) -> u64 {
+    let spawn = origin_ns as f64 + ms * 1e6;
+    host::started_ns(pid)
+        .filter(|(_, ns)| (*ns as f64 - spawn).abs() < 2e9)
+        .map_or(0, |(start, _)| start)
+}
+
+/// Only a scratch directory can belong to a session in progress. The runtime
+/// renames it when it keeps the record and removes it otherwise.
+fn open(dir: &Path) -> bool {
+    dir.iter()
+        .any(|p| p.to_str().is_some_and(|p| p.ends_with(".scratch")))
+}
+
+fn small(path: &Path, limit: u64) -> Option<String> {
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(limit)
+        .read_to_end(&mut text)
+        .ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
+fn regime(dir: &Path) -> Option<Regime> {
+    let v: Value = serde_json::from_str(&small(&dir.join("regime.json"), 1 << 18)?).ok()?;
+    Regime::parse(v["regime"].as_str()?)
+}
+
+fn failure(dir: &Path) -> Option<String> {
+    let text = small(&dir.join("supervision.stderr"), 4096)?;
+    let line = text.lines().find(|l| !l.trim().is_empty())?;
+    Some(
+        clean(line)
+            .replace("domínio: ", "domain: ")
+            .replace("apresentador: ", "presenter: "),
+    )
+}
+
+fn recent(t: std::time::SystemTime) -> bool {
+    t.elapsed().is_ok_and(|e| e.as_secs() < 120)
+}
+
+pub fn app_name(package: &str) -> String {
+    let stem = package.rsplit('.').next().unwrap_or("");
+    let mut c = stem.chars();
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_else(|| "Unidentified app".into())
+}
+
+fn identity(dir: &Path) -> Option<(String, String)> {
+    let mut parts: Vec<&str> = dir
+        .strip_prefix(ROOT)
+        .ok()?
+        .iter()
+        .filter_map(|p| p.to_str())
+        .collect();
+    if parts.last() == Some(&"session") {
+        parts.pop();
+    }
+    let name = parts.pop()?.trim_end_matches(".scratch");
+    let id = name.strip_prefix("activity-")?;
+    let origin = match parts[..] {
+        [.., batch, case] => format!("{} · {case}", batch.rsplit('-').next().unwrap_or(batch)),
+        [one] => one.to_string(),
+        [] => String::new(),
+    };
+    Some((id.into(), origin))
+}
+
+/// The Activity names its package in the worker's own output.
+///
+/// That output is buffered until the Activity ends. While it runs, the name
+/// comes from the registration of the same process with the memory daemon.
+fn package(dir: &Path, workers: &[Worker]) -> String {
+    let find = |file: &str, needle: &str| {
+        let mut text = String::new();
+        File::open(dir.join(file))
+            .ok()?
+            .take(65536)
+            .read_to_string(&mut text)
+            .ok()?;
+        text.lines()
+            .find_map(|l| {
+                let (_, p) = l.split_once(needle)?;
+                Some(clean(p.split('\'').next()?.trim()))
+            })
+            .filter(|p| p.contains('.') && !p.contains(' '))
+    };
+    find("activity-probe.stdout", "visual: observing ")
+        .or_else(|| find("activity-probe.stdout", "observing "))
+        .or_else(|| {
+            let w = workers.iter().rfind(|w| w.name == APP)?;
+            let text = fs::read_to_string(dir.join("lmkd.stderr")).ok()?;
+            registered(&text, w.pid)
+        })
+        .or_else(|| role(&small(&dir.join("authority.stderr"), 1 << 20)?))
+        .unwrap_or_default()
+}
+
+/// `lmkd: registered 'dev.example.app' (75778) at 0`
+fn registered(text: &str, pid: i32) -> Option<String> {
+    let end = format!("' ({pid})");
+    text.lines().rev().find_map(|l| {
+        let (_, rest) = l.split_once("registered '")?;
+        let name = rest.split_once(&end)?.0;
+        name.contains('.').then(|| clean(name))
+    })
+}
+
+/// The broker names a client of its own with a role and an app with its package.
+fn role(text: &str) -> Option<String> {
+    text.lines()
+        .filter(|l| l.starts_with("binder-interest ") || l.starts_with("binder-first "))
+        .filter_map(|l| l.split_once(" role=")?.1.split(' ').next())
+        .find(|r| r.contains('.'))
+        .map(clean)
+}
+
+fn subdirs(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect()
+}
+
+fn named(p: &Path, prefix: &str) -> bool {
+    p.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with(prefix))
+}
+
+/// Candidate directories, newest first. Only directory entries are read.
+pub fn discover(with_batches: bool) -> Vec<PathBuf> {
+    let root = Path::new(ROOT);
+    let mut found = Vec::new();
+    for dir in subdirs(root) {
+        if named(&dir, "activity-") {
+            let scratch = dir.extension().is_some_and(|e| e == "scratch");
+            found.push(if scratch { dir.join("session") } else { dir });
+        }
+    }
+    if with_batches {
+        for suite in subdirs(&root.join("suites")) {
+            for batch in subdirs(&suite) {
+                for case in subdirs(&batch) {
+                    found.extend(subdirs(&case).into_iter().filter(|d| named(d, "activity-")));
+                }
+            }
+        }
+    }
+    let mut dated: Vec<_> = found
+        .into_iter()
+        .filter_map(|p| Some((p.join(JOURNAL).metadata().ok()?.created().ok()?, p)))
+        .collect();
+    dated.sort_by(|a, b| b.cmp(a));
+    dated.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Directories of runs that started and have no journal yet. Watching them
+/// is how an interface notices the first event.
+pub fn opening() -> Vec<PathBuf> {
+    subdirs(Path::new(ROOT))
+        .into_iter()
+        .filter(|d| named(d, "activity-") && d.extension().is_some_and(|e| e == "scratch"))
+        .filter(|d| d.metadata().and_then(|m| m.modified()).is_ok_and(recent))
+        .flat_map(|d| [d.join("session"), d])
+        .filter(|d| d.is_dir() && !d.join(JOURNAL).exists())
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+pub struct Scan(pub fn() -> Vec<Run>);
+impl Default for Scan {
+    fn default() -> Self {
+        Self(runs::list)
+    }
+}
+
+/// Parsed sessions, reused while the journal has not changed.
+#[derive(Default)]
+pub struct Sessions {
+    cache: HashMap<PathBuf, (u64, Session)>,
+    dirs: Vec<PathBuf>,
+    /// Lists the runs of the host. Tests replace it, because another checkout
+    /// may be running an app at the same time.
+    pub scan: Scan,
+    pub items: Vec<Session>,
+    /// Runs in progress, with or without a session that can be read.
+    pub runs: Vec<Run>,
+}
+
+impl Sessions {
+    /// Returns whether anything visible changed.
+    pub fn refresh(&mut self, limit: usize) -> bool {
+        self.dirs = discover(true);
+        self.dirs.truncate(limit);
+        self.read()
+    }
+    /// The same without looking for new directories, for a timer. A file
+    /// event announces those, and walking every batch costs more than the rest.
+    pub fn beat(&mut self, limit: usize) -> bool {
+        let moved = self.dirs.iter().any(|d| !d.join(JOURNAL).exists());
+        if self.dirs.is_empty() || moved || self.unread().any(|r| !r.private) {
+            return self.refresh(limit);
+        }
+        self.read()
+    }
+    fn read(&mut self) -> bool {
+        let mut items = Vec::new();
+        let mut seen = HashMap::new();
+        let runs = (self.scan.0)();
+        for dir in self.dirs.clone() {
+            let len = dir.join(JOURNAL).metadata().map_or(0, |m| m.len());
+            let cached = self
+                .cache
+                .remove(&dir)
+                .filter(|(l, s)| *l == len && !s.is_live())
+                .map(|(_, s)| s);
+            let Some(s) = cached.or_else(|| Session::load(&dir)) else {
+                continue;
+            };
+            seen.insert(dir, (len, s.clone()));
+            items.extend(owned(s, &runs));
+        }
+        self.cache = seen;
+        let changed = items != self.items || runs != self.runs;
+        self.items = items;
+        self.runs = runs;
+        changed
+    }
+    /// Runs that no readable session describes: just started, private or
+    /// waiting for the first event.
+    pub fn unread(&self) -> impl Iterator<Item = &Run> {
+        self.runs
+            .iter()
+            .filter(|r| !self.live().any(|s| s.workers.iter().any(|w| r.owns(w))))
+    }
+    /// Run that owns a live session.
+    pub fn run(&self, s: &Session) -> Option<&Run> {
+        self.runs
+            .iter()
+            .find(|r| s.is_live() && s.workers.iter().any(|w| r.owns(w)))
+    }
+    pub fn live(&self) -> impl Iterator<Item = &Session> {
+        self.items.iter().filter(|s| s.is_live())
+    }
+}
+
+/// A live session with the processes of its run. A private run also writes its
+/// journal while it lasts, and that record is not shown.
+fn owned(mut s: Session, runs: &[Run]) -> Option<Session> {
+    if !s.is_live() || !open(&s.path) {
+        return Some(s);
+    }
+    match runs.iter().find(|r| s.workers.iter().any(|w| r.owns(w))) {
+        Some(r) if r.private => None,
+        Some(r) => {
+            s.adopt(r);
+            Some(s)
+        }
+        // Before its first process nothing tells which run it belongs to.
+        None => (!runs.iter().any(|r| r.private)).then_some(s),
+    }
+}
+
+/// Presentation receipts printed by the host presenter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Frames {
+    pub times: Vec<f64>,
+    pub dropped: usize,
+    pub first_frame_ms: Option<f64>,
+    pub window_prepare_ms: Option<f64>,
+    pub receipt_ms: Option<f64>,
+}
+
+impl Frames {
+    pub fn read(session: &Session) -> Self {
+        fs::read_to_string(session.path.join("preview.stdout"))
+            .map(|t| Self::parse(&t))
+            .unwrap_or_default()
+    }
+    pub fn parse(text: &str) -> Self {
+        let mut f = Self::default();
+        let after = |l: &str, key: &str| {
+            l.split_once(key)
+                .and_then(|(_, v)| v.split_whitespace().next()?.parse::<f64>().ok())
+        };
+        for l in text.lines().take(65536) {
+            if l.starts_with("presented=") {
+                f.times.extend(after(l, "time="));
+            } else if l.starts_with("drawable dropped") {
+                f.dropped += 1;
+            } else if l.starts_with("first_frame_ms=") {
+                f.first_frame_ms = after(l, "first_frame_ms=");
+            } else if l.starts_with("window_prepare_ms=") {
+                f.window_prepare_ms = after(l, "window_prepare_ms=");
+            } else if l.starts_with("displayed=") {
+                f.receipt_ms = after(l, "mean_receipt_to_display_ms=");
+            }
+        }
+        f
+    }
+    /// Intervals between consecutive receipts, in milliseconds.
+    pub fn intervals(&self) -> Vec<f64> {
+        self.times
+            .windows(2)
+            .map(|w| (w[1] - w[0]) * 1000.)
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    /// Clock of the host. The guest changes its own time zone during boot.
+    pub time: String,
+    /// Milliseconds since the epoch. Lines without a clock inherit it.
+    pub at: u64,
+    pub level: Level,
+    /// Worker, test case or interface that produced the line.
+    pub source: String,
+    pub pid: String,
+    pub tid: String,
+    pub tag: String,
+    pub text: String,
+    pub file: PathBuf,
+    pub number: usize,
+}
+
+/// Android threadtime format, with plain text as the fallback.
+pub fn line(source: &str, text: &str, file: &Path, number: usize) -> Line {
+    let mut l = Line {
+        time: String::new(),
+        at: 0,
+        level: Level::Info,
+        source: source.into(),
+        pid: String::new(),
+        tid: String::new(),
+        tag: String::new(),
+        text: String::new(),
+        file: file.into(),
+        number,
+    };
+    let mut rest = text;
+    let mut next = || {
+        rest = rest.trim_start();
+        let end = rest.find(' ').unwrap_or(rest.len());
+        let (word, tail) = rest.split_at(end);
+        rest = tail;
+        word
+    };
+    let (date, time, pid, tid, level) = (next(), next(), next(), next(), next());
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if date.len() == 5
+        && date.as_bytes()[2] == b'-'
+        && digits(pid)
+        && digits(tid)
+        && level.len() == 1
+    {
+        l.level = match level {
+            "E" | "F" => Level::Error,
+            "W" => Level::Warn,
+            _ => Level::Info,
+        };
+        l.time = clean(time);
+        l.pid = pid.into();
+        l.tid = tid.into();
+        let body = rest.trim_start();
+        let (tag, body) = body.split_once(": ").unwrap_or(("", body));
+        l.tag = clean(tag.trim());
+        l.text = clean(body);
+    } else {
+        l.text = redact(&clean(text));
+        let head = text
+            .get(..text.len().min(160))
+            .unwrap_or(text)
+            .to_lowercase();
+        l.level = if ["error", "failed", "exception", "traceback", "fatal"]
+            .iter()
+            .any(|w| head.contains(w))
+        {
+            Level::Error
+        } else if head.contains("warn") || head.starts_with("policy ") || head.contains("denied") {
+            Level::Warn
+        } else {
+            Level::Info
+        };
+    }
+    l.text = redact(&l.text);
+    l
+}
+
+/// Values that look like secrets never reach an interface.
+fn redact(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    for key in ["token=", "password=", "secret=", "authorization: "] {
+        if let Some(at) = lower.find(key)
+            && text.is_char_boundary(at + key.len())
+        {
+            let end = at + key.len();
+            let stop = text[end..].find(' ').map_or(text.len(), |n| end + n);
+            return format!("{}[redacted]{}", &text[..end], &text[stop..]);
+        }
+    }
+    text.into()
+}
+
+/// Milliseconds since midnight of `hh:mm:ss.mmm`.
+fn of_day(time: &str) -> Option<u64> {
+    let (clock, ms) = time.split_once('.').unwrap_or((time, "0"));
+    let mut p = clock.split(':').map(|n| n.parse::<u64>().ok());
+    let (h, m, s) = (p.next()??, p.next()??, p.next()??);
+    Some(((h * 60 + m) * 60 + s) * 1000 + ms.get(..3).unwrap_or(ms).parse::<u64>().ok()?)
+}
+
+/// Moment of a guest clock reading, given the previous line of the same file.
+/// The first lines use the zone of the host and the rest the zone of the guest.
+fn place(day: u64, last: u64, end: u64) -> u64 {
+    const DAY: i64 = 86_400_000;
+    const SLACK: i64 = 60_000;
+    const QUARTER: i64 = 900_000;
+    let (day, last, end) = (day as i64, last as i64, end as i64);
+    let host = of_day(&format::time(last as u64 / 1000))
+        .map_or(0, |h| h as i64 - last / 1000 * 1000 % DAY);
+    let found = [0, host]
+        .into_iter()
+        .flat_map(|zone| [-1, 0, 1].map(|n| (last / DAY + n) * DAY + day - zone))
+        .filter(|at| *at >= last - SLACK && *at <= end.saturating_add(SLACK))
+        .min();
+    // Any other zone is a whole number of quarters of an hour away.
+    found.unwrap_or_else(|| last - SLACK + (day - last + SLACK).rem_euclid(QUARTER)) as u64
+}
+
+/// Last `limit` lines of each worker of one session, in time order.
+pub fn logs(session: &Session, limit: usize) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut files: Vec<_> = fs::read_dir(&session.path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e == "stderr" || e == "stdout")
+                && p.symlink_metadata().is_ok_and(|m| m.is_file())
+        })
+        .collect();
+    files.sort();
+    for file in files {
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        if !id(&name) {
+            continue;
+        }
+        let end = file
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(unix)
+            .unwrap_or(u64::MAX / 2000);
+        let mut last = session.started * 1000;
+        lines.extend(tail(&file, &name, limit).into_iter().map(|mut l| {
+            if let Some(day) = of_day(&l.time) {
+                last = place(day, last, end * 1000);
+                l.time = format!("{}.{:03}", format::time(last / 1000), last % 1000);
+            }
+            l.at = last;
+            l
+        }));
+    }
+    lines.retain(|l| !l.text.is_empty());
+    // Stable, so the lines of one worker keep the order of their file.
+    lines.sort_by_key(|l| l.at);
+    lines
+}
+
+/// Bytes of a file that can hold the lines an interface keeps.
+const WINDOW: u64 = 1 << 20;
+
+/// Last `limit` lines that are not empty, with their number in the file.
+pub fn tail(file: &Path, source: &str, limit: usize) -> Vec<Line> {
+    let (first, bytes) = window(file).unwrap_or_default();
+    let lines: Vec<_> = bytes
+        .split(|b| *b == b'\n')
+        .enumerate()
+        .filter(|(_, raw)| !raw.is_empty())
+        .collect();
+    lines[lines.len().saturating_sub(limit)..]
+        .iter()
+        .map(|(n, raw)| line(source, &String::from_utf8_lossy(raw), file, first + n))
+        .collect()
+}
+
+/// End of the file and the number of its first whole line. What comes before
+/// is only counted, so a long log costs no allocation per line.
+fn window(file: &Path) -> io::Result<(usize, Vec<u8>)> {
+    let mut f = File::open(file)?;
+    let mut left = f.metadata()?.len().saturating_sub(WINDOW);
+    let cut = left > 0;
+    let mut number = 1;
+    let mut chunk = vec![0; if cut { 1 << 16 } else { 0 }];
+    while left > 0 {
+        let size = chunk.len().min(left as usize);
+        let n = f.read(&mut chunk[..size])?;
+        if n == 0 {
+            break;
+        }
+        number += chunk[..n].iter().filter(|b| **b == b'\n').count();
+        left -= n as u64;
+    }
+    let mut bytes = Vec::new();
+    f.take(2 * WINDOW).read_to_end(&mut bytes)?;
+    if cut {
+        // The window starts inside a line.
+        let end = bytes.iter().position(|b| *b == b'\n').unwrap_or(0);
+        bytes.drain(..=end.min(bytes.len().saturating_sub(1)));
+        number += 1;
+    }
+    Ok((number, bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tail_numbers_lines_of_a_long_file() {
+        let path = std::env::temp_dir().join(format!("aether-tail-{}", std::process::id()));
+        let mut text: String = (1..=90_000).map(|n| format!("plain line {n}\n")).collect();
+        text += "\nlast";
+        assert!(text.len() as u64 > WINDOW);
+        fs::write(&path, &text).unwrap();
+        let lines = tail(&path, "x", 3);
+        let seen: Vec<_> = lines.iter().map(|l| (l.number, l.text.as_str())).collect();
+        assert_eq!(
+            seen,
+            [
+                (89_999, "plain line 89999"),
+                (90_000, "plain line 90000"),
+                (90_002, "last")
+            ]
+        );
+        fs::write(&path, "a\nb\n").unwrap();
+        assert_eq!(tail(&path, "x", 9)[1].number, 2);
+        fs::remove_file(&path).unwrap();
+        assert!(tail(&path, "x", 9).is_empty());
+    }
+
+    const JOURNAL: &str = r#"{"event":"session.prepare","monotonic_ns":1000000}
+{"event":"worker.vold.started","monotonic_ns":3000000,"pid":7,"timebase":[125,3],"user_ticks":24,"system_ticks":0,"threads":2,"footprint_bytes":10,"start_ticks":99}
+bad
+{"event":"worker.vold.before_cleanup","monotonic_ns":5000000,"pid":7,"returncode":-15}
+{"event":"worker.vold.already_exited.reaped","monotonic_ns":6000000,"pid":7,"returncode":-15}
+"#;
+
+    #[test]
+    fn workers_follow_the_journal() {
+        let (events, workers) = parse(JOURNAL);
+        assert_eq!(events.len(), 4);
+        assert_eq!(workers.len(), 1);
+        let w = &workers[0];
+        assert_eq!((w.name.as_str(), w.pid, w.start), ("vold", 7, 99));
+        assert_eq!((w.started, w.ended, w.code), (2., Some(5.), Some(-15)));
+        assert!((w.last.as_ref().unwrap().cpu_ms - 0.001).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_core_only_journal_still_has_its_app() {
+        let text = r#"{"event":"activity.spawn","monotonic_ns":75403494862041,"pid":17664}
+{"event":"activity.reaped","monotonic_ns":75403994862041,"pid":17664}
+{"event":"session.core.collected","monotonic_ns":75404494862041}"#;
+        let (_, w) = parse(text);
+        assert_eq!(
+            (w.len(), w[0].name.as_str(), w[0].ended),
+            (1, APP, Some(500.))
+        );
+        let s = Session {
+            workers: w,
+            ..Default::default()
+        };
+        assert_eq!(s.totals(), None, "no sample is not zero");
+        // A journal with supervised workers names the Activity by itself.
+        let (_, w) = parse(&format!("{JOURNAL}{text}"));
+        assert!(w.iter().all(|w| w.name == "vold"));
+    }
+
+    #[test]
+    fn only_the_spawned_process_counts_as_alive() {
+        let pid = std::process::id() as i32;
+        let (start, ns) = host::started_ns(pid).unwrap();
+        assert_eq!(started(pid, ns, 1.), start);
+        assert_eq!(started(pid, ns + 60_000_000_000, 0.), 0);
+        assert_eq!(started(-1, ns, 0.), 0);
+    }
+
+    fn live(path: &str, pid: i32) -> Session {
+        Session {
+            path: path.into(),
+            state: State::Live,
+            workers: vec![Worker {
+                name: APP.into(),
+                pid,
+                start: 5,
+                started: 0.,
+                ended: None,
+                code: None,
+                last: None,
+            }],
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn a_private_run_hides_the_record_it_is_writing() {
+        let process = |name: &str, pid| crate::runs::Process {
+            name: name.into(),
+            pid,
+            start: 5,
+        };
+        let run = |private| Run {
+            pid: 8,
+            start: 5,
+            at: 0,
+            target: "org.a.calc".into(),
+            regime: Regime::QuickCore,
+            bench: false,
+            private,
+            processes: vec![process("aether", 8), process(APP, 9)],
+        };
+        let path = "target/differential/activity-a.scratch/session";
+        assert_eq!(owned(live(path, 9), &[run(true)]), None);
+        assert_eq!(owned(live(path, 77), &[run(true)]), None, "not known yet");
+        assert!(owned(live("target/differential/activity-a", 77), &[run(true)]).is_some());
+        let s = owned(live(path, 9), &[run(false)]).unwrap();
+        assert_eq!(s.workers.len(), 2);
+        assert_eq!(
+            (s.package.as_str(), s.regime),
+            ("org.a.calc", Some(Regime::QuickCore))
+        );
+    }
+
+    #[test]
+    fn the_broker_names_the_app_with_its_package() {
+        let text = "binder-interest us=1 pid=2 role=quickcore_activity name=vold code=2\nbinder-first us=1 pid=3 role=org.fossify.math name=activity code=25\n";
+        assert_eq!(role(text).as_deref(), Some("org.fossify.math"));
+        assert_eq!(role("binder-offer us=1 pid=2 name=a.b\n"), None);
+    }
+
+    #[test]
+    fn frames_use_receipts() {
+        let f = Frames::parse(
+            "first_frame_ms=50.5\ndrawable dropped frame=1\npresented=1 time=10.0\npresented=2 time=10.5\ndisplayed=2 mean_map_ms=0.1 mean_receipt_to_display_ms=34.5\n",
+        );
+        assert_eq!(f.intervals(), [500.]);
+        assert_eq!(
+            (f.dropped, f.first_frame_ms, f.receipt_ms),
+            (1, Some(50.5), Some(34.5))
+        );
+    }
+
+    #[test]
+    fn threadtime_and_plain_lines() {
+        let p = Path::new("x");
+        let l = line(
+            "managed",
+            "12-17 11:55:54.424 70377 70380 W art-launch: no: page",
+            p,
+            3,
+        );
+        assert_eq!(
+            (l.level, l.tid.as_str(), l.tag.as_str()),
+            (Level::Warn, "70380", "art-launch")
+        );
+        assert_eq!(l.text, "no: page");
+        assert_eq!(
+            line("x", "request failed token=abc next", p, 1).text,
+            "request failed token=[redacted] next"
+        );
+        assert_eq!(line("x", "ready", p, 1).level, Level::Info);
+    }
+
+    #[test]
+    fn guest_zone_changes_do_not_move_a_line() {
+        // 2026-12-17 12:14:10 UTC, whatever the zone of the host.
+        let start = 1_797_509_650_000;
+        let end = start + 40_000;
+        let utc = of_day("12:14:13.201").unwrap();
+        assert_eq!(place(utc, start, end), start + 3_201);
+        let host = of_day(&format::time(start / 1000 + 4)).unwrap();
+        assert_eq!(place(host, start + 3_201, end), start + 4_000);
+        // A third zone, 45 minutes past the hour.
+        assert_eq!(
+            place(of_day("17:59:20.500").unwrap(), start, end),
+            start + 10_500
+        );
+        // Midnight in between.
+        let late = 1_797_551_990_000;
+        assert_eq!(
+            place(of_day("00:00:05").unwrap(), late, late + 60_000),
+            late + 15_000
+        );
+        assert_eq!(of_day("—"), None);
+    }
+
+    #[test]
+    fn a_live_app_is_named_by_its_own_registration() {
+        let text = "lmkd: registered 'system' (7) at -900\nlmkd: registered 'dev.aether.probes.counter' (8) at 0\n";
+        assert_eq!(
+            registered(text, 8).as_deref(),
+            Some("dev.aether.probes.counter")
+        );
+        assert_eq!((registered(text, 7), registered(text, 9)), (None, None));
+    }
+
+    #[test]
+    fn identity_of_live_kept_and_batch_sessions() {
+        let root = Path::new(ROOT);
+        assert_eq!(
+            identity(&root.join("activity-ab.scratch/session")),
+            Some(("ab".into(), "".into()))
+        );
+        assert_eq!(
+            identity(&root.join("activity-ab")),
+            Some(("ab".into(), "".into()))
+        );
+        assert_eq!(
+            identity(&root.join("suites/m06/20261217-fc59/v6-public/activity-ab")),
+            Some(("ab".into(), "fc59 · v6-public".into()))
+        );
+        assert_eq!(app_name("dev.aether.probes.counter"), "Counter");
+    }
+}
