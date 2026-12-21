@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **G11.13i implementada em C**. [Duas vistas delimitadas do hit buffer](../../tasks/evidencias/169/hibrido-g11.md). 6/6 controles locais e 842/26 no lote com AET062 3D, Clippy ambos. Próxima referência gerenciada no build95. G11.16a ainda aguardando apresentação; não inferir equivalência. AET062 referência API35 6/6 para bibliotecas opcionais, identidade parada física conferida em 3D.
+
 21/12 · **G10.2 verificada, releitura fatal de 19/12** [evidência](../../tasks/evidencias/169/operacoes-g10.md#verificação-da-descoberta-com-roteiro-21122026). A recontagem do lote b195eeb885 é idêntica. Entre as 12 fachadas, a calculadora com roteiro só chama audio 182 e 51. As 17 sessões citadas nos registros de 19/12 têm 7 ou 8 exceções não capturadas: AET-171 passo 3 reaberto e registros da AET-170 corrigidos. G10.2 segue aberta, à espera de um app que chame as outras 11.
 
 21/12 · **G11.13i** [nova referência](../../tasks/evidencias/169/hibrido-g11.md) 000218.zBTBTkkd. Build94 mapeia lite.lexicon.deleted, depois mmap de header do lite.hb recusado, SIGSEGV do PID38101, installer DeadObject; G11.16a ainda bloqueada antes da Activity. Plano de duas vistas (header24/dados offset PAGE) e limite raiz r1. Próximo recorte local. AET062 prova biblioteca opcional: fixture positiva e negativos seletivos, OpenCalc instalado inativo, launcher recusa. Agente executa referência Android própria.

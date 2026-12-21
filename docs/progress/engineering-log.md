@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Icing lite hit buffer views (21/12/2026)
+
+[Stage C evidence](../../tasks/evidencias/169/hibrido-g11.md) records the actual build94 null dereference and the existing AppSearch lease's bounded header/data mappings. Six local index controls passed; 842 unit tests passed, 26 ignored, both Clippy profiles passed with AET-062 3D. Managed reference collection remains pending.
+
 - **21 Dec · AET-062 3D.** Stopped installation verification retains the verified APK descriptor together with its sealed state under the volume lease. Physical identity checks passed for replacement and independent volume controls. Combined batch 842 passed, 26 ignored, both Clippy profiles passed (`000815.KMlIdeit`, `000817.CGYLYLwA`, `000829.D44zC6pr`). CLI reauthentication proof pending build 95. [Implementation and validation plan](../../tasks/evidencias/062/prova-instalada-plano.md).
 
 - **21 Dec · AET-062 Android reference.** Same signed own APKs on the checked AVD, 6/6 (`000429.waY1lUO0`), stopped optional-absent installation without additional library files, required refusals, and present optional JAR resolved only on Android. All fixtures removed, AVD stopped; initial separate-session AVD check failure retained. [Differential evidence](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md#referência-android--21122026).

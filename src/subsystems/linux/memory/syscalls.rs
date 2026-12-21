@@ -111,26 +111,37 @@ impl AddressSpace {
                     if flags != MAP_SHARED || prot != PROT_READ | PROT_WRITE {
                         return Ok(-EACCES);
                     }
-                    let backed = match pin.format {
-                        IndexFormat::EmptyIcingHeader => 0,
-                        IndexFormat::IcingArray { backed, .. } => backed,
-                        _ => pin.end,
+                    let (backed, end) = match pin.format {
+                        IndexFormat::EmptyIcingHeader => {
+                            if offset != 0 || len != pin.end {
+                                return Ok(-EINVAL);
+                            }
+                            (0, pin.end)
+                        }
+                        IndexFormat::IcingArray {
+                            backed,
+                            requested,
+                            offset: data_offset,
+                            header,
+                            ..
+                        } => {
+                            if offset == data_offset && len == requested {
+                                (backed, pin.end)
+                            } else if offset == 0 && header == Some(len) {
+                                (data_offset, data_offset)
+                            } else {
+                                return Ok(-EINVAL);
+                            }
+                        }
+                        _ => (pin.end, pin.end),
                     };
-                    let pending = backed < pin.end;
-                    let exact = match pin.format {
-                        IndexFormat::IcingArray { requested, .. } => Some(requested),
-                        _ if pending => Some(pin.end),
-                        _ => None,
-                    };
-                    if exact.is_some_and(|expected| offset != 0 || len != expected) {
-                        return Ok(-EINVAL);
-                    }
+                    let pending = backed < end;
                     // SQLite maps its WAL index one region at a time.
                     if (pin.format == IndexFormat::Wal
                         && (offset % super::RECOVERY_INDEX_BYTES != 0
                             || len != super::RECOVERY_INDEX_BYTES))
                         || len == 0
-                        || offset.checked_add(len).is_none_or(|end| end > pin.end)
+                        || offset.checked_add(len).is_none_or(|limit| limit > end)
                     {
                         return Ok(-EINVAL);
                     }

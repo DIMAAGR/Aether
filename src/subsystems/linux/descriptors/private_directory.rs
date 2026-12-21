@@ -1916,6 +1916,117 @@ mod module_state_tests {
     }
 
     #[test]
+    fn search_index_hit_buffer_pins_header_and_offset_data() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        const DIRECTORY: &str = "system_ce/0/appsearch/icing/index_dir/idx";
+        const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
+        const HEADER: u64 = 24;
+        const DATA: u64 = 4_456_404;
+        const MAPPED: u64 = DATA.next_multiple_of(PAGE);
+        const FIRST_GROW: u64 = 147_456;
+        const MAX_FILE: u64 = 4_571_136;
+        let (root, mut table, _) = search_volume_for(DIRECTORY);
+        let mut space = AddressSpace::new();
+        let open = |table: &mut Descriptors, name: &str| {
+            let path = format!("/data/{DIRECTORY}/{name}");
+            let fd = table
+                .volume_open(path.as_bytes(), 0x42, 0o600)
+                .unwrap()
+                .unwrap();
+            assert!(fd >= 3);
+            fd as i32
+        };
+        let map = |space: &mut AddressSpace, table: &mut Descriptors, fd: i32, length, offset| {
+            space
+                .map([0, length, 3, 1, fd as u64, offset], |n| {
+                    table.mapping_source(n)
+                })
+                .unwrap()
+        };
+        let fd = open(&mut table, "lite.hb");
+        assert!(table.recovery_mapping(fd).is_none());
+        table.grant_search_index().unwrap();
+        assert!(table.recovery_mapping(fd).is_none());
+        assert_eq!(table.volume_truncate(fd, PAGE as i64), Some(0));
+        let other = open(&mut table, "lite.hb.other");
+        assert_eq!(table.volume_truncate(other, PAGE as i64), Some(0));
+        assert!(table.recovery_mapping(other).is_none());
+        assert_eq!(table.close(other), 0);
+
+        for (length, offset) in [(HEADER + 1, 0), (DATA, 0), (HEADER, PAGE), (DATA, 2 * PAGE)] {
+            assert_eq!(map(&mut space, &mut table, fd, length, offset), -22);
+        }
+        let header = map(&mut space, &mut table, fd, HEADER, 0);
+        let data = map(&mut space, &mut table, fd, DATA, PAGE);
+        assert!(header > 0 && data > 0);
+        let (header, data) = (header as u64, data as u64);
+        assert_eq!(table.close(fd), 0);
+        assert!(
+            space
+                .accessible(header as usize, HEADER as usize, true)
+                .unwrap()
+        );
+        assert!(!space.accessible(data as usize, 1, true).unwrap());
+        // SAFETY: this scratch header is backed and exclusively held by the test.
+        assert!(unsafe { copy::write(header as usize, b"head") });
+        assert_eq!(space.msync_probe([header, HEADER, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(space.msync_probe([data, 1, 4, 0, 0, 0]), Ok(-22));
+
+        let fd = open(&mut table, "lite.hb");
+        let key = table.resized_search_array(fd).unwrap();
+        assert_eq!(table.volume_truncate(fd, 0), Some(-16));
+        assert_eq!(table.volume_truncate(fd, (PAGE + 1) as i64), Some(-16));
+        assert_eq!(table.volume_truncate(fd, FIRST_GROW as i64), Some(0));
+        space.materialize_array(key, FIRST_GROW).unwrap();
+        let prefix = FIRST_GROW - PAGE;
+        assert!(
+            space
+                .accessible(data as usize, prefix as usize, true)
+                .unwrap()
+        );
+        assert!(!space.accessible((data + prefix) as usize, 1, true).unwrap());
+        // SAFETY: the first growth has provided complete pages for this view.
+        assert!(unsafe { copy::write(data as usize, b"hits") });
+        assert_eq!(space.msync_probe([data, prefix, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(
+            space.msync_probe([data, prefix + PAGE, 4, 0, 0, 0]),
+            Ok(-22)
+        );
+        assert_eq!(
+            table.volume_truncate(fd, (MAX_FILE + PAGE) as i64),
+            Some(-16)
+        );
+        assert_eq!(table.volume_truncate(fd, MAX_FILE as i64), Some(0));
+        space.materialize_array(key, MAX_FILE).unwrap();
+        assert!(
+            space
+                .accessible(data as usize, MAPPED as usize, true)
+                .unwrap()
+        );
+        assert_eq!(space.msync_probe([data, MAPPED, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(
+            space.msync_probe([data, MAPPED + PAGE, 4, 0, 0, 0]),
+            Ok(-12)
+        );
+
+        let reopened = map(&mut space, &mut table, fd, DATA, PAGE);
+        assert!(reopened > 0);
+        let mut value = [0; 4];
+        assert!(copy::read(reopened as usize, &mut value));
+        assert_eq!(&value, b"hits");
+        assert!(copy::read(header as usize, &mut value));
+        assert_eq!(&value, b"head");
+        assert_eq!(space.munmap([data, MAPPED, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([reopened as u64, MAPPED, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(fd, PAGE as i64), Some(-16));
+        assert_eq!(space.munmap([header, HEADER, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(fd, 0), Some(0));
+        assert_eq!(table.close(fd), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn search_index_grows_from_the_end_and_reopens_both_views() {
         use crate::platforms::memory::copy;
         use crate::subsystems::linux::memory::AddressSpace;
