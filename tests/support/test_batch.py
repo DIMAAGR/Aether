@@ -15,7 +15,8 @@ class Storage(unittest.TestCase):
             root = Path(folder).resolve()
             paths = []
             for i in range(13):
-                path = store.destination(root, "m06" if i % 2 else "m05", f"{i:010x}")
+                group = ("m05", "m06", "aet-169")[i % 3]
+                path = store.destination(root, group, f"{i:010x}")
                 path.mkdir()
                 paths.append(path)
                 if i == 1:
@@ -36,6 +37,8 @@ class Storage(unittest.TestCase):
             store.prune(root)
             self.assertTrue(paths[0].exists() and paths[1].exists() and other.exists())
             self.assertEqual(len(store.runs(root)), 13)
+            self.assertFalse(paths[2].exists())  # oldest eligible AET-169 run
+            self.assertTrue(paths[11].exists())
             self.assertEqual(store.failures(root), ["v6-counter"])
             (paths[-1] / "results.jsonl").write_text('{"name":"v6-input","status":"APPROVED"}\n')
             self.assertEqual(store.failures(root), [])
@@ -48,18 +51,23 @@ class Storage(unittest.TestCase):
             case.mkdir(parents=True)
             (batch / "events.jsonl").write_text('{"done":true}\n')
             (batch / "results.jsonl").write_text('{"name":"v6-counter","component":"M06"}\n')
-            for i in range(2):
+            terminal = {1: "session.readiness.withdrawn", 2: "session.core.collected"}
+            for i in range(4):
                 session = root / ("activity-" + str(i)*32)
                 session.mkdir()
+                # 3: a failed adapter stopped before any terminal record.
+                event = terminal.get(i, "manager.ready")
                 if i:
-                    (session / "activation.jsonl").write_text('{"event":"session.readiness.withdrawn"}\n')
+                    (session / "activation.jsonl").write_text('{"event":"%s"}\n' % event)
                 with (case / "stdout.log").open("a") as out:
                     print("evidência", session, file=out)
             store.migrate(root)
             new, = store.runs(root)
             self.assertEqual(new.parent.name, "m06")
-            self.assertTrue((new / case.name / session.name).is_dir())
-            self.assertTrue((root / ("activity-" + "0"*32)).is_dir())
+            for i in (1, 2):
+                self.assertTrue((new / case.name / ("activity-" + str(i)*32)).is_dir())
+            for i in (0, 3):
+                self.assertTrue((root / ("activity-" + str(i)*32)).is_dir())
             self.assertFalse(batch.exists())
 
     def test_symlink_root_rejected(self):
@@ -84,6 +92,118 @@ class Batch(unittest.TestCase):
             rows = [json.loads(s) for s in (root / "results.jsonl").read_text().splitlines()]
             self.assertEqual({r["name"]: r["status"] for r in rows},
                              {"policy": "BLOCKED", "app": "BLOCKED", "local": "APPROVED"})
+
+    def test_a_failure_under_a_locked_screen_is_blocked_not_failed(self):
+        def presented(locked):
+            def action(path):
+                (path / "activity-1").mkdir(parents=True)
+                lines = ("screen_locked=1\n" if locked else "") + "presentation failed or revoked at 608\n"
+                (path / "activity-1/preview.stdout").write_text(lines)
+                raise RuntimeError("Visual preview input revoked")
+            return action
+
+        def uncollected(path):
+            # Before suite_store moves it, the session lives where the CLI printed it.
+            session = path.parent / "work" / ("activity-" + "a" * 32)
+            session.mkdir(parents=True)
+            (session / "preview.stdout").write_text("screen_locked=1\n")
+            (path / "case").mkdir(parents=True)
+            (path / "case/stdout.log").write_text(f"evidência {session}\n")
+            raise RuntimeError("exit 3")
+
+        def refused(path):
+            path.mkdir(parents=True)
+            (path / "stderr.log").write_text(
+                "aether run: revoked (presentation failed or revoked at 608) (macOS screen locked)\n"
+                "run: failed to fill whole buffer\n")
+            raise RuntimeError("exit 3")
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("locked", "A", "one", presented(True)),
+                     Case("visible", "B", "two", presented(False)),
+                     Case("named", "C", "four", uncollected),
+                     Case("stderr", "D", "five", refused)],
+                    [Case("after", "A", "three", lambda p: self.fail(), ("locked",))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = [json.loads(line) for line in (root / "results.jsonl").read_text().splitlines()]
+            self.assertEqual({r["name"]: r["status"] for r in rows},
+                             dict(locked="BLOCKED", visible="FAILED", named="BLOCKED", stderr="BLOCKED", after="BLOCKED"))
+
+    def test_fatal_log_fails_a_positive_case_with_the_expected_exit(self):
+        def session(lines, name="managed.stderr"):
+            def action(path):
+                folder = path / "aet-030-window-manager-verified-0"
+                folder.mkdir(parents=True)
+                (folder / name).write_text(lines)
+            return action
+
+        abort = "12-19 02:14:52 1 1 I ActivityManager: has died\nlinux: SIGABRT thread=Thread-12\n"
+        jni = "JNI DETECTED ERROR IN APPLICATION: fid == null\n"
+        fatal_log = "12-19 02:00:07.773 77800   160 F android.os.Debug: Check failed\n"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("masked", "A", "SIGTERM won the race", session(abort)),
+                     Case("jni", "A", "JNI", session(jni, "stderr.log")),
+                     Case("fatal", "A", "F level", session(fatal_log, "system.stderr")),
+                     Case("control", "B", "negative control", session(abort), expects=("SIGABRT",)),
+                     Case("clean", "C", "no fatal", session("12-19 02:00:07.773 1 1 E tag: error only\n"))],
+                    [Case("after", "A", "dependent", lambda p: None, ("masked",))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = {r["name"]: r for r in map(json.loads, (root / "results.jsonl").read_text().splitlines())}
+            self.assertEqual({n: r["status"] for n, r in rows.items()},
+                             dict(masked="FAILED", jni="FAILED", fatal="FAILED", control="APPROVED",
+                                  clean="APPROVED", after="BLOCKED"))
+            self.assertEqual(rows["masked"]["reason"], "falha fatal mascarada: SIGABRT")
+            self.assertEqual(rows["fatal"]["reason"], "falha fatal mascarada: log fatal do Android")
+            log = (root / "masked.log").read_text()
+            self.assertIn("managed.stderr:2", log)
+            self.assertNotIn("Thread-12", log)
+
+    def test_an_uncaught_java_thread_exception_is_a_masked_fatal(self):
+        dead = ('Exception in thread "batterystats-handler" java.lang.UnsatisfiedLinkError: '
+                "No implementation found for boolean nativeIsSupportedFeature()\n")
+        quoted = 'I tag: message mentions Exception in thread "x" mid-line\n'
+        def session(lines):
+            def action(path):
+                path.mkdir(parents=True, exist_ok=True)
+                (path / "server.stderr").write_text(lines)
+            return action
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("dead", "A", "handler died", session(dead)),
+                     Case("quoted", "A", "mention only", session(quoted))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = {r["name"]: r for r in map(json.loads, (root / "results.jsonl").read_text().splitlines())}
+            self.assertEqual(rows["dead"]["reason"], "falha fatal mascarada: exceção não capturada")
+            self.assertEqual(rows["quoted"]["status"], "APPROVED")
+
+    def test_a_lab_session_named_relative_to_the_checkout_is_scanned(self):
+        import batch
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            lab = root / "target/differential/aet-030-window-manager-verified-0123abcd"
+            lab.mkdir(parents=True)
+            (lab / "managed.stderr").write_text('Exception in thread "x" java.lang.Error\n')
+            case = root / "batch/reopen"
+            case.mkdir(parents=True)
+            (case / "stdout.log").write_text(
+                "target/differential/aet-030-window-manager-verified-0123abcd\n"
+                "target/differential/aet-030-window-manager-verified-ffffffff\n")
+            self.assertEqual(batch.sessions(case, root), [case, lab])
+            original = batch.ROOT
+            batch.ROOT = root
+            try:
+                found = batch.fatal(case)
+            finally:
+                batch.ROOT = original
+            self.assertEqual([(label, stream.name, number) for label, stream, number in found],
+                             [("exceção não capturada", "managed.stderr", 1)])
+
+    def test_an_unknown_expected_fatal_category_never_starts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                run([[Case("x", "A", "a", lambda p: None, expects=("crash",))]], Path(folder) / "run")
 
     def test_failure_blocks_only_dependents(self):
         barrier = threading.Barrier(2, timeout=5)

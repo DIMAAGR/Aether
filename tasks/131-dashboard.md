@@ -9,6 +9,19 @@
 - Sem enfraquecer admissão, supervisão, dependências ou isolamento.
 - Medir impacto em repouso e no benchmark. Validar integração, Clippy e M00.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 6/8 concluídas.
+
+- [x] S1. Seis abas adaptativas com dados verificáveis, histórico, filtros e comandos (16/12, Rust 4/4, Clippy).
+- [x] S2. Journal incremental, logs limitados, restauração em terminal e reconexão sem controlar a sessão (PTY de 16/12).
+- [x] S3. Visibilidade por critério na aba Tasks (16/12).
+- [x] S4. Versão e build pelo ADR 078.
+- [x] S5. Atualização ao vivo dos testes (0.6.1+3) e lista de testes internos em Detalhes (0.6.2+5, build 8).
+- [x] S6. Integração, Clippy e M00 do recorte de 16/12 (4eae237a12, 397 testes Rust).
+- [ ] S7. Ensaio prolongado em repouso e repetição contrabalanceada do impacto no benchmark.
+- [ ] S8. Integração, Clippy e M00 repetidos no encerramento, sem enfraquecer admissão, supervisão ou isolamento.
+
 ## Uso no checkout
 
 ```sh
@@ -74,3 +87,19 @@ Sobre 5be65da, macOS 27.0 arm64, rustc 1.100.1. Clippy 110653.0nvEb2Vg, 13/13 Ru
 0.6.2+5, macOS 27 arm64, Rust 1.100.1. 14/14 em 113536.Aav8Eq6U e Clippy em 113539.LURhseXb. PTY 146×36 em 113559.pGy4dBqr recebeu dois filhos sem evento do caso pai. Em 113633.fXEmCzGB o terminal real renderizou 390 testes no caso 28 de 6bc88f927a e 380 etapas de cinco sessões no 45 de fc594ea453. Enter ou Tab entra em Detalhes. Setas, PgUp/PgDn, Home e End percorrem a lista, i abre o histórico e Esc volta. Sem registros individuais preserva o texto original. Eventos de sessão só para v6-public e v6-temporary. A lista é limitada a 8192 testes ou 1638 eventos por sessão, com + em caso de corte.
 
 No build 8 o cabeçalho de Tests conta os casos do lote sem os agrupadores. Regressão 14/14 em 114824.qxTGyUah, Clippy 114825.sVAE93XD e PTY 114826.i2GqPxdd.
+
+### Sincronização com o build 55
+
+19/12/2026 · Em `05d30f4e` a CLI era 55, o manifesto e lock do painel 52 e o executável local 51. O PTY já acompanhava eventos (221145.n7BDMCn4), mas `sources::dashboard_tracks_runtime` falhou em 221153.oA8Um0rI. Sincronizados os dois arquivos do painel com o build existente conforme ADR 078. Nenhuma versão nova do runtime.
+
+macOS 27 ARM64, Rust 1.100.1, comandos com `--release --locked --manifest-path tests/support/dashboard/Cargo.toml --target-dir target`. `cargo test` 13 + 16 aprovados (221207.dpjWeJIH), Clippy com `--all-targets -- -D warnings` limpo (221213.JGN8lmp4), build (221214.SlPP9nJU). Direto e via CLI com `--version` mostram 0.6.4 build 55 (221217.mSbSbIRy e 221217.P7n3E5Ni). `python3 tests/support/dashboard/terminal_test.py d7801eed0a` passou em janela normal, compacta e inline, incluindo atualização ao vivo sintética e saída (221217.sato6WRd). Evidências em `~/.local/share/aether-context-tools/logs/run-20261219-<id>`, umask 022 restaurada.
+
+O dashboard e o Studio descobrem lotes por `events.jsonl`. O último disponível era d7801eed0a. As verificações locais da etapa C da AET-169 não publicam esse arquivo. O horário antigo na aba de testes é esperado. O Studio foi conferido em código no worktree próprio, sem alteração ou validação da GUI.
+
+### Perda do terminal no macOS · build 62
+
+20/12 · Amostra local 074035.1GAdQXeu do painel anterior, já órfão e com os descritores 0–3 revogados. Nas 87 amostras a interface repetia read no crossterm e o observador permanecia em poll sem prazo. Preservar o leitor único e conferir o terminal do próprio painel ao fim de um prazo mesmo sem HUP. Testar saída normal, hangup de PTY, painel direto e via CLI. O observador não controla a suíte.
+
+20/12 · Observador com prazo de um segundo e verificação do próprio descritor. PTY 074156.KwgCtJUb com d7801eed0a nos modos normal, compacto e inline, hangup e atualização ao vivo. Painel 29 aprovados 074220.12urDfSN e Clippy 074223.JMBuK0bo. Não reproduz a revogação sem evento do processo antigo.
+
+20/12 · Encerramento do painel órfão anterior 075011.cpEtOnyD. Pai 1, sem terminal, sem filhos, descritores 0–3 revogados. Após SIGTERM continuou no laço. Identidade e condições reconferidas antes de SIGKILL exclusivo desse PID. Não é uma prova do novo observador.

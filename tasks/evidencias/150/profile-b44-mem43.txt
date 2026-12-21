@@ -1,0 +1,496 @@
+samples=146654 busy=6234 libraries_mapped=310
+  140420 2252.5%  wait
+    2518   40.4%  libart.so
+    1127   18.1%  libsystem_kernel.dylib
+     753   12.1%  aether-mem43
+     591    9.5%  libz.so
+     362    5.8%  libdexfile.so
+     271    4.3%  libc.so
+     246    3.9%  unmapped
+     107    1.7%  libdyld.dylib
+      76    1.2%  libft2.so
+      37    0.6%  libsystem_platform.dylib
+      31    0.5%  libsystem_malloc.dylib
+      13    0.2%  libstatssocket.so
+      11    0.2%  libsystem_pthread.dylib
+       8    0.1%  libjavacore.so
+       8    0.1%  libstatspull.so
+       8    0.1%  libandroidfw.so
+       7    0.1%  libicuuc.so
+       6    0.1%  libdl.so
+       5    0.1%  libartbase.so
+       5    0.1%  libsystem_c.dylib
+       5    0.1%  libbinder.so
+       5    0.1%  libminikin.so
+       4    0.1%  libc++.so
+       4    0.1%  libnetd_client.so
+       3    0.0%  libutils.so
+       3    0.0%  libicui18n.so
+       2    0.0%  libaether_system_server_binder_pool.so
+       2    0.0%  hosted-libcrypto.so
+       1    0.0%  android.hardware.configstore@1.1.so
+       1    0.0%  libstagefright_bufferqueue_helper.so
+       1    0.0%  libdataloader.so
+       1    0.0%  android.hardware.power.stats@1.0.so
+       1    0.0%  liblog.so
+       1    0.0%  dyld
+       1    0.0%  libartpalette-system.so
+       1    0.0%  libnativeloader.so
+       1    0.0%  libgui.so
+       1    0.0%  libandroid_runtime.so
+       1    0.0%  libdispatch.dylib
+       1    0.0%  libcgrouprc.so
+       1    0.0%  libicu_jni.so
+       1    0.0%  libharfbuzz_ng.so
+       1    0.0%  libartpalette.so
+       1    0.0%  libcutils.so
+-- categories (busy share)
+    1227   19.7%  interpreter
+     855   13.7%  host-sync
+     773   12.4%  dex-open-verify
+     598    9.6%  aether-memory
+     512    8.2%  other:libart.so
+     426    6.8%  method-verify
+     282    4.5%  host-io
+     271    4.3%  other:libc.so
+     270    4.3%  class-link
+     246    3.9%  other:unmapped
+     152    2.4%  jni-native
+     142    2.3%  other:aether-mem43
+     110    1.8%  other:libsystem_kernel.dylib
+      95    1.5%  other:libdexfile.so
+      76    1.2%  other:libft2.so
+      37    0.6%  other:libsystem_platform.dylib
+      33    0.5%  gc-alloc
+      31    0.5%  other:libsystem_malloc.dylib
+      13    0.2%  other:libstatssocket.so
+      11    0.2%  other:libsystem_pthread.dylib
+       7    0.1%  other:libicuuc.so
+       7    0.1%  other:libandroidfw.so
+       7    0.1%  other:libstatspull.so
+       6    0.1%  other:libdl.so
+       5    0.1%  other:libsystem_c.dylib
+       5    0.1%  other:libbinder.so
+       5    0.1%  other:libminikin.so
+       4    0.1%  other:libc++.so
+       3    0.0%  other:libutils.so
+       3    0.0%  other:libicui18n.so
+       3    0.0%  other:libnetd_client.so
+       2    0.0%  other:libartbase.so
+       2    0.0%  other:hosted-libcrypto.so
+       1    0.0%  other:android.hardware.configstore@1.1.so
+       1    0.0%  other:libstagefright_bufferqueue_helper.so
+       1    0.0%  other:libdataloader.so
+       1    0.0%  other:android.hardware.power.stats@1.0.so
+       1    0.0%  other:liblog.so
+       1    0.0%  other:dyld
+       1    0.0%  other:libartpalette-system.so
+       1    0.0%  other:libgui.so
+       1    0.0%  other:libandroid_runtime.so
+       1    0.0%  other:libdispatch.dylib
+       1    0.0%  other:libcgrouprc.so
+       1    0.0%  other:libjavacore.so
+       1    0.0%  other:libharfbuzz_ng.so
+       1    0.0%  other:libartpalette.so
+       1    0.0%  other:libcutils.so
+-- symbols (busy share)
+     708   11.4%  libart.so  void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)
+     662   10.6%  libsystem_kernel.dylib  __psynch_mutexwait
+     591    9.5%  libz.so  adler32_simd_
+     455    7.3%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::accessible
+     261    4.2%  libart.so  bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::J
+     246    3.9%  unmapped  ?
+     227    3.6%  libc.so  __libc_init@@LIBC
+     172    2.8%  libart.so  art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::VerifyCodeFlow() (.__uniq.63246233319839034720636906213703941800)
+     115    1.8%  libart.so  __CortexA53843419_7DB004
+     107    1.7%  libdyld.dylib  _tlv_get_addr
+     106    1.7%  libsystem_kernel.dylib  __fcntl
+      81    1.3%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::remove
+      80    1.3%  libart.so  artQuickGenericJniTrampoline
+      76    1.2%  libart.so  art::interpreter::Execute(art::Thread*, art::CodeItemDataAccessor const&, art::ShadowFrame&, art::JValue, bool, bool) (.__uniq.1124354180117
+      75    1.2%  libsystem_kernel.dylib  pread
+      73    1.2%  libart.so  art::interpreter::GetFieldInfo(art::Thread*, art::ArtMethod*, unsigned short const*, bool, bool, art::ArtField**, bool*, art::MemberOffset*)
+      72    1.2%  libart.so  art::Thread::ObserveAsyncException()
+      71    1.1%  libsystem_kernel.dylib  __psynch_mutexdrop
+      60    1.0%  libart.so  art::verifier::MethodVerifier::FailureData art::verifier::MethodVerifier::VerifyMethod<false>(art::Thread*, art::ClassLinker*, art::ArenaPoo
+      57    0.9%  libdexfile.so  art::DexFile::FindClassDef(art::dex::TypeIndex) const
+      54    0.9%  libart.so  art::mirror::Class::FindClassMethod(art::ObjPtr<art::mirror::DexCache>, unsigned int, art::PointerSize)
+      51    0.8%  aether-mem43  sha2::sha256::compress256
+      49    0.8%  libart.so  art::jit::Jit::MaybeDoOnStackReplacement(art::Thread*, art::ArtMethod*, unsigned int, int, art::JValue*)
+      41    0.7%  libft2.so  FT_Stream_ReadULong
+      39    0.6%  libart.so  art::ArtMethod* art::FindMethodToCall<(art::InvokeType)2>(art::Thread*, art::ArtMethod*, art::ObjPtr<art::mirror::Object>*, art::Instruction
+      38    0.6%  libart.so  art::instrumentation::Instrumentation::InterpretOnly(art::ArtMethod*)
+      37    0.6%  libdexfile.so  art::dex::DexFileVerifier::CheckIntraStringDataItem()
+      36    0.6%  libart.so  art::DlOpenOatFile::Load(int, bool, bool, bool, art::MemMap*, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<
+      35    0.6%  aether-mem43  aether_linux_svc_bridge
+      34    0.5%  libart.so  art::Thread::CheckSuspend(bool)
+      31    0.5%  libdexfile.so  art::IsValidMemberName(char const*)
+      30    0.5%  libdexfile.so  art::DexFile::FindTypeId(std::__1::basic_string_view<char, std::__1::char_traits<char>>) const
+      30    0.5%  libdexfile.so  art::dex::DexFileVerifier::CheckIntraSection()
+      29    0.5%  libart.so  NterpGetMethod
+      27    0.4%  libsystem_kernel.dylib  cerror_nocancel
+      25    0.4%  libsystem_kernel.dylib  fgetxattr
+      24    0.4%  libsystem_kernel.dylib  write
+      23    0.4%  libart.so  art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::VerifyInvocationArgs(art::Instruction const*, art::verifier::MethodType, 
+      22    0.4%  libart.so  art::verifier::RegType const& art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::ResolveClass<(art::verifier::impl::(anonymo
+      22    0.4%  libsystem_platform.dylib  _platform_memmove
+      22    0.4%  libdexfile.so  art::dex::DexFileVerifier::CheckInterStringIdItem()
+      22    0.4%  libart.so  art::BuildGenericJniFrameVisitor::Visit()
+      22    0.4%  libart.so  artQuickGenericJniEndTrampoline
+      20    0.3%  libsystem_kernel.dylib  __openat
+      19    0.3%  libart.so  NterpGetInstanceFieldOffset
+      18    0.3%  libart.so  art::verifier::RegTypeCache::From(art::Handle<art::mirror::ClassLoader>, char const*)
+      18    0.3%  libdexfile.so  art::dex::DexFileVerifier::CheckIntraDebugInfoItem()
+      18    0.3%  libart.so  art_quick_generic_jni_trampoline
+      17    0.3%  libsystem_kernel.dylib  ftruncate
+      16    0.3%  libart.so  art::ArtMethod* art::FindMethodToCall<(art::InvokeType)0>(art::Thread*, art::ArtMethod*, art::ObjPtr<art::mirror::Object>*, art::Instruction
+      16    0.3%  libart.so  art_quick_invoke_stub
+      15    0.2%  libart.so  ExecuteSwitchImplAsm
+      15    0.2%  libart.so  art::ClassLinker::CanAllocClass()
+      15    0.2%  libdexfile.so  art::ComputeModifiedUtf8Hash(std::__1::basic_string_view<char, std::__1::char_traits<char>>)
+      15    0.2%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::outside
+      15    0.2%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::mprotect
+      14    0.2%  libft2.so  FT_Stream_ReadFields
+      13    0.2%  libart.so  art::ClassLinker::FindClass(art::Thread*, char const*, art::Handle<art::mirror::ClassLoader>)
+      13    0.2%  libart.so  art::verifier::RegisterLine::MergeRegisters(art::verifier::MethodVerifier*, art::verifier::RegisterLine const*)
+      13    0.2%  libart.so  art::verifier::RegTypeCache::FromClass(char const*, art::ObjPtr<art::mirror::Class>, bool)
+      13    0.2%  libsystem_malloc.dylib  _xzm_free_main
+      13    0.2%  libdexfile.so  art::ComputeModifiedUtf8Hash(char const*)
+      12    0.2%  libart.so  bool art::interpreter::DoCall<true>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::JV
+      12    0.2%  libart.so  art::ClassLinker::LinkMethodsHelper<(art::PointerSize)8>::LinkMethods(art::Thread*, art::Handle<art::mirror::Class>, art::Handle<art::mirror
+      12    0.2%  libsystem_kernel.dylib  mach_absolute_time
+      12    0.2%  aether-mem43  aether::platforms::macos::thread_pointer::add_svc
+      12    0.2%  aether-mem43  aether::subsystems::linux::threads::futex::futex
+      11    0.2%  libart.so  art::ArtMethod* art::FindMethodToCall<(art::InvokeType)4>(art::Thread*, art::ArtMethod*, art::ObjPtr<art::mirror::Object>*, art::Instruction
+      11    0.2%  libart.so  art::verifier::RegType::Merge(art::verifier::RegType const&, art::verifier::RegTypeCache*, art::verifier::MethodVerifier*) const
+      11    0.2%  libdexfile.so  art::dex::DexFileVerifier::CheckInterClassDataItem()
+      11    0.2%  libsystem_kernel.dylib  __mmap
+      11    0.2%  libsystem_kernel.dylib  __sendto
+      11    0.2%  libart.so  art::ArtMethod::GetShorty(unsigned int*)
+      10    0.2%  libart.so  std::__1::vector<std::__1::unique_ptr<art::verifier::RegisterLine, art::verifier::RegisterLineArenaDelete>, art::ScopedArenaAllocatorAdapter
+      10    0.2%  libart.so  art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::GetInstanceField(art::verifier::RegType const&, int) (.__uniq.63246233319
+      10    0.2%  libdexfile.so  art::operator<<(std::__1::basic_ostream<char, std::__1::char_traits<char>>&, art::InvokeType)
+      10    0.2%  libdexfile.so  art::HashSet<std::__1::pair<unsigned int, unsigned short>, art::dex::DexFileVerifier::OffsetTypeMapEmptyFn, art::HashMapHashWrapper<unsigned
+       9    0.1%  libart.so  art::InternTable::InternStrong(unsigned int, char const*)
+       9    0.1%  libart.so  art::mirror::Class::FindStaticField(art::ObjPtr<art::mirror::DexCache>, unsigned int)
+       9    0.1%  libdexfile.so  art::IsValidDescriptor(char const*)
+       8    0.1%  libart.so  art::verifier::RegTypeCache::FromUninitialized(art::verifier::RegType const&)
+       8    0.1%  libart.so  art::mirror::Class::FindInterfaceMethod(std::__1::basic_string_view<char, std::__1::char_traits<char>>, art::Signature const&, art::PointerS
+       8    0.1%  libart.so  unsigned long std::__1::__tree<std::__1::__value_type<unsigned int, unsigned int>, std::__1::__map_value_compare<unsigned int, std::__1::__v
+       8    0.1%  libc.so  android_mallopt@@LIBC_Q
+       8    0.1%  libdexfile.so  art::dex::DexFileVerifier::CheckInterSection()
+       8    0.1%  libsystem_platform.dylib  sys_icache_invalidate
+       8    0.1%  libft2.so  tt_cmap12_validate
+       7    0.1%  aether-mem43  aether_linux_svc
+       7    0.1%  libart.so  art::HashSet<art::ClassTable::TableSlot, art::ClassTable::TableSlotEmptyFn, art::ClassTable::ClassDescriptorHash, art::ClassTable::ClassDesc
+       7    0.1%  libart.so  art::ClassLinker::LoadMethod(art::DexFile const&, art::ClassAccessor::Method const&, art::ObjPtr<art::mirror::Class>, art::ClassLinker::Meth
+       7    0.1%  libart.so  art::verifier::PrimitiveType::PrimitiveType(art::Handle<art::mirror::Class>, std::__1::basic_string_view<char, std::__1::char_traits<char>> 
+       7    0.1%  libart.so  art::verifier::RegTypeCache::FillPrimitiveAndSmallConstantTypes()
+       7    0.1%  libart.so  art::ClassLinker::DefineClass(art::Thread*, char const*, unsigned long, art::Handle<art::mirror::ClassLoader>, art::DexFile const&, art::dex
+       7    0.1%  aether-mem43  aether::platforms::macos::thread_pointer::adaptation::encode_at
+       7    0.1%  aether-mem43  aether::platforms::macos::thread_pointer::library::publish_fixed_code
+       7    0.1%  libsystem_kernel.dylib  pwrite
+       6    0.1%  libart.so  art::mirror::Object* art::gc::Heap::AllocObjectWithAllocator<true, true, art::mirror::SetLengthVisitor>(art::Thread*, art::ObjPtr<art::mirro
+       6    0.1%  libart.so  art::ClassLinker::LoadClass(art::Thread*, art::DexFile const&, art::dex::ClassDef const&, art::Handle<art::mirror::Class>)
+       6    0.1%  libart.so  art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::FromClass(char const*, art::ObjPtr<art::mirror::Class>, bool) (.__uniq.63
+       6    0.1%  libart.so  art::ClassHierarchyAnalysis::UpdateAfterLoadingOf(art::Handle<art::mirror::Class>)
+       6    0.1%  libdexfile.so  art::dex::DexFileVerifier::CheckInterClassDefItem()
+       6    0.1%  libdexfile.so  art::dex::DexFileVerifier::CheckInterSectionIterate(unsigned long, unsigned int, art::DexFile::MapItemType)
+       6    0.1%  libart.so  art::verifier::RegTypeCache::FromCat1NonSmallConstant(int, bool)
+       6    0.1%  libart.so  void art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::VerifyISFieldAccess<(art::verifier::impl::(anonymous namespace)::Fie
+       6    0.1%  libdl.so  __cfi_slowpath@@LIBC_OMR1
+       6    0.1%  libsystem_kernel.dylib  __recvmsg
+       5    0.1%  libsystem_kernel.dylib  mach_msg2_internal
+       5    0.1%  aether-mem43  aether::platforms::macos::memory::protection::protection_at
+       5    0.1%  libart.so  NterpGetStaticField
+       5    0.1%  libart.so  art::mirror::Class::DescriptorEquals(char const*)
+       5    0.1%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::clear_names
+       5    0.1%  libdexfile.so  art::dex::DexFileVerifier::CheckMethodAccessFlags(unsigned int, unsigned int, unsigned int, unsigned int, bool, bool, std::__1::basic_string
+       5    0.1%  libdexfile.so  art::dex::DexFileVerifier::CheckInterProtoIdItem()
+       5    0.1%  libdexfile.so  art::DexFile::InitializeSectionsFromMapList()
+       5    0.1%  libart.so  void std::__1::__tree<std::__1::__value_type<unsigned int, unsigned int>, std::__1::__map_value_compare<unsigned int, std::__1::__value_type
+       5    0.1%  libsystem_kernel.dylib  mach_vm_region
+       5    0.1%  aether-mem43  core::slice::memchr::memchr_aligned
+       5    0.1%  libsystem_kernel.dylib  __mprotect
+       5    0.1%  libsystem_kernel.dylib  __munmap
+       5    0.1%  libart.so  art::ArtMethod* art::FindMethodToCall<(art::InvokeType)1>(art::Thread*, art::ArtMethod*, art::ObjPtr<art::mirror::Object>*, art::Instruction
+       5    0.1%  libart.so  art_quick_invoke_static_stub
+       4    0.1%  libart.so  art::mirror::Class::GetDescriptor(std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>*)
+       4    0.1%  libdexfile.so  art::CatchHandlerIterator::Init(unsigned char const*)
+       4    0.1%  libc.so  pthread_mutex_unlock@@LIBC
+       4    0.1%  libart.so  art::ClassLinker::LinkFieldsHelper::LinkFields(art::ClassLinker*, art::Thread*, art::Handle<art::mirror::Class>, bool, unsigned long*)
+       4    0.1%  libdexfile.so  art::dex::DexFileVerifier::CheckIntraCodeItem()
+       4    0.1%  aether-mem43  <alloc::vec::Vec<(core::ops::range::Range<usize>, aether::subsystems::linux::memory::mapping::Backing)> as alloc::vec::spec_from_iter_nested
+       4    0.1%  aether-mem43  <core::slice::iter::Iter<aether::subsystems::linux::memory::mapping::Mapping> as core::iter::traits::iterator::Iterator>::any::<<aether::sub
+       4    0.1%  libsystem_kernel.dylib  fstat
+       4    0.1%  libc.so  __deregister_frame@@LIBC_R
+       4    0.1%  libsystem_pthread.dylib  pthread_mutex_lock
+       4    0.1%  libart.so  art::verifier::RegType::AssignableFrom(art::verifier::RegType const&, art::verifier::RegType const&, bool, art::verifier::MethodVerifier*)
+       4    0.1%  libsystem_malloc.dylib  _xzm_xzone_malloc_tiny
+       4    0.1%  libsystem_kernel.dylib  getxattr
+       4    0.1%  libsystem_kernel.dylib  __renameatx_np
+       4    0.1%  libandroidfw.so  android::ResStringPool::string8At(unsigned long) const
+       4    0.1%  libstatssocket.so  __write_to_statsd_init
+       4    0.1%  libart.so  void art::gc::collector::SemiSpace::MarkObject<art::mirror::CompressedReference<art::mirror::Object>>(art::mirror::CompressedReference<art::
+       3    0.0%  libart.so  art::mirror::Class::Implements(art::ObjPtr<art::mirror::Class>)
+       3    0.0%  libart.so  art::Monitor::MonitorEnter(art::Thread*, art::ObjPtr<art::mirror::Object>, bool)
+       3    0.0%  libart.so  art::ClassLinker::LookupClass(art::Thread*, char const*, unsigned long, art::ObjPtr<art::mirror::ClassLoader>)
+       3    0.0%  libart.so  __aarch64_cas4_acq
+       3    0.0%  aether-mem43  aether::platforms::macos::memory::regions::query
+       3    0.0%  libart.so  void art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::VerifyISFieldAccess<(art::verifier::impl::(anonymous namespace)::Fie
+       3    0.0%  libart.so  __aarch64_ldadd4_relax
+       3    0.0%  libart.so  art::ClassLinker::InsertClass(char const*, art::ObjPtr<art::mirror::Class>, unsigned long)
+       3    0.0%  libart.so  bool art::hiddenapi::ShouldDenyAccessToMember<art::ArtMethod>(art::ArtMethod*, std::__1::function<art::hiddenapi::AccessContext ()> const&, 
+       3    0.0%  libart.so  art::verifier::ClassVerifier::VerifyClass(art::Thread*, art::verifier::VerifierDeps*, art::DexFile const*, art::Handle<art::mirror::Class>, 
+       3    0.0%  libart.so  art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::UpdateRegisters(unsigned int, art::verifier::RegisterLine*, bool) (.__uni
+       3    0.0%  libsystem_malloc.dylib  _malloc_zone_malloc
+       3    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckInterMethodIdItem()
+       3    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckIntraClassDataItemMethods(unsigned long, art::ClassAccessor::Method*, unsigned long)
+       3    0.0%  libc.so  clock_gettime@@LIBC
+       3    0.0%  libc.so  free@@LIBC
+       3    0.0%  libart.so  art::mirror::DexCache::SetResolvedType(art::dex::TypeIndex, art::ObjPtr<art::mirror::Class>)
+       3    0.0%  libsystem_platform.dylib  __bzero
+       3    0.0%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::overlaps_immutable_file
+       3    0.0%  libsystem_kernel.dylib  madvise
+       3    0.0%  libart.so  art::verifier::RegisterLine::CopyResultRegister1(art::verifier::MethodVerifier*, unsigned int, bool)
+       3    0.0%  libart.so  art::String_charAt(_JNIEnv*, _jobject*, int) (.__uniq.211321754789976184382062795672362477106)
+       3    0.0%  libart.so  art::System_arraycopy(_JNIEnv*, _jclass*, _jobject*, int, _jobject*, int, int) (.__uniq.110717464938643750821353004938495288567)
+       3    0.0%  libjavacore.so  Memory_peekByte(_JNIEnv*, _jclass*, long)
+       3    0.0%  libsystem_kernel.dylib  semaphore_wait_trap
+       3    0.0%  libsystem_kernel.dylib  writev
+       3    0.0%  libstatspull.so  std::__1::this_thread::sleep_for(std::__1::chrono::duration<long long, std::__1::ratio<1l, 1000000000l>> const&)
+       3    0.0%  libnetd_client.so  (anonymous namespace)::netdClientSocket(int, int, int) (.cfi)
+       3    0.0%  libstatspull.so  std::__1::mutex::lock()
+       3    0.0%  libft2.so  tt_face_build_cmaps
+       3    0.0%  libminikin.so  minikin::FontCollection::init(std::__1::vector<std::__1::shared_ptr<minikin::FontFamily>, std::__1::allocator<std::__1::shared_ptr<minikin::
+       3    0.0%  libart.so  void art::mirror::Object::VisitReferences<true, (art::VerifyObjectFlags)0, (art::ReadBarrierOption)1, art::gc::collector::SemiSpace::MarkObj
+       2    0.0%  libart.so  art::interpreter::ArtInterpreterToInterpreterBridge(art::Thread*, art::CodeItemDataAccessor const&, art::ShadowFrame*, art::JValue*)
+       2    0.0%  libsystem_malloc.dylib  _free
+       2    0.0%  libart.so  art::OatDexFile::FindClassDef(art::DexFile const&, std::__1::basic_string_view<char, std::__1::char_traits<char>>, unsigned long)
+       2    0.0%  libart.so  __aarch64_ldadd8_relax
+       2    0.0%  libart.so  art::ClassLinker::SetupClass(art::DexFile const&, art::dex::ClassDef const&, art::Handle<art::mirror::Class>, art::ObjPtr<art::mirror::Class
+       2    0.0%  libart.so  art::ClassLinker::LinkMethodsHelper<(art::PointerSize)8>::ReallocMethods(art::ObjPtr<art::mirror::Class>)
+       2    0.0%  libart.so  art::BlockNamer::~BlockNamer()
+       2    0.0%  libartbase.so  CdEntryMapZip32<ZipStringOffset20>::Next(unsigned char const*)
+       2    0.0%  libart.so  art::mirror::Class::SetStatus(art::Handle<art::mirror::Class>, art::ClassStatus, art::Thread*)
+       2    0.0%  libsystem_c.dylib  getpagesize
+       2    0.0%  libart.so  art::Monitor::MonitorExit(art::Thread*, art::ObjPtr<art::mirror::Object>)
+       2    0.0%  libart.so  art::mirror::Class::FindField(art::ObjPtr<art::mirror::DexCache>, unsigned int)
+       2    0.0%  libsystem_c.dylib  sysconf
+       2    0.0%  libart.so  art::ClassLinker::ResolveString(art::dex::StringIndex, art::ArtMethod*)
+       2    0.0%  libart.so  __aarch64_ldset4_relax
+       2    0.0%  libdexfile.so  art::EncodedArrayValueIterator::MaybeNext()
+       2    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckInterFieldIdItem()
+       2    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckInterAnnotationSetItem()
+       2    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckIntraClassDataItem()
+       2    0.0%  libc.so  strncpy@@LIBC
+       2    0.0%  libicuuc.so  offsetTOCLookupFn(UDataMemory const*, char const*, int*, UErrorCode*)
+       2    0.0%  libart.so  art::verifier::(anonymous namespace)::ClassJoin(art::ObjPtr<art::mirror::Class>, art::ObjPtr<art::mirror::Class>, art::ClassLinker*) (.__uni
+       2    0.0%  libart.so  void art::verifier::impl::(anonymous namespace)::AdjustReturnLine<false>(art::verifier::impl::(anonymous namespace)::MethodVerifier<false>*,
+       2    0.0%  libc.so  malloc@@LIBC
+       2    0.0%  libsystem_platform.dylib  _platform_memcmp
+       2    0.0%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::name
+       2    0.0%  libc.so  __cxa_atexit@@LIBC
+       2    0.0%  libart.so  art::ClassTable::UpdateClass(art::ObjPtr<art::mirror::Class>, unsigned long)
+       2    0.0%  libsystem_platform.dylib  _platform_memset
+       2    0.0%  hosted-libcrypto.so  BORINGSSL_integrity_test
+       2    0.0%  libjavacore.so  Memory_peekShortNative(_JNIEnv*, _jclass*, long)
+       2    0.0%  libart.so  art::mirror::Class::GetDeclaredFields(art::Thread*, bool, bool)
+       2    0.0%  libart.so  bool std::__1::__cxx_atomic_compare_exchange_weak[abi:nn180000]<int>(std::__1::__cxx_atomic_base_impl<int>*, int*, int, std::__1::memory_ord
+       2    0.0%  libdexfile.so  art::AppendPrettyDescriptor(char const*, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>*)
+       2    0.0%  libsystem_pthread.dylib  pthread_detach
+       2    0.0%  libsystem_kernel.dylib  __psynch_cvsignal
+       2    0.0%  libc.so  nanosleep@@LIBC
+       2    0.0%  libc.so  __errno@@LIBC
+       2    0.0%  libstatssocket.so  statsdOpen()
+       2    0.0%  libc.so  pthread_mutex_lock@@LIBC
+       2    0.0%  libstatssocket.so  BufferWriterQueue::handleCommand(BufferWriterQueue::Cmd const&) const
+       2    0.0%  libart.so  __aarch64_cas8_acq_rel
+       2    0.0%  libft2.so  tt_cmap4_validate
+       2    0.0%  libart.so  art::CatchBlockStackVisitor::VisitFrame()
+       2    0.0%  libft2.so  cff_parser_run
+       2    0.0%  libsystem_kernel.dylib  swtch_pri
+       1    0.0%  libart.so  art::instrumentation::Instrumentation::InitializeMethodsCode(art::ArtMethod*, void const*)
+       1    0.0%  libart.so  art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::GetStaticField(int) (.__uniq.63246233319839034720636906213703941800)
+       1    0.0%  libart.so  __aarch64_cas4_rel
+       1    0.0%  libart.so  art::ArtMethod::ResolveReturnType()
+       1    0.0%  libart.so  std::__1::__tree_iterator<std::__1::__value_type<unsigned int, unsigned int>, std::__1::__tree_node<std::__1::__value_type<unsigned int, uns
+       1    0.0%  libc++.so  std::__1::locale::locale()
+       1    0.0%  libart.so  art::mirror::Class::FindInstanceField(art::ObjPtr<art::mirror::DexCache>, unsigned int)
+       1    0.0%  libc++.so  __aarch64_ldadd8_acq_rel
+       1    0.0%  libart.so  art::verifier::RegisterLine::VerifyRegisterTypeWide(art::verifier::MethodVerifier*, unsigned int, art::verifier::RegType const&, art::verifi
+       1    0.0%  libart.so  art::ThreadList::RunCheckpoint(art::Closure*, art::Closure*, bool)
+       1    0.0%  libart.so  art::verifier::RegisterLine::GetInvocationThis(art::verifier::MethodVerifier*, art::Instruction const*, bool)
+       1    0.0%  libsystem_c.dylib  gettimeofday
+       1    0.0%  libart.so  art::verifier::RegisterLine::CopyRegister1(art::verifier::MethodVerifier*, unsigned int, unsigned int, art::verifier::TypeCategory)
+       1    0.0%  libsystem_malloc.dylib  <deduplicated_symbol>
+       1    0.0%  libart.so  art::ClassLinker::DoResolveString(art::dex::StringIndex, art::Handle<art::mirror::DexCache>)
+       1    0.0%  libc.so  fstatat64@@LIBC
+       1    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckConstructorProperties(unsigned int, unsigned int)
+       1    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckClassDataItemMethod(unsigned int, unsigned int, unsigned int, art::dex::TypeIndex, unsigned int, bool)
+       1    0.0%  libdexfile.so  art::EncodedArrayValueIterator::EncodedArrayValueIterator(art::DexFile const&, unsigned char const*)
+       1    0.0%  libdexfile.so  art::ClassAccessor::GetMethodsInternal(unsigned long) const
+       1    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckAndGetHandlerOffsets(art::dex::CodeItem const*, unsigned int*, unsigned int)
+       1    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckIntraFieldIdItem()
+       1    0.0%  libartbase.so  art::MemMap::MapFileAtAddress(unsigned char*, unsigned long, int, int, int, long, bool, char const*, bool, art::MemMap*, std::__1::basic_str
+       1    0.0%  libart.so  art::ClassLinker::LinkClass(art::Thread*, char const*, art::Handle<art::mirror::Class>, art::Handle<art::mirror::ObjectArray<art::mirror::Cl
+       1    0.0%  libc.so  vsnprintf@@LIBC
+       1    0.0%  libart.so  art::verifier::RegTypeCache::FromCat2ConstLo(int, bool)
+       1    0.0%  libart.so  art::Signature::Compare(art::Signature const&) const
+       1    0.0%  libart.so  art::verifier::RegTypeCache::FromCat2ConstHi(int, bool)
+       1    0.0%  libartbase.so  art::ScopedArenaAllocator::ScopedArenaAllocator(art::ArenaStack*)
+       1    0.0%  libsystem_pthread.dylib  _pthread_cond_wait
+       1    0.0%  libart.so  art::LockWord::FromThinLockId(unsigned int, unsigned int, unsigned int)
+       1    0.0%  libart.so  art::mirror::Class::FindInterfaceMethod(art::ObjPtr<art::mirror::DexCache>, unsigned int, art::PointerSize)
+       1    0.0%  libart.so  art::mirror::Class::SetSkipAccessChecksFlagOnAllMethods(art::PointerSize)
+       1    0.0%  aether-mem43  <aether::platforms::macos::memory::reservation::Reservation>::protect
+       1    0.0%  libsystem_malloc.dylib  _xzm_free_outlined
+       1    0.0%  libsystem_malloc.dylib  _xzm_xzone_malloc_small_freelist
+       1    0.0%  libsystem_malloc.dylib  xzm_segment_group_free_chunk
+       1    0.0%  aether-mem43  aether::subsystems::linux::file_syscalls::write_stat
+       1    0.0%  android.hardware.configstore@1.1.so  android::hardware::configstore::V1_1::static_constructor()
+       1    0.0%  libstagefright_bufferqueue_helper.so  android::GraphicBufferSource::signalEndOfInputStream()
+       1    0.0%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::image_pages
+       1    0.0%  libdataloader.so  init_have_lse_atomics
+       1    0.0%  android.hardware.power.stats@1.0.so  android::hardware::power::stats::V1_0::static_constructor()
+       1    0.0%  aether-mem43  <core::slice::iter::Iter<aether::subsystems::linux::memory::mapping::Mapping> as core::iter::traits::iterator::Iterator>::find::<<aether::su
+       1    0.0%  libart.so  art::ClassLinker::InitializeClass(art::Thread*, art::Handle<art::mirror::Class>, bool, bool)
+       1    0.0%  libart.so  art::GetJniAccessContext(art::Thread*) (.__uniq.267287648927189358846131613051554877057)
+       1    0.0%  libart.so  art::ArtMethod* art::FindMethod<true>(art::ObjPtr<art::mirror::Class>, std::__1::basic_string_view<char, std::__1::char_traits<char>>, std::
+       1    0.0%  libart.so  art::ClassLinker::VisiblyInitializedCallback::MarkVisiblyInitialized(art::Thread*)
+       1    0.0%  libdexfile.so  art::dex::DexFileVerifier::CheckInterTypeIdItem()
+       1    0.0%  liblog.so  __android_log_print@@LIBLOG
+       1    0.0%  libart.so  art::verifier::RegTypeCache::FindClass(art::ObjPtr<art::mirror::Class>, bool) const
+       1    0.0%  libart.so  bool art::hiddenapi::ShouldDenyAccessToMember<art::ArtField>(art::ArtField*, std::__1::function<art::hiddenapi::AccessContext ()> const&, ar
+       1    0.0%  libart.so  std::__1::vector<std::__1::unique_ptr<art::verifier::RegisterLine, art::verifier::RegisterLineArenaDelete>, art::ScopedArenaAllocatorAdapter
+       1    0.0%  libc++.so  std::__1::basic_streambuf<char, std::__1::char_traits<char>>::~basic_streambuf()
+       1    0.0%  libart.so  art::verifier::RegTypeCache::InsertClass(std::__1::basic_string_view<char, std::__1::char_traits<char>> const&, art::ObjPtr<art::mirror::Cla
+       1    0.0%  libbinder.so  android::IPCThreadState::transact(int, unsigned int, android::Parcel const&, android::Parcel*, unsigned int)@@LIBBINDER
+       1    0.0%  libart.so  art::JNI<false>::GetLongField(_JNIEnv*, _jobject*, _jfieldID*)
+       1    0.0%  libaether_system_server_binder_pool.so  android::register_android_os_ServiceManager(_JNIEnv*)
+       1    0.0%  libaether_system_server_binder_pool.so  android::ibinderForJavaObject(_JNIEnv*, _jobject*)
+       1    0.0%  libc.so  gettid@@LIBC
+       1    0.0%  libart.so  __aarch64_cas4_acq_rel
+       1    0.0%  libart.so  void std::__1::vector<unsigned int, art::ScopedArenaAllocatorAdapter<unsigned int>>::__assign_with_size[abi:nn180000]<unsigned int*, unsigne
+       1    0.0%  libart.so  art::verifier::RegisterLine::MarkRefsAsInitialized(art::verifier::MethodVerifier*, art::verifier::RegType const&)
+       1    0.0%  aether-mem43  DYLD-STUB$$mach_vm_region
+       1    0.0%  dyld  mach_o::GenericTrie::find(CString, bool) const
+       1    0.0%  libc.so  open64@@LIBC
+       1    0.0%  libartpalette-system.so  PaletteTraceIntegerValue@@LIBARTPALETTE_1
+       1    0.0%  libutils.so  android::VectorImpl::insertAt(void const*, unsigned long, unsigned long)
+       1    0.0%  libsystem_kernel.dylib  __lseek
+       1    0.0%  libart.so  art::JNI<false>::ExceptionClear(_JNIEnv*)
+       1    0.0%  libjavacore.so  android::jnihelp::ThrowException(_JNIEnv*, char const*, char const*, ...)
+       1    0.0%  libsystem_pthread.dylib  pthread_mutex_unlock
+       1    0.0%  libart.so  art::mirror::String::CharAt(int)
+       1    0.0%  libc.so  strlcpy@@LIBC
+       1    0.0%  libart.so  __aarch64_ldclr4_relax
+       1    0.0%  libart.so  std::__1::__function::__func<bool art::hiddenapi::ShouldDenyAccessToMember<art::ArtField>(art::ArtField*, art::hiddenapi::AccessContext cons
+       1    0.0%  libart.so  art::mirror::Class::IsInSamePackage(art::ObjPtr<art::mirror::Class>)
+       1    0.0%  aether-mem43  <alloc::raw_vec::RawVecInner>::finish_grow
+       1    0.0%  libicuuc.so  icu_75::UnicodeSet::contains(int) const
+       1    0.0%  libicui18n.so  icu_75::RegexCompile::compile(UText*, UParseError&, UErrorCode&)
+       1    0.0%  libicuuc.so  enumEitherTrie(UTrie2 const*, int, int, unsigned int (*)(void const*, unsigned int), signed char (*)(void const*, int, int, unsigned int), v
+       1    0.0%  libart.so  art::JniDecodeReferenceResult(_jobject*, art::Thread*)
+       1    0.0%  libart.so  art::Unsafe_getReferenceVolatile(_JNIEnv*, _jobject*, _jobject*, long) (.__uniq.319429422067363160645159987129209045680)
+       1    0.0%  libart.so  art::verifier::RegisterLine::CopyResultRegister2(art::verifier::MethodVerifier*, unsigned int)
+       1    0.0%  libdexfile.so  art::CatchHandlerIterator::Next()
+       1    0.0%  libart.so  art::verifier::RegType::CheckWidePair(art::verifier::RegType const&) const
+       1    0.0%  libart.so  art::verifier::RegType::IsArrayTypes() const
+       1    0.0%  libsystem_kernel.dylib  fstatfs
+       1    0.0%  libicui18n.so  icu_75::CollationDataReader::read(icu_75::CollationTailoring const*, unsigned char const*, int, icu_75::CollationTailoring&, UErrorCode&)
+       1    0.0%  libart.so  art::jni::SmallLrtAllocator::Allocate(unsigned long, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>*)
+       1    0.0%  libc.so  __strchr_chk@@LIBC
+       1    0.0%  libstatspull.so  bool ndk::AParcel_stdVectorAllocator<signed char>(void*, int, signed char**)
+       1    0.0%  libart.so  art::ArtMethod::Invoke(art::Thread*, unsigned int*, unsigned int, art::JValue*, char const*)
+       1    0.0%  libc.so  pthread_once@@LIBC
+       1    0.0%  libnativeloader.so  android::nativeloader::LibraryNamespaces::Create(_JNIEnv*, unsigned int, _jobject*, android::nativeloader::ApiDomain, bool, std::__1::basic_
+       1    0.0%  libbinder.so  android::Parcel::writeInplace(unsigned long)@@LIBBINDER
+       1    0.0%  aether-mem43  <aether::subsystems::linux::descriptors::Descriptors>::volume_open
+       1    0.0%  libdexfile.so  art::DescriptorToDot(char const*)
+       1    0.0%  libart.so  art::Class_getSimpleNameNative(_JNIEnv*, _jobject*) (.__uniq.181829539739573773940154555818377431209)
+       1    0.0%  libgui.so  android::BpSurfaceComposer::setTransactionState(android::gui::FrameTimelineInfo const&, android::Vector<android::ComposerState>&, android::V
+       1    0.0%  libutils.so  __aarch64_cas4_relax
+       1    0.0%  libandroid_runtime.so  __CortexA53843419_1D7004
+       1    0.0%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::map::<aether::subsystems::linux::dispatch::syscall::{closure#20}>
+       1    0.0%  libart.so  art::ClassLinker::PerformClassVerification(art::Thread*, art::verifier::VerifierDeps*, art::Handle<art::mirror::Class>, art::verifier::HardF
+       1    0.0%  libart.so  art::ArtMethod* art::ClassLinker::ResolveMethod<(art::ClassLinker::ResolveMode)1>(unsigned int, art::Handle<art::mirror::DexCache>, art::Han
+       1    0.0%  libdexfile.so  art::GetUtf16FromUtf8(char const**)
+       1    0.0%  libc.so  __strlen_chk@@LIBC
+       1    0.0%  libicuuc.so  findConverter(char const*, signed char*, UErrorCode*)
+       1    0.0%  libicui18n.so  icu_75::RegexMatcher::find()
+       1    0.0%  libjavacore.so  Memory_peekIntNative(_JNIEnv*, _jclass*, long)
+       1    0.0%  libdispatch.dylib  _dispatch_semaphore_wait_slow
+       1    0.0%  aether-mem43  aether::subsystems::linux::eventfd::create
+       1    0.0%  libc++.so  operator new(unsigned long)
+       1    0.0%  libart.so  art::HashSet<art::GcRoot<art::mirror::String>, art::InternTable::GcRootEmptyFn, art::InternTable::StringHash, art::InternTable::StringEquals
+       1    0.0%  libandroidfw.so  android::AssetManager2::RebuildFilterList()
+       1    0.0%  libsystem_kernel.dylib  _kernelrpc_mach_vm_protect_trap
+       1    0.0%  libcgrouprc.so  ACgroupFile_getVersion@@LIBCGROUPRC
+       1    0.0%  libsystem_pthread.dylib  _pthread_create
+       1    0.0%  libc.so  pthread_getspecific@@LIBC
+       1    0.0%  libandroidfw.so  android::LoadedPackage::GetEntryFromOffset(android::incfs::map_ptr<android::ResTable_type, true>, unsigned int)
+       1    0.0%  libart.so  art::FetchStackTraceVisitor::VisitFrame()
+       1    0.0%  libsystem_kernel.dylib  __bsdthread_create
+       1    0.0%  libart.so  art::MonitorPool::CreateMonitorInPool(art::Thread*, art::Thread*, art::ObjPtr<art::mirror::Object>, int)
+       1    0.0%  libandroidfw.so  ParseZipArchive(ZipArchive*)
+       1    0.0%  libsystem_malloc.dylib  _xzm_free
+       1    0.0%  aether-mem43  <alloc::collections::btree::map::BTreeMap<usize, alloc::collections::btree::set_val::SetValZST>>::insert
+       1    0.0%  aether-mem43  aether::subsystems::linux::binder::receive_parcel
+       1    0.0%  libsystem_pthread.dylib  pthread_testcancel
+       1    0.0%  aether-mem43  aether::platforms::macos::process::sleep_relative
+       1    0.0%  libsystem_pthread.dylib  _pthread_mutex_firstfit_lock_slow
+       1    0.0%  libsystem_malloc.dylib  xzm_malloc_zone_malloc_type_malloc_main
+       1    0.0%  aether-mem43  <alloc::raw_vec::RawVec<alloc::vec::Vec<u8>>>::grow_one
+       1    0.0%  libsystem_malloc.dylib  free
+       1    0.0%  aether-mem43  aether::subsystems::linux::dispatch::syscall
+       1    0.0%  libstatssocket.so  BufferWriterQueue::processCommands()
+       1    0.0%  libnetd_client.so  getNetworkForDnsInternal(int, unsigned int*)
+       1    0.0%  libc.so  clock_adjtime@@LIBC_N
+       1    0.0%  libstatssocket.so  __aarch64_swp4_acq_rel
+       1    0.0%  libstatssocket.so  statsdClose()
+       1    0.0%  libstatssocket.so  android::base::GetThreadId()
+       1    0.0%  libstatssocket.so  write_buffer_to_statsd_impl
+       1    0.0%  libart.so  art::String_fastSubstring(_JNIEnv*, _jobject*, int, int) (.__uniq.211321754789976184382062795672362477106)
+       1    0.0%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::binder_receiver_at
+       1    0.0%  aether-mem43  <alloc::collections::vec_deque::VecDeque<(usize, alloc::sync::Arc<aether::subsystems::linux::threads::futex::Waiter>)>>::truncate
+       1    0.0%  libart.so  art::Primitive::Descriptor(art::Primitive::Type)
+       1    0.0%  aether-mem43  aether::subsystems::linux::file_syscalls::statx_record
+       1    0.0%  aether-mem43  <aether::subsystems::linux::descriptors::Descriptors>::verity_capable
+       1    0.0%  libft2.so  FT_Stream_Read
+       1    0.0%  libft2.so  cff_index_get_pointers
+       1    0.0%  libft2.so  FT_Stream_ReadUShort
+       1    0.0%  aether-mem43  <aether::subsystems::linux::memory::AddressSpace>::madvise
+       1    0.0%  libicuuc.so  uprv_isInvariantUString_75
+       1    0.0%  libart.so  art::JNI<false>::CallNonvirtualVoidMethodV(_JNIEnv*, _jobject*, _jclass*, _jmethodID*, std::__va_list)
+       1    0.0%  libjavacore.so  thread_local_destructor
+       1    0.0%  aether-mem43  <aether::subsystems::linux::descriptors::Descriptors>::open_inner
+       1    0.0%  libft2.so  tt_set_mm_blend
+       1    0.0%  libicuuc.so  ucstrTextClone(UText*, UText const*, signed char, UErrorCode*)
+       1    0.0%  libicu_jni.so  MatcherState::updateInput(_JNIEnv*, _jstring*)
+       1    0.0%  libminikin.so  minikin::CmapCoverage::getCoverage(unsigned char const*, unsigned long, std::__1::vector<minikin::SparseBitSet, std::__1::allocator<minikin:
+       1    0.0%  libminikin.so  minikin::FontCollection::readVector(minikin::BufferReader*) (.cfi)
+       1    0.0%  libharfbuzz_ng.so  hb_blob_t* hb_sanitize_context_t::sanitize_blob<OT::head>(hb_blob_t*)
+       1    0.0%  libft2.so  FT_Stream_GetUShort
+       1    0.0%  libft2.so  tt_face_load_colr.llvm.778626798204419241
+       1    0.0%  libbinder.so  android::IPCThreadState::flushCommands()@@LIBBINDER
+       1    0.0%  libsystem_kernel.dylib  fsetxattr
+       1    0.0%  libsystem_kernel.dylib  fsync
+       1    0.0%  aether-mem43  aether::subsystems::linux::epoll::wait
+       1    0.0%  aether-mem43  aether::platforms::macos::unix_rights::receive_marked_descriptor
+       1    0.0%  libstatspull.so  std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>::append(char const*, unsigned long)
+       1    0.0%  libart.so  art::JNI<false>::GetStringUTFChars(_JNIEnv*, _jstring*, unsigned char*)
+       1    0.0%  libbinder.so  __aarch64_ldadd8_acq_rel
+       1    0.0%  libart.so  art::annotations::GetLineNumFromPC(art::DexFile const*, art::ArtMethod*, unsigned int)
+       1    0.0%  aether-mem43  DYLD-STUB$$pthread_mutex_lock
+       1    0.0%  libartpalette.so  PaletteTraceIntegerValue@@LIBARTPALETTE_1
+       1    0.0%  libart.so  art::StringFactory_newStringFromBytes(_JNIEnv*, _jclass*, _jbyteArray*, int, int, int) (.__uniq.69738951954755148529605360874931303746)
+       1    0.0%  libart.so  art::mirror::String::GetChars(int, int, art::Handle<art::mirror::PrimitiveArray<unsigned short>>, int)
+       1    0.0%  libart.so  art::mirror::Object* art::gc::Heap::AllocObjectWithAllocator<true, true, art::mirror::SetStringCountAndValueVisitorFromCharArray>(art::Threa
+       1    0.0%  libcutils.so  atrace_get_enabled_tags
+       1    0.0%  libsystem_malloc.dylib  _malloc_zone_calloc
+       1    0.0%  aether-mem43  <aether::subsystems::linux::descriptors::Descriptors>::notify_file
+       1    0.0%  libbinder.so  android::ProcessState::init(char const*, bool)@@LIBBINDER
+       1    0.0%  aether-mem43  <aether::platforms::macos::fd_events::ReadQueue>::wait
+       1    0.0%  libsystem_malloc.dylib  _malloc_zone_realloc
+       1    0.0%  libsystem_kernel.dylib  close

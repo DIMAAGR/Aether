@@ -67,14 +67,10 @@ fn string8(w: &mut Writer, s: &str) {
     w.bytes.push(0);
     w.bytes.resize(w.bytes.len().next_multiple_of(4), 0);
 }
-fn null_binder(w: &mut Writer) {
-    // A flat null reference has no object offset and undeclared stability.
-    w.i32(TYPE_BINDER as i32).i32(0).i64(0).i64(0).i32(0);
-}
 fn start_request(pkg: &str, class: &str) -> Writer {
     let mut w = Writer::default();
     w.interface(AM);
-    null_binder(&mut w);
+    w.null_binder();
     w.string("com.android.shell").i32(-1).i32(1); // feature null, Intent present
     string8(&mut w, "android.intent.action.MAIN");
     w.i32(0)
@@ -90,7 +86,7 @@ fn start_request(pkg: &str, class: &str) -> Writer {
     string8(&mut w, "android.intent.category.LAUNCHER");
     w.i32(0).i32(0).i32(-2).i32(-1).i32(0); // selector, clip, user, bundle, original
     w.i32(-1); // resolvedType
-    null_binder(&mut w);
+    w.null_binder();
     w.i32(-1).i32(0).i32(0).i32(0).i32(0).i32(0);
     w
 }
@@ -140,10 +136,11 @@ fn launch(
     );
     info::check(&transaction(11, resolve(0))?, pkg, class)?;
     scalar(&transaction(169, signature())?, 1)?;
-    println!("PackageManager resolved {pkg}/{class} uid=10009");
+    let component = crate::android::admission::short_component(pkg, class);
+    println!("PackageManager resolved {component} uid=10009");
     signal(input, 3)?;
     scalar(&transaction(140, start_request(pkg, class))?, 0)?;
-    println!("ActivityManager accepted {pkg}/{class}");
+    println!("ActivityManager accepted {component}");
     Ok(())
 }
 pub(crate) fn run(channel: UnixStream, pkg: &str, class: &str, cert: &[u8; 32]) -> io::Result<()> {

@@ -203,6 +203,44 @@ fn explicit_times(bytes: [u8; 32]) -> Result<Result<std::fs::FileTimes, i64>, Pe
         .set_modified(times[1])))
 }
 
+/// fchownat from the SystemServer under /data/system, as `FileUtils.setPermissions`
+/// does after an AtomicFile commit (PackageManagerService.shutdown writes the
+/// package usage with uid system and gid package_info). Aether keeps no group
+/// for arbitrary private files: an existing file answers EPERM, which the
+/// caller logs and survives, a missing one ENOENT. The package list keeps its
+/// fchown by descriptor. Anything else stays out of the contract.
+pub(super) fn system_file_owner(args: [u64; 6]) -> Result<i64, Pending> {
+    const SYSTEM: u32 = 1000;
+    const PACKAGE_INFO: u32 = 1032;
+    const UNCHANGED: u32 = u32::MAX;
+    let (uid, gid, flags) = (args[2] as u32, args[3] as u32, args[4]);
+    if args[0] as i32 != -100
+        || flags != 0
+        || ![SYSTEM, UNCHANGED].contains(&uid)
+        || ![SYSTEM, PACKAGE_INFO, UNCHANGED].contains(&gid)
+    {
+        return Err(Pending("fchownat fora do contrato"));
+    }
+    with_path(args[1] as usize, args[0] as i32, |name| {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if !files
+            .binder_domain()
+            .is_some_and(|domain| domain.is_system_server())
+            || !name.starts_with(b"/data/system/")
+            || name[1..]
+                .split(|byte| *byte == b'/')
+                .any(|part| matches!(part, b"" | b"." | b".."))
+        {
+            return Err(Pending("fchownat fora do diretório de sistema admitido"));
+        }
+        Ok(if files.has_path(name) || files.by_path(name).is_some() {
+            -1 // EPERM
+        } else {
+            -2 // ENOENT
+        })
+    })
+}
+
 pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -222,6 +260,19 @@ pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i
         };
         if let Some(outcome) = volume {
             return Ok(outcome);
+        }
+        // Linux walks a relative path from the working directory. A first
+        // component that no guest view knows fails there with ENOENT, as for
+        // GameManagerSettings' chmod of `AtomicFile[...]` (its toString()).
+        if args[0] as i32 == -100 && !name.starts_with(b"/") {
+            let first = name.split(|byte| *byte == b'/').next().unwrap_or_default();
+            if let Some(path) = super::runtime::child_of_cwd(first)
+                && !files.has_path(&path)
+                && files.by_path(&path).is_none()
+                && !matches!(files.filesystem_by_path(&path), Ok(Some(_)))
+            {
+                return Ok(-2);
+            }
         }
         let root = b"/data/system";
         if !files
@@ -327,7 +378,7 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
             });
         }
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
-        let exists = name == b"/dev/urandom"
+        let exists = matches!(name, b"/dev/urandom" | b"/dev/null")
             || procfs::Node::at(name, &files).is_some()
             || files.has_path(name);
         if !exists {
@@ -735,7 +786,7 @@ pub(super) fn private_write(
 ) -> Result<i64, Pending> {
     // The kernel may write less than it was asked to.
     const MAX_WRITE: u64 = 1024 * 1024;
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let Some(file) = files.resource(fd).filter(|f| f.private_regular()) else {
         return Ok(-EBADF);
@@ -756,24 +807,40 @@ pub(super) fn private_write(
     {
         return Ok(-EFAULT);
     }
-    Ok(match offset {
+    let written = match offset {
         Some(_) => files.volume_write(fd, &bytes, offset).unwrap_or(-EBADF),
         None => files.private_write(fd, &bytes),
-    })
+    };
+    if written > 0
+        && let Some(inode) = files.written_search_header(fd)
+    {
+        space.materialize_header(inode)?;
+    }
+    Ok(written)
 }
 
 pub(super) fn truncate(fd: i32, length: i64) -> Result<i64, Pending> {
+    let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    files
+    let result = files
         .volume_truncate(fd, length)
-        .ok_or(Pending("ftruncate fora do volume de dados"))
+        .ok_or(Pending("ftruncate fora do volume de dados"))?;
+    if result == 0
+        && let Some(key) = files.resized_search_array(fd)
+    {
+        space.materialize_array(key, length as u64)?;
+    }
+    Ok(result)
 }
 
 pub(super) const GET_LOCK: u32 = 5;
 pub(super) const SET_LOCK: u32 = 6;
+pub(super) const WAIT_LOCK: u32 = 7;
 
-/// F_GETLK and F_SETLK. The lock belongs to the guest process, which is one
-/// process of the host.
+/// F_GETLK, F_SETLK and F_SETLKW. The lock belongs to the guest process,
+/// which is one process of the host. F_SETLKW (androidx ProcessLock, through
+/// FileChannel.lock) returns at once when nothing conflicts, as on Linux. A
+/// real wait would hold the descriptor table, so a conflict stays pending.
 pub(super) fn record_lock(fd: i32, command: u32, address: usize) -> Result<i64, Pending> {
     // struct flock: l_type and l_whence, then l_start, l_len and l_pid.
     let mut bytes = [0; 32];
@@ -791,6 +858,10 @@ pub(super) fn record_lock(fd: i32, command: u32, address: usize) -> Result<i64, 
         .ok_or(Pending("trava de arquivo fora do volume de dados"))?;
     let lock = match answer {
         Ok(lock) => lock,
+        // EAGAIN or EACCES: F_SETLK's conflict, which F_SETLKW would wait out.
+        Err(-11 | -13) if command == WAIT_LOCK => {
+            return Err(Pending("F_SETLKW em conflito: espera não modelada"));
+        }
         Err(errno) => return Ok(errno),
     };
     if !ask {

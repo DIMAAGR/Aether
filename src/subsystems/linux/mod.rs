@@ -253,7 +253,10 @@ pub unsafe fn supervise_binder_readiness_fixture(
     crate::subsystems::android::binder::supervise(
         policy,
         participants,
-        Some((endpoint, property)),
+        Some((
+            crate::android::binder::ManagerChannel::new(endpoint),
+            property,
+        )),
         Vec::new(),
         None,
         None,
@@ -295,15 +298,13 @@ pub unsafe fn supervise_session_properties_fixture(
 // SDK fixture, never inferred from a shared UID or a missing Binder lookup.
 fn visual_product(
     roles: impl Iterator<Item = BinderFixturePrincipal>,
-) -> Option<crate::android::visual_fixture::VisualFixture> {
-    use crate::android::visual_fixture::VisualFixture::*;
+) -> Option<crate::android::admission::AdmittedApp> {
     use BinderFixturePrincipal::*;
     let mut found = None;
     for role in roles {
         match role {
-            VisualProbe(app @ (Hello | Counter | Input | Layout)) if found.is_none() => {
-                found = Some(app)
-            }
+            // Every admitted app runs without a camera provider (AdmittedApp).
+            VisualProbe(app) if found.is_none() => found = Some(app),
             VisualProbe(_) | ActivityProbe | HomeProbe | SystemUi => return None,
             _ => {}
         }
@@ -313,10 +314,10 @@ fn visual_product(
 
 #[test]
 fn visual_product_requires_one_reviewed_consumer() {
-    use crate::android::visual_fixture::VisualFixture;
+    use crate::android::admission::AdmittedApp;
     use BinderFixturePrincipal::*;
     assert_eq!(visual_product([SystemServer].into_iter()), None);
-    for app in VisualFixture::ALL {
+    for app in AdmittedApp::all() {
         let role = VisualProbe(app);
         assert_eq!(
             visual_product([SystemServer, role, Shell].into_iter()),
@@ -357,7 +358,7 @@ fn provisioning_has_no_application_or_allocator() {
         HomeProbe,
         SystemUi,
         GraphicsAllocator,
-        VisualProbe(crate::android::visual_fixture::VisualFixture::Counter),
+        VisualProbe(crate::android::visual_fixture::VisualFixture::Counter.app()),
     ] {
         assert!(!provisioning_roles(valid.into_iter().chain([role])));
     }
@@ -404,8 +405,17 @@ pub unsafe fn supervise_session_with_display(
 ) -> std::io::Result<()> {
     use crate::subsystems::android::properties::{Readiness, SessionAreas, SessionProduct};
     let (areas, private_userdata, launch, no_metrics) = storage;
+    let hosted = crate::android::binder::hosted_visual_app(
+        participants.iter().map(|p| p.1),
+        property_participants.iter().map(|p| p.1),
+        display.as_ref(),
+        launch.is_some(),
+    )?;
     let (product, control) = match launch {
-        None => (SessionProduct::Framework, None),
+        None => (
+            hosted.map_or(SessionProduct::Framework, SessionProduct::Visual),
+            None,
+        ),
         Some(ActivityLaunch::Provision(channel, offers)) => {
             if !provisioning_roles(participants.iter().map(|p| p.1)) {
                 return Err(std::io::ErrorKind::PermissionDenied.into());
@@ -437,11 +447,16 @@ pub unsafe fn supervise_session_with_display(
     crate::subsystems::android::binder::supervise(
         policy,
         participants,
-        Some((endpoint, properties)),
+        Some((
+            crate::android::binder::ManagerChannel::new(endpoint),
+            properties,
+        )),
         property_participants,
         display,
         artd,
-        control,
+        control.map(|(launch, offers)| {
+            crate::android::binder::SessionControl::Adapter(launch, offers)
+        }),
     )
 }
 
@@ -484,6 +499,40 @@ pub fn observe_visual_files(closure: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .observe_visual_files(closure);
+}
+
+/// Admite o código nativo arm64 de um APK que o chamador já verificou pelo
+/// digest admitido, antes de qualquer código do convidado. Só as faixas
+/// executáveis lidas dos ELF do pacote passam a poder ser mapeadas RX, e
+/// continuam sujeitas à reescrita de SVC e do registrador de thread.
+/// Devolve o número de arquivos admitidos.
+pub fn admit_package_code(apk: &std::fs::File, digest: &str) -> std::io::Result<usize> {
+    use std::os::unix::fs::FileExt;
+    let mut bytes = vec![0; usize::try_from(apk.metadata()?.len()).map_err(std::io::Error::other)?];
+    apk.read_exact_at(&mut bytes, 0)?;
+    let images = crate::android::package::native_code_images(&bytes)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))?;
+    let count = images.len();
+    if count == 0 {
+        return Ok(0);
+    }
+    // The bytes parsed are the admitted package, not a later replacement.
+    if crate::shared::algorithms::digest::sha256_hex(&bytes) != digest {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let images = images
+        .into_iter()
+        .map(|(hash, ranges)| {
+            let ranges = ranges
+                .into_iter()
+                .map(|(start, size)| Ok((usize::try_from(start)?, usize::try_from(size)?)))
+                .collect::<Result<Vec<_>, std::num::TryFromIntError>>()
+                .map_err(std::io::Error::other)?;
+            Ok((hash, ranges))
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
+    crate::platforms::thread_pointer::admit_package_code(images)?;
+    Ok(count)
 }
 
 /// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.
@@ -647,6 +696,15 @@ pub fn grant_data_volume(root: std::fs::File) -> std::io::Result<()> {
         .grant_volume(root)
 }
 
+/// Managed AppSearch only. The first authorized mapping pins the writer.
+#[doc(hidden)]
+pub fn grant_search_index() -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_search_index()
+}
+
 /// Opt in only after SystemServer admission on a disposable volume.
 #[doc(hidden)]
 pub fn grant_recovery_index() -> std::io::Result<()> {
@@ -665,6 +723,19 @@ pub fn grant_probe_display(stream: std::os::unix::net::UnixStream) -> std::io::R
     }
     files.egl_display = Some(stream);
     Ok(())
+}
+
+/// The admitted app's own credential and device private directories.
+#[doc(hidden)]
+pub fn grant_app_data(
+    credential: std::fs::File,
+    device: std::fs::File,
+    filesystem: [u8; 120],
+) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_app_data(credential, device, filesystem)
 }
 
 #[doc(hidden)]
@@ -995,5 +1066,48 @@ mod tests {
             syscall(MUNMAP, [address, PAGE_SIZE as u64, 0, 0, 0, 0]),
             Ok(0)
         );
+    }
+
+    #[test]
+    fn process_vm_readv_copies_own_memory_only() {
+        let length = 2 * PAGE_SIZE as u64;
+        let base = syscall(MMAP, [0, length, 3, 0x22, u64::MAX, 0]).unwrap() as u64;
+        assert!(base > 0);
+        let (source, target, vectors) = (base, base + 64, base + PAGE_SIZE as u64);
+        // SAFETY: the first page is RW and mapped by this test.
+        assert!(unsafe { copy::write(source as usize, b"aether-vm") });
+        let iovec = |at: u64, (start, len): (u64, u64)| {
+            let mut raw = start.to_le_bytes().to_vec();
+            raw.extend_from_slice(&len.to_le_bytes());
+            // SAFETY: the second page is RW and mapped by this test.
+            assert!(unsafe { copy::write(at as usize, &raw) });
+        };
+        // Two local vectors split the six remote bytes, with an empty one between.
+        iovec(vectors, (target, 2));
+        iovec(vectors + 16, (target + 8, 0));
+        iovec(vectors + 32, (target + 16, 4));
+        iovec(vectors + 48, (source, 6));
+        let pid = process::pid() as u64;
+        assert_eq!(syscall(270, [pid, vectors, 3, vectors + 48, 1, 0]), Ok(6));
+        let mut out = [0u8; 20];
+        assert!(copy::read(target as usize, &mut out));
+        assert_eq!(&out[..2], b"ae");
+        assert_eq!(&out[16..20], b"ther");
+
+        // Another process, flags, too many vectors and unmapped memory are refused.
+        let other = u64::from(u32::MAX >> 1);
+        assert_eq!(
+            syscall(270, [other, vectors, 1, vectors + 48, 1, 0]),
+            Ok(-3)
+        );
+        assert_eq!(syscall(270, [pid, vectors, 1, vectors + 48, 1, 1]), Ok(-22));
+        assert_eq!(
+            syscall(270, [pid, vectors, 1025, vectors + 48, 1, 0]),
+            Ok(-22)
+        );
+        assert_eq!(syscall(270, [pid, 8, 1, vectors + 48, 1, 0]), Ok(-14));
+        iovec(vectors + 64, (8, 6));
+        assert_eq!(syscall(270, [pid, vectors, 1, vectors + 64, 1, 0]), Ok(-14));
+        assert_eq!(syscall(MUNMAP, [base, length, 0, 0, 0, 0]), Ok(0));
     }
 }

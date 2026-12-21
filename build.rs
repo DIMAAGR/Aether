@@ -41,6 +41,19 @@ fn main() {
         let fixture = "tests/fixtures/graphics-buffer/counter_clicks.swift";
         println!("cargo:rerun-if-changed={fixture}");
         compile("counter-clicks", &["-D", "AETHER_COUNTER_CLICKS", fixture]);
+        // The generic scripted battery reuses the same scripted-event hooks.
+        let script = "tests/fixtures/graphics-buffer/app_script.swift";
+        println!("cargo:rerun-if-changed={script}");
+        compile(
+            "app-script",
+            &[
+                "-D",
+                "AETHER_COUNTER_CLICKS",
+                "-D",
+                "AETHER_APP_SCRIPT",
+                script,
+            ],
+        );
     }
     let found = Command::new("xcrun")
         .args(["--find", "swiftc"])

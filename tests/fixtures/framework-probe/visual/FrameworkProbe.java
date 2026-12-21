@@ -116,9 +116,25 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
         }
     }
 
+    // AET-170 step 6: RuntimeInit.applicationInit, before any app code. The
+    // Core derives both values from the admitted row; the hidden-API policy
+    // was set when the VM started, as nativePostForkChild does in r1.
+    private static void specialize(int target, String disabled) throws ReflectiveOperationException {
+        long[] changes = disabled.isEmpty() ? new long[0]
+                : java.util.Arrays.stream(disabled.split(",")).mapToLong(Long::parseLong).toArray();
+        Class<?> type = Class.forName("dalvik.system.VMRuntime");
+        Object runtime = type.getMethod("getRuntime").invoke(null);
+        type.getMethod("setTargetSdkVersion", int.class).invoke(runtime, target);
+        type.getMethod("setDisabledCompatChanges", long[].class).invoke(runtime, (Object) changes);
+        System.out.println("art: visual target=" + type.getMethod("getTargetSdkVersion").invoke(runtime)
+                + " disabled=" + java.util.Arrays.toString(changes));
+    }
+
     public static void main(String[] args) throws Exception {
-        if (args.length != 4 || !"hello-app".equals(args[0])
-                || android.os.Process.myUid() != 10009 || !args[3].matches("seq=[1-9][0-9]*")) {
+        if (args.length != 6 || !"hello-app".equals(args[0])
+                || android.os.Process.myUid() != 10009 || !args[3].matches("seq=[1-9][0-9]*")
+                || !args[4].matches("target-sdk=[1-9][0-9]*")
+                || !args[5].matches("art-disabled=([1-9][0-9]*(,[1-9][0-9]*)*)?")) {
             throw new SecurityException("unexpected visual worker");
         }
         System.load(args[1]);
@@ -129,6 +145,8 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
         if (!android.graphics.HardwareRenderer.isDrawingEnabled()) {
             throw new IllegalStateException("drawing disabled");
         }
+        specialize(Integer.parseInt(args[4].substring("target-sdk=".length())),
+                args[5].substring("art-disabled=".length()));
         new Thread(FrameworkProbe::observeClose, "visual-close-observer").start();
         System.out.println("framework: entering ActivityThread with software Canvas");
         Class.forName("android.app.ActivityThread").getMethod("main", String[].class)

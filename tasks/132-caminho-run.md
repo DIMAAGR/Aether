@@ -95,6 +95,20 @@ Amostra final intercalada de Counter com -l 26,35 s, sem log 22,27 s, somente er
 - Medir as operações ainda agrupadas, isolar custo da validação e demonstrar a invalidação dos caches. Repetir os pares sob carga controlada e medir consumo prolongado em repouso.
 - Prosseguir com granularidade dos serviços e comparação de arquiteturas da AET-125/130. Manter a distinção entre inicialização fria, reinstalação temporária e reabertura.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 3/9 concluídas.
+
+- [x] S1. Inventário de operações do grafo de processos e do supervisor.
+- [x] S2. Primeira medição do recorte (16/12) e regressão no mesmo checkout.
+- [x] S3. Prazo de attach sob carga medido (1d7db73fab).
+- [ ] S4. Resolver a revogação intermitente sem ignorar EOF, morte de produtor ou entrada parcial.
+- [ ] S5. Extrair os últimos adaptadores e dados compartilhados do diretório de testes. Trocar leituras de transcript por sinais estruturados.
+- [ ] S6. Medir as operações ainda agrupadas, isolar o custo da validação e demonstrar a invalidação dos caches.
+- [ ] S7. Repetir os pares sob carga controlada e medir o consumo prolongado em repouso.
+- [ ] S8. Granularidade dos serviços e comparação de arquiteturas (AET-125/130), distinguindo frio, reinstalação temporária e reabertura.
+- [ ] S9. Retirar da CLI os controles de laboratório ainda presentes.
+
 ## Regressão no mesmo checkout
 
 - 085302.G0oq2hKn · identidade visual e supervisão 9/9. 085306.iVFDQvhA · CLI com Keystore 2/2. 085333.RVlUXLYu · Clippy com todos os alvos e Keystore aprovado. [Perfil e classificação](../tests/differential/hosted_launch_test.py) 3/3.

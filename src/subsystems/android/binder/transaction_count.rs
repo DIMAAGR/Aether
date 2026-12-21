@@ -1,0 +1,235 @@
+//! On-demand Binder count for the AET-169 comparison (A8 and the regime
+//! manifest). Explicitly enabled by the session owner. It observes and
+//! never grants, refuses or reorders a transaction.
+//!
+//! Calls are counted by sender role, target role, interface descriptor, code
+//! and one-way flag, in both directions, so the system-to-app callbacks on
+//! anonymous nodes (`IApplicationThread`, `IWindow`) are counted by their
+//! descriptor. A Service Manager lookup answered without a binder is counted
+//! as an absent contract. The totals are written when the authority ends,
+//! followed by `binder-count-end`; a log without that line is incomplete.
+use super::{FixturePrincipal, wire::Reader};
+use std::{
+    collections::BTreeMap,
+    io::{self, Write},
+    sync::Mutex,
+};
+
+type Call = (&'static str, &'static str, String, u32, bool);
+
+#[derive(Default)]
+struct Totals {
+    stderr: bool,
+    incomplete: bool,
+    calls: BTreeMap<Call, u64>,
+    absent: BTreeMap<(&'static str, String), u64>,
+}
+
+#[derive(Default)]
+pub(super) struct TransactionCount(Mutex<Totals>);
+
+// Bounded key space: a misbehaving guest cannot grow the table without limit.
+const MAX_KEYS: usize = 4096;
+
+impl TransactionCount {
+    pub(super) fn enabled() -> Option<Box<Self>> {
+        (std::env::var_os("AETHER_TEST_BINDER_COUNT").as_deref() == Some("1".as_ref())).then(|| {
+            Box::new(Self(Mutex::new(Totals {
+                stderr: true,
+                ..Default::default()
+            })))
+        })
+    }
+
+    pub(super) fn call(
+        &self,
+        sender: FixturePrincipal,
+        target: FixturePrincipal,
+        bytes: &[u8],
+        code: u32,
+        one_way: bool,
+    ) {
+        let interface = Reader::new(bytes)
+            .descriptor()
+            .map_or_else(|_| "-".to_owned(), |name| shown(&name, platform_interface));
+        let key = (sender.name(), target.name(), interface, code, one_way);
+        if let Ok(mut totals) = self.0.lock() {
+            if totals.calls.len() >= MAX_KEYS && !totals.calls.contains_key(&key) {
+                totals.incomplete = true;
+                return;
+            }
+            *totals.calls.entry(key).or_default() += 1;
+        }
+    }
+
+    /// The name of an Android 15 `getService`/`checkService` request, kept
+    /// for the reply. Other names are reduced before they are stored.
+    pub(super) fn lookup(target: FixturePrincipal, code: u32, bytes: &[u8]) -> Option<String> {
+        if !matches!(target, FixturePrincipal::ServiceManager) || !matches!(code, 1 | 2) {
+            return None;
+        }
+        let mut reader = Reader::new(bytes);
+        reader.interface("android.os.IServiceManager").ok()?;
+        Some(shown(&reader.string().ok()?, service_name))
+    }
+
+    pub(super) fn absent(&self, sender: FixturePrincipal, name: String) {
+        let key = (sender.name(), name);
+        if let Ok(mut totals) = self.0.lock() {
+            if totals.absent.len() >= MAX_KEYS && !totals.absent.contains_key(&key) {
+                totals.incomplete = true;
+                return;
+            }
+            *totals.absent.entry(key).or_default() += 1;
+        }
+    }
+}
+
+impl Drop for TransactionCount {
+    fn drop(&mut self) {
+        if self.0.get_mut().is_ok_and(|totals| totals.stderr)
+            && let Err(e) = self.report(io::stderr().lock())
+        {
+            eprintln!("binder-count incomplete: {e}");
+        }
+    }
+}
+
+impl TransactionCount {
+    pub(super) fn report(&mut self, mut output: impl Write) -> io::Result<()> {
+        let totals = self
+            .0
+            .get_mut()
+            .map_err(|_| io::Error::other("binder-count interrupted"))?;
+        if totals.incomplete {
+            return Err(io::Error::other("binder-count capacity exceeded"));
+        }
+        for ((sender, target, interface, code, one_way), n) in &totals.calls {
+            writeln!(
+                output,
+                "binder-count sender={sender} target={target} interface={interface} code={code} oneway={} n={n}",
+                u8::from(*one_way)
+            )?;
+        }
+        for ((sender, name), n) in &totals.absent {
+            writeln!(output, "binder-absent sender={sender} name={name} n={n}")?;
+        }
+        writeln!(
+            output,
+            "binder-count-end keys={} absent={}",
+            totals.calls.len(),
+            totals.absent.len()
+        )
+    }
+}
+
+fn shown(name: &str, allowed: fn(&str) -> bool) -> String {
+    if allowed(name) {
+        name.to_owned()
+    } else {
+        "<other>".to_owned()
+    }
+}
+
+// Platform AIDL descriptors only; an app's own interfaces stay unnamed.
+fn platform_interface(name: &str) -> bool {
+    (name.starts_with("android.") || name.starts_with("com.android."))
+        && name.len() <= 128
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'))
+}
+
+// Service Manager names such as `activity`, `media.audio_policy` or
+// `android.hardware.health.IHealth/default`.
+fn service_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 96
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subsystems::android::binder::wire::Writer;
+
+    fn token(descriptor: &str) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.interface(descriptor).string("x");
+        w.bytes
+    }
+
+    #[test]
+    fn counts_by_descriptor_and_hides_foreign_interfaces() {
+        let count = TransactionCount(Mutex::default());
+        let app = FixturePrincipal::ActivityProbe;
+        let system = FixturePrincipal::SystemServer;
+        for _ in 0..3 {
+            count.call(
+                system,
+                app,
+                &token("android.app.IApplicationThread"),
+                7,
+                true,
+            );
+        }
+        count.call(app, system, &token("org.example.Secret"), 1, false);
+        count.call(app, system, &[1, 2, 3], 1598968902, false);
+        let totals = count.0.lock().unwrap();
+        let get = |i: &str, c| totals.calls[&(system.name(), app.name(), i.to_owned(), c, true)];
+        assert_eq!(get("android.app.IApplicationThread", 7), 3);
+        assert!(totals.calls.contains_key(&(
+            app.name(),
+            system.name(),
+            "<other>".to_owned(),
+            1,
+            false
+        )));
+        assert!(totals.calls.contains_key(&(
+            app.name(),
+            system.name(),
+            "-".to_owned(),
+            1598968902,
+            false
+        )));
+    }
+
+    #[test]
+    fn lookup_reads_only_service_manager_requests() {
+        let manager = FixturePrincipal::ServiceManager;
+        let request = |name: &str| {
+            let mut w = Writer::default();
+            w.interface("android.os.IServiceManager").string(name);
+            w.bytes
+        };
+        assert_eq!(
+            TransactionCount::lookup(manager, 1, &request("activity")).as_deref(),
+            Some("activity")
+        );
+        assert_eq!(
+            TransactionCount::lookup(manager, 2, &request("a b")).as_deref(),
+            Some("<other>")
+        );
+        assert!(TransactionCount::lookup(manager, 3, &request("activity")).is_none());
+        assert!(
+            TransactionCount::lookup(FixturePrincipal::SystemServer, 1, &request("activity"))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn key_space_is_bounded() {
+        let count = TransactionCount(Mutex::default());
+        let app = FixturePrincipal::ActivityProbe;
+        for code in 0..(MAX_KEYS as u32 + 10) {
+            count.call(app, app, &[], code, false);
+        }
+        assert_eq!(count.0.lock().unwrap().calls.len(), MAX_KEYS);
+        let mut count = count;
+        let mut bytes = Vec::new();
+        assert!(count.report(&mut bytes).is_err());
+        assert!(bytes.is_empty());
+    }
+}

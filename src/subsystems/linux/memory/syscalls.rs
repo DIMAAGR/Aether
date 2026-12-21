@@ -1,7 +1,7 @@
-use super::mapping::{Backing, FileMapping, FileView, MappingSource, ViewSource};
+use super::mapping::{Backing, FileMapping, FileView, IndexFormat, MappingSource, ViewSource};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at, protections};
-use crate::platforms::thread_pointer::publish_fixed_code;
+use crate::platforms::thread_pointer::{inspect_fixed_code, publish_fixed_code};
 use crate::subsystems::android::binder::OpenFile;
 use crate::subsystems::linux::ashmem::Region;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
@@ -104,27 +104,53 @@ impl AddressSpace {
                 }
                 Some(MappingSource::RecoveryIndex {
                     file,
-                    lease,
+                    pin,
                     name,
                     key,
                 }) => {
                     if flags != MAP_SHARED || prot != PROT_READ | PROT_WRITE {
                         return Ok(-EACCES);
                     }
-                    if offset != 0 || len != super::RECOVERY_INDEX_BYTES {
+                    let backed = match pin.format {
+                        IndexFormat::EmptyIcingHeader => 0,
+                        IndexFormat::IcingArray { backed } => backed,
+                        _ => pin.end,
+                    };
+                    let pending = backed < pin.end;
+                    if (pending || matches!(pin.format, IndexFormat::IcingArray { .. }))
+                        && (offset != 0 || len != pin.end)
+                    {
                         return Ok(-EINVAL);
                     }
-                    // SAFETY: an admitted, fully allocated range on a pinned
+                    // SQLite maps its WAL index one region at a time.
+                    if (pin.format == IndexFormat::Wal
+                        && (offset % super::RECOVERY_INDEX_BYTES != 0
+                            || len != super::RECOVERY_INDEX_BYTES))
+                        || len == 0
+                        || offset.checked_add(len).is_none_or(|end| end > pin.end)
+                    {
+                        return Ok(-EINVAL);
+                    }
+                    // Reserve a growing index without access. Only the prefix
+                    // covered by the file may become writable.
+                    let Some(len) = page_align(len) else {
+                        return Ok(-ENOMEM);
+                    };
+                    // SAFETY: an admitted, file-backed range on a pinned
                     // inode. No fixed placement or execution. The lease guards
                     // against shrinking through every split until last unmap.
                     let start = unsafe {
                         file::map(
                             file.as_fd(),
                             None,
-                            len as usize,
-                            0,
+                            len,
+                            offset as i64,
                             true,
-                            Protection::ReadWrite,
+                            if pending {
+                                Protection::None
+                            } else {
+                                Protection::ReadWrite
+                            },
                         )
                     }
                     .map_err(host)?;
@@ -132,16 +158,23 @@ impl AddressSpace {
                         eprintln!("recovery-index: mapped shared bytes={len}");
                     }
                     self.insert(
-                        start..start + len as usize,
-                        Backing::RecoveryIndex,
+                        start..start + len,
+                        if pending {
+                            Backing::PendingIndex { backed: 0 }
+                        } else {
+                            Backing::RecoveryIndex
+                        },
                         None,
                         Some(FileView {
                             _credit: None,
                             name,
                             offset,
-                            source: ViewSource::Index { _lease: lease, key },
+                            source: ViewSource::Index { _pin: pin, key },
                         }),
                     );
+                    if pending && backed > 0 {
+                        self.materialize_array(key, backed)?;
+                    }
                     return Ok(start as i64);
                 }
                 Some(MappingSource::Binder(binder)) => {
@@ -213,9 +246,18 @@ impl AddressSpace {
             };
             let FileMapping { file, name, .. } = file.as_ref().expect("objeto de mmap RX");
             let range = address..address + len;
+            // Refused package code leaves the reservation as it was.
+            let inspected = match inspect_fixed_code(file, offset as usize, len) {
+                Ok(inspected) => inspected,
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    eprintln!("linux: {error}: {}", String::from_utf8_lossy(name));
+                    return Ok(-EACCES);
+                }
+                Err(error) => return Err(host(error)),
+            };
             signals::map_code(range.clone(), || {
                 // SAFETY: a política autorizou a substituição integral do intervalo.
-                let aux = unsafe { publish_fixed_code(file, address, offset as usize, len) }
+                let aux = unsafe { publish_fixed_code(inspected, address, offset as usize, len) }
                     .map_err(host)?;
                 if crate::subsystems::linux::trace_enabled() {
                     eprintln!(
@@ -449,8 +491,10 @@ impl AddressSpace {
             Outside::Host => return Err(Pending("mprotect fora do espaço do convidado")),
         };
         if self.owned.iter().any(|m| {
-            m.backing == Backing::ExecutableFile
-                && m.range.start < applied
+            matches!(
+                m.backing,
+                Backing::ExecutableFile | Backing::PendingIndex { .. }
+            ) && m.range.start < applied
                 && m.range.end > range.start
         }) {
             return Ok(-EACCES);
@@ -621,6 +665,88 @@ impl AddressSpace {
         Ok(0)
     }
 
+    pub(in crate::subsystems::linux) fn materialize_array(
+        &mut self,
+        inode: (u64, u64),
+        length: u64,
+    ) -> Result<(), Pending> {
+        for mapping in &mut self.owned {
+            let Backing::PendingIndex { backed } = mapping.backing else {
+                continue;
+            };
+            let Some(FileView {
+                source: ViewSource::Index { key, _pin: pin },
+                offset,
+                ..
+            }) = &mapping.file
+            else {
+                continue;
+            };
+            if *key != inode
+                || !matches!(pin.format, IndexFormat::IcingArray { .. })
+                || length <= backed
+            {
+                continue;
+            }
+            if length > pin.end || length % PAGE_SIZE as u64 != 0 {
+                return Err(Pending("extensão inválida do índice de pesquisa"));
+            }
+            // A partial unmap may have split this view. Offsets are file
+            // relative, so a removed or replaced page is never protected.
+            let first = backed.saturating_sub(*offset) as usize;
+            let last = (length.saturating_sub(*offset) as usize).min(mapping.range.len());
+            if first < last {
+                // SAFETY: SPACE holds this fragment, FILES has confirmed
+                // the length on its pinned inode. Only complete, previously
+                // inaccessible pages gain data access. Shrink is excluded.
+                unsafe {
+                    anonymous::protect(
+                        mapping.range.start + first,
+                        last - first,
+                        Protection::ReadWrite,
+                    )
+                }
+                .map_err(host)?;
+            }
+            mapping.backing = if last == mapping.range.len() {
+                Backing::RecoveryIndex
+            } else {
+                Backing::PendingIndex { backed: length }
+            };
+        }
+        Ok(())
+    }
+
+    pub(in crate::subsystems::linux) fn materialize_header(
+        &mut self,
+        inode: (u64, u64),
+    ) -> Result<(), Pending> {
+        for mapping in &mut self.owned {
+            if matches!(mapping.backing, Backing::PendingIndex { .. })
+                && let Some(FileView {
+                    source: ViewSource::Index { key, _pin: pin },
+                    ..
+                }) = &mapping.file
+                && *key == inode
+                && pin.format == IndexFormat::EmptyIcingHeader
+            {
+                // SAFETY: SPACE excludes unmap and replacement. FILES confirmed
+                // the pinned inode grew, and truncation remains excluded until
+                // this single-page mapping retires. No execute permission.
+                unsafe {
+                    anonymous::protect(
+                        mapping.range.start,
+                        mapping.range.len(),
+                        Protection::ReadWrite,
+                    )
+                }
+                .map_err(host)?;
+                mapping.backing = Backing::RecoveryIndex;
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::subsystems::linux) fn msync_probe(
         &mut self,
         args: [u64; 6],
@@ -628,6 +754,47 @@ impl AddressSpace {
         let [address, size, flags, ..] = args;
         if address % PAGE_SIZE as u64 != 0 {
             return Ok(-EINVAL);
+        }
+        const MS_SYNC: u64 = 4;
+        if flags == MS_SYNC && size > 0 {
+            let start = address as usize;
+            let Some(end) = start.checked_add(size as usize) else {
+                return Ok(-ENOMEM);
+            };
+            let Some(mapping) = self
+                .owned
+                .iter()
+                .find(|m| m.range.contains(&start) && end <= m.range.end)
+            else {
+                return Ok(-ENOMEM);
+            };
+            if let Some(FileView {
+                source: ViewSource::Index { _pin: pin, .. },
+                offset,
+                ..
+            }) = &mapping.file
+                && (mapping.backing == Backing::RecoveryIndex
+                    || matches!(mapping.backing, Backing::PendingIndex { .. })
+                        && matches!(pin.format, IndexFormat::IcingArray { .. }))
+                && pin.format != IndexFormat::Wal
+            {
+                let backed = match mapping.backing {
+                    Backing::PendingIndex { backed } => backed,
+                    _ => pin.end,
+                };
+                if offset
+                    .checked_add((end - mapping.range.start) as u64)
+                    .is_none_or(|limit| limit > backed)
+                {
+                    return Ok(-EINVAL);
+                }
+                // SAFETY: the exclusive address-space borrow keeps this entire
+                // shared view and its inode pin live until Darwin returns.
+                return Ok(match unsafe { file::sync_shared(start, size as usize) } {
+                    Ok(()) => 0,
+                    Err(_) => -5, // EIO
+                });
+            }
         }
         if flags != 0 {
             return Err(Pending("msync com sincronização explícita fora do perfil"));

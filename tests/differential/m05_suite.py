@@ -167,6 +167,7 @@ def pair(path):
 OFFLINE = {
     "counter_memory_test": ("Memória", "Amostras por processo e intervalo estável"),
     "worker_inventory_test": ("Sessão", "Workers, memória e procedência das amostras"),
+    "session_shutdown_test": ("Sessão", "Gate OUT, prazo e drenagem do encerramento"),
     "service_consumers_test": ("Binder", "Consumidores, ofertas e primeiros despachos"),
     "counter_clicks_test": ("Entrada", "Correlação dos gestos e recibos do Counter"),
     "counter_board_test": ("Desempenho", "Diagramas e procedência das evidências"),

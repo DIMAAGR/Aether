@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(call(&mut health, 1, Some(7)), [0]);
         let reader: fn(HostEvent<'_>) -> i32 = |event| match event {
             HostEvent::Readable(fd) => fd.as_raw_fd(),
-            HostEvent::Disconnect(_) | HostEvent::DisconnectUntil(..) | HostEvent::Display(..) => {
+            _ => {
                 panic!("expected a notification")
             }
         };

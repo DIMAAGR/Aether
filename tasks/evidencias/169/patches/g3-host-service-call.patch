@@ -1,0 +1,77 @@
+diff --git a/src/subsystems/android/binder/host_service.rs b/src/subsystems/android/binder/host_service.rs
+index 8a7e5819..6a7bfe13 100644
+--- a/src/subsystems/android/binder/host_service.rs
++++ b/src/subsystems/android/binder/host_service.rs
+@@ -6,7 +6,7 @@ pub(crate) mod artd;
+ pub(crate) mod launch;
+ use super::{
+     Delivery, Domain, Parcel, STRONG, WEAK,
+-    parcel::{ACCEPT_FDS, ONE_WAY},
++    parcel::{ACCEPT_FDS, ONE_WAY, STATUS_CODE},
+     wire::{Reader, TYPE_HANDLE, Writer},
+ };
+ use std::{
+@@ -36,6 +36,10 @@ pub(crate) const NODE: u64 = 1;
+ // The service has one thread, so it reuses one receive slot.
+ const SLOT: u32 = 0;
+ const HELD_SLOT: u32 = 1;
++// A synchronous call made while an incoming call still owns SLOT (AET-169 G3).
++const CALL_SLOT: u32 = 2;
++// Android status_t INVALID_OPERATION, the answer to a refused reentrant call.
++const INVALID_OPERATION: i32 = -38;
+ 
+ /// Export a system-stable child Binder with the caller security context.
+ pub(crate) fn push_binder(reply: &mut Writer, offsets: &mut Vec<u64>, node: u64) {
+@@ -387,6 +391,52 @@ impl HostService {
+         self.domain().change_reference(handle, RELEASE)
+     }
+ 
++    /// Call another binder and wait for its reply, also from inside
++    /// `Service::answer`: the incoming call keeps SLOT and the reply uses its
++    /// own slot. A call that reaches this thread while it waits (reentrancy)
++    /// is answered with INVALID_OPERATION and reported, never served out of
++    /// order or dropped; a service that needs reentrancy must say so first.
++    pub(crate) fn call(&self, handle: u32, code: u32, parcel: &Parcel) -> io::Result<Parcel> {
++        let client = &self.0;
++        client
++            .domain
++            .submit_parcel(client.tid, false, handle, code, ACCEPT_FDS, parcel)?;
++        loop {
++            match client.next(CALL_SLOT, false, None)? {
++                Some(Delivery::Parcel(reply)) if reply.reply => {
++                    let parcel = reply.parcel;
++                    client.domain.free_buffer(CALL_SLOT)?;
++                    return Ok(parcel);
++                }
++                Some(Delivery::Parcel(nested)) => {
++                    let one_way = nested.flags & ONE_WAY != 0;
++                    eprintln!(
++                        "binder: reentrant call refused code={} oneway={}",
++                        nested.code,
++                        u8::from(one_way)
++                    );
++                    drop(nested.parcel);
++                    client.domain.free_buffer(CALL_SLOT)?;
++                    if !one_way {
++                        let status =
++                            Parcel::new(INVALID_OPERATION.to_le_bytes().to_vec(), Vec::new());
++                        client.domain.submit_parcel(
++                            client.tid,
++                            true,
++                            0,
++                            0,
++                            STATUS_CODE,
++                            &status,
++                        )?;
++                    }
++                }
++                Some(Delivery::DeadReply) => return Err(ErrorKind::NotConnected.into()),
++                Some(Delivery::Node { .. } | Delivery::Death(_)) | None => {}
++                Some(_) => return Err(ErrorKind::InvalidData.into()),
++            }
++        }
++    }
++
+     /// Call a watched binder without waiting for it.
+     pub(crate) fn notify(&self, handle: u32, code: u32, parcel: Vec<u8>) -> io::Result<()> {
+         self.notify_parcel(handle, code, Parcel::new(parcel, Vec::new()))

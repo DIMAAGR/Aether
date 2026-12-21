@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "tests/support"))
 import suite_store
 from batch import Blocked, Case, run
 from visual_content import check
-from visual_frames import audit
+from visual_frames import audit, layout_sequence
 from visual_ownership import verify as verify_ownership
 from visual_metrics import require_cleanup, summarize, verify_owner
 
@@ -31,6 +31,14 @@ LAYOUT_ACTIONS = [0, 3] + ([0] + [2] * 11 + [1]) * 2
 
 class LayoutFocusInterrupted(RuntimeError):
     """The observed sequence still fails. Preserve the environmental cause."""
+
+
+def initial_layout(resizes):
+    """The fixture's first window is taller than wide at the app's whole width
+    (1200x1920 at 0.9), and shorter than the whole extent."""
+    (first, _), (last, _) = resizes[0], resizes[-1]
+    (w, h), (whole_w, whole_h) = (tuple(map(int, s.split("x"))) for s in (first, last))
+    return w == whole_w and w < h < whole_h
 
 
 def check_drag_interruption(pointer, trace):
@@ -201,8 +209,8 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False, k
                 initial, receipt, rest = trace.partition("presented=")
                 if (not receipt or "layout initial resize queued" not in initial
                         or "resize requested=" in initial
-                        or not history["resizes"] or history["resizes"][0][0] != "1200x1920"
-                        or "resize requested=1200x1920" not in rest.partition("layout live begin")[0]):
+                        or not history["resizes"] or not initial_layout(history["resizes"])
+                        or f"resize requested={history['resizes'][0][0]}" not in rest.partition("layout live begin")[0]):
                     raise RuntimeError("initial resize was lost or sent before the first receipt")
                 live = trace.partition("layout live begin\n")[2].partition("layout live end\n")
                 if not live[1] or "resize presented=" not in live[0]:
@@ -219,7 +227,7 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False, k
                     if (header[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II",header[16:24]) != tuple(map(int,size.split("x")))
                             or f"drawable evidence=size-{size} frame={number}\n" not in trace):
                         raise RuntimeError("unconfirmed resize capture")
-            if name == "layout" and [s for s, _ in history["resizes"][-3:]] != ["1200x1200", "1200x750", "1200x2667"]:
+            if name == "layout" and not layout_sequence(history["resizes"]):
                 raise RuntimeError("missing square, landscape or portrait layout")
             if name == "input" and not keyboard and (not history["panel_frames"] or history["auxiliary_queued_unpresented"]
                                     or not (log / "drawable-panel.png").is_file()):

@@ -1,7 +1,7 @@
 //! Bionic property-service wire profile for the session's Service Manager.
 
 use super::SessionProperty;
-use crate::android::visual_fixture::VisualFixture;
+use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 use std::{
     fs::File,
     io::{self, Read, Write},
@@ -20,7 +20,7 @@ pub(crate) enum SessionProduct {
     SystemHome,
     Direct,
     Provision,
-    Visual(VisualFixture),
+    Visual(AdmittedApp),
 }
 
 pub(crate) struct Readiness {
@@ -90,6 +90,17 @@ impl Readiness {
         })
     }
 
+    /// See `SessionAreas::request_power`. The caller has identified the SystemServer.
+    pub(crate) fn request_power(
+        &mut self,
+        value: &[u8],
+        authorize: impl FnOnce(&str) -> io::Result<bool>,
+    ) -> u32 {
+        self.session.as_mut().map_or(ERROR_SET_FAILED, |session| {
+            session.request_power(&self.property.publisher, value, authorize)
+        })
+    }
+
     pub(crate) fn update(&mut self, ready: bool) -> io::Result<()> {
         self.property
             .update(if ready { "true" } else { "false" })
@@ -142,19 +153,32 @@ pub(crate) fn serve_readiness(
 }
 
 // Only reviewed, non-selectable labels and a button. Never infer demand
-// from the UID, an empty Binder trace or the absence of an IME.
-fn omit_text_classifier(app: VisualFixture) -> bool {
-    match app {
-        VisualFixture::Hello | VisualFixture::Counter => true,
-        VisualFixture::Layout | VisualFixture::Input => false,
-    }
+// from the UID, an empty Binder trace or the absence of an IME. Any other
+// admitted app keeps the TextClassifier, as on Android.
+pub(crate) fn omit_text_classifier(app: AdmittedApp) -> bool {
+    matches!(
+        app.fixture(),
+        Some(
+            VisualFixture::Hello
+                | VisualFixture::Counter
+                | VisualFixture::Isolation
+                | VisualFixture::Media
+        )
+    )
 }
 
 #[test]
-fn classifier_is_preserved_for_editing_and_layout() {
+fn classifier_is_preserved_for_editing_layout_and_third_parties() {
     use VisualFixture::*;
-    assert!(omit_text_classifier(Hello));
-    assert!(omit_text_classifier(Counter));
-    assert!(!omit_text_classifier(Input));
-    assert!(!omit_text_classifier(Layout));
+    assert!(omit_text_classifier(Hello.app()));
+    assert!(omit_text_classifier(Counter.app()));
+    assert!(omit_text_classifier(Isolation.app()));
+    assert!(omit_text_classifier(Media.app()));
+    assert!(!omit_text_classifier(Input.app()));
+    assert!(!omit_text_classifier(Layout.app()));
+    assert!(
+        AdmittedApp::all()
+            .filter(|app| app.fixture().is_none())
+            .all(|app| !omit_text_classifier(app))
+    );
 }

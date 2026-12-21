@@ -54,6 +54,17 @@ def failure_summary(error):
     return " -> ".join(reversed(chain))
 
 
+def app_script(value):
+    """Build 42: refuse a malformed scripted battery before any boot. The
+    presenter parses the steps; here only the file itself is checked."""
+    if value is None:
+        return
+    path = Path(value)
+    if (not path.is_absolute() or path.is_symlink() or not path.is_file()
+            or path.stat().st_size > 65536):
+        raise RuntimeError("invalid app script")
+
+
 def main():
     driver, presenter = sys.argv[1:3]
     observers = Queue()
@@ -61,18 +72,24 @@ def main():
         endpoint = socket.socket(fileno=int(number))
         endpoint.set_inheritable(False)
         observers.put(endpoint)
-    del sys.argv[1:6]
+    # Keep the Core's open description alive through ExitStack teardown.
+    # Never unlock it here or let another executable inherit the lease.
+    volume_fd, data_dev, data_ino = map(int, sys.argv[6:9])
+    os.set_inheritable(volume_fd, False)
+    del sys.argv[1:9]
     if not all(Path(path).is_absolute() and Path(path).is_file() for path in (driver, presenter)):
         raise RuntimeError("missing prebuilt host")
     session = runpy.run_path(str(Path(__file__).with_name("session.py")), init_globals={
         "HOSTED": (driver, presenter), "OBSERVERS": observers,
         "ACQUIRE_BROKER": broker_request(observers),
+        "VOLUME_LEASE": (volume_fd, data_dev, data_ino),
     })
     parser, args = session["parse_profile"]()
-    if (not args.system_server_bootstrap or not args.install_activity
+    if (not args.user_store or not args.persistent_data or not args.system_server_bootstrap or not args.install_activity
             or args.install_activity[1] not in session["VISUAL_FILES"] or not args.keystore
             or args.artd_verify or args.launch_mode not in ("hosted", "direct")):
         parser.error("unsupported hosted profile")
+    app_script(os.environ.get("AETHER_TEST_APP_SCRIPT"))
     session["bootstrap"](parser, args, driver)
 
 if __name__ == "__main__":

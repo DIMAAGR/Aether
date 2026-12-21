@@ -533,7 +533,7 @@ impl Descriptors {
         // guest namespace only. A projected tree still needs a removal grant.
         if path.starts_with(b"/metadata/")
             && super::exports::absolute(path)
-            && self.volume.is_some()
+            && self.has_data_volume()
             && !self
                 .exports
                 .keys()
@@ -817,6 +817,190 @@ mod module_state_tests {
         assert_eq!(reader.close(fd), 0);
         assert!(reader.apk_snapshot(fd).is_err());
         assert_eq!(fs::read(file).unwrap(), b"private code");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn app_volume_reaches_only_its_private_directories_with_app_credentials() {
+        use crate::subsystems::android::inode::Identity;
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch();
+        let label = "u:object_r:app_data_file:s0:c9,c256,c512,c768";
+        for (name, gid, mode) in [
+            ("ce", 10009, 0o700),
+            ("de", 10009, 0o700),
+            ("ce/cache", 20009, 0o2771),
+        ] {
+            let path = root.join(name);
+            fs::create_dir(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+            Identity {
+                uid: 10009,
+                gid,
+                mode,
+                label: label.into(),
+            }
+            .record(&File::open(path).unwrap())
+            .unwrap();
+        }
+        let package = "dev.aether.probes.isolation";
+        let session = |rights| {
+            let mut table = Descriptors::new();
+            table.attach_test_app_volume(
+                File::open(root.join("ce")).unwrap(),
+                File::open(root.join("de")).unwrap(),
+                package,
+                rights,
+            );
+            table
+        };
+        let table = session(u32::MAX);
+        let identity = |name: &str| Identity::of(&File::open(root.join(name)).unwrap()).unwrap();
+        let files = b"/data/user/0/dev.aether.probes.isolation/files";
+        assert_eq!(table.volume_make_directory(files, 0o771), Ok(Some(0)));
+        let made = identity("ce/files");
+        // Zygote gives apps umask 077. ContextImpl chmods after mkdir.
+        assert_eq!((made.uid, made.gid, made.mode), (10009, 10009, 0o700));
+        assert_eq!(made.label, label);
+        assert_eq!(
+            table.volume_make_directory(b"/data/data/dev.aether.probes.isolation/files", 0o771),
+            Ok(Some(-17))
+        );
+        assert_eq!(
+            table.volume_make_directory(b"/data/user/0/dev.aether.probes.isolation/cache/x", 0o771),
+            Ok(Some(0))
+        );
+        assert_eq!(identity("ce/cache/x").gid, 20009);
+        assert_eq!(
+            table
+                .volume_make_directory(b"/data/user_de/0/dev.aether.probes.isolation/files", 0o771),
+            Ok(Some(0))
+        );
+        assert!(root.join("de/files").is_dir());
+        // Other packages, the package directory itself and the rest of /data
+        // are not this volume's to answer.
+        for outside in [
+            b"/data/user/0/dev.aether.other/files".as_slice(),
+            b"/data/user/0/dev.aether.probes.isolation",
+            b"/data/user/0/dev.aether.probes.isolationx/files",
+            b"/data/system/files",
+        ] {
+            assert_eq!(table.volume_make_directory(outside, 0o771), Ok(None));
+        }
+        assert!(
+            table
+                .volume_make_directory(b"/data/user/0/dev.aether.probes.isolation/../other", 0o771)
+                .is_err()
+        );
+        let mut table = table;
+        let created = table
+            .volume_open(
+                b"/data/user/0/dev.aether.probes.isolation/files/a",
+                0o101,
+                0o600,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(created >= 0);
+        assert_eq!(identity("ce/files/a").uid, 10009);
+        // The policy still decides: no dir:create, no new directory.
+        assert_eq!(
+            session(!(1 << 3))
+                .volume_make_directory(b"/data/user/0/dev.aether.probes.isolation/files/b", 0o771),
+            Ok(Some(-13))
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn app_wal_index_maps_shared_regions_of_its_own_private_shm_only() {
+        use crate::subsystems::android::inode::Identity;
+        use crate::subsystems::linux::memory::AddressSpace;
+        use std::os::unix::fs::{FileExt, PermissionsExt};
+        let root = scratch();
+        for name in ["ce", "de"] {
+            let path = root.join(name);
+            fs::create_dir(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+            Identity {
+                uid: 10009,
+                gid: 10009,
+                mode: 0o700,
+                label: "u:object_r:app_data_file:s0:c9,c256,c512,c768".into(),
+            }
+            .record(&File::open(path).unwrap())
+            .unwrap();
+        }
+        let mut table = Descriptors::new();
+        table.attach_test_app_volume(
+            File::open(root.join("ce")).unwrap(),
+            File::open(root.join("de")).unwrap(),
+            "dev.aether.probes.isolation",
+            u32::MAX,
+        );
+        let base = b"/data/user/0/dev.aether.probes.isolation/databases";
+        assert_eq!(table.volume_make_directory(base, 0o771), Ok(Some(0)));
+        let path = |name: &str| [base.as_slice(), b"/", name.as_bytes()].concat();
+        let open = |table: &mut Descriptors, name: &str, flags: u32| {
+            table
+                .volume_open(&path(name), flags, 0o600)
+                .unwrap()
+                .unwrap() as i32
+        };
+        let fd = open(&mut table, "a.db-shm", 0x42);
+        assert_eq!(table.volume_truncate(fd, 65536), Some(0));
+        let mut space = AddressSpace::new();
+        let mut map =
+            |table: &Descriptors, len: u64, prot: u64, flags: u64, fd: i32, offset: u64| {
+                space
+                    .map([0, len, prot, flags, fd as u64, offset], |n| {
+                        table.mapping_source(n)
+                    })
+                    .unwrap()
+            };
+        // One 32 KiB region at a time, inside the file, read-write and shared.
+        assert_eq!(map(&table, 32768, 3, 1, fd, 65536), -22);
+        assert_eq!(map(&table, 16384, 3, 1, fd, 0), -22);
+        assert_eq!(map(&table, 32768, 3, 1, fd, 16384), -22);
+        assert_eq!(map(&table, 32768, 3, 2, fd, 0), -13);
+        assert_eq!(map(&table, 32768, 1, 1, fd, 0), -13);
+        let first = map(&table, 32768, 3, 1, fd, 0);
+        let second = map(&table, 32768, 3, 1, fd, 32768);
+        assert!(first > 0 && second > 0);
+        // SAFETY: both ranges are live 32 KiB read-write mappings owned by space.
+        unsafe {
+            *(first as *mut u8).add(7) = 0x5a;
+            *(second as *mut u8).add(9) = 0xa5;
+        }
+        let host = File::open(root.join("ce/databases/a.db-shm")).unwrap();
+        let mut byte = [0u8];
+        host.read_exact_at(&mut byte, 7).unwrap();
+        assert_eq!(byte[0], 0x5a);
+        host.read_exact_at(&mut byte, 32768 + 9).unwrap();
+        assert_eq!(byte[0], 0xa5);
+        // No shrinking below a mapped view, through either way to truncate.
+        assert_eq!(table.volume_truncate(fd, 32768), Some(-16));
+        assert_eq!(
+            table.volume_open(&path("a.db-shm"), 0x202, 0),
+            Ok(Some(-16))
+        );
+        assert_eq!(space.munmap([first as u64, 32768, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(fd, 32768), Some(-16));
+        assert_eq!(space.munmap([second as u64, 32768, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(fd, 0), Some(0));
+        // Only an own *-shm sidecar, opened read-write, is admitted.
+        let other = open(&mut table, "a.db", 0x42);
+        assert_eq!(table.volume_truncate(other, 32768), Some(0));
+        assert!(table.mapping_source(other).is_none());
+        assert_eq!(table.volume_truncate(fd, 32768), Some(0));
+        let read_only = open(&mut table, "a.db-shm", 0);
+        assert!(table.mapping_source(read_only).is_none());
+        let big = open(&mut table, "b.db-shm", 0x42);
+        assert_eq!(table.volume_truncate(big, 65 * 32768), Some(0));
+        assert!(table.mapping_source(big).is_none());
+        let short = open(&mut table, "c.db-shm", 0x42);
+        assert_eq!(table.volume_truncate(short, 16384), Some(0));
+        assert!(table.mapping_source(short).is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1440,6 +1624,355 @@ mod module_state_tests {
         assert_eq!(table.volume_truncate(fd, 32768), Some(0));
         table.grant_recovery_index().unwrap();
         (root, table, fd)
+    }
+
+    const DIR: &str = "system_ce/0/appsearch/icing/document_dir/uri_mapper";
+
+    fn search_volume() -> (std::path::PathBuf, Descriptors, i32) {
+        search_volume_for(DIR)
+    }
+
+    fn search_volume_for(dir: &str) -> (std::path::PathBuf, Descriptors, i32) {
+        let (root, table, wal) = recovery_volume();
+        let mut path = root.clone();
+        for component in dir.split('/') {
+            path.push(component);
+            fs::create_dir(&path).unwrap();
+            crate::subsystems::android::inode::Identity {
+                uid: SYSTEM_UID,
+                gid: SYSTEM_UID,
+                mode: 0o700,
+                label: SYSTEM_DATA.label.into(),
+            }
+            .record(&File::open(&path).unwrap())
+            .unwrap();
+        }
+        (root, table, wal)
+    }
+
+    #[test]
+    fn volume_append_tracks_file_end_independently_of_the_cursor() {
+        let (root, mut table, _) = recovery_volume();
+        let name = b"/data/system/append-test";
+        let fd = table.volume_open(name, 0x442, 0o600).unwrap().unwrap() as i32;
+        let other = table.volume_open(name, 2, 0).unwrap().unwrap() as i32;
+        assert!(fd >= 3 && other >= 3);
+        assert_eq!(table.volume_write(other, b"ab", None), Some(2));
+        assert_eq!(table.seek(fd, 0, 1), Ok(0));
+        assert_eq!(table.volume_write(fd, b"c", Some(0)), Some(1));
+        assert_eq!(table.seek(fd, 0, 1), Ok(0));
+        let path = root.join("system/append-test");
+        assert_eq!(fs::read(&path).unwrap(), b"abc");
+        // Seeking past the limit does not grow a file. O_APPEND still
+        // targets EOF while a regular write must fail at this offset.
+        let beyond = (1 << 30) + 1;
+        for descriptor in [fd, other] {
+            assert_eq!(table.seek(descriptor, beyond, 0), Ok(beyond));
+        }
+        assert_eq!(table.volume_write(other, b"x", None), Some(-27));
+        assert_eq!(table.private_write(fd, b"d"), 1);
+        assert_eq!(table.seek(fd, 0, 1), Ok(4));
+        assert_eq!(table.volume_write(other, b"z", Some(0)), Some(1));
+        assert_eq!(table.seek(other, 0, 1), Ok(beyond));
+        assert_eq!(fs::metadata(&path).unwrap().len(), 4);
+        assert_eq!(fs::read(path).unwrap(), b"zbcd");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_index_trie_maps_only_backed_pages_of_the_pinned_file() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
+        const CAP: u64 = 128 * 1024;
+        for mapper in ["namespace_mapper", "corpus_mapper"] {
+            let dir = format!("system_ce/0/appsearch/icing/document_dir/{mapper}/key_mapper_dir");
+            let (root, mut table, _) = search_volume_for(&dir);
+            let mut space = AddressSpace::new();
+            let open = |table: &mut Descriptors, suffix: &str| {
+                let name = format!("/data/{dir}/key_mapper.{suffix}");
+                let fd = table
+                    .volume_open(name.as_bytes(), 0x42, 0o600)
+                    .unwrap()
+                    .unwrap();
+                assert!(fd >= 3);
+                fd as i32
+            };
+            let map = |space: &mut AddressSpace, table: &mut Descriptors, fd: i32, len| {
+                space
+                    .map([0, len, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+                    .unwrap()
+            };
+            let header = open(&mut table, "h");
+            assert!(table.recovery_mapping(header).is_none());
+            table.grant_search_index().unwrap();
+            assert!(table.recovery_mapping(header).is_none());
+            assert_eq!(table.volume_truncate(header, PAGE as i64), Some(0));
+            let h = map(&mut space, &mut table, header, PAGE);
+            assert!(h > 0);
+            assert_eq!(table.close(header), 0);
+            assert!(space.accessible(h as usize, 1, true).unwrap());
+            assert_eq!(space.munmap([h as u64, PAGE, 0, 0, 0, 0]), Ok(0));
+            let bitmap = open(&mut table, "deleted");
+            assert!(table.recovery_mapping(bitmap).is_none());
+            assert_eq!(table.volume_truncate(bitmap, 4096), Some(0));
+            let bits = map(&mut space, &mut table, bitmap, 4096);
+            assert!(bits > 0);
+            assert_eq!(space.msync_probe([bits as u64, 4096, 4, 0, 0, 0]), Ok(0));
+            assert_eq!(space.munmap([bits as u64, 4096, 0, 0, 0, 0]), Ok(0));
+            assert_eq!(table.volume_truncate(bitmap, 8192), Some(0));
+            assert_eq!(
+                table.recovery_mapping(bitmap).is_some(),
+                mapper == "namespace_mapper"
+            );
+            assert_eq!(table.volume_truncate(bitmap, 12288), Some(0));
+            assert!(table.recovery_mapping(bitmap).is_none());
+            assert_eq!(table.close(bitmap), 0);
+            let other = open(&mut table, "nn");
+            assert!(table.recovery_mapping(other).is_none());
+            for suffix in ["n", "x", "s"] {
+                let fd = open(&mut table, suffix);
+                assert_eq!(map(&mut space, &mut table, fd, CAP - PAGE), -22);
+                let a = map(&mut space, &mut table, fd, CAP);
+                assert!(a > 0);
+                let a = a as u64;
+                assert_eq!(table.close(fd), 0);
+                assert!(!space.accessible(a as usize, 1, false).unwrap());
+                assert_eq!(space.mprotect([a, PAGE, 3, 0, 0, 0]), Ok(-13));
+                let fd = open(&mut table, suffix);
+                let key = table.resized_search_array(fd).unwrap();
+                let len = if suffix == "s" { PAGE } else { 4 * PAGE };
+                assert_eq!(table.volume_truncate(fd, 1), Some(-16));
+                assert_eq!(table.volume_truncate(fd, len as i64), Some(0));
+                space.materialize_array(key, len).unwrap();
+                assert!(space.accessible(a as usize, len as usize, true).unwrap());
+                assert!(!space.accessible((a + len) as usize, 1, true).unwrap());
+                // SAFETY: the exclusive scratch view has one backed prefix.
+                assert!(unsafe { copy::write(a as usize, b"abc") });
+                assert_eq!(space.msync_probe([a, len, 4, 0, 0, 0]), Ok(0));
+                assert_eq!(space.msync_probe([a, len + PAGE, 4, 0, 0, 0]), Ok(-22));
+                let b = map(&mut space, &mut table, fd, CAP);
+                assert!(b > 0);
+                let mut value = [0; 3];
+                assert!(copy::read(b as usize, &mut value));
+                assert_eq!(&value, b"abc");
+                assert_eq!(space.munmap([a + len, PAGE, 0, 0, 0, 0]), Ok(0));
+                assert_eq!(table.volume_truncate(fd, CAP as i64), Some(0));
+                space.materialize_array(key, CAP).unwrap();
+                assert!(
+                    space
+                        .accessible((a + len + PAGE) as usize, 1, true)
+                        .unwrap()
+                );
+                assert!(space.accessible(b as usize, CAP as usize, true).unwrap());
+                assert_eq!(space.munmap([b as u64, CAP, 0, 0, 0, 0]), Ok(0));
+                assert_eq!(space.munmap([a, len, 0, 0, 0, 0]), Ok(0));
+                assert_eq!(table.volume_truncate(fd, 0), Some(-16));
+                assert_eq!(
+                    space.munmap([a + len + PAGE, CAP - len - PAGE, 0, 0, 0, 0]),
+                    Ok(0)
+                );
+                assert_eq!(table.volume_truncate(fd, 0), Some(0));
+                assert_eq!(table.close(fd), 0);
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn search_index_grows_from_the_end_and_reopens_both_views() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, mut table, _) = search_volume();
+        table.grant_search_index().unwrap();
+        let mut space = AddressSpace::new();
+        let open = |table: &mut Descriptors, suffix: &str| {
+            let name = format!("/data/{DIR}/persistent_hash_map.{suffix}");
+            let fd = table
+                .volume_open(name.as_bytes(), 0x42, 0o600)
+                .unwrap()
+                .unwrap();
+            assert!(fd >= 3);
+            fd as i32
+        };
+        let map = |table: &mut Descriptors, space: &mut AddressSpace, suffix, size| {
+            let fd = open(table, suffix);
+            let address = space
+                .map([0, size, 3, 1, fd as u64, 0], |n| table.mapping_source(n))
+                .unwrap();
+            assert!(address > 0);
+            assert_eq!(table.close(fd), 0);
+            address as u64
+        };
+        // r1 Filesystem::OpenForAppend uses SEEK_END, not O_APPEND.
+        let buckets = open(&mut table, "b");
+        assert_eq!(table.private_write(buckets, &[1; 24]), 24);
+        assert_eq!(table.close(buckets), 0);
+        let writer = open(&mut table, "b");
+        assert_eq!(table.seek(writer, 0, 2), Ok(24));
+        assert_eq!(table.private_write(writer, &[0; 16384 - 24]), 16384 - 24);
+        for _ in 1..4 {
+            assert_eq!(table.private_write(writer, &[0; 16384]), 16384);
+        }
+        assert_eq!(table.close(writer), 0);
+        let b = map(&mut table, &mut space, "b", 65536);
+        // SAFETY: writable scratch bucket view, past the vector header.
+        assert!(unsafe { copy::write(b as usize + 24, b"data") });
+        assert_eq!(space.msync_probe([b, 65536, 4, 0, 0, 0]), Ok(0));
+        let m = map(&mut table, &mut space, "m", 32);
+        assert!(!space.accessible(m as usize, 32, false).unwrap());
+        let writer = open(&mut table, "m");
+        assert_eq!(table.seek(writer, 0, 2), Ok(0));
+        assert_eq!(table.private_write(writer, &[0; 32]), 32);
+        space
+            .materialize_header(table.written_search_header(writer).unwrap())
+            .unwrap();
+        assert_eq!(table.close(writer), 0);
+        assert!(space.accessible(m as usize, 32, true).unwrap());
+        // SAFETY: the header now has backing, with no Rust aliases.
+        assert!(unsafe { copy::write(m as usize, b"meta") });
+        assert_eq!(space.msync_probe([m, 32, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([m, 32, 0, 0, 0, 0]), Ok(0));
+        let writer = open(&mut table, "b");
+        assert_eq!(table.volume_truncate(writer, 24), Some(-16));
+        assert_eq!(space.munmap([b, 65536, 0, 0, 0, 0]), Ok(0));
+        drop(table);
+
+        let mut next = Descriptors::new();
+        next.attach_test_volume(File::open(&root).unwrap(), u32::MAX);
+        next.grant_search_index().unwrap();
+        for (name, length, offset, expected) in [("m", 32, 0, b"meta"), ("b", 65536, 24, b"data")] {
+            let address = map(&mut next, &mut space, name, length);
+            let mut bytes = [0; 4];
+            assert!(copy::read(address as usize + offset, &mut bytes));
+            assert_eq!(&bytes, expected);
+            assert_eq!(space.munmap([address, length, 0, 0, 0, 0]), Ok(0));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_index_empty_header_waits_for_append_on_the_same_inode() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, mut table, wal) = search_volume();
+        table.grant_search_index().unwrap();
+        let name = format!("/data/{DIR}/persistent_hash_map.m");
+        let path = root.join(DIR).join("persistent_hash_map.m");
+        let fd = table
+            .volume_open(name.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        let mut space = AddressSpace::new();
+        let mut map = |len| space.map([0, len, 3, 1, fd as u64, 0], |n| table.mapping_source(n));
+        assert_eq!(map(31), Ok(-22));
+        let a = map(32).unwrap();
+        let b = map(32).unwrap();
+        assert!(a > 0 && b > 0);
+        let (a, b) = (a as u64, b as u64);
+        assert_eq!(table.close(fd), 0);
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+        assert_eq!(space.munmap([b, 32, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(space.mprotect([a, 32, 3, 0, 0, 0]), Ok(-13));
+        assert_eq!(space.map([a, 16384, 3, 0x32, 0, 0], |_| None), Ok(-13));
+        assert!(space.msync_probe([a, 32, 4, 0, 0, 0]).is_err());
+        space
+            .materialize_header(table.resource(wal).unwrap().observed_inode.unwrap())
+            .unwrap();
+        assert!(!space.accessible(a as usize, 32, false).unwrap());
+        let out = table
+            .volume_open(name.as_bytes(), 0x401, 0)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.volume_write(out, &[1; 16], None), Some(16));
+        assert!(table.written_search_header(out).is_none());
+        assert!(!space.accessible(a as usize, 32, true).unwrap());
+        assert_eq!(table.volume_write(out, &[2; 16], None), Some(16));
+        space
+            .materialize_header(table.written_search_header(out).unwrap())
+            .unwrap();
+        assert!(space.accessible(a as usize, 32, true).unwrap());
+        let mut bytes = [0; 32];
+        assert!(copy::read(a as usize, &mut bytes));
+        assert_eq!(&bytes[..16], &[1; 16]);
+        assert_eq!(&bytes[16..], &[2; 16]);
+        assert_eq!(space.msync_probe([a, 32, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(out, 0), Some(-16));
+        assert_eq!(space.munmap([a, 32, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(out, 0), Some(0));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_index_uses_its_own_grant_and_pins_only_materialized_ranges() {
+        use crate::platforms::memory::copy;
+        use crate::subsystems::linux::memory::AddressSpace;
+        let (root, mut table, wal) = search_volume();
+        let path = root.join(DIR);
+        let name = format!("/data/{DIR}/persistent_hash_map.b");
+        let fd = table
+            .volume_open(name.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert!(fd >= 3);
+        assert_eq!(table.volume_truncate(fd, 65536), Some(0));
+        assert!(table.mapping_source(fd).is_none());
+        table.grant_search_index().unwrap();
+        assert!(table.grant_search_index().is_err());
+        let neighbor = format!("{name}.other");
+        let other = table
+            .volume_open(neighbor.as_bytes(), 0x42, 0o600)
+            .unwrap()
+            .unwrap() as i32;
+        assert_eq!(table.volume_truncate(other, 65536), Some(0));
+        assert!(table.mapping_source(other).is_none());
+        let mut space = AddressSpace::new();
+        let mut map = |len, prot, flags| {
+            space.map([0, len, prot, flags, fd as u64, 0], |n| {
+                table.mapping_source(n)
+            })
+        };
+        assert_eq!(map(65537, 3, 1), Ok(-22));
+        assert_eq!(map(65536, 7, 1), Ok(-13));
+        assert_eq!(map(65536, 3, 2), Ok(-13));
+        let addr = map(65536, 3, 1).unwrap();
+        assert!(addr > 0);
+        let a = addr as u64;
+        assert!(table.mapping_source(wal).is_some());
+        assert_eq!(table.close(fd), 0);
+        let writer = table.volume_open(name.as_bytes(), 2, 0).unwrap().unwrap() as i32;
+        // SAFETY: a still pinned writable scratch view without Rust aliases.
+        assert!(unsafe { copy::write(a as usize, b"uri") });
+        assert_eq!(space.msync_probe([a, 3, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(
+            &fs::read(path.join("persistent_hash_map.b")).unwrap()[..3],
+            b"uri"
+        );
+        assert_eq!(space.msync_probe([a, 65537, 4, 0, 0, 0]), Ok(-12));
+        assert_eq!(space.munmap([a, 49152, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(space.msync_probe([a, 3, 4, 0, 0, 0]), Ok(-12));
+        assert_eq!(table.volume_truncate(writer, 0), Some(-16));
+        assert_eq!(space.munmap([a + 49152, 16384, 0, 0, 0, 0]), Ok(0));
+        assert_eq!(table.volume_truncate(writer, 0), Some(0));
+        assert!(table.mapping_source(writer).is_none());
+        assert_eq!(table.volume_truncate(writer, 32), Some(0));
+        let short = space
+            .map([0, 32, 3, 1, writer as u64, 0], |n| table.mapping_source(n))
+            .unwrap();
+        assert!(short > 0);
+        assert_eq!(space.msync_probe([short as u64, 33, 4, 0, 0, 0]), Ok(-22));
+        assert_eq!(space.msync_probe([short as u64, 32, 4, 0, 0, 0]), Ok(0));
+        assert_eq!(space.munmap([short as u64, 32, 0, 0, 0, 0]), Ok(0));
+        drop(table);
+        let mut next = Descriptors::new();
+        next.attach_test_volume(File::open(&root).unwrap(), u32::MAX);
+        next.grant_search_index().unwrap();
+        let wal = next.volume_open(INDEX, 2, 0).unwrap().unwrap() as i32;
+        assert!(wal >= 3 && next.mapping_source(wal).is_none());
+        let mut artd = Descriptors::new();
+        artd.attach_test_apk_reader(File::open(&root).unwrap());
+        assert!(artd.grant_search_index().is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

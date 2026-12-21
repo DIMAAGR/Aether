@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.probes.lifecycle">
+    <application android:allowBackup="false" android:hardwareAccelerated="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".LifecycleProbe$Caller" android:exported="false" />
+        <activity android:name=".LifecycleProbe$Child" android:exported="false" />
+    </application>
+    <instrumentation android:name=".LifecycleProbe"
+        android:targetPackage="dev.aether.probes.lifecycle" />
+</manifest>

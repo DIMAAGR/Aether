@@ -19,7 +19,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicU8, Ordering::Relaxed},
+    atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
 };
 
 /// RLIMIT_NOFILE, which Android's init sets for the services.
@@ -61,6 +61,8 @@ enum Content {
     Timer(Arc<super::timerfd::Timer>),
     Observer(Arc<super::inotify::Observer>),
     UnconnectedUnix(Arc<UnconnectedUnix>),
+    Uevent(Arc<AtomicBool>),
+    StatsBarrier(Arc<binder::Domain>, u64),
     EventCounter(Arc<super::eventfd::Counter>),
     SelinuxAccess(Arc<Mutex<super::binder_policy::Access>>),
     NetworkConfig(Arc<super::network_config::Handle>),
@@ -68,6 +70,8 @@ enum Content {
     /// attr/fscreate of the thread with this identifier.
     CreationLabel(i64),
     Entropy,
+    /// /dev/null, opened for reading: always at end of file.
+    Null,
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
     UnixStream(Arc<Endpoint>),
@@ -132,6 +136,18 @@ pub(super) struct Descriptors {
     shared_memory: Option<Vec<u8>>,
     move_cookie: u32,
     relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
+}
+
+impl Descriptor {
+    // Called after unlinking and outside FILES, just like Binder release.
+    pub(super) fn finish_close(self) -> i64 {
+        match self.content {
+            Content::StatsBarrier(domain, g) => {
+                super::network_config::synchronize_stats(&domain, g)
+            }
+            _ => 0,
+        }
+    }
 }
 
 impl Descriptors {
@@ -262,6 +278,34 @@ impl Descriptors {
     pub(super) fn binder(&self, number: i32) -> Option<Arc<Mutex<binder::OpenFile>>> {
         match &self.opened.get(&number)?.content {
             Content::Binder(file, _) => Some(Arc::clone(file)),
+            _ => None,
+        }
+    }
+
+    // r1 libhardware_legacy has one process-wide registration. No
+    // Darwin socket, sender, queue or task exists for this guest namespace.
+    pub(super) fn open_uevent(&mut self) -> Result<i32, i64> {
+        if !self
+            .binder_domain
+            .as_ref()
+            .is_some_and(|d| d.is_system_server())
+        {
+            return Err(-97); // EAFNOSUPPORT
+        }
+        if self
+            .opened
+            .values()
+            .any(|d| matches!(d.content, Content::Uevent(_)))
+        {
+            return Err(-98); // EADDRINUSE
+        }
+        self.publish_socket(Content::Uevent(Arc::new(AtomicBool::new(false))), 0)
+            .ok_or(-EMFILE)
+    }
+
+    pub(super) fn uevent(&self, number: i32) -> Option<&Arc<AtomicBool>> {
+        match &self.opened.get(&number)?.content {
+            Content::Uevent(bound) => Some(bound),
             _ => None,
         }
     }
@@ -542,6 +586,31 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn open_stats_barrier(&mut self) -> i64 {
+        let Some(domain) = self
+            .binder_domain()
+            .filter(|d| d.is_system_server() && !super::ip_available())
+        else {
+            return -97;
+        };
+        let mut writers = self
+            .opened
+            .values()
+            .filter_map(|entry| match &entry.content {
+                Content::NetworkConfig(h) if h.stats_writer() => Some(h.generation),
+                _ => None,
+            });
+        let Some(g) = writers.next() else {
+            return -13;
+        };
+        if writers.any(|generation| generation != g) {
+            return -19;
+        }
+        self.publish_socket(Content::StatsBarrier(domain, g), O_CLOEXEC)
+            .map(i64::from)
+            .unwrap_or(-EMFILE)
+    }
+
     pub(super) fn publish_network_config(
         &mut self,
         generation: u64,
@@ -552,10 +621,7 @@ impl Descriptors {
             return -22;
         };
         let Some(fd) = self.next_fd() else { return -24 };
-        let handle = super::network_config::Handle::new(generation, object);
-        if read_only {
-            handle.claim();
-        }
+        let handle = super::network_config::Handle::new(generation, object, read_only);
         self.opened.insert(
             fd,
             Descriptor {
@@ -577,6 +643,9 @@ impl Descriptors {
     }
 
     pub(super) fn claim_network_writer(&self, handle: &Arc<super::network_config::Handle>) -> i64 {
+        if handle.read_only() {
+            return -EBADF;
+        }
         for entry in self.opened.values() {
             if let Content::NetworkConfig(other) = &entry.content
                 && !Arc::ptr_eq(other, handle)
@@ -794,7 +863,11 @@ impl Descriptors {
         } else {
             path
         };
-        let device = (path == b"/dev/urandom").then_some(Content::Entropy);
+        let device = match path {
+            b"/dev/urandom" => Some(Content::Entropy),
+            b"/dev/null" => Some(Content::Null),
+            _ => None,
+        };
         self.open_inner(path, flags, device)
     }
 
@@ -803,7 +876,7 @@ impl Descriptors {
         node: super::procfs::Node,
         flags: u32,
     ) -> Result<i64, super::Pending> {
-        self.open_inner(node.path(), flags, Some(Content::Proc(node, None)))
+        self.open_inner(&node.path(), flags, Some(Content::Proc(node, None)))
     }
 
     fn open_inner(
@@ -1108,7 +1181,9 @@ impl Descriptors {
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),
-            Content::UnconnectedUnix(_)
+            Content::StatsBarrier(..)
+            | Content::Uevent(_)
+            | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
@@ -1120,6 +1195,7 @@ impl Descriptors {
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy
+            | Content::Null
             | Content::Proc(..)
             | Content::UnixStream(..)
             | Content::UnixPackets(..)
@@ -1150,7 +1226,9 @@ impl Descriptors {
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
-            Content::UnconnectedUnix(_)
+            Content::StatsBarrier(..)
+            | Content::Uevent(_)
+            | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
@@ -1162,6 +1240,7 @@ impl Descriptors {
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
             | Content::Entropy
+            | Content::Null
             | Content::File(..)
             | Content::UnixStream(..)
             | Content::UnixPackets(..)
@@ -1339,7 +1418,9 @@ impl Descriptors {
         let size = match &entry.content {
             Content::Observer(observer) => return Ok(Ok(observer.available())),
             Content::Proc(..) => 0,
-            Content::UnconnectedUnix(_)
+            Content::StatsBarrier(..)
+            | Content::Uevent(_)
+            | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Timer(..)
             | Content::Epoll(..)
@@ -1349,7 +1430,8 @@ impl Descriptors {
             | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
-            | Content::Entropy => {
+            | Content::Entropy
+            | Content::Null => {
                 return Ok(Err(-25));
             } // ENOTTY
             Content::UnixStream(..)
@@ -1414,7 +1496,9 @@ impl Descriptors {
             };
         }
         let end = match &entry.content {
-            Content::UnconnectedUnix(_)
+            Content::StatsBarrier(..)
+            | Content::Uevent(_)
+            | Content::UnconnectedUnix(_)
             | Content::SharedMemory(..)
             | Content::Observer(..)
             | Content::Timer(..)
@@ -1430,6 +1514,7 @@ impl Descriptors {
                 return Err(super::Pending("lseek em Binder fora do perfil"));
             }
             Content::Entropy => return Err(super::Pending("lseek em dispositivo de entropia")),
+            Content::Null => return Ok(0),
             Content::UnixStream(..)
             | Content::UnixPackets(..)
             | Content::UnixListener(..)
@@ -1506,6 +1591,10 @@ impl Descriptors {
             None => offset.unwrap_or(entry.offset),
         };
         let consumed = match &entry.content {
+            Content::StatsBarrier(..) => return Ok(-95),
+            Content::Uevent(_) => {
+                return Err(super::Pending("uevent sem produtor de dispositivos"));
+            }
             Content::UnconnectedUnix(_) => return Ok(-107), // ENOTCONN
             Content::EventCounter(counter) if offset.is_none() => match counter.read(bytes) {
                 Ok(count) => count,
@@ -1533,6 +1622,7 @@ impl Descriptors {
                 return Err(super::Pending("read em Binder ou epoll fora do perfil"));
             }
             Content::SharedMemory(..) => return Err(super::Pending("read em ashmem")),
+            Content::Null => return Ok(0),
             Content::Entropy if offset.is_some() => {
                 return Err(super::Pending(
                     "leitura posicional em dispositivo de entropia",
@@ -1614,6 +1704,54 @@ impl Descriptors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stats_barrier_needs_a_claimed_config_and_a_live_owner_at_close() {
+        use super::super::network_config::Object;
+        let (channel, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut ds = Descriptors::new();
+        assert_eq!(ds.open_stats_barrier(), -97);
+        ds.attach_binder_domain(
+            binder::Domain::new(channel, binder::FixturePrincipal::SystemServer).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ds.open_stats_barrier(), -13);
+        let fd = ds.publish_network_config(1, Object::Configuration, 0) as i32;
+        assert_eq!(ds.open_stats_barrier(), -13);
+        ds.network_config(fd).unwrap().claim();
+        let barrier = ds.open_stats_barrier() as i32;
+        assert!(barrier > 0);
+        assert!(ds.unconnected_unix(barrier).is_none() && ds.resource(barrier).is_none());
+        assert_eq!(ds.fcntl(barrier, 1), Ok(1));
+        assert_eq!(ds.unlink(barrier).unwrap().finish_close(), -19);
+        assert!(ds.unlink(barrier).is_none());
+        assert_eq!(ds.close(fd), 0);
+        assert_eq!(ds.open_stats_barrier(), -13);
+    }
+
+    #[test]
+    fn only_the_managed_domain_owns_one_device_observer_until_close() {
+        use binder::FixturePrincipal::{AudioServer, Shell, SurfaceFlinger, SystemServer};
+        for role in [Shell, AudioServer, SurfaceFlinger, SystemServer] {
+            let (channel, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+            let mut ds = Descriptors::new();
+            assert_eq!(ds.open_uevent(), Err(-97));
+            ds.attach_binder_domain(binder::Domain::new(channel, role).unwrap())
+                .unwrap();
+            if !matches!(role, SystemServer) {
+                assert_eq!(ds.open_uevent(), Err(-97));
+                continue;
+            }
+            let fd = ds.open_uevent().unwrap();
+            assert_eq!(ds.open_uevent(), Err(-98));
+            assert!(ds.unconnected_unix(fd).is_none() && ds.resource(fd).is_none());
+            let old = ds.uevent(fd).unwrap().clone();
+            assert_eq!(ds.close(fd), 0);
+            let next = ds.open_uevent().unwrap();
+            old.store(true, Relaxed);
+            assert!(!ds.uevent(next).unwrap().load(Relaxed));
+        }
+    }
 
     #[test]
     fn local_hardware_binder_has_no_shared_driver_or_notification() {
@@ -1723,11 +1861,22 @@ mod tests {
     }
 
     #[test]
+    fn null_device_is_virtual_and_always_at_end_of_file() {
+        let mut ds = Descriptors::new();
+        let fd = ds.open(b"/dev/null", 0).unwrap() as i32;
+        assert!(ds.resolve_io(fd).is_none());
+        let mut data = [0; 4];
+        assert_eq!(ds.read(fd, &mut data, None, |_| true), Ok(0));
+        assert_eq!(ds.open(b"/dev/null", 2), Ok(-13));
+        assert_eq!(ds.close(fd), 0);
+    }
+
+    #[test]
     fn export_does_not_open_host_paths_and_resolved_handle_survives_reuse() {
         let mut ds = Descriptors::new();
         ds.publish(b"/fixture", File::open("Cargo.toml").unwrap(), None)
             .unwrap();
-        assert_eq!(ds.open(b"/dev/null", 0), Ok(-2));
+        assert_eq!(ds.open(b"/etc/hosts", 0), Ok(-2));
         assert_eq!(ds.open(b"/../fixture", 0), Ok(-2));
         let fd = ds.open(b"/fixture", 0).unwrap() as i32;
         let retained = ds.resolve_io(fd).unwrap();

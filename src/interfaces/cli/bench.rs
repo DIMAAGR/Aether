@@ -1,0 +1,389 @@
+//! One production CLI process per sample. No unreported warmup.
+use aether::activity::{LaunchLogs, Regime, startup};
+use std::{
+    io::{self, Write},
+    process::{Command, Stdio},
+};
+
+const PHASES: [&str; 9] = [
+    "preparação",
+    "serviços até spawn",
+    "criação do processo",
+    "processo e ART até attach",
+    "attach até bind",
+    "vínculo até finishAttach",
+    "despacho da Activity",
+    "Activity até quadro recebido",
+    "quadro até Metal",
+];
+
+const MIB: f64 = 1_048_576.;
+fn mib(bytes: u64) -> f64 {
+    bytes as f64 / MIB
+}
+
+fn ms(ns: i64) -> f64 {
+    ns as f64 / 1e6
+}
+
+pub(super) fn single(
+    start: i64,
+    target: &str,
+    logs: LaunchLogs,
+    regime: Regime,
+) -> io::Result<bool> {
+    let sample = startup::measure(start, target, logs, regime)?;
+    println!(
+        "bench · {} · {} · PID {} · pressão inicial {} · energia ao fim {}",
+        regime.name(),
+        super::release::label(env!("CARGO_PKG_VERSION")),
+        sample.pid,
+        sample.pressure,
+        startup::power_mode()
+    );
+    for (name, ns) in PHASES
+        .into_iter()
+        .chain(["encerramento após coleta"])
+        .zip(sample.intervals_ns)
+    {
+        println!("  {name} {:.3} ms", ms(ns));
+    }
+    println!("CLI → Metal {:.3} ms", ms(sample.startup_ns));
+    let m = &sample.memory;
+    println!(
+        "repouso {:.3} ms · inspeção {:.3} ms · {} amostras (período {} ms)",
+        ms(m.idle_ns),
+        ms(m.inspection_ns),
+        m.samples,
+        startup::PERIOD_MS
+    );
+    for (phase, snapshot) in [
+        ("pico físico observado", &m.peak),
+        ("repouso 10 s", &m.idle),
+    ] {
+        println!(
+            "{phase} · {:.2} MiB · {} processos · {} threads",
+            mib(snapshot.bytes),
+            snapshot.processes.len(),
+            snapshot.threads
+        );
+    }
+    println!(
+        "máximos observados separadamente · {} processos · {} threads",
+        m.max_processes, m.max_threads
+    );
+    println!("MiB por processo · picos individuais em instantes independentes");
+    println!(
+        "     PID      pico   no pico geral    repouso   RSS repouso  threads pico/repouso  processo"
+    );
+    for p in &m.individual {
+        let peak = m.peak.processes.iter().find(|q| p.same_instance(q));
+        let idle = m.idle.processes.iter().find(|q| p.same_instance(q));
+        let show = |n: Option<u64>| {
+            n.map(|n| format!("{:.2}", mib(n)))
+                .unwrap_or_else(|| "–".into())
+        };
+        let role = if p.pid == sample.pid && idle.is_some() {
+            " (app)"
+        } else if p.pid == std::process::id() {
+            " (CLI)"
+        } else {
+            ""
+        };
+        println!(
+            "{:8} {:9.2} {:15} {:10} {:13} {:12}/{:7}  {}{role}",
+            p.pid,
+            mib(p.footprint),
+            show(peak.map(|p| p.footprint)),
+            show(idle.map(|p| p.footprint)),
+            show(idle.map(|p| p.resident)),
+            peak.map(|p| p.threads.to_string())
+                .unwrap_or_else(|| "–".into()),
+            idle.map(|p| p.threads.to_string())
+                .unwrap_or_else(|| "–".into()),
+            p.name
+        );
+    }
+    let shared = m
+        .shared_bytes
+        .map(|n| format!("{:.2} MiB", mib(n)))
+        .unwrap_or_else(|| "n/d".into());
+    println!("compartilhada estimada em repouso · {shared} · separada do total físico");
+    print!("bench phases_ns");
+    for duration in &sample.intervals_ns[..PHASES.len()] {
+        print!(" {duration}");
+    }
+    println!();
+    println!("bench maxima {} {}", m.max_processes, m.max_threads);
+    println!(
+        "bench memory {} {} {} {} {} {} {}",
+        m.peak.bytes,
+        m.idle.bytes,
+        m.shared_bytes
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "na".into()),
+        m.peak.processes.len(),
+        m.peak.threads,
+        m.idle.processes.len(),
+        m.idle.threads
+    );
+    println!(
+        "bench startup_ns={} shutdown_ns={}",
+        sample.startup_ns, sample.intervals_ns[9]
+    );
+    Ok(true)
+}
+
+fn result(stdout: &[u8]) -> Option<(i64, i64)> {
+    let last = std::str::from_utf8(stdout).ok()?.lines().last()?;
+    let (a, b) = last
+        .strip_prefix("bench startup_ns=")?
+        .split_once(" shutdown_ns=")?;
+    let pair = (a.parse().ok()?, b.parse().ok()?);
+    (pair.0 > 0 && pair.1 >= 0).then_some(pair)
+}
+
+fn phase_result(stdout: &[u8], total: i64) -> Option<[i64; PHASES.len()]> {
+    let line = std::str::from_utf8(stdout).ok()?.lines().rev().nth(3)?;
+    let mut fields = line.strip_prefix("bench phases_ns ")?.split(' ');
+    let mut phases = [0; PHASES.len()];
+    let mut sum = 0_i64;
+    for phase in &mut phases {
+        let field = fields.next()?;
+        if !field.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *phase = field.parse().ok()?;
+        sum = sum.checked_add(*phase)?;
+    }
+    (fields.next().is_none() && sum == total).then_some(phases)
+}
+
+fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 9]> {
+    let mut lines = std::str::from_utf8(stdout).ok()?.lines().rev();
+    lines.next()?;
+    let line = lines.next()?;
+    let (processes, threads) = lines
+        .next()?
+        .strip_prefix("bench maxima ")?
+        .split_once(' ')?;
+    let mut fields = line.strip_prefix("bench memory ")?.split_ascii_whitespace();
+    let mut data = [None; 9];
+    data[7] = Some(processes.parse().ok()?);
+    data[8] = Some(threads.parse().ok()?);
+    for (index, value) in data[..7].iter_mut().enumerate() {
+        let field = fields.next()?;
+        if index == 2 && field == "na" {
+            continue;
+        }
+        let n = field.parse::<i64>().ok()?;
+        if n < 0 || (index != 2 && n == 0) {
+            return None;
+        }
+        *value = Some(n);
+    }
+    (fields.next().is_none()
+        && data[0] >= data[1]
+        && data[4] >= data[3]
+        && data[6] >= data[5]
+        && data[7] >= data[3].max(data[5])
+        && data[8] >= data[4].max(data[6]).max(data[7]))
+    .then_some(data)
+}
+
+pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
+    let index = args
+        .iter()
+        .position(|s| s == "--repeat")
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    let mut run = Command::new(std::env::current_exe()?);
+    run.arg("run")
+        .args(&args[..index])
+        .args(&args[index + 2..])
+        .stderr(Stdio::inherit())
+        .stdin(Stdio::inherit());
+    let (mut launches, mut shutdowns) = (Vec::new(), Vec::new());
+    let mut phases: [Vec<i64>; PHASES.len()] = Default::default();
+    let mut memory: [Vec<i64>; 9] = Default::default();
+    for i in 1..=n {
+        println!("execução {i}/{n}");
+        io::stdout().flush()?;
+        let output = run.output()?;
+        io::stdout().write_all(&output.stdout)?;
+        if output.status.success()
+            && let Some((a, b)) = result(&output.stdout)
+            && let Some(intervals) = phase_result(&output.stdout, a)
+            && let Some(values) = memory_result(&output.stdout)
+        {
+            for (column, value) in memory.iter_mut().zip(values) {
+                if let Some(n) = value {
+                    column.push(n);
+                }
+            }
+            for (column, value) in phases.iter_mut().zip(intervals) {
+                column.push(value);
+            }
+            launches.push(a);
+            shutdowns.push(b);
+        } else {
+            eprintln!("execução {i} inválida ({})", output.status);
+            if output.status.code().is_none() {
+                break;
+            }
+        }
+    }
+    println!("amostras válidas {}/{n}", launches.len());
+    let complete = launches.len() == usize::from(n);
+    for (label, values) in [("CLI → Metal", launches), ("encerramento", shutdowns)]
+        .into_iter()
+        .chain(PHASES.into_iter().zip(phases))
+    {
+        if let Some([min, mean, median, p95, max]) = stats(values) {
+            println!(
+                "{label} (ms) · mínimo {min:.3} · média {mean:.3} · mediana {median:.3} · p95 {p95:.3} · máximo {max:.3}"
+            );
+        }
+    }
+    for (i, (label, values)) in [
+        "pico físico (MiB)",
+        "repouso 10 s (MiB)",
+        "compartilhada estimada (MiB)",
+        "processos no pico",
+        "threads no pico",
+        "processos em repouso",
+        "threads em repouso",
+        "máximo de processos simultâneos",
+        "máximo de threads simultâneas",
+    ]
+    .into_iter()
+    .zip(memory)
+    .enumerate()
+    {
+        let count = values.len();
+        if let Some([min, mean, median, p95, max]) = summary(values, if i < 3 { MIB } else { 1. }) {
+            println!(
+                "{label} ({count}/{n}) · mínimo {min:.2} · média {mean:.2} · mediana {median:.2} · p95 {p95:.2} · máximo {max:.2}"
+            );
+        } else if i == 2 {
+            println!("{label} · n/d");
+        }
+    }
+    Ok(complete)
+}
+
+fn stats(ns: Vec<i64>) -> Option<[f64; 5]> {
+    summary(ns, 1e6)
+}
+
+fn summary(mut ns: Vec<i64>, unit: f64) -> Option<[f64; 5]> {
+    let convert = |n: i64| n as f64 / unit;
+    ns.sort_unstable();
+    let min = *ns.first()?;
+    let n = ns.len();
+    let mean = ns.iter().copied().map(convert).sum::<f64>() / n as f64;
+    let median = (convert(ns[(n - 1) / 2]) + convert(ns[n / 2])) / 2.;
+    Some([
+        convert(min),
+        mean,
+        median,
+        convert(ns[(95 * n).div_ceil(100) - 1]),
+        convert(ns[n - 1]),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn phases_cover_startup_exactly() {
+        let parse = |s| {
+            phase_result(
+                format!("bench phases_ns {s}\ncounts\nmemory\ntiming\n").as_bytes(),
+                36,
+            )
+        };
+        assert_eq!(
+            parse("0 1 2 3 4 5 6 7 8"),
+            Some([0, 1, 2, 3, 4, 5, 6, 7, 8])
+        );
+        for invalid in [
+            "1 2 3 4 5 6 7 8",
+            "0 1 2 3 4 5 6 7 8 0",
+            "-1 2 2 3 4 5 6 7 8",
+            "0 1 2 3 4 5 6 7 9",
+            "9223372036854775807 1 2 3 4 5 6 7 8",
+        ] {
+            assert_eq!(parse(invalid), None);
+        }
+    }
+    #[test]
+    fn startup_summary_uses_nearest_rank_and_both_middle_samples() {
+        assert_eq!(stats(vec![]), None);
+        assert_eq!(stats(vec![2_000_000]), Some([2.; 5]));
+        assert_eq!(
+            stats((1..=20).rev().map(|n| n * 1_000_000).collect()),
+            Some([1., 10.5, 10.5, 19., 20.])
+        );
+        assert_eq!(
+            result(b"log\nbench startup_ns=15 shutdown_ns=2\n"),
+            Some((15, 2))
+        );
+        assert_eq!(result(b"bench startup_ns=0 shutdown_ns=1"), None);
+        assert_eq!(result(b"bench startup_ns=42 shutdown_ns=1\nfailed"), None);
+    }
+    #[test]
+    fn resource_series_does_not_coerce_missing_shared_pages_to_zero() {
+        let sample = |line: &str| {
+            memory_result(
+                format!(
+                    "bench maxima 3 5\nbench memory {line}\nbench startup_ns=2 shutdown_ns=1\n"
+                )
+                .as_bytes(),
+            )
+        };
+        assert_eq!(sample("300 100 na 2 3 1 1").unwrap()[2], None);
+        assert_eq!(sample("300 100 0 2 3 1 1").unwrap()[2], Some(0));
+        for bad in [
+            "300 100 0 4 4 1 1",
+            "300 100 0 2 3 1 6",
+            "300 100 -1 2 3 1 1",
+            "300 100 8 2 3 1",
+            "300 100 8 2 3 1 1 9",
+            "100 300 8 2 3 1 1",
+            "100 100 8 2 1 1 1",
+        ] {
+            assert!(sample(bad).is_none());
+        }
+        assert_eq!(
+            summary(vec![1048576, 2097152], MIB),
+            Some([1., 1.5, 1.5, 2., 2.])
+        );
+    }
+
+    #[test]
+    fn bench_options_preserve_regime_and_reject_ambiguous_close() {
+        let parsed = |s: &str| {
+            super::super::parse_launch(&s.split_whitespace().map(String::from).collect::<Vec<_>>())
+                .map(|l| (l.bench, l.repeat, l.regime))
+        };
+        for regime in [Regime::SystemServer, Regime::QuickCore, Regime::Hybrid] {
+            assert_eq!(
+                parsed(&format!(
+                    "--repeat 2 app.apk -l --regime {} --bench",
+                    regime.name()
+                )),
+                Some((true, Some(2), regime))
+            );
+        }
+        for s in [
+            "app --repeat 2",
+            "app --bench --repeat 0",
+            "app --bench --hold 1",
+            "app --bench --bench",
+            "app --bench --repeat 1 --repeat 2",
+            "app --bench --repeat",
+        ] {
+            assert!(parsed(s).is_none());
+        }
+    }
+}

@@ -1,5 +1,6 @@
 """Offline checks on the public run profile. No Android process is needed."""
 import contextlib
+import os
 from pathlib import Path
 from queue import Queue
 import runpy
@@ -13,6 +14,33 @@ HOST = ROOT / "tools/android_session"
 
 
 class Launch(unittest.TestCase):
+    def test_volume_lease_rejects_changed_identity_and_inheritance(self):
+        check = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})["check_volume_lease"]
+        with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as stack:
+            root = Path(directory) / "volume"
+            data = root / "data"
+            data.mkdir(parents=True)
+            fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+            stack.callback(os.close, fd)
+            lease = fd, data.stat().st_dev, data.stat().st_ino
+            check(root, lease)
+            os.set_inheritable(fd, True)
+            with self.assertRaises(RuntimeError):
+                check(root, lease)
+            os.set_inheritable(fd, False)
+            data.rename(root / "old")
+            data.symlink_to(root / "old")
+            with self.assertRaises(RuntimeError):
+                check(root, lease)
+            data.unlink()
+            data.mkdir()
+            with self.assertRaises(RuntimeError):
+                check(root, lease)
+            root.rename(root.with_name("before"))
+            root.symlink_to(root.with_name("before"))
+            with self.assertRaises(RuntimeError):
+                check(root, lease)
+
     def test_cache_receipt_is_bounded_and_precedes_pid(self):
         session = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
         receive = session["package_cache_decision"]
@@ -30,6 +58,21 @@ class Launch(unittest.TestCase):
                     tx.sendall(bytes([4, status]) + b"next")
                     self.assertEqual(receive(rx, Path(directory)), status == 2)
                     self.assertEqual(rx.recv(4), b"next")
+
+    def test_app_script_is_an_absolute_regular_bounded_file(self):
+        check = runpy.run_path(str(HOST / "hosted.py"))["app_script"]
+        check(None)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            script = root / "app.script"
+            script.write_text("close\n")
+            check(str(script))
+            (root / "link.script").symlink_to(script)
+            (root / "big.script").write_bytes(b"#" * 65537)
+            for bad in ("app.script", str(root / "missing.script"), str(root / "link.script"),
+                        str(root), str(root / "big.script")):
+                with self.assertRaises(RuntimeError, msg=bad):
+                    check(bad)
 
     def test_cleanup_retains_original_failure(self):
         summary = runpy.run_path(str(HOST / "hosted.py"))["failure_summary"]
@@ -143,7 +186,13 @@ class Launch(unittest.TestCase):
         session = runpy.run_path(str(HOST / "session.py"))
         digest = next(k for k,v in session["VISUAL_FILES"].items() if v == "counter.apk")
         generation = bytes(range(16))
-        for selector, interactive in ((6, False), (10, True)):
+        for refused, interactive in ((9, False), (5, True)):
+            with contextlib.ExitStack() as stack:
+                core, adapter = map(stack.enter_context, socket.socketpair())
+                core.sendall(generation + bytes([refused]))
+                with self.assertRaises(RuntimeError):
+                    session["VisualRequest"](adapter, digest, interactive)
+        for selector, interactive in ((5, False), (9, True)):
             with contextlib.ExitStack() as stack:
                 core, adapter = map(stack.enter_context, socket.socketpair())
                 core.sendall(generation + bytes([selector]))
@@ -195,6 +244,27 @@ class Launch(unittest.TestCase):
                 request.lost(app, HOST)
                 self.assertEqual(core.recv(21), generation + struct.pack("<ci", b"L", 31))
 
+    def test_installd_requires_core_registration_and_live_service(self):
+        session = runpy.run_path(str(HOST / "session.py"))
+        digest = next(iter(session["VISUAL_FILES"]))
+        generation = bytes(range(16))
+        for reply, status in ((b"I", None), (b"I", 0), (b"", None), (b"+", None)):
+            with contextlib.ExitStack() as stack:
+                core, adapter = map(stack.enter_context, socket.socketpair())
+                core.sendall(generation + bytes([5]) + reply)
+                core.shutdown(socket.SHUT_WR)
+                request = session["VisualRequest"](adapter, digest, False)
+                worker = type("Service", (), {"poll": lambda self: status})()
+                if reply == b"I" and status is None:
+                    request.register_installd(worker)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        request.register_installd(worker)
+                self.assertEqual(adapter.gettimeout(), 5)
+                self.assertEqual(core.recv(98, socket.MSG_WAITALL),
+                                 generation + digest.encode() + bytes([0]) + generation + b"I")
+                self.assertFalse(request.permits(digest))
+
     def test_boot_and_failed_dispatch_cannot_release_worker(self):
         session = runpy.run_path(str(HOST / "session.py"))
         digest = next(iter(session["VISUAL_FILES"]))
@@ -234,8 +304,8 @@ class Launch(unittest.TestCase):
                     core.sendall(frame)
                     core.shutdown(socket.SHUT_WR)
                     return session[reader](worker, digest)
-            self.assertEqual(resolve(header + payload), (signer, component))
-            self.assertEqual(resolve(header + payload, "prepared_catalog"), (signer, component))
+            self.assertEqual(resolve(header + payload), (signer, component, package))
+            self.assertEqual(resolve(header + payload, "prepared_catalog"), (signer, component, package))
             with self.assertRaises(ValueError):
                 resolve(header + payload + bytes(16), "prepared_catalog")
             for bad in (b"", b"\xff\xff", header + payload[:-1]):
@@ -245,6 +315,48 @@ class Launch(unittest.TestCase):
                 tampered = payload.replace(token.encode(), b"z"*len(token))
                 with self.assertRaises(ValueError):
                     resolve(header + tampered)
+
+    def test_core_catalog_record_names_the_package_once(self):
+        rows = [r.split() for r in (HOST.parents[1] / "tests/fixtures/visual-probes/verified.lock").read_text().splitlines()]
+        (digest, _, _, package, _, _), (other, *_) = rows[0], rows[1]
+        hosted = {"HOSTED": ("worker", "window")}
+        session = runpy.run_path(str(HOST / "session.py"), init_globals=hosted)
+        derived = session["installed_package"]((None, digest))
+        self.assertEqual(derived, package)
+        with self.assertRaises(RuntimeError):
+            session["pin_catalog"]("0" * 64, package)
+        session["pin_catalog"](digest, "dev.aether.probes.fromcore")
+        # The pinned record, not the fixture table, names the package.
+        self.assertEqual(session["installed_package"]((None, digest)), "dev.aether.probes.fromcore")
+        for activity in ((None, other), None):
+            with self.assertRaises(RuntimeError):
+                session["installed_package"](activity)
+        with self.assertRaises(RuntimeError):
+            session["pin_catalog"](digest, package)
+        lab = runpy.run_path(str(HOST / "session.py"))
+        with self.assertRaises(RuntimeError):
+            lab["pin_catalog"](digest, package)
+        self.assertEqual(lab["installed_package"]((None, digest)), package)
+
+    def test_catalog_reader_by_mode(self):
+        from types import SimpleNamespace as Args
+        digest = (HOST.parents[1] / "tests/fixtures/visual-probes/verified.lock").read_text().split()[0]
+        def mode(**kw):
+            base = dict(install_activity=["apk", digest], launch_activity=None, prepare_user=False,
+                        reopen_users=False, launch_mode="hosted")
+            base.update(kw)
+            return Args(**base)
+        hosted = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})
+        reader = hosted["catalog_reader"]
+        self.assertEqual(reader(mode(), False), "prepared")
+        self.assertEqual(reader(mode(prepare_user=True, reopen_users=True, launch_mode="direct"), False), "prepared")
+        launch = mode(launch_activity=["apk", digest], reopen_users=True, launch_mode="direct")
+        self.assertEqual(reader(launch, True), "admission")
+        self.assertEqual(reader(launch, False), "verify")
+        self.assertEqual(reader(mode(install_activity=["apk", "0" * 64]), False), "verify")
+        lab = runpy.run_path(str(HOST / "session.py"))["catalog_reader"]
+        for args, core in ((mode(), False), (launch, True)):
+            self.assertEqual(lab(args, core), "verify")
 
     # Category and retention cases moved with their implementation to diagnostics.rs.
 

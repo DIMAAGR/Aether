@@ -10,7 +10,9 @@ use std::os::{
 #[path = "artd.rs"]
 mod artd;
 #[path = "child_sample.rs"]
-mod child_sample;
+pub(super) mod child_sample;
+#[path = "direct_domain.rs"]
+pub(super) mod direct;
 #[path = "installer.rs"]
 mod installer;
 pub(super) use installer::DispatchGate;
@@ -18,6 +20,7 @@ pub(super) use installer::DispatchGate;
 mod managed;
 
 pub(super) struct Domain {
+    receipt: install_receipt::Grant,
     setup: Option<visual_request::Decisions>,
     installer: installer::Plan,
     managed: managed::Plan,
@@ -25,7 +28,7 @@ pub(super) struct Domain {
     roles: Vec<String>,
     launch: Option<&'static str>,
     window: bool,
-    app: Option<VisualFixture>,
+    app: Option<AdmittedApp>,
 }
 
 const PROPERTIES: [&str; 4] = ["system_server", "lmkd", "lmkd", "servicemanager"];
@@ -105,12 +108,18 @@ impl Domain {
                 command.env_remove(key);
             }
         }
+        if matches!(phase, Phase::Preview(Some(Window::Measure(_)), _)) {
+            command.env("AETHER_STARTUP_MARKS", "1");
+        } else {
+            command.env_remove("AETHER_STARTUP_MARKS");
+        }
         let trace = adapter.get_envs().any(|(key, value)| {
             key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
         });
         Ok(Self {
             setup: matches!(phase, Phase::Prepare).then(|| decisions.clone()),
             managed: managed::Plan::new(&command, phase, digest, decisions.clone(), trace)?,
+            receipt: decisions.receipt,
             installer: installer::Plan::new(decisions.dispatch, phase, client, digest, trace)?,
             command,
             roles,
@@ -129,9 +138,11 @@ impl Domain {
         policy: UnixStream,
         logs: &Path,
         store: &Path,
+        binding: volume::Binding,
     ) -> io::Result<Broker> {
         control.set_read_timeout(Some(Duration::from_secs(5)))?;
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
+        binding.checked(store)?;
         // Compare the complete, ordered plan before granting any endpoint.
         let plan = format!(
             "{}|{}|{}\n",
@@ -161,7 +172,7 @@ impl Domain {
         let (compiler, endpoint) = UnixStream::pair()?;
         command.arg("--artd-control");
         process::inherit_adapter_endpoint(command, endpoint);
-        let artd = artd::Supervisor::new(command, compiler, logs, store);
+        let artd = artd::Supervisor::new(command, compiler, logs, store, binding);
         if let Some(flag) = self.launch {
             command.arg(flag);
             for _ in 0..2 {
@@ -225,7 +236,7 @@ impl Domain {
             let client = if role == "system_server" {
                 let (owner, remote) = UnixStream::pair()?;
                 let (plan, properties) = system.take().ok_or(io::ErrorKind::InvalidData)?;
-                managed = Some(plan.bind(logs, store, client, properties, owner));
+                managed = Some(plan.bind(logs, store, binding, client, properties, owner));
                 remote
             } else if role == "shell" {
                 let (owner, remote) = UnixStream::pair()?;
@@ -265,8 +276,10 @@ impl Domain {
             control,
             services,
             grants: grants::Session {
+                receipt: self.receipt,
                 setup: self.setup,
                 store: store.to_owned(),
+                binding,
                 reopen: self.launch.is_some(),
                 app: self.app,
             },
@@ -276,6 +289,7 @@ impl Domain {
 
 #[path = "binder_grants.rs"]
 mod grants;
+pub(super) use grants::internal_vold;
 #[path = "binder_services.rs"]
 mod services;
 use services::Service;
@@ -288,6 +302,16 @@ pub(super) struct Broker {
     control: UnixStream,
     services: Vec<Service>,
     grants: grants::Session,
+}
+
+impl Drop for Broker {
+    fn drop(&mut self) {
+        // The authority plays the kernel driver, which outlives every service
+        // process. Fields drop in declaration order, which would reap the
+        // authority first: a service thread still in joinThreadPool then reads
+        // EIO and libbinder aborts it. Reap the services while it is alive.
+        self.services.clear();
+    }
 }
 
 impl Broker {

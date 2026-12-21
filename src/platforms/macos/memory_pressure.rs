@@ -217,7 +217,20 @@ mod tests {
         // The handler and the finalizer, called the way dispatch does.
         pressure_changed(writer.cast());
         fd_events::read_marker(reader.as_fd()).unwrap();
+        assert_eq!(
+            fd_events::read_marker(reader.as_fd()).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
         release_writer(writer.cast());
+        // A concurrent fork can hold a CLOEXEC writer until exec (AET-149).
+        // Wait for disconnection, then require actual EOF, never a timeout.
+        let interest = fd_events::Interest {
+            fd: reader.as_fd(),
+            read: true,
+            write: false,
+        };
+        let ready = fd_events::poll(&[interest], Some(std::time::Duration::from_secs(2))).unwrap();
+        assert!(ready[0].hangup);
         assert_eq!(
             fd_events::read_marker(reader.as_fd()).unwrap_err().kind(),
             io::ErrorKind::UnexpectedEof

@@ -1,8 +1,11 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
 mod presentation;
-use super::window_authority::WindowAuthority;
+use super::window_manager::HostedWindows;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
-use crate::android::visual_fixture::VisualFixture;
+use super::{
+    window_authority::WindowAuthority, window_manager::WindowManager, window_session::Compositor,
+};
+use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 use crate::{
     platforms::process::{Clock, clock_time},
     subsystems::android::binder::{
@@ -14,7 +17,7 @@ use crate::{
 use presentation::Queue;
 use std::{collections::BTreeMap, io, os::fd::AsFd, os::unix::net::UnixStream};
 
-const NAME: &str = "SurfaceFlingerAIDL";
+pub(super) const NAME: &str = "SurfaceFlingerAIDL";
 const COMPOSER: &str = "android.gui.ISurfaceComposer";
 const LEGACY: &str = "android.ui.ISurfaceComposer";
 const CONNECTION: &str = "android.gui.ISurfaceComposerClient";
@@ -24,6 +27,8 @@ const TUNNEL_LISTENER: &str = "android.gui.ITunnelModeEnabledListener";
 
 const BOOT_FINISHED: u32 = 1;
 const WINDOW_DEATH: u64 = 3 << 32;
+// Untagged handles are reserved for the window manager's death watches.
+const LISTENER_DEATH: u64 = 4 << 32;
 const SET_FOCUSED_WINDOW: u32 = 3;
 const CREATE_EVENTS: u32 = 2;
 const EVENTS: &str = "android.gui.IDisplayEventConnection";
@@ -65,14 +70,39 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 const EX_SERVICE_SPECIFIC: i32 = -8;
 const NAME_NOT_FOUND: i32 = -2;
 
+enum WindowSlot<'a> {
+    Reserved {
+        plans: std::sync::mpsc::Receiver<Box<HostedWindows>>,
+        pending: Option<Box<HostedWindows>>,
+    },
+    Ready(Box<WindowManager<'a, HostService>>),
+}
+
 pub(crate) fn serve(
     channel: UnixStream,
     display: DisplayView,
-    preview: Option<(VisualFixture, UnixStream, Option<UnixStream>)>,
+    preview: Option<(AdmittedApp, UnixStream, Option<UnixStream>)>,
+    hosted: Option<super::WindowPublication>,
 ) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::SurfaceFlinger)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::System)?;
     binder.add_service("SurfaceFlinger", LEGACY_ROOT, Stability::System, 0x1100)?;
+    let next_connection = DISPLAY_TOKEN + 1;
+    let managed = if let Some(publication) = hosted {
+        if display.configuration().is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        publication
+            .registered
+            .send(())
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        Some(WindowSlot::Reserved {
+            plans: publication.plan,
+            pending: None,
+        })
+    } else {
+        None
+    };
     eprintln!("surfaceflinger: registered private session compositor");
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
@@ -80,6 +110,9 @@ pub(crate) fn serve(
         interactive_schedule: matches!(preview, Some((_, _, Some(_)))),
         preview,
         offered: None,
+        draining: None,
+        last_serial: 0,
+        announced: false,
         disconnect: display.disconnection.upgrade(),
         retry_update: false,
         display,
@@ -91,7 +124,8 @@ pub(crate) fn serve(
         pending: BTreeMap::new(),
         input_owner: None,
         input_revoked: false,
-        next_connection: DISPLAY_TOKEN + 1,
+        next_connection,
+        managed,
         next_listener: 1,
         update_id: 1,
     })
@@ -148,11 +182,15 @@ impl Listener {
 struct SurfaceFlinger<'a> {
     binder: &'a HostService,
     display: DisplayView,
-    preview: Option<(VisualFixture, UnixStream, Option<UnixStream>)>,
+    preview: Option<(AdmittedApp, UnixStream, Option<UnixStream>)>,
     // WMS can retire animation leashes after the presenter has gone.
     // This scheduling hint never grants presentation or input rights.
     interactive_schedule: bool,
     offered: Option<scene::LayerId>,
+    // One presentation stream, potentially several independent producer queues.
+    draining: Option<scene::LayerId>,
+    last_serial: u32,
+    announced: bool,
     panel: presentation::Panel,
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
@@ -162,6 +200,7 @@ struct SurfaceFlinger<'a> {
     tunnel_listeners: BTreeMap<u32, u32>,
     global_shadow: Option<ShadowSettings>,
     windows: WindowAuthority<'a>,
+    managed: Option<WindowSlot<'a>>,
     input_owner: Option<WindowOwner>,
     input_revoked: bool,
     // One bounded queue per layer. Only uncached submissions with an FD.
@@ -228,6 +267,60 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if let Some(WindowSlot::Ready(manager)) = self.managed.as_mut()
+            && manager.owns(call.node)
+        {
+            let Some(display) = self.display.configuration() else {
+                if manager.reply_flags(call.node, call.code) == STATUS_CODE {
+                    return Parcel::new((-19i32).to_le_bytes().to_vec(), Vec::new());
+                }
+                let mut reply = Writer::default();
+                reply.i32(EX_ILLEGAL_STATE).string("display gone").i32(0);
+                return Parcel::new(reply.bytes, Vec::new());
+            };
+            let transition = matches!(
+                call.code,
+                super::window_manager::PUSH_ACTIVITY | super::window_manager::POP_ACTIVITY
+            );
+            let presented_base = self.offered.filter(|id| {
+                let scene = self.windows.scene();
+                // WindowSessions still verifies the originating token,
+                // live focus and absence of a modal window. A removed
+                // modal's composition may outlive the logical window.
+                let retiring_modal = self.panel.uses_base(*id)
+                    && scene
+                        .windows
+                        .iter()
+                        .find(|w| w.layer == *id)
+                        .is_some_and(|base| scene.dialog(base).is_none());
+                matches!(self.preview, Some((_, _, Some(_))))
+                    && self.pending.get(id).is_some_and(Queue::presented_base)
+                    && (!transition
+                        || ((self.panel.idle_for_switch() || retiring_modal)
+                            && self.pending.get(id).is_some_and(Queue::can_switch)))
+            });
+            let answer = manager.answer(
+                call,
+                &mut Compositor {
+                    presented_base,
+                    windows: &mut self.windows,
+                    display,
+                    next_node: &mut self.next_connection,
+                },
+            );
+            // Only an authenticated, committed change can withdraw the
+            // previous offer. Retain each queue with its own Android numbers.
+            if transition
+                && answer.parcel.bytes == 0i32.to_le_bytes()
+                && let Some(id) = self.offered.take()
+                && let Some(queue) = self.pending.get_mut(&id)
+            {
+                self.draining = Some(id);
+                queue.withdraw();
+                self.retry_update = true;
+            }
+            return answer.parcel;
+        }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             let status = self.apply_transaction(call).err().unwrap_or(0);
             if status != 0 {
@@ -250,6 +343,11 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if let Some(WindowSlot::Ready(manager)) = &self.managed
+            && manager.owns(node)
+        {
+            return manager.reply_flags(node, code);
+        }
         if node == LEGACY_ROOT && code == SET_TRANSACTION_STATE {
             STATUS_CODE
         } else {
@@ -258,11 +356,19 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn released(&mut self, node: u64) {
+        if let Some(WindowSlot::Ready(manager)) = &mut self.managed
+            && manager.owns(node)
+        {
+            manager.released(node, &mut self.windows);
+            return;
+        }
         self.events.remove(&node);
         self.windows.disconnect(node);
         if let Some(id) = scene::LayerId::from_binder(node) {
-            self.retire(id, false);
-            self.windows.release(id);
+            if self.draining != Some(id) && !self.panel.holds_dialog(id) {
+                self.retire(id, false);
+            }
+            self.windows.released_reference(id);
         }
     }
 
@@ -287,8 +393,10 @@ impl Service for SurfaceFlinger<'_> {
             }
             return;
         }
-        if let Ok(handle) = u32::try_from(cookie) {
+        if let Ok(handle) = u32::try_from(cookie ^ LISTENER_DEATH) {
             self.remove(handle, true);
+        } else if let Some(WindowSlot::Ready(manager)) = &mut self.managed {
+            manager.died(cookie, &mut self.windows);
         }
     }
 
@@ -303,19 +411,46 @@ impl Service for SurfaceFlinger<'_> {
     }
 
     fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
-        Ok(self.disconnect.as_ref().map(|fd| match &self.preview {
-            Some((_, socket, Some(_))) if self.offered.is_some() => {
-                // While one input awaits Binder, watching the socket would
-                // spin on the next queued event. Preserve disconnect and expiry.
-                match self
-                    .offered
-                    .and_then(|id| self.pending.get(&id)?.input_deadline())
-                {
-                    Some(until) => HostEvent::DisconnectUntil(fd.as_fd(), until),
-                    None => HostEvent::Display(fd.as_fd(), socket.as_fd()),
+        let Some(fd) = self.disconnect.as_ref() else {
+            return Ok(None);
+        };
+        let mut deadline = self
+            .offered
+            .and_then(|id| self.pending.get(&id)?.input_deadline());
+        // While a listener acknowledgement is pending leave the next host
+        // event queued. The local input channel remains independently armed.
+        let preview = match &self.preview {
+            Some((_, socket, Some(_)))
+                if (self.offered.is_some() || self.draining.is_some()) && deadline.is_none() =>
+            {
+                Some(socket.as_fd())
+            }
+            _ => None,
+        };
+        let mut input = [None; 3];
+        if let Some(WindowSlot::Ready(manager)) = &mut self.managed {
+            let now = std::time::Instant::now();
+            for (index, connection) in manager.shown_connections().enumerate() {
+                let slot = input
+                    .get_mut(index)
+                    .ok_or(io::ErrorKind::PermissionDenied)?;
+                match connection.monitor(now)? {
+                    Some((channel, limit)) => {
+                        *slot = Some(channel);
+                        deadline = deadline.into_iter().chain(limit).min();
+                    }
+                    None => self.windows.cancel_focus(),
                 }
             }
-            _ => HostEvent::Disconnect(fd.as_fd()),
+        }
+        if preview.is_none() && input.iter().all(Option::is_none) && deadline.is_none() {
+            return Ok(Some(HostEvent::Disconnect(fd.as_fd())));
+        }
+        Ok(Some(HostEvent::Display {
+            display: fd.as_fd(),
+            preview,
+            input,
+            deadline,
         }))
     }
 
@@ -323,6 +458,11 @@ impl Service for SurfaceFlinger<'_> {
         self.retry_update = false;
         let snapshot = self.display.configuration();
         if snapshot.is_none() {
+            if let Some(WindowSlot::Ready(manager)) = &mut self.managed {
+                manager.revoke(&mut self.windows);
+            } else {
+                self.managed = None;
+            }
             self.preview = None;
             self.disconnect = None;
             while let Some(&id) = self.pending.keys().next() {
@@ -380,6 +520,19 @@ impl Service for SurfaceFlinger<'_> {
         // the previous scene over to its replacement.
         if snapshot.is_some() {
             self.present_visible();
+            // A local window may be removed before the last Binder reference
+            // to its SurfaceControl. Wait for the overlay receipt, including
+            // removal, before returning the last queue credits.
+            if matches!(self.managed, Some(WindowSlot::Ready(_))) {
+                while let Some(&id) = self.pending.keys().find(|&&id| {
+                    Some(id) != self.offered
+                        && Some(id) != self.draining
+                        && !self.panel.holds_dialog(id)
+                        && self.windows.scene().owner(id).is_none()
+                }) {
+                    self.retire(id, false);
+                }
+            }
         }
         if let Some(owner) = &mut self.input_owner {
             let peer = owner.pid;
@@ -419,6 +572,10 @@ impl SurfaceFlinger<'_> {
         if died && self.pending.contains_key(&id) {
             self.windows.retire_producer(id);
         }
+        if self.draining == Some(id) {
+            self.preview = None;
+            self.draining = None;
+        }
         if self.offered == Some(id) {
             self.preview = None;
             self.offered = None;
@@ -429,6 +586,33 @@ impl SurfaceFlinger<'_> {
                 .forget(frame.listener, PRODUCER_DEATH | id.sequence() as u64, died);
             frame.retire(id, died);
         }
+    }
+
+    // A descriptorless transaction must belong to the offered base or
+    // its current local dialog. Remote panels still supply a fresh fd.
+    fn cached_layers(&self) -> [Option<scene::LayerId>; 2] {
+        let scene = self.windows.scene();
+        let dialog = self.offered.and_then(|id| {
+            if !matches!(self.managed, Some(WindowSlot::Ready(_))) {
+                return None;
+            }
+            let base = scene.windows.iter().find(|w| w.layer == id)?;
+            Some(scene.dialog(base)?.0.layer)
+        });
+        // A returning, visible base may reuse its own cached buffer
+        // before its first new offer. It has no input grant from that cache.
+        let base = self.offered.or_else(|| {
+            let (app, _, Some(_)) = self.preview.as_ref()? else {
+                return None;
+            };
+            if !self.announced || !matches!(self.managed, Some(WindowSlot::Ready(_))) {
+                return None;
+            }
+            self.windows
+                .presentation_target(app.package(), |id| self.pending.contains_key(&id))
+                .map(|w| w.layer)
+        });
+        [base, dialog]
     }
 
     fn submit(
@@ -452,13 +636,17 @@ impl SurfaceFlinger<'_> {
         let (id, mask) = scene_wire::drawing_target(&mut r)?;
         let (producer, size, reader) = match source {
             Some((pid, size, file)) if call.objects.len() == 7 => (pid, Some(size), Some(file)),
-            None if call.objects.len() == 6 && self.offered == Some(id) => {
+            None if call.objects.len() == 6 => {
+                let withdrawn = self.pending.get(&id).is_some_and(Queue::withdrawn);
+                if !withdrawn && !self.cached_layers().contains(&Some(id)) {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
                 let window = self
                     .windows
                     .scene()
                     .windows
                     .iter()
-                    .find(|w| w.layer == id && !w.hidden && w.sink.uid == call.uid)
+                    .find(|w| w.layer == id && w.hidden == withdrawn && w.sink.uid == call.uid)
                     .ok_or(io::ErrorKind::PermissionDenied)?;
                 (window.sink.pid, None, None)
             }
@@ -492,14 +680,34 @@ impl SurfaceFlinger<'_> {
             frame.width,
             frame.height
         );
-        if let Some(queue) = self.pending.get_mut(&id) {
-            queue.enqueue_charged(frame, reader, credit)?;
+        let dropped = if let Some(queue) = self.pending.get_mut(&id) {
+            let dropped = queue.enqueue_charged(frame, reader, credit)?;
+            if queue.withdrawn() && self.draining != Some(id) {
+                queue.release_hidden(id, |listener, code, parcel| {
+                    self.binder.notify_parcel(listener, code, parcel)
+                })?;
+            }
+            dropped
         } else {
-            let mut queue = Queue::new(&frame);
-            queue.enqueue_charged(frame, reader, credit)?;
+            let mut queue = Queue::new(&frame, self.managed.is_some(), call.uid);
+            if let Some(size) = self.windows.scene().blast_destination(id) {
+                queue.enable_backpressure(&frame, size)?;
+            }
+            let dropped = queue.enqueue_charged(frame, reader, credit)?;
             self.binder
                 .watch(queue.listener, PRODUCER_DEATH | id.sequence() as u64)?;
             self.pending.insert(id, queue);
+            dropped
+        };
+        for old in dropped {
+            self.binder
+                .notify_parcel(old.listener, 2, presentation::release(&old))?;
+            eprintln!(
+                "surfaceflinger: dropped layer={} frame={} buffer={} superseded={number}",
+                id.sequence(),
+                old.number,
+                old.buffer
+            );
         }
         eprintln!(
             "surfaceflinger: accepted layer={} generation={generation} pid={producer} frame={number} format={format} stride={stride} acquire=NO_FENCE",
@@ -509,10 +717,67 @@ impl SurfaceFlinger<'_> {
             "surfaceflinger: queued layer={} number={number} id={buffer}",
             id.sequence()
         );
+        presentation::timing("queued", id, ("frame", number), None);
         Ok(())
     }
 
     fn apply_transaction(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        if call.node == LEGACY_ROOT
+            && call.code == SET_TRANSACTION_STATE
+            && call.pid != 0
+            && (1..=2).contains(&call.objects.len())
+            && super::super::graphics_allocator::authorized_producer(
+                call.uid,
+                call.security_context,
+            )
+            && let Some(WindowSlot::Ready(manager)) = &self.managed
+            && manager.has_session(call.uid, call.pid)
+            && self.display.configuration().is_some()
+        {
+            let mut r = Reader::with_objects(call.parcel, call.objects);
+            r.interface(LEGACY).map_err(|_| -1)?;
+            use scene_wire::drawing::Synchronous;
+            let request = scene_wire::drawing::synchronous(&mut r).map_err(|_| {
+                eprintln!(
+                    "surfaceflinger: refused synchronous producer at {} bytes={}",
+                    r.position(),
+                    call.parcel.len()
+                );
+                -1
+            })?;
+            return match request {
+                Synchronous::Empty if call.objects.len() == 1 => Ok(()),
+                Synchronous::Complete { listener, callback } if call.objects.len() == 2 => {
+                    // r1 TransactionCallbackInvoker::addEmptyTransaction.
+                    // No layer was latched, so this supplies no present fence.
+                    let stats = unlatched_stats(&scene_wire::Completion {
+                        listener,
+                        callback,
+                        surfaces: Vec::new(),
+                    });
+                    self.binder
+                        .notify_parcel(listener, 1, stats)
+                        .map_err(|error| {
+                            eprintln!("surfaceflinger: empty completion failed {error}");
+                            -1
+                        })?;
+                    eprintln!("surfaceflinger: completed bufferless transaction layers=0");
+                    Ok(())
+                }
+                Synchronous::Opacity(id, opaque)
+                    if call.objects.len() == 2
+                        && self.windows.scene().may_submit(id, call.uid, call.pid)
+                        && manager.opacity(id, call.uid, call.pid) == Some(opaque) =>
+                {
+                    eprintln!(
+                        "surfaceflinger: verified layer={} opaque={opaque}",
+                        id.sequence()
+                    );
+                    Ok(())
+                }
+                _ => Err(-1),
+            };
+        }
         if call.objects.len() == 2
             && call.node == LEGACY_ROOT
             && call.code == SET_TRANSACTION_STATE
@@ -522,19 +787,49 @@ impl SurfaceFlinger<'_> {
                 call.uid,
                 call.security_context,
             )
-            && matches!(self.preview, Some((_, _, Some(_))))
             && self.display.configuration().is_some()
         {
             let mut r = Reader::with_objects(call.parcel, call.objects);
             r.interface(LEGACY).map_err(|_| -1)?;
-            let (listener, buffer) = scene_wire::drawing::eviction(&mut r).map_err(|_| -1)?;
-            let id = self.offered.ok_or(-1)?;
+            use scene_wire::drawing::Control;
+            let (listener, buffer) = match scene_wire::drawing::control(&mut r).map_err(|err| {
+                eprintln!(
+                    "surfaceflinger: rejected producer control at {} {err:?}",
+                    r.position()
+                );
+                -1
+            })? {
+                Control::Evict(listener, buffer) => (listener, buffer),
+                Control::Configure(id, size) => {
+                    if !matches!(self.preview, Some((_, _, Some(_))))
+                        || self.pending.contains_key(&id)
+                        || !self.windows.configure_blast(id, call.uid, size)
+                    {
+                        return Err(-1);
+                    }
+                    eprintln!(
+                        "surfaceflinger: BLAST layer={} destination={size:?} backpressure=true",
+                        id.sequence()
+                    );
+                    return Ok(());
+                }
+            };
             let producer = (buffer >> 32) as u32;
-            if !self.windows.scene().may_submit(id, call.uid, producer)
+            // An outgoing surface can release a cached allocation after
+            // another one has been offered or the preview has closed.
+            // This grants no right to configure, draw or reopen a queue.
+            let mut owners = self.pending.iter().filter_map(|(&id, q)| {
+                (q.owns_cache(call.uid, listener, buffer)
+                    && (self.windows.scene().may_submit(id, call.uid, producer)
+                        || self.panel.holds_dialog(id)))
+                .then_some(id)
+            });
+            let id = owners.next().ok_or(-1)?;
+            if owners.next().is_some()
                 || !self
                     .pending
                     .get_mut(&id)
-                    .is_some_and(|q| q.evict(listener, buffer))
+                    .is_some_and(|q| q.evict(call.uid, listener, buffer))
             {
                 return Err(-1);
             }
@@ -713,6 +1008,27 @@ impl SurfaceFlinger<'_> {
     }
 
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, i32> {
+        if call.node == ROOT
+            && call.code == super::window_manager::OFFER_WINDOW
+            && let Some(slot) = &mut self.managed
+        {
+            let screen = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
+            // The owner sends the projection before offering its activity
+            // token. Never block other compositor clients on a missing PID.
+            let WindowSlot::Reserved { plans, pending } = slot else {
+                return Err(EX_SECURITY);
+            };
+            if pending.is_none() {
+                *pending = Some(plans.try_recv().map_err(|_| EX_ILLEGAL_STATE)?);
+            }
+            let root = self.next_connection;
+            let next = root.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
+            let (manager, reply) = WindowManager::offer(self.binder, root, call, pending, screen)
+                .map_err(|_| EX_SECURITY)?;
+            *slot = WindowSlot::Ready(Box::new(manager));
+            self.next_connection = next;
+            return Ok(reply);
+        }
         let home = call.uid == 1000 && call.security_context == b"u:r:system_app:s0\0";
         let server = call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0";
         let probe = call.uid == 10010
@@ -950,7 +1266,7 @@ impl SurfaceFlinger<'_> {
                     let id = self.next_listener;
                     let next = id.checked_add(1).ok_or(EX_ILLEGAL_STATE)?;
                     self.binder
-                        .watch(handle, u64::from(handle))
+                        .watch(handle, LISTENER_DEATH | u64::from(handle))
                         .map_err(|_| EX_ILLEGAL_STATE)?;
                     if self.input_owner.is_none() {
                         self.input_owner = Some(WindowOwner {
@@ -1036,15 +1352,18 @@ impl SurfaceFlinger<'_> {
 
     fn remove(&mut self, handle: u32, died: bool) {
         if self.listeners.remove(&handle).is_some() {
-            let _ = self.binder.forget(handle, u64::from(handle), died);
+            let _ = self
+                .binder
+                .forget(handle, LISTENER_DEATH | u64::from(handle), died);
             if self.listeners.is_empty() {
                 self.windows.cancel_focus();
             }
         } else if died {
-            let _ = self
-                .binder
-                .domain()
-                .death_notification(false, None, u64::from(handle));
+            let _ = self.binder.domain().death_notification(
+                false,
+                None,
+                LISTENER_DEATH | u64::from(handle),
+            );
         }
     }
 
@@ -1143,6 +1462,28 @@ fn unlatched_stats(group: &scene_wire::Completion) -> Parcel {
             .i64(0); // ReleaseCallbackId::INVALID_ID
     }
     Parcel::new(w.bytes, offsets)
+}
+
+#[test]
+fn empty_completion_names_no_layer_or_fence() {
+    let parcel = unlatched_stats(&scene_wire::Completion {
+        listener: 4,
+        callback: 73,
+        surfaces: Vec::new(),
+    });
+    assert!(parcel.offsets.is_empty());
+    let mut r = Reader::new(&parcel.bytes);
+    r.interface("android.gui.ITransactionComposerListener")
+        .unwrap();
+    for _ in 0..5 {
+        assert_eq!(r.i32().unwrap(), 1);
+    }
+    assert_eq!(r.i64().unwrap(), 73);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i64().unwrap(), -1);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert!(r.is_empty());
 }
 
 #[test]

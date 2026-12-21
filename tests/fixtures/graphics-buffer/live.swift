@@ -5,9 +5,13 @@ import QuartzCore
 @main
 struct VisualPreview {
     @MainActor static func main() throws {
-        let width = 1200, height = 2667
-        let count = width * height * 4
-        let pixels = FileHandle.standardInput.readData(ofLength: count)
+        let args = CommandLine.arguments
+        guard args.count == 5, let width = Int(args[2]), let height = Int(args[3]),
+              let stride = Int(args[4]), (1...8192).contains(width), (1...8192).contains(height),
+              stride == ((width + 3) & ~3) else { throw MacSurface.Failure.invalidBuffer }
+        let count = stride * height * 4
+        // The broker closes stdin after this one copy. Reject trailing bytes.
+        let pixels = FileHandle.standardInput.readData(ofLength: count + 1)
         guard pixels.count == count else { throw MacSurface.Failure.invalidBuffer }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -15,7 +19,7 @@ struct VisualPreview {
         let surface = MacSurface()
         defer { surface.revoke() }
         let title = "Aether · \(CommandLine.arguments[1]) (APK)"
-        try surface.submit(pixels, width: width, height: height, stride: width,
+        try surface.submit(pixels, width: width, height: height, stride: stride,
                            opaque: true, scale: 4, title: title)
         guard let window = app.windows.first(where: { $0.title == title }) else {
             throw MacSurface.Failure.unavailable
@@ -35,7 +39,7 @@ struct VisualPreview {
             }
         }
         guard surface.visible else { throw MacSurface.Failure.unavailable }
-        print("window=\(window.windowNumber) source=APK RGBX=1200x2667")
+        print("window=\(window.windowNumber) source=APK RGBX=\(width)x\(height)")
         fflush(stdout)
         let end = Date().addingTimeInterval(12)
         while window.isVisible && Date() < end {

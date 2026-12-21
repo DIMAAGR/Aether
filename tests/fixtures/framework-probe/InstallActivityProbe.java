@@ -31,14 +31,16 @@ public final class InstallActivityProbe {
         try {
             String mode = args.length == 3 ? args[2] : "android";
             String appPackage = mode.equals("install-home") ? HOME : PACKAGE;
-            switch (mode) {
-                case "visual-hello":
-                case "visual-counter":
-                case "visual-input":
-                case "visual-layout":
-                    appPackage = "dev.aether.probes." + mode.substring("visual-".length());
-                    mode = args[0].equals("launch") ? "direct" : "hosted";
-                    break;
+            // The hosted launcher selects the visual mode from the Core's
+            // pinned record. The package is still checked against the
+            // pinned signer and UID before any launch.
+            if (mode.startsWith("visual-")) {
+                appPackage = mode.substring("visual-".length());
+                if (appPackage.length() > 255 || !appPackage.matches("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+")
+                        || appPackage.equals(PACKAGE) || appPackage.equals(HOME)) {
+                    throw new SecurityException("invalid visual package");
+                }
+                mode = args[0].equals("launch") ? "direct" : "hosted";
             }
             if (mode.equals("direct") || mode.equals("hosted") || mode.equals("event") || mode.equals("no-home")
                     || mode.equals("install-home") || mode.equals("transient") || mode.equals("window")) {
@@ -116,7 +118,9 @@ public final class InstallActivityProbe {
         if (visual) {
             target = new java.io.DataInputStream(System.in).readUTF();
             if (target.isEmpty()) {
-                // Provisioning and the separate differential route.
+                // Provisioning and the separate differential route, for the
+                // SDK probe fixtures only. Every other app names its launcher.
+                if (!pkg.startsWith("dev.aether.probes.")) throw new SecurityException("missing launcher");
                 String suffix = pkg.substring("dev.aether.probes.".length());
                 target = "dev.aether.visualprobes." + Character.toUpperCase(suffix.charAt(0))
                         + suffix.substring(1) + "Activity";
@@ -332,16 +336,20 @@ public final class InstallActivityProbe {
                 : ParcelFileDescriptor.open(
                 new File(args[0]), ParcelFileDescriptor.MODE_READ_ONLY)) {
             long length = apk.getStatSize();
-            if (length <= 0 || length > 1024 * 1024) throw new SecurityException("invalid size");
-            byte[] bytes = new byte[(int) length];
-            int offset = 0;
+            // The Core's limit for an admitted APK. Hash in blocks; the
+            // PackageInstaller session reads the same descriptor.
+            if (length <= 0 || length > 16 * 1024 * 1024) throw new SecurityException("invalid size");
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            byte[] block = new byte[64 * 1024];
+            long offset = 0;
             while (offset < length) {
-                int n = android.system.Os.pread(apk.getFileDescriptor(), bytes, offset,
-                        bytes.length - offset, offset);
+                int n = android.system.Os.pread(apk.getFileDescriptor(), block, 0,
+                        (int) Math.min(block.length, length - offset), offset);
                 if (n <= 0) throw new SecurityException("short APK");
+                hash.update(block, 0, n);
                 offset += n;
             }
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            byte[] digest = hash.digest();
             for (int i = 0; i < digest.length; i++) {
                 if ((digest[i] & 255) != Integer.parseInt(args[1].substring(2*i, 2*i+2), 16))
                     throw new SecurityException("APK hash mismatch");

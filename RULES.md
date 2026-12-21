@@ -84,8 +84,46 @@ Uma busca por imports pode assinalar caminhos proibidos e dependências circular
 
 O módulo privado `subsystems/linux/errno.rs` define EFAULT, EBADF e EACCES como valores positivos da ABI. Cada handler aplica o sinal no retorno ao convidado e preserva a precedência das validações. Números de syscall usados por um único handler ficam com seu dono. O dispatcher e a integração de encerramento compartilham MUNMAP, pois os dois interpretam a mesma operação. Os oráculos diferenciais mantêm valores independentes. [Decisão e verificação da AET-110](tasks/110-responsabilidades-linux.md)
 
+## Dono único e laboratório
+
+Seguir as 13 regras do [ADR 081](docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
+
+- Um contrato tem uma única implementação canônica por processo.
+- O código de produção não depende de `tests/`.
+- O laboratório continua como controle independente da produção.
+- Código nativo da ABI Android fica com o subsistema dono do contrato, separado dos módulos Rust do host.
+
+## Precedência do QGK
+
+O QGK é a arquitetura fundamental e tem precedência sobre padrões genéricos ([ADR 083](docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk)).
+
+- Uma refatoração não remove garantias operacionais do QGK.
+- Gate IN, Await, Couple, Execute, Gate OUT e Free mantêm suas distinções.
+- Gate OUT não é Free.
+- Disponibilidade, prontidão, inicialização, autorização e residência são conceitos distintos.
+- Nenhuma autoridade local é centralizada só para satisfazer DRY.
+- Nenhum intermediário entra no caminho frequente.
+- Uma capacidade relevante nova só está concluída depois de demonstrar sua integração operacional ao QGK pelos mecanismos que já existem.
+- Mudanças na semântica do QGK exigem aprovação explícita do mantenedor.
+
+## Qualidade idiomática
+
+Seguir o [ADR 082](docs/decisions/decisoes.md#adr-082--qualidade-idiomática-de-custo-zero-sobre-o-qgk).
+
+- Tipos que tornam estados inválidos irrepresentáveis: newtypes, `enum` e typestate.
+- Abstrações resolvidas em compilação.
+- Traits só para contratos comportamentais reais.
+- Uma regra de validação, conversão, identidade ou autorização tem um único lugar.
+- Heap, `dyn`, locks, wrappers e cópias só entram com necessidade medida. Os padrões de projeto servem ao QGK e não o substituem.
+
 ## Versão e build
 
 Seguir o [ADR 078](docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether). Antes de entregar, avaliar se houve nova capacidade pública ou marco (MINOR), correção compatível (PATCH) ou nova candidata da mesma versão. Incrementar o número global depois de `+` uma vez por entrega executável distinta. Não reiniciar a contagem nem incrementá-la por compilação local, documentação ou testes isolados. Registrar o motivo no histórico da tarefa.
 
 Usar `package.version` do Cargo.toml da raiz como referência. Sincronizar o manifesto de tests/support/dashboard e os dois Cargo.lock. O Studio lê a versão da raiz ao compilar e não precisa de ajuste. Os crates `aether-admin` e `aether-studio` ficam fixos em `0.1.0+1`, no formato do ADR 078, porque não identificam entrega. Verificar a CLI com `aether --version`, o dashboard direto e `aether dashboard`, inclusive em terminal compacto. Conservar revisão Git e identificação do lote separadas da versão.
+
+## Organização de target/differential
+
+Seguir a [regra de retenção das suítes](tests/differential/README.md). Usar o executor de lotes para as campanhas, inclusive diagnósticos avulsos com logs completos. Gravar em `suites/<grupo>/AAAAMMDD-HHMMSS-id/<caso>/` com data UTC. Arquivar as sessões referenciadas pelo stdout do caso somente após a retirada confirmada dos processos. Não acumular pastas `activity-<id>` nem `aet-030-window-manager-verified-<id>` na raiz.
+
+Manter **dez lotes concluídos no total**, somando todos os grupos. Preservar os incompletos e os fixados com `.keep` fora dessa contagem. Usar a rotação de tests/support/suite_store.py. Instalações, credenciais, referências e caches ficam fora da rotação. Separar as referências locais em `references/<marco>/<nome_descritivo>` e documentar seu uso. Preservar caminhos de entrada fixos até migrar os consumidores.

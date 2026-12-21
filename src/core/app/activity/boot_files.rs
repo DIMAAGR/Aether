@@ -23,7 +23,7 @@ fn empty_area() -> Vec<u8> {
     area
 }
 
-fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> {
+fn build_properties(root: &File, manifest: &mut File) -> io::Result<()> {
     let framework = package_cache::directory(
         &Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target/differential/aet-030-alarm-upstream/assets-clock"),
@@ -47,6 +47,12 @@ fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> 
         create(root, &guest, &bytes)?;
         writeln!(manifest, "file {guest} {digest} 0 0")?;
     }
+    Ok(())
+}
+
+fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> {
+    build_properties(root, manifest)?;
+    let path = |name: &str| format!("/dev/__properties__/u:object_r:{name}:s0");
     let area = empty_area();
     let mut names = vec![
         "system_prop",
@@ -68,7 +74,13 @@ fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> 
             "camera_config_prop",
         ]);
     }
-    names.extend(["retaildemo_prop", "crashrecovery_prop", "system_lmk_prop"]);
+    // powerctl_prop receives init's power command, the session's Gate OUT.
+    names.extend([
+        "retaildemo_prop",
+        "crashrecovery_prop",
+        "system_lmk_prop",
+        "powerctl_prop",
+    ]);
     let mut list = String::new();
     for name in names {
         let guest = path(name);
@@ -85,22 +97,26 @@ fn properties(root: &File, manifest: &mut File, launch: bool) -> io::Result<()> 
     create(root, "/mutable-properties.txt", list.as_bytes())
 }
 
-// Both inputs are compiled, fixed VINTF fragments. Preserve the exact
+// Inputs are compiled, fixed VINTF fragments. Preserve the exact
 // whitespace of the original HALs, excluding the outer fragment envelope.
-fn compose(base: &str, fragment: &str) -> io::Result<String> {
+fn compose(base: &str, fragments: &[&str]) -> io::Result<String> {
     let offset = base.find("<manifest ").ok_or(BAD)?;
     let manifest = base[offset..]
         .trim_end()
         .strip_suffix("</manifest>")
         .ok_or(BAD)?;
-    let offset = fragment.find("<hal ").ok_or(BAD)?;
-    let hals = fragment[offset..]
-        .trim_end()
-        .strip_suffix("</manifest>")
-        .ok_or(BAD)?;
-    Ok(format!(
-        "<?xml version='1.0' encoding='utf-8'?>\n{manifest}{hals}</manifest>"
-    ))
+    let mut xml = format!("<?xml version='1.0' encoding='utf-8'?>\n{manifest}");
+    for fragment in fragments {
+        let offset = fragment.find("<hal ").ok_or(BAD)?;
+        xml.push_str(
+            fragment[offset..]
+                .trim_end()
+                .strip_suffix("</manifest>")
+                .ok_or(BAD)?,
+        );
+    }
+    xml.push_str("</manifest>");
+    Ok(xml)
 }
 
 fn mounts(text: &str) -> io::Result<String> {
@@ -142,20 +158,16 @@ fn mounts(text: &str) -> io::Result<String> {
     Ok(set.into_iter().collect())
 }
 
-pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<()> {
-    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
-    let mut manifest = files::open_for_append(&root, b"manifest.txt", false)?;
-    properties(&root, &mut manifest, !matches!(phase, Phase::Install))?;
-    let data = files::open_directory(&root, b"data")?;
+const GRAPHICS: &str = include_str!("../../../../tests/fixtures/graphics-buffer/manifest.xml");
+// statfs attaches to an already exported node. In the direct profile
+// the node is just an empty directory in the private snapshot.
+fn data_system(root: &File, manifest: &mut File) -> io::Result<()> {
+    let data = files::open_directory(root, b"data")?;
     files::make_directory(&data, b"system")?;
-    writeln!(manifest, "dir /data/system 1000 1000")?;
-    create(
-        &root,
-        "/data/system/ifw/aether.xml",
-        include_bytes!("../../../../tests/fixtures/system-server/intent-firewall.xml"),
-    )?;
-    source(&root, "/apex/com.android.i18n/etc/icu/icudt75l.dat")?;
-    writeln!(manifest, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
+    writeln!(manifest, "dir /data/system 1000 1000")
+}
+
+fn data_geometry(manifest: &mut File) -> io::Result<()> {
     let capture =
         include_str!("../../../../tests/fixtures/system-server/data-system-statfs.android15");
     if sha256_hex(capture.as_bytes())
@@ -167,6 +179,79 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<()> {
     let flags = u8::from_str_radix(&geometry[160..162], 16).map_err(|_| BAD)?;
     geometry.replace_range(160..162, &format!("{:02x}", flags | 1));
     writeln!(manifest, "fs /data/system {geometry}")?;
+    Ok(())
+}
+
+fn publish_inventory(
+    root: &File,
+    manifest: &mut File,
+    system: &str,
+    vendor: &str,
+) -> io::Result<()> {
+    for (path, xml) in [
+        ("/system/etc/vintf/manifest.xml", system),
+        ("/vendor/etc/vintf/manifest.xml", vendor),
+    ] {
+        create(root, path, xml.as_bytes())?;
+        writeln!(manifest, "file {path} {}", sha256_hex(xml.as_bytes()))?;
+    }
+    let mut text = String::new();
+    source(root, "/manifest.txt")?.read_to_string(&mut text)?;
+    let payload = mounts(&text)?;
+    create(root, "/proc/mounts", payload.as_bytes())?;
+    writeln!(
+        manifest,
+        "file /proc/mounts {} 0 0",
+        sha256_hex(payload.as_bytes())
+    )?;
+    Ok(())
+}
+
+/// Installed producer. No package scan, firewall boot or managed service HALs.
+/// Package versions need the build areas only. No graphics, boot ID or
+/// service publication is part of this transaction.
+pub(super) fn install_properties(
+    logs: &Path,
+) -> io::Result<crate::android::properties::PropertyReader> {
+    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
+    build_properties(&root, &mut manifest)?;
+    crate::android::properties::PropertyReader::open(logs.join("session/dev/__properties__"))
+}
+
+pub(super) fn direct(logs: &Path) -> io::Result<()> {
+    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
+    build_properties(&root, &mut manifest)?;
+    data_system(&root, &mut manifest)?;
+    data_geometry(&mut manifest)?;
+    publish_inventory(
+        &root,
+        &mut manifest,
+        r#"<manifest version="8.0" type="framework"></manifest>"#,
+        GRAPHICS,
+    )?;
+    boot_id(logs)
+}
+
+pub(super) fn boot_id(logs: &Path) -> io::Result<()> {
+    let mut bytes = [0; 16];
+    process::entropy(&mut bytes)?;
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    let id = format!("{:032x}", u128::from_be_bytes(bytes));
+    writeln!(
+        binder_domain::log(logs, "boot-id")?,
+        "{}-{}-{}-{}-{}",
+        &id[..8],
+        &id[8..12],
+        &id[12..16],
+        &id[16..20],
+        &id[20..]
+    )
+}
+
+fn managed_framework() -> io::Result<String> {
     let keystore = include_str!(
         "../../../../tests/fixtures/system-server/android.system.keystore2-service.xml"
     );
@@ -175,39 +260,76 @@ pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<()> {
     {
         return Err(BAD.into());
     }
-    let system = compose(
+    compose(
         include_str!("../../../../tests/fixtures/system-server/istats-framework-manifest.xml"),
-        keystore,
+        &[
+            keystore,
+            include_str!(
+                "../../../../tests/fixtures/system-server/altitude-framework-manifest.xml"
+            ),
+        ],
+    )
+}
+
+pub(super) fn stage(logs: &Path, phase: &Phase) -> io::Result<File> {
+    let root = files::open_directory(&package_cache::directory(logs)?, b"session")?;
+    let mut manifest = files::open_for_append(&root, b"manifest.txt", true)?;
+    properties(&root, &mut manifest, !matches!(phase, Phase::Install))?;
+    data_system(&root, &mut manifest)?;
+    create(
+        &root,
+        "/data/system/ifw/aether.xml",
+        include_bytes!("../../../../tests/fixtures/system-server/intent-firewall.xml"),
     )?;
+    source(&root, "/apex/com.android.i18n/etc/icu/icudt75l.dat")?;
+    writeln!(manifest, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
+    data_geometry(&mut manifest)?;
+    let system = managed_framework()?;
     let health = include_str!("../../../../tests/fixtures/health/device-manifest.xml");
     let vendor = if matches!(phase, Phase::Preview(..)) {
-        compose(
-            health,
-            include_str!("../../../../tests/fixtures/graphics-buffer/manifest.xml"),
-        )?
+        compose(health, &[GRAPHICS])?
     } else {
         health.to_owned()
     };
-    for (path, xml) in [
-        ("/system/etc/vintf/manifest.xml", system),
-        ("/vendor/etc/vintf/manifest.xml", vendor),
-    ] {
-        create(&root, path, xml.as_bytes())?;
-        writeln!(manifest, "file {path} {}", sha256_hex(xml.as_bytes()))?;
-    }
-    let mut text = String::new();
-    source(&root, "/manifest.txt")?.read_to_string(&mut text)?;
-    let payload = mounts(&text)?;
-    create(&root, "/proc/mounts", payload.as_bytes())?;
-    writeln!(
-        manifest,
-        "file /proc/mounts {} 0 0",
-        sha256_hex(payload.as_bytes())
-    )
+    publish_inventory(&root, &mut manifest, &system, &vendor)?;
+    Ok(manifest)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn managed_framework_only_declares_the_selected_services() {
+        let xml = managed_framework().unwrap();
+        for instance in [
+            "IStats/default",
+            "IKeystoreService",
+            "IAltitudeService/default",
+        ] {
+            assert_eq!(xml.matches(instance).count(), 1);
+        }
+        assert_eq!(xml.matches("<hal ").count(), 3);
+        assert_eq!(xml.matches("</manifest>").count(), 1);
+        assert!(!xml.contains("IVibratorControlService") && !xml.contains("IAllocator"));
+        assert!(compose(&xml, &["<manifest></manifest>"]).is_err());
+        assert!(compose(&xml, &["<hal format='aidl'>"]).is_err());
+    }
+
+    #[test]
+    fn boot_identity_is_created_only_once() -> io::Result<()> {
+        visual_request::with_installed_code(|root, _, _| {
+            boot_id(root)?;
+            let bytes = fs::read(root.join("boot-id"))?;
+            assert_eq!(bytes.len(), 37);
+            assert_eq!(bytes[14], b'4');
+            assert!(matches!(bytes[19], b'8' | b'9' | b'a' | b'b'));
+            assert_eq!(
+                boot_id(root).unwrap_err().kind(),
+                io::ErrorKind::AlreadyExists
+            );
+            assert_eq!(fs::read(root.join("boot-id"))?, bytes);
+            Ok(())
+        })
+    }
     #[test]
     fn mount_grants() {
         let mut stat =

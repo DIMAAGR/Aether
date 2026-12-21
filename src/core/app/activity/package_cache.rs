@@ -1,5 +1,5 @@
 //! Reuse the parser cache only for the pinned system packages on this product.
-//! Run after the adapter locks the volume, before installd or SystemServer opens it.
+//! Run after the Core locks the volume, before installd or SystemServer opens it.
 use super::*;
 use crate::android::package::settings;
 use crate::linux::verity::IntegrityEnvironment;
@@ -24,17 +24,89 @@ pub(super) fn directory(path: &Path) -> io::Result<File> {
 }
 
 // Retain the same directory and code through the handoff to installd.
-// The adapter holds its exclusive volume lock before requesting this grant.
+// The Core holds its exclusive volume lock before requesting this grant.
 pub(super) struct Setup {
     volume: File,
     pub(super) owner: [u8; 16],
-    app: VisualFixture,
+    app: AdmittedApp,
     installed: File,
     version: fs::Metadata,
 }
 
+fn check_version(label: &str, before: &fs::Metadata, observed: &fs::Metadata) -> io::Result<()> {
+    same_version(before, observed).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "{label} changed (inode={}, length={}, modified={}, status={})",
+                (before.dev(), before.ino()) != (observed.dev(), observed.ino()),
+                before.len() != observed.len(),
+                before.modified().ok() != observed.modified().ok(),
+                (before.ctime(), before.ctime_nsec()) != (observed.ctime(), observed.ctime_nsec())
+            ),
+        )
+    })
+}
+
+// Every field of the version except ctime. On this host a metadata-only
+// ctime change was observed on session files without any change of mode,
+// links, owner, size, mtime or content, and without an attributable writer.
+// Callers that accept such a change must verify the full content again.
+pub(super) fn same_identity(before: &fs::Metadata, after: &fs::Metadata) -> bool {
+    let key = |m: &fs::Metadata| {
+        (
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.nlink(),
+            m.mode(),
+            m.uid(),
+            m.gid(),
+            m.mtime(),
+            m.mtime_nsec(),
+        )
+    };
+    key(before) == key(after)
+}
+
+fn read_limited(mut file: &File) -> io::Result<Vec<u8>> {
+    use std::io::Seek;
+    file.rewind()?;
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT || !bytes.ends_with(b"\n") {
+        return Err(INVALID.into());
+    }
+    Ok(bytes)
+}
+
+// The bound manifest is the only source of published bytes. A later reader
+// of the named file must still see exactly these bytes on the same inode.
+fn check_manifest(
+    label: &str,
+    before: &fs::Metadata,
+    content: &[u8],
+    file: &File,
+) -> io::Result<()> {
+    let observed = file.metadata()?;
+    if same_version(before, &observed).is_ok() {
+        return Ok(());
+    }
+    if !same_identity(before, &observed) {
+        return check_version(label, before, &observed);
+    }
+    let bytes = read_limited(file)?;
+    if bytes != content || same_version(&observed, &file.metadata()?).is_err() {
+        return check_version(label, before, &file.metadata()?).and(Err(io::Error::new(
+            INVALID,
+            format!("{label} content changed"),
+        )));
+    }
+    Ok(())
+}
+
 impl Setup {
-    pub(super) fn new(volume: File, app: VisualFixture) -> io::Result<Self> {
+    pub(super) fn new(volume: File, app: AdmittedApp) -> io::Result<Self> {
         let owner = identity(&volume)?;
         let (installed, version) = visual_request::verified_code(&volume, app)?;
         Ok(Self {
@@ -53,15 +125,21 @@ impl Setup {
         decisions: &visual_request::Decisions,
     ) -> io::Result<[u8; 2]> {
         verify_owner(store, &self.volume, &self.owner)?;
-        let (_, current) = visual_request::verified_code(&self.volume, self.app)?;
-        same_version(&self.version, &current)?;
-        let original = self.installed.metadata()?;
-        if (current.dev(), current.ino()) != (original.dev(), original.ino()) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+        let current = visual_request::revalidate_setup(
+            &self.volume,
+            self.app,
+            &self.installed,
+            &self.version,
+        )?;
         let result = decisions.cache_decision(&self.volume, self.owner, logs)?;
         verify_owner(store, &self.volume, &self.owner)?;
-        same_version(&self.version, &self.installed.metadata()?)?;
+        let after = self.installed.metadata()?;
+        if same_version(&current, &after).is_err() {
+            if !same_identity(&current, &after) {
+                check_version("setup APK after cache", &current, &after)?;
+            }
+            visual_request::revalidate_setup(&self.volume, self.app, &self.installed, &current)?;
+        }
         Ok(result)
     }
 }
@@ -140,7 +218,11 @@ struct Package {
 pub(super) struct Pending {
     system: std::path::PathBuf,
     snapshot: File,
+    // Retain the original CLOEXEC file through the atomic publication.
+    // Never reopen an untrusted replacement to obtain the bytes to publish.
+    original: File,
     manifest: fs::Metadata,
+    content: Vec<u8>,
     deferred: Vec<u8>,
     packages: Vec<Package>,
 }
@@ -150,16 +232,28 @@ fn session(logs: &Path) -> io::Result<File> {
 }
 
 impl Pending {
-    pub(super) fn new(logs: &Path, deferred: Vec<u8>) -> io::Result<Self> {
+    pub(super) fn new(logs: &Path, deferred: Vec<u8>, original: File) -> io::Result<Self> {
         let system = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target/m05-aosp-profile")
             .join(SYSTEM);
-        Self::bind(logs, &system, PINS, deferred)
+        Self::bind(logs, &system, PINS, deferred, original)
     }
 
-    fn bind(logs: &Path, system: &Path, pins: &str, deferred: Vec<u8>) -> io::Result<Self> {
+    fn bind(
+        logs: &Path,
+        system: &Path,
+        pins: &str,
+        deferred: Vec<u8>,
+        original: File,
+    ) -> io::Result<Self> {
         let snapshot = session(logs)?;
-        let manifest = app_snapshot::source(&snapshot, "/manifest.txt")?.metadata()?;
+        let manifest = original.metadata()?;
+        if !manifest.is_file() || manifest.nlink() != 1 || manifest.len() > LIMIT {
+            return Err(INVALID.into());
+        }
+        let content = read_limited(&original)?;
+        same_version(&manifest, &original.metadata()?)?;
+        unchanged(&snapshot, "manifest.txt", &manifest)?;
         let root = directory(system)?;
         let mut packages = Vec::new();
         for row in pins.lines() {
@@ -189,7 +283,9 @@ impl Pending {
         Ok(Self {
             system: system.into(),
             snapshot,
+            original,
             manifest,
+            content,
             deferred,
             packages,
         })
@@ -198,7 +294,15 @@ impl Pending {
     fn check(&self, logs: &Path) -> io::Result<()> {
         let current = session(logs)?;
         same_version(&self.snapshot.metadata()?, &current.metadata()?)?;
-        unchanged(&current, "manifest.txt", &self.manifest)?;
+        let named = app_snapshot::source(&current, "/manifest.txt")?;
+        check_manifest("package manifest", &self.manifest, &self.content, &named)?;
+        // The retained descriptor must still name the same inode.
+        check_manifest(
+            "bound manifest",
+            &self.manifest,
+            &self.content,
+            &self.original,
+        )?;
         let root = directory(&self.system)?;
         for p in &self.packages {
             let (origin, name) = app_snapshot::relative(&root, &p.guest, false)?;
@@ -270,14 +374,10 @@ impl Pending {
         self.check(logs)?;
         verify_copies()?;
         // Atomic rename keeps early readers on the complete initial manifest.
-        let mut manifest = Vec::new();
-        app_snapshot::source(&self.snapshot, "/manifest.txt")?
-            .take(LIMIT + 1)
-            .read_to_end(&mut manifest)?;
-        if manifest.len() as u64 > LIMIT || !manifest.ends_with(b"\n") {
-            return Err(INVALID.into());
-        }
-        unchanged(&self.snapshot, "manifest.txt", &self.manifest)?;
+        // Publish the bytes bound before the decision, never a later read.
+        let named = app_snapshot::source(&self.snapshot, "/manifest.txt")?;
+        check_manifest("package manifest", &self.manifest, &self.content, &named)?;
+        let mut manifest = self.content.clone();
         manifest.extend_from_slice(&self.deferred);
         let inode = private_files::publish(&self.snapshot, b"manifest.txt", &manifest, true)?;
         let current = session(logs)?;
@@ -297,7 +397,9 @@ fn optional<T: Default>(result: io::Result<T>) -> io::Result<T> {
     }
 }
 
-fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result<bool> {
+/// Verified package store, with the same replica and recovery constraints
+/// for both the original package cache and QuickCore admission.
+fn verified_store(volume: &File, owner: [u8; 16]) -> io::Result<IntegrityEnvironment> {
     let store = IntegrityEnvironment::open(
         private_files::open_directory(volume, b"anchor")?,
         private_files::open_directory(volume, b"objects")?,
@@ -314,7 +416,278 @@ fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result
             0o660,
         )?;
     }
-    let time = settings::framework_time(&store.read(b"/data/system/packages.xml")?)?;
+    Ok(store)
+}
+
+const PACKAGES: &[u8] = b"/data/system/packages.xml";
+const RESTRICTIONS: &[u8] = b"/data/system/users/0/package-restrictions.xml";
+
+/// On a new lease only. No path supplied by the CLI contributes a component
+/// of /data/app. The two random names are shared with the settings writer.
+pub(super) fn stage_code<'a>(
+    lease: &volume::Lease,
+    path: &Path,
+    app: AdmittedApp,
+    inventory: &'a crate::android::package::Inventory,
+    apk: &'a [u8],
+) -> io::Result<(settings::initial::Application<'a>, i64)> {
+    catalog::admit(app, inventory).map_err(io::Error::other)?;
+    if sha256_hex(apk) != app.digest() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let application = settings::initial::Application::new(inventory, apk)?;
+    stage_application(lease, path, application)
+}
+
+pub(super) fn stage_application<'a>(
+    lease: &volume::Lease,
+    path: &Path,
+    application: settings::initial::Application<'a>,
+) -> io::Result<(settings::initial::Application<'a>, i64)> {
+    use crate::android::inode::Identity;
+    let apk = application.apk();
+    let inventory = application.inventory();
+    let native = application.direct_libraries()?;
+    let (bucket, leaf) = application
+        .code_path()
+        .strip_prefix("/data/app/")
+        .and_then(|s| s.split_once('/'))
+        .ok_or(INVALID)?;
+    let data = lease.data(path)?;
+    crate::android::installd::prepare_empty(data.try_clone()?)?;
+    let apps = private_files::open_directory(&data, b"app")?;
+    let identity = |mode| Identity {
+        uid: 1000,
+        gid: 1000,
+        mode,
+        label: "u:object_r:apk_data_file:s0".into(),
+    };
+    if Identity::of(&apps)? != identity(0o771) {
+        return Err(INVALID.into());
+    }
+    let create = |parent: &File, name: &str, mode| -> io::Result<File> {
+        private_files::make_directory(parent, name.as_bytes())?;
+        let dir = private_files::open_directory(parent, name.as_bytes())?;
+        identity(mode).record(&dir)?;
+        Ok(dir)
+    };
+    let bucket = create(&apps, bucket, 0o771)?;
+    let package = create(&bucket, leaf, 0o775)?;
+    if native {
+        let lib = create(&package, "lib", 0o755)?;
+        create(&lib, "arm64", 0o755)?;
+    }
+    let inode = private_files::publish(&package, b"base.apk", apk, false)?;
+    let base = private_files::open(&package, b"base.apk", true, false, false)?;
+    let meta = base.metadata()?;
+    if meta.ino() != inode || meta.nlink() != 1 || !meta.is_file() {
+        return Err(INVALID.into());
+    }
+    identity(0o644).record(&base)?;
+    let (_, version) = visual_request::verified_package(
+        &lease.binding.checked(path)?,
+        &inventory.manifest.package,
+        &inventory.sha256,
+    )?;
+    same_version(&version, &base.metadata()?)?;
+    Ok((
+        application,
+        regime::clock_millis(version.mtime(), version.mtime_nsec())?,
+    ))
+}
+
+/// Public package identity used only to verify a stopped installation. A
+/// different type is still required for all worker/admission operations.
+#[derive(Clone, Copy)]
+pub(super) struct PackageIdentity<'a> {
+    pub(super) package: &'a str,
+    pub(super) digest: &'a str,
+    pub(super) version: i64,
+    pub(super) target: u16,
+    pub(super) uid: u32,
+}
+
+impl From<AdmittedApp> for PackageIdentity<'_> {
+    fn from(app: AdmittedApp) -> Self {
+        Self {
+            package: app.package(),
+            digest: app.digest(),
+            version: app.version(),
+            target: app.target_sdk(),
+            uid: crate::android::binder::FixturePrincipal::VisualProbe(app).uid(),
+        }
+    }
+}
+
+/// The private volume is unpublished until its owner is visible. packages.list
+/// is a separate session projection, never a verity record or a launch grant.
+#[cfg(test)]
+pub(super) fn publish_initial(
+    lease: &volume::Lease,
+    path: &Path,
+    app: AdmittedApp,
+    files: &settings::initial::PackageFiles,
+) -> io::Result<[u8; 16]> {
+    publish_checked(lease, path, app.into(), files)
+}
+
+pub(super) fn publish_checked(
+    lease: &volume::Lease,
+    path: &Path,
+    app: PackageIdentity<'_>,
+    files: &settings::initial::PackageFiles,
+) -> io::Result<[u8; 16]> {
+    let root = lease.binding.checked(path)?;
+    match private_files::open(&root, b"identity", true, false, false) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e),
+        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+    }
+    package_list::check(files.list.as_bytes(), app.package, app.version, app.target)?;
+    let state = settings::package_state(
+        &files.packages,
+        &files.restrictions,
+        app.package,
+        app.version,
+        app.target,
+    )?;
+    verify_stopped_installation(&root, app, &state)?;
+    let store = IntegrityEnvironment::create_replicas(
+        private_files::open_directory(&root, b"anchor")?,
+        private_files::open_directory(&root, b"objects")?,
+        &[
+            (
+                PACKAGES,
+                b"/data/system/packages.xml.reservecopy",
+                &files.packages,
+            ),
+            (
+                RESTRICTIONS,
+                b"/data/system/users/0/package-restrictions.xml.reservecopy",
+                &files.restrictions,
+            ),
+        ],
+        0o660,
+    )?;
+    let owner = store.identity();
+    if store.read(PACKAGES)? != files.packages || store.read(RESTRICTIONS)? != files.restrictions {
+        return Err(INVALID.into());
+    }
+    lease.binding.checked(path)?;
+    private_files::publish(&root, b"identity", &owner, false)?;
+    Ok(owner)
+}
+
+/// Reopen a stopped installation through its committed Settings state and
+/// original code/data identities. It is not a dispatch grant.
+fn verify_stopped_installation(
+    root: &File,
+    app: PackageIdentity<'_>,
+    state: &settings::LaunchState,
+) -> io::Result<()> {
+    // This single-app product's ordinary UID is the same fixed 10009 as
+    // verified by package_list::check before publication and by installd.
+    if !state.single_app_image
+        || !state.package.stopped
+        || state.data.is_none()
+        || state.package.first_install_time != state.package.last_update_time
+        || state.package.app_id as u32 != app.uid
+    {
+        return Err(INVALID.into());
+    }
+    let (code, version) = visual_request::verified_package(root, app.package, app.digest)?;
+    visual_request::checked_package_path(root, &state.package.code_path, &code, &version)?;
+    let (ce, de) = visual_request::package_data_inodes(root, app.package, &version)?;
+    if state.data != Some([ce, de]) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+
+pub(super) fn check_pending_state(
+    volume: &File,
+    owner: [u8; 16],
+    app: PackageIdentity<'_>,
+) -> io::Result<settings::LaunchState> {
+    let state = read_installed_state(volume, owner, app)?;
+    verify_stopped_installation(volume, app, &state)?;
+    Ok(state)
+}
+
+pub(super) fn installed_state(
+    volume: &File,
+    owner: [u8; 16],
+    app: AdmittedApp,
+) -> io::Result<settings::LaunchState> {
+    read_installed_state(volume, owner, app.into())
+}
+
+fn read_installed_state(
+    volume: &File,
+    owner: [u8; 16],
+    app: PackageIdentity<'_>,
+) -> io::Result<settings::LaunchState> {
+    let store = verified_store(volume, owner)?;
+    settings::package_state(
+        &store.read(PACKAGES)?,
+        &store.read(RESTRICTIONS)?,
+        app.package,
+        app.version,
+        app.target,
+    )
+}
+
+/// Only the stopped installation needs a second sealed view. The lease
+/// is held across dispatch. Do not carry a writable store into the worker.
+pub(super) fn component_used(
+    lease: &volume::Lease,
+    owner: [u8; 16],
+    app: AdmittedApp,
+    expected: &settings::LaunchState,
+) -> io::Result<()> {
+    commit_component_use(verified_store(&lease.root, owner)?, app, expected)
+}
+
+fn commit_component_use(
+    mut store: IntegrityEnvironment,
+    app: AdmittedApp,
+    expected: &settings::LaunchState,
+) -> io::Result<()> {
+    let users = store.read(RESTRICTIONS)?;
+    let system = store.read(PACKAGES)?;
+    let read = |bytes: &[u8]| {
+        settings::package_state(
+            &system,
+            bytes,
+            app.package(),
+            app.version(),
+            app.target_sdk(),
+        )
+    };
+    let before = read(&users)?;
+    if !expected.package.stopped || &before != expected {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let updated = settings::on_component_use(&users, app.package())?.ok_or(INVALID)?;
+    let after = read(&updated)?;
+    let mut active = before;
+    active.package.stopped = false;
+    if after != active {
+        return Err(INVALID.into());
+    }
+    store.replace_replicas(
+        RESTRICTIONS,
+        b"/data/system/users/0/package-restrictions.xml.reservecopy",
+        b"/data/system/users/0/package-restrictions-backup.xml",
+        0o660,
+        &updated,
+    )
+}
+
+fn framework(volume: &File, owner: [u8; 16], modified: SystemTime) -> io::Result<bool> {
+    let time = settings::framework_time(
+        &verified_store(volume, owner)?.read(b"/data/system/packages.xml")?,
+    )?;
     let millis = modified
         .duration_since(UNIX_EPOCH)
         .map_err(|_| INVALID)?
@@ -344,7 +717,96 @@ fn framework_status(volume: &File, owner: [u8; 16], cache: &File) -> io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{DirBuilderExt, symlink};
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+
+    #[test]
+    fn only_the_admitted_stopped_package_advances_its_user_replicas() -> io::Result<()> {
+        visual_request::with_installed_code(|_, lease, code| {
+            let app = code.app();
+            let volume = &lease.root;
+            for dir in [b"anchor".as_slice(), b"objects"] {
+                private_files::make_directory(volume, dir)?;
+            }
+            let mut store = IntegrityEnvironment::create(
+                private_files::open_directory(volume, b"anchor")?,
+                private_files::open_directory(volume, b"objects")?,
+            )?;
+            let owner = store.identity();
+            let (packages, users) = settings::stopped_installation(app, false);
+            let (with_installer, _) = settings::stopped_installation(app, true);
+            for (path, bytes) in [(PACKAGES, &packages), (RESTRICTIONS, &users)] {
+                store.replace(path, bytes, 0o660)?;
+                store.replace(&[path, b".reservecopy"].concat(), bytes, 0o660)?;
+            }
+            let state = settings::package_state(
+                &packages,
+                &users,
+                app.package(),
+                app.version(),
+                app.target_sdk(),
+            )?;
+            assert_eq!(
+                component_used(lease, owner, app, &state)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::WouldBlock
+            );
+            drop(store);
+            // Only retry the read-only reopen after the previous owner drops.
+            // Never replay the transaction or accept contention as a policy denial.
+            let reopen = |id| volume::released(|| verified_store(volume, id));
+            let commit = |expected: &settings::LaunchState| {
+                commit_component_use(reopen(owner)?, app, expected)
+            };
+            let read_state = || volume::released(|| installed_state(volume, owner, app));
+            assert_eq!(read_state()?, state);
+            assert!(state.package.stopped);
+            let mut changed = state.clone();
+            changed.data = Some([42, 43]);
+            assert_eq!(
+                commit(&changed).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            changed.data = state.data;
+            changed.package.last_update_time += 1;
+            assert_eq!(
+                commit(&changed).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(
+                reopen([0; 16]).err().unwrap().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert_eq!(reopen(owner)?.read(RESTRICTIONS)?, users);
+            assert_eq!(
+                settings::package_state(
+                    &with_installer,
+                    &users,
+                    app.package(),
+                    app.version(),
+                    app.target_sdk()
+                )
+                .err()
+                .unwrap()
+                .kind(),
+                io::ErrorKind::Unsupported
+            );
+            commit(&state)?;
+            let mut expected = state.clone();
+            expected.package.stopped = false;
+            assert_eq!(read_state()?, expected);
+            assert_eq!(reopen(owner)?.read(PACKAGES)?, packages);
+            assert_eq!(
+                commit(&state).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert_eq!(
+                commit(&expected).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            Ok(())
+        })
+    }
 
     #[test]
     fn locked_publication_requires_original_generation_even_without_cache() -> io::Result<()> {
@@ -359,6 +821,11 @@ mod tests {
             "occupied",
             "link",
             "manifest",
+            "manifest-swap",
+            "manifest-restored-time",
+            "manifest-same-length",
+            "manifest-metadata-only",
+            "manifest-mode",
             "during-swap",
             "during-write",
             "during-remove",
@@ -383,8 +850,13 @@ mod tests {
                 b"original"
             });
             let pins = format!("system/app/base.apk {hash} entry unused");
-            let pending =
-                Pending::bind(&root, &root, &pins, b"file /system/app/base.apk\n".to_vec())?;
+            let pending = Pending::bind(
+                &root,
+                &root,
+                &pins,
+                b"file /system/app/base.apk\n".to_vec(),
+                File::open(&manifest)?,
+            )?;
             assert_eq!(fs::read(&manifest)?, b"original\n");
             assert!(!dest.try_exists()?);
             match fault {
@@ -406,6 +878,32 @@ mod tests {
                 "occupied" => fs::write(&dest, b"private")?,
                 "link" => symlink(&source, &dest)?,
                 "manifest" => fs::write(&manifest, b"modified")?,
+                "manifest-swap" => {
+                    fs::rename(&manifest, root.join("retired"))?;
+                    fs::write(&manifest, b"original\n")?;
+                }
+                "manifest-restored-time" => {
+                    let time = manifest.metadata()?.modified()?;
+                    fs::write(&manifest, b"modified\n")?;
+                    File::open(&manifest)?.set_modified(time)?;
+                }
+                "manifest-same-length" => {
+                    let time = manifest.metadata()?.modified()?;
+                    fs::write(&manifest, b"origina1\n")?;
+                    File::open(&manifest)?.set_modified(time)?;
+                }
+                // Same mode, owner, size, mtime and bytes: only ctime moves.
+                "manifest-metadata-only" => {
+                    let before = manifest.metadata()?;
+                    fs::set_permissions(&manifest, before.permissions())?;
+                    assert!(same_version(&before, &manifest.metadata()?).is_err());
+                    assert!(same_identity(&before, &manifest.metadata()?));
+                }
+                // Always a different mode, whatever the process umask.
+                "manifest-mode" => {
+                    let mode = manifest.metadata()?.mode() & 0o777;
+                    fs::set_permissions(&manifest, fs::Permissions::from_mode(mode ^ 0o040))?;
+                }
                 "during-swap" | "during-write" | "during-remove" => {
                     pending.check(&root)?;
                     let mut reached = false;
@@ -438,7 +936,7 @@ mod tests {
             let decisions = visual_request::Decisions::default();
             decisions.bind_packages(pending)?;
             let decision = decisions.cache_decision(&volume, id, &root);
-            if fault == "absent" {
+            if fault == "absent" || fault == "manifest-metadata-only" {
                 assert_eq!(decision?, [0, 0]);
                 assert_eq!(
                     fs::read(&manifest)?,
@@ -486,7 +984,13 @@ mod tests {
         fs::write(root.join("session/manifest.txt"), b"fixture\n")?;
         for _ in 0..2 {
             let decisions = visual_request::Decisions::default();
-            decisions.bind_packages(Pending::bind(&root, &root, "", Vec::new())?)?;
+            decisions.bind_packages(Pending::bind(
+                &root,
+                &root,
+                "",
+                Vec::new(),
+                File::open(root.join("session/manifest.txt"))?,
+            )?)?;
             let mut wrong = id;
             wrong[0] ^= 1;
             assert!(decisions.cache_decision(&volume, wrong, &root).is_err());

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path, PurePosixPath
 import runpy
 import subprocess
@@ -45,6 +46,195 @@ def audio_client(stage, inputs, arguments):
     arguments.append("libaudioclient.so")
 
 
+# AET-156 I2b. Units of the recipe that copy libandroid_runtime (frameworks/base
+# core/jni) or libinputflinger_base. With --canonical-runtime the SystemServer
+# Binder integration runs the original AndroidRuntime::startReg, as Zygote does
+# before SystemServer.main, so these copies and their registrations go away and
+# libandroid_servers keeps services/core/jni and Aether's own registrars.
+RUNTIME_COPIES = (
+    "target/differential/framework-probe/upstream/hwbinder-jni/hwbinder/EphemeralStorage.cpp",
+    *(f"target/differential/aet-030/native-server/hwbinder-jni/{unit}.cpp"
+      for unit in ("HwBinder", "HwBlob", "HwParcel", "HwRemoteBinder", "NativeHandle", "HidlMemory")),
+    *(f"target/differential/aet-030/native-server/sqlite-jni/{unit}.cpp"
+      for unit in ("CursorWindow", "SQLiteCommon", "SQLiteConnection", "SQLiteDebug", "SQLiteGlobal",
+                   "SQLiteRawStatement")),
+    *(f"target/differential/aet-030/native-server/{unit}.cpp"
+      for unit in ("class-loader-factory", "memory-int-array", "selinux", "file-observer", "resource-timer")),
+    "target/differential/framework-probe/upstream/android_net_LocalSocketImpl.cpp",
+    # It defined AndroidRuntime::getJNIEnv over the copied Binder environment.
+    "target/differential/aet-030-sensor-upstream/jni_env.cpp",
+    *(f"target/differential/aet-030-input-upstream/{unit}.o"
+      for unit in ("android_hardware_display_DisplayViewport", "android_hardware_input_InputApplicationHandle",
+                   "android_view_InputChannel", "android_view_InputDevice", "android_view_KeyCharacterMap",
+                   "android_view_KeyEvent", "android_view_MotionEvent", "android_view_PointerIcon",
+                   "android_view_VerifiedKeyEvent", "android_view_VerifiedMotionEvent",
+                   "InputReaderBase", "VibrationElement")),
+    *(f"target/differential/aet-030-sensor-upstream/{unit}.o"
+      for unit in ("android_hardware_SensorManager", "android_hardware_HardwareBuffer",
+                   "android_graphics_GraphicBuffer", "core_jni_helpers", "android_view_TunnelModeEnabledListener",
+                   "jni_common", "input_window_handle_region", "android_window_WindowInfosListener",
+                   "android_os_PerformanceHintManager", "android_view_SurfaceSession")),
+    # Unmodified r1 android_view_InputEventReceiver.cpp (da234b52…).
+    "target/m05-window-manager/input-receiver/receiver.o",
+)
+COPIED_INTEGRATIONS = (
+    "target/differential/framework-probe/libaether_framework_binder.so",
+    "target/differential/framework-probe/libaether_framework_queue.so",
+    "target/differential/framework-probe/libaether_system_server_binder_pool.so",
+)
+# Registrations startReg already performs with the original implementation:
+# every name is in gRegJNI of the r1 AndroidRuntime.cpp (8afdfcaf…).
+# DisplayViewport is not, so the registrar keeps calling it, now bound to
+# the original in libandroid_runtime.
+STARTREG_REGISTRATIONS = (
+    "register_android_os_HwBinder", "register_android_os_HwBlob", "register_android_os_HwParcel",
+    "register_android_os_HwRemoteBinder", "register_android_os_NativeHandle", "register_android_os_HidlMemory",
+    "register_android_database_CursorWindow", "register_android_database_SQLiteConnection",
+    "register_android_database_SQLiteGlobal", "register_android_database_SQLiteDebug",
+    "register_android_database_SQLiteRawStatement", "register_com_android_internal_os_ClassLoaderFactory",
+    "register_android_util_MemoryIntArray", "register_android_os_SELinux", "register_android_net_LocalSocketImpl",
+    "register_android_content_res_ResourceTimer", "register_android_view_InputApplicationHandle", "register_android_view_InputChannel",
+    "register_android_view_InputEventReceiver", "register_android_view_InputDevice",
+    "register_android_view_KeyCharacterMap", "register_android_view_KeyEvent", "register_android_view_MotionEvent",
+    "register_android_view_PointerIcon", "register_android_view_VerifiedKeyEvent",
+    "register_android_view_VerifiedMotionEvent", "register_android_graphics_GraphicBuffer",
+    "register_android_hardware_HardwareBuffer", "register_android_hardware_SensorManager",
+    "register_android_view_TunnelModeEnabledListener", "register_jni_common",
+    "register_android_view_InputWindowHandle", "register_android_window_WindowInfosListener",
+    "register_android_os_PerformanceHintManager", "register_android_view_SurfaceSession",
+)
+
+
+# AET-157. BatteryStatsService's handler thread collects CPU power stats
+# through the original r1 CpuPowerStatsCollector over libtimeinstate. Without
+# it the thread dies at boot, and the shutdown waits on it forever.
+CPU_POWER_STATS = (
+    ("6fc43749a34a4ec14d22dfd553abc30c9b1c0e343c6d2afbf302d789433ca2de", "frameworks/base",
+     "services/core/jni/com_android_server_power_stats_CpuPowerStatsCollector.cpp"),
+    ("cbdde5e936d9a923392a82df8ac25f49b8b68b349d31a235b2fffc4cd5243e20", "frameworks/native",
+     "libs/cputimeinstate/cputimeinstate.h"),
+)
+
+
+def upstream_source(digest, repo, path):
+    """The r1 file from the store, fetched once and verified before use."""
+    store = ARTIFACTS["Store"]()
+    target = store.object_path(digest)
+    if not target.exists():
+        with tempfile.TemporaryDirectory() as work:
+            encoded = Path(work) / "source.b64"
+            subprocess.run(["curl", "-fsSL", "--max-time", "30", "-o", encoded,
+                            f"https://android.googlesource.com/platform/{repo}/+/android-15.0.0_r1/{path}?format=TEXT"],
+                           check=True)
+            decoded = Path(work) / "source"
+            subprocess.run(["base64", "-D", "-i", encoded, "-o", decoded], check=True)
+            store.put(decoded, digest)
+    data = target.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"unexpected r1 source: {path}")
+    return data
+
+
+def capture_state(stage, system, arguments):
+    """Reuse the pinned r1 listener with the hosted VM and original audio client."""
+    header = upstream_source("3775a8718551a9f4a8342a3a01b05cee9d26b31226e16964c250a0c69e4c3d57",
+                             "frameworks/av", "media/libaudioclient/include/media/AudioSystem.h")
+    jni = upstream_source("07423be82b167175ec5caa1ed7feba9ec65d541d5db286a8708744c3d82eeef0",
+                          "frameworks/base", "services/core/jni/"
+                          "com_android_server_soundtrigger_middleware_ExternalCaptureStateTracker.cpp")
+    source = Path("tests/fixtures/system-server/capture_state.cpp")
+    (stage / source).write_bytes((ROOT / source).read_bytes())
+    abi = b"".join(header.splitlines(keepends=True)[697:719])
+    (stage / source.with_name("capture-abi.inc")).write_bytes(abi)
+    listener = jni[jni.index(b"class Listener :"):jni.index(b"}  // namespace")]
+    # Never hand the client a listener with a failed JNI global reference.
+    listener = listener.replace(b"    status_t status =", b"    if (env->ExceptionCheck()) return;\n    status_t status =")
+    (stage / source.with_name("capture-listener.inc")).write_bytes(
+        listener.replace(b"AndroidRuntime::getJNIEnv()", b"runtimeEnv()"))
+    arguments.extend([str(source), str((system / "libaudioclient.so").resolve())])
+
+
+def cpu_power_stats(stage, system, arguments, registrar):
+    source, header = (upstream_source(*entry) for entry in CPU_POWER_STATS)
+    folder = Path("cpu-power-stats")
+    (stage / folder).mkdir()
+    (stage / folder / "cputimeinstate.h").write_bytes(header)
+    # core_jni_helpers.h is libandroid_runtime's; the unit uses only JNIHelp and status_t.
+    include = b'#include "core_jni_helpers.h"\n'
+    if source.count(include) != 1:
+        raise ValueError("unexpected CpuPowerStatsCollector includes")
+    (stage / folder / "CpuPowerStatsCollector.cpp").write_bytes(
+        source.replace(include, b"#include <nativehelper/JNIHelp.h>\n#include <utils/Errors.h>\n"))
+    library = (system / "libtimeinstate.so").read_bytes()
+    if hashlib.sha256(library).hexdigest() != "de30dd0589cec495dde837d2f71d6647f7260a86457def817223edd9691a3c1a":
+        raise ValueError("unexpected libtimeinstate.so")
+    (stage / "libtimeinstate.so").write_bytes(library)
+    arguments.extend([f"-I{folder}", str(folder / "CpuPowerStatsCollector.cpp"), "libtimeinstate.so"])
+    text = registrar.read_text()
+    private = "    if (!register_private_display(env)) return JNI_ERR;"
+    declaration = "int register_android_view_SurfaceSession(JNIEnv*);"
+    if text.count(private) != 1 or text.count(declaration) != 1:
+        raise ValueError("unexpected SurfaceSession registrar")
+    text = text.replace(declaration,
+        "int register_android_server_power_stats_CpuPowerStatsCollector(JNIEnv*);\n" + declaration)
+    registrar.write_text(text.replace(private,
+        "    if (android::register_android_server_power_stats_CpuPowerStatsCollector(env) != 0 || "
+        "env->ExceptionCheck()) return JNI_ERR;\n" + private))
+
+
+def canonical_runtime(stage, system, arguments, registrar, original):
+    """Drop the runtime copies; keep hosted overrides, registered after startReg.
+
+    original: the registrations of libandroid_runtime the audio profile added,
+    which startReg now performs too.
+    """
+    for unit in RUNTIME_COPIES:
+        if arguments.count(unit) != 1:
+            raise ValueError(f"unexpected recipe unit: {unit}")
+        arguments.remove(unit)
+    for library in COPIED_INTEGRATIONS:
+        if library not in arguments:
+            raise ValueError(f"unexpected recipe library: {library}")
+        while library in arguments:
+            arguments.remove(library)
+    # VibrationElement and InputReaderBase come from the profile's original.
+    base = (system / "libinputflinger_base.so").read_bytes()
+    if hashlib.sha256(base).hexdigest() != "394b989f7295d0b20c53b3602b3d5bb8c7734bb85bc560f94e4b6058106ebc1f":
+        raise ValueError("unexpected libinputflinger_base.so")
+    (stage / "libinputflinger_base.so").write_bytes(base)
+    arguments.append("libinputflinger_base.so")
+    # Hosted units that asked the copied Binder for the thread's JNIEnv bind to
+    # the original AndroidRuntime::getJNIEnv, the same GetEnv on the same VM.
+    power = stage / "target/differential/aet-030-input-upstream/power_init_input.cpp"
+    declaration = "namespace android { JNIEnv* binderFrameworkEnv(); }"
+    text = power.read_text()
+    if text.count(declaration) != 1:
+        raise ValueError("unexpected power registrar environment")
+    power.write_text(text.replace(declaration, "namespace android { JNIEnv* binderFrameworkEnv() "
+                                  'asm("_ZN7android14AndroidRuntime9getJNIEnvEv"); }'))
+    hosted = "target/differential/aet-030-input-upstream/input-hosted.o"
+    objcopy = subprocess.check_output(
+        ["/bin/sh", "-ec", '. tests/fixtures/ndk.sh; printf "%s" "$ndk_bin/llvm-objcopy"'], cwd=ROOT, text=True)
+    subprocess.run([objcopy, "--redefine-sym",
+                    "_ZN7android18binderFrameworkEnvEv=_ZN7android14AndroidRuntime9getJNIEnvEv",
+                    stage / hosted], check=True)
+    # The hosted Debug.getMemoryInfo collector stays as an override under its own
+    # name, so the export no longer shadows the original registration.
+    arguments.append("-Dregister_android_os_Debug=register_hosted_debug_memory_info")
+    text = registrar.read_text()
+    text = text.replace(
+        "android::register_android_os_FileObserver(env) != 0 || env->ExceptionCheck() ||\n        ", "", 1)
+    for name in (*STARTREG_REGISTRATIONS, *original):
+        pattern = re.compile(rf"^ *if \((?:android::)?{name}\(env\) != 0 \|\| env->ExceptionCheck\(\)\) "
+                             r"return JNI_ERR;\n", re.M)
+        text, count = pattern.subn("", text)
+        if count != 1:
+            raise ValueError(f"unexpected registration of {name}: {count}")
+    if "register_android_os_FileObserver(env)" in text:
+        raise ValueError("unexpected FileObserver registration")
+    registrar.write_text(text)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -52,6 +242,8 @@ def main():
     audio.add_argument("--audio-policy", type=Path, help="verified audio profile with original AudioSystem registration")
     audio.add_argument("--audio-client", type=Path, help="r1 audio sources and verified client library")
     parser.add_argument("--visual", action="store_true")
+    parser.add_argument("--canonical-runtime", action="store_true",
+                        help="AET-156 I2b: no libandroid_runtime copies; startReg registers them")
     args = parser.parse_args()
     if args.visual and not args.audio_policy:
         parser.error("visual JNI requires the audio policy profile")
@@ -61,6 +253,13 @@ def main():
         lock = "audio-policy-jni.lock"
     if args.visual:
         lock = "visual-jni.lock"
+    if args.canonical_runtime:
+        if not args.audio_policy:
+            parser.error("the canonical runtime requires the audio policy profile")
+        if args.visual:
+            # startReg registers VelocityTracker: both SystemServers share one JNI.
+            parser.error("the canonical runtime has a single SystemServer JNI; drop --visual")
+        lock = lock.replace("-jni.lock", "-canonical-jni.lock")
     expected, image = (HERE / lock).read_text().split()
     output = args.output.absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -131,6 +330,15 @@ def main():
                 text = text.replace(declaration,
                     "int register_android_window_ScreenCapture(JNIEnv*);\n"
                     "int register_android_view_SurfaceControl(JNIEnv*);\n" + declaration)
+                # Installing an app with native code commits through the
+                # original NativeLibraryHelper: copy or, with
+                # extractNativeLibs=false, the stored and page-aligned checks.
+                # Same r1 code as the read-only methods, from libandroid_runtime.
+                text = text.replace(declaration,
+                    "int register_com_android_internal_content_NativeLibraryHelper(JNIEnv*);\n" + declaration)
+                text = text.replace(private,
+                    "    if (android::register_com_android_internal_content_NativeLibraryHelper(env) != 0 || "
+                    "env->ExceptionCheck()) return JNI_ERR;\n" + private)
                 if args.visual:
                     text = text.replace(declaration, "int register_android_view_VelocityTracker(JNIEnv*);\n" + declaration)
                     text = text.replace(private,
@@ -141,6 +349,30 @@ def main():
                     "env->ExceptionCheck()) return JNI_ERR;\n"
                     "    if (android::register_android_window_ScreenCapture(env) != 0 || "
                     "env->ExceptionCheck()) return JNI_ERR;\n" + private))
+                if args.canonical_runtime:
+                    arguments.extend(["-DAETHER_SDR_OUTPUT", "-DAETHER_NO_SUSPEND_EVENTS"])
+                    rails = source.with_name("register_battery_rails.cpp")
+                    (stage / rails).write_bytes((ROOT / rails).read_bytes())
+                    # The hosted product has no Android thermal HAL. Keep the
+                    # framework's own AppOps and permission enforcement.
+                    hardware = source.with_name("hardware_properties.cpp")
+                    (stage / hardware).write_bytes((ROOT / hardware).read_bytes())
+                    arguments.append(str(hardware))
+                    capture_state(stage, args.audio_policy, arguments)
+                    text = registrar.read_text()
+                    if text.count(private) != 1 or text.count(declaration) != 1:
+                        raise ValueError("missing private registration site")
+                    text = text.replace(declaration,
+                        "int register_hosted_capture_state(JNIEnv*);\n"
+                        "int register_hosted_hardware_properties(JNIEnv*);\n" + declaration)
+                    registrar.write_text(text.replace(private,
+                        "    if (android::register_hosted_capture_state(env) != 0 || env->ExceptionCheck()) return JNI_ERR;\n"
+                        "    if (android::register_hosted_hardware_properties(env) != 0 || env->ExceptionCheck()) return JNI_ERR;\n" + private))
+                    canonical_runtime(stage, args.audio_policy, arguments, registrar, (
+                        "register_android_view_SurfaceControl", "register_android_window_ScreenCapture",
+                        "register_com_android_internal_content_NativeLibraryHelper",
+                        *(("register_android_view_VelocityTracker",) if args.visual else ())))
+                    cpu_power_stats(stage, args.audio_policy, arguments, registrar)
                 power = stage / next(arg for arg in arguments if arg.endswith("/power_init_input.cpp"))
                 boost = (ROOT / source.with_name("power_boost.inc")).read_bytes()
                 if hashlib.sha256(boost).hexdigest() != "cde9d788325b035d7f929d080e1e5588bc8adcf10d8cddcf32cb3ebd13f44153":

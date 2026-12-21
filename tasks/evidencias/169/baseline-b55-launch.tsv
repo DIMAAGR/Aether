@@ -1,0 +1,16 @@
+case	exit	cli_to_prepare	managed_spawn	offers	activity_spawn	first_present	close_to_withdrawn	managed_last_mib	workers_last_sum_mib	workers
+launch-00	0	1181.2	474.9	4804.3	8628.6	11747.8	529.9	0.1	101.4	16
+launch-01	0	617.0	513.4	4893.0	8468.3	10920.6	302.5	0.1	98.8	16
+launch-02	0	862.7	520.0	5033.6	8411.2	10889.8	307.8	0.1	118.1	16
+launch-03	0	564.9	475.3	4690.6	8636.4	10864.7	272.6	0.1	94.6	16
+launch-04	0	637.8	492.8	4604.2	8138.7	10686.1	332.1	0.1	94.1	16
+launch-05	0	547.1	516.1	5382.8	10089.9	12614.9	457.4	0.1	119.6	16
+# cli_to_prepare	n=6	mediana=627.4	mín=547.1	máx=1181.2
+# managed_spawn	n=6	mediana=503.1	mín=474.9	máx=520.0
+# offers	n=6	mediana=4848.65	mín=4604.2	máx=5382.8
+# activity_spawn	n=6	mediana=8548.45	mín=8138.7	máx=10089.9
+# first_present	n=6	mediana=10905.2	mín=10686.1	máx=12614.9
+# close_to_withdrawn	n=6	mediana=319.95000000000005	mín=272.6	máx=529.9
+# managed_last_mib	n=6	mediana=0.1	mín=0.1	máx=0.1
+# workers_last_sum_mib	n=6	mediana=100.1	mín=94.1	máx=119.6
+# workers	n=6	mediana=16.0	mín=16	máx=16

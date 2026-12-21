@@ -1,0 +1,255 @@
+//! The QuickCore permission authority (AET-169 G7): the permission
+//! registry, the grants the Android 15 r1 `PermissionManagerServiceImpl.
+//! restorePermissionState` makes at install, and the check
+//! `ActivityManager.checkComponentPermission` performs.
+//!
+//! Only what the reference decides for an admitted app is modelled: a
+//! package that is not on a system partition, not signed with the platform
+//! key and installed fresh for user 0. Runtime (`dangerous`) permissions are
+//! requested but never granted here: asking the user needs the
+//! PermissionController, a declared limitation of the regime (G7.6). A
+//! question the authority cannot answer faithfully is an error, never a
+//! guessed grant or denial.
+#![cfg_attr(
+    not(any(test, feature = "keystore")),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+use crate::subsystems::android::package::{
+    Manifest, app_info,
+    permission_decl::{
+        self, Definition, PROTECTION_DANGEROUS, PROTECTION_FLAG_PRIVILEGED,
+        PROTECTION_FLAG_RUNTIME_ONLY, PROTECTION_INTERNAL, PROTECTION_NORMAL, PROTECTION_SIGNATURE,
+    },
+    system_config::{SplitPermission, SystemFeatures},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::{self, ErrorKind},
+};
+
+pub(crate) const PERMISSION_GRANTED: i32 = 0;
+pub(crate) const PERMISSION_DENIED: i32 = -1;
+const PLATFORM_PACKAGE: &str = "android";
+const PER_USER_RANGE: u32 = 100_000;
+const ROOT_UID: u32 = 0;
+const SYSTEM_UID: u32 = 1000;
+/// `Build.VERSION_CODES.M`, where runtime permissions start.
+const M: i32 = 23;
+
+/// `PermissionManagerServiceImpl.FULLER_PERMISSION_MAP`.
+const FULLER: [(&str, &str); 2] = [
+    (
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+    ),
+    (
+        "android.permission.INTERACT_ACROSS_USERS",
+        "android.permission.INTERACT_ACROSS_USERS_FULL",
+    ),
+];
+
+fn unsupported(what: impl Into<String>) -> io::Error {
+    io::Error::new(ErrorKind::Unsupported, what.into())
+}
+
+/// `UserHandle.isIsolated`: isolated and app zygote isolated app IDs.
+fn isolated(app_id: u32) -> bool {
+    (90_000..=99_999).contains(&app_id)
+}
+
+#[derive(Default)]
+struct AppState {
+    package: String,
+    granted: BTreeSet<String>,
+    /// Requested runtime permissions, all ungranted.
+    runtime: BTreeSet<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct Permissions {
+    registry: BTreeMap<String, Definition>,
+    apps: BTreeMap<u32, AppState>,
+}
+
+impl Permissions {
+    /// The registry starts with the definitions of the platform package,
+    /// the `framework-res.apk` manifest.
+    pub(crate) fn new(platform: &Manifest) -> io::Result<Self> {
+        if platform.package != PLATFORM_PACKAGE {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "the platform manifest is not the android package",
+            ));
+        }
+        let mut permissions = Self::default();
+        permissions.register(permission_decl::definitions(platform)?);
+        Ok(permissions)
+    }
+
+    /// Extend the initial registry from verified product manifests only,
+    /// before computing any app grants. No app installation is implied.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn register_image(&mut self, manifest: &Manifest) -> io::Result<()> {
+        if !self.apps.is_empty() || manifest.package == PLATFORM_PACKAGE {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        // AppIdPermissionPolicy keeps the first system owner in scan order.
+        self.register(permission_decl::definitions(manifest)?);
+        Ok(())
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn definitions(&self) -> impl ExactSizeIterator<Item = &Definition> {
+        self.registry.values()
+    }
+
+    /// A definition never replaces one from another package, as r1 keeps
+    /// the original owner.
+    fn register(&mut self, definitions: Vec<Definition>) {
+        for definition in definitions {
+            self.registry
+                .entry(definition.name.clone())
+                .or_insert(definition);
+        }
+    }
+
+    /// `restorePermissionState` for a fresh install of an admitted app.
+    pub(crate) fn install(
+        &mut self,
+        app_id: u32,
+        manifest: &Manifest,
+        features: Option<&SystemFeatures>,
+        splits: impl FnOnce() -> io::Result<Vec<SplitPermission>>,
+    ) -> io::Result<()> {
+        if !(10_000..90_000).contains(&app_id) {
+            return Err(unsupported(format!("app id {app_id}")));
+        }
+        if self.apps.contains_key(&app_id) {
+            return Err(unsupported("a shared or reused app id"));
+        }
+        let target_sdk = app_info::target_sdk(manifest)?;
+        if target_sdk < M {
+            // Legacy runtime grants need the review-required flow.
+            return Err(unsupported(format!("targetSdkVersion {target_sdk}")));
+        }
+        let requested = permission_decl::requested(manifest, target_sdk, features, splits)?;
+        // Resolve against existing owners first. Publish neither definitions
+        // nor grants if a later request is outside the supported profile.
+        let definitions = permission_decl::definitions(manifest)?;
+        let mut state = AppState {
+            package: manifest.package.clone(),
+            ..AppState::default()
+        };
+        for request in requested {
+            // An unknown permission is skipped, as r1 does.
+            let Some(definition) = self
+                .registry
+                .get(&request.name)
+                .or_else(|| definitions.iter().find(|d| d.name == request.name))
+            else {
+                continue;
+            };
+            let level = definition.protection_level;
+            if level & PROTECTION_FLAG_RUNTIME_ONLY != 0 && target_sdk < M {
+                continue;
+            }
+            let own = definition.package == manifest.package;
+            match definition.base() {
+                PROTECTION_NORMAL => {
+                    state.granted.insert(request.name);
+                }
+                PROTECTION_DANGEROUS => {
+                    state.runtime.insert(request.name);
+                }
+                PROTECTION_SIGNATURE | PROTECTION_INTERNAL
+                    if definition.package == PLATFORM_PACKAGE =>
+                {
+                    // The app is not platform signed and holds no role,
+                    // installer or other internal capacity.
+                }
+                PROTECTION_SIGNATURE if own && level & PROTECTION_FLAG_PRIVILEGED == 0 => {
+                    state.granted.insert(request.name);
+                }
+                PROTECTION_SIGNATURE if own => {
+                    // A privileged permission of a non-privileged app.
+                }
+                _ => {
+                    return Err(unsupported(format!(
+                        "{} defined by {} with protection {level:#x}",
+                        request.name, definition.package
+                    )));
+                }
+            }
+        }
+        self.register(definitions);
+        self.apps.insert(app_id, state);
+        Ok(())
+    }
+
+    pub(crate) fn installed_for(&self, uid: u32, package: &str) -> bool {
+        self.apps
+            .get(&uid)
+            .is_some_and(|app| app.package == package)
+    }
+
+    /// `IActivityManager.checkPermission` and `checkPermissionForDevice`,
+    /// called by `caller_uid`.
+    pub(crate) fn check(
+        &self,
+        permission: Option<&str>,
+        uid: u32,
+        device_id: i32,
+        caller_uid: u32,
+    ) -> io::Result<i32> {
+        let Some(permission) = permission else {
+            return Ok(PERMISSION_DENIED);
+        };
+        if device_id != 0 {
+            return Err(unsupported(format!("virtual device {device_id}")));
+        }
+        let (user, app_id) = (uid / PER_USER_RANGE, uid % PER_USER_RANGE);
+        if app_id == ROOT_UID || app_id == SYSTEM_UID {
+            return Ok(PERMISSION_GRANTED);
+        }
+        if isolated(app_id) {
+            return Ok(PERMISSION_DENIED);
+        }
+        if user != 0 {
+            return Err(unsupported(format!("user {user}")));
+        }
+        let Some(state) = self.apps.get(&app_id) else {
+            // A system UID without a package needs SystemConfig's
+            // <assign-permission>; another UID may be a system package.
+            return Err(unsupported(format!(
+                "uid {uid} without an admitted package"
+            )));
+        };
+        if caller_uid % PER_USER_RANGE != app_id
+            && caller_uid % PER_USER_RANGE != SYSTEM_UID
+            && caller_uid != ROOT_UID
+        {
+            // filterAppAccess depends on package visibility.
+            return Err(unsupported(format!(
+                "uid {caller_uid} asking about {}",
+                state.package
+            )));
+        }
+        let fuller = FULLER
+            .iter()
+            .find(|(name, _)| *name == permission)
+            .map(|(_, fuller)| *fuller);
+        let granted = state.granted.contains(permission)
+            || fuller.is_some_and(|fuller| state.granted.contains(fuller));
+        Ok(if granted {
+            PERMISSION_GRANTED
+        } else {
+            PERMISSION_DENIED
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

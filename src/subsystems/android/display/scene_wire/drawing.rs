@@ -36,15 +36,47 @@ fn rect(r: &mut Reader<'_>) -> io::Result<[i32; 4]> {
     Ok([r.i32()?, r.i32()?, r.i32()?, r.i32()?])
 }
 
-// Android 15 SurfaceComposerClient::doUncacheBufferTransaction.
-// Only a single eviction, with no display, layer, input or listener changes.
-pub(in crate::subsystems::android::display) fn eviction(
-    r: &mut Reader<'_>,
-) -> io::Result<(u32, u64)> {
+const DESTINATION: u64 = 1 << 32;
+
+#[derive(Debug, PartialEq)]
+pub(in crate::subsystems::android::display) enum Control {
+    Evict(u32, u64),
+    Configure(LayerId, [i32; 2]),
+}
+
+// r1 BLASTBufferQueue::update on a new surface. Only backpressure
+// and a full destination at the origin, with no buffer or callbacks.
+fn configure(r: &mut Reader<'_>) -> io::Result<Control> {
+    let (id, what) = layer_header(r)?;
+    if what != FLAGS | DESTINATION {
+        return Err(unsupported());
+    }
+    r.take(16)?;
+    expect(r, 0x100)?; // eEnableBackpressure
+    expect(r, 0x100)?;
+    r.take(32)?;
+    let _ = drawing_fields(r)?;
+    empty(r)?; // no listeners
+    let (_, [x, y, w, h]) = frame_rects(r)?;
+    if x != 0 || y != 0 || !(1..=16384).contains(&w) || !(1..=16384).contains(&h) {
+        return Err(invalid());
+    }
+    empty(r)?; // no BufferData
+    transaction_end(r, End::Setup)?;
+    Ok(Control::Configure(id, [w, h]))
+}
+
+pub(in crate::subsystems::android::display) fn control(r: &mut Reader<'_>) -> io::Result<Control> {
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
     }
-    empty(r)?;
+    // Both operations carry two objects. Only a transaction with no
+    // layer changes can be a doUncacheBufferTransaction.
+    match r.i32()? {
+        0 => {}
+        1 => return configure(r),
+        _ => return Err(unsupported()),
+    }
     empty(r)?;
     expect(r, 0x20)?;
     r.handle()?;
@@ -64,7 +96,172 @@ pub(in crate::subsystems::android::display) fn eviction(
     if !r.is_empty() {
         return Err(invalid());
     }
-    Ok((listener, buffer))
+    Ok(Control::Evict(listener, buffer))
+}
+
+#[derive(Debug, PartialEq)]
+pub(in crate::subsystems::android::display) enum Synchronous {
+    Empty,
+    Opacity(LayerId, bool),
+    Complete { listener: u32, callback: i64 },
+}
+
+// r1 ISurfaceComposer::setTransactionState. No display, input, wakeup,
+// timing or cache effects. The apply token is borrowed only.
+pub(in crate::subsystems::android::display) fn synchronous(
+    r: &mut Reader<'_>,
+) -> io::Result<Synchronous> {
+    if r.i32()? != 44
+        || r.i64()? != -1
+        || r.i32()? != 0
+        || r.i64()? != 0
+        || r.i32()? != 0
+        || r.i64()? != -1
+        || r.i64()? != 0
+    {
+        return Err(unsupported());
+    }
+    match r.i32()? {
+        0 => (),
+        1 => {
+            let (id, what) = layer_header(r)?;
+            if what != FLAGS {
+                return Err(unsupported());
+            }
+            r.take(16)?;
+            let flags = r.i32()?;
+            const OPAQUE: i32 = 2;
+            if flags & !OPAQUE != 0 || r.i32()? != OPAQUE {
+                return Err(unsupported());
+            }
+            r.take(32)?;
+            drawing_fields(r)?;
+            empty(r)?;
+            frame_rects(r)?;
+            empty(r)?;
+            transaction_end(r, End::Opacity)?;
+            return Ok(Synchronous::Opacity(id, flags != 0));
+        }
+        _ => return Err(unsupported()),
+    }
+    empty(r)?;
+    empty(r)?;
+    if r.handle()? == 0 {
+        return Err(invalid());
+    }
+    empty(r)?;
+    empty(r)?;
+    if r.i64()? != 0 {
+        return Err(unsupported());
+    }
+    expect(r, 1)?;
+    empty(r)?;
+    let request = match r.i32()? {
+        0 => {
+            empty(r)?;
+            Synchronous::Empty
+        }
+        1 => {
+            expect(r, 1)?;
+            let listener = r.handle()?;
+            expect(r, 1)?;
+            expect(r, 1)?;
+            let callback = r.i64()?;
+            if listener == 0 || callback <= 0 || r.i32()? != 0 {
+                return Err(unsupported());
+            }
+            Synchronous::Complete { listener, callback }
+        }
+        _ => return Err(unsupported()),
+    };
+    r.i64()?;
+    empty(r)?;
+    if !r.is_empty() {
+        return Err(invalid());
+    }
+    Ok(request)
+}
+
+fn drawing_fields(r: &mut Reader<'_>) -> io::Result<(i32, i32)> {
+    empty(r)?;
+    empty(r)?; // relative and parent
+    r.take(16)?;
+    empty(r)?; // color, absent input window
+    blob(r)?;
+    empty(r)?;
+    empty(r)?; // identity transform
+    let dataspace = r.i32()?;
+    blob(r)?; // HDR metadata
+    blob(r)?; // damage, consumed as a full invalidation
+    let api = r.i32()?;
+    empty(r)?; // sideband
+    r.take(72)?;
+    expect(r, 1)?;
+    empty(r)?; // no metadata mutation
+    r.take(24)?;
+    Ok((dataspace, api))
+}
+
+fn frame_rects(r: &mut Reader<'_>) -> io::Result<([i32; 4], [i32; 4])> {
+    r.take(40)?;
+    empty(r)?;
+    r.take(4)?; // no auto refresh
+    empty(r)?;
+    r.take(40)?; // no blur, unchanged stretch
+    let crop = rect(r)?;
+    let destination = rect(r)?;
+    r.take(8)?;
+    Ok((crop, destination))
+}
+
+#[derive(Clone, Copy)]
+enum End {
+    Setup,
+    Opacity,
+    Frame,
+}
+
+fn transaction_end(r: &mut Reader<'_>, kind: End) -> io::Result<()> {
+    expect(r, 1)?;
+    if blob_with_size(r)?.len() != 12 {
+        return Err(invalid());
+    }
+    expect(r, 1)?;
+    if r.nullable_local_binder()?.is_some() {
+        return Err(unsupported());
+    }
+    r.take(16)?;
+    empty(r)?; // displays
+    let flags = r.i32()?;
+    if !matches!(
+        (kind, flags),
+        (End::Setup, 0x20) | (End::Opacity, 0) | (End::Frame, 0 | 0x20)
+    ) {
+        return Err(unsupported());
+    }
+    if r.handle()? == 0 && matches!(kind, End::Opacity) {
+        return Err(invalid());
+    } // apply token
+    empty(r)?;
+    empty(r)?;
+    let desired = r.i64()?;
+    if desired < 0 || matches!(kind, End::Opacity) && desired != 0 {
+        return Err(invalid());
+    }
+    expect(r, 1)?; // automatic timestamp
+    empty(r)?;
+    expect(r, 1)?;
+    empty(r)?;
+    r.i64()?;
+    if !matches!(kind, End::Frame) {
+        empty(r)?;
+    } else {
+        r.list(|r| r.i64())?;
+    }
+    if !r.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 pub(in crate::subsystems::android::display) fn parse(
@@ -72,12 +269,11 @@ pub(in crate::subsystems::android::display) fn parse(
     what: u64,
     pid: u32,
     size: Option<u64>,
-    cached: impl FnOnce(u64) -> Option<(i32, [i32; 2])>,
+    cached: impl FnOnce(u64) -> Option<(i32, [i32; 2], i32)>,
 ) -> io::Result<Frame> {
     const BUFFER: u64 = 0x200000;
     const CALLBACKS: u64 = 0x20000000;
     const BUFFER_CROP: u64 = 0x2000;
-    const DESTINATION: u64 = 1 << 32;
     const ALLOWED: u64 = BUFFER
         | CALLBACKS
         | BUFFER_CROP
@@ -93,25 +289,10 @@ pub(in crate::subsystems::android::display) fn parse(
         return Err(unsupported());
     }
     r.take(56)?; // unchanged position, z, stack, flags, matrix and crop
-    empty(r)?;
-    empty(r)?; // relative and parent
-    r.take(16)?;
-    empty(r)?; // color, absent input window
-    blob(r)?;
-    empty(r)?;
-    empty(r)?; // identity transform
-    let dataspace = r.i32()?;
-    blob(r)?; // HDR metadata
-    blob(r)?; // damage, consumed as a full invalidation
-    let api = r.i32()?;
+    let (dataspace, api) = drawing_fields(r)?;
     if what & 0x4000000 != 0 && api != 2 {
         return Err(unsupported());
     }
-    empty(r)?; // sideband
-    r.take(72)?;
-    expect(r, 1)?;
-    empty(r)?; // no metadata mutation
-    r.take(24)?;
     expect(r, 1)?;
     let listener = r.handle()?;
     let callbacks = r.list(|r| {
@@ -132,15 +313,8 @@ pub(in crate::subsystems::android::display) fn parse(
     {
         return Err(invalid());
     }
-    r.take(40)?;
-    empty(r)?;
-    r.take(4)?; // no auto refresh
-    empty(r)?;
-    r.take(40)?; // no blur, unchanged stretch
-    let crop = rect(r)?;
-    let destination = rect(r)?;
-    r.take(8)?;
-    expect(r, 1)?;
+    let (crop, destination) = frame_rects(r)?;
+    expect(r, 1)?; // hasBufferData
     expect(r, 1)?; // BufferData
     expect(r, 7)?;
     let allocation = if let Some(size) = size {
@@ -199,41 +373,14 @@ pub(in crate::subsystems::android::display) fn parse(
         Some((w, h, s, f, g, id)) if id == buffer => (w, h, s, f, g),
         Some(_) => return Err(invalid()),
         None => {
-            let (g, [w, h]) = cached(buffer).ok_or_else(invalid)?;
-            (w, h, (w + 3) & !3, 2, g)
+            let (g, [w, h], format) = cached(buffer).ok_or_else(invalid)?;
+            (w, h, (w + 3) & !3, format, g)
         }
     };
     r.i64()?; // no barrier
     let producer_id = r.i32()?;
     r.i64()?; // dequeue timestamp
-    expect(r, 1)?;
-    if blob_with_size(r)?.len() != 12 {
-        return Err(invalid());
-    }
-    expect(r, 1)?;
-    if r.nullable_local_binder()?.is_some() {
-        return Err(unsupported());
-    }
-    r.take(16)?;
-    empty(r)?; // displays
-    if r.i32()? & !0x20 != 0 {
-        return Err(unsupported());
-    }
-    r.handle()?; // apply token
-    empty(r)?;
-    empty(r)?;
-    if r.i64()? < 0 {
-        return Err(invalid());
-    }
-    expect(r, 1)?; // automatic timestamp
-    empty(r)?;
-    expect(r, 1)?;
-    empty(r)?;
-    r.i64()?;
-    r.list(|r| r.i64())?;
-    if !r.is_empty() {
-        return Err(invalid());
-    }
+    transaction_end(r, End::Frame)?;
     Ok(Frame {
         listener,
         callbacks,
@@ -249,4 +396,214 @@ pub(in crate::subsystems::android::display) fn parse(
         crop,
         destination,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::android::binder::wire::Writer;
+
+    #[test]
+    fn empty_transaction_excludes_all_effects_and_needs_an_apply_token() {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.i32(44).i64(-1).i32(0).i64(0).i32(0).i64(-1).i64(0);
+        w.i32(0).i32(0).i32(0).handle(&mut offsets, 4);
+        w.i32(0)
+            .i32(0)
+            .i64(0)
+            .i32(1)
+            .i32(0)
+            .i32(0)
+            .i32(0)
+            .i64(42)
+            .i32(0);
+        let parse = |bytes: &[u8]| synchronous(&mut Reader::with_objects(bytes, &offsets));
+        parse(&w.bytes).unwrap();
+        assert!(synchronous(&mut Reader::new(&w.bytes)).is_err());
+        for n in 0..w.bytes.len() {
+            assert!(parse(&w.bytes[..n]).is_err());
+        }
+        for offset in [
+            4, 12, 16, 24, 28, 36, 44, 48, 52, 64, 84, 88, 92, 100, 104, 108, 112, 124,
+        ] {
+            let mut bytes = w.bytes.clone();
+            bytes[offset..offset + 4]
+                .copy_from_slice(&(if offset == 64 { 0i32 } else { 2 }).to_le_bytes());
+            assert!(parse(&bytes).is_err(), "{offset}");
+        }
+        w.i32(0);
+        assert!(parse(&w.bytes).is_err());
+    }
+
+    #[test]
+    fn a_surface_free_completion_is_not_a_commit_or_a_display_receipt() {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.i32(44).i64(-1).i32(0).i64(0).i32(0).i64(-1).i64(0);
+        w.i32(0).i32(0).i32(0).handle(&mut offsets, 4);
+        w.i32(0)
+            .i32(0)
+            .i64(0)
+            .i32(1)
+            .i32(0)
+            .i32(1)
+            .i32(1)
+            .handle(&mut offsets, 5);
+        w.i32(1).i32(1).i64(73).i32(0).i64(42).i32(0);
+        let parse = |bytes: &[u8]| synchronous(&mut Reader::with_objects(bytes, &offsets));
+        assert_eq!(
+            parse(&w.bytes).unwrap(),
+            Synchronous::Complete {
+                listener: 5,
+                callback: 73
+            }
+        );
+        assert!(synchronous(&mut Reader::with_objects(&w.bytes, &offsets[..1])).is_err());
+        for n in 0..w.bytes.len() {
+            assert!(parse(&w.bytes[..n]).is_err());
+        }
+        for (offset, value) in [(124, 0i32), (144, 2), (152, 0), (160, 1)] {
+            let mut invalid = w.bytes.clone();
+            invalid[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(parse(&invalid).is_err());
+        }
+        w.i32(0);
+        assert!(parse(&w.bytes).is_err());
+    }
+
+    #[test]
+    fn blast_setup_requires_the_whole_transaction_and_only_backpressure() {
+        let mut w = Writer::default();
+        let id = (1i64 << 32) + 2;
+        w.i32(44);
+        w.bytes.resize(44, 0);
+        w.i32(1)
+            .i32(0x7362_2a85)
+            .i32(0)
+            .i64(id)
+            .i64(id)
+            .i32(12)
+            .i32(2)
+            .i64((FLAGS | DESTINATION) as i64);
+        let mut objects = vec![48];
+        w.bytes.extend([0; 16]);
+        let flags = w.bytes.len();
+        w.i32(0x100).i32(0x100);
+        w.bytes.extend([0; 32 + 132]);
+        w.i32(1).i32(0);
+        w.bytes.extend([0; 24 + 4 + 108]);
+        let dest = w.bytes.len();
+        w.i32(0).i32(0).i32(480).i32(320).i64(0);
+        // LayerState.cpp:186. No Parcelable presence word follows false.
+        let has_buffer = w.bytes.len();
+        w.i32(0);
+        w.i32(1).i32(16).i64(0).i32(0).i32(1).null_binder();
+        w.bytes.extend([0; 16]);
+        w.i32(0).i32(0x20).handle(&mut objects, 4);
+        w.i32(0)
+            .i32(0)
+            .i64(30)
+            .i32(1)
+            .i32(0)
+            .i32(1)
+            .i32(0)
+            .i64(45)
+            .i32(0);
+        let parse = |bytes: &[u8]| control(&mut Reader::with_objects(bytes, &objects));
+        assert_eq!(
+            parse(&w.bytes).unwrap(),
+            Control::Configure(LayerId::from_binder(id as u64).unwrap(), [480, 320])
+        );
+        for n in 0..w.bytes.len() {
+            assert!(parse(&w.bytes[..n]).is_err());
+        }
+        // Same LayerState layout for a synchronous opacity update.
+        // FrameTimelineInfo has two invalid vsync ids and no input event.
+        let mut opacity = w.bytes.clone();
+        opacity[4..12].copy_from_slice(&(-1i64).to_le_bytes());
+        opacity[28..36].copy_from_slice(&(-1i64).to_le_bytes());
+        opacity[80..88].copy_from_slice(&FLAGS.to_le_bytes());
+        opacity[flags + 4..flags + 8].copy_from_slice(&2i32.to_le_bytes());
+        let token = objects[1] as usize;
+        opacity[token - 4..token].fill(0);
+        opacity[token + 36..token + 44].fill(0);
+        let sync = |bytes: &[u8]| synchronous(&mut Reader::with_objects(bytes, &objects));
+        for value in [0i32, 2] {
+            opacity[flags..flags + 4].copy_from_slice(&value.to_le_bytes());
+            assert_eq!(
+                sync(&opacity).unwrap(),
+                Synchronous::Opacity(LayerId::from_binder(id as u64).unwrap(), value == 2)
+            );
+            assert!(parse(&opacity).is_err());
+        }
+        for offset in [flags, flags + 4, has_buffer, token - 4, token + 36] {
+            let mut invalid = opacity.clone();
+            invalid[offset..offset + 4].copy_from_slice(&1i32.to_le_bytes());
+            assert!(sync(&invalid).is_err());
+        }
+        let mut extra = w.bytes.clone();
+        extra.splice(has_buffer..has_buffer, 1i32.to_le_bytes());
+        let mut shifted = objects.clone();
+        shifted[1] += 4;
+        assert!(control(&mut Reader::with_objects(&extra, &shifted)).is_err());
+        for offset in [80, flags, flags + 4, dest, dest + 8, has_buffer] {
+            let mut invalid = w.bytes.clone();
+            invalid[offset..offset + 4].copy_from_slice(&(-1i32).to_le_bytes());
+            assert!(parse(&invalid).is_err());
+        }
+        w.i32(0);
+        assert!(parse(&w.bytes).is_err());
+    }
+
+    #[test]
+    fn two_objects_do_not_imply_a_cache_eviction() {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.i32(44);
+        w.bytes.resize(44, 0);
+        w.i32(0).i32(0).i32(0x20).handle(&mut offsets, 4);
+        w.i32(0)
+            .i32(0)
+            .i64(30)
+            .i32(1)
+            .i32(1)
+            .handle(&mut offsets, 7);
+        w.i64(93).i32(0).i32(0).i64(45).i32(0);
+        let parse =
+            |bytes: &[u8], objects: &[u64]| control(&mut Reader::with_objects(bytes, objects));
+        assert_eq!(parse(&w.bytes, &offsets).unwrap(), Control::Evict(7, 93));
+        for n in 0..w.bytes.len() {
+            assert!(parse(&w.bytes[..n], &offsets).is_err());
+        }
+        let mut layer = Writer::default();
+        layer.bytes.extend_from_slice(&w.bytes[..44]);
+        let id = (1i64 << 32) + 2;
+        layer
+            .i32(1)
+            .i32(0x7362_2a85)
+            .i32(0)
+            .i64(id)
+            .i64(id)
+            .i32(12)
+            .i32(2)
+            .i64(1);
+        let mut objects = vec![48];
+        layer.handle(&mut objects, 4);
+        assert_eq!(
+            parse(&layer.bytes, &objects).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert_eq!(
+            parse(&layer.bytes, &[]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        layer.bytes[76..80].copy_from_slice(&3_i32.to_le_bytes());
+        assert_eq!(
+            parse(&layer.bytes, &objects).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        w.bytes[44..48].copy_from_slice(&1_i32.to_le_bytes());
+        assert!(parse(&w.bytes, &offsets).is_err());
+    }
 }

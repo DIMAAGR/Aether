@@ -12,6 +12,19 @@ Comparar a mesma fixture, EGL real, EOF, protocolo inválido, retirada CE e perd
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 2/8 concluídas.
+
+- [x] S1. Recorte ANGLE e atribuição pública (0828d3f).
+- [x] S2. Atribuição no Counter e observação antes da retirada (build 20).
+- [ ] S3. Reconciliar os 17 filhos com primeiros pedidos, FDs, CPU e footprint.
+- [ ] S4. Separar workers de isolamento dos provedores ociosos.
+- [ ] S5. Ativar ANGLE só ao receber dados no canal privado.
+- [ ] S6. Verificar lookup, morte e autorização de Gatekeeper antes de alterar seu registro.
+- [ ] S7. Matriz: mesma fixture, EGL real, EOF, protocolo inválido, retirada CE e perda do produtor.
+- [ ] S8. Aceite: menos de 17 filhos, nenhum DSO ANGLE antecipado, zero órfãos, aquisição e saída independentes em duas janelas.
+
 ## Recorte ANGLE em 16/12/2026
 
 [Counter instalado](evidencias/136/counter-01a6.json) no Mac ARM64, Android 15, release counter-audit. O socket pertence ao produtor admitido. O supervisor aguarda dados no mesmo select de controle e revogação CE. MSG_PEEK mantém o protocolo intacto. Só depois do primeiro pedido valida as duas dylibs e cria o processo isolado. A pilha de saída encerra primeiro o consumidor. O laboratório mantém o controle antecipado.

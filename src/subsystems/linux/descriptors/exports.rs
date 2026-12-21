@@ -134,6 +134,16 @@ impl Descriptors {
         mode: u32,
     ) -> std::io::Result<()> {
         use std::io::ErrorKind;
+        if path.starts_with(b"/apex/com.android.appsearch/lib64/") {
+            let domain = self
+                .binder_domain()
+                .filter(|d| d.is_system_server())
+                .ok_or(ErrorKind::PermissionDenied)?;
+            // The pinned AppSearch payload labels its libraries system_file.
+            // Class 6, read, getattr, map, execute and open.
+            let load = (1 << 1) | (1 << 4) | (1 << 10) | (1 << 14) | (1 << 18);
+            domain.require_initial_access("u:object_r:system_file:s0", 6, load)?;
+        }
         let metadata = file.metadata()?;
         let kind = if metadata.is_dir() {
             0o40000

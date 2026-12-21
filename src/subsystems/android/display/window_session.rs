@@ -1,0 +1,1245 @@
+//! The window authority of an `IWindowSession` (AET-169 G9.9.3b.4): the
+//! app windows a session adds, lays out, draws and removes, as r1
+//! `WindowManagerService` keeps them.
+//!
+//! Decision (b) of G9.9.3b: the session shares the host service with the
+//! compositor. It works on the compositor's [`WindowAuthority`] directly, and
+//! its nodes (the input token and the app's composer client) come from the
+//! compositor's own counter. The composition (G12) routes the session codes
+//! of a [`super::window_manager`] session here and tells the activity
+//! authority when a window drew its first frame.
+//!
+//! - `addToDisplayAsUser` (2): the base application window of the process's
+//!   activity or one centered modal over its confirmed interactive frame,
+//!   on display 0 and the process's user. The authority opens the
+//!   window (hidden, with the app's compat factor), makes the input channel
+//!   pair, keeps the server end and answers the client end with r1
+//!   `ADD_FLAG_APP_VISIBLE` and the current display touch mode.
+//! - `relayoutAsync` (7) updates an existing layout without returning a surface.
+//! - `relayout` (6): a stopped base gets no surface. The first one reports
+//!   `RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED`; every one
+//!   answers the frames seen through the app's inverse scale, the
+//!   configurations, the surface and the insets.
+//! - `finishDrawing` (10, oneway): with a post-draw transaction that changes
+//!   nothing, the first one shows the window and gives it its input channel.
+//! - `setOnBackInvokedCallbackInfo` (40, oneway): the window's back callback
+//!   is recorded; dispatching back comes with the input path (stage D).
+//! - `remove` (4): closes the window. An unknown token is ignored, as r1
+//!   `removeClientToken` does.
+//!
+//! Errors r1 reports as negative results (`ADD_BAD_APP_TOKEN`,
+//! `ADD_DUPLICATE_ADD`…) are refused with an exception here: no observed
+//! case needs the result code, and its out parameters have no reference
+//! capture.
+mod dialog;
+
+use super::{
+    DisplayConfiguration,
+    fullscreen::Fullscreen,
+    input_dispatcher::Connection,
+    scene,
+    window_authority::{AppWindow, WindowAuthority},
+    window_parcels::{
+        BackCallback, ClientWindowFrames, InputChannel, InsetsState, LayoutParams, Relayout,
+        SESSION, SurfaceControl, add_to_display_reply, post_draw_transaction, scaled,
+    },
+};
+use crate::{
+    platforms::packet_stream::PacketStream,
+    subsystems::android::{
+        activity::{authority::App, configuration::Rect},
+        binder::{
+            Parcel,
+            host_service::Call,
+            wire::{Binder, Reader, Writer},
+        },
+    },
+};
+use std::{io, sync::Arc};
+
+pub(super) const ADD_TO_DISPLAY_AS_USER: u32 = 2;
+pub(super) const REMOVE: u32 = 4;
+pub(super) const RELAYOUT: u32 = 6;
+pub(super) const RELAYOUT_ASYNC: u32 = 7;
+pub(super) const FINISH_DRAWING: u32 = 10;
+pub(super) const SET_ON_BACK_INVOKED_CALLBACK_INFO: u32 = 40;
+
+// r1 `WindowManagerGlobal`.
+const ADD_FLAG_IN_TOUCH_MODE: i32 = 0x1;
+const ADD_FLAG_APP_VISIBLE: i32 = 0x2;
+const RELAYOUT_RES_FIRST_TIME: i32 = 0x1;
+const RELAYOUT_RES_SURFACE_CHANGED: i32 = 0x2;
+// r1 `WindowManager.LayoutParams` and `View`.
+const TYPE_BASE_APPLICATION: i32 = 1;
+const FLAG_HARDWARE_ACCELERATED: i32 = 0x0100_0000;
+const VISIBLE: i32 = 0;
+// r1 `PixelFormat.TRANSLUCENT`: what `WindowStateAnimator` asks for a
+// hardware accelerated window.
+const TRANSLUCENT: i32 = -3;
+const PER_USER_RANGE: u32 = 100_000;
+/// One base per Activity, with at most one retained caller per process.
+const MAX_WINDOWS: usize = 8;
+
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
+const EX_ILLEGAL_STATE: i32 = -5;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+
+/// A process the composition started, with what its windows need: the
+/// activity token as seen by this endpoint, the compat factor of
+/// its `CompatibilityInfo`, its configurations (global, override and
+/// merged) and the activity's window info.
+pub(crate) struct Process {
+    pub(crate) uid: u32,
+    pub(crate) pid: u32,
+    pub(crate) activity_token: Binder,
+    pub(crate) factor: f32,
+    pub(crate) layout: Fullscreen,
+}
+
+impl Process {
+    /// A pending process cannot be admitted until the activity endpoint
+    /// supplies its translated handle. Keep no references to the launch plan.
+    pub(super) fn from_start(
+        start: &crate::android::activity::authority::Start,
+        display: DisplayConfiguration,
+    ) -> io::Result<Self> {
+        if !start.valid_target() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let bind = &start.bind;
+        let launch = &start.launch;
+        let compat = &bind.compat;
+        let layout = display.fullscreen(bind.config.clone(), launch.override_config.seq)?;
+        if layout.global != bind.config
+            || layout.global != launch.config
+            || layout.activity != launch.override_config
+            || layout.window_info() != launch.window
+            || scene::compat_factor(compat.application_inverted_scale)
+                != Some(compat.application_scale)
+            || compat.application_density_scale != compat.application_scale
+            || compat.application_density_inverted_scale != compat.application_inverted_scale
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self {
+            uid: start.uid,
+            pid: start.pid,
+            activity_token: Binder::Null,
+            factor: compat.application_scale,
+            layout,
+        })
+    }
+}
+
+/// What the session shares with the compositor in its host service.
+pub(super) struct Compositor<'s, 'a> {
+    /// Borrowed from the interactive presenter's last confirmed base.
+    pub(super) presented_base: Option<scene::LayerId>,
+    pub(super) windows: &'s mut WindowAuthority<'a>,
+    pub(super) display: DisplayConfiguration,
+    /// The host service's next free node, the compositor's own counter.
+    pub(super) next_node: &'s mut u64,
+}
+
+impl Compositor<'_, '_> {
+    pub(super) fn node(&mut self) -> Result<u64, Refusal> {
+        let node = *self.next_node;
+        *self.next_node = node
+            .checked_add(1)
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "no node left"))?;
+        Ok(node)
+    }
+}
+
+/// The session's answer, and the process whose activity window drew its
+/// first frame: the composition tells the activity authority
+/// (`ActivityAuthority::window_drawn`).
+pub(super) struct Answer {
+    pub(super) parcel: Parcel,
+    pub(super) drawn: Option<u32>,
+}
+
+struct Window {
+    session: u64,
+    /// The app's `IWindow`, watched for its death.
+    client: u32,
+    uid: u32,
+    pid: u32,
+    title: String,
+    package: String,
+    flags: i32,
+    format: i32,
+    factor: f32,
+    app: AppWindow,
+    dialog: Option<scene::Dialog>,
+    dialog_params: Option<Box<LayoutParams>>,
+    /// The server end of the input channel.
+    connection: Connection,
+    /// The input channel's token.
+    token: u64,
+    /// The app's composer client, given with the surface.
+    composer: u64,
+    layout: Option<Layout>,
+    shown: bool,
+    /// The inactive base owns its original Activity watch until restored or removed.
+    background: Option<u32>,
+    returning: bool,
+    back: Option<BackCallback>,
+}
+
+#[derive(Clone, Copy)]
+struct Layout {
+    frame: Rect,
+    seq: i32,
+    extent: [i32; 2],
+}
+
+impl Window {
+    fn renew_surface(&mut self, compositor: &mut Compositor<'_, '_>) -> Result<(), Refusal> {
+        let composer = compositor.node()?;
+        let windows = &mut compositor.windows;
+        let app = windows
+            .open_app_window(
+                &self.title,
+                TYPE_BASE_APPLICATION,
+                self.uid,
+                self.pid,
+                self.factor,
+                compositor.display,
+            )
+            .map_err(|err| refused(EX_ILLEGAL_STATE, format!("returning window: {err:?}")))?;
+        if !windows.connect(composer, self.pid, self.uid) {
+            windows.close_app_window(app);
+            return Err(refused(EX_ILLEGAL_STATE, "returning composer"));
+        }
+        windows.close_app_window(self.app);
+        windows.disconnect(self.composer);
+        self.app = app;
+        self.composer = composer;
+        Ok(())
+    }
+
+    fn show(&self, extent: [i32; 2], compositor: &mut Compositor<'_, '_>) -> Result<(), Refusal> {
+        let sink = scene::InputSink {
+            uid: self.uid,
+            pid: self.pid,
+            name: self.name(),
+            config: 0,
+            scale: 1. / self.factor,
+            endpoint: scene::Endpoint::Channel(scene::Channel {
+                flags: self.flags,
+                extent,
+                panel: self.dialog.is_some(),
+                dialog: self.dialog,
+                package: self.package.clone(),
+                occlusion: 0,
+                // No WindowInfo listener holds handles in this regime: the
+                // dispatcher is in the same host service.
+                handles: [0; 3],
+                application: self.title.clone(),
+                crop: self.app.container,
+            }),
+        };
+        compositor
+            .windows
+            .show_app_window(self.app, sink, compositor.display)
+            .map_err(|error| refused(EX_ILLEGAL_STATE, format!("show: {error:?}")))?;
+        Ok(())
+    }
+
+    // The presenter requests top-left Canvas sizes inside the original
+    // app bounds. No change of origin, display, compatibility scale or focus.
+    fn frame_extent(
+        &self,
+        params: Option<&LayoutParams>,
+        requested: [i32; 2],
+        full: [i32; 2],
+    ) -> Result<[i32; 2], Refusal> {
+        let Some(attrs) = params else {
+            return Ok(self.layout.map_or(full, |layout| layout.extent));
+        };
+        if [attrs.width, attrs.height] == [-1, -1] {
+            return Ok(full);
+        }
+        const TOP_LEFT: i32 = 0x30 | 0x03;
+        const FLAG_SCALED: i32 = 0x4000;
+        if self.layout.is_none()
+            || attrs.gravity != TOP_LEFT
+            || attrs.x != 0
+            || attrs.y != 0
+            || attrs.horizontal_margin != 0.
+            || attrs.vertical_margin != 0.
+            || attrs.flags & FLAG_SCALED != 0
+            || [attrs.width, attrs.height] != requested
+            || !requested
+                .into_iter()
+                .zip(full)
+                .all(|(length, limit)| (1..=limit).contains(&length))
+        {
+            return Err(refused(
+                EX_UNSUPPORTED_OPERATION,
+                "unsupported window bounds",
+            ));
+        }
+        Ok(requested)
+    }
+
+    /// r1 `WindowState` names: the identity hash, then the title.
+    fn name(&self) -> String {
+        format!("{:x} {}", self.token, self.title)
+    }
+}
+
+pub(super) struct Refusal {
+    exception: i32,
+    reason: String,
+}
+
+fn refused(exception: i32, reason: impl Into<String>) -> Refusal {
+    Refusal {
+        exception,
+        reason: reason.into(),
+    }
+}
+
+fn malformed(error: io::Error) -> Refusal {
+    if error.kind() == io::ErrorKind::Unsupported {
+        refused(EX_UNSUPPORTED_OPERATION, "unsupported parcel content")
+    } else {
+        refused(EX_BAD_PARCELABLE, "malformed request")
+    }
+}
+
+fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
+    if request.is_empty() {
+        Ok(())
+    } else {
+        Err(malformed(io::ErrorKind::InvalidData.into()))
+    }
+}
+
+fn client(request: &mut Reader<'_>) -> Result<u32, Refusal> {
+    match request.binder().map_err(malformed)? {
+        Binder::Handle(handle) => Ok(handle),
+        _ => Err(refused(EX_ILLEGAL_ARGUMENT, "window is not the app's")),
+    }
+}
+
+fn layout_params(request: &mut Reader<'_>) -> Result<Option<LayoutParams>, Refusal> {
+    match request.i32().map_err(malformed)? {
+        0 => Ok(None),
+        1 => LayoutParams::read(request).map(Some).map_err(malformed),
+        _ => Err(malformed(io::ErrorKind::InvalidData.into())),
+    }
+}
+
+fn whole(extent: [i32; 2]) -> Rect {
+    Rect {
+        left: 0,
+        top: 0,
+        right: extent[0],
+        bottom: extent[1],
+    }
+}
+
+pub(super) struct WindowSessions<'a, A: App> {
+    app: &'a A,
+    processes: Vec<Process>,
+    windows: Vec<Window>,
+    in_touch_mode: bool,
+}
+
+impl<'a, A: App> WindowSessions<'a, A> {
+    pub(super) fn new(app: &'a A) -> Self {
+        Self {
+            app,
+            processes: Vec::new(),
+            windows: Vec::new(),
+            // Initial state of the admitted display (r1 add reply 54).
+            in_touch_mode: true,
+        }
+    }
+
+    /// Only the composition admits a process. A handle belongs to this
+    /// endpoint and must be kept alive independently of the request parcel.
+    pub(super) fn admit(&mut self, process: Process) -> io::Result<()> {
+        if process.pid == 0
+            || matches!(
+                process.activity_token,
+                Binder::Null | Binder::Local(0) | Binder::Handle(0)
+            )
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if self
+            .processes
+            .iter()
+            .any(|p| p.pid == process.pid || p.activity_token == process.activity_token)
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        if let Binder::Handle(handle) = process.activity_token {
+            if self.owns_handle(handle) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            self.app.watch(handle)?;
+        }
+        self.processes.push(process);
+        Ok(())
+    }
+
+    /// One fullscreen Activity per process. Never reassign a live input
+    /// channel or a surface. A replacement cannot borrow a client handle.
+    pub(super) fn replace_activity(&mut self, previous: u32, next: u32) -> io::Result<()> {
+        if next == 0 || self.owns_handle(next) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let process = self
+            .processes
+            .iter_mut()
+            .find(|p| p.activity_token == Binder::Handle(previous))
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        if self
+            .windows
+            .iter()
+            .any(|w| (w.uid, w.pid) == (process.uid, process.pid))
+        {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        self.app.watch(next)?;
+        if let Err(error) = self.app.forget(previous, false) {
+            self.app.forget(next, false)?;
+            return Err(error);
+        }
+        process.activity_token = Binder::Handle(next);
+        Ok(())
+    }
+
+    /// One retained caller. No channel or layer is rebound to a new token.
+    pub(super) fn switch_activity(
+        &mut self,
+        previous: u32,
+        next: u32,
+        returning: bool,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> io::Result<()> {
+        use io::ErrorKind::{PermissionDenied, ResourceBusy};
+        if next == 0 || next == previous || (!returning && self.owns_handle(next)) {
+            return Err(PermissionDenied.into());
+        }
+        let process = self
+            .processes
+            .iter_mut()
+            .find(|p| p.activity_token == Binder::Handle(previous))
+            .ok_or(PermissionDenied)?;
+        let mut owned = self
+            .windows
+            .iter_mut()
+            .filter(|w| (w.pid, w.uid) == (process.pid, process.uid));
+        let first = owned.next().ok_or(ResourceBusy)?;
+        let (source, target) = if returning {
+            let top = owned.next().ok_or(ResourceBusy)?;
+            if first.background != Some(next)
+                || first.session != top.session
+                || first.connection.broken()
+            {
+                return Err(PermissionDenied.into());
+            }
+            (top, Some(first))
+        } else {
+            (first, None)
+        };
+        let layer = source.app.surface;
+        if owned.next().is_some()
+            || source.background.is_some()
+            || !source.shown
+            || source.dialog.is_some()
+            || compositor.presented_base != Some(layer)
+            || compositor.windows.scene().latched != Some(layer)
+            || !compositor
+                .windows
+                .scene()
+                .windows
+                .iter()
+                .any(|w| w.layer == layer && compositor.windows.permits_input(w))
+        {
+            return Err(ResourceBusy.into());
+        }
+        if !returning {
+            self.app.watch(next)?;
+        }
+        let switch = compositor.windows.hide_base(source.app, compositor.display);
+        if let Err(e) = switch {
+            if !returning {
+                self.app.forget(next, false)?;
+            }
+            return Err(e);
+        }
+        // After scene commit the watches must follow the committed owners,
+        // including on a channel failure. No grant survives a failed focus send.
+        source.background = Some(previous);
+        process.activity_token = Binder::Handle(next);
+        if let Some(parent) = target {
+            parent.background = None;
+            // ViewRootImpl.setWindowStopped destroys its surface. Keep
+            // polling the same channel, and renew the producer on relayout.
+            parent.layout = None;
+            parent.returning = true;
+            parent.shown = false;
+        }
+        source.connection.focus(false)
+    }
+
+    pub(super) fn in_touch_mode(&self) -> bool {
+        self.in_touch_mode
+    }
+
+    pub(super) fn set_touch_mode(
+        &mut self,
+        authority: &WindowAuthority<'_>,
+        uid: u32,
+        pid: u32,
+        enabled: bool,
+    ) -> io::Result<()> {
+        if enabled == self.in_touch_mode {
+            return Ok(());
+        }
+        // The direct profile has no privileged caller or secondary display.
+        // r1 WMS leaves the mode unchanged if the dispatcher denies focus.
+        let Some(target) = authority
+            .scene()
+            .windows
+            .iter()
+            .find(|w| (w.sink.uid, w.sink.pid) == (uid, pid) && authority.permits_input(w))
+        else {
+            return Ok(());
+        };
+        self.target_connection(target)?.touch_mode(enabled)?;
+        self.in_touch_mode = enabled;
+        Ok(())
+    }
+
+    /// A window losing focus can still owe a finished or timeline message.
+    /// Poll both channels without granting either one input authority.
+    pub(super) fn shown_connections(&mut self) -> impl Iterator<Item = &mut Connection> {
+        self.windows
+            .iter_mut()
+            .filter(|w| w.shown || w.returning)
+            .map(|w| &mut w.connection)
+    }
+
+    pub(super) fn target_connection(
+        &mut self,
+        target: &scene::InputWindow,
+    ) -> io::Result<&mut Connection> {
+        let sink = &target.sink;
+        let channel = sink
+            .endpoint
+            .channel()
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let window = self
+            .windows
+            .iter_mut()
+            .find(|w| w.shown && w.background.is_none() && w.app.surface == target.layer)
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        if window.dialog != channel.dialog
+            || window.app.container != channel.crop
+            || window
+                .layout
+                .is_none_or(|layout| layout.extent != channel.extent)
+            || window.pid != sink.pid
+            || window.uid != sink.uid
+            || window.package != channel.package
+            || channel.handles != [0; 3]
+            || channel.panel != window.dialog.is_some()
+            || window.connection.broken()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(&mut window.connection)
+    }
+
+    pub(super) fn owns_handle(&self, handle: u32) -> bool {
+        self.processes
+            .iter()
+            .any(|p| p.activity_token == Binder::Handle(handle))
+            || self
+                .windows
+                .iter()
+                .any(|w| w.client == handle || w.background == Some(handle))
+    }
+
+    pub(super) fn revoke_process(&mut self, uid: u32, pid: u32, cookie: u64) {
+        let Some(index) = self
+            .processes
+            .iter()
+            .position(|p| (p.uid, p.pid) == (uid, pid))
+        else {
+            return;
+        };
+        if let Binder::Handle(handle) = self.processes.swap_remove(index).activity_token
+            && let Err(error) = self.app.forget(handle, u64::from(handle) == cookie)
+        {
+            eprintln!("window-session: release activity token failed: {error}");
+        }
+    }
+
+    // The local compositor admits RGBX bases and RGBA overlays only.
+    // A producer cannot use setOpaque to change either composition path.
+    pub(super) fn opacity(&self, id: scene::LayerId, uid: u32, pid: u32) -> Option<bool> {
+        self.windows
+            .iter()
+            .find(|w| {
+                w.app.surface == id
+                    && w.uid == uid
+                    && w.pid == pid
+                    && w.layout.is_some()
+                    && w.background.is_none()
+            })
+            .map(|w| w.dialog.is_none())
+    }
+
+    pub(super) fn process(&self, uid: u32, pid: u32) -> Option<&Process> {
+        self.processes
+            .iter()
+            .find(|process| (process.uid, process.pid) == (uid, pid))
+    }
+
+    fn window(&mut self, session: u64, client: u32) -> Option<&mut Window> {
+        self.windows
+            .iter_mut()
+            .find(|window| (window.session, window.client) == (session, client))
+    }
+
+    /// The manager resolved the owner of call.node. context_transport
+    /// supplies pid zero only for one-way calls. Keep the owner's pid for
+    /// the actual window operations, including the drawn notification.
+    pub(super) fn answer(
+        &mut self,
+        owner: (u32, u32),
+        call: &Call<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Answer {
+        let session = call.node;
+        let one_way = matches!(
+            call.code,
+            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO | RELAYOUT_ASYNC
+        );
+        let expected_pid = if one_way { 0 } else { owner.1 };
+        let result = if owner.1 == 0 || call.uid != owner.0 || call.pid != expected_pid {
+            Err(refused(EX_SECURITY, "not the session's process"))
+        } else {
+            self.dispatch(session, owner, call, compositor)
+        };
+        result.unwrap_or_else(|Refusal { exception, reason }| {
+            eprintln!(
+                "window-session: unanswered node={session} code={} uid={} exception={exception} reason={reason:?}",
+                call.code, call.uid
+            );
+            let mut reply = Writer::default();
+            reply.i32(exception).string(&reason).i32(0);
+            Answer {
+                parcel: Parcel::new(reply.bytes, Vec::new()),
+                drawn: None,
+            }
+        })
+    }
+
+    fn dispatch(
+        &mut self,
+        session: u64,
+        owner: (u32, u32),
+        call: &Call<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Answer, Refusal> {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request
+            .interface(SESSION)
+            .map_err(|_| refused(EX_SECURITY, "interface"))?;
+        let mut drawn = None;
+        let parcel = match call.code {
+            ADD_TO_DISPLAY_AS_USER => self.add(session, owner, &mut request, compositor)?,
+            RELAYOUT | RELAYOUT_ASYNC => self.relayout(
+                session,
+                &mut request,
+                compositor,
+                call.code == RELAYOUT_ASYNC,
+            )?,
+            FINISH_DRAWING => {
+                drawn = self.finish_drawing(session, &mut request, compositor)?;
+                Parcel::new(Vec::new(), Vec::new())
+            }
+            SET_ON_BACK_INVOKED_CALLBACK_INFO => {
+                let client = client(&mut request)?;
+                let back = BackCallback::read(&mut request).map_err(malformed)?;
+                finish(&request)?;
+                let window = self
+                    .window(session, client)
+                    .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+                window.back = back;
+                Parcel::new(Vec::new(), Vec::new())
+            }
+            REMOVE => {
+                let client = client(&mut request)?;
+                finish(&request)?;
+                if let Some(at) = self
+                    .windows
+                    .iter()
+                    .position(|window| (window.session, window.client) == (session, client))
+                {
+                    let window = self.windows.remove(at);
+                    let restore = window.dialog.filter(|_| window.shown);
+                    if let Some(i) = self
+                        .windows
+                        .iter()
+                        .position(|w| w.dialog.is_some_and(|d| d.base == window.app.surface))
+                    {
+                        let child = self.windows.remove(i);
+                        self.close(child, compositor.windows, false);
+                    }
+                    self.close(window, compositor.windows, false);
+                    if let Some(dialog) = restore
+                        && let Some(parent) = self.windows.iter_mut().find(|w| {
+                            w.app.surface == dialog.base
+                                && compositor.presented_base == Some(dialog.base)
+                                && compositor.windows.scene().latched == Some(dialog.base)
+                                && compositor
+                                    .windows
+                                    .scene()
+                                    .may_submit(dialog.base, w.uid, w.pid)
+                        })
+                    {
+                        compositor
+                            .windows
+                            .focus_app_window(parent.app, || parent.connection.focus(true))
+                            .map_err(|e| refused(EX_ILLEGAL_STATE, format!("parent focus: {e}")))?;
+                    }
+                }
+                Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new())
+            }
+            code => return Err(refused(EX_UNSUPPORTED_OPERATION, format!("code {code}"))),
+        };
+        Ok(Answer { parcel, drawn })
+    }
+
+    fn add(
+        &mut self,
+        session: u64,
+        (uid, pid): (u32, u32),
+        request: &mut Reader<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Parcel, Refusal> {
+        let client = client(request)?;
+        let params = layout_params(request)?
+            .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "no layout parameters"))?;
+        let [_visibility, display, user, _requested_visible_types, scales] =
+            [(); 5].map(|()| request.i32());
+        finish(request)?;
+        let (display, user, scales) = (
+            display.map_err(malformed)?,
+            user.map_err(malformed)?,
+            scales.map_err(malformed)?,
+        );
+        let process = self
+            .process(uid, pid)
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process not started by the composition"))?;
+        if display != 0 || user as u32 != uid / PER_USER_RANGE || scales != 1 {
+            return Err(refused(EX_ILLEGAL_ARGUMENT, "display, user or out array"));
+        }
+        let attached = params.kind == dialog::TYPE_APPLICATION_SUB_PANEL;
+        if (!attached && params.token != process.activity_token)
+            || self.windows.iter().any(|w| w.background == Some(client))
+            || self
+                .processes
+                .iter()
+                .any(|p| p.activity_token == Binder::Handle(client))
+        {
+            return Err(refused(EX_ILLEGAL_ARGUMENT, "bad app token"));
+        }
+        let dialog = self
+            .windows
+            .iter()
+            .find(|w| {
+                (w.session, w.uid, w.pid) == (session, uid, pid)
+                    && w.shown
+                    && w.background.is_none()
+                    && w.dialog.is_none()
+                    && params.package_name.as_deref() == Some(&w.package)
+                    && !w.package.is_empty()
+                    && compositor.presented_base == Some(w.app.surface)
+                    && compositor.windows.scene().latched == Some(w.app.surface)
+                    && compositor.windows.scene().windows.iter().any(|item| {
+                        item.layer == w.app.surface && compositor.windows.permits_input(item)
+                    })
+            })
+            .and_then(|base| {
+                if attached
+                    && (params.token != Binder::Handle(base.client)
+                        || base.layout?.frame
+                            != whole(scene::app_extent(compositor.display, 1. / process.factor)?))
+                {
+                    return None;
+                }
+                if !dialog::supported(&params) {
+                    return None;
+                }
+                Some(
+                    dialog::geometry(&params, compositor.display, process.factor, None)?
+                        .projection(base.app.surface),
+                )
+            });
+        if params.kind != TYPE_BASE_APPLICATION && dialog.is_none() {
+            // Only numeric policy inputs. Never echo a window title, app
+            // package, Binder handle or another session's window state.
+            return Err(refused(
+                EX_UNSUPPORTED_OPERATION,
+                format!(
+                    "window type={} size={}x{} gravity={:#x} flags={:#x} format={} dim={} surface_insets={:?} preliminary={:?}",
+                    params.kind,
+                    params.width,
+                    params.height,
+                    params.gravity,
+                    params.flags,
+                    params.format,
+                    params.dim_amount,
+                    params.surface_insets,
+                    dialog::geometry(&params, compositor.display, process.factor, None),
+                ),
+            ));
+        }
+        if self.windows.iter().any(|window| {
+            window.client == client
+                || (window.pid == pid
+                    && window.background.is_none()
+                    && (dialog.is_none() || window.dialog.is_some()))
+        }) {
+            return Err(refused(EX_ILLEGAL_STATE, "duplicate add"));
+        }
+        if self.windows.len() == MAX_WINDOWS {
+            return Err(refused(EX_ILLEGAL_STATE, "too many windows"));
+        }
+        let title = params.title.clone().unwrap_or_default();
+        let factor = process.factor;
+        let inverse = 1. / factor;
+        let screen = compositor.display;
+        if !process.layout.matches(screen) {
+            return Err(refused(EX_ILLEGAL_STATE, "display changed before add"));
+        }
+        let app = compositor
+            .windows
+            .open_app_window(&title, params.kind, uid, pid, factor, screen)
+            .map_err(|error| refused(EX_ILLEGAL_STATE, format!("window: {error:?}")))?;
+        let opened = (|| {
+            let [server, client_end] =
+                PacketStream::pair().map_err(|_| refused(EX_ILLEGAL_STATE, "input channel"))?;
+            let socket = client_end
+                .export_channel()
+                .map_err(|_| refused(EX_ILLEGAL_STATE, "input channel"))?;
+            let token = compositor.node()?;
+            let composer = compositor.node()?;
+            if !compositor.windows.connect(composer, pid, uid) {
+                return Err(refused(EX_ILLEGAL_STATE, "composer client"));
+            }
+            if let Err(error) = self.app.watch(client) {
+                eprintln!("window-session: window watch failed: {error}");
+                compositor.windows.disconnect(composer);
+                return Err(refused(EX_ILLEGAL_STATE, "window not watched"));
+            }
+            Ok((Connection::new(server), socket, token, composer))
+        })();
+        let (connection, socket, token, composer) = match opened {
+            Ok(opened) => opened,
+            Err(refusal) => {
+                compositor.windows.close_app_window(app);
+                return Err(refusal);
+            }
+        };
+        let window = Window {
+            session,
+            client,
+            uid,
+            pid,
+            package: params.package_name.clone().unwrap_or_default(),
+            flags: params.flags,
+            format: if params.flags & FLAG_HARDWARE_ACCELERATED != 0 {
+                TRANSLUCENT
+            } else {
+                params.format
+            },
+            factor,
+            title,
+            app,
+            dialog,
+            dialog_params: dialog.map(|_| Box::new(params)),
+            connection,
+            token,
+            composer,
+            layout: None,
+            shown: false,
+            background: None,
+            returning: false,
+            back: None,
+        };
+        let channel = InputChannel {
+            name: format!("{} (client)", window.name()),
+            token,
+        };
+        let insets = InsetsState::for_display(screen.width as i32, screen.height as i32, inverse);
+        let (bytes, offsets) = add_to_display_reply(
+            ADD_FLAG_APP_VISIBLE
+                | if self.in_touch_mode {
+                    ADD_FLAG_IN_TOUCH_MODE
+                } else {
+                    0
+                },
+            &channel,
+            &insets,
+            attached.then(|| scaled(whole([screen.width as i32, screen.height as i32]), inverse)),
+            1.0,
+        );
+        self.windows.push(window);
+        let mut parcel = Parcel::new(bytes, offsets);
+        parcel.file = Some(Arc::new(socket));
+        parcel.input_channel = true;
+        Ok(parcel)
+    }
+
+    fn relayout(
+        &mut self,
+        session: u64,
+        request: &mut Reader<'_>,
+        compositor: &mut Compositor<'_, '_>,
+        asynchronous: bool,
+    ) -> Result<Parcel, Refusal> {
+        let client = client(request)?;
+        let params = layout_params(request)?;
+        let requested = [
+            request.i32().map_err(malformed)?,
+            request.i32().map_err(malformed)?,
+        ];
+        let visibility = request.i32().map_err(malformed)?;
+        let _flags = request.i32().map_err(malformed)?;
+        let seq = request.i32().map_err(malformed)?;
+        let _last_sync = request.i32().map_err(malformed)?;
+        finish(request)?;
+        let screen = compositor.display;
+        let window = self
+            .windows
+            .iter_mut()
+            .find(|w| w.session == session && w.client == client)
+            .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+        let process = self
+            .processes
+            .iter()
+            .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
+        let stopped = window.background.is_some();
+        if stopped && (!matches!(visibility, VISIBLE | 4 | 8) || window.layout.is_none()) {
+            return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
+        }
+        let attached = window
+            .dialog_params
+            .as_ref()
+            .is_some_and(|a| a.kind == dialog::TYPE_APPLICATION_SUB_PANEL);
+        if let Some(attrs) = &params {
+            if !attached
+                && attrs.token
+                    != window
+                        .background
+                        .map_or(process.activity_token, Binder::Handle)
+            {
+                return Err(refused(EX_ILLEGAL_ARGUMENT, "changed activity token"));
+            }
+            if let Some(initial) = &window.dialog_params {
+                if !dialog::supported(attrs)
+                    || attrs.kind != initial.kind
+                    || attrs.token != initial.token
+                    || attrs.package_name != initial.package_name
+                    || attrs.flags != initial.flags
+                    || attrs.format != initial.format
+                {
+                    return Err(refused(EX_UNSUPPORTED_OPERATION, "dialog policy change"));
+                }
+            } else if attrs.kind != TYPE_BASE_APPLICATION {
+                return Err(refused(EX_UNSUPPORTED_OPERATION, "window type change"));
+            }
+        }
+        let layout = &process.layout;
+        if !layout.matches(screen) {
+            return Err(refused(EX_ILLEGAL_STATE, "display changed before relayout"));
+        }
+        if asynchronous && window.layout.is_none() {
+            return Err(refused(EX_ILLEGAL_STATE, "async before first layout"));
+        }
+        let stale = window.layout.is_some_and(|previous| previous.seq > seq);
+        if !stale && !stopped && visibility != VISIBLE {
+            return Err(refused(EX_UNSUPPORTED_OPERATION, "hidden window"));
+        }
+        let inverse = 1. / window.factor;
+        let full = scene::app_extent(screen, inverse)
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "compat factor"))?;
+        // r1 WindowManagerService.relayoutWindow: a paused client can
+        // finish drawing on its old surface until it handles invisibility.
+        // Do not change the hidden placement or create another producer.
+        let export = if stopped {
+            if visibility != VISIBLE {
+                compositor.windows.retire_producer(window.app.surface);
+                false
+            } else {
+                let extent = window.frame_extent(params.as_ref(), requested, full)?;
+                if window.layout.is_none_or(|layout| layout.extent != extent)
+                    || params.as_ref().is_some_and(|a| {
+                        // ViewRootImpl may release KEEP_SCREEN_ON while pausing.
+                        // No flag or power request is applied to the hidden base.
+                        const FLAG_KEEP_SCREEN_ON: i32 = 0x80;
+                        (a.flags != window.flags && a.flags != window.flags & !FLAG_KEEP_SCREEN_ON)
+                            || a.package_name.as_deref().unwrap_or_default() != window.package
+                    })
+                {
+                    return Err(refused(EX_ILLEGAL_ARGUMENT, "inactive window changed"));
+                }
+                compositor
+                    .windows
+                    .scene()
+                    .may_submit(window.app.surface, window.uid, window.pid)
+            }
+        } else {
+            true
+        };
+        let result = if window.layout.is_some() {
+            0
+        } else {
+            RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED
+        };
+        let frame = match window.layout {
+            Some(previous) if stale || stopped => previous.frame,
+            previous => {
+                let (extent, frame) = if let Some(dialog) = window.dialog {
+                    let attrs = params
+                        .as_ref()
+                        .or(window.dialog_params.as_deref())
+                        .ok_or_else(|| refused(EX_ILLEGAL_STATE, "missing dialog parameters"))?;
+                    let geometry = dialog::geometry(attrs, screen, window.factor, Some(requested))
+                        .ok_or_else(|| refused(EX_UNSUPPORTED_OPERATION, "dialog bounds"))?;
+                    let projected = geometry.projection(dialog.base);
+                    let [w, h] = geometry.buffer_size;
+                    if !(1..=16384).contains(&w)
+                        || !(1..=16384).contains(&h)
+                        || i64::from((w + 3) & !3) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES
+                        || (window.shown
+                            && (projected != dialog
+                                || previous.is_none_or(|old| {
+                                    old.extent != geometry.buffer_size
+                                        || old.frame != geometry.client_frame
+                                })))
+                    {
+                        return Err(refused(EX_UNSUPPORTED_OPERATION, "dialog surface change"));
+                    }
+                    window.dialog = Some(projected);
+                    if let Some(attrs) = params {
+                        window.dialog_params = Some(Box::new(attrs));
+                    }
+                    (geometry.buffer_size, geometry.client_frame)
+                } else {
+                    let extent = window.frame_extent(params.as_ref(), requested, full)?;
+                    if window.returning && previous.is_none() {
+                        window.renew_surface(compositor)?;
+                    }
+                    if window.shown && previous.is_some_and(|old| old.extent != extent) {
+                        window.show(extent, compositor)?;
+                    }
+                    (extent, whole(extent))
+                };
+                window.layout = Some(Layout { seq, extent, frame });
+                frame
+            }
+        };
+        if asynchronous {
+            return Ok(Parcel::new(Vec::new(), Vec::new()));
+        }
+        let surface = SurfaceControl {
+            client: window.composer,
+            layer: window.app.surface.binder(),
+            layer_id: window.app.surface.sequence(),
+            name: window.title.clone(),
+            transform_hint: 0,
+            width: 0,
+            height: 0,
+            format: window.format,
+        };
+        let (bytes, offsets) = Relayout {
+            result,
+            frames: ClientWindowFrames {
+                frame,
+                // WindowLayout.MIN_X/Y and MAX_X/Y are protocol bounds
+                // for FLAG_LAYOUT_NO_LIMITS, independent of panel dimensions.
+                display_frame: if attached {
+                    scaled(
+                        Rect {
+                            left: -100_000,
+                            top: -100_000,
+                            right: 100_000,
+                            bottom: 100_000,
+                        },
+                        inverse,
+                    )
+                } else {
+                    whole(full)
+                },
+                attached_frame: attached.then(|| whole(full)),
+                parent_frame: Rect::default(),
+                compat_scale: 1.0,
+            },
+            configurations: [&layout.global, &layout.activity, &layout.activity],
+            surface: export.then_some(&surface),
+            insets: InsetsState::for_display(screen.width as i32, screen.height as i32, inverse),
+            sync_seq_id: -1,
+            window: &layout.window_info(),
+        }
+        .write();
+        Ok(Parcel::new(bytes, offsets))
+    }
+
+    /// The pid whose window drew its first frame.
+    fn finish_drawing(
+        &mut self,
+        session: u64,
+        request: &mut Reader<'_>,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Option<u32>, Refusal> {
+        let client = client(request)?;
+        post_draw_transaction(request).map_err(malformed)?;
+        let _seq = request.i32().map_err(malformed)?;
+        finish(request)?;
+        let index = self
+            .windows
+            .iter()
+            .position(|w| (w.session, w.client) == (session, client))
+            .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+        let (earlier, current) = self.windows.split_at_mut(index);
+        let window = &mut current[0];
+        let layout = window
+            .layout
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "drawn before its surface"))?;
+        if window.shown {
+            return Ok(None);
+        }
+        let parent = if let Some(dialog) = window.dialog {
+            Some(
+                earlier
+                    .iter_mut()
+                    .find(|w| {
+                        w.app.surface == dialog.base
+                            && compositor.presented_base == Some(dialog.base)
+                            && compositor.windows.scene().latched == Some(dialog.base)
+                            && compositor.windows.scene().windows.iter().any(|item| {
+                                item.layer == dialog.base && compositor.windows.permits_input(item)
+                            })
+                    })
+                    .ok_or_else(|| refused(EX_ILLEGAL_STATE, "inactive parent"))?,
+            )
+        } else {
+            None
+        };
+        window.show(layout.extent, compositor)?;
+        if let Err(error) = compositor.windows.focus_app_window(window.app, || {
+            if let Some(parent) = parent {
+                parent.connection.focus(false)?;
+                if let Err(error) = window.connection.initial_focus() {
+                    parent.connection.focus(true)?;
+                    return Err(error);
+                }
+                Ok(())
+            } else if window.returning {
+                window.connection.focus(true)
+            } else {
+                window.connection.initial_focus()
+            }
+        }) {
+            let failed = self.windows.remove(index);
+            self.close(failed, compositor.windows, false);
+            return Err(refused(EX_ILLEGAL_STATE, format!("focus: {error}")));
+        }
+        window.shown = true;
+        window.returning = false;
+        Ok(window.dialog.is_none().then_some(window.pid))
+    }
+
+    fn close(&self, window: Window, windows: &mut WindowAuthority<'_>, died: bool) {
+        if let Some(handle) = window.background
+            && let Err(error) = self.app.forget(handle, false)
+        {
+            eprintln!("window-session: release inactive token failed: {error}");
+        }
+        windows.close_app_window(window.app);
+        windows.disconnect(window.composer);
+        // Dropping the connection closes the server end of the channel.
+        drop(window.connection);
+        if let Err(error) = self.app.forget(window.client, died) {
+            eprintln!("window-session: release client failed: {error}");
+        }
+    }
+
+    /// The session node was released: its windows go, as r1 `Session.binderDied`.
+    pub(super) fn released(&mut self, session: u64, windows: &mut WindowAuthority<'_>) {
+        let (gone, kept) = std::mem::take(&mut self.windows)
+            .into_iter()
+            .partition(|window| window.session == session);
+        self.windows = kept;
+        for window in gone {
+            self.close(window, windows, false);
+        }
+    }
+
+    pub(super) fn revoke_all(&mut self, windows: &mut WindowAuthority<'_>) {
+        while let Some(window) = self.windows.pop() {
+            self.close(window, windows, false);
+        }
+        while let Some(p) = self.processes.last() {
+            self.revoke_process(p.uid, p.pid, 0);
+        }
+    }
+
+    /// A client or the remote activity token died. Close the window even
+    /// if the other binder and the session callback are still alive.
+    pub(super) fn died(&mut self, cookie: u64, windows: &mut WindowAuthority<'_>) {
+        let Ok(handle) = u32::try_from(cookie) else {
+            return;
+        };
+        let owner = self
+            .processes
+            .iter()
+            .find(|p| p.activity_token == Binder::Handle(handle))
+            .map(|p| (p.uid, p.pid))
+            .or_else(|| {
+                self.windows
+                    .iter()
+                    .find(|w| w.client == handle || w.background == Some(handle))
+                    .map(|w| (w.uid, w.pid))
+            });
+        let Some((uid, pid)) = owner else {
+            return;
+        };
+        self.revoke_process(uid, pid, cookie);
+        while let Some(index) = self
+            .windows
+            .iter()
+            .rposition(|w| (w.uid, w.pid) == (uid, pid))
+        {
+            let mut window = self.windows.remove(index);
+            if window.background == Some(handle) {
+                window.background = None;
+                if let Err(error) = self.app.forget(handle, true) {
+                    eprintln!("window-session: inactive token death: {error}");
+                }
+            }
+            let died = window.client == handle;
+            self.close(window, windows, died);
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests;

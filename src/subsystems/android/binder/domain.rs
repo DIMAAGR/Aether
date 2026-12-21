@@ -8,8 +8,11 @@ use super::{
     offers::{Offer, PackageOffers},
     parcel::{Caller, Delivery, Endpoint, FLAT_BINDER_FLAG_ACCEPTS_FDS, Incoming, Message, Parcel},
     policy::{FixturePrincipal, Policy},
+    reference_capture::ReferenceCapture,
+    transaction_count::TransactionCount,
 };
 use crate::{
+    android::admission::AdmittedApp,
     platforms::{process_identity::ProcessIdentity, unix_rights},
     subsystems::android::properties::Readiness,
 };
@@ -27,21 +30,37 @@ use std::{
 fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::io::Result<bool> {
     use crate::platforms::fd_events::{Interest, poll};
     use std::io::ErrorKind;
-    let deadline = match host {
-        HostEvent::DisconnectUntil(_, deadline) => Some(deadline),
-        _ => None,
+    let (fd, disconnect, extra, deadline) = match host {
+        HostEvent::Readable(fd) => (fd, false, [None; 4], None),
+        HostEvent::Disconnect(fd) => (fd, true, [None; 4], None),
+        HostEvent::DisconnectUntil(fd, limit) => (fd, true, [None; 4], Some(limit)),
+        HostEvent::Display {
+            display,
+            preview,
+            input: [base, second, third],
+            deadline,
+        } => (display, true, [preview, base, second, third], deadline),
+        HostEvent::Activity {
+            display,
+            finish,
+            storage,
+            deadline,
+        } => (display, true, [Some(finish), storage, None, None], deadline),
     };
-    let (fd, disconnect, extra) = match host {
-        HostEvent::Readable(fd) => (fd, false, None),
-        HostEvent::Disconnect(fd) | HostEvent::DisconnectUntil(fd, _) => (fd, true, None),
-        HostEvent::Display(fd, ack) => (fd, true, Some(ack)),
-    };
-    let interests = [signal, fd, extra.unwrap_or(fd)].map(|fd| Interest {
+    // Only live endpoints enter poll. Activity storage retains slot 3,
+    // so revocation keeps priority over concurrent finish and Binder.
+    let mut fds = [signal, fd, fd, fd, fd, fd];
+    let mut count = 2;
+    for descriptor in extra.into_iter().flatten() {
+        fds[count] = descriptor;
+        count += 1;
+    }
+    let interests = fds.map(|fd| Interest {
         fd,
         read: true,
         write: false,
     });
-    let interests = &interests[..if extra.is_some() { 3 } else { 2 }];
+    let interests = &interests[..count];
     loop {
         let ready = match poll(
             interests,
@@ -52,6 +71,18 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
         };
         if ready.iter().any(|r| r.error || r.invalid) || (ready[1].hangup && !disconnect) {
             return Err(ErrorKind::InvalidData.into());
+        }
+        // The storage owner never sends another byte after preparation.
+        // Revocation outranks concurrent Binder traffic or a finish request.
+        if matches!(
+            host,
+            HostEvent::Activity {
+                storage: Some(_),
+                ..
+            }
+        ) && ready.get(3).is_some_and(|r| r.read || r.hangup)
+        {
+            return Err(ErrorKind::ConnectionAborted.into());
         }
         return Ok(
             deadline.is_some_and(|limit| std::time::Instant::now() >= limit)
@@ -65,6 +96,15 @@ fn native_event_and_broker_close_remain_observable_together() {
     use crate::platforms::fd_events::{pipe, read_marker, write_marker};
     let [signal, broker] = pipe(false).map_err(std::io::Error::from).unwrap();
     let [host, writer] = pipe(true).map_err(std::io::Error::from).unwrap();
+    let [display, owner] = pipe(true).map_err(std::io::Error::from).unwrap();
+    let (grant, retire) = UnixStream::pair().unwrap();
+    let event = |deadline| HostEvent::Activity {
+        display: display.as_fd(),
+        finish: host.as_fd(),
+        storage: Some(grant.as_fd()),
+        deadline,
+    };
+    assert!(host_ready(signal.as_fd(), event(Some(std::time::Instant::now()))).unwrap());
     let ready = || host_ready(signal.as_fd(), HostEvent::Readable(host.as_fd()));
     let deadline = std::time::Instant::now() + Duration::from_millis(2);
     assert!(
@@ -75,12 +115,69 @@ fn native_event_and_broker_close_remain_observable_together() {
         .unwrap()
     );
     assert!(std::time::Instant::now() >= deadline);
+    let (response, mut app) = UnixStream::pair().unwrap();
+    app.write_all(b"r").unwrap();
+    for preview in [None, Some(host.as_fd())] {
+        assert!(
+            host_ready(
+                signal.as_fd(),
+                HostEvent::Display {
+                    display: display.as_fd(),
+                    preview,
+                    input: [Some(response.as_fd()), None, None],
+                    deadline: None
+                }
+            )
+            .unwrap()
+        );
+    }
+    // Keep Binder readable. If the modal descriptor is skipped, poll
+    // returns immediately for Binder alone and host_ready must be false.
+    write_marker(broker.as_fd()).unwrap();
+    let (quiet, _peer) = UnixStream::pair().unwrap();
+    for preview in [None, Some(host.as_fd())] {
+        for base in [None, Some(quiet.as_fd())] {
+            assert!(
+                host_ready(
+                    signal.as_fd(),
+                    HostEvent::Display {
+                        display: display.as_fd(),
+                        preview,
+                        input: [base, None, Some(response.as_fd())],
+                        deadline: None
+                    }
+                )
+                .unwrap()
+            );
+        }
+    }
+    assert!(
+        !host_ready(
+            signal.as_fd(),
+            HostEvent::Display {
+                display: display.as_fd(),
+                preview: None,
+                input: [Some(quiet.as_fd()), None, None],
+                deadline: None
+            }
+        )
+        .unwrap()
+    );
+    read_marker(signal.as_fd()).unwrap();
     write_marker(writer.as_fd()).unwrap();
     assert!(ready().unwrap());
     drop(broker);
     assert!(ready().unwrap());
     read_marker(host.as_fd()).unwrap();
     assert!(!ready().unwrap());
+    assert!(!host_ready(signal.as_fd(), event(None)).unwrap());
+    drop(owner);
+    assert!(host_ready(signal.as_fd(), event(None)).unwrap());
+    retire.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(
+        host_ready(signal.as_fd(), event(None)).unwrap_err().kind(),
+        std::io::ErrorKind::ConnectionAborted
+    );
     drop(writer);
     assert!(ready().is_err());
     assert!(host_ready(signal.as_fd(), HostEvent::Disconnect(host.as_fd())).unwrap());
@@ -126,8 +223,14 @@ impl Drop for RemoteLease {
 
 /// Autoridade compartilhada do domínio experimental, fora dos workers.
 pub(super) struct Authority {
+    #[cfg(feature = "keystore")]
+    pub(super) startup: Option<Box<super::startup::Startup>>,
     first_use: Option<Box<FirstUse>>,
+    transactions: Option<Box<TransactionCount>>,
+    capture: Option<Box<ReferenceCapture>>,
     pub(super) package_offers: Option<Mutex<PackageOffers>>,
+    // Only a domain composed with hosted windows can select an app here.
+    hosted_windows: Option<AdmittedApp>,
     policy: Mutex<Policy>,
     context: Mutex<Context>,
     readiness: Option<Mutex<Readiness>>,
@@ -140,9 +243,43 @@ pub(super) struct Authority {
 
 impl Authority {
     pub(super) fn new(channel: UnixStream, readiness: Option<Readiness>) -> std::io::Result<Self> {
+        let mut broker = Self::direct(channel, readiness)?;
+        broker.first_use = FirstUse::enabled();
+        broker.transactions = TransactionCount::enabled();
+        broker.capture = ReferenceCapture::enabled();
+        Ok(broker)
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(super) fn observe(&mut self, output: File, count: bool) {
+        self.first_use = Some(FirstUse::new(Some(output)));
+        self.transactions = count.then(Box::default);
+    }
+
+    pub(super) fn finish_observation(&mut self) -> std::io::Result<()> {
+        if let Some(trace) = &mut self.first_use
+            && let Some(file) = trace.finish()?
+            && let Some(count) = &mut self.transactions
+        {
+            count.report(file)?;
+        }
+        Ok(())
+    }
+
+    // The hosted broker runs inside the caller. Never inherit laboratory
+    // parcel capture from its environment.
+    pub(super) fn direct(
+        channel: UnixStream,
+        readiness: Option<Readiness>,
+    ) -> std::io::Result<Self> {
         Ok(Self {
-            first_use: FirstUse::enabled(),
+            #[cfg(feature = "keystore")]
+            startup: None,
+            first_use: None,
+            transactions: None,
+            capture: None,
             package_offers: None,
+            hosted_windows: None,
             policy: Mutex::new(Policy::new(channel)?),
             context: Mutex::new(Context {
                 last_uid: None,
@@ -630,13 +767,28 @@ impl Authority {
         drop(lease);
     }
 
-    pub(super) fn authorize_display(&self, principal: FixturePrincipal) -> std::io::Result<()> {
-        let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
-        if policy.manage_display(principal)? {
-            Ok(())
-        } else {
-            Err(std::io::ErrorKind::PermissionDenied.into())
+    pub(super) fn authorize_display(
+        &mut self,
+        principal: FixturePrincipal,
+        plan: Option<AdmittedApp>,
+    ) -> std::io::Result<()> {
+        use std::io::ErrorKind;
+        let expected = match principal {
+            FixturePrincipal::SystemServer => None,
+            FixturePrincipal::HostedActivity(app) => Some(app),
+            _ => return Err(ErrorKind::PermissionDenied.into()),
+        };
+        if expected != plan
+            || !self
+                .policy
+                .get_mut()
+                .map_err(|_| ErrorKind::Other)?
+                .manage_display(principal)?
+        {
+            return Err(ErrorKind::PermissionDenied.into());
         }
+        self.hosted_windows = plan;
+        Ok(())
     }
 
     pub(super) fn require_verity_policy(&self, principal: FixturePrincipal) -> std::io::Result<()> {
@@ -769,12 +921,23 @@ impl Authority {
             .as_ref()
             .and_then(|session| session.lock().ok())
             .map_or(0x0024, |mut session| {
-                session.set(name, value, durable, |target| {
+                let authorize = |target: &str| {
                     self.policy
                         .lock()
                         .map_err(|_| ErrorKind::Other)?
                         .set_property(identity, target)
-                })
+                };
+                // Init's power command is accepted only from the SystemServer,
+                // whose ShutdownThread writes it last. Other callers keep the
+                // failure of a session without init actions.
+                if name == crate::subsystems::android::properties::POWER_CONTROL.as_bytes() {
+                    return if matches!(identity, FixturePrincipal::SystemServer) && durable {
+                        session.request_power(value, authorize)
+                    } else {
+                        0x0024
+                    };
+                }
+                session.set(name, value, durable, authorize)
             })
     }
 
@@ -831,7 +994,43 @@ impl Authority {
         if parcel.tube.is_some() || parcel.input_channel {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        use crate::android::activity::authority::{
+            ACTIVITY_MANAGER_NODE, PUBLISH_CONTENT_PROVIDERS,
+        };
+        if matches!(target.principal, FixturePrincipal::HostedActivity(_))
+            && node.binder == ACTIVITY_MANAGER_NODE
+            && code == PUBLISH_CONTENT_PROVIDERS
+            && !parcel.exports_only_local_binders()
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let storage = hosted_storage_call(
+            endpoint.principal,
+            target.principal,
+            node.binder,
+            code,
+            flags,
+            &parcel,
+        );
+        if !storage && !activity_peers(endpoint.principal, target.principal) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        // Hosted ISurfaceComposer::setTransactionState. In the supported
+        // two-object synchronous forms the last object is the producer's
+        // own listener or apply token. Check before transfer turns either
+        // local exports or forwarded references into destination handles.
+        if self.hosted_windows.is_some()
+            && window_peers(self.hosted_windows, endpoint.principal, target.principal)
+            && node.binder == 3
+            && code == 8
+            && flags & super::parcel::ONE_WAY == 0
+            && let [_, last] = parcel.offsets.as_slice()
+            && !parcel.local_export(*last)
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         source.window_add = window_add(
+            self.hosted_windows,
             endpoint.principal,
             target.principal,
             flags,
@@ -849,20 +1048,14 @@ impl Authority {
             && parcel.offsets.len() == 1
             && parcel.file.is_none()
             && profile_request(&parcel.bytes, endpoint.principal).unwrap_or(false);
-        source.settings_read = matches!(
+        source.settings_read = settings_request(
             endpoint.principal,
-            FixturePrincipal::SystemUi
-                | FixturePrincipal::ActivityProbe
-                | FixturePrincipal::HomeProbe
-                | FixturePrincipal::VisualProbe(_)
-        ) && matches!(target.principal, FixturePrincipal::SystemServer)
-            && flags & super::parcel::ONE_WAY == 0
-            && code == 21
-            && settings_read(
-                &parcel.bytes,
-                matches!(endpoint.principal, FixturePrincipal::VisualProbe(_)),
-            )
-            .unwrap_or(false);
+            target.principal,
+            node.binder,
+            code,
+            flags,
+            &parcel.bytes,
+        );
         // ActivityProbe and visual fixtures use the same appId in different volumes.
         // Reject the headless principal before the allocator sees any request.
         if matches!(target.principal, FixturePrincipal::GraphicsAllocator)
@@ -960,6 +1153,7 @@ impl Authority {
             }
         }
         if flags & super::parcel::CLEAR_BUF != 0
+            && !storage
             && !(matches!(endpoint.principal, super::FixturePrincipal::SystemServer)
                 && matches!(
                     target.principal,
@@ -979,7 +1173,7 @@ impl Authority {
                 && matches!(target.principal, FixturePrincipal::ServiceManager)
         });
         let offer = if packages.is_some() || self.first_use.is_some() {
-            Offer::decode(target.principal, code, &parcel)
+            Offer::decode(endpoint, target.principal, code, &parcel)
         } else {
             None
         };
@@ -987,6 +1181,25 @@ impl Authority {
             .first_use
             .as_ref()
             .and_then(|_| FirstUse::lookup(target.principal, code, &parcel));
+        if let Some(count) = &self.transactions {
+            count.call(
+                endpoint.principal,
+                target.principal,
+                &parcel.bytes,
+                code,
+                flags & super::parcel::ONE_WAY != 0,
+            );
+            source.lookup = TransactionCount::lookup(target.principal, code, &parcel.bytes);
+        }
+        if let Some(capture) = &self.capture {
+            source.capture = capture.request(
+                endpoint.principal,
+                target.principal,
+                &parcel.bytes,
+                &parcel.offsets,
+                code,
+            );
+        }
         let sender = (endpoint.pid, endpoint.principal);
         parcel.transfer(endpoint, source.tid, &target, |file| {
             if file {
@@ -998,6 +1211,11 @@ impl Authority {
                 policy.binder_transfer(endpoint.principal, target.principal)
             }
         })?;
+        #[cfg(feature = "keystore")]
+        let observation = self
+            .startup
+            .as_ref()
+            .and_then(|s| s.request(endpoint, &target, code, &parcel.bytes));
         let result = target.post(Message::Call(Incoming {
             code,
             flags,
@@ -1009,16 +1227,28 @@ impl Authority {
                     flags & super::parcel::ONE_WAY == 0 && Arc::ptr_eq(&caller.endpoint, &target)
                 })
                 .map(|caller| caller.transaction.clone()),
+            queued: std::time::Instant::now(),
         }));
         if result.is_ok() {
-            if let (Some(gate), Some(Offer(_, name))) = (packages, &offer)
+            #[cfg(feature = "keystore")]
+            if let Some(mark) = observation {
+                mark.commit();
+            }
+            if let (Some(gate), Some(Offer { name, .. })) = (packages, &offer)
                 && matches!(name.as_str(), "package" | "activity")
                 && let Ok(mut gate) = gate.lock()
             {
                 gate.observe(sender.0, name);
             }
             if let Some(trace) = &self.first_use {
-                trace.dispatched(sender, target.pid, node.binder, code, offer, lookup);
+                trace.dispatched(
+                    sender,
+                    (target.pid, target.principal),
+                    node.binder,
+                    code,
+                    offer,
+                    lookup,
+                );
             }
         }
         result.map(|()| target)
@@ -1052,13 +1282,10 @@ impl Authority {
             && (status_reply
                 || !allows_files
                 || !caller.window_add
-                || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
-                || !matches!(
+                || !window_peers(
+                    self.hosted_windows,
                     caller.endpoint.principal,
-                    FixturePrincipal::SystemUi
-                        | FixturePrincipal::ActivityProbe
-                        | FixturePrincipal::HomeProbe
-                        | FixturePrincipal::VisualProbe(_)
+                    endpoint.principal,
                 )
                 || !parcel.window_channel().unwrap_or(false))
         {
@@ -1082,14 +1309,7 @@ impl Authority {
                 && (status_reply
                     || !allows_files
                     || !caller.settings_read
-                    || !matches!(endpoint.principal, FixturePrincipal::SystemServer)
-                    || !matches!(
-                        caller.endpoint.principal,
-                        FixturePrincipal::SystemUi
-                            | FixturePrincipal::ActivityProbe
-                            | FixturePrincipal::HomeProbe
-                            | FixturePrincipal::VisualProbe(_)
-                    )))
+                    || !activity_region_peers(caller.endpoint.principal, endpoint.principal)))
             || (parcel.tube.is_some()
                 && (status_reply
                     || !allows_files
@@ -1108,6 +1328,18 @@ impl Authority {
             && (parcel.bytes.len() != 4 || !parcel.offsets.is_empty() || parcel.file.is_some())
         {
             return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        // A null binder is written without an object offset (libbinder
+        // flattenBinder), so a lookup reply with no object found no service.
+        if let (Some(count), Some(name)) = (&self.transactions, &caller.lookup)
+            && matches!(endpoint.principal, FixturePrincipal::ServiceManager)
+            && !status_reply
+            && parcel.offsets.is_empty()
+        {
+            count.absent(caller.endpoint.principal, name.clone());
+        }
+        if let (Some(capture), Some(id)) = (&self.capture, caller.capture) {
+            capture.reply(id, status_reply, &parcel.bytes, &parcel.offsets);
         }
         let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;
         if caller.transaction.strong_count() == 0 {
@@ -1145,18 +1377,47 @@ fn font_binding(
     bytes: &[u8],
 ) -> bool {
     let mut input = super::wire::Reader::new(bytes);
-    matches!(sender, FixturePrincipal::SystemServer)
-        && matches!(
-            recipient,
-            FixturePrincipal::SystemUi
-                | FixturePrincipal::ActivityProbe
-                | FixturePrincipal::HomeProbe
-                | FixturePrincipal::VisualProbe(_)
-        )
-        && code == 5
+    activity_region_peers(recipient, sender)
+        && code == crate::android::activity::bind::BIND_APPLICATION
         && flags & super::parcel::ONE_WAY != 0
         && input.interface("android.app.IApplicationThread").is_ok()
         && input.string().as_deref().ok() == Some(recipient.name())
+}
+
+#[test]
+fn hosted_font_binding_is_restricted_to_the_admitted_process() {
+    use super::parcel::ONE_WAY;
+    use crate::android::{activity::authority::captured_start, visual_fixture::VisualFixture};
+    use FixturePrincipal::*;
+    let app = VisualFixture::Counter.app();
+    let other = AdmittedApp::all()
+        .find(|candidate| *candidate != app)
+        .unwrap();
+    let start = captured_start();
+    let owner = start.host_principal(app).unwrap();
+    let client = VisualProbe(app);
+    let parcel = start.bind.parcel(start.font_map.as_ref()).unwrap();
+    assert!(matches!(parcel.region, Some(super::SharedRegion::Fonts(_))));
+    let bytes = &parcel.bytes;
+    assert!(font_binding(owner, client, 5, ONE_WAY, bytes));
+    assert!(font_binding(SystemServer, client, 5, ONE_WAY, bytes));
+    assert!(!font_binding(
+        HostedActivity(other),
+        client,
+        5,
+        ONE_WAY,
+        bytes
+    ));
+    assert!(!font_binding(
+        HostedActivity(other),
+        VisualProbe(other),
+        5,
+        ONE_WAY,
+        bytes
+    ));
+    assert!(!font_binding(client, owner, 5, ONE_WAY, bytes));
+    assert!(!font_binding(owner, client, 5, 0, bytes));
+    assert!(!font_binding(owner, client, 6, ONE_WAY, bytes));
 }
 
 #[test]
@@ -1186,23 +1447,35 @@ fn font_binding_checks_process_identity_and_direction() {
     }
 }
 
-// IContentProvider.call writes AttributionSourceState as a sized Parcelable
-// before the authority and method. Android still validates the attribution
-// and enforces access to the requested setting inside the original provider.
+fn window_peers(
+    hosted: Option<AdmittedApp>,
+    client: FixturePrincipal,
+    owner: FixturePrincipal,
+) -> bool {
+    use FixturePrincipal::*;
+    match hosted {
+        Some(app) => {
+            matches!((client, owner), (VisualProbe(actual), SurfaceFlinger) if actual == app)
+        }
+        None => {
+            matches!(owner, SystemServer)
+                && matches!(
+                    client,
+                    SystemUi | ActivityProbe | HomeProbe | VisualProbe(_)
+                )
+        }
+    }
+}
+
 fn window_add(
+    hosted: Option<AdmittedApp>,
     sender: FixturePrincipal,
     receiver: FixturePrincipal,
     flags: u32,
     code: u32,
     bytes: &[u8],
 ) -> bool {
-    matches!(
-        sender,
-        FixturePrincipal::SystemUi
-            | FixturePrincipal::ActivityProbe
-            | FixturePrincipal::HomeProbe
-            | FixturePrincipal::VisualProbe(_)
-    ) && matches!(receiver, FixturePrincipal::SystemServer)
+    window_peers(hosted, sender, receiver)
         && flags & super::parcel::ONE_WAY == 0
         && code == 2
         && super::wire::Reader::new(bytes)
@@ -1217,26 +1490,65 @@ fn window_channel_reply_scope_is_specific_to_the_synchronous_session_call() {
     w.interface("android.view.IWindowSession");
     let b = &w.bytes;
     assert!(window_add(
+        None,
         FixturePrincipal::ActivityProbe,
         SystemServer,
         0,
         2,
         b
     ));
-    assert!(window_add(SystemUi, SystemServer, 0, 2, b));
+    assert!(window_add(None, SystemUi, SystemServer, 0, 2, b));
     assert!(!window_add(
+        None,
         SystemUi,
         SystemServer,
         super::parcel::ONE_WAY,
         2,
         b
     ));
-    assert!(!window_add(SystemUi, SystemServer, 0, 3, b));
-    assert!(!window_add(SystemUi, SurfaceFlinger, 0, 2, b));
-    assert!(!window_add(SystemServer, SystemUi, 0, 2, b));
+    assert!(!window_add(None, SystemUi, SystemServer, 0, 3, b));
+    assert!(!window_add(None, SystemUi, SurfaceFlinger, 0, 2, b));
+    assert!(!window_add(None, SystemServer, SystemUi, 0, 2, b));
     for end in 0..b.len() {
-        assert!(!window_add(SystemUi, SystemServer, 0, 2, &b[..end]));
+        assert!(!window_add(None, SystemUi, SystemServer, 0, 2, &b[..end]));
     }
+}
+
+#[test]
+fn hosted_window_channel_is_exclusive_to_the_admitted_app_and_compositor() {
+    use FixturePrincipal::*;
+    let mut apps = AdmittedApp::all();
+    let app = apps.next().unwrap();
+    let client = VisualProbe(app);
+    let other = VisualProbe(apps.next().unwrap());
+    let mut w = super::wire::Writer::default();
+    w.interface("android.view.IWindowSession");
+    let add = |caller, owner, flags, code, bytes| {
+        window_add(Some(app), caller, owner, flags, code, bytes)
+    };
+    assert!(add(client, SurfaceFlinger, 0, 2, &w.bytes[..]));
+    for (caller, owner) in [
+        (other, SurfaceFlinger),
+        (SystemUi, SurfaceFlinger),
+        (ActivityProbe, SurfaceFlinger),
+        (HomeProbe, SurfaceFlinger),
+        (client, SystemServer),
+        (SurfaceFlinger, client),
+    ] {
+        assert!(!window_peers(Some(app), caller, owner));
+        assert!(!add(caller, owner, 0, 2, &w.bytes));
+    }
+    assert!(!add(
+        client,
+        SurfaceFlinger,
+        super::parcel::ONE_WAY,
+        2,
+        &w.bytes
+    ));
+    assert!(!add(client, SurfaceFlinger, 0, 3, &w.bytes));
+    assert!(!add(client, SurfaceFlinger, 0, 2, &w.bytes[1..]));
+    assert!(!window_peers(None, client, SurfaceFlinger));
+    assert!(window_peers(None, client, SystemServer));
 }
 
 fn profile_request(bytes: &[u8], principal: FixturePrincipal) -> std::io::Result<bool> {
@@ -1275,7 +1587,9 @@ fn profile_lookup_is_specific_to_service_and_package() {
         assert_eq!(
             profile_request(
                 &w.bytes,
-                FixturePrincipal::VisualProbe(crate::android::visual_fixture::VisualFixture::Hello)
+                FixturePrincipal::VisualProbe(
+                    crate::android::visual_fixture::VisualFixture::Hello.app()
+                )
             )
             .unwrap_or(false),
             package == "dev.aether.probes.hello"
@@ -1287,25 +1601,117 @@ fn profile_lookup_is_specific_to_service_and_package() {
     }
 }
 
-fn settings_read(bytes: &[u8], visual: bool) -> std::io::Result<bool> {
+// A synchronous IVold call is the sole storage exception. Ordinary
+// Binder call and object transfer policy still apply after this check.
+fn hosted_storage_call(
+    sender: FixturePrincipal,
+    receiver: FixturePrincipal,
+    node: u64,
+    code: u32,
+    flags: u32,
+    parcel: &Parcel,
+) -> bool {
+    matches!(
+        (sender, receiver),
+        (FixturePrincipal::HostedActivity(_), FixturePrincipal::Vold)
+    ) && node == super::host_service::NODE
+        && flags == (super::parcel::ACCEPT_FDS | super::parcel::CLEAR_BUF)
+        && crate::android::vold::matches_storage_request(code, parcel)
+}
+
+#[test]
+fn hosted_storage_does_not_grant_general_peer_access() {
+    use super::parcel::{ACCEPT_FDS, CLEAR_BUF, ONE_WAY};
+    use FixturePrincipal::*;
+    let app = AdmittedApp::all().next().unwrap();
+    let owner = HostedActivity(app);
+    assert!(!activity_peers(owner, Vold));
+    let flags = ACCEPT_FDS | CLEAR_BUF;
+    for code in [1, 4, 6, 48] {
+        let parcel = crate::android::vold::storage_request(code).unwrap();
+        let check =
+            |from, to, node, flags| hosted_storage_call(from, to, node, code, flags, &parcel);
+        assert!(check(owner, Vold, 1, flags));
+        assert!(!check(Vold, owner, 1, flags));
+        assert!(!check(VisualProbe(app), Vold, 1, flags));
+        assert!(!check(owner, Keystore, 1, flags));
+        assert!(!check(owner, Vold, 2, flags));
+        assert!(!check(owner, Vold, 1, ACCEPT_FDS));
+        assert!(!check(owner, Vold, 1, flags | ONE_WAY));
+    }
+}
+
+// The framework SID is needed for the original Service Manager policy.
+// It never makes a host activity endpoint a general system_server peer.
+// Keep the ordinary Binder and descriptor policy checks after this filter.
+fn activity_peers(sender: FixturePrincipal, receiver: FixturePrincipal) -> bool {
+    use FixturePrincipal::*;
+    match (sender, receiver) {
+        (HostedActivity(app), VisualProbe(client)) | (VisualProbe(client), HostedActivity(app)) => {
+            app == client
+        }
+        (HostedActivity(_), ServiceManager | SurfaceFlinger)
+        | (SurfaceFlinger, HostedActivity(_)) => true,
+        (HostedActivity(_), _) | (_, HostedActivity(_)) => false,
+        _ => true,
+    }
+}
+
+fn activity_region_peers(client: FixturePrincipal, owner: FixturePrincipal) -> bool {
+    use FixturePrincipal::*;
+    match owner {
+        SystemServer => matches!(
+            client,
+            SystemUi | ActivityProbe | HomeProbe | VisualProbe(_)
+        ),
+        HostedActivity(app) => matches!(client, VisualProbe(actual) if actual == app),
+        _ => false,
+    }
+}
+
+fn settings_request(
+    client: FixturePrincipal,
+    owner: FixturePrincipal,
+    node: u64,
+    code: u32,
+    flags: u32,
+    bytes: &[u8],
+) -> bool {
+    if code != 21 || flags & super::parcel::ONE_WAY != 0 || !activity_region_peers(client, owner) {
+        return false;
+    }
+    let hosted = matches!(owner, FixturePrincipal::HostedActivity(_));
+    if hosted && node != crate::android::activity::authority::SETTINGS_NODE {
+        return false;
+    }
+    let Ok((method, tail)) = settings_method(bytes) else {
+        return false;
+    };
+    method == "GET_global"
+        || (hosted
+            && matches!(client, FixturePrincipal::VisualProbe(_))
+            && method == "LIST_config"
+            && crate::android::settings::tracked_config_request(tail))
+        || (!hosted
+            && (matches!(method.as_str(), "GET_secure" | "GET_system")
+                || (matches!(client, FixturePrincipal::VisualProbe(_)) && method == "LIST_config")))
+}
+
+// IContentProvider.call writes AttributionSourceState as a sized Parcelable
+// before the authority and method. Android still validates the attribution
+// and enforces access to the requested setting inside the original provider.
+fn settings_method(bytes: &[u8]) -> std::io::Result<(String, super::wire::Reader<'_>)> {
     let mut input = super::wire::Reader::new(bytes);
     input.interface("android.content.IContentProvider")?;
     let size = input.i32()?;
     if size < 8 || size % 4 != 0 {
-        return Ok(false);
+        return Err(std::io::ErrorKind::InvalidData.into());
     }
     input.take((size - 4) as usize)?;
     if input.string()? != "settings" {
-        return Ok(false);
+        return Err(std::io::ErrorKind::InvalidData.into());
     }
-    let method = input.string()?;
-    // NameValueCache requests the read-only generation tracker when
-    // listing DeviceConfig for EditText. The upstream provider still
-    // authorizes the namespace. No PUT, DELETE or wildcard LIST.
-    Ok(
-        matches!(method.as_str(), "GET_global" | "GET_secure" | "GET_system")
-            || (visual && method == "LIST_config"),
-    )
+    Ok((input.string()?, input))
 }
 
 #[test]
@@ -1320,13 +1726,49 @@ fn generation_access_requires_the_provider_read_contract() {
             .string(method);
         w.bytes
     };
+    use crate::android::activity::authority::SETTINGS_NODE;
+    use FixturePrincipal::*;
+    let mut apps = AdmittedApp::all();
+    let app = apps.next().unwrap();
+    let client = VisualProbe(app);
+    let owner = HostedActivity(app);
+    let reference = |bytes: &[u8], visual| {
+        settings_request(
+            if visual { client } else { ActivityProbe },
+            SystemServer,
+            1,
+            21,
+            0,
+            bytes,
+        )
+    };
     let valid = request("settings", "GET_global", 8);
     let listing = request("settings", "LIST_config", 8);
-    assert!(settings_read(&listing, true).unwrap());
-    assert!(!settings_read(&listing, false).unwrap());
-    assert!(settings_read(&valid, false).unwrap());
+    assert!(reference(&listing, true));
+    for (prefix, track, allowed) in [
+        ("autofill/", true, true),
+        ("runtime/", false, false),
+        ("private/", true, false),
+    ] {
+        let mut w = Writer::default();
+        w.bytes.extend_from_slice(&listing);
+        w.i32(-1);
+        let units = prefix.encode_utf16().collect::<Vec<_>>();
+        use super::bundle::{Reply, write};
+        let mut extras = vec![("_prefix", Reply::String(Some(&units)))];
+        if track {
+            extras.push(("_track_generation", Reply::String(None)));
+        }
+        write(&mut w, extras);
+        let granted = |bytes: &[u8]| settings_request(client, owner, SETTINGS_NODE, 21, 0, bytes);
+        assert_eq!(granted(&w.bytes), allowed);
+        w.i32(0);
+        assert!(!granted(&w.bytes));
+    }
+    assert!(!reference(&listing, false));
+    assert!(reference(&valid, false));
     for n in 0..valid.len() {
-        assert!(!settings_read(&valid[..n], true).unwrap_or(false));
+        assert!(!reference(&valid[..n], true));
     }
     for bad in [
         request("other", "GET_global", 8),
@@ -1337,8 +1779,207 @@ fn generation_access_requires_the_provider_read_contract() {
         request("settings", "GET_global", i32::MAX),
         request("settings", "GET_global", -4),
     ] {
-        assert!(!settings_read(&bad, true).unwrap_or(false));
+        assert!(!reference(&bad, true));
     }
+    assert!(settings_request(
+        client,
+        owner,
+        SETTINGS_NODE,
+        21,
+        0,
+        &valid
+    ));
+    assert!(!settings_request(
+        client,
+        owner,
+        SETTINGS_NODE + 1,
+        21,
+        0,
+        &valid
+    ));
+    assert!(!settings_request(
+        client,
+        owner,
+        SETTINGS_NODE,
+        21,
+        super::parcel::ONE_WAY,
+        &valid
+    ));
+    assert!(!settings_request(
+        client,
+        owner,
+        SETTINGS_NODE,
+        20,
+        0,
+        &valid
+    ));
+    for caller in [
+        SystemUi,
+        ActivityProbe,
+        HomeProbe,
+        VisualProbe(apps.next().unwrap()),
+    ] {
+        assert!(!activity_region_peers(caller, owner));
+        assert!(!settings_request(
+            caller,
+            owner,
+            SETTINGS_NODE,
+            21,
+            0,
+            &valid
+        ));
+    }
+    for method in ["GET_secure", "GET_system", "LIST_config"] {
+        let bytes = request("settings", method, 8);
+        assert!(reference(&bytes, true));
+        assert!(!settings_request(
+            client,
+            owner,
+            SETTINGS_NODE,
+            21,
+            0,
+            &bytes
+        ));
+    }
+    assert!(!activity_region_peers(client, SurfaceFlinger));
+    assert!(owner.is_host_service());
+    assert!(activity_peers(owner, client) && activity_peers(client, owner));
+    assert!(activity_peers(owner, ServiceManager));
+    assert!(activity_peers(SurfaceFlinger, owner));
+    for peer in [
+        SystemServer,
+        Keystore,
+        Netd,
+        Shell,
+        ActivityProbe,
+        HomeProbe,
+        HostedActivity(app),
+    ] {
+        assert!(!activity_peers(owner, peer) && !activity_peers(peer, owner));
+    }
+}
+
+#[test]
+fn hosted_generation_reaches_only_the_live_reader_after_fd_policy() {
+    use super::host_service::{Call, NODE, Service};
+    use crate::android::{
+        activity::authority::SETTINGS_NODE, settings, visual_fixture::VisualFixture,
+    };
+    use std::io::Read;
+
+    let app = VisualFixture::Counter.app();
+    let provider = Endpoint::new(32, FixturePrincipal::HostedActivity(app), None);
+    let client = Endpoint::new(42, FixturePrincipal::VisualProbe(app), None);
+    let (channel, mut policy) = UnixStream::pair().unwrap();
+    channel
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let broker = Authority::new(channel, None).unwrap();
+    let mut service = settings::captured_provider();
+    let (bytes, objects, _) = settings::exchanges().remove(0);
+    let live = Arc::new(());
+    let caller = Caller {
+        endpoint: client.clone(),
+        tid: 1,
+        transaction: Arc::downgrade(&live),
+        settings_read: settings_request(
+            client.principal,
+            provider.principal,
+            SETTINGS_NODE,
+            21,
+            0,
+            &bytes,
+        ),
+        profile_request: false,
+        window_add: false,
+        allocate_graphics: false,
+        lookup: None,
+        capture: None,
+    };
+    assert!(caller.settings_read);
+    let mut deliver = |caller: &Caller, status, files| {
+        let reply = service.answer(&Call {
+            node: NODE,
+            code: 21,
+            pid: client.pid,
+            uid: 10009,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &bytes,
+            objects: &objects,
+        });
+        assert!(matches!(
+            reply.region,
+            Some(super::SharedRegion::Settings(_))
+        ));
+        broker.send_reply(&provider, 1, caller, status, reply, files)
+    };
+    let receive = || client.receive(false, None, |_| true).unwrap();
+    policy.write_all(&[0, 1]).unwrap();
+    for result in [
+        deliver(&caller, true, true),
+        deliver(&caller, false, false),
+        deliver(
+            &Caller {
+                settings_read: false,
+                ..caller.clone()
+            },
+            false,
+            true,
+        ),
+        deliver(&caller, false, true),
+    ] {
+        assert_eq!(
+            result.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+    }
+    assert!(receive().is_none());
+    deliver(&caller, false, true).unwrap();
+    let Some(Message::Reply { parcel, .. }) = receive() else {
+        panic!("expected generation reply")
+    };
+    assert!(
+        crate::platforms::memory::file::readonly_shm(parcel.file.as_deref().unwrap(), 16384)
+            .unwrap()
+    );
+    drop(live);
+    deliver(&caller, false, true).unwrap();
+    assert!(receive().is_none());
+    drop(broker);
+    let query = b"u:r:untrusted_app:s0:c9,c256,c512,c768 u:r:system_server:s0 fd use";
+    let mut frame = (query.len() as u16).to_le_bytes().to_vec();
+    frame.extend(query);
+    let mut queries = Vec::new();
+    policy.read_to_end(&mut queries).unwrap();
+    assert_eq!(queries, frame.repeat(2));
+}
+
+#[test]
+fn only_the_authorized_display_owner_can_enable_window_channels() {
+    use FixturePrincipal::*;
+    let mut apps = AdmittedApp::all();
+    let app = apps.next().unwrap();
+    let other = apps.next().unwrap();
+    let (channel, mut policy) = UnixStream::pair().unwrap();
+    channel
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut broker = Authority::new(channel, None).unwrap();
+    policy.write_all(&[1, 1, 0, 1, 1, 1]).unwrap();
+    for (owner, plan) in [
+        (SystemServer, Some(app)),
+        (HostedActivity(other), Some(app)),
+        (HostedActivity(app), None),
+        (SurfaceFlinger, None),
+        (HostedActivity(app), Some(app)),
+    ] {
+        assert!(broker.authorize_display(owner, plan).is_err());
+        assert!(broker.hosted_windows.is_none());
+    }
+    broker
+        .authorize_display(HostedActivity(app), Some(app))
+        .unwrap();
+    assert_eq!(broker.hosted_windows, Some(app));
 }
 
 #[test]
@@ -1399,4 +2040,64 @@ fn context_replacement_is_exclusive_and_requires_fresh_policy_after_revoke() {
     assert!(!authority.owns_context(&first));
     assert!(!authority.owns_context(&next));
     policy.join().unwrap();
+}
+
+#[cfg(all(test, feature = "keystore"))]
+#[test]
+fn hosted_observation_is_private_optional_and_ends_once() -> std::io::Result<()> {
+    use FixturePrincipal::*;
+    use std::io::Read;
+    use std::os::fd::OwnedFd;
+    for count in [false, true] {
+        let (channel, _policy) = UnixStream::pair()?;
+        let mut owner = Authority::direct(channel, None)?;
+        assert!(
+            owner.first_use.is_none() && owner.transactions.is_none() && owner.capture.is_none()
+        );
+        let (out, mut input) = UnixStream::pair()?;
+        input.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
+        owner.observe(File::from(OwnedFd::from(out)), count);
+        assert!(owner.capture.is_none());
+        let trace = owner.first_use.as_ref().unwrap();
+        let app = crate::android::visual_fixture::VisualFixture::Counter.app();
+        let client = (50, VisualProbe(app));
+        let host = (33, HostedActivity(app));
+        trace.dispatched(
+            host,
+            (34, ServiceManager),
+            0,
+            3,
+            Some(Offer {
+                owner: host,
+                binder: 11,
+                name: "display".into(),
+            }),
+            None,
+        );
+        for _ in 0..2 {
+            trace.dispatched(client, host, 11, 1, None, None);
+            if let Some(totals) = &owner.transactions {
+                let mut parcel = super::wire::Writer::default();
+                parcel
+                    .interface("org.example.Private")
+                    .string("private argument");
+                totals.call(client.1, host.1, &parcel.bytes, 1, false);
+            }
+        }
+        owner.finish_observation()?;
+        owner.finish_observation()?;
+        let mut text = String::new();
+        input.read_to_string(&mut text)?;
+        assert_eq!(text.matches("binder-first ").count(), 1);
+        assert_eq!(
+            text.matches("binder-count-end ").count(),
+            usize::from(count)
+        );
+        assert!(!text.contains("org.example") && !text.contains("private argument"));
+        if count {
+            assert!(text.contains("interface=<other> code=1 oneway=0 n=2"));
+            assert!(text.ends_with("binder-count-end keys=1 absent=0\n"));
+        }
+    }
+    Ok(())
 }

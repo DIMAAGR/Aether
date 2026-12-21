@@ -3,7 +3,7 @@ use super::{Attached, THREADS, tid};
 use crate::platforms::{process, thread_policy};
 use crate::subsystems::linux::{FILES, Pending, errno::EACCES};
 use std::{cell::OnceCell, sync::Arc};
-use thread_policy::{DiskPolicy, DiskRequest, LatencyPolicy, Policy};
+use thread_policy::{DiskPolicy, DiskRequest, LatencyPolicy, OwnQos, Policy};
 
 thread_local! {
     static DISK: OnceCell<Arc<DiskRequest>> = const { OnceCell::new() };
@@ -112,19 +112,27 @@ fn error(error: thread_policy::Error) -> i64 {
     }
 }
 
-pub(super) fn current() -> Scheduling {
+/// The class request itself is never inherited. A child of an amplified
+/// thread must start with an independent default host class.
+pub(super) fn current() -> (Scheduling, bool) {
     let Ok(tid) = tid() else {
-        return Scheduling::default();
+        return (Scheduling::default(), false);
     };
     THREADS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .attached
         .get(&(tid as i32))
-        .map_or_else(Scheduling::default, |entry| entry.scheduling)
+        .map_or_else(
+            || (Scheduling::default(), false),
+            |entry| (entry.scheduling, entry.own_qos.is_some()),
+        )
 }
 
-pub(super) fn inherit(state: Scheduling) -> Result<(), i64> {
+pub(super) fn inherit(state: Scheduling, independent_default: bool) -> Result<(), i64> {
+    if independent_default {
+        OwnQos::require_independent_default().map_err(error)?;
+    }
     if state.group.is_some() || state.latency.is_some() {
         // SAFETY: the newly created thread owns its live pthread handle.
         return unsafe { thread_policy::set(process::thread_key(), state.policy()) }.map_err(error);
@@ -138,35 +146,73 @@ pub(super) fn inherit(state: Scheduling) -> Result<(), i64> {
         .map_err(|_| -EOPNOTSUPP)
 }
 
-// HandlerThread requests THREAD_PRIORITY_DEFAULT even when inherited.
-// The Activity Probe has no scheduler grants. Accept only an idempotent
-// request against the caller's actual, unchanged default nice value.
-fn unchanged_default(probe: bool, caller: i32, target: i32, requested: i32, current: i32) -> bool {
-    probe && caller == target && requested == 0 && current == 0
+pub(super) fn retire(entry: &mut Attached) {
+    if let Some(grant) = entry.own_qos.take()
+        && grant.revoke().is_err()
+    {
+        eprintln!("thread policy: own QoS retirement failed, discarding the worker");
+        process::exit_worker(3);
+    }
+}
+
+/// Scheduling class of a thread of this process (sched_getscheduler). The
+/// calling thread reports its host class. Aether offers no
+/// sched_setscheduler, so every other guest thread stays in SCHED_OTHER. A
+/// thread of another process is not visible here, as in procfs.
+pub(crate) fn policy(target: i32) -> Result<i64, Pending> {
+    if target < 0 {
+        return Ok(-EINVAL);
+    }
+    let caller = tid()? as i32;
+    if target == 0 || target == caller {
+        return Ok(
+            match process::scheduling()
+                .map_err(|_| Pending("classe de escalonamento indisponível"))?
+            {
+                process::Scheduling::Other => 0,
+                process::Scheduling::Fifo => 1,
+                process::Scheduling::RoundRobin => 2,
+            },
+        );
+    }
+    let threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(if threads.attached.contains_key(&target) {
+        0
+    } else {
+        -ESRCH
+    })
 }
 
 pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
     let caller = tid()? as i32;
     let target = if target == 0 { caller } else { target };
-    if !admitted() {
+    let domain = FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .binder_domain();
+    if !domain
+        .as_ref()
+        .is_some_and(|identity| identity.is_system_server())
+    {
+        let probe = domain
+            .as_ref()
+            .is_some_and(|identity| identity.is_activity_probe());
         if target != caller {
+            if probe {
+                return Ok(-EACCES);
+            }
             return Err(Pending("prioridade fora da thread admitida"));
         }
         let nice =
             process::process_nice().map_err(|_| Pending("prioridade do worker indisponível"))?;
-        if let Some(requested) = new {
-            let probe = FILES
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .binder_domain()
-                .is_some_and(|domain| domain.is_activity_probe());
-            if unchanged_default(probe, caller, target, requested, nice) {
-                eprintln!("scheduler: activity self default already applied tid={caller}");
-                return Ok(0);
-            }
-            return Ok(-EACCES);
+        if !probe {
+            return Ok(new.map_or(i64::from(20 - nice.clamp(-20, 19)), |_| -EACCES));
         }
-        return Ok(i64::from(20 - nice.clamp(-20, 19)));
+        let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = threads.attached.get_mut(&caller) else {
+            return Ok(-ESRCH);
+        };
+        return Ok(own_priority(entry, new, nice, caller).unwrap_or_else(|errno| errno));
     }
     let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = threads.attached.get_mut(&target) else {
@@ -188,6 +234,52 @@ pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
         }
         Err(failure) => Ok(error(failure)),
     }
+}
+
+/// Only the authenticated visual caller's live entry may reach this path.
+/// The initial experimental range follows the observed default and -2
+/// transitions, without changing the process nice or Android group policy.
+fn own_priority(
+    entry: &mut Attached,
+    requested: Option<i32>,
+    nice: i32,
+    caller: i32,
+) -> Result<i64, i64> {
+    match requested {
+        None => {
+            if let Some(grant) = &entry.own_qos {
+                grant.confirm().map_err(error)?;
+                return Ok(22);
+            }
+            return Ok(i64::from(20 - nice.clamp(-20, 19)));
+        }
+        Some(-2) if nice == 0 => {
+            if let Some(grant) = &entry.own_qos {
+                grant.confirm().map_err(error)?;
+            } else {
+                entry.own_qos = Some(OwnQos::acquire().map_err(error)?);
+                eprintln!("scheduler: activity self QoS acquired tid={caller} nice=-2");
+            }
+        }
+        Some(0) if entry.own_qos.is_some() => {
+            entry
+                .own_qos
+                .as_ref()
+                .expect("active request")
+                .revoke()
+                .map_err(error)?;
+            entry.own_qos = None;
+            eprintln!("scheduler: activity self QoS revoked tid={caller}");
+            if nice != 0 {
+                return Err(-EACCES);
+            }
+        }
+        Some(0) if nice == 0 => {
+            eprintln!("scheduler: activity self default already applied tid={caller}");
+        }
+        _ => return Err(-EACCES),
+    }
+    Ok(0)
 }
 
 /// Private operation of the admitted framework JNI: the cpu and blkio groups
@@ -286,6 +378,38 @@ mod tests {
     }
 
     #[test]
+    fn scheduling_class_is_visible_for_threads_of_this_process_only() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "scheduling_class_is_visible_for_threads_of_this_process_only",
+            || {
+                let (ready, peer) = mpsc::channel();
+                let (done, finish) = mpsc::channel::<()>();
+                std::thread::scope(|scope| {
+                    let other = scope.spawn(move || {
+                        threads::run(|| {
+                            ready.send(tid().unwrap() as i32).unwrap();
+                            finish.recv().unwrap();
+                        })
+                        .unwrap()
+                    });
+                    let target = peer.recv().unwrap();
+                    threads::run(|| {
+                        assert_eq!(policy(0).unwrap(), 0);
+                        assert_eq!(policy(tid().unwrap() as i32).unwrap(), 0);
+                        assert_eq!(policy(target).unwrap(), 0);
+                        assert_eq!(policy(-1).unwrap(), -EINVAL);
+                        assert_eq!(policy(i32::MAX).unwrap(), -ESRCH);
+                    })
+                    .unwrap();
+                    done.send(()).unwrap();
+                    other.join().unwrap();
+                });
+            },
+        );
+    }
+
+    #[test]
     fn a_thread_takes_the_group_another_gave_it_before_its_next_call() {
         crate::shared::testing::isolated(
             module_path!(),
@@ -306,7 +430,7 @@ mod tests {
                             // Its own choice comes after and wins.
                             join(tid().unwrap() as i32, Group::TopApp);
                             settle();
-                            (before, given, thread_policy::disk(), current())
+                            (before, given, thread_policy::disk(), current().0)
                         })
                         .unwrap()
                     });
@@ -332,15 +456,106 @@ mod tests {
 
 #[cfg(test)]
 mod priority_tests {
-    use super::unchanged_default;
+    use super::*;
+    use crate::subsystems::linux::{BinderFixturePrincipal, admit_binder_context_fixture, threads};
+    use std::{os::unix::net::UnixStream, sync::mpsc};
 
     #[test]
-    fn activity_may_only_reaffirm_its_own_default() {
-        assert!(unchanged_default(true, 11, 11, 0, 0));
-        assert!(!unchanged_default(false, 11, 11, 0, 0));
-        assert!(!unchanged_default(true, 11, 12, 0, 0));
-        assert!(!unchanged_default(true, 11, 11, 0, 1));
-        assert!(!unchanged_default(true, 11, 11, -2, 0));
-        assert!(!unchanged_default(true, 11, 11, 1, 0));
+    fn priority_without_visual_admission_stays_denied() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "priority_without_visual_admission_stays_denied",
+            || {
+                let deny = || {
+                    threads::run(|| {
+                        let before = process::process_nice().unwrap();
+                        assert_eq!(priority(0, Some(-2)).unwrap(), -EACCES);
+                        assert_eq!(priority(0, Some(0)).unwrap(), -EACCES);
+                        assert_eq!(set_group(0, 5).unwrap(), -EACCES);
+                        assert_eq!(set_cpuset(0, 5).unwrap(), -EACCES);
+                        assert_eq!(
+                            priority(0, None).unwrap(),
+                            i64::from(20 - before.clamp(-20, 19))
+                        );
+                        assert_eq!(process::process_nice().unwrap(), before);
+                    })
+                    .unwrap()
+                };
+                deny();
+                let (channel, _authority) = UnixStream::pair().unwrap();
+                admit_binder_context_fixture(channel, BinderFixturePrincipal::Shell).unwrap();
+                deny();
+            },
+        );
+    }
+
+    #[test]
+    fn visual_own_priority_does_not_grant_a_child_or_peer() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "visual_own_priority_does_not_grant_a_child_or_peer",
+            || {
+                let (channel, _authority) = UnixStream::pair().unwrap();
+                admit_binder_context_fixture(channel, BinderFixturePrincipal::ActivityProbe)
+                    .unwrap();
+                std::thread::spawn(|| {
+                    let nice = process::process_nice().unwrap();
+                    assert_eq!(nice, 0);
+                    threads::run(|| {
+                        let parent = tid().unwrap() as i32;
+                        assert_eq!(priority(0, Some(0)).unwrap(), 0);
+                        assert_eq!(priority(parent, None).unwrap(), 20);
+                        for value in [i32::MIN, -3, -1, 1, 19, i32::MAX] {
+                            assert_eq!(priority(0, Some(value)).unwrap(), -EACCES);
+                        }
+                        assert_eq!(priority(0, Some(-2)).unwrap(), 0);
+                        assert_eq!(priority(parent, Some(-2)).unwrap(), 0);
+                        assert_eq!(priority(0, None).unwrap(), 22);
+                        let (inherited, independent) = current();
+                        assert!(independent);
+                        assert_eq!(inherited.nice, 0);
+                        let (ready, peer) = mpsc::channel();
+                        let (resume, start) = mpsc::channel();
+                        let child_tid = threads::allocate_tid().unwrap();
+                        let child = std::thread::spawn(move || {
+                            {
+                                let _attachment =
+                                    threads::attach(child_tid, 0, None, inherited, independent)
+                                        .unwrap();
+                                assert_eq!(priority(0, None).unwrap(), 20);
+                                assert_eq!(priority(parent, Some(0)).unwrap(), -EACCES);
+                                assert_eq!(priority(parent, None).unwrap(), -EACCES);
+                                ready.send(()).unwrap();
+                                start.recv().unwrap();
+                                assert_eq!(priority(0, Some(-2)).unwrap(), 0);
+                                assert_eq!(priority(0, None).unwrap(), 22);
+                                // Drop revokes this thread's request even without a
+                                // guest call to restore the priority.
+                            }
+                            OwnQos::require_independent_default().unwrap();
+                        });
+                        peer.recv().unwrap();
+                        assert_eq!(priority(child_tid, Some(-2)).unwrap(), -EACCES);
+                        assert_eq!(priority(child_tid, Some(0)).unwrap(), -EACCES);
+                        assert_eq!(priority(child_tid, None).unwrap(), -EACCES);
+                        assert_eq!(set_group(0, 5).unwrap(), -EACCES);
+                        assert_eq!(set_cpuset(child_tid, 5).unwrap(), -EACCES);
+                        resume.send(()).unwrap();
+                        child.join().unwrap();
+                        assert_eq!(priority(child_tid, Some(-2)).unwrap(), -EACCES);
+                        assert_eq!(priority(0, None).unwrap(), 22);
+                        assert_eq!(priority(0, Some(0)).unwrap(), 0);
+                        assert_eq!(priority(0, Some(0)).unwrap(), 0);
+                        assert_eq!(priority(0, None).unwrap(), 20);
+                        assert!(!current().1);
+                        assert_eq!(process::process_nice().unwrap(), nice);
+                    })
+                    .unwrap();
+                    OwnQos::require_independent_default().unwrap();
+                })
+                .join()
+                .unwrap();
+            },
+        );
     }
 }

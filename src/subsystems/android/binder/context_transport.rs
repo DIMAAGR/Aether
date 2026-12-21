@@ -562,22 +562,261 @@ fn request_artd(mut control: &UnixStream) -> io::Result<Option<UnixStream>> {
     }
 }
 
-pub(crate) fn supervise(
-    policy: UnixStream,
-    participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
-    readiness: Option<(UnixStream, Readiness)>,
-    property_participants: Vec<(UnixStream, FixturePrincipal)>,
-    mut display: Option<(usize, crate::android::display::PrivateDisplay)>,
-    mut artd: Option<UnixStream>,
-    activity_launch: Option<(UnixStream, Option<UnixStream>)>,
-) -> io::Result<()> {
-    if let Some((index, _)) = &display {
-        if !participants
-            .get(*index)
-            .is_some_and(|(_, role, _)| matches!(role, FixturePrincipal::SystemServer))
+fn validate_activity_roles(
+    roles: impl Iterator<Item = FixturePrincipal> + Clone,
+) -> io::Result<Option<crate::android::admission::AdmittedApp>> {
+    // The reference session cannot coexist with a hosted activity owner.
+    let mut owners = roles.clone().filter_map(|role| match role {
+        FixturePrincipal::HostedActivity(app) => Some(app),
+        _ => None,
+    });
+    if let Some(app) = owners.next() {
+        let mut clients = roles.clone().filter_map(|role| match role {
+            FixturePrincipal::VisualProbe(client) => Some(client),
+            _ => None,
+        });
+        if owners.next().is_some()
+            || clients.next() != Some(app)
+            || clients.next().is_some()
+            || roles.clone().any(|role| {
+                matches!(
+                    role,
+                    FixturePrincipal::SystemServer
+                        | FixturePrincipal::ActivityProbe
+                        | FixturePrincipal::HomeProbe
+                        | FixturePrincipal::SystemUi
+                        | FixturePrincipal::SurfaceFlinger
+                )
+            })
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        return Ok(Some(app));
+    }
+    Ok(None)
+}
+
+/// Select the visual product before any property mutation. Check again
+/// when consuming the display, since revocation can race preparation.
+pub(crate) fn hosted_visual_app(
+    mut roles: impl Iterator<Item = FixturePrincipal> + Clone,
+    mut property_roles: impl Iterator<Item = FixturePrincipal>,
+    display: Option<&(usize, crate::android::display::PrivateDisplay)>,
+    managed_launch: bool,
+) -> io::Result<Option<crate::android::admission::AdmittedApp>> {
+    use FixturePrincipal::{HostedActivity, SystemServer};
+    let Some(app) = validate_activity_roles(roles.clone())? else {
+        return Ok(None);
+    };
+    let (index, grant) = display.ok_or(io::ErrorKind::PermissionDenied)?;
+    if managed_launch
+        || !matches!(roles.nth(*index), Some(HostedActivity(owner)) if owner == app)
+        || grant.windows.as_ref().map(|plan| plan.app) != Some(app)
+        || property_roles.any(|role| matches!(role, SystemServer | HostedActivity(_)))
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    if !grant.active() {
+        return Err(io::ErrorKind::NotConnected.into());
+    }
+    Ok(Some(app))
+}
+
+#[test]
+fn the_activity_endpoint_has_one_client_and_excludes_the_reference() {
+    use FixturePrincipal::*;
+    let mut apps = crate::android::admission::AdmittedApp::all();
+    let app = apps.next().unwrap();
+    let other = VisualProbe(apps.next().unwrap());
+    let host = HostedActivity(app);
+    let client = VisualProbe(app);
+    for denied in [
+        vec![host],
+        vec![host, other],
+        vec![host, client, other],
+        vec![host, host, client],
+        vec![SystemServer, host, client],
+        vec![ActivityProbe, host, client],
+        vec![HomeProbe, host, client],
+        vec![SystemUi, host, client],
+        vec![SurfaceFlinger, host, client],
+    ] {
+        assert!(validate_activity_roles(denied.into_iter()).is_err());
+    }
+    assert_eq!(
+        validate_activity_roles([host, client].into_iter()).unwrap(),
+        Some(app)
+    );
+    assert_eq!(
+        validate_activity_roles([SystemServer, client].into_iter()).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn only_the_matching_live_display_selects_a_hosted_visual_product() {
+    use crate::android::{
+        activity::authority::captured_start, display::DisplayConfiguration,
+        visual_fixture::VisualFixture,
+    };
+    use FixturePrincipal::*;
+    let app = VisualFixture::Counter.app();
+    let host = HostedActivity(app);
+    let roles = [ServiceManager, host, VisualProbe(app)];
+    let check =
+        |display: Option<&(usize, crate::android::display::PrivateDisplay)>, property, managed| {
+            hosted_visual_app(roles.into_iter(), [property].into_iter(), display, managed)
+        };
+    assert!(check(None, ServiceManager, false).is_err());
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let mut display = (1, crate::display::private_display(screen).unwrap());
+    assert!(check(Some(&display), ServiceManager, false).is_err());
+    let mut start = captured_start();
+    start.bind.services.clear();
+    start.prepare_windows(app, &mut display.1, false).unwrap();
+    display.0 = 2;
+    assert!(check(Some(&display), ServiceManager, false).is_err());
+    display.0 = 1;
+    assert!(check(Some(&display), SystemServer, false).is_err());
+    assert!(check(Some(&display), host, false).is_err());
+    assert!(check(Some(&display), ServiceManager, true).is_err());
+    assert_eq!(
+        check(Some(&display), ServiceManager, false).unwrap(),
+        Some(app)
+    );
+    drop(RevokeDisplay(display.1.revocation()));
+    assert_eq!(
+        check(Some(&display), ServiceManager, false)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotConnected
+    );
+    assert_eq!(
+        hosted_visual_app(
+            [ServiceManager, SystemServer, VisualProbe(app)].into_iter(),
+            [SystemServer].into_iter(),
+            None,
+            true
+        )
+        .unwrap(),
+        None
+    );
+}
+
+// The manager or sole hosted client can disappear before attach, when there is
+// no application thread to watch. Wake both consumers even on unwind.
+struct RevokeDisplay(crate::android::display::DisplayRevocation);
+
+impl Drop for RevokeDisplay {
+    fn drop(&mut self) {
+        self.0.revoke();
+    }
+}
+
+/// Subscribers are local to one launch. A missing handshake or a failed
+/// publication drops every sender without announcing readiness.
+pub(crate) struct ManagerChannel {
+    socket: UnixStream,
+    listeners: Vec<std::sync::mpsc::Sender<()>>,
+}
+
+impl ManagerChannel {
+    pub(crate) fn new(socket: UnixStream) -> Self {
+        Self {
+            socket,
+            listeners: Vec::new(),
+        }
+    }
+
+    pub(crate) fn subscribe(&mut self) -> std::sync::mpsc::Receiver<()> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.listeners.push(sender);
+        receiver
+    }
+
+    fn serve(self, publish: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        serve_readiness(self.socket, move || {
+            publish()?;
+            for listener in self.listeners {
+                let _ = listener.send(());
+            }
+            Ok(())
+        })
+    }
+}
+
+#[test]
+fn manager_wakes_launch_and_compositor_only_on_authorized_publication() -> io::Result<()> {
+    use std::sync::mpsc::TryRecvError;
+    for mode in ["cancel", "malformed", "deny", "publish"] {
+        let (mut peer, socket) = UnixStream::pair()?;
+        let mut manager = ManagerChannel::new(socket);
+        let opening = manager.subscribe();
+        let compositor = manager.subscribe();
+        if mode == "cancel" {
+            peer.shutdown(Shutdown::Write)?;
+        } else {
+            peer.write_all(&0x0002_0001u32.to_le_bytes())?;
+            for value in [
+                "servicemanager.ready",
+                if mode == "malformed" { "false" } else { "true" },
+            ] {
+                peer.write_all(&(value.len() as u32).to_le_bytes())?;
+                peer.write_all(value.as_bytes())?;
+            }
+        }
+        let mut attempted = false;
+        manager.serve(|| {
+            attempted = true;
+            assert_eq!(opening.try_recv(), Err(TryRecvError::Empty));
+            if mode == "deny" {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            Ok(())
+        })?;
+        assert_eq!(attempted, matches!(mode, "publish" | "deny"));
+        if mode != "cancel" {
+            let mut status = [0; 4];
+            peer.read_exact(&mut status)?;
+            assert_eq!(status == [0; 4], mode == "publish");
+        }
+        for listener in [opening, compositor] {
+            if mode == "publish" {
+                assert_eq!(listener.try_recv(), Ok(()));
+            }
+            assert_eq!(listener.try_recv(), Err(TryRecvError::Disconnected));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) enum SessionControl {
+    Adapter(UnixStream, Option<UnixStream>),
+    #[cfg(feature = "keystore")]
+    Observe {
+        output: Option<File>,
+        startup: Option<File>,
+        count: bool,
+    },
+}
+
+pub(crate) fn supervise(
+    policy: UnixStream,
+    participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
+    readiness: Option<(ManagerChannel, Readiness)>,
+    property_participants: Vec<(UnixStream, FixturePrincipal)>,
+    mut display: Option<(usize, crate::android::display::PrivateDisplay)>,
+    mut artd: Option<UnixStream>,
+    control: Option<SessionControl>,
+) -> io::Result<()> {
+    let hosted = hosted_visual_app(
+        participants.iter().map(|p| p.1),
+        property_participants.iter().map(|p| p.1),
+        display.as_ref(),
+        matches!(control, Some(SessionControl::Adapter(..))),
+    )?;
+    if hosted.is_some() && readiness.is_none() {
+        return Err(io::ErrorKind::PermissionDenied.into());
     }
     let (mut property_channel, readiness) = match readiness {
         Some((stream, property)) => {
@@ -590,14 +829,67 @@ pub(crate) fn supervise(
         }
         None => (None, None),
     };
-    let mut authority = Authority::new(policy, readiness)?;
-    if let Some((channel, offers)) = activity_launch {
-        authority.activity_launch = Some(channel);
-        authority.package_offers = offers.map(super::offers::PackageOffers::new);
+    let compositor_ready = match (&mut property_channel, hosted) {
+        (Some(manager), Some(_)) => Some(manager.subscribe()),
+        _ => None,
+    };
+    let mut authority = if hosted.is_some() {
+        Authority::direct(policy, readiness)?
+    } else {
+        Authority::new(policy, readiness)?
+    };
+    match control {
+        Some(SessionControl::Adapter(channel, offers)) => {
+            #[cfg(feature = "keystore")]
+            if std::env::var_os("AETHER_STARTUP_MARKS").as_deref() == Some("1".as_ref()) {
+                authority.startup = Some(super::startup::Startup::new(None));
+            }
+            authority.activity_launch = Some(channel);
+            authority.package_offers = offers.map(super::offers::PackageOffers::new);
+        }
+        #[cfg(feature = "keystore")]
+        Some(SessionControl::Observe {
+            output,
+            count,
+            startup,
+        }) => {
+            if hosted.is_none() {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            if let Some(file) = output {
+                authority.observe(file, count);
+            }
+            if let Some(file) = startup {
+                authority.startup = Some(super::startup::Startup::new(Some(file)));
+            }
+        }
+        None => {}
     }
-    if let Some((index, _)) = &display {
-        authority.authorize_display(participants[*index].1)?;
+    if let Some((index, grant)) = &display {
+        let owner = participants
+            .get(*index)
+            .ok_or(io::ErrorKind::PermissionDenied)?
+            .1;
+        if grant.windows.is_some() && !grant.active() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        authority.authorize_display(
+            owner,
+            grant.windows.as_ref().map(|publication| publication.app),
+        )?;
     }
+    // Take the weak revocation before the owner consumes the grant.
+    // A failed local compositor cannot leave the activity blocked on a
+    // display whose input and presentation owner has already returned.
+    let compositor_display = hosted
+        .zip(display.as_ref())
+        .map(|(_, (_, grant))| RevokeDisplay(grant.revocation()));
+    let mut manager_display = hosted
+        .zip(display.as_ref())
+        .map(|(_, (_, grant))| RevokeDisplay(grant.revocation()));
+    let mut visual_client = hosted
+        .zip(display.as_ref())
+        .map(|(app, (_, grant))| (app, RevokeDisplay(grant.revocation())));
     let compositor = if property_channel.is_some() {
         display
             .as_mut()
@@ -615,14 +907,16 @@ pub(crate) fn supervise(
                 } else {
                     None
                 };
-                UnixStream::pair().map(|(server, client)| (display.view(), server, client, preview))
+                let windows = display.windows.take();
+                UnixStream::pair()
+                    .map(|(server, client)| (display.view(), server, client, preview, windows))
             })
             .transpose()?
     } else {
         None
     };
-    std::thread::scope(|scope| {
-        let compositor = compositor.map(|(display, server, client, preview)| {
+    let result: io::Result<()> = std::thread::scope(|scope| {
+        let compositor = compositor.map(|(display, server, client, preview, windows)| {
             let authority = &authority;
             let endpoint = scope.spawn(move || {
                 serve(
@@ -635,11 +929,24 @@ pub(crate) fn supervise(
                 )
             });
             let compositor = scope.spawn(move || {
-                while display.alive() && !authority.manager_is_listening() {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
+                let _display_owner = compositor_display;
+                if let Some(ready) = compositor_ready {
+                    ready.recv().map_err(|_| io::ErrorKind::NotConnected)?;
+                    if display.configuration().is_none() || !authority.manager_is_listening() {
+                        return Err(io::ErrorKind::NotConnected.into());
+                    }
+                } else {
+                    while display.alive() && !authority.manager_is_listening() {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
                 }
                 if display.alive() {
-                    crate::subsystems::android::display::serve(client, display, preview)
+                    crate::subsystems::android::display::serve(
+                        client,
+                        display,
+                        preview,
+                        windows.map(|plan| *plan),
+                    )
                 } else {
                     Ok(())
                 }
@@ -708,7 +1015,16 @@ pub(crate) fn supervise(
                 };
                 let authority = &authority;
                 let property = property_channel.take();
+                let manager_guard = property.as_ref().and_then(|_| manager_display.take());
+                let client = match identity {
+                    FixturePrincipal::VisualProbe(app) => {
+                        visual_client.take_if(|(owner, _)| *owner == app)
+                    }
+                    _ => None,
+                };
                 scope.spawn(move || {
+                    let _client = client;
+                    let _manager = manager_guard;
                     serve(authority, channel, identity, notification, property, grant)
                 })
             })
@@ -732,7 +1048,9 @@ pub(crate) fn supervise(
                 .map_err(|_| io::Error::other("property service worker interrupted"))??;
         }
         Ok(())
-    })
+    });
+    result?;
+    authority.finish_observation()
 }
 
 fn serve(
@@ -740,7 +1058,7 @@ fn serve(
     mut channel: UnixStream,
     identity: FixturePrincipal,
     notification: Option<[OwnedFd; 2]>,
-    property: Option<UnixStream>,
+    property: Option<ManagerChannel>,
     display: Option<crate::android::display::PrivateDisplay>,
 ) -> io::Result<()> {
     let mut pid = [0; 4];
@@ -760,20 +1078,30 @@ fn serve(
     if pid == 0 {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let endpoint = Endpoint::new(pid, identity, notification);
-    // The kernel credits the channel to the process that wrote the handshake.
-    // A PID it does not confirm stays out of reach of lmkd.
-    let membership = match ProcessIdentity::of_peer(channel.as_fd()) {
-        Ok(process) if process.pid() == pid => Some(authority.members.join(process, identity)?),
-        _ => None,
+    // Read the handshake before asking Darwin which process wrote it.
+    let peer = ProcessIdentity::of_peer(channel.as_fd())
+        .ok()
+        .filter(|peer| peer.pid() == pid);
+    let membership = match identity {
+        // Both endpoints run inside this supervisor. Neither owns its PID
+        // in the guest process table or needs a process-exit pipe.
+        FixturePrincipal::HostedActivity(_) | FixturePrincipal::SurfaceFlinger => {
+            if peer.is_none() || pid != std::process::id() {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            None
+        }
+        _ => peer
+            .map(|process| authority.members.join(process, identity))
+            .transpose()?,
     };
+    let endpoint = Endpoint::new(pid, identity, notification);
     let Some(property) = property else {
         return serve_endpoint(authority, &endpoint, channel, display, membership.is_some());
     };
-    let revoke = property.try_clone()?;
+    let revoke = property.socket.try_clone()?;
     std::thread::scope(|scope| {
-        let publisher =
-            scope.spawn(|| serve_readiness(property, || authority.publish_readiness(&endpoint)));
+        let publisher = scope.spawn(|| property.serve(|| authority.publish_readiness(&endpoint)));
         let result = serve_endpoint(authority, &endpoint, channel, display, membership.is_some());
         let _ = revoke.shutdown(Shutdown::Both);
         let publication = publisher
@@ -781,6 +1109,38 @@ fn serve(
             .map_err(|_| io::Error::other("publicador de prontidão interrompido"))?;
         result.and(publication)
     })
+}
+
+#[test]
+fn local_channels_never_replace_or_revoke_a_process_membership() -> io::Result<()> {
+    use crate::android::visual_fixture::VisualFixture;
+    use FixturePrincipal::*;
+    let (channel, _policy) = UnixStream::pair()?;
+    let authority = Authority::new(channel, None)?;
+    let pid = std::process::id();
+    let (mut reader, mut writer) = UnixStream::pair()?;
+    writer.write_all(&[1])?;
+    reader.read_exact(&mut [0])?;
+    let process = ProcessIdentity::of_peer(reader.as_fd())?;
+    let _member = authority.members.join(process, Shell)?;
+    let run = |role, claimed: u32| -> io::Result<()> {
+        let (server, mut client) = UnixStream::pair()?;
+        client.write_all(&claimed.to_le_bytes())?;
+        client.shutdown(Shutdown::Write)?;
+        serve(&authority, server, role, None, None, None)
+    };
+    for role in [HostedActivity(VisualFixture::Counter.app()), SurfaceFlinger] {
+        assert_eq!(
+            run(role, pid + 1).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        run(role, pid)?;
+        assert!(matches!(
+            authority.members.find(pid as i32).unwrap().principal,
+            Shell
+        ));
+    }
+    Ok(())
 }
 
 fn serve_endpoint(
@@ -1127,6 +1487,8 @@ fn serve_endpoint(
                                         settings_read: false,
                                         window_add: false,
                                         allocate_graphics: false,
+                                        lookup: None,
+                                        capture: None,
                                     },
                                     handle,
                                     code,
@@ -1185,6 +1547,7 @@ fn serve_endpoint(
                         eligible_transaction(transactions.last(), transactions.len(), message)
                     })? {
                         Some(Message::Call(mut call)) => {
+                            late_pickup(endpoint, tid, &call);
                             received_slots
                                 .insert(slot, std::mem::take(&mut call.parcel.references));
                             let node = call.target;
@@ -1632,3 +1995,85 @@ fn verify_display_channels() -> io::Result<()> {
     }
     Ok(())
 }
+
+/// A call that waited for a free pool thread past this is reported once, at
+/// pickup, from the broker's own timestamps. No cost on the ordinary path.
+const LATE_PICKUP: std::time::Duration = std::time::Duration::from_millis(100);
+
+fn late_pickup(endpoint: &Endpoint, tid: i64, call: &super::parcel::Incoming) {
+    let waited = call.queued.elapsed();
+    if waited >= LATE_PICKUP {
+        eprintln!(
+            "binder: entrega tardia {} ms para pid={} tid={tid} code={} de pid={} uid={} oneway={}",
+            waited.as_millis(),
+            endpoint.pid,
+            call.code,
+            call.reply.endpoint.pid,
+            call.reply.endpoint.principal.uid(),
+            call.flags & ONE_WAY != 0
+        );
+    }
+}
+
+/// Transport peer for the host client's synchronous callback refusal.
+/// The outer request's buffer must remain untouched throughout.
+#[cfg(test)]
+pub(super) fn reentrant_peer(mut peer: UnixStream, slot: u32, dead: bool) -> io::Result<()> {
+    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut pid = [0; 4];
+    peer.read_exact(&mut pid)?;
+    assert_eq!(u32::from_le_bytes(pid), std::process::id());
+    let mut call = [0; 21];
+    peer.read_exact(&mut call)?;
+    assert_eq!(call[0], CALL);
+    assert!(parcel::read_parcel(&peer, ACCEPT_FDS)?.bytes.is_empty());
+    peer.write_all(&[0])?;
+    let receive = |peer: &mut UnixStream| -> io::Result<()> {
+        let mut request = [0; 13];
+        peer.read_exact(&mut request)?;
+        assert_eq!(request[0], RECEIVE_OR_WAIT);
+        assert_eq!(request[1..9], call[1..9]);
+        assert_eq!(request[9..], slot.to_le_bytes());
+        Ok(())
+    };
+    for code in [11, 12, 0] {
+        receive(&mut peer)?;
+        if code == 0 && dead {
+            return peer.write_all(&[10]);
+        }
+        send_received(
+            &mut peer,
+            &ReceivedParcel {
+                binder: 1,
+                cookie: 1,
+                code,
+                pid: 77,
+                uid: 1000,
+                flags: 0,
+                reply: code == 0,
+                parcel: Parcel::new(vec![0; 4], Vec::new()),
+                security_context: Vec::new(),
+            },
+        )?;
+        let mut free = [0; 5];
+        peer.read_exact(&mut free)?;
+        assert_eq!(free, slot_frame(FREE_BUFFER, slot));
+        peer.write_all(&[0])?;
+        if code != 0 {
+            let mut reply = [0; 21];
+            peer.read_exact(&mut reply)?;
+            assert_eq!(reply[0], REPLY);
+            assert_eq!(reply[1..9], call[1..9]);
+            assert_eq!(reply[9..17], [0; 8]);
+            assert_eq!(reply[17..], parcel::STATUS_CODE.to_le_bytes());
+            let status = parcel::read_parcel(&peer, parcel::STATUS_CODE)?;
+            assert!(status.offsets.is_empty());
+            assert_eq!(status.bytes, (-38i32).to_le_bytes());
+            peer.write_all(&[0])?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

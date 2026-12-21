@@ -13,9 +13,12 @@ pub enum FixturePrincipal {
     Shell,
     ServiceManager,
     SystemServer,
+    /// Host endpoint of the activity and anonymous settings nodes. Never
+    /// selected by an Android worker or by the reference adapter.
+    HostedActivity(crate::android::admission::AdmittedApp),
     SystemUi,
     ActivityProbe,
-    VisualProbe(crate::android::visual_fixture::VisualFixture),
+    VisualProbe(crate::android::admission::AdmittedApp),
     HomeProbe,
     Artd,
     Apexd,
@@ -33,14 +36,19 @@ pub enum FixturePrincipal {
 }
 
 impl FixturePrincipal {
+    const VISUAL_CONTEXT: &'static str = "u:r:untrusted_app:s0:c9,c256,c512,c768";
+    pub(crate) fn matches_visual_context(sid: &[u8]) -> bool {
+        sid.strip_suffix(&[0]) == Some(Self::VISUAL_CONTEXT.as_bytes())
+    }
+
     pub(super) fn context(self) -> &'static str {
         match self {
             Self::Shell => "u:r:shell:s0",
             Self::SystemUi => "u:r:system_app:s0",
-            Self::ActivityProbe | Self::VisualProbe(_) => "u:r:untrusted_app:s0:c9,c256,c512,c768",
+            Self::ActivityProbe | Self::VisualProbe(_) => Self::VISUAL_CONTEXT,
             Self::HomeProbe => "u:r:untrusted_app:s0:c10,c256,c512,c768",
             Self::ServiceManager => "u:r:servicemanager:s0",
-            Self::SystemServer => "u:r:system_server:s0",
+            Self::SystemServer | Self::HostedActivity(_) => "u:r:system_server:s0",
             Self::Artd => "u:r:artd:s0",
             Self::Apexd => "u:r:apexd:s0",
             Self::Installd => "u:r:installd:s0",
@@ -57,13 +65,14 @@ impl FixturePrincipal {
         }
     }
 
-    pub(super) fn uid(self) -> u32 {
+    pub(crate) fn uid(self) -> u32 {
         match self {
             Self::Shell => 2000,
             Self::ActivityProbe | Self::VisualProbe(_) => 10009,
             Self::HomeProbe => 10010,
             Self::ServiceManager
             | Self::SystemServer
+            | Self::HostedActivity(_)
             | Self::SystemUi
             | Self::Health
             | Self::GraphicsAllocator => 1000,
@@ -86,6 +95,7 @@ impl FixturePrincipal {
             Self::HomeProbe => "dev.aether.home",
             Self::ServiceManager => "servicemanager",
             Self::SystemServer => "system_server",
+            Self::HostedActivity(_) => "quickcore_activity",
             Self::Artd => "artd",
             Self::Apexd => "apexd",
             Self::Installd => "installd",
@@ -107,6 +117,7 @@ impl FixturePrincipal {
         matches!(
             self,
             Self::Netd
+                | Self::HostedActivity(_)
                 | Self::Gatekeeper
                 | Self::Keystore
                 | Self::AudioServer
@@ -145,7 +156,11 @@ impl Policy {
     }
 
     pub(super) fn manage_display(&mut self, principal: FixturePrincipal) -> std::io::Result<bool> {
-        if !matches!(principal, FixturePrincipal::SystemServer) || principal.uid() != 1000 {
+        if !matches!(
+            principal,
+            FixturePrincipal::SystemServer | FixturePrincipal::HostedActivity(_)
+        ) || principal.uid() != 1000
+        {
             return Ok(false);
         }
         let caller = principal.context();

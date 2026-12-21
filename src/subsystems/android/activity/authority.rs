@@ -1,0 +1,1544 @@
+//! The activity authority as a host Binder service (AET-169 G9.4–G9.6,
+//! G9.8): `activity`, `activity_task` and the `IActivityClientController`
+//! node, for one admitted app with one foreground activity, in the order the r1
+//! reference drives them.
+//!
+//! - `attachApplication` from the process the composition started binds it:
+//!   `bindApplication`, then `setProcessState(CACHED_EMPTY)`.
+//! - `finishAttachApplication` starts the activity: launch and resume, top
+//!   resumed, then `setProcessState(TOP)`.
+//! - [`ActivityAuthority::finish`] ends it: top resumed lost and pause;
+//!   `activityPaused` brings the destroy.
+//!
+//! Calls from another process, out of order or naming another activity are
+//! refused. What the authority cannot answer faithfully is refused with
+//! `UnsupportedOperationException` and logged as `unanswered`.
+use super::{
+    bind::{self, BindApplication},
+    configuration::Configuration,
+    intent::Intent,
+    transaction::{self, ActivityWindowInfo, Item, LaunchActivity, Token},
+};
+use crate::platforms::fd_events::{pipe, read_marker, write_marker};
+use crate::subsystems::android::{
+    admission::AdmittedApp,
+    binder::{
+        Domain, FixturePrincipal, Parcel, STATUS_CODE,
+        host_service::{
+            Call, HeldHandle, HostEvent, HostService, NODE, Service, Stability, push_binder,
+        },
+        wire::{Binder, Reader, Writer},
+    },
+    display::display_manager::DisplayManager,
+    facades::{self, Facades},
+    package::{
+        Manifest, app_info,
+        parcel_info::{ActivityInfo, ApplicationInfo, ProviderInfo},
+    },
+    permissions::Permissions,
+    settings::SettingsAuthority,
+};
+use std::{
+    fs::File,
+    io,
+    os::fd::{AsFd, OwnedFd},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+pub(crate) const ACTIVITY_MANAGER: &str = "android.app.IActivityManager";
+pub(crate) const ACTIVITY_TASK_MANAGER: &str = "android.app.IActivityTaskManager";
+pub(crate) const CLIENT_CONTROLLER: &str = "android.app.IActivityClientController";
+/// The nodes this authority exports.
+pub(crate) const ACTIVITY_MANAGER_NODE: u64 = NODE;
+pub(crate) const ACTIVITY_TASK_MANAGER_NODE: u64 = 2;
+pub(crate) const CONTROLLER_NODE: u64 = 3;
+pub(crate) const ACTIVITY_TOKEN: u64 = 4;
+// Private notification on the activity token, never on IActivityManager.
+pub(crate) const WINDOW_DRAWN: u32 = u32::from_be_bytes(*b"_AWD");
+const ASSIST_TOKEN: u64 = 5;
+const SHAREABLE_TOKEN: u64 = 6;
+const CALLER_INFO_TOKEN: u64 = 7;
+/// The `ContentProviderConnection` of the settings provider: a plain
+/// binder the app keeps but, with `noReleaseNeeded`, never calls.
+const CONNECTION_NODE: u64 = 8;
+/// Anonymous IContentProvider returned to this process by activity 30.
+pub(crate) const SETTINGS_NODE: u64 = CONNECTION_NODE + 1;
+/// Private death anchor for the internal CE lease, never published by name.
+pub(crate) const STORAGE_LISTENER_NODE: u64 = SETTINGS_NODE + 1;
+const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
+const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
+const USER_NODE: u64 = PACKAGE_NODE + 1;
+const MOUNT_NODE: u64 = USER_NODE + 1;
+// Each new Activity gets four fresh nodes below the service range.
+pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
+mod handoff;
+mod storage;
+
+const USER_MANAGER: &str = "android.os.IUserManager";
+// IUserManager.aidl r1, ContextImpl.getSharedPreferences.
+const IS_USER_UNLOCKING_OR_UNLOCKED: u32 = 77;
+
+// IActivityManager.
+pub(crate) const PUBLISH_CONTENT_PROVIDERS: u32 = 31;
+pub(crate) const ATTACH_APPLICATION: u32 = 25;
+pub(crate) const FINISH_ATTACH_APPLICATION: u32 = 26;
+const GET_CONTENT_PROVIDER: u32 = 30;
+const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
+// IActivityTaskManager.
+const START_ACTIVITY: u32 = 1;
+const GET_ACTIVITY_CLIENT_CONTROLLER: u32 = 17;
+// IActivityClientController.
+const ACTIVITY_IDLE: u32 = 1;
+const ACTIVITY_RESUMED: u32 = 2;
+const ACTIVITY_TOP_RESUMED_STATE_LOST: u32 = 4;
+const ACTIVITY_PAUSED: u32 = 5;
+const ACTIVITY_STOPPED: u32 = 6;
+const ACTIVITY_DESTROYED: u32 = 7;
+const REPORT_SIZE_CONFIGURATIONS: u32 = 10;
+const FINISH_ACTIVITY: u32 = 15;
+const GET_DISPLAY_ID: u32 = 21;
+const SET_TASK_DESCRIPTION: u32 = 46;
+// IApplicationThread.
+const SET_PROCESS_STATE: u32 = 41;
+const SCHEDULE_ENTER_ANIMATION_COMPLETE: u32 = 44;
+/// `ActivityManager.PROCESS_STATE_*`.
+const PROCESS_STATE_TOP: i32 = 2;
+const PROCESS_STATE_CACHED_EMPTY: i32 = 19;
+
+const PING: u32 = 0x5f50_4e47;
+const INTERFACE: u32 = 0x5f4e_5446;
+const UNKNOWN_TRANSACTION: i32 = -74;
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_STATE: i32 = -5;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowChange {
+    Replace,
+    Push,
+    Pop,
+}
+
+/// What the authority needs from the app's process.
+pub(crate) trait App {
+    /// Keep its `IApplicationThread` past the call and learn of its death.
+    fn watch(&self, handle: u32) -> io::Result<()>;
+    /// Release a watched binder. Acknowledge death only on its notification.
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()>;
+    /// Only the endpoint that published the window service can replace this token.
+    fn change_activity(
+        &self,
+        _change: WindowChange,
+        _window: Option<&HeldHandle<'_>>,
+        _old: u64,
+        _new: u64,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Call it without waiting.
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()>;
+}
+
+impl App for HostService {
+    fn change_activity(
+        &self,
+        change: WindowChange,
+        window: Option<&HeldHandle<'_>>,
+        old: u64,
+        new: u64,
+    ) -> io::Result<()> {
+        use crate::android::display::window_manager::{
+            OFFER_DESCRIPTOR, POP_ACTIVITY, PUSH_ACTIVITY, REPLACE_ACTIVITY,
+        };
+        let window = window.ok_or(io::ErrorKind::NotConnected)?;
+        let mut request = Writer::default();
+        let mut objects = Vec::new();
+        request.interface(OFFER_DESCRIPTOR);
+        push_binder(&mut request, &mut objects, old);
+        push_binder(&mut request, &mut objects, new);
+        self.call_void(
+            window,
+            match change {
+                WindowChange::Replace => REPLACE_ACTIVITY,
+                WindowChange::Push => PUSH_ACTIVITY,
+                WindowChange::Pop => POP_ACTIVITY,
+            },
+            &Parcel::new(request.bytes, objects),
+        )
+    }
+
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        HostService::watch(self, handle, handle.into())
+    }
+
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        HostService::forget(self, handle, handle.into(), died)
+    }
+
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        self.notify_parcel(handle, code, parcel)
+    }
+}
+
+/// The listener and the published activity live on the same private
+/// Binder endpoint. Neither the endpoint nor the CE lease is replaceable.
+pub(crate) struct VisualHost {
+    app: AdmittedApp,
+    service: HostService,
+    storage: crate::android::vold::InternalStorage,
+}
+
+impl VisualHost {
+    pub(crate) fn prepare(
+        app: AdmittedApp,
+        channel: std::os::unix::net::UnixStream,
+        storage: std::os::unix::net::UnixStream,
+    ) -> io::Result<Self> {
+        let domain = Domain::remote(channel, FixturePrincipal::HostedActivity(app))?;
+        let service = HostService::connect(domain)?;
+        let storage = crate::android::vold::InternalStorage::prepare(&service, storage)?;
+        Ok(Self {
+            app,
+            service,
+            storage,
+        })
+    }
+
+    pub(crate) fn check(&self) -> io::Result<()> {
+        self.storage.check()
+    }
+}
+
+/// The process the composition asked the zygote for, and what it will run.
+pub(crate) struct Start {
+    pub(crate) profile: Option<facades::Profile>,
+    pub(crate) packages: Option<crate::android::package::authority::PackageAuthority>,
+    pub(crate) uid: u32,
+    pub(crate) pid: u32,
+    pub(crate) start_seq: i64,
+    pub(crate) bind: BindApplication,
+    /// The serialized system font map and its size.
+    pub(crate) font_map: Option<(Arc<File>, u64)>,
+    display: Option<(crate::android::display::DisplayView, Arc<File>)>,
+    pub(crate) compositor_registered: Option<std::sync::mpsc::Receiver<()>>,
+    /// The launch item; the authority sets its tokens.
+    pub(crate) launch: LaunchActivity,
+    /// The settings provider (G8): its `ProviderInfo` from the image and
+    /// the sole owner of its table and generation region.
+    pub(crate) settings: Option<(ProviderInfo, SettingsAuthority)>,
+    permissions: Permissions,
+}
+
+/// The broker can own a display before installd authorizes a PID.
+/// The weak view cannot extend the display's lifetime.
+pub(crate) struct WindowReservation {
+    app: AdmittedApp,
+    view: crate::android::display::DisplayView,
+    plan: std::sync::mpsc::SyncSender<Box<crate::android::display::window_manager::HostedWindows>>,
+    ready: std::sync::mpsc::Receiver<()>,
+}
+
+impl WindowReservation {
+    pub(crate) fn configuration(
+        &self,
+    ) -> io::Result<crate::android::display::DisplayConfiguration> {
+        self.view
+            .configuration()
+            .ok_or(io::ErrorKind::NotConnected.into())
+    }
+
+    pub(crate) fn reserve(
+        app: AdmittedApp,
+        display: &mut crate::android::display::PrivateDisplay,
+    ) -> io::Result<Self> {
+        if display.windows.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        if !display.active() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        let (registered, ready) = std::sync::mpsc::sync_channel(1);
+        let (plan, receiver) = std::sync::mpsc::sync_channel(1);
+        display.windows = Some(Box::new(crate::android::display::WindowPublication {
+            app,
+            plan: receiver,
+            registered,
+        }));
+        Ok(Self {
+            app,
+            view: display.view(),
+            plan,
+            ready,
+        })
+    }
+}
+
+impl Start {
+    /// Information available before spawning the app or issuing endpoints.
+    pub(crate) fn check_visual(
+        app: AdmittedApp,
+        bind: &BindApplication,
+        launch: &LaunchActivity,
+        provider: &ProviderInfo,
+        permissions: &Permissions,
+    ) -> io::Result<()> {
+        let uid = FixturePrincipal::VisualProbe(app).uid();
+        if !bind.services.is_empty() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if bind.package_name != app.package()
+            || !valid_application(uid, bind, launch)
+            || !permissions.installed_for(uid, app.package())
+            || bind.info.target_sdk_version != i32::from(app.target_sdk())
+            || launch.info.component.application.target_sdk_version != bind.info.target_sdk_version
+            || launch.info.component.item.name.as_deref() != Some(app.launcher())
+            || !launch.info.component.enabled
+            || !launch.info.component.exported
+            || provider.authority.as_deref() != Some("settings")
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
+    /// Hosted visual worker with the pinned preinstalled font assets. r1
+    /// Typeface.setSystemFontMap(null) constructs the map in the app. Do
+    /// not import a reference FD or Binder handles from another domain.
+    pub(crate) fn visual(
+        app: AdmittedApp,
+        pid: u32,
+        sequence: u64,
+        bind: BindApplication,
+        launch: LaunchActivity,
+        settings: (ProviderInfo, SettingsAuthority),
+        permissions: Permissions,
+    ) -> io::Result<Self> {
+        let start_seq = i64::try_from(sequence).map_err(|_| io::ErrorKind::InvalidInput)?;
+        if start_seq == 0 || pid == 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Self::check_visual(app, &bind, &launch, &settings.0, &permissions)?;
+        let start = Self {
+            uid: FixturePrincipal::VisualProbe(app).uid(),
+            pid,
+            start_seq,
+            bind,
+            launch,
+            profile: None,
+            packages: None,
+            font_map: None,
+            display: None,
+            compositor_registered: None,
+            settings: Some(settings),
+            permissions,
+        };
+        start.host_principal(app)?;
+        Ok(start)
+    }
+
+    /// Both sides of the private channel are assigned by the supervisor.
+    /// No worker-supplied role or service name is accepted here.
+    pub(crate) fn host_principal(&self, app: AdmittedApp) -> io::Result<FixturePrincipal> {
+        if !self.valid_target()
+            || !self.permissions.installed_for(self.uid, app.package())
+            || self.bind.package_name != app.package()
+            || self.uid != FixturePrincipal::VisualProbe(app).uid()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(FixturePrincipal::HostedActivity(app))
+    }
+
+    fn check_window_start(&self) -> io::Result<()> {
+        if !self.valid_target() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if self.bind.services.iter().any(|(name, _)| name == "window") {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        Ok(())
+    }
+
+    /// Convenience for fixtures that already have the process at reservation.
+    #[cfg(test)]
+    pub(crate) fn prepare_windows(
+        &mut self,
+        app: AdmittedApp,
+        display: &mut crate::android::display::PrivateDisplay,
+        animations_disabled: bool,
+    ) -> io::Result<()> {
+        let reservation = WindowReservation::reserve(app, display)?;
+        self.bind_windows(reservation, animations_disabled)
+            .inspect_err(|_| {
+                display.windows = None;
+            })
+    }
+
+    pub(crate) fn bind_windows(
+        &mut self,
+        reservation: WindowReservation,
+        animations_disabled: bool,
+    ) -> io::Result<()> {
+        self.check_window_start()?;
+        self.host_principal(reservation.app)?;
+        if self.display.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let configuration = reservation.configuration()?;
+        let disconnect = reservation.view.disconnect_reader()?;
+        // WindowManagerService.getCurrentAnimatorScale and WindowManager.fixScale.
+        // The session supplies the effective power policy, never an app value.
+        let animator_scale = if animations_disabled {
+            0.0
+        } else {
+            let (_, settings) = self.settings.as_ref().ok_or(io::ErrorKind::NotConnected)?;
+            settings.animator_duration_scale()?.clamp(0., 20.).abs()
+        };
+        let windows = crate::android::display::window_manager::HostedWindows::prepare(
+            self,
+            configuration,
+            animator_scale,
+        )?;
+        // Capacity one, sole sender consumed here. No waiting for the
+        // compositor on the worker's admission path.
+        reservation
+            .plan
+            .try_send(Box::new(windows))
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        self.display = Some((reservation.view, disconnect));
+        self.compositor_registered = Some(reservation.ready);
+        Ok(())
+    }
+
+    fn check_display(&self) -> io::Result<()> {
+        if self
+            .display
+            .as_ref()
+            .is_some_and(|(view, _)| view.configuration().is_none())
+        {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        Ok(())
+    }
+
+    fn wait_for_compositor(&mut self, timeout: Duration) -> io::Result<()> {
+        use std::sync::mpsc::RecvTimeoutError;
+        self.compositor_registered
+            .take()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .recv_timeout(timeout)
+            .map_err(|error| match error {
+                RecvTimeoutError::Disconnected => io::ErrorKind::BrokenPipe.into(),
+                RecvTimeoutError::Timeout => io::ErrorKind::TimedOut.into(),
+            })
+    }
+
+    /// Run on the activity endpoint's thread. The supervisor owns the
+    /// worker and receives the stop capability only after all publications.
+    pub(crate) fn serve_visual(
+        self,
+        connect: impl FnOnce() -> io::Result<VisualHost>,
+        app: AdmittedApp,
+        compositor_timeout: Duration,
+        drain_timeout: Duration,
+        ready: impl FnOnce(FinishRequest) -> io::Result<()>,
+    ) -> io::Result<DrainedActivity> {
+        if compositor_timeout.is_zero() || drain_timeout.is_zero() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.check_window_start()?;
+        if self.compositor_registered.is_none() || self.settings.is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        self.check_display()?;
+        let profile = self.profile.ok_or(io::ErrorKind::NotConnected)?;
+        if self.packages.is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        let host = self.register(connect, app)?;
+        let mut owner = ActivityAuthority::new(&host.service, self);
+        owner.storage = Some(&host.storage);
+        let finish = owner.arm_finish(drain_timeout)?;
+        owner.publish_window(compositor_timeout)?;
+        owner.offer_display()?;
+        host.service
+            .add_service("package", PACKAGE_NODE, Stability::System, 0x1000)?;
+        owner
+            .start
+            .bind
+            .services
+            .push(("package".into(), Binder::Local(PACKAGE_NODE)));
+        host.service
+            .add_service("display", DISPLAY_NODE, Stability::System, 0x1000)?;
+        // The CE grant is already held for this app. Offer the local node
+        // in the ordinary service cache without starting a user controller.
+        for (name, node) in [("user", USER_NODE)].into_iter().chain(profile.offers()) {
+            host.service
+                .add_service(name, node, Stability::System, 0x1000)?;
+            owner
+                .start
+                .bind
+                .services
+                .push((name.into(), Binder::Local(node)));
+        }
+        // StorageManager uses the bound process cache. The private node
+        // needs neither a global registration nor another storage owner.
+        owner
+            .start
+            .bind
+            .services
+            .push(("mount".into(), Binder::Local(MOUNT_NODE)));
+        owner.start.check_display()?;
+        host.check()?;
+        ready(finish)?;
+        let drained = owner.run_until_destroyed()?;
+        host.check()?;
+        Ok(drained)
+    }
+
+    fn register(
+        &self,
+        connect: impl FnOnce() -> io::Result<VisualHost>,
+        app: AdmittedApp,
+    ) -> io::Result<VisualHost> {
+        self.host_principal(app)?;
+        let host = connect()?;
+        if host.app != app {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        host.check()?;
+        host.service
+            .add_service("activity", ACTIVITY_MANAGER_NODE, Stability::System, 0x1000)?;
+        host.service.add_service(
+            "activity_task",
+            ACTIVITY_TASK_MANAGER_NODE,
+            Stability::System,
+            0x1000,
+        )?;
+        Ok(host)
+    }
+
+    pub(crate) fn valid_target(&self) -> bool {
+        self.pid != 0 && valid_application(self.uid, &self.bind, &self.launch)
+    }
+}
+
+// This profile has no isolated or SDK sandbox process. Check the application
+// before acquiring a PID as well as when serving the live process.
+fn valid_application(uid: u32, bind: &BindApplication, launch: &LaunchActivity) -> bool {
+    let component = &launch.info.component;
+    let same_target = launch
+        .intent
+        .component
+        .as_ref()
+        .is_some_and(|(pkg, class)| {
+            pkg == &bind.package_name
+                && !class.is_empty()
+                && component.item.name.as_ref() == Some(class)
+        });
+    app_info::APPLICATION_UIDS.contains(&uid)
+        && u32::try_from(bind.info.uid).ok() == Some(uid)
+        && bind.info.item.package_name.as_deref() == Some(&bind.package_name)
+        && component.application.uid == bind.info.uid
+        && component.application.item.package_name == bind.info.item.package_name
+        && component.item.package_name == bind.info.item.package_name
+        && same_target
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Starting,
+    Attached,
+    Resumed,
+    Pausing,
+    Destroying,
+    Destroyed,
+    Lost,
+}
+
+/// Issued only by a completed activity drain. The supervisor still owns
+/// the unreaped child and must independently validate its exit status.
+pub(crate) struct DrainedActivity {
+    pid: u32,
+    sequence: i64,
+}
+
+impl DrainedActivity {
+    pub(crate) fn matches(&self, pid: u32, sequence: u64) -> bool {
+        self.pid == pid && self.sequence > 0 && u64::try_from(self.sequence) == Ok(sequence)
+    }
+}
+
+/// One private writer per launch. Keep it until the activity has drained.
+/// Dropping it early cancels the operation, including during a pause.
+pub(crate) struct FinishRequest {
+    writer: OwnedFd,
+    pid: u32,
+    requested: bool,
+}
+
+impl FinishRequest {
+    pub(crate) fn request(&mut self, pid: u32) -> io::Result<()> {
+        if pid != self.pid || self.requested {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        write_marker(self.writer.as_fd())?;
+        self.requested = true;
+        Ok(())
+    }
+}
+
+struct Drain {
+    reader: OwnedFd,
+    timeout: Duration,
+    deadline: Option<Instant>,
+}
+
+pub(crate) struct ActivityAuthority<'a, A: App> {
+    app: &'a A,
+    start: Start,
+    state: State,
+    thread: Option<u32>,
+    handoff: handoff::Handoff,
+    next_token: u64,
+    window_drawn: bool,
+    // Only the attached process can acquire this noReleaseNeeded holder.
+    settings_issued: bool,
+    provider_published: bool,
+    storage: Option<&'a crate::android::vold::InternalStorage>,
+    drain: Option<Drain>,
+    // The app receives the translated node in bindApplication.
+    facades: Option<Facades<'a, A>>,
+    display: Option<DisplayManager<'a, A>>,
+    window: Option<HeldHandle<'a>>,
+}
+
+enum Refusal {
+    Exception(i32, String),
+}
+
+fn malformed(_: io::Error) -> Refusal {
+    Refusal::Exception(EX_BAD_PARCELABLE, "malformed request".into())
+}
+
+fn unanswered(reason: impl Into<String>) -> Refusal {
+    Refusal::Exception(EX_UNSUPPORTED_OPERATION, reason.into())
+}
+
+fn out_of_order(state: State) -> Refusal {
+    Refusal::Exception(EX_ILLEGAL_STATE, format!("activity is {state:?}"))
+}
+
+fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
+    if request.is_empty() {
+        Ok(())
+    } else {
+        Err(malformed(io::ErrorKind::InvalidData.into()))
+    }
+}
+
+impl ActivityAuthority<'_, HostService> {
+    /// A transport disconnect also ends the Binder loop. Only the matching
+    /// destroy acknowledgement makes the activity drain successful.
+    pub(crate) fn run_until_destroyed(mut self) -> io::Result<DrainedActivity> {
+        if self.drain.is_none() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let service = self.app;
+        let result = service.run(&mut self);
+        let drained = self.drained();
+        result.and(drained)
+    }
+
+    pub(crate) fn publish_window(&mut self, timeout: Duration) -> io::Result<()> {
+        if self.state != State::Starting {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.start.check_window_start()?;
+        self.start.wait_for_compositor(timeout)?;
+        self.start.check_display()?;
+        let window = crate::android::display::window_manager::publish(self.app)?;
+        self.start
+            .bind
+            .services
+            .push(("window".into(), Binder::Handle(window.handle())));
+        self.window = Some(window);
+        Ok(())
+    }
+}
+
+impl<'a, A: App> ActivityAuthority<'a, A> {
+    pub(crate) fn new(app: &'a A, start: Start) -> Self {
+        Self {
+            app,
+            start,
+            state: State::Starting,
+            thread: None,
+            handoff: Default::default(),
+            next_token: handoff::NEXT + 4,
+            window_drawn: false,
+            settings_issued: false,
+            provider_published: false,
+            drain: None,
+            storage: None,
+            display: None,
+            facades: None,
+            window: None,
+        }
+    }
+
+    // The already reserved display serves this process only. Keep the
+    // callback list empty until the client registers its first listener.
+    fn offer_display(&mut self) -> io::Result<()> {
+        if self.state != State::Starting
+            || self.display.is_some()
+            || self
+                .start
+                .bind
+                .services
+                .iter()
+                .any(|(name, _)| name == "display")
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let config = self
+            .start
+            .display
+            .as_ref()
+            .and_then(|(view, _)| view.configuration())
+            .ok_or(io::ErrorKind::NotConnected)?;
+        if let Some(profile) = self.start.profile {
+            self.facades = Some(Facades::new(self.app, config.density_dpi(), profile));
+        }
+        self.display = Some(DisplayManager::new(self.app, config));
+        self.start
+            .bind
+            .services
+            .push(("display".into(), Binder::Local(DISPLAY_NODE)));
+        Ok(())
+    }
+
+    pub(crate) fn arm_finish(&mut self, timeout: Duration) -> io::Result<FinishRequest> {
+        if self.state != State::Starting
+            || self.drain.is_some()
+            || timeout.is_zero()
+            || !self.start.valid_target()
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let [reader, writer] = pipe(true)?;
+        self.drain = Some(Drain {
+            reader,
+            timeout,
+            deadline: None,
+        });
+        Ok(FinishRequest {
+            writer,
+            pid: self.start.pid,
+            requested: false,
+        })
+    }
+
+    fn session_client(&self, call: &Call<'_>) -> bool {
+        self.active()
+            && self.start.check_display().is_ok()
+            && call.pid == self.start.pid
+            && call.uid == self.start.uid
+    }
+
+    // Binder strips the sender PID on one-way transactions. These nodes
+    // request the sender SID and belong to one private visual domain.
+    fn session_notification(&self, call: &Call<'_>) -> bool {
+        self.active()
+            && self.start.check_display().is_ok()
+            && call.pid == 0
+            && call.uid == self.start.uid
+            && FixturePrincipal::matches_visual_context(call.security_context)
+    }
+
+    fn release_thread(&mut self, died: bool) -> io::Result<()> {
+        if let Some(thread) = self.thread.take() {
+            self.app.forget(thread, died)?;
+        }
+        Ok(())
+    }
+
+    // Transport EOF alone never certifies an orderly activity drain.
+    fn drained(mut self) -> io::Result<DrainedActivity> {
+        let callbacks = self
+            .display
+            .as_mut()
+            .map(DisplayManager::release)
+            .transpose();
+        let clients = self.facades.as_mut().map(Facades::release).transpose();
+        self.release_thread(false)?;
+        callbacks?;
+        clients?;
+        if self.state != State::Destroyed {
+            self.state = State::Lost;
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        Ok(DrainedActivity {
+            pid: self.start.pid,
+            sequence: self.start.start_seq,
+        })
+    }
+
+    fn send(&mut self, code: u32, parcel: Parcel) -> Result<(), Refusal> {
+        let Some(thread) = self.thread else {
+            self.state = State::Lost;
+            return Err(out_of_order(self.state));
+        };
+        self.app.send(thread, code, parcel).map_err(|error| {
+            self.state = State::Lost;
+            eprintln!("activity-authority: send code={code} failed: {error}");
+            Refusal::Exception(EX_ILLEGAL_STATE, "application thread unavailable".into())
+        })
+    }
+
+    fn set_process_state(&mut self, state: i32) -> Result<(), Refusal> {
+        let mut writer = Writer::default();
+        writer.interface(bind::DESCRIPTOR).i32(state);
+        self.send(SET_PROCESS_STATE, Parcel::new(writer.bytes, Vec::new()))
+    }
+
+    fn schedule(&mut self, items: &[Item]) -> Result<(), Refusal> {
+        let (bytes, offsets) = transaction::schedule(items);
+        self.send(
+            transaction::SCHEDULE_TRANSACTION,
+            Parcel::new(bytes, offsets),
+        )
+    }
+
+    fn token(&self) -> Token {
+        Token::Node(self.handoff.node())
+    }
+
+    /// The process has its thread: bind it.
+    fn attach(&mut self, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let thread = request.handle().map_err(malformed)?;
+        let seq = request.i64().map_err(malformed)?;
+        finish(request)?;
+        if self.state != State::Starting {
+            return Err(out_of_order(self.state));
+        }
+        if thread == 0 || seq != self.start.start_seq {
+            return Err(Refusal::Exception(EX_SECURITY, "unknown start".into()));
+        }
+        let bind = &self.start.bind;
+        if !self.start.valid_target() {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "invalid binding identity".into(),
+            ));
+        }
+        let parcel = bind
+            .parcel(self.start.font_map.as_ref())
+            .map_err(|error| unanswered(format!("bindApplication: {error}")))?;
+        self.app
+            .watch(thread)
+            .map_err(|_| Refusal::Exception(EX_ILLEGAL_STATE, "thread unavailable".into()))?;
+        self.thread = Some(thread);
+        self.state = State::Attached;
+        // The outbound parcel now owns the reference through delivery.
+        self.start.font_map = None;
+        let sent = self.send(bind::BIND_APPLICATION, parcel);
+        // Keep the published endpoint for the lifetime of this task.
+        // A later name lookup could resolve a different publisher.
+        if self.window.is_some() {
+            self.start
+                .bind
+                .services
+                .retain(|(name, _)| name != "window");
+        }
+        sent?;
+        self.set_process_state(PROCESS_STATE_CACHED_EMPTY)
+    }
+
+    fn launch_items(launch: Box<LaunchActivity>, token: Token) -> [Item; 2] {
+        [
+            Item::Launch(launch),
+            Item::Resume {
+                token,
+                proc_state: -1,
+                update_proc_state: false,
+                forward: true,
+                send_compat_fake_focus: false,
+            },
+        ]
+    }
+
+    /// `ActivityTaskSupervisor.realStartActivityLocked` for the one activity.
+    fn launch(&mut self) -> Result<(), Refusal> {
+        let offset = self.handoff.node() - ACTIVITY_TOKEN;
+        let extras = self.start.launch.intent.extras.take();
+        let mut launch = self.start.launch.clone();
+        launch.intent.extras = extras;
+        launch.token = self.token();
+        launch.assist_token = Token::Node(ASSIST_TOKEN + offset);
+        launch.shareable_activity_token = Token::Node(SHAREABLE_TOKEN + offset);
+        launch.initial_caller_info_access_token = Token::Node(CALLER_INFO_TOKEN + offset);
+        launch.activity_client_controller = Token::Null;
+        launch.task_fragment_token = Token::Null;
+        self.schedule(&Self::launch_items(Box::new(launch), self.token()))?;
+        self.schedule(&[Item::TopResumedChange {
+            token: self.token(),
+            on_top: true,
+        }])?;
+        if offset == 0 {
+            self.set_process_state(PROCESS_STATE_TOP)?;
+        }
+        self.state = State::Resumed;
+        Ok(())
+    }
+
+    /// The activity's window drew its first frame, as the session
+    /// authority reports it (G9.9.3b). Without shell transitions, r1 tells
+    /// the app twice that its enter animation is complete: when the token
+    /// becomes visible with no entrance animation, and when the legacy app
+    /// transition finishes.
+    pub(crate) fn window_drawn(&mut self, pid: u32) {
+        if pid != self.start.pid || self.state != State::Resumed || self.window_drawn {
+            return;
+        }
+        self.window_drawn = true;
+        if self.stop_covered().is_err() {
+            return;
+        }
+        for _ in 0..2 {
+            let mut writer = Writer::default();
+            let mut offsets = Vec::new();
+            writer.interface(bind::DESCRIPTOR);
+            push_binder(&mut writer, &mut offsets, self.handoff.node());
+            if self
+                .send(
+                    SCHEDULE_ENTER_ANIMATION_COMPLETE,
+                    Parcel::new(writer.bytes, offsets),
+                )
+                .is_err()
+            {
+                return;
+            }
+        }
+    }
+
+    /// The session ends: the activity loses the top and pauses as finishing.
+    pub(crate) fn finish(&mut self) -> io::Result<()> {
+        if self.state != State::Resumed {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.window = None;
+        self.pause(true)
+            .map_err(|_| io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn pause(&mut self, finishing: bool) -> Result<(), Refusal> {
+        self.state = State::Pausing;
+        self.schedule(&[
+            Item::TopResumedChange {
+                token: self.token(),
+                on_top: false,
+            },
+            Item::Pause {
+                token: self.token(),
+                finished: finishing,
+                user_leaving: !finishing,
+                dont_report: false,
+                auto_entering_pip: false,
+            },
+        ])
+    }
+
+    /// `getContentProvider` for the one provider this regime serves.
+    fn content_provider(
+        &mut self,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+        offsets: &mut Vec<u64>,
+    ) -> Result<(), Refusal> {
+        let caller = request.handle().map_err(malformed)?;
+        let package = request.string().map_err(malformed)?;
+        let name = request.string().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        let _stable = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if Some(caller) != self.thread || package != self.start.bind.package_name {
+            return Err(Refusal::Exception(EX_SECURITY, "caller".into()));
+        }
+        let Some((info, _)) = &self.start.settings else {
+            return Err(unanswered("no settings provider"));
+        };
+        if info.authority.as_deref() != Some(name.as_str()) || user != 0 {
+            return Err(unanswered(format!("provider {name} user {user}")));
+        }
+        reply.i32(1);
+        info.write_to(reply);
+        push_binder(reply, offsets, SETTINGS_NODE);
+        push_binder(reply, offsets, CONNECTION_NODE);
+        // noReleaseNeeded: the provider lives as long as the environment.
+        reply.i32(1).i32(0);
+        self.settings_issued = true;
+        Ok(())
+    }
+
+    fn activity(&self, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        match request.nullable_local_binder().map_err(malformed)? {
+            Some(node) if node == self.handoff.node() => Ok(()),
+            _ => Err(Refusal::Exception(EX_SECURITY, "unknown activity".into())),
+        }
+    }
+
+    // A private provider has no external consumers. The app owns its
+    // Binder and lifecycle. Do not keep the incoming handle after the call.
+    fn publish_provider(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        if self.state != State::Attached || self.provider_published {
+            return Err(out_of_order(self.state));
+        }
+        let provider = self
+            .start
+            .bind
+            .provider
+            .as_ref()
+            .ok_or_else(|| unanswered("no provider selected for this process"))?;
+        let denied = || Refusal::Exception(EX_SECURITY, "unexpected provider publication".into());
+        if !FixturePrincipal::matches_visual_context(call.security_context) {
+            return Err(denied());
+        }
+        let caller_offset = request.position();
+        let caller = request.handle().map_err(malformed)?;
+        if Some(caller) != self.thread
+            || request.i32().map_err(malformed)? != 1
+            || request.i32().map_err(malformed)? != 1
+        {
+            return Err(denied());
+        }
+        // ContentProviderHolder writes the selected ProviderInfo inline.
+        // Compare its entire canonical form before accepting either binder.
+        let mut expected = Writer::default();
+        provider.write_to(&mut expected);
+        if request.take(expected.bytes.len()).map_err(malformed)? != expected.bytes {
+            return Err(denied());
+        }
+        let provider_offset = request.position();
+        let handle = request.handle().map_err(malformed)?;
+        if call.objects != [caller_offset, provider_offset]
+            || handle == 0
+            || handle == caller
+            || request.nullable_handle().map_err(malformed)?.is_some()
+            || request.i32().map_err(malformed)? != 1
+            || request.i32().map_err(malformed)? != 0
+        {
+            return Err(denied());
+        }
+        finish(request)?;
+        self.provider_published = true;
+        Ok(())
+    }
+
+    fn dispatch(&mut self, call: &Call<'_>) -> Result<Parcel, Refusal> {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        let mut reply = Writer::default();
+        let mut offsets = Vec::new();
+        reply.i32(0);
+        if !self.active() {
+            return Err(out_of_order(self.state));
+        }
+        let own = call.uid == self.start.uid && call.pid == self.start.pid;
+        match (call.node, call.code) {
+            (ACTIVITY_MANAGER_NODE, CHECK_PERMISSION_FOR_DEVICE) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                let permission = request.nullable_string().map_err(malformed)?;
+                // The visual profile has no process-specific denials or guest
+                // system_server PID. The parcel PID never identifies the caller.
+                let _pid = request.i32().map_err(malformed)?;
+                let uid = request.i32().map_err(malformed)?;
+                let device = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                let uid = u32::try_from(uid).map_err(|_| unanswered("negative uid"))?;
+                let result = self
+                    .start
+                    .permissions
+                    .check(permission.as_deref(), uid, device, call.uid)
+                    // Internal diagnostics can name an app hidden from the caller.
+                    .map_err(|_| unanswered("permission check outside the admitted profile"))?;
+                reply.i32(result);
+                return Ok(Parcel::new(reply.bytes, offsets));
+            }
+            _ if !own => {
+                return Err(Refusal::Exception(
+                    EX_SECURITY,
+                    "not the started app".into(),
+                ));
+            }
+            (MOUNT_NODE, _) => self.storage_call(call, &mut request, &mut reply)?,
+            (USER_NODE, IS_USER_UNLOCKING_OR_UNLOCKED) => {
+                request
+                    .interface(USER_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                let user = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if user != 0 || !call.objects.is_empty() {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "user outside the admitted session".into(),
+                    ));
+                }
+                // The only runnable user is 0. Its CE storage has already
+                // passed prepareUserStorage. Never infer this from a path.
+                self.storage
+                    .ok_or_else(|| unanswered("no CE lease"))?
+                    .check()
+                    .map_err(|_| out_of_order(self.state))?;
+                reply.i32(1);
+            }
+            (ACTIVITY_MANAGER_NODE, ATTACH_APPLICATION) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                self.attach(&mut request)?;
+            }
+            (ACTIVITY_MANAGER_NODE, PUBLISH_CONTENT_PROVIDERS) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                self.publish_provider(call, &mut request)?;
+            }
+            (ACTIVITY_MANAGER_NODE, FINISH_ATTACH_APPLICATION) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                let seq = request.i64().map_err(malformed)?;
+                let _created = request.i64().map_err(malformed)?;
+                finish(&request)?;
+                if self.state != State::Attached
+                    || seq != self.start.start_seq
+                    || self.start.bind.provider.is_some() != self.provider_published
+                {
+                    return Err(out_of_order(self.state));
+                }
+                self.launch()?;
+            }
+            (ACTIVITY_MANAGER_NODE, GET_CONTENT_PROVIDER) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                self.content_provider(&mut request, &mut reply, &mut offsets)?;
+            }
+            (ACTIVITY_TASK_MANAGER_NODE, START_ACTIVITY) => {
+                request
+                    .interface(ACTIVITY_TASK_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                self.start_activity(call, &mut request)?;
+                reply.i32(0);
+            }
+            (ACTIVITY_TASK_MANAGER_NODE, GET_ACTIVITY_CLIENT_CONTROLLER) => {
+                request
+                    .interface(ACTIVITY_TASK_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                finish(&request)?;
+                push_binder(&mut reply, &mut offsets, CONTROLLER_NODE);
+            }
+            (CONTROLLER_NODE, code) => {
+                if !FixturePrincipal::matches_visual_context(call.security_context)
+                    || self.start.check_display().is_err()
+                {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "inactive Activity controller".into(),
+                    ));
+                }
+                request
+                    .interface(CLIENT_CONTROLLER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                match code {
+                    FINISH_ACTIVITY => {
+                        self.finish_activity(call, &mut request)?;
+                        reply.i32(1);
+                    }
+                    GET_DISPLAY_ID => {
+                        self.activity(&mut request)?;
+                        finish(&request)?;
+                        reply.i32(0);
+                    }
+                    // The task description only colours recents, which this
+                    // runtime does not show.
+                    SET_TASK_DESCRIPTION => self.activity(&mut request)?,
+                    ACTIVITY_TOP_RESUMED_STATE_LOST => finish(&request)?,
+                    ACTIVITY_PAUSED => {
+                        if call.objects != [request.position()] {
+                            return Err(Refusal::Exception(
+                                EX_SECURITY,
+                                "invalid pause token".into(),
+                            ));
+                        }
+                        self.activity(&mut request)?;
+                        finish(&request)?;
+                        self.paused()?;
+                    }
+                    code => return Err(unanswered(format!("controller code {code}"))),
+                }
+            }
+            (node, code) => return Err(unanswered(format!("node {node} code {code}"))),
+        }
+        Ok(Parcel::new(reply.bytes, offsets))
+    }
+}
+
+impl<A: App> Service for ActivityAuthority<'_, A> {
+    fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
+        self.start.check_display()?;
+        let Some(drain) = &mut self.drain else {
+            return Ok(None);
+        };
+        if drain.deadline.is_some_and(|limit| Instant::now() >= limit) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        loop {
+            match read_marker(drain.reader.as_fd()) {
+                Ok(()) if drain.deadline.is_none() => {
+                    let deadline = Instant::now()
+                        .checked_add(drain.timeout)
+                        .ok_or(io::ErrorKind::InvalidInput)?;
+                    drain.deadline = Some(deadline);
+                    self.finish()?;
+                    break;
+                }
+                Ok(()) => return Err(io::ErrorKind::InvalidData.into()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(self
+            .drain
+            .as_ref()
+            .map(|drain| match (&self.start.display, drain.deadline) {
+                (Some((_, disconnect)), deadline) => HostEvent::Activity {
+                    display: disconnect.as_fd(),
+                    finish: drain.reader.as_fd(),
+                    deadline,
+                    storage: self.storage.map(|lease| lease.signal()),
+                },
+                (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
+                (None, None) => HostEvent::Readable(drain.reader.as_fd()),
+            }))
+    }
+
+    fn active(&self) -> bool {
+        !matches!(self.state, State::Destroyed | State::Lost)
+    }
+
+    fn died(&mut self, cookie: u64) {
+        if let Some(facades) = &mut self.facades {
+            facades.died(cookie);
+        }
+        if let Some(display) = &mut self.display {
+            display.died(cookie);
+        }
+        if self
+            .thread
+            .is_some_and(|thread| u64::from(thread) == cookie)
+        {
+            self.state = State::Lost;
+            if let Err(error) = self.release_thread(true) {
+                eprintln!("activity-authority: release dead thread failed: {error}");
+            }
+        }
+    }
+
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if self.reply_flags(call.node, call.code) == STATUS_CODE {
+            eprintln!(
+                "activity-authority: unknown node={} code={} uid={}",
+                call.node, call.code, call.uid
+            );
+            return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
+        }
+        if matches!(call.node, USER_NODE | MOUNT_NODE) && !self.session_client(call) {
+            let mut reply = Writer::default();
+            reply
+                .i32(EX_SECURITY)
+                .string("service outside the admitted session")
+                .i32(0);
+            return Parcel::new(reply.bytes, Vec::new());
+        }
+        if call.node >= DISPLAY_NODE && !matches!(call.node, USER_NODE | MOUNT_NODE) {
+            if self.session_client(call) {
+                if call.node >= FIRST_FACADE_NODE
+                    && let Some(facades) = &mut self.facades
+                {
+                    let settings = self.start.settings.as_ref().map(|(_, s)| s);
+                    return facades.answer(&self.start.bind.package_name, settings, call);
+                }
+                let local = Call {
+                    node: NODE,
+                    ..*call
+                };
+                match (call.node, &mut self.start.packages, &mut self.display) {
+                    (PACKAGE_NODE, Some(packages), _) => return packages.answer(&local),
+                    (DISPLAY_NODE, _, Some(display)) => return display.answer(&local),
+                    _ => {}
+                }
+            }
+            let mut reply = Writer::default();
+            reply
+                .i32(EX_SECURITY)
+                .string("service outside the admitted session")
+                .i32(0);
+            return Parcel::new(reply.bytes, Vec::new());
+        }
+        if call.node == SETTINGS_NODE {
+            if self.active()
+                && self.thread.is_some()
+                && self.settings_issued
+                && call.uid == self.start.uid
+                && call.pid == self.start.pid
+                && let Some((_, provider)) = &mut self.start.settings
+            {
+                // The anonymous node is the provider's root in this endpoint.
+                return provider.answer(&Call {
+                    node: NODE,
+                    ..*call
+                });
+            }
+            let mut reply = Writer::default();
+            reply
+                .i32(EX_SECURITY)
+                .string("settings not acquired by the attached process")
+                .i32(0);
+            return Parcel::new(reply.bytes, Vec::new());
+        }
+        let mut reply = Writer::default();
+        match call.code {
+            PING => {}
+            INTERFACE => match call.node {
+                MOUNT_NODE => {
+                    reply.string(storage::DESCRIPTOR);
+                }
+                USER_NODE => {
+                    reply.string(USER_MANAGER);
+                }
+                ACTIVITY_TASK_MANAGER_NODE => {
+                    reply.string(ACTIVITY_TASK_MANAGER);
+                }
+                CONTROLLER_NODE => {
+                    reply.string(CLIENT_CONTROLLER);
+                }
+                // A plain Binder has no descriptor.
+                CONNECTION_NODE => {
+                    reply.i32(-1);
+                }
+                _ => {
+                    reply.string(ACTIVITY_MANAGER);
+                }
+            },
+            _ => match self.dispatch(call) {
+                Ok(parcel) => return parcel,
+                Err(Refusal::Exception(exception, reason)) => {
+                    eprintln!(
+                        "activity-authority: unanswered node={} code={} uid={} exception={exception} reason={reason:?}",
+                        call.node, call.code, call.uid
+                    );
+                    reply.i32(exception).string(&reason).i32(0);
+                }
+            },
+        }
+        Parcel::new(reply.bytes, Vec::new())
+    }
+
+    fn oneway(&mut self, call: &Call<'_>) {
+        if call.node >= FIRST_FACADE_NODE {
+            if self.session_notification(call)
+                && let Some(facades) = &mut self.facades
+            {
+                facades.oneway(call, &self.start.bind.package_name);
+            } else {
+                eprintln!("activity-authority: rejected facade notification");
+            }
+            return;
+        }
+        if call.node == PACKAGE_NODE {
+            if self.session_notification(call)
+                && let Some(packages) = &mut self.start.packages
+            {
+                packages.oneway(&Call {
+                    node: NODE,
+                    ..*call
+                });
+            } else {
+                eprintln!("activity-authority: rejected package notification");
+            }
+            return;
+        }
+        if call.node == self.handoff.node() && call.code == WINDOW_DRAWN {
+            if call.uid == 1000
+                && call.pid == 0
+                && call.security_context == b"u:r:surfaceflinger:s0\0"
+                && call.objects.is_empty()
+                && let Ok(bytes) = call.parcel.try_into()
+            {
+                self.window_drawn(u32::from_le_bytes(bytes));
+            } else {
+                eprintln!("activity-authority: rejected window draw notification");
+            }
+            return;
+        }
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        let accepted = call.node == CONTROLLER_NODE
+            && self.session_notification(call)
+            && request.interface(CLIENT_CONTROLLER).is_ok()
+            && match call.code {
+                ACTIVITY_IDLE | REPORT_SIZE_CONFIGURATIONS => self.activity(&mut request).is_ok(),
+                ACTIVITY_STOPPED => self.stopped(call, &mut request),
+                ACTIVITY_RESUMED => self.resumed(call, &mut request),
+                ACTIVITY_DESTROYED => self.destroyed(call, &mut request),
+                _ => false,
+            };
+        if !accepted {
+            eprintln!(
+                "activity-authority: unanswered oneway node={} code={} uid={}",
+                call.node, call.code, call.uid
+            );
+        }
+    }
+
+    fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node >= FIRST_FACADE_NODE {
+            return self
+                .facades
+                .as_ref()
+                .map_or(STATUS_CODE, |f| f.reply_flags(node, code));
+        }
+        if node == PACKAGE_NODE {
+            return self
+                .start
+                .packages
+                .as_ref()
+                .map_or(STATUS_CODE, |owner| owner.reply_flags(NODE, code));
+        }
+        if node == DISPLAY_NODE {
+            return self
+                .display
+                .as_ref()
+                .map_or(STATUS_CODE, |display| display.reply_flags(NODE, code));
+        }
+        if node == SETTINGS_NODE {
+            return self
+                .start
+                .settings
+                .as_ref()
+                .map_or(STATUS_CODE, |(_, provider)| {
+                    provider.reply_flags(NODE, code)
+                });
+        }
+        let known = match node {
+            CONNECTION_NODE => false,
+            MOUNT_NODE => matches!(code, storage::GET_VOLUME_LIST | storage::MKDIRS),
+            USER_NODE => code == IS_USER_UNLOCKING_OR_UNLOCKED,
+            ACTIVITY_MANAGER_NODE => matches!(
+                code,
+                ATTACH_APPLICATION
+                    | PUBLISH_CONTENT_PROVIDERS
+                    | FINISH_ATTACH_APPLICATION
+                    | GET_CONTENT_PROVIDER
+                    | CHECK_PERMISSION_FOR_DEVICE
+            ),
+            ACTIVITY_TASK_MANAGER_NODE => {
+                matches!(code, START_ACTIVITY | GET_ACTIVITY_CLIENT_CONTROLLER)
+            }
+            CONTROLLER_NODE => matches!(
+                code,
+                GET_DISPLAY_ID
+                    | FINISH_ACTIVITY
+                    | SET_TASK_DESCRIPTION
+                    | ACTIVITY_TOP_RESUMED_STATE_LOST
+                    | ACTIVITY_PAUSED
+                    | ACTIVITY_IDLE
+                    | ACTIVITY_RESUMED
+                    | ACTIVITY_STOPPED
+                    | ACTIVITY_DESTROYED
+                    | REPORT_SIZE_CONFIGURATIONS
+            ),
+            _ => false,
+        };
+        if known || matches!(code, PING | INTERFACE) {
+            0
+        } else {
+            STATUS_CODE
+        }
+    }
+}
+
+/// ActivityRecord.computeTaskAffinity runs on the launch copy, leaving the
+/// package declaration and the bound application untouched.
+fn launch_info(
+    manifest: &Manifest,
+    app: &ApplicationInfo,
+    low_ram: bool,
+) -> io::Result<ActivityInfo> {
+    let mut info = app_info::launcher_info(manifest, app, low_ram)?;
+    scope_affinity(&mut info, app.uid);
+    Ok(info)
+}
+
+fn scope_affinity(info: &mut ActivityInfo, uid: i32) {
+    if let Some(value) = &mut info.task_affinity {
+        let uid = uid.to_string();
+        if !value.starts_with(&uid) {
+            *value = format!("{uid}:{value}");
+        }
+    }
+}
+
+/// First fullscreen launch on the default device. The record identity is
+/// session-owned. Only the shell referrer can be disclosed in this profile,
+/// after the caller has applied the package visibility check. The authority
+/// installs its own Binder nodes when scheduling, never from the caller.
+pub(crate) fn initial_launch(
+    manifest: &Manifest,
+    bind: &BindApplication,
+    ident: i32,
+    low_ram: bool,
+    shell_visible: bool,
+    override_config: Configuration,
+    window: ActivityWindowInfo,
+) -> io::Result<LaunchActivity> {
+    if bind.package_name != manifest.package {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let info = launch_info(manifest, &bind.info, low_ram)?;
+    Ok(LaunchActivity {
+        intent: Intent::launcher(&info)?,
+        ident,
+        info,
+        config: bind.config.clone(),
+        override_config,
+        device_id: 0,
+        referrer: shell_visible.then(|| "com.android.shell".to_owned()),
+        proc_state: PROCESS_STATE_CACHED_EMPTY,
+        forward: true,
+        launched_from_bubble: false,
+        window,
+        token: Token::Null,
+        assist_token: Token::Null,
+        activity_client_controller: Token::Null,
+        shareable_activity_token: Token::Null,
+        task_fragment_token: Token::Null,
+        initial_caller_info_access_token: Token::Null,
+    })
+}
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+pub(crate) use tests::captured_start;
+#[cfg(all(test, feature = "keystore"))]
+pub(crate) use tests::{captured_drain, captured_settings};

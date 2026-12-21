@@ -249,6 +249,41 @@ pub(crate) fn process_nice() -> std::io::Result<i32> {
     }
 }
 
+/// CPU consumed by a live thread and whether it is running now, from Mach's
+/// THREAD_BASIC_INFO. Read only when a guest asks, never sampled.
+///
+/// # Safety
+/// The caller keeps the pthread alive during the query.
+pub(crate) unsafe fn thread_cpu(
+    key: usize,
+) -> std::io::Result<(std::time::Duration, std::time::Duration, bool)> {
+    // SAFETY: the struct is all integer fields, the output size matches
+    // THREAD_BASIC_INFO, and the caller keeps the borrowed port live.
+    unsafe {
+        let mut info: libc::thread_basic_info = std::mem::zeroed();
+        let mut count = (std::mem::size_of::<libc::thread_basic_info>()
+            / std::mem::size_of::<libc::integer_t>())
+            as libc::mach_msg_type_number_t;
+        let status = libc::thread_info(
+            libc::pthread_mach_thread_np(key as libc::pthread_t),
+            libc::THREAD_BASIC_INFO as u32,
+            (&mut info as *mut libc::thread_basic_info).cast(),
+            &mut count,
+        );
+        if status != 0 {
+            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+        }
+        let time = |value: libc::time_value_t| {
+            std::time::Duration::new(value.seconds as u64, value.microseconds as u32 * 1000)
+        };
+        Ok((
+            time(info.user_time),
+            time(info.system_time),
+            info.run_state == libc::TH_STATE_RUNNING,
+        ))
+    }
+}
+
 pub(crate) fn thread_key() -> usize {
     // SAFETY: pthread_self consulta a identidade da thread atual.
     unsafe { libc::pthread_self() as usize }
@@ -504,6 +539,9 @@ pub(crate) fn inherit_private_fd(
 }
 
 #[cfg(feature = "keystore")]
+pub(crate) mod session_usage;
+
+#[cfg(feature = "keystore")]
 pub(crate) struct ChildUsage {
     pub(crate) timebase: [u32; 2],
     pub(crate) usage: libc::rusage_info_v2,
@@ -561,6 +599,18 @@ fn usage_for(pid: libc::pid_t) -> io::Result<ChildUsage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thread_cpu_reports_the_running_caller() {
+        let spin = std::time::Instant::now();
+        while spin.elapsed() < std::time::Duration::from_millis(20) {
+            std::hint::spin_loop();
+        }
+        // SAFETY: the calling thread keeps its own pthread alive.
+        let (user, system, running) = unsafe { thread_cpu(thread_key()) }.unwrap();
+        assert!(running);
+        assert!(user + system >= std::time::Duration::from_millis(10));
+    }
 
     #[cfg(feature = "keystore")]
     #[test]

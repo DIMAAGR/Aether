@@ -124,7 +124,7 @@ fn requires_both_authorizations_and_rechecks_before_dispatch() {
 fn requires_published_remote_service_and_exact_descriptor() {
     let mut w = Writer::default();
     w.i32(0);
-    null_binder(&mut w);
+    w.null_binder();
     assert_eq!(
         HostService::service_handle(&Parcel::new(w.bytes, vec![]))
             .unwrap_err()

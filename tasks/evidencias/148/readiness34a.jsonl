@@ -1,0 +1,6 @@
+{"session":"activity-2461e08874141ab9a1a1211a77d14464","setup":false,"storage_ns":430362750,"idle_ns":1398694208,"unlock_ns":1911987125,"notify_ns":285084,"changed":[]}
+{"session":"activity-c53d9fe06d3177912d5beab0c9a562db","setup":false,"storage_ns":113845250,"idle_ns":1975955834,"unlock_ns":896580250,"notify_ns":253250,"changed":[]}
+{"session":"activity-596a6da7a09c64137037ff0180d66e63","setup":false,"storage_ns":42239875,"idle_ns":570901834,"unlock_ns":640429208,"notify_ns":209958,"changed":[]}
+{"session":"activity-aa4998e1354ef8984a4f140fea527303","setup":true,"storage_ns":53047625,"idle_ns":627772291,"unlock_ns":443787167,"notify_ns":245667,"changed":["default_device_input_method","input_methods_subtype_history","zen_settings_updated"]}
+{"session":"activity-b5c0802576b027d3a81a3b87b10edfd6","setup":true,"storage_ns":39028333,"idle_ns":581019292,"unlock_ns":410709375,"notify_ns":167583,"changed":["default_device_input_method","default_input_method","input_methods_subtype_history","selected_input_method_subtype","selected_spell_checker","selected_spell_checker_subtype","trust_agents_initialized","zen_settings_updated"]}
+{"session":"activity-c095782c89e4cf3ee31f39c607cf2fcc","setup":true,"storage_ns":64588292,"idle_ns":626516750,"unlock_ns":526995583,"notify_ns":547917,"changed":[]}

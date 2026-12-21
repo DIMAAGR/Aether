@@ -26,12 +26,14 @@ pub(super) enum Object {
 const READ_ONLY_OPEN: u64 = 8 << 32; // BPF_F_RDONLY on little-endian arm64
 
 impl Object {
-    // BpfMapRO opens the UID view directly. The Java map wrapper opens
+    // BpfMapRO opens the selector and the UID/interface views directly. The Java map wrapper opens
     // without flags and must still acquire its shared OFD lock.
     pub(super) fn read_only(self, flags: u64) -> Option<bool> {
         match (self, flags) {
             (_, 0) => Some(false),
-            (Self::AppStats, READ_ONLY_OPEN) => Some(true),
+            (Self::AppStats | Self::InterfaceStats | Self::Configuration, READ_ONLY_OPEN) => {
+                Some(true)
+            }
             _ => None,
         }
     }
@@ -58,6 +60,7 @@ impl Object {
 pub(super) struct Handle {
     object: Object,
     pub(super) generation: u64,
+    read_only: bool,
     locked: AtomicBool,
 }
 
@@ -96,17 +99,27 @@ impl Handle {
             + 1
             + self.object as u32
     }
-    pub(super) fn new(generation: u64, object: Object) -> Self {
+    pub(super) fn new(generation: u64, object: Object, read_only: bool) -> Self {
         Self {
             generation,
             object,
-            locked: AtomicBool::new(false),
+            read_only,
+            locked: AtomicBool::new(read_only),
         }
     }
     pub(super) fn writable(&self) -> bool {
-        (!self.object.shared() || self.object == Object::CounterSet)
+        !self.read_only
+            && (!self.object.shared() || self.object == Object::CounterSet)
             && self.locked.load(Ordering::Acquire)
     }
+    pub(super) fn read_only(&self) -> bool {
+        self.read_only
+    }
+
+    pub(super) fn stats_writer(&self) -> bool {
+        self.object == Object::Configuration && self.writable()
+    }
+
     pub(super) fn claim(&self) {
         self.locked.store(true, Ordering::Release);
     }
@@ -123,6 +136,9 @@ pub(super) fn lock(fd: i32, address: usize) -> Result<i64, Pending> {
     let Some(handle) = files.network_config(fd) else {
         return Err(Pending("F_OFD_SETLK fora da configuração de netd"));
     };
+    if handle.read_only {
+        return Ok(-9);
+    }
     let Some(lock) = file_syscalls::decode_lock(&bytes) else {
         return Ok(-22);
     };
@@ -199,6 +215,20 @@ fn errno(e: std::io::Error) -> i64 {
         ErrorKind::InvalidInput => -22,
         _ => -5,
     }
+}
+
+// r1 BpfUtils.h uses pfkey_release for its synchronization side effect.
+// In this session there are no IP programs or packet producers. A read on
+// the same netd lease serializes with all earlier selector updates. Never
+// create or access a host key socket.
+pub(super) fn synchronize_stats(domain: &crate::android::binder::Domain, generation: u64) -> i64 {
+    if super::ip_available() || !domain.is_system_server() {
+        return -95;
+    }
+    domain
+        .network_control(Request::Stats(generation))
+        .map(|_| 0)
+        .unwrap_or_else(errno)
 }
 
 fn project_absent_ip(object: Object, cmd: u64, ip_available: bool) -> i64 {
@@ -510,11 +540,54 @@ mod tests {
     use super::super::descriptors::Descriptors;
 
     #[test]
+    fn native_statistics_readers_cannot_upgrade_or_block_the_managed_writer() {
+        use super::{Object::*, READ_ONLY_OPEN};
+        let mut files = Descriptors::new();
+        for (object, width) in [(Configuration, 4u32), (InterfaceStats, 32)] {
+            let fd = files.publish_network_config(1, object, READ_ONLY_OPEN) as i32;
+            assert!(fd > 0);
+            let alias = files.dup_record(fd, 3, true).unwrap() as i32;
+            assert_eq!(files.close(fd), 0);
+            let reader = files.network_config(alias).unwrap();
+            assert_eq!(files.fcntl(alias, 3), Ok(0));
+            assert_eq!(&reader.info()[12..16], &width.to_le_bytes());
+            assert_eq!(files.claim_network_writer(&reader), -9);
+            assert!(!reader.writable() && !reader.stats_writer());
+            if object == Configuration {
+                let open = files.publish_network_config(1, Configuration, 0) as i32;
+                let writer = files.network_config(open).unwrap();
+                assert_eq!(reader.id(), writer.id());
+                assert_eq!(files.claim_network_writer(&writer), 0);
+                assert!(writer.stats_writer());
+                assert!(!reader.writable());
+                let second = files.publish_network_config(1, Configuration, 0) as i32;
+                assert_eq!(
+                    files.claim_network_writer(&files.network_config(second).unwrap()),
+                    -11
+                );
+            }
+            assert_eq!(files.close(alias), 0);
+        }
+    }
+
+    #[test]
     fn uid_stats_read_only_view_cannot_claim_a_writer() {
         use super::Object::*;
         assert_eq!(AppStats.read_only(8 << 32), Some(true));
         assert_eq!(AppStats.read_only(0), Some(false));
-        assert_eq!(Configuration.read_only(8 << 32), None);
+        for other in [
+            StatsA,
+            StatsB,
+            Owners,
+            Permissions,
+            Interfaces,
+            Ingress,
+            DataSaver,
+            Cookies,
+            CounterSet,
+        ] {
+            assert_eq!(other.read_only(8 << 32), None);
+        }
         for flags in [1, 8, 16 << 32, 24 << 32, 1 | (8 << 32)] {
             assert_eq!(AppStats.read_only(flags), None);
         }
@@ -555,7 +628,7 @@ mod tests {
                 assert_eq!(project_absent_ip(object, command, false), -95);
             }
         }
-        let cookie = super::Handle::new(1, Cookies);
+        let cookie = super::Handle::new(1, Cookies, false);
         cookie.claim();
         assert!(!cookie.writable());
         assert!(Cookies.shared());

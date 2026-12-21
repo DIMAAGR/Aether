@@ -280,54 +280,96 @@ fn measurement(s: &Series, tag: &'static str) -> Option<Row> {
     })
 }
 
-fn metrics(label: &str, values: Vec<f64>, unit: &'static str) -> Row {
-    let t = series::stats(&values).expect("callers keep non-empty series");
-    let show = |v| format::value(v, unit);
-    let base = values[0];
-    let previous = values[values.len().saturating_sub(2)];
-    Row {
-        samples: values,
-        unit,
-        ..Row::new(
-            label,
-            show(t.last),
-            format!(
-                "Atual  {}\nBase da série  {}\nAnterior  {}\nMelhor  {}\np50  {}\np95  {}\nΔ ante a base  {:+.2} {unit}\nAmostras  {}\nMenor é melhor · casos aprovados do histórico local",
-                show(t.last),
-                show(base),
-                show(previous),
-                show(t.best),
-                show(t.median),
-                show(t.p95),
-                t.last - base,
-                t.n
-            ),
-        )
+fn historical(label: &str, origin: &str, observations: Vec<(String, f64)>) -> Row {
+    let n = observations.len();
+    let mut detail = format!(
+        "{origin}\n{n} observações históricas · pressão/build/população sem estrato comum\n"
+    );
+    for (batch, value) in observations {
+        detail.push_str(&format!("{batch} · {value:.2}\n"));
     }
+    Row::new(label, format!("n={n}"), detail)
 }
 /// What the executor measured on each visual case of the local history.
 pub fn performance(h: &History) -> Vec<Row> {
     let mut rows = vec![];
+    let lab = read(Path::new("tasks/evidencias/130-lab/m05-guarded.jsonl"));
+    let data: Vec<Value> = lab
+        .lines()
+        .filter_map(|s| serde_json::from_str::<Value>(s).ok())
+        .filter(|v| {
+            v["ok"] == 1
+                && v["events"] == 7
+                && v["rebuilt"] == 0
+                && v["clock_gap"] == 0
+                && v["mode"] == "aether-reopen-direct-local"
+        })
+        .collect();
+    for key in [
+        "request_application_ms",
+        "withdrawal_ms",
+        "cpu_ms",
+        "footprint_bytes",
+        "threads",
+        "idle_wakeups",
+    ] {
+        let observations: Vec<_> = data
+            .iter()
+            .enumerate()
+            .filter_map(|(index, v)| {
+                v[key]
+                    .as_f64()
+                    .filter(|n| n.is_finite() && *n >= 0.)
+                    .map(|n| (format!("registro {}", index + 1), n))
+            })
+            .collect();
+        if !observations.is_empty() {
+            rows.push(historical(
+                &format!("M05 guarded · {key}"),
+                "m05-guarded.jsonl · modo direct-local",
+                observations,
+            ));
+        }
+    }
     let mut keys: Vec<_> = h.keys().filter(|k| visual_case(k)).collect();
     keys.sort();
     for k in keys {
-        for (key, label, unit) in [
-            ("first_observed_s", "primeiro quadro observado", "s"),
-            ("sampled_cpu_ms", "CPU amostrada", "ms"),
-            ("largest_worker_mib", "maior processo", "MB"),
-            ("drops", "descartes", ""),
+        let verified: Vec<_> = h[k]
+            .iter()
+            .rev()
+            .filter_map(|(batch, _)| {
+                aether_dashboard::evidence::observation(&Path::new(ROOT).join(batch), k).ok()
+            })
+            .collect();
+        for key in [
+            "primeira observação",
+            "CPU observada",
+            "footprint individual máximo",
+            "descartes de drawable",
         ] {
-            let values: Vec<_> = h[k]
+            let observations: Vec<_> = verified
                 .iter()
-                .rev()
-                .filter(|(_, v)| v["status"] == "APPROVED" && v["summary"]["content"] == "verified")
-                .filter_map(|(_, v)| {
-                    let s = &v["summary"];
-                    s[key].as_f64().or_else(|| s["metrics"][key].as_f64())
+                .filter_map(|run| {
+                    let m = run.metrics.iter().find(|m| m.name == key)?;
+                    let value = m.value.as_ref()?.as_f64()?;
+                    Some((
+                        format!(
+                            "{} · {} · regime {} · {}",
+                            run.batch,
+                            run.generation,
+                            run.regime.as_deref().unwrap_or("—"),
+                            m.unit
+                        ),
+                        value,
+                    ))
                 })
                 .collect();
-            if !values.is_empty() {
-                rows.push(metrics(&format!("{k} · {label}"), values, unit))
+            if !observations.is_empty() {
+                rows.push(historical(
+                    &format!("{k} · {key}"),
+                    "Evidência visual vinculada à geração",
+                    observations,
+                ));
             }
         }
     }

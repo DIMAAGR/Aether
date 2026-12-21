@@ -12,6 +12,19 @@ Comparar bytes lidos, chamadas, faltas e custo exclusivo com cache frio e quente
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 4/8 concluídas.
+
+- [x] S1. Projeções APEX sem leituras repetidas (16/12).
+- [x] S2. Reuso por geração e verificação em blocos (builds 25 a 28).
+- [x] S3. Catálogo HWUI por worker e DEX de laboratório fora do snapshot (builds 29 e 30).
+- [x] S4. Identidade estrita e conteúdo integral no lugar de ctime (build 32).
+- [ ] S5. Separar scanner e escrita de settings por instalação, build, sessão e app.
+- [ ] S6. Demonstrar invalidação atômica em update e remoção.
+- [ ] S7. Comparação consolidada de bytes, chamadas, faltas e custo exclusivo com cache frio e quente.
+- [ ] S8. Recusa integral de mutação concorrente, manifesto trocado e cache de outro ambiente.
+
 ## Projeções APEX em 16/12/2026
 
 O caminho anterior lia os quatro contêineres e todas as árvores em stage_role_apex e repetia a validação em check_classpaths. O supervisor agora confere o conteúdo da árvore privada que o consumidor vai usar e passa a mesma árvore para a análise dos classpaths. A leitura avulsa mantém a verificação integral. Preservar pins, revogação imediatamente antes da publicação, entradas exatas, verificação do contêiner na abertura pelo worker Rust, metadados e controle de Tethering. Rejeitar links, duplicações e erro de leitura. Não reter confiança entre sessões.
@@ -294,3 +307,17 @@ target/session_snapshot30 target/differential/suites/m06/*e5de2a9b87/v6-*/activi
 sh tasks/evidencias/141/visual_files.sh target/differential/suites/m06/*e5de2a9b87/v6-public/activity-* target/differential/suites/m06/*e5de2a9b87/v6-temporary/activity-d4e78d73* target/differential/activity-935e2dbd*
 sh tasks/evidencias/141/resolve_dso.sh tasks/evidencias/141/files30a.jsonl
 ```
+
+[Build 31 · plano da trava de volume](148-sessao-rust.md#plano-do-build-31--base-3ed0ca0). Vincular catálogo, preparo e reuso à mesma reserva, manter a validação dos pinos e verificar os inventários de sete sessões.
+
+[Resultado do build 31](148-sessao-rust.md#resultado-do-build-31) · Exclusividade do volume validada. O contraste entre WAL instalado e temporário permanece.
+
+[Plano do build 32](148-sessao-rust.md#plano-do-build-32--comprovantes-de-installd) · Remover a transferência do escritor de installd pelo adaptador e cruzar o registro com os inodes já validados no Core. Não reutilizar o comprovante entre tentativas.
+
+### Falha durante a validação do build 32
+
+b263bcfc2e falhou na entrada do cache, antes da cópia dos quatro APKs, com diretórios de destino ainda vazios. O manifesto de 67005 bytes exibe ctime posterior ao mtime e um atributo de proveniência do macOS. Correlação, sem prova de autoria. Pending::bind guarda a versão depois de boot_files::stage fechar o último escritor. Pending::check rejeita inclusive mudança de ctime. Manter a comparação estrita. Investigar a transição com cliente instalado, preparação temporária, referência do manifesto mantida até a publicação, erro discriminando o estágio e provas negativas com troca e conteúdo alterado de mesmo tamanho e mtime. Não recuperar autorização em caso de erro. Reverter a duração do descritor e a vinculação juntas se não ajudarem. Repetir casos afetados antes da matriz.
+
+O lote 410d8ea677 passou na abertura instalada. Na temporária não chegou a criar reuse-cache.json. O diagnóstico seletivo e80f6e320d isolou uma mudança de ctime do APK entre Setup::new e Setup::decide, com inode, tamanho e mtime estáveis. O responsável pela alteração permanece desconhecido. O APK é integralmente verificado nas duas leituras. No preparo, invalidar a versão anterior e estabelecer uma versão corrente apenas depois de conferir novamente o hash completo dos pins, rótulo, usuário, permissões, links, inode, caminho, volume e mtime. Conferir estabilidade estrita inclusive de ctime durante o hash e a decisão de cache. Não reutilizar uma versão antiga no despacho. Provar recusa de troca, conteúdo alterado com mtime restaurado, rótulo adulterado e modificação posterior à leitura.
+
+[Resultado do build 32](148-sessao-rust.md#resultado-do-build-32) · Mudança só de ctime atribuída a nenhum processo identificado. Identidade estrita e conteúdo integral substituem o ctime como prova de versão no preparo e no manifesto. Repetição 04d15c1110 3/3 e nativo 8d9d73e7da.

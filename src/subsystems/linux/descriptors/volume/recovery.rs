@@ -1,38 +1,142 @@
-//! One revocable mapping grant for the SystemServer recovery database.
+//! Revocable shared writable mappings of Icing and SQLite WAL indexes: the
+//! SystemServer recovery database, and an app's own `*-shm` sidecars.
 //! The descriptor table serializes admission with both ways to truncate.
 //! Descriptor closure retires POSIX locks, but not an existing VMA.
 use super::*;
 use crate::platforms::memory::file::WriterLease;
-use crate::subsystems::linux::memory::{MappingSource, RECOVERY_INDEX_BYTES};
+use crate::subsystems::linux::memory::{
+    IndexFormat, IndexPin, MappingSource, RECOVERY_INDEX_BYTES,
+};
+use std::sync::Weak;
 
 const PATH: &[u8] = b"/data/system/recoverablekeystore.db-shm";
+// PersistentHashMap::kMetadataFileSize (r1) is sizeof(Crcs) + sizeof(Info).
+const HEADER_BYTES: u64 = 32;
+const HEADER: &[u8] =
+    b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.m";
+// DocumentStore uses a 384 KiB budget per DynamicTrieKeyMapper.
+// Nodes, nexts and suffixes each reserve one third before growing.
+const ARRAY_BYTES: u64 = 128 * 1024;
+const PAGE: u64 = crate::subsystems::linux::PAGE_SIZE as u64;
+
+const BITMAP_BLOCK: u64 = 4096; // IcingFlashBitmap::kGrowSize
+
+#[derive(Clone, Copy)]
+enum TrieFile {
+    Header,
+    Array,
+    Deleted { max_bytes: u64 },
+}
+
+fn trie_file(path: &[u8]) -> Option<TrieFile> {
+    let path = path.strip_prefix(b"/data/system_ce/0/appsearch/icing/document_dir/")?;
+    let (tail, id_bytes) = if let Some(tail) = path.strip_prefix(b"namespace_mapper/") {
+        (tail, 2) // NamespaceId
+    } else {
+        (path.strip_prefix(b"corpus_mapper/")?, 4) // CorpusId
+    };
+    match tail.strip_prefix(b"key_mapper_dir/key_mapper.")? {
+        b"h" => Some(TrieFile::Header),
+        b"n" | b"x" | b"s" => Some(TrieFile::Array),
+        b"deleted" => {
+            // One bit per value (terminated suffix plus id), after four u32s.
+            let bits = ARRAY_BYTES / (id_bytes + 1);
+            Some(TrieFile::Deleted {
+                max_bytes: (16 + bits.div_ceil(8)).next_multiple_of(BITMAP_BLOCK),
+            })
+        }
+        _ => None,
+    }
+}
+
 const LABEL: &str = "u:object_r:system_data_file:s0";
 const EBUSY: i64 = -16;
+// An app index may grow to 64 regions (about 260 thousand WAL frames).
+const APP_INDEX_BYTES: u64 = 64 * RECOVERY_INDEX_BYTES;
 
 #[derive(Default)]
 pub(super) struct Index {
+    recovery_granted: bool,
+    search_granted: bool,
     inode: (u64, u64),
     lease: Option<Arc<WriterLease>>,
+    pins: Vec<((u64, u64), Weak<IndexPin>)>,
 }
 
 impl Index {
+    fn writer(&mut self, root: &File) -> Outcome<Arc<WriterLease>> {
+        let lease = match &self.lease {
+            Some(lease) => Arc::clone(lease),
+            None => {
+                let lease = Arc::new(WriterLease::acquire(root).map_err(|_| EBUSY)?);
+                self.lease = Some(Arc::clone(&lease));
+                lease
+            }
+        };
+        Ok(lease)
+    }
+
+    fn admits(&self, path: &[u8]) -> bool {
+        if path == PATH {
+            return self.recovery_granted;
+        }
+        // Only the three mappers of the unlocked system user's document store.
+        const PREFIX: &[u8] =
+            b"/data/system_ce/0/appsearch/icing/document_dir/uri_mapper/persistent_hash_map.";
+        self.search_granted
+            && (matches!(path.strip_prefix(PREFIX), Some(b"b" | b"e" | b"k" | b"m"))
+                || trie_file(path).is_some())
+    }
+
     pub(super) fn allow_resize(&self, file: &File, length: u64) -> Outcome<()> {
-        if self
-            .lease
-            .as_ref()
-            .is_some_and(|lease| Arc::strong_count(lease) > 1)
-            && length < RECOVERY_INDEX_BYTES
-            && inode(file)? == self.inode
-        {
-            return Err(EBUSY);
+        if !self.pins.iter().any(|(_, pin)| pin.strong_count() > 0) {
+            return Ok(());
+        }
+        let key = inode(file)?;
+        for (pinned, weak) in &self.pins {
+            if *pinned != key {
+                continue;
+            }
+            let Some(pin) = weak.upgrade() else {
+                continue;
+            };
+            if matches!(pin.format, IndexFormat::IcingArray { .. }) {
+                if length < file.metadata().map_err(host)?.len()
+                    || length > pin.end
+                    || length % PAGE != 0
+                {
+                    return Err(EBUSY);
+                }
+            } else if length < pin.end {
+                return Err(EBUSY);
+            }
         }
         Ok(())
+    }
+
+    fn pin(
+        &mut self,
+        key: (u64, u64),
+        lease: Arc<WriterLease>,
+        end: u64,
+        format: IndexFormat,
+    ) -> Arc<IndexPin> {
+        self.pins.retain(|(_, pin)| pin.strong_count() > 0);
+        let pin = Arc::new(IndexPin {
+            format,
+            _lease: lease,
+            end,
+        });
+        self.pins.push((key, Arc::downgrade(&pin)));
+        pin
     }
 }
 
 impl Volume {
-    fn index_lease(&self, resource: &FileResource) -> Outcome<Arc<WriterLease>> {
-        let entry = self.status(PATH)?;
+    fn index_lease(&self, path: &[u8], resource: &FileResource) -> Outcome<Arc<IndexPin>> {
+        let wal = path == PATH;
+        let trie = trie_file(path);
+        let entry = self.status(path)?;
         let file = &resource.file;
         let metadata = file.metadata().map_err(host)?;
         let key = (metadata.dev(), metadata.ino());
@@ -51,7 +155,15 @@ impl Volume {
         }
         if !metadata.is_file()
             || metadata.nlink() != 1
-            || metadata.len() != RECOVERY_INDEX_BYTES
+            || (wal && metadata.len() != RECOVERY_INDEX_BYTES)
+            || (!wal && (metadata.len() > MAX_FILE_SIZE || id.mode != 0o600))
+            || match trie {
+                Some(TrieFile::Header) => metadata.len() != PAGE,
+                Some(TrieFile::Deleted { max_bytes }) =>
+                    metadata.len() == 0 || metadata.len() > max_bytes || metadata.len() % BITMAP_BLOCK != 0,
+                Some(TrieFile::Array) => metadata.len() > ARRAY_BYTES || metadata.len() % PAGE != 0,
+                None => metadata.len() == 0 && path != HEADER,
+            }
             || entry.metadata.dev() != key.0
             || entry.metadata.ino() != key.1
             || resource.observed_inode != Some(key)
@@ -66,15 +178,81 @@ impl Volume {
         {
             return Err(EACCES);
         }
-        self.require(LABEL, FILE, READ | WRITE | OPEN | MAP | GETATTR | LOCK)?;
+        let rights = READ | WRITE | OPEN | MAP | GETATTR;
+        self.require(LABEL, FILE, if wal { rights | LOCK } else { rights })?;
         let mut state = self.recovery.borrow_mut();
-        let lease = state.lease.as_ref().ok_or(EACCES)?;
-        if Arc::strong_count(lease) > 1 && key != state.inode {
-            return Err(EBUSY);
+        if wal {
+            if key != state.inode
+                && state
+                    .pins
+                    .iter()
+                    .any(|(inode, pin)| *inode == state.inode && pin.strong_count() != 0)
+            {
+                return Err(EBUSY);
+            }
+            state.inode = key;
         }
-        let lease = Arc::clone(lease);
-        state.inode = key;
-        Ok(lease)
+        let lease = state.writer(&self.root)?;
+        if matches!(trie, Some(TrieFile::Array)) {
+            return Ok(state.pin(
+                key,
+                lease,
+                ARRAY_BYTES,
+                IndexFormat::IcingArray {
+                    backed: metadata.len(),
+                },
+            ));
+        }
+        if metadata.len() == 0 {
+            return Ok(state.pin(key, lease, HEADER_BYTES, IndexFormat::EmptyIcingHeader));
+        }
+        let format = if wal {
+            IndexFormat::Wal
+        } else {
+            IndexFormat::Icing
+        };
+        Ok(state.pin(key, lease, metadata.len(), format))
+    }
+
+    /// An app's own WAL index, under its private directories only. The
+    /// writer lease on its credential directory is taken on first use.
+    fn app_index(&self, path: &[u8], resource: &FileResource) -> Outcome<Arc<IndexPin>> {
+        let scope = self.scope.as_ref().ok_or(EACCES)?;
+        let name = path.rsplit(|b| *b == b'/').next().unwrap_or_default();
+        if self.apk_reader
+            || name.len() <= 4
+            || !name.ends_with(b"-shm")
+            || !scope
+                .iter()
+                .any(|(prefix, _)| scoped(path, prefix).is_some())
+        {
+            return Err(EACCES);
+        }
+        let entry = self.status(path)?;
+        let file = &resource.file;
+        let metadata = file.metadata().map_err(host)?;
+        let key = (metadata.dev(), metadata.ino());
+        let id = Identity::of(file).map_err(host)?;
+        let uid = self.credentials.uid;
+        let end = metadata.len() / RECOVERY_INDEX_BYTES * RECOVERY_INDEX_BYTES;
+        if !metadata.is_file()
+            || metadata.nlink() != 1
+            || end == 0
+            || metadata.len() > APP_INDEX_BYTES
+            || (entry.metadata.dev(), entry.metadata.ino()) != key
+            || resource.observed_inode != Some(key)
+            || (id.uid, id.gid) != (uid, uid)
+            || !matches!(id.mode, 0o600 | 0o660)
+            || metadata.mode() & 0o077 != 0
+            || metadata.uid() != self.root.metadata().map_err(host)?.uid()
+            || id.label != format!("u:object_r:app_data_file:{}", self.credentials.level)
+        {
+            return Err(EACCES);
+        }
+        self.require(&id.label, FILE, READ | WRITE | OPEN | MAP | GETATTR | LOCK)?;
+        let mut state = self.recovery.borrow_mut();
+        let lease = state.writer(&self.root)?;
+        Ok(state.pin(key, lease, end, IndexFormat::Wal))
     }
 }
 
@@ -86,7 +264,7 @@ impl Descriptors {
             || !self
                 .volume
                 .as_ref()
-                .is_some_and(|v| v.recovery.borrow().lease.is_some())
+                .is_some_and(|v| v.recovery.borrow().recovery_granted)
             || std::env::var_os("AETHER_TEST_RECOVERY_FAULT").as_deref()
                 != Some(std::ffi::OsStr::new("1"))
         {
@@ -100,12 +278,23 @@ impl Descriptors {
 
     pub(in crate::subsystems::linux) fn grant_recovery_index(&mut self) -> io::Result<()> {
         let volume = self.volume.as_mut().ok_or(io::ErrorKind::NotFound)?;
-        if volume.apk_reader || volume.recovery.get_mut().lease.is_some() {
+        if volume.apk_reader || volume.scope.is_some() || volume.recovery.get_mut().lease.is_some()
+        {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         // Only grant_volume can install a non-artd volume outside unit tests.
         // No second writer generation, even if the first FD table is gone.
         volume.recovery.get_mut().lease = Some(Arc::new(WriterLease::acquire(&volume.root)?));
+        volume.recovery.get_mut().recovery_granted = true;
+        Ok(())
+    }
+
+    pub(in crate::subsystems::linux) fn grant_search_index(&mut self) -> io::Result<()> {
+        let volume = self.volume.as_mut().ok_or(io::ErrorKind::NotFound)?;
+        if volume.apk_reader || volume.scope.is_some() || volume.recovery.get_mut().search_granted {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        volume.recovery.get_mut().search_granted = true;
         Ok(())
     }
 
@@ -120,29 +309,64 @@ impl Descriptors {
                 descriptor.status_flags,
                 self.volume
                     .as_ref()
-                    .is_some_and(|v| v.recovery.borrow().lease.is_some())
+                    .is_some_and(|v| v.recovery.borrow().recovery_granted)
             );
         }
-        if descriptor.name != PATH || descriptor.status_flags & (3 | O_APPEND | O_PATH) != 2 {
+        if descriptor.status_flags & (3 | O_APPEND | O_PATH) != 2 {
             return None;
         }
         let volume = self.volume.as_ref()?;
-        volume.recovery.borrow().lease.as_ref()?;
+        let app = volume.scope.is_some();
+        if !app && !volume.recovery.borrow().admits(&descriptor.name) {
+            return None;
+        }
         let resource = self.volume_file(number, true)?.ok()?;
-        let lease = volume
-            .index_lease(resource)
-            .inspect_err(|errno| {
-                if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
-                    eprintln!("recovery-index: rejected errno={errno}");
-                }
-            })
-            .ok()?;
+        let pin = if app {
+            volume.app_index(&descriptor.name, resource)
+        } else {
+            volume.index_lease(&descriptor.name, resource)
+        }
+        .inspect_err(|errno| {
+            if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
+                eprintln!("recovery-index: rejected errno={errno}");
+            }
+        })
+        .ok()?;
         Some(MappingSource::RecoveryIndex {
             key: resource.observed_inode?,
             file: Arc::clone(&resource.file),
-            lease,
-            name: Arc::from(PATH),
+            pin,
+            name: Arc::from(descriptor.name.as_slice()),
         })
+    }
+
+    // Called under SPACE then FILES only after a successful ftruncate.
+    pub(in crate::subsystems::linux) fn resized_search_array(&self, fd: i32) -> Option<(u64, u64)> {
+        if !matches!(
+            trie_file(&self.opened.get(&fd)?.name),
+            Some(TrieFile::Array)
+        ) || !self.volume.as_ref()?.recovery.borrow().search_granted
+        {
+            return None;
+        }
+        self.volume_file(fd, true)?.ok()?.observed_inode
+    }
+
+    // Called under SPACE then FILES after a successful guest write. Avoid a
+    // metadata lookup or a VMA walk on unrelated file traffic.
+    pub(in crate::subsystems::linux) fn written_search_header(
+        &self,
+        fd: i32,
+    ) -> Option<(u64, u64)> {
+        if self.opened.get(&fd)?.name != HEADER
+            || !self.volume.as_ref()?.recovery.borrow().search_granted
+        {
+            return None;
+        }
+        let resource = self.volume_file(fd, true)?.ok()?;
+        let meta = resource.file.metadata().ok()?;
+        let key = (meta.dev(), meta.ino());
+        (meta.len() >= HEADER_BYTES && resource.observed_inode == Some(key)).then_some(key)
     }
 
     pub(in crate::subsystems::linux::descriptors) fn release_recovery_locks(
@@ -159,7 +383,7 @@ impl Descriptors {
             || !self
                 .volume
                 .as_ref()
-                .is_some_and(|v| v.recovery.borrow().lease.is_some())
+                .is_some_and(|v| v.recovery.borrow().recovery_granted)
         {
             return;
         }

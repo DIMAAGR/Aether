@@ -1,0 +1,1380 @@
+use super::*;
+use crate::subsystems::android::activity::tests::{CAPTURES, field, hex};
+use std::{cell::RefCell, os::unix::net::UnixStream};
+
+const UID: u32 = 10009;
+const PID: u32 = 4242;
+const SESSION_NODE: u64 = 0x100;
+/// The app's `IWindow`, as a handle of the host service.
+const WINDOW: u32 = 9;
+/// The activity token: a node of the activity authority.
+const ACTIVITY_TOKEN: u64 = 4;
+const TYPE_BINDER: u32 = 0x7362_2a85;
+const TYPE_HANDLE: u32 = 0x7368_2a85;
+/// The compositor's first free node in these tests.
+const FIRST_NODE: u64 = 5;
+
+#[derive(Default)]
+struct Recorder {
+    watched: RefCell<Vec<u32>>,
+    forgotten: RefCell<Vec<(u32, bool)>>,
+}
+
+impl App for Recorder {
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        self.forgotten.borrow_mut().push((handle, died));
+        Ok(())
+    }
+
+    fn send(&self, _handle: u32, _code: u32, _parcel: Parcel) -> io::Result<()> {
+        unreachable!("the window session sends nothing")
+    }
+}
+
+pub(in crate::subsystems::android::display) fn display() -> DisplayConfiguration {
+    DisplayConfiguration::new(1080, 2400, 420).unwrap()
+}
+
+fn line(id: &str, dir: &str) -> (Vec<u8>, Vec<u64>) {
+    capture(CAPTURES, id, dir)
+}
+
+fn capture(log: &str, id: &str, dir: &str) -> (Vec<u8>, Vec<u64>) {
+    let line = log
+        .lines()
+        .find(|l| field(l, "id") == Some(id) && field(l, "dir") == Some(dir))
+        .unwrap();
+    let objects = match field(line, "objects").unwrap() {
+        "-" => Vec::new(),
+        list => list.split(',').map(|o| o.parse().unwrap()).collect(),
+    };
+    (hex(field(line, "hex").unwrap()), objects)
+}
+
+/// The request as the broker hands it over: the app's binders become
+/// handles, and its handle to the activity token becomes the node.
+pub(in crate::subsystems::android::display) fn received(id: &str) -> (Vec<u8>, Vec<u64>) {
+    translated(id, None)
+}
+
+pub(in crate::subsystems::android::display) fn translated(
+    id: &str,
+    remote: Option<u32>,
+) -> (Vec<u8>, Vec<u64>) {
+    translate(line(id, "request"), remote, |_| WINDOW)
+}
+
+fn translate(
+    (mut bytes, objects): (Vec<u8>, Vec<u64>),
+    remote: Option<u32>,
+    client: impl Fn(&[u8]) -> u32,
+) -> (Vec<u8>, Vec<u64>) {
+    for &offset in &objects {
+        let at = offset as usize;
+        let kind = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let mut object = Writer::default();
+        match kind {
+            TYPE_BINDER => object
+                .i32(TYPE_HANDLE as i32)
+                .i32(0)
+                .i32(client(&bytes[at..at + 24]) as i32)
+                .i32(0)
+                .i64(0),
+            TYPE_HANDLE if remote.is_some() => object
+                .i32(TYPE_HANDLE as i32)
+                .i32(0)
+                .i32(remote.unwrap() as i32)
+                .i32(0)
+                .i64(0),
+            TYPE_HANDLE => object
+                .i32(TYPE_BINDER as i32)
+                .i32(0)
+                .i64(ACTIVITY_TOKEN as i64)
+                .i64(ACTIVITY_TOKEN as i64),
+            other => panic!("object type {other:#x}"),
+        };
+        bytes[at..at + 24].copy_from_slice(&object.bytes);
+    }
+    (bytes, objects)
+}
+
+/// Counter's non-display inputs and sequences from the r1 session.
+/// The expected relayout remains the unmodified reply to message 61.
+pub(in crate::subsystems::android::display) fn counter() -> Process {
+    use crate::android::activity::configuration::Configuration;
+    let base = Configuration {
+        font_scale: 1.0,
+        locales: "en-US".into(),
+        touchscreen: 1,
+        keyboard: 1,
+        keyboard_hidden: 2,
+        hard_keyboard_hidden: 2,
+        navigation: 1,
+        navigation_hidden: 2,
+        screen_layout: 0x40,
+        color_mode: 5,
+        ui_mode: 17,
+        seq: 6,
+        ..Default::default()
+    };
+    Process {
+        uid: UID,
+        pid: PID,
+        activity_token: Binder::Local(ACTIVITY_TOKEN),
+        factor: 0.9,
+        layout: display().fullscreen(base, 2).unwrap(),
+    }
+}
+
+struct Bench<'r> {
+    presented: bool,
+    sessions: WindowSessions<'r, Recorder>,
+    windows: WindowAuthority<'static>,
+    next_node: u64,
+}
+
+impl<'r> Bench<'r> {
+    fn new(app: &'r Recorder) -> Self {
+        let mut sessions = WindowSessions::new(app);
+        sessions.admit(counter()).unwrap();
+        Self {
+            presented: false,
+            sessions,
+            windows: WindowAuthority::default(),
+            next_node: FIRST_NODE,
+        }
+    }
+
+    fn call_as(
+        &mut self,
+        uid: u32,
+        pid: u32,
+        code: u32,
+        (bytes, objects): &(Vec<u8>, Vec<u64>),
+    ) -> Answer {
+        let call = Call {
+            node: SESSION_NODE,
+            pid,
+            security_context: b"",
+            code,
+            uid,
+            parcel: bytes,
+            objects,
+        };
+        let mut compositor = Compositor {
+            presented_base: self
+                .presented
+                .then_some(self.windows.scene().latched)
+                .flatten(),
+            windows: &mut self.windows,
+            display: display(),
+            next_node: &mut self.next_node,
+        };
+        self.sessions.answer((UID, PID), &call, &mut compositor)
+    }
+
+    fn call(&mut self, code: u32, request: &(Vec<u8>, Vec<u64>)) -> Answer {
+        let pid = match code {
+            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO | RELAYOUT_ASYNC => 0,
+            _ => PID,
+        };
+        self.call_as(UID, pid, code, request)
+    }
+}
+
+fn exception(answer: &Answer) -> i32 {
+    i32::from_le_bytes(answer.parcel.bytes[..4].try_into().unwrap())
+}
+
+/// The bytes after the input channel, where the reply names no object.
+fn after_channel(bytes: &[u8]) -> &[u8] {
+    let size = i32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
+    &bytes[16 + size..]
+}
+
+/// The bytes after the surface's layer id and name.
+fn after_surface_name<'b>(bytes: &'b [u8], offsets: &[u64]) -> &'b [u8] {
+    let at = offsets[1] as usize + 28;
+    let mut reader = Reader::new(&bytes[at..]);
+    reader.i32().unwrap();
+    reader.string().unwrap();
+    &bytes[bytes.len() - reader.remaining()..]
+}
+
+#[test]
+fn the_counter_adds_lays_out_draws_and_removes_its_window() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+
+    // addToDisplayAsUser: the window, its channel and the captured insets.
+    let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    assert_eq!(exception(&added), 0, "{:?}", added.parcel.bytes);
+    let (expected, expected_objects) = line("54", "reply");
+    assert_eq!(added.parcel.bytes[..16], expected[..16], "result 3");
+    assert_eq!(
+        after_channel(&added.parcel.bytes),
+        after_channel(&expected),
+        "insets, controls, attached frame and size compat scale"
+    );
+    assert_eq!(added.parcel.offsets.len(), expected_objects.len());
+    assert!(added.parcel.input_channel && added.parcel.window_channel().unwrap());
+    assert!(added.drawn.is_none());
+    assert_eq!(*app.watched.borrow(), [WINDOW]);
+    let window = &bench.sessions.windows[0];
+    let (app_window, token, composer) = (window.app, window.token, window.composer);
+    assert_eq!((token, composer), (FIRST_NODE, FIRST_NODE + 1));
+    assert!(
+        bench.windows.owns(composer, PID, UID),
+        "the app's composer client"
+    );
+    assert!(
+        bench.windows.scene().windows.is_empty(),
+        "hidden until drawn"
+    );
+
+    // The channel's other end reaches the app.
+    let socket = added.parcel.file.as_ref().unwrap().try_clone().unwrap();
+    let client = PacketStream::new(UnixStream::from(std::os::fd::OwnedFd::from(socket))).unwrap();
+    let mut buffer = [0; 64];
+    assert_eq!(
+        client.receive(&mut buffer, false).err().unwrap().kind(),
+        io::ErrorKind::WouldBlock
+    );
+
+    // The back callback, then the first relayout, with a new surface.
+    assert!(
+        bench
+            .call(SET_ON_BACK_INVOKED_CALLBACK_INFO, &received("59"))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    assert_eq!(
+        bench.sessions.windows[0].back.map(|back| back.callback),
+        Some(Binder::Handle(WINDOW))
+    );
+    let first = bench.call(RELAYOUT, &received("61"));
+    let mut reply = Reader::with_objects(&first.parcel.bytes, &first.parcel.offsets);
+    let words: Vec<i32> = (0..7).map(|_| reply.i32().unwrap()).collect();
+    assert_eq!(
+        words,
+        [0, 3, 1, 0, 0, 1200, 2667],
+        "first time, new surface, the app's frame"
+    );
+    let (expected, expected_objects) = line("61", "reply");
+    assert_eq!(first.parcel.offsets.len(), expected_objects.len());
+    // The surface names the window's layer, created hidden for this app.
+    let layer_at = first.parcel.offsets[1] as usize;
+    let layer = u64::from_le_bytes(
+        first.parcel.bytes[layer_at + 8..layer_at + 16]
+            .try_into()
+            .unwrap(),
+    );
+    assert_eq!(layer, app_window.surface.binder());
+    let client_at = first.parcel.offsets[0] as usize;
+    let client_node = u64::from_le_bytes(
+        first.parcel.bytes[client_at + 8..client_at + 16]
+            .try_into()
+            .unwrap(),
+    );
+    assert_eq!(client_node, composer);
+    // Past the layer's name, the reply is the capture's: transform hint,
+    // size, format, insets, controls, sync and the activity window.
+    assert_eq!(
+        after_surface_name(&first.parcel.bytes, &first.parcel.offsets),
+        after_surface_name(&expected, &expected_objects),
+    );
+    let second = bench.call(RELAYOUT, &received("70"));
+    assert_eq!(second.parcel.bytes[4..8], 0i32.to_le_bytes(), "nothing new");
+
+    // finishDrawing shows the window once and reports the first frame.
+    let drawn = bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!(drawn.drawn, Some(PID));
+    let scene = bench.windows.scene();
+    assert_eq!(scene.windows.len(), 1);
+    assert_eq!(scene.windows[0].layer, app_window.surface);
+    assert_eq!(scene.windows[0].inverse_scale, 1. / 0.9);
+    assert_eq!(scene.windows[0].sink.pid, PID);
+    assert!(bench.windows.permits_input(&scene.windows[0]));
+    let mut stale = scene.windows[0].clone();
+    assert!(bench.sessions.target_connection(&stale).is_ok());
+    stale.sink.pid += 1;
+    assert!(bench.sessions.target_connection(&stale).is_err());
+    stale.sink.pid = PID;
+    stale.layer = app_window.container;
+    assert!(bench.sessions.target_connection(&stale).is_err());
+    let packet = client.receive(&mut buffer, false).unwrap().unwrap();
+    assert_eq!(packet.count, 16);
+    let event_id = i32::from_le_bytes(buffer[8..12].try_into().unwrap());
+    assert_eq!(event_id >> 30, 1);
+    let focus = crate::android::display::input_message::Outgoing::Focus {
+        event_id,
+        has_focus: true,
+    };
+    assert_eq!(&buffer[..16], focus.encode(1).unwrap());
+    assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, None);
+
+    assert_eq!(bench.sessions.windows[0].connection.waiting(), 1);
+    // The back callback is cleared, then the window removed.
+    bench.call(SET_ON_BACK_INVOKED_CALLBACK_INFO, &received("79"));
+    assert_eq!(bench.sessions.windows[0].back, None);
+    let removed = bench.call(REMOVE, &received("80"));
+    assert_eq!(*app.forgotten.borrow(), [(WINDOW, false)]);
+    assert_eq!(removed.parcel.bytes, 0i32.to_le_bytes());
+    assert!(bench.sessions.windows.is_empty());
+    assert!(bench.windows.scene().windows.is_empty());
+    assert!(!bench.windows.owns(composer, PID, UID));
+    assert_eq!(bench.windows.scene().owner(app_window.surface), None);
+    // The app sees its channel close.
+    assert!(client.receive(&mut buffer, false).unwrap().is_none());
+    // Removing an unknown window is not an error, as in r1.
+    assert_eq!(
+        bench.call(REMOVE, &received("80")).parcel.bytes,
+        0i32.to_le_bytes()
+    );
+}
+
+#[test]
+fn only_the_activity_of_a_started_process_adds_one_window() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    // Another uid on the session.
+    assert_eq!(
+        exception(&bench.call_as(UID + 1, PID, ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_SECURITY
+    );
+    // A token that is not the activity's.
+    let mut process = counter();
+    process.activity_token = Binder::Local(ACTIVITY_TOKEN + 1);
+    bench.sessions.processes.clear();
+    bench.sessions.admit(process).unwrap();
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_ARGUMENT
+    );
+    let mut stale = counter();
+    stale.layout = DisplayConfiguration::new(800, 600, 240)
+        .unwrap()
+        .fullscreen(stale.layout.global, 3)
+        .unwrap();
+    bench.sessions.processes.clear();
+    bench.sessions.admit(stale).unwrap();
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_STATE
+    );
+    // A process the composition did not start.
+    bench.sessions.processes.clear();
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_STATE
+    );
+    assert!(bench.windows.scene().windows.is_empty());
+    assert_eq!(bench.next_node, FIRST_NODE, "no node spent on a refusal");
+
+    bench.sessions.admit(counter()).unwrap();
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        0
+    );
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_STATE,
+        "duplicate"
+    );
+    assert_eq!(bench.sessions.windows.len(), 1);
+}
+
+#[test]
+fn drawing_waits_for_the_surface_and_hiding_is_refused() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &received("61"))),
+        EX_ILLEGAL_ARGUMENT,
+        "no window yet"
+    );
+    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let drawn = bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!((exception(&drawn), drawn.drawn), (EX_ILLEGAL_STATE, None));
+    for missing in 1..=6 {
+        let (mut bytes, objects) = received("61");
+        bytes.truncate(bytes.len() - 4 * missing);
+        assert_eq!(
+            exception(&bench.call(RELAYOUT, &(bytes, objects))),
+            EX_BAD_PARCELABLE
+        );
+        assert!(bench.sessions.windows[0].layout.is_none());
+    }
+    // A relayout that hides the window comes with the stop path.
+    let (mut bytes, objects) = received("61");
+    let visibility = bytes.len() - 4 * 4;
+    bytes[visibility..visibility + 4].copy_from_slice(&8i32.to_le_bytes());
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &(bytes, objects))),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(bench.sessions.windows[0].layout.is_none());
+}
+
+#[test]
+fn the_window_goes_with_its_client_or_its_session() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench.call(RELAYOUT, &received("61"));
+    bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!(bench.windows.scene().windows.len(), 1);
+    bench.sessions.died(u64::from(WINDOW), &mut bench.windows);
+    assert!(bench.sessions.windows.is_empty());
+    assert!(bench.windows.scene().windows.is_empty());
+
+    let mut bench = Bench::new(&app);
+    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench
+        .sessions
+        .released(SESSION_NODE + 1, &mut bench.windows);
+    assert_eq!(bench.sessions.windows.len(), 1, "another session");
+    bench.sessions.released(SESSION_NODE, &mut bench.windows);
+    bench.sessions.released(SESSION_NODE, &mut bench.windows);
+    assert_eq!(*app.forgotten.borrow(), [(WINDOW, true), (WINDOW, false)]);
+    assert!(bench.sessions.windows.is_empty());
+}
+
+#[test]
+fn delivery_mode_and_session_owner_are_checked_before_mutation() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    for pid in [0, PID + 1] {
+        assert_eq!(
+            exception(&bench.call_as(UID, pid, ADD_TO_DISPLAY_AS_USER, &received("54"))),
+            EX_SECURITY
+        );
+    }
+    assert!(bench.sessions.windows.is_empty());
+    assert_eq!(bench.next_node, FIRST_NODE);
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    for (code, id, pid) in [
+        (RELAYOUT, "61", PID + 1),
+        (REMOVE, "80", PID + 1),
+        (REMOVE, "80", 0),
+        (FINISH_DRAWING, "64", PID),
+        (SET_ON_BACK_INVOKED_CALLBACK_INFO, "59", PID),
+    ] {
+        assert_eq!(
+            exception(&bench.call_as(UID, pid, code, &received(id))),
+            EX_SECURITY
+        );
+    }
+    assert_eq!(
+        exception(&bench.call_as(UID + 1, 0, FINISH_DRAWING, &received("64"))),
+        EX_SECURITY
+    );
+    assert_eq!(bench.sessions.windows.len(), 1);
+    assert!(bench.sessions.windows[0].layout.is_none());
+    bench.call(RELAYOUT, &received("61"));
+    assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+    bench.call(REMOVE, &received("80"));
+    assert!(bench.sessions.windows.is_empty());
+}
+
+#[test]
+fn a_remote_activity_token_is_not_the_same_numbered_local_node() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    bench.sessions.processes.clear();
+    let handle = ACTIVITY_TOKEN as u32;
+    for invalid in [Binder::Handle(0), Binder::Null, Binder::Local(0)] {
+        let mut process = counter();
+        process.activity_token = invalid;
+        assert!(bench.sessions.admit(process).is_err());
+    }
+    let mut remote = counter();
+    remote.activity_token = Binder::Handle(handle);
+    bench.sessions.admit(remote).unwrap();
+    assert!(bench.sessions.admit(counter()).is_err());
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"))),
+        EX_ILLEGAL_ARGUMENT
+    );
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &translated("54", Some(handle)))),
+        0
+    );
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &received("61"))),
+        EX_ILLEGAL_ARGUMENT
+    );
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &translated("61", Some(handle)))),
+        0
+    );
+    assert_eq!(*app.watched.borrow(), [handle, WINDOW]);
+    bench.sessions.died(handle.into(), &mut bench.windows);
+    assert!(bench.sessions.processes.is_empty() && bench.sessions.windows.is_empty());
+    assert_eq!(*app.forgotten.borrow(), [(handle, true), (WINDOW, false)]);
+}
+
+#[test]
+fn remote_window_uses_the_same_target_geometry_and_scale_as_launch() {
+    let mut start = crate::android::activity::authority::captured_start();
+    let admit =
+        |plan: &crate::android::activity::authority::Start| Process::from_start(plan, display());
+    let process = admit(&start).unwrap();
+    assert_eq!((process.uid, process.pid), (UID, PID));
+    assert_eq!(process.activity_token, Binder::Null);
+    assert_eq!(process.factor, counter().factor);
+    assert_eq!(process.layout.global, start.bind.config);
+    assert!(
+        Process::from_start(&start, DisplayConfiguration::new(800, 600, 160).unwrap()).is_err()
+    );
+    start.uid += 1;
+    assert!(admit(&start).is_err());
+    start.uid -= 1;
+    start.launch.window.embedded = true;
+    assert!(admit(&start).is_err());
+    start.launch.window.embedded = false;
+    start.bind.compat.application_inverted_scale = 1.;
+    assert!(admit(&start).is_err());
+}
+
+#[test]
+fn a_dead_channel_cannot_grant_focus_or_report_first_draw() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let socket = UnixStream::from(std::os::fd::OwnedFd::from(
+        added.parcel.file.as_ref().unwrap().try_clone().unwrap(),
+    ));
+    socket.shutdown(std::net::Shutdown::Both).unwrap();
+    bench.call(RELAYOUT, &received("61"));
+    let drawn = bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!(drawn.drawn, None);
+    assert!(bench.sessions.windows.is_empty());
+    assert!(bench.windows.scene().windows.is_empty());
+    assert_eq!(*app.forgotten.borrow(), [(WINDOW, false)]);
+}
+
+#[test]
+fn a_non_focusable_window_draws_without_input_authority() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench.call(RELAYOUT, &received("61"));
+    bench.sessions.windows[0].flags |= 8;
+    assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+    assert!(
+        !bench
+            .windows
+            .permits_input(&bench.windows.scene().windows[0])
+    );
+    assert_eq!(bench.sessions.windows[0].connection.waiting(), 0);
+}
+
+#[test]
+fn only_focus_can_change_the_display_mode_and_the_next_add_inherits_it() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let socket = added.parcel.file.as_ref().unwrap().try_clone().unwrap();
+    let client = PacketStream::new(UnixStream::from(std::os::fd::OwnedFd::from(socket))).unwrap();
+    let mut buffer = [0; 64];
+    bench
+        .sessions
+        .set_touch_mode(&bench.windows, UID, PID, false)
+        .unwrap();
+    assert!(bench.sessions.in_touch_mode());
+    bench.call(RELAYOUT, &received("61"));
+    bench.call(FINISH_DRAWING, &received("64"));
+    client.receive(&mut buffer, false).unwrap().unwrap();
+    for (uid, pid) in [(UID + 1, PID), (UID, PID + 1)] {
+        bench
+            .sessions
+            .set_touch_mode(&bench.windows, uid, pid, false)
+            .unwrap();
+        assert!(bench.sessions.in_touch_mode());
+    }
+    for _ in 0..2 {
+        bench
+            .sessions
+            .set_touch_mode(&bench.windows, UID, PID, false)
+            .unwrap();
+        assert!(!bench.sessions.in_touch_mode());
+    }
+    let packet = client.receive(&mut buffer, false).unwrap().unwrap();
+    let event_id = i32::from_le_bytes(buffer[8..12].try_into().unwrap());
+    assert_eq!(event_id >> 30, 1);
+    let mode = crate::android::display::input_message::Outgoing::TouchMode {
+        event_id,
+        in_touch_mode: false,
+    };
+    assert_eq!(&buffer[..packet.count], mode.encode(2).unwrap());
+    assert_eq!(bench.sessions.windows[0].connection.waiting(), 2);
+    drop(added);
+    drop(client);
+    assert!(
+        bench.sessions.windows[0]
+            .connection
+            .receive(std::time::Instant::now())
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        bench
+            .sessions
+            .set_touch_mode(&bench.windows, UID, PID, true)
+            .is_err()
+    );
+    assert!(!bench.sessions.in_touch_mode());
+    bench.call(REMOVE, &received("80"));
+    let added = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    assert_eq!(exception(&added), 0);
+    assert_eq!(added.parcel.bytes[4..8], ADD_FLAG_APP_VISIBLE.to_le_bytes());
+}
+
+#[test]
+fn async_and_sync_layout_share_the_window_but_not_the_display_bounds() {
+    // Derive synthetic resize requests from the captured base window. The
+    // reference for the original layout and all its bytes remains unmodified.
+    let resize = |width: i32, height: i32, seq: i32| {
+        let (mut bytes, objects) = received("70");
+        let attrs = objects[0] as usize + 28 + 4;
+        let tail = bytes.len() - 24;
+        for (at, value) in [
+            (attrs, width),
+            (attrs + 4, height),
+            (attrs + 36, 0x33),
+            (tail, width),
+            (tail + 4, height),
+            (tail + 16, seq),
+        ] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        (bytes, objects)
+    };
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let square = resize(1200, 1200, 3);
+    assert_eq!(
+        exception(&bench.call(RELAYOUT_ASYNC, &square)),
+        EX_ILLEGAL_STATE
+    );
+    let first = bench.call(RELAYOUT, &received("61"));
+    assert_eq!(exception(&first), 0);
+    assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+    let surface = bench.sessions.windows[0].app.surface;
+    bench.windows.latch(surface, display()).unwrap();
+    let original = bench.windows.scene().windows[0].clone();
+    assert_eq!(original.region, [0, 0, 1080, 2400]);
+    for (uid, pid) in [(UID, PID), (UID + 1, 0)] {
+        assert_eq!(
+            exception(&bench.call_as(uid, pid, RELAYOUT_ASYNC, &square)),
+            EX_SECURITY
+        );
+    }
+    assert!(bench.call(RELAYOUT_ASYNC, &square).parcel.bytes.is_empty());
+    for denied in [
+        resize(0, 1200, 4),
+        resize(1201, 1200, 4),
+        resize(1200, 2668, 4),
+    ] {
+        assert_eq!(
+            exception(&bench.call(RELAYOUT_ASYNC, &denied)),
+            EX_UNSUPPORTED_OPERATION
+        );
+    }
+    assert!(
+        bench
+            .call(RELAYOUT_ASYNC, &received("70"))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    let current = &bench.windows.scene().windows[0];
+    assert_eq!(current.region, [0, 0, 1080, 1080]);
+    assert_eq!(current.layer, surface);
+    assert!(bench.windows.permits_input(current));
+    assert!(bench.sessions.target_connection(current).is_ok());
+    assert!(bench.sessions.target_connection(&original).is_err());
+    let landscape = bench.call(RELAYOUT, &resize(1200, 750, 4));
+    let mut r = Reader::new(&landscape.parcel.bytes);
+    let words: Vec<_> = (0..11).map(|_| r.i32().unwrap()).collect();
+    assert_eq!(words, [0, 0, 1, 0, 0, 1200, 750, 0, 0, 1200, 2667]);
+    assert_eq!(bench.windows.scene().windows[0].region, [0, 0, 1080, 675]);
+    assert!(
+        bench
+            .call(RELAYOUT_ASYNC, &resize(1200, 2667, 5))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    assert_eq!(bench.windows.scene().windows[0], original);
+    assert_eq!(bench.sessions.windows[0].connection.waiting(), 1);
+}
+
+#[test]
+fn secondary_window_policy_follows_token_validation_and_acquires_nothing() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    let mut add = received("54");
+    let mut r = Reader::with_objects(&add.0, &add.1);
+    r.interface(SESSION).unwrap();
+    r.handle().unwrap();
+    assert_eq!(r.i32().unwrap(), 1);
+    // LayoutParams r1 starts with width, height, x, y and type.
+    let at = r.position() as usize + 16;
+    let params = LayoutParams::read(&mut r).unwrap();
+    assert_eq!(params.kind, TYPE_BASE_APPLICATION);
+    add.0[at..at + 4].copy_from_slice(&2i32.to_le_bytes());
+    let result = bench.call(ADD_TO_DISPLAY_AS_USER, &add);
+    let mut reply = Reader::new(&result.parcel.bytes);
+    assert_eq!(reply.i32().unwrap(), EX_UNSUPPORTED_OPERATION);
+    let reason = reply.string().unwrap();
+    assert!(reason.starts_with("window type=2 size="));
+    assert!(!reason.contains("Counter") && !reason.contains("dev.aether"));
+    bench.sessions.processes[0].activity_token = Binder::Local(ACTIVITY_TOKEN + 1);
+    assert_eq!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)),
+        EX_ILLEGAL_ARGUMENT
+    );
+    assert!(app.watched.borrow().is_empty());
+    assert!(bench.sessions.windows.is_empty());
+    assert_eq!(bench.next_node, FIRST_NODE);
+}
+
+fn centered_dialog() -> LayoutParams {
+    let (data, objects) = received("54");
+    let mut r = Reader::with_objects(&data, &objects);
+    r.interface(SESSION).unwrap();
+    r.handle().unwrap();
+    assert_eq!(r.i32().unwrap(), 1);
+    let mut attrs = LayoutParams::read(&mut r).unwrap();
+    attrs.kind = 2;
+    attrs.gravity = 0x11;
+    attrs.flags = 2;
+    attrs.width = -2;
+    attrs.height = -2;
+    attrs.dim_amount = 0.375;
+    attrs.surface_insets = Rect {
+        left: 7,
+        top: 4,
+        right: 3,
+        bottom: 2,
+    };
+    attrs
+}
+
+#[test]
+fn dialog_keeps_client_buffer_and_display_coordinates_separate() {
+    let mut attrs = centered_dialog();
+    let screen = DisplayConfiguration::new(801, 603, 240).unwrap();
+    let first = dialog::geometry(&attrs, screen, 1., None).unwrap();
+    assert_eq!(first.frame, whole([801, 603]));
+    assert_eq!(first.surface_origin, [-7, -4]);
+    assert_eq!(first.buffer_size, [811, 609]);
+    let g = dialog::geometry(&attrs, screen, 0.75, Some([402, 201])).unwrap();
+    assert_eq!(
+        g.frame,
+        Rect {
+            left: 249,
+            top: 226,
+            right: 551,
+            bottom: 377
+        }
+    );
+    assert_eq!(
+        g.client_frame,
+        Rect {
+            left: 332,
+            top: 301,
+            right: 735,
+            bottom: 503
+        }
+    );
+    assert_eq!(g.surface_origin, [244, 223]);
+    assert_eq!(g.buffer_size, [413, 208]);
+    assert_eq!(g.dim, 0.375);
+    attrs.width = -1;
+    attrs.y = -500;
+    attrs.flags = 0;
+    let g = dialog::geometry(&attrs, screen, 1., Some([90, 101])).unwrap();
+    assert_eq!(g.frame, whole([801, 101]));
+    assert_eq!(g.dim, 0.);
+}
+
+#[test]
+fn dialog_rejects_invalid_geometry_without_acquiring_a_surface() {
+    let mut attrs = centered_dialog();
+    let valid = |a: &LayoutParams| dialog::geometry(a, display(), 1., Some([200, 301])).is_some();
+    assert!(valid(&attrs));
+    assert!(dialog::geometry(&attrs, display(), f32::NAN, None).is_none());
+    assert!(dialog::geometry(&attrs, display(), 1., Some([0, 40])).is_none());
+    attrs.dim_amount = f32::NAN;
+    assert!(!valid(&attrs));
+    attrs.dim_amount = 1.1;
+    assert!(!valid(&attrs));
+    attrs.dim_amount = 1.;
+    attrs.surface_insets.left = i32::MAX;
+    assert!(!valid(&attrs));
+    attrs.surface_insets.left = -1;
+    assert!(!valid(&attrs));
+    attrs.surface_insets.left = 0;
+    attrs.horizontal_margin = f32::INFINITY;
+    assert!(!valid(&attrs));
+    attrs.horizontal_margin = 0.;
+    attrs.flags |= 0x4000;
+    assert!(!valid(&attrs));
+}
+
+fn modal_request(id: &str) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, offsets) = received(id);
+    let handle = offsets[0] as usize + 8;
+    bytes[handle..handle + 4].copy_from_slice(&(WINDOW + 100).to_le_bytes());
+    if matches!(id, "54" | "61") {
+        let mut r = Reader::with_objects(&bytes, &offsets);
+        r.interface(SESSION).unwrap();
+        assert_eq!(r.handle().unwrap(), WINDOW + 100);
+        assert_eq!(r.i32().unwrap(), 1);
+        let at = r.position() as usize;
+        for (delta, value) in [
+            (0, -2i32),
+            (4, -2),
+            (16, 2),
+            (20, 2),
+            (36, 0x11),
+            (48, TRANSLUCENT),
+            (56, 1f32.to_bits() as i32),
+            (60, 0.5f32.to_bits() as i32),
+        ] {
+            bytes[at + delta..at + delta + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        if id == "61" {
+            let at = bytes.len() - 24;
+            bytes[at..at + 4].copy_from_slice(&480i32.to_le_bytes());
+            bytes[at + 4..at + 8].copy_from_slice(&320i32.to_le_bytes());
+        }
+    }
+    (bytes, offsets)
+}
+
+// G12.4am, reference 7a8b03b9 requests 37/38. Reuse the owned
+// IWindow requests with translated handles and numeric layout fields.
+fn dropdown(id: &str, parent: u32) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, offsets) = translated(id, Some(parent));
+    let client = offsets[0] as usize + 8;
+    bytes[client..client + 4].copy_from_slice(&(WINDOW + 100).to_le_bytes());
+    let start = offsets[1] as usize - 76;
+    let height = if id == "54" { 0 } else { 294 };
+    for (delta, value) in [
+        (0, 515i32),
+        (4, height),
+        (8, 539),
+        (12, 125),
+        (16, 1002),
+        (20, 0x41860200),
+        (36, 0x10800033),
+        (48, TRANSLUCENT),
+    ] {
+        bytes[start + delta..start + delta + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    if id == "61" {
+        let end = bytes.len() - 24;
+        bytes[end..end + 4].copy_from_slice(&515i32.to_le_bytes());
+        bytes[end + 4..end + 8].copy_from_slice(&height.to_le_bytes());
+    }
+    (bytes, offsets)
+}
+
+#[test]
+fn attached_dropdown_uses_its_parent_window_not_the_activity_token() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    b.call(RELAYOUT, &received("61"));
+    b.call(FINISH_DRAWING, &received("64"));
+    let base = b.sessions.windows[0].app.surface;
+    let add = dropdown("54", WINDOW);
+    assert_ne!(exception(&b.call(ADD_TO_DISPLAY_AS_USER, &add)), 0);
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    assert_ne!(
+        exception(&b.call(ADD_TO_DISPLAY_AS_USER, &dropdown("54", WINDOW + 1))),
+        0
+    );
+    let menu = b.call(ADD_TO_DISPLAY_AS_USER, &add);
+    assert_eq!(exception(&menu), 0, "{:?}", menu.parcel.bytes);
+    let bytes = &menu.parcel.bytes;
+    assert_eq!(
+        bytes[bytes.len() - 24..bytes.len() - 8],
+        [0i32, 0, 1080, 2400].map(i32::to_le_bytes).concat()
+    );
+    assert_ne!(exception(&b.call(RELAYOUT, &dropdown("61", WINDOW + 1))), 0);
+    assert_ne!(exception(&b.call(RELAYOUT, &modal_request("61"))), 0);
+    let layout = b.call(RELAYOUT, &dropdown("61", WINDOW));
+    assert_eq!(exception(&layout), 0);
+    assert_eq!(
+        layout.parcel.bytes[12..80],
+        [
+            539i32, 125, 1054, 419, -100000, -100000, 100000, 100000, 0, 0, 0, 0, 1, 0, 0, 1080,
+            2400
+        ]
+        .map(i32::to_le_bytes)
+        .concat()
+    );
+    b.call(FINISH_DRAWING, &modal_request("64"));
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    assert!(!b.windows.permits_input(&b.windows.scene().windows[1]));
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+}
+
+#[test]
+fn activity_transfer_waits_for_logical_dropdown_removal_and_retains_the_base() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let main = |id| translated(id, Some(17));
+    let switch = |b: &mut Bench<'_>, from, to, returning| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            returning,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    let base_channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
+    assert_eq!(exception(&base_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    let base = b.sessions.windows[0].app.surface;
+    let channel = b.sessions.windows[0].token;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    let popup = b.call(ADD_TO_DISPLAY_AS_USER, &dropdown("54", WINDOW));
+    assert_eq!(exception(&popup), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &dropdown("61", WINDOW))), 0);
+    let layer = b.sessions.windows[1].app.surface;
+    b.call(FINISH_DRAWING, &modal_request("64"));
+    assert!(b.windows.scene().may_submit(layer, UID, PID));
+    assert_eq!(
+        switch(&mut b, 17, 18, false).unwrap_err().kind(),
+        io::ErrorKind::ResourceBusy
+    );
+    assert_eq!(b.sessions.processes[0].activity_token, Binder::Handle(17));
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    assert!(!b.windows.scene().may_submit(layer, UID, PID));
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    switch(&mut b, 17, 18, false).unwrap();
+    assert!(
+        b.windows
+            .scene()
+            .windows
+            .iter()
+            .all(|w| !b.windows.permits_input(w))
+    );
+
+    let child = |id| translate(line(id, "request"), Some(18), |_| WINDOW + 1);
+    let child_channel = b.call(ADD_TO_DISPLAY_AS_USER, &child("54"));
+    assert_eq!(exception(&child_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &child("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &child("64")).drawn, Some(PID));
+    let top = b.sessions.windows[1].app.surface;
+    b.windows.latch(top, display()).unwrap();
+    switch(&mut b, 18, 17, true).unwrap();
+    assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    assert_eq!(b.sessions.windows[0].token, channel);
+    assert_eq!(b.sessions.windows[0].client, WINDOW);
+    assert_ne!(b.sessions.windows[0].app.surface, base);
+    assert_eq!(b.sessions.processes[0].activity_token, Binder::Handle(17));
+    assert_eq!(exception(&b.call(REMOVE, &child("80"))), 0);
+    assert_eq!(b.sessions.windows.len(), 1);
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    b.sessions.revoke_all(&mut b.windows);
+}
+
+#[test]
+#[ignore = "requires the local G12.4am Calculator window reference"]
+fn calculator_menu_uses_the_base_client_as_its_attachment() {
+    let path = std::env::var_os("AETHER_MENU_REFERENCE").expect("menu capture");
+    let raw = std::fs::read(path).unwrap();
+    let log = String::from_utf8_lossy(&raw);
+    let object = |id| {
+        let (bytes, offsets) = capture(&log, id, "request");
+        let at = offsets[0] as usize;
+        bytes[at..at + 24].to_vec()
+    };
+    let base = object("28");
+    let menu = object("37");
+    assert_ne!(base, menu);
+    let request = |id| {
+        translate(capture(&log, id, "request"), None, |obj| {
+            if obj == base {
+                WINDOW
+            } else {
+                assert!(obj == menu);
+                WINDOW + 100
+            }
+        })
+    };
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let first = b.call(ADD_TO_DISPLAY_AS_USER, &request("28"));
+    assert_eq!(exception(&first), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &request("30"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &request("31")).drawn, Some(PID));
+    let layer = b.sessions.windows[0].app.surface;
+    b.windows.latch(layer, display()).unwrap();
+    b.presented = true;
+    assert_eq!(exception(&b.call(RELAYOUT, &request("36"))), 0);
+    let popup = b.call(ADD_TO_DISPLAY_AS_USER, &request("37"));
+    assert_eq!(exception(&popup), 0);
+    fn tail(bytes: &[u8]) -> &[u8] {
+        &bytes[bytes.len() - 28..]
+    }
+    assert_eq!(
+        tail(&popup.parcel.bytes),
+        tail(&capture(&log, "37", "reply").0)
+    );
+    let layout = b.call(RELAYOUT, &request("38"));
+    assert_eq!(exception(&layout), 0);
+    assert_eq!(
+        layout.parcel.bytes[..88],
+        capture(&log, "38", "reply").0[..88]
+    );
+    assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [557, 336]);
+    for id in ["40", "41"] {
+        assert!(
+            b.call(FINISH_DRAWING, &request(id)).parcel.bytes.is_empty(),
+            "finishDrawing {id}"
+        );
+    }
+    let scene = b.windows.scene();
+    let (top, dialog) = scene.dialog(&scene.windows[1]).unwrap();
+    assert!(b.windows.permits_input(top));
+    assert_eq!(dialog.origin, [518, 104]);
+}
+
+#[test]
+fn anchored_geometry_limits_the_frame_and_offsets_the_shadow() {
+    let mut a = centered_dialog();
+    a.kind = 1002;
+    a.gravity = 0x10800033;
+    a.width = 515;
+    a.height = 294;
+    a.x = 539;
+    a.y = 125;
+    a.flags = 0x41860200;
+    a.surface_insets = Rect {
+        left: 21,
+        top: 21,
+        right: 21,
+        bottom: 21,
+    };
+    let geometry = |a: &LayoutParams| dialog::geometry(a, display(), 1., Some([515, 294]));
+    let g = geometry(&a).unwrap();
+    assert_eq!(g.buffer_size, [557, 336]);
+    assert_eq!(g.surface_origin, [518, 104]);
+    assert_eq!(g.dim, 0.);
+    for flag in [0x8, 0x10, 0x20, 0x2000, 0x4000] {
+        a.flags |= flag;
+        assert!(!dialog::supported(&a));
+        a.flags &= !flag;
+    }
+    a.x = i32::MAX;
+    assert!(geometry(&a).is_none());
+    a.x = -1;
+    assert!(geometry(&a).is_none());
+}
+
+#[test]
+fn a_dialog_only_borrows_focus_from_its_latched_activity() {
+    for end in ["dismiss", "remove_base", "death", "broken"] {
+        let app = Recorder::default();
+        let mut bench = Bench::new(&app);
+        let _base = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+        bench.call(RELAYOUT, &received("61"));
+        assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+        let add = modal_request("54");
+        assert_eq!(
+            exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)),
+            EX_UNSUPPORTED_OPERATION
+        );
+        let base = bench.sessions.windows[0].app.surface;
+        bench.windows.latch(base, display()).unwrap();
+        assert_eq!(
+            exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)),
+            EX_UNSUPPORTED_OPERATION
+        );
+        bench.presented = true;
+        let mut modal = bench.call(ADD_TO_DISPLAY_AS_USER, &add);
+        assert_eq!(exception(&modal), 0, "{:?}", modal.parcel.bytes);
+        assert_ne!(exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)), 0);
+        let layout = bench.call(RELAYOUT, &modal_request("61"));
+        assert_eq!(exception(&layout), 0, "{:?}", layout.parcel.bytes);
+        let panel = bench.sessions.windows[1].app.surface;
+        assert_eq!(bench.sessions.opacity(base, UID, PID), Some(true));
+        assert_eq!(bench.sessions.opacity(panel, UID, PID), Some(false));
+        assert_eq!(bench.sessions.opacity(panel, UID + 1, PID), None);
+        assert_eq!(bench.sessions.opacity(panel, UID, PID + 1), None);
+        let frame = bench.sessions.windows[1].layout.unwrap().frame;
+        assert!(frame.left > 0 && frame.top > 0);
+        assert_eq!(
+            [frame.right - frame.left, frame.bottom - frame.top],
+            [480, 320]
+        );
+        if end == "broken" {
+            drop(modal.parcel.file.take());
+        }
+        assert_eq!(bench.call(FINISH_DRAWING, &modal_request("64")).drawn, None);
+        if end != "broken" {
+            let scene = bench.windows.scene();
+            assert_eq!(scene.windows.len(), 2);
+            assert!(scene.dialog(&scene.windows[1]).is_some());
+            assert!(bench.windows.permits_input(&scene.windows[0]));
+            assert!(!bench.windows.permits_input(&scene.windows[1]));
+        }
+        match end {
+            "dismiss" => assert_eq!(exception(&bench.call(REMOVE, &modal_request("80"))), 0),
+            "remove_base" => {
+                bench.call(REMOVE, &received("80"));
+            }
+            "death" => bench
+                .sessions
+                .died(u64::from(WINDOW + 100), &mut bench.windows),
+            _ => {}
+        }
+        if matches!(end, "dismiss" | "broken") {
+            assert_eq!(bench.sessions.windows.len(), 1);
+            assert!(
+                bench
+                    .windows
+                    .permits_input(&bench.windows.scene().windows[0])
+            );
+        } else {
+            assert!(bench.sessions.windows.is_empty());
+            assert!(bench.windows.scene().windows.is_empty());
+        }
+    }
+}
+
+#[test]
+fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
+    for dead in [None, Some(17), Some(18)] {
+        let app = Recorder::default();
+        let mut bench = Bench::new(&app);
+        bench.sessions.processes.clear();
+        let mut process = counter();
+        process.activity_token = Binder::Handle(17);
+        bench.sessions.admit(process).unwrap();
+        let mut channels = Vec::new();
+        let switch = |b: &mut Bench<'_>, from, to, back| {
+            b.sessions.switch_activity(
+                from,
+                to,
+                back,
+                &mut Compositor {
+                    presented_base: b.presented.then_some(b.windows.scene().latched).flatten(),
+                    windows: &mut b.windows,
+                    display: display(),
+                    next_node: &mut b.next_node,
+                },
+            )
+        };
+        for (activity, client) in [(17, WINDOW), (18, WINDOW + 1)] {
+            let msg = |id| translate(line(id, "request"), Some(activity), |_| client);
+            let add = bench.call(ADD_TO_DISPLAY_AS_USER, &msg("54"));
+            assert_eq!(exception(&add), 0);
+            channels.push(add);
+            assert_eq!(exception(&bench.call(RELAYOUT, &msg("61"))), 0);
+            assert_eq!(bench.call(FINISH_DRAWING, &msg("64")).drawn, Some(PID));
+            let layer = bench.sessions.windows.last().unwrap().app.surface;
+            bench.windows.latch(layer, display()).unwrap();
+            if activity == 17 {
+                assert!(switch(&mut bench, 17, 18, false).is_err());
+                bench.presented = true;
+                assert!(switch(&mut bench, 17, WINDOW, false).is_err());
+                switch(&mut bench, 17, 18, false).unwrap();
+                assert!(
+                    bench
+                        .windows
+                        .presentation_target("dev.aether.probes.counter", |_| true)
+                        .is_none()
+                );
+                assert!(
+                    bench
+                        .windows
+                        .scene()
+                        .windows
+                        .iter()
+                        .all(|w| !bench.windows.permits_input(w))
+                );
+                assert!(bench.sessions.owns_handle(17));
+                let (mut body, objects) = msg("61");
+                let nodes = bench.next_node;
+                let last = bench.call(RELAYOUT, &msg("61"));
+                assert_eq!(exception(&last), 0);
+                assert_eq!(last.parcel.offsets.len(), 2);
+                assert_eq!(bench.next_node, nodes);
+                assert!(
+                    bench
+                        .windows
+                        .scene()
+                        .windows
+                        .iter()
+                        .all(|w| w.hidden && !bench.windows.permits_input(w))
+                );
+                assert_ne!(
+                    exception(&bench.call(RELAYOUT, &translated("61", Some(18)))),
+                    0
+                );
+                let visibility = body.len() - 16;
+                body[visibility..visibility + 4].copy_from_slice(&4i32.to_le_bytes());
+                let hidden = bench.call(RELAYOUT, &(body, objects));
+                assert_eq!(exception(&hidden), 0);
+                assert!(hidden.parcel.offsets.is_empty());
+                let late = bench.call(RELAYOUT, &msg("61"));
+                assert_eq!(exception(&late), 0);
+                assert!(late.parcel.offsets.is_empty());
+                assert_ne!(
+                    exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &msg("54"))),
+                    0
+                );
+            }
+        }
+        let original = bench.sessions.windows[0].app.surface;
+        assert!(switch(&mut bench, 18, 19, true).is_err());
+        assert!(switch(&mut bench, 18, 19, false).is_err());
+        if let Some(handle) = dead {
+            bench.sessions.died(handle, &mut bench.windows);
+            assert!(bench.sessions.windows.is_empty());
+            assert!(bench.sessions.processes.is_empty());
+            assert!(app.forgotten.borrow().contains(&(handle as u32, true)));
+        } else {
+            bench.windows.released_reference(original);
+            let channel = bench.sessions.windows[0].token;
+            switch(&mut bench, 18, 17, true).unwrap();
+            assert!(
+                bench
+                    .windows
+                    .scene()
+                    .windows
+                    .iter()
+                    .all(|w| !bench.windows.permits_input(w))
+            );
+            assert_eq!(
+                exception(&bench.call(RELAYOUT, &translated("61", Some(17)))),
+                0
+            );
+            assert_eq!(
+                bench
+                    .call(FINISH_DRAWING, &translated("64", Some(17)))
+                    .drawn,
+                Some(PID)
+            );
+            assert_eq!(bench.sessions.windows[0].token, channel);
+            assert!(switch(&mut bench, 17, 18, true).is_err());
+            let active: Vec<_> = bench
+                .windows
+                .scene()
+                .windows
+                .iter()
+                .filter(|w| bench.windows.permits_input(w))
+                .map(|w| w.layer)
+                .collect();
+            assert_eq!(active, [bench.sessions.windows[0].app.surface]);
+            assert_ne!(active[0], original);
+            assert!(bench.windows.scene().owner(original).is_none());
+            assert_eq!(bench.sessions.windows[0].client, WINDOW);
+            bench.sessions.revoke_all(&mut bench.windows);
+        }
+        assert_eq!(app.forgotten.borrow().len(), 4);
+        assert_eq!(app.watched.borrow().len(), 4);
+    }
+}
+
+#[test]
+fn dialog_cannot_override_display_or_input_policy() {
+    let mut params = centered_dialog();
+    params.format = TRANSLUCENT;
+    assert!(dialog::supported(&params));
+    for flag in [4, 8, 16, 32, 0x2000, 0x40000] {
+        params.flags = flag | 2;
+        assert!(!dialog::supported(&params));
+    }
+    params.flags = 2;
+    params.input_features = 1;
+    assert!(!dialog::supported(&params));
+    params.input_features = 0;
+    params.alpha = 0.5;
+    assert!(!dialog::supported(&params));
+}
+
+#[test]
+#[ignore = "requires the G12.4am picker window reference"]
+fn calculator_paused_base_releases_keep_screen_on_without_regaining_focus() {
+    let raw = std::fs::read(std::env::var_os("AETHER_PICKER_REFERENCE").unwrap()).unwrap();
+    let log = String::from_utf8_lossy(&raw);
+    let request = |id| translate(capture(&log, id, "request"), Some(17), |_| WINDOW);
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let first = b.call(ADD_TO_DISPLAY_AS_USER, &request("28"));
+    assert_eq!(exception(&first), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &request("30"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &request("31")).drawn, Some(PID));
+    let layer = b.sessions.windows[0].app.surface;
+    b.windows.latch(layer, display()).unwrap();
+    for id in ["35", "39"] {
+        assert_eq!(exception(&b.call(RELAYOUT, &request(id))), 0);
+    }
+    b.sessions
+        .switch_activity(
+            17,
+            18,
+            false,
+            &mut Compositor {
+                presented_base: Some(layer),
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+        .unwrap();
+    let (mut bytes, objects) = request("44");
+    let result = b.call(RELAYOUT, &(bytes.clone(), objects.clone()));
+    assert_eq!(exception(&result), 0);
+    assert_eq!(result.parcel.offsets.len(), 2);
+    // ARM64 IWindow with stability, typed-object marker and five layout fields.
+    let flags = objects[0] as usize + 28 + 4 + 5 * 4;
+    bytes[flags] ^= 8;
+    assert_ne!(exception(&b.call(RELAYOUT, &(bytes, objects))), 0);
+    assert!(
+        b.windows
+            .scene()
+            .windows
+            .iter()
+            .all(|w| w.hidden && !b.windows.permits_input(w))
+    );
+}

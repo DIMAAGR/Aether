@@ -1,0 +1,93 @@
+component	binder	tipo	sessoes_oferta	sessoes_app	sessoes_outros	cobertura_a4	dependentes_iniciados_a4
+com.android.server.devicepolicy.DevicePolicyManagerService	device_policy	nome	6	0	0	classe	AccountManagerService;LockSettingsService;NotificationManagerService;CrossProfileAppsService;LauncherAppsService;PackageManagerService;UserManagerService;UsageStatsService;VoiceInteractionManagerService
+com.android.ecm.EnhancedConfirmationService	ecm_enhanced_confirmation	nome	6	0	0	classe	-
+com.android.role.RoleService	role	nome	6	0	0	classe	AudioService
+com.android.safetycenter.SafetyCenterService	safety_center	nome	6	0	0	classe	-
+com.android.server.BinaryTransparencyService	transparency	nome	6	0	0	classe	-
+com.android.server.BinderCallsStatsService	binder_calls_stats	nome	6	0	0	classe	StatsPullAtomService
+com.android.server.DeviceIdleController	deviceidle	nome	6	0	0	classe	AlarmManagerService;ActivityManagerService;JobSchedulerService;NotificationManagerService;KeyChainSystemService
+com.android.server.LooperStatsService	looper_stats	nome	6	0	0	classe	StatsPullAtomService
+com.android.server.NetworkScoreService	network_score	nome	6	0	0	classe	-
+com.android.server.NetworkStatsServiceInitializer	netstats	nome	6	0	0	classe	-
+com.android.server.SensitiveContentProtectionManagerService	sensitive_content_protection_service	nome	6	0	0	classe	-
+com.android.server.SystemConfigService	system_config	nome	6	0	0	classe	-
+com.android.server.accounts.AccountManagerService	account	nome	6	0	0	classe	ContentService
+com.android.server.adservices.AdServicesManagerService	adservices_manager	nome	6	0	0	classe	-
+com.android.server.app.GameManagerService	game	nome	6	0	0	classe	-
+com.android.server.appbinding.AppBindingService	app_binding	nome	6	0	0	classe	-
+com.android.server.biometrics.AuthService	auth	nome	6	0	0	classe	-
+com.android.server.biometrics.BiometricService	biometric	nome	6	0	0	classe	AuthService;LockSettingsService
+com.android.server.blob.BlobStoreManagerService	blob_store	nome	6	0	0	classe	-
+com.android.server.companion.virtual.VirtualDeviceManagerService	virtualdevice_native	nome	6	0	0	classe	ClipboardService;InputMethodManagerService
+com.android.server.companion.virtual.VirtualDeviceManagerService	virtualdevice	nome	6	0	0	classe	ClipboardService;InputMethodManagerService
+com.android.server.connectivity.IpConnectivityMetrics	connmetrics	nome	6	0	0	classe	-
+com.android.server.connectivity.IpConnectivityMetrics	netd_listener	nome	6	0	0	classe	-
+com.android.server.devicestate.DeviceStateManagerService	device_state	nome	6	0	0	classe	DisplayManagerService
+com.android.server.emergency.EmergencyAffordanceService	emergency_affordance	nome	6	0	0	classe	-
+com.android.server.flags.FeatureFlagsService	feature_flags	nome	6	0	0	classe	-
+com.android.server.grammaticalinflection.GrammaticalInflectionService	grammatical_inflection	nome	6	0	0	classe	ActivityTaskManagerService
+com.android.server.healthconnect.HealthConnectManagerService	healthconnect	nome	6	0	0	classe	-
+com.android.server.incident.IncidentCompanionService	incidentcompanion	nome	6	0	0	classe	-
+com.android.server.integrity.AppIntegrityManagerService	app_integrity	nome	6	0	0	classe	-
+com.android.server.job.JobSchedulerService	jobscheduler	nome	6	0	0	classe	ActivityManagerService;NotificationManagerService
+com.android.server.location.altitude.AltitudeService	android.frameworks.location.altitude.IAltitudeService/default	nome	6	0	0	classe	-
+com.android.server.logcat.LogcatManagerService	logcat	nome	6	0	0	classe	-
+com.android.server.media.MediaCommunicationService	media_communication	nome	6	0	0	classe	-
+com.android.server.media.MediaSessionService	media_session	nome	6	0	0	classe	AudioService
+com.android.server.media.metrics.MediaMetricsManagerService	media_metrics	nome	6	0	0	classe	-
+com.android.server.media.projection.MediaProjectionManagerService	media_projection	nome	6	0	0	classe	AudioService;DisplayManagerService
+com.android.server.net.watchlist.NetworkWatchlistService	network_watchlist	nome	6	0	0	classe	-
+com.android.server.ondeviceintelligence.OnDeviceIntelligenceManagerService	on_device_intelligence	nome	6	0	0	classe	-
+com.android.server.ondevicepersonalization.OnDevicePersonalizationSystemService	ondevicepersonalization_system_service	nome	6	0	0	classe	-
+com.android.server.os.BugreportManagerService	bugreport	nome	6	0	0	classe	-
+com.android.server.os.DeviceIdentifiersPolicyService	device_identifiers	nome	6	0	0	classe	ActivityManagerService
+com.android.server.people.PeopleService	people	nome	6	0	0	classe	-
+com.android.server.pm.BackgroundInstallControlService	background_install_control	nome	6	0	0	classe	BinaryTransparencyService
+com.android.server.pm.CrossProfileAppsService	crossprofileapps	nome	6	0	0	classe	DevicePolicyManagerService
+com.android.server.pm.DataLoaderManagerService	dataloader_manager	nome	6	0	0	classe	-
+com.android.server.pm.verify.domain.DomainVerificationService	domain_verification	nome	6	0	0	classe	-
+com.android.server.power.hint.HintManagerService	performance_hint	nome	6	0	0	classe	-
+com.android.server.resources.ResourcesManagerService	resources	nome	6	0	0	classe	-
+com.android.server.rollback.RollbackManagerService	rollback	nome	6	0	0	classe	-
+com.android.server.sdksandbox.SdkSandboxManagerService	sdk_sandbox	nome	6	0	0	classe	-
+com.android.server.security.AttestationVerificationManagerService	attestation_verification	nome	6	0	0	classe	-
+com.android.server.security.FileIntegrityService	file_integrity	nome	6	0	0	classe	-
+com.android.server.security.rkp.RemoteProvisioningService	remote_provisioning	nome	6	0	0	classe	-
+com.android.server.sensorprivacy.SensorPrivacyService	sensor_privacy	nome	6	0	0	classe	AudioService;InputManagerService
+com.android.server.soundtrigger.SoundTriggerService	soundtrigger	nome	6	0	0	classe	VoiceInteractionManagerService
+com.android.server.soundtrigger_middleware.SoundTriggerMiddlewareService	soundtrigger_middleware	nome	6	0	0	classe	SoundTriggerService
+com.android.server.speech.SpeechRecognitionManagerService	speech_recognition	nome	6	0	0	classe	-
+com.android.server.stats.StatsCompanion	statscompanion	nome	6	0	0	classe	-
+com.android.server.stats.StatsCompanion	statsmanager	nome	6	0	0	classe	-
+com.android.server.stats.bootstrap.StatsBootstrapAtomService	statsbootstrap	nome	6	0	0	classe	-
+com.android.server.textclassifier.TextClassificationManagerService	textclassification	nome	0	0	0	classe	-
+com.android.server.textservices.TextServicesManagerService	textservices	nome	6	0	0	classe	-
+com.android.server.texttospeech.TextToSpeechManagerService	texttospeech	nome	6	0	0	classe	-
+com.android.server.timezonedetector.location.LocationTimeZoneManagerService	location_time_zone_manager	nome	6	0	0	classe	-
+com.android.server.tracing.TracingServiceProxy	tracing.proxy	nome	6	0	0	classe	-
+com.android.server.trust.TrustManagerService	trust	nome	6	0	0	classe	BiometricService;DevicePolicyManagerService
+com.android.server.uri.UriGrantsManagerService	uri_grants	nome	6	0	0	classe	ActivityManagerService;ClipboardService;NotificationManagerService;ShortcutService;ActivityTaskManagerService
+com.android.server.usage.StorageStatsService	storagestats	nome	6	0	0	classe	-
+SystemServer.java:consumer_ir	consumer_ir	nome	0	0	0	fora de A4	?
+SystemServer.java:country_detector	country_detector	nome	6	0	0	fora de A4	?
+SystemServer.java:hardware_properties	hardware_properties	nome	0	0	0	fora de A4	?
+SystemServer.java:media_router	media_router	nome	6	0	0	fora de A4	?
+SystemServer.java:netpolicy	netpolicy	nome	6	0	0	fora de A4	?
+SystemServer.java:pac_proxy	pac_proxy	nome	6	0	0	fora de A4	?
+SystemServer.java:platform_compat_native	platform_compat_native	nome	6	0	0	fora de A4	?
+SystemServer.java:platform_compat	platform_compat	nome	6	0	0	fora de A4	?
+SystemServer.java:security_state	security_state	nome	6	0	0	fora de A4	?
+SystemServer.java:statusbar	statusbar	nome	6	0	0	fora de A4	?
+SystemServer.java:system_update	system_update	nome	6	0	0	fora de A4	?
+SystemServer.java:tethering	tethering	nome	0	0	0	fora de A4	?
+SystemServer.java:updatelock	updatelock	nome	6	0	0	fora de A4	?
+SystemServer.java:vcn_management	vcn_management	nome	6	0	0	fora de A4	?
+SystemServer.java:vpn_management	vpn_management	nome	6	0	0	fora de A4	?
+SystemServer.java:diskstats	diskstats	nome	6	0	0	fora de A4	?
+SystemServer.java:dynamic_system	dynamic_system	nome	6	0	0	fora de A4	?
+SystemServer.java:network_time_update_service	network_time_update_service	nome	0	0	0	fora de A4	?
+SystemServer.java:runtime	runtime	nome	6	0	0	fora de A4	?
+SystemServer.java:scheduling_policy	scheduling_policy	nome	6	0	0	fora de A4	?
+SystemServer.java:sec_key_att_app_id_provider	sec_key_att_app_id_provider	nome	6	0	0	fora de A4	?
+SystemServer.java:system_server_dumper	system_server_dumper	nome	6	0	0	fora de A4	?
+SystemServer.java:telephony.registry	telephony.registry	nome	6	0	0	fora de A4	?

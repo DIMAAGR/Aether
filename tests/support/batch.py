@@ -26,6 +26,8 @@ class Case:
     contract: str
     action: Callable[[Path], None]
     needs: tuple = ()
+    # Fatal categories (FATAL below) that a negative control provokes on purpose.
+    expects: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,8 @@ def flatten(items, prefix=()):
         if isinstance(item, Group):
             yield from flatten(item.children, (*prefix, item.title))
         else:
-            yield Case(item.name, " › ".join((*prefix, item.component)), item.contract, item.action, item.needs)
+            yield Case(item.name, " › ".join((*prefix, item.component)), item.contract, item.action, item.needs,
+                       item.expects)
 
 
 DISPLAY = Lock()
@@ -73,6 +76,78 @@ def render(number, group, title, state, log):
     print(f"{number} | {title:<{room}} | {tag}", flush=True)
 
 
+SESSION = re.compile(r"evidência (/.+/activity-[a-f0-9]{32})")
+# LAB sessions are named relative to the checkout and moved into the case
+# only after the batch (suite_store.collect): scan them where they are.
+LAB_SESSION = re.compile(r"target/differential/aet-030-window-manager-verified-[a-f0-9]{8}")
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def sessions(path, root=None):
+    """Sessions under the case, and those its output names before suite_store collects them."""
+    found = [path]
+    for pattern in ("*/stdout.log", "*/*/stdout.log", "stdout.log"):
+        for log in path.glob(pattern):
+            for line in log.read_text(errors="replace").splitlines():
+                match = SESSION.fullmatch(line.strip())
+                folder = Path(match[1]) if match else (
+                    (root or ROOT) / line.strip() if LAB_SESSION.fullmatch(line.strip()) else None)
+                if folder and folder.is_dir() and not folder.is_symlink():
+                    found.append(folder)
+    return found
+
+
+def screen_locked(path):
+    # The presenter names a locked macOS session when it revokes, and the CLI
+    # repeats it at the end of its failure line (AET-149).
+    if not path.is_dir():
+        return False
+    for log in [*path.glob("stderr.log"), *path.glob("*/stderr.log")]:
+        if any(line.rstrip().endswith("(macOS screen locked)")
+               for line in log.read_text(errors="replace").splitlines()):
+            return True
+    return any(
+        "screen_locked=1" in log.read_text(errors="replace").splitlines()
+        for folder in sessions(path) for log in folder.rglob("preview.stdout"))
+
+
+# A positive case is never approved on its exit code alone: a fatal failure in
+# any session log of the case fails it, even when the supervisor's SIGTERM won
+# the race and the expected status was observed. Negative controls declare the
+# categories they provoke in Case.expects. Only the location and the category
+# are recorded, never the line itself.
+FATAL = (
+    ("SIGABRT", re.compile(rb"^linux: SIGABRT thread=")),
+    ("syscall pendente", re.compile(rb"^linux: syscall pendente ")),
+    ("operação fora do perfil", re.compile(rb"fora do perfil")),
+    ("JNI fatal", re.compile(rb"JNI DETECTED ERROR|JNI FATAL|Runtime aborting")),
+    ("log fatal do Android", re.compile(rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +\d+ +\d+ F ")),
+    ("exceção fatal Java", re.compile(rb"FATAL EXCEPTION")),
+    ("sinal fatal", re.compile(rb"Fatal signal \d+")),
+    # Java's default handler: the thread died. Fatal in system_server (RuntimeInit).
+    ("exceção não capturada", re.compile(rb'^Exception in thread "')),
+)
+
+
+def fatal(path, expects=()):
+    """Unexpected fatal categories in the case's session logs, with file and line."""
+    found = []
+    seen = set()
+    for folder in sessions(path):
+        if not folder.is_dir():
+            continue
+        for stream in sorted({*folder.rglob("*.stderr"), *folder.rglob("stderr.log")}):
+            if stream in seen or stream.is_symlink():
+                continue
+            seen.add(stream)
+            with stream.open("rb") as file:
+                for number, line in enumerate(file, 1):
+                    for label, pattern in FATAL:
+                        if label not in expects and pattern.search(line):
+                            found.append((label, stream, number))
+    return found
+
+
 def cause(path, error):
     # Record categories only. Never copy application output into the summary.
     for stream in sorted(path.rglob("stderr.log")):
@@ -103,6 +178,8 @@ def run(plan, directory, workers=4, *, numbers=None):
         for case in cohort:
             if not set(case.needs) <= seen or Path(case.name).name != case.name or case.name in ("", ".."):
                 raise ValueError(case.name)
+            if not set(case.expects) <= {label for label, _ in FATAL}:
+                raise ValueError(f"{case.name}: unknown fatal category")
         current = {case.name for case in cohort}
         if seen & current or len(current) != len(cohort):
             raise ValueError("duplicate case")
@@ -135,15 +212,28 @@ def run(plan, directory, workers=4, *, numbers=None):
                 try:
                     journal.emit(name=case.name, status="RUNNING")
                     case.action(path)
-                    result = "APPROVED"
+                    masked = fatal(path, case.expects)
+                    if masked:
+                        for label, source, number in masked:
+                            print(f"falha fatal: {label} em {source}:{number}", file=stream)
+                        result = "FAILED"
+                        reason = "falha fatal mascarada: " + ", ".join(sorted({m[0] for m in masked}))
+                    else:
+                        result = "APPROVED"
                 except Blocked as error:
                     result = "BLOCKED"
                     reason = str(error) or "pré-requisito externo"
                     print(reason, file=stream)
                 except Exception as error:
                     traceback.print_exc(file=stream)
-                    result = "FAILED"
-                    reason = cause(path, error)
+                    if screen_locked(path):
+                        # An environment prerequisite, never a pass and never a guest failure.
+                        result = "BLOCKED"
+                        reason = "tela do macOS bloqueada durante a apresentação"
+                        print(reason, file=stream)
+                    else:
+                        result = "FAILED"
+                        reason = cause(path, error)
             for item in sorted(path.rglob("*.log")):
                 print(item, file=stream)
             print(result, file=stream)

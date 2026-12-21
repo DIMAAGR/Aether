@@ -1,0 +1,78 @@
+samples=198727 busy=6347 libraries_mapped=319
+  192380 3031.0%  wait
+    3043   47.9%  libart.so
+    1167   18.4%  libsystem_kernel.dylib
+     582    9.2%  libz.so
+     387    6.1%  libdexfile.so
+     286    4.5%  unmapped
+     270    4.3%  libc.so
+     229    3.6%  aether-b50
+      94    1.5%  libdyld.dylib
+      69    1.1%  libft2.so
+      40    0.6%  libandroidfw.so
+      35    0.6%  libsystem_malloc.dylib
+      23    0.4%  libsystem_platform.dylib
+      18    0.3%  libstatssocket.so
+      13    0.2%  libartbase.so
+      11    0.2%  libicuuc.so
+      11    0.2%  libsystem_pthread.dylib
+       7    0.1%  libsystem_c.dylib
+       5    0.1%  libstatspull.so
+       5    0.1%  libc++.so
+       5    0.1%  libjavacore.so
+       5    0.1%  libminikin.so
+       4    0.1%  libutils.so
+       4    0.1%  libnetd_client.so
+       3    0.0%  libbinder.so
+-- categories (busy share)
+    1515   23.9%  interpreter
+     772   12.2%  dex-open-verify
+     724   11.4%  host-sync
+     592    9.3%  other:libart.so
+     510    8.0%  method-verify
+     403    6.3%  host-io
+     343    5.4%  class-link
+     286    4.5%  other:unmapped
+     270    4.3%  other:libc.so
+     159    2.5%  other:aether-b50
+     151    2.4%  jni-native
+     136    2.1%  other:libsystem_kernel.dylib
+      93    1.5%  other:libdexfile.so
+      69    1.1%  other:libft2.so
+      67    1.1%  aether-memory
+      58    0.9%  gc-alloc
+      38    0.6%  other:libandroidfw.so
+      35    0.6%  other:libsystem_malloc.dylib
+      23    0.4%  other:libsystem_platform.dylib
+      18    0.3%  other:libstatssocket.so
+      11    0.2%  other:libicuuc.so
+      11    0.2%  other:libsystem_pthread.dylib
+       7    0.1%  other:libsystem_c.dylib
+       7    0.1%  other:libartbase.so
+       5    0.1%  other:libc++.so
+-- symbols (busy share)
+     851   13.4%  libart.so  void art::interpreter::ExecuteSwitchImplCpp<false>(art::interpreter::SwitchImplContext*)
+     587    9.2%  libsystem_kernel.dylib  __psynch_mutexwait
+     582    9.2%  libz.so  adler32_simd_
+     334    5.3%  libart.so  bool art::interpreter::DoCall<false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, bool, art::J
+     286    4.5%  unmapped  ?
+     231    3.6%  libc.so  __libc_init@@LIBC
+     159    2.5%  libart.so  art::verifier::impl::(anonymous namespace)::MethodVerifier<false>::VerifyCodeFlow() (.__uniq.63246233319839034720636906213703941800)
+     126    2.0%  libsystem_kernel.dylib  pread
+     125    2.0%  libart.so  art::verifier::MethodVerifier::FailureData art::verifier::MethodVerifier::VerifyMethod<false>(art::Thread*, art::ClassLinker*, art::ArenaPoo
+     117    1.8%  libsystem_kernel.dylib  __fcntl
+     106    1.7%  libart.so  __CortexA53843419_7DB004
+     101    1.6%  libart.so  art::interpreter::Execute(art::Thread*, art::CodeItemDataAccessor const&, art::ShadowFrame&, art::JValue, bool, bool) (.__uniq.1124354180117
+      94    1.5%  libdyld.dylib  _tlv_get_addr
+      89    1.4%  libart.so  art::Thread::ObserveAsyncException()
+      76    1.2%  libart.so  art::jit::Jit::MaybeDoOnStackReplacement(art::Thread*, art::ArtMethod*, unsigned int, int, art::JValue*)
+      70    1.1%  libart.so  artQuickGenericJniTrampoline
+      69    1.1%  libart.so  art::interpreter::GetFieldInfo(art::Thread*, art::ArtMethod*, unsigned short const*, bool, bool, art::ArtField**, bool*, art::MemberOffset*)
+      54    0.9%  aether-b50  sha2::sha256::compress256
+      53    0.8%  libart.so  art::mirror::Class::FindClassMethod(art::ObjPtr<art::mirror::DexCache>, unsigned int, art::PointerSize)
+      52    0.8%  libdexfile.so  art::DexFile::FindTypeId(std::__1::basic_string_view<char, std::__1::char_traits<char>>) const
+      50    0.8%  libdexfile.so  art::DexFile::FindClassDef(art::dex::TypeIndex) const
+      46    0.7%  libart.so  NterpGetMethod
+      44    0.7%  libart.so  art::DlOpenOatFile::Load(int, bool, bool, bool, art::MemMap*, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<
+      43    0.7%  libdexfile.so  art::dex::DexFileVerifier::CheckIntraStringDataItem()
+      43    0.7%  libsystem_kernel.dylib  write

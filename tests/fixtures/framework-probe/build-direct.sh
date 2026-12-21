@@ -22,9 +22,9 @@ if [ "${1:-direct}" = visual ]; then
     "$d8" --debug --min-api 35 --lib "$android_jar" --output "$work/worker" "$work/worker/FrameworkProbe.class"
     for file in server client worker; do
         case $file in
-            worker) expected=0c42c6bb80e10f131977675d38646f12a2c458458d7faf01a11be1f9af64f240 ;;
-            server) expected=38c42944e2d2864d1b2b83aeaa29d0c623ad3f6eb959878d9bea07a417d6e2cf ;;
-            client) expected=aa6b67708d4382124f2a180f9112cceddb891332520c749c6785a22af8f4ce89 ;;
+            worker) expected=01af4a4de6d50219b0c0d234a9a98edb392439bd8e0a18ba0ee3fa5dcd6640b0 ;;
+            server) expected=c83291809c8b33a39dc7e331ab501abdd9efd9a048932cf1f828090d0e31ce24 ;;
+            client) expected=9c0cfcf6ac736a097e678008a931e1162f04f2bb25dbc68c4e007a7b948d7ec9 ;;
         esac
         test "$(shasum -a 256 "$work/$file/classes.dex" | cut -d' ' -f1)" = "$expected"
     done

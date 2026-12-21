@@ -15,6 +15,10 @@ const GRANTS: [(&str, &str); 2] = [
         "0d8ff3383e2791b17c41e34e1b436d26ade495bde9448e520eb54295e7957dc0",
     ),
 ];
+const PRIVAPP: (&str, &str) = (
+    "/system/etc/permissions/privapp-permissions-platform.xml",
+    "a1c5e0729f570d5ea234019446508133b96f167399081118b9db26eaec092955",
+);
 const STORE: [(&str, &str); 4] = [
     (
         "/product/app/ModuleMetadata/ModuleMetadata.apk",
@@ -34,10 +38,188 @@ const STORE: [(&str, &str); 4] = [
     ),
 ];
 
-fn geometry(text: &str) -> io::Result<&str> {
+// Only the immutable product inventory is shared. The current session
+// must still verify its role payloads before publishing the package node.
+pub(super) fn packages() -> Option<crate::android::package::authority::SystemPackages> {
+    use crate::android::package::authority::SystemPackages;
+    static PROFILE: std::sync::LazyLock<Option<SystemPackages>> = std::sync::LazyLock::new(|| {
+        let mut pins = String::from(package_cache::PINS);
+        pins.push_str(role_apex::LOCK);
+        for (guest, digest) in GRANTS.into_iter().chain(STORE) {
+            if guest.ends_with(".apk") {
+                pins.push_str(&format!("{guest} {digest}\n"));
+            }
+        }
+        reviewed_packages(pins.as_bytes())
+    });
+    *PROFILE
+}
+
+fn reviewed_packages(pins: &[u8]) -> Option<crate::android::package::authority::SystemPackages> {
+    // Regenerate only after reviewing every APK with the pinned image test.
+    (sha256_hex(pins) == "55796660a5af7846b891f0d91d47c6f2a7ce175fc478cfcf09572cf51bbae046")
+        .then_some(crate::android::package::authority::SystemPackages {
+            sdk_sandbox: "com.android.sdksandbox",
+            properties: &["android.internal.PROPERTY_NO_APP_DATA_STORAGE"],
+            // One entry per filter action in scan order, checked by review_packages.
+            provider_actions: &[
+                "android.content.action.DOCUMENTS_PROVIDER",
+                "android.content.action.SEARCH_INDEXABLES_PROVIDER",
+                "android.content.action.SEARCH_INDEXABLES_PROVIDER",
+                "android.content.action.SEARCH_INDEXABLES_PROVIDER",
+            ],
+        })
+}
+
+// AET-170: r1 `CompatConfig` enables every change it does not know. Without
+// the build's own `platform_compat_config` output, each `@Disabled` change,
+// downscaling included, applies to every app. The rows come from the
+// reference image (tests/fixtures/aosp-profile/compat_config.sh). r1 also
+// reads etc/compatconfig of every active APEX; ART's comes from its payload.
+const COMPAT_CONFIG: &str = include_str!("compat_config.lock");
+const SYSTEM_COMPAT: &str = "system/etc/compatconfig/";
+const ART_COMPAT: &str = "apex/com.android.art/etc/compatconfig/";
+
+fn compat_config() -> io::Result<Vec<(String, &'static str)>> {
+    COMPAT_CONFIG
+        .lines()
+        .map(|row| {
+            let (path, digest) = row.split_once(' ').ok_or(BAD)?;
+            let name = path
+                .strip_prefix(SYSTEM_COMPAT)
+                .or_else(|| path.strip_prefix(ART_COMPAT))
+                .filter(|name| name.ends_with(".xml") && !name.contains('/'))
+                .ok_or(BAD)?;
+            if name.len() <= 4
+                || digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                return Err(BAD.into());
+            }
+            Ok((format!("/{path}"), digest))
+        })
+        .collect()
+}
+
+pub(super) fn verified_xml(root: &File, path: &str, digest: &str) -> io::Result<String> {
+    const LIMIT: u64 = 1 << 20;
+    let mut xml = String::new();
+    source(root, path)?
+        .take(LIMIT + 1)
+        .read_to_string(&mut xml)?;
+    if xml.len() as u64 > LIMIT || sha256_hex(xml.as_bytes()) != digest {
+        return Err(BAD.into());
+    }
+    Ok(xml)
+}
+
+/// The app snapshot clones this product. Only the service-manager
+/// readiness and serial are replaced for the app (snapshot::create).
+pub(super) fn visual_properties() -> io::Result<crate::android::properties::PropertyReader> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/differential/aet-029/property-snapshot/dev/__properties__");
+    crate::android::properties::PropertyReader::open(root)
+}
+
+pub(super) fn compat_changes(
+    target_sdk: i32,
+) -> io::Result<crate::android::package::system_config::CompatChanges> {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store");
+    let store = package_cache::directory(&base.join("sha256"))?;
+    let mut docs = role_apex::documents(&base, "/etc/compatconfig/")?;
+    for (_, digest) in compat_config()? {
+        docs.push(verified_xml(
+            &store,
+            &format!("/{}/{digest}", &digest[..2]),
+            digest,
+        )?);
+    }
+    crate::android::package::system_config::CompatChanges::for_target(
+        target_sdk,
+        docs.iter().map(String::as_str),
+    )
+}
+
+fn system_image() -> io::Result<File> {
+    package_cache::directory(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target/m05-aosp-profile")
+            .join(package_cache::SYSTEM),
+    )
+}
+
+/// Only platform partitions may supply split permissions. This product
+/// publishes one system XML from the image and the rest from the Store.
+/// Feature discovery is a separate operation and needs the device state.
+pub(super) fn platform_rules(
+    low_ram: bool,
+) -> io::Result<crate::android::package::system_config::Collector> {
+    use crate::android::package::system_config::{Collector, Partition};
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let system = system_image()?;
+    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let mut collector = Collector::new(low_ram);
+    collector.read(
+        &verified_xml(&system, PRIVAPP.0, PRIVAPP.1)?,
+        Partition::Platform,
+    )?;
+    for (guest, digest) in STORE {
+        if guest.starts_with("/system/etc/permissions/")
+            || guest.starts_with("/system/etc/sysconfig/")
+        {
+            let path = format!("/{}/{digest}", &digest[..2]);
+            collector.read(&verified_xml(&store, &path, digest)?, Partition::Platform)?;
+        }
+    }
+    Ok(collector)
+}
+
+// Only the first hasSystemFeature needs the device state and APEX XML.
+// Reuse the platform rules if permission installation already needed them.
+pub(super) fn features(
+    rules: Option<crate::android::package::system_config::Collector>,
+    low_ram: bool,
+) -> io::Result<crate::android::package::system_config::SystemFeatures> {
+    use crate::android::package::system_config::{DeviceState, Partition};
+    let mut collector = match rules {
+        Some(rules) => rules,
+        None => platform_rules(low_ram)?,
+    };
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store");
+    for doc in role_apex::documents(&base, "/etc/permissions/")? {
+        collector.read(&doc, Partition::Device)?;
+    }
+    let props = visual_properties()?;
+    let adoptable = match props.checked_value("persist.sys.adoptable")?.as_deref() {
+        Some("force_on") => true,
+        Some("force_off") => false,
+        _ => props
+            .checked_value("vold.has_adoptable")?
+            .as_deref()
+            .and_then(crate::android::properties::parse_bool)
+            .unwrap_or(false),
+    };
+    Ok(collector
+        .finish(&DeviceState {
+            low_ram,
+            adoptable,
+            initial_sdk: props.get_int("ro.product.first_api_level")?.unwrap_or(0),
+            vendor_api_level: props.get_int("ro.vendor.api_level")?,
+            file_encrypted: props.checked_value("ro.crypto.type")?.as_deref() == Some("file"),
+            // The directory profile exposes neither IncFS nor /sys/fs/erofs.
+            incremental_version: 0,
+            erofs_kernel: None,
+        })
+        .features)
+}
+
+fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
+    let prefix = format!("fs {anchor} ");
     let mut rows = text
         .lines()
-        .filter_map(|row| row.strip_prefix("fs /system/lib64/libbase.so "));
+        .filter_map(|row| row.strip_prefix(prefix.as_str()));
     let value = rows.next().ok_or(BAD)?;
     if rows.next().is_some() || value.len() != 240 || !value.bytes().all(|b| b.is_ascii_hexdigit())
     {
@@ -45,13 +227,67 @@ fn geometry(text: &str) -> io::Result<&str> {
     }
     Ok(value)
 }
+const MAX: u64 = 64 * 1024 * 1024;
+
 pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
-    const MAX: u64 = 64 * 1024 * 1024;
     if !sha256_matches(file, 0..=MAX, digest)? {
         return Err(BAD.into());
     }
     Ok(())
 }
+
+/// QuickCore has no staged SystemServer tree. Authenticate the exact
+/// framework manifest bytes consumed by the permission registry.
+pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/m05-aosp-profile")
+        .join(package_cache::PRODUCT);
+    let (guest, digest) = GRANTS[0];
+    let mut apk = Vec::new();
+    source(&package_cache::directory(&root)?, guest)?
+        .take(MAX + 1)
+        .read_to_end(&mut apk)?;
+    if apk.len() as u64 > MAX || sha256_hex(&apk) != digest {
+        return Err(BAD.into());
+    }
+    crate::android::package::platform_manifest(&apk)
+        .map_err(|error| io::Error::new(BAD, error.message))
+}
+
+/// The resource integer belongs to GRANTS[0], authenticated with the
+/// platform manifest. The eight generated flags belong to this framework.jar.
+/// Their extraction is recorded in AET-169 G12.4b and G10.3f.
+pub(super) fn core_defaults() -> io::Result<crate::android::settings::core_settings::Defaults> {
+    const FRAMEWORK: &str = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c";
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store/sha256");
+    let store = package_cache::directory(&root)?;
+    let jar = source(&store, &format!("/{}/{FRAMEWORK}", &FRAMEWORK[..2]))?;
+    verify(&jar, FRAMEWORK)?;
+    Ok(crate::android::settings::core_settings::image_defaults())
+}
+
+/// Read only when composing the settings authority, from the owned image.
+pub(super) fn settings_provider(
+    timestamp: i64,
+) -> io::Result<crate::android::package::parcel_info::ProviderInfo> {
+    use crate::android::package::app_info::{self, SETTINGS_APK};
+    let mut pins = package_cache::PINS.lines().filter_map(|row| {
+        let mut fields = row.split_ascii_whitespace();
+        (fields.next()? == SETTINGS_APK.trim_start_matches('/')).then(|| fields.next())
+    });
+    let (Some(Some(pin)), None) = (pins.next(), pins.next()) else {
+        return Err(BAD.into());
+    };
+    let mut apk = Vec::new();
+    source(&system_image()?, SETTINGS_APK)?
+        .take(MAX + 1)
+        .read_to_end(&mut apk)?;
+    if apk.len() as u64 > MAX {
+        return Err(BAD.into());
+    }
+    app_info::settings_provider(&apk, pin, timestamp)
+}
+
 pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
     let profiles = base.join("m05-aosp-profile");
@@ -61,7 +297,17 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     let out = private_files::open_directory(&package_cache::directory(logs)?, b"session")?;
     let mut text = String::new();
     source(&out, "/manifest.txt")?.read_to_string(&mut text)?;
-    let stat = geometry(&text)?;
+    let stat = geometry(&text, "/system/lib64/libbase.so")?;
+    // The ART payload's own file system, as for the files already projected.
+    let art = geometry(&text, "/apex/com.android.art/lib64/libart.so")?;
+    let art_etc = format!("/{}", ART_COMPAT.trim_end_matches("/compatconfig/"));
+    if text
+        .lines()
+        .filter_map(|row| row.split_ascii_whitespace().nth(1))
+        .any(|path| path.starts_with(&art_etc))
+    {
+        return Err(BAD.into());
+    }
     for (path, digest) in GRANTS {
         verify(&source(&product, path)?, digest)?;
     }
@@ -104,14 +350,34 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
             defer_packages,
         )?;
     }
-    publish(
-        "/system/etc/permissions/privapp-permissions-platform.xml",
-        "a1c5e0729f570d5ea234019446508133b96f167399081118b9db26eaec092955",
-        false,
-        false,
-    )?;
+    publish(PRIVAPP.0, PRIVAPP.1, false, false)?;
     for (guest, digest) in STORE {
         publish(guest, digest, true, false)?;
+    }
+    let (system_rows, art_rows): (Vec<_>, Vec<_>) = compat_config()?
+        .into_iter()
+        .partition(|(guest, _)| guest[1..].starts_with(SYSTEM_COMPAT));
+    for (guest, digest) in system_rows {
+        publish(&guest, digest, true, false)?;
+    }
+    // Owners and modes of the r1 payload: etc and compatconfig 0:2000 0755,
+    // each XML 1000:1000 0644, labelled system_file by the APEX contexts.
+    for (index, (guest, digest)) in art_rows.into_iter().enumerate() {
+        let (parent, name) = relative(&out, &guest, true)?;
+        let file = source(&store, &format!("/{}/{digest}", &digest[..2]))?;
+        private_files::clone_file(&file, &parent, name.as_bytes())?;
+        let copy = source(&out, &guest)?;
+        verify(&copy, digest)?;
+        copy.set_permissions(fs::Permissions::from_mode(0o644))?;
+        if index == 0 {
+            for dir in [art_etc.clone(), format!("{art_etc}/compatconfig")] {
+                writeln!(manifest, "dir {dir} 0 2000 0755\nfs {dir} {art}")?;
+            }
+        }
+        writeln!(
+            manifest,
+            "file {guest} {digest} 1000 1000 0644\nfs {guest} {art}"
+        )?;
     }
     for guest in [
         "/data/misc/apexdata/com.android.permission",
@@ -127,21 +393,500 @@ pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
     Ok(deferred)
 }
 
+// Only the installer needs APK bodies. Installed applications retain
+// the inexpensive pinned profile for queries and permission checks.
+fn visit_reviewed_packages(
+    mut visit: impl FnMut(&str, Vec<u8>, i64) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    packages().ok_or(BAD)?;
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let system = system_image()?;
+    let product =
+        package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
+    let mut review = |file: File, pin: &str, guest: &str| -> io::Result<()> {
+        let before = file.metadata()?;
+        if !before.is_file() || before.len() > MAX {
+            return Err(BAD.into());
+        }
+        let mut bytes = Vec::with_capacity(before.len() as usize);
+        (&file).take(MAX + 1).read_to_end(&mut bytes)?;
+        private_files::same_version(&before, &file.metadata()?)?;
+        if bytes.len() as u64 != before.len() || sha256_hex(&bytes) != pin {
+            return Err(BAD.into());
+        }
+        let modified = regime::clock_millis(before.mtime(), before.mtime_nsec())?;
+        visit(guest, bytes, modified)
+    };
+    for row in package_cache::PINS.lines() {
+        let mut fields = row.split_ascii_whitespace();
+        let guest = format!("/{}", fields.next().ok_or(BAD)?);
+        review(source(&system, &guest)?, fields.next().ok_or(BAD)?, &guest)?;
+    }
+    for (guest, pin) in GRANTS {
+        if guest.ends_with(".apk") {
+            review(source(&product, guest)?, pin, guest)?;
+        }
+    }
+    for (guest, pin) in STORE {
+        if guest.ends_with(".apk") {
+            review(
+                source(&store, &format!("/{}/{pin}", &pin[..2]))?,
+                pin,
+                guest,
+            )?;
+        }
+    }
+    role_apex::visit_apks(&base.join("store"), review)?;
+    Ok(())
+}
+
+// InitAppsHelper.scanSystemDirs on the reviewed immutable product. Parallel
+// parsing must not change the order of app IDs or the first permission owner.
+pub(super) fn installation_image() -> io::Result<Vec<crate::android::package::settings::ImageApk>> {
+    use crate::android::package::settings::ImageApk;
+    const PACKAGES: [&str; 13] = [
+        "android",
+        "com.android.providers.settings",
+        "com.android.location.fused",
+        "com.android.packageinstaller",
+        "com.android.shell",
+        "android.ext.shared",
+        "com.android.modulemetadata",
+        "com.android.adservices.api",
+        "com.android.sdksandbox",
+        "com.android.safetycenter.resources",
+        "com.android.permissioncontroller",
+        "com.android.connectivity.resources",
+        "android.ext.services",
+    ];
+    let mut system = std::collections::BTreeMap::new();
+    visit_reviewed_packages(|path, bytes, modified| {
+        let apk = ImageApk::parse(path, bytes, modified)?;
+        if system.insert(apk.name().to_owned(), apk).is_some() {
+            return Err(BAD.into());
+        }
+        Ok(())
+    })?;
+    if system.len() != PACKAGES.len() {
+        return Err(BAD.into());
+    }
+    PACKAGES
+        .into_iter()
+        .map(|name| system.remove(name).ok_or(BAD.into()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "requires the pinned AOSP system image"]
+    fn settings_provider_matches_the_captured_holder() -> io::Result<()> {
+        let expected = crate::android::activity::authority::captured_settings();
+        let timestamp = expected.component.application.create_timestamp;
+        assert_eq!(settings_provider(timestamp)?, expected);
+        let tables = volume::SettingsTables {
+            global: Default::default(),
+            system: Default::default(),
+            secure: Default::default(),
+            config: Default::default(),
+        };
+        let app = crate::android::activity::authority::captured_start()
+            .bind
+            .info;
+        let before = regime::uptime_millis()?;
+        let session = regime::SessionSettings::prepare(tables, &app)?;
+        let (mut actual, authority) = session.provider;
+        assert!(
+            (before..=regime::uptime_millis()?)
+                .contains(&actual.component.application.create_timestamp)
+        );
+        actual.component.application.create_timestamp = timestamp;
+        assert_eq!(actual, expected);
+        assert_eq!(authority.animator_duration_scale()?, 1.);
+        assert!(session.binding.system_terms_enabled);
+        Ok(())
+    }
+
+    #[test]
+    fn changed_package_set_cannot_claim_reviewed_properties() {
+        assert!(packages().is_some());
+        assert!(reviewed_packages(b"other image").is_none());
+    }
+
+    fn review_packages() -> io::Result<()> {
+        let mut services = Vec::new();
+        let mut properties = Vec::new();
+        let mut provider_actions = Vec::new();
+        let mut names = BTreeSet::new();
+        visit_reviewed_packages(|_, bytes, _| {
+            let package = crate::android::package::review_product_apk(
+                &bytes,
+                &mut services,
+                &mut properties,
+                &mut provider_actions,
+            )
+            .map_err(io::Error::other)?;
+            assert!(names.insert(package));
+            Ok(())
+        })?;
+        assert!(
+            names.iter().map(String::as_str).eq(
+                crate::android::package::authority::SYSTEM_PACKAGE_NAMES
+                    .iter()
+                    .copied()
+            )
+        );
+        let image = packages().unwrap();
+        let providers = |action: &str| {
+            services
+                .iter()
+                .filter(|(_, a)| a == action)
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            providers("com.android.sdksandbox.SdkSandboxService"),
+            [image.sdk_sandbox]
+        );
+        // ConnectivityModuleConnector tries the in-process action first.
+        // Any candidate requires a fresh review of UID, permission and scope.
+        eprintln!(
+            "managed profile: {} packages, {} service actions",
+            names.len(),
+            services.len()
+        );
+        for connector in [
+            "android.net.INetworkStackConnector",
+            "android.net.ITetheringConnector",
+        ] {
+            for action in [format!("{connector}.InProcess"), connector.to_owned()] {
+                let candidates = providers(&action);
+                eprintln!("{action} candidates: {candidates:?}");
+                assert!(
+                    candidates.is_empty(),
+                    "review module {action}: {candidates:?}"
+                );
+            }
+        }
+        assert_eq!(properties, image.properties);
+        assert_eq!(provider_actions, image.provider_actions);
+        assert!(
+            !provider_actions
+                .iter()
+                .any(|action| action == "androidx.content.action.LOAD_EMOJI_FONT")
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires reviewed system packages and a retained install"]
+    fn package_tables_match_snapshot() -> io::Result<()> {
+        review_packages()?;
+        let ordered = installation_image()?;
+        let dir = std::path::PathBuf::from(std::env::var_os("AETHER_LIST_REFERENCE").ok_or(BAD)?);
+        let apk = fs::read(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
+        let xml = fs::read(dir.join("packages.xml"))?;
+        packages().ok_or(BAD)?;
+        // The base snapshot lacks boot_files' build and vendor areas.
+        // Read exactly the session product that owns the version record.
+        let (dest, _) = session_path(&std::env::temp_dir())?;
+        let (scratch, _stderr) = diagnostics::Scratch::new(&dest)?;
+        snapshot::create(&scratch.work, snapshot::Role::System)?;
+        let properties = boot_files::install_properties(&scratch.work)?;
+        crate::android::package::settings::compare_version(&xml, |name| {
+            properties.checked_value(name)
+        })?;
+
+        crate::android::package::settings::compare_installation(
+            &xml,
+            &ordered,
+            &apk,
+            role_apex::active_names(),
+            |key| properties.checked_value(key),
+            || Ok(platform_rules(false)?.take_splits()),
+        )?;
+        use crate::android::package::{
+            self,
+            settings::{
+                self,
+                initial::{Application, Product},
+            },
+        };
+        let inventory = package::inspect(&apk).map_err(io::Error::other)?;
+        let admitted = AdmittedApp::from_digest(&inventory.sha256).ok_or(BAD)?;
+        catalog::admit(admitted, &inventory).map_err(io::Error::other)?;
+        let product = || -> io::Result<Product<'_>> {
+            Ok(Product {
+                system: &ordered,
+                profile: packages().ok_or(BAD)?,
+                rules: platform_rules(false)?,
+            })
+        };
+        use std::os::unix::fs::DirBuilderExt;
+        let root = scratch.work.join("fresh-volume");
+        std::fs::DirBuilder::new().mode(0o700).create(&root)?;
+        let parent = File::open(&root)?;
+        let path = root.join("volume");
+        let lease = volume::Lease::acquire(&parent, true)?;
+        let (app, modified) = package_cache::stage_code(&lease, &path, admitted, &inventory, &apk)?;
+        assert!(
+            matches!(package_cache::stage_code(&lease,&path,admitted,&inventory,&apk),Err(e) if e.kind()==io::ErrorKind::DirectoryNotEmpty)
+        );
+        assert_ne!(
+            app.code_path(),
+            Application::new(&inventory, &apk)?.code_path()
+        );
+        let code = app.code_path().to_owned();
+        let (s, ns) = process::clock_time(process::Clock::Realtime)?;
+        let now = regime::clock_millis(s, ns)?;
+
+        let list = fs::read_to_string(dir.join("packages.list"))?;
+        let mut requested = 0;
+        let files = product()?.files(
+            app,
+            modified,
+            now,
+            role_apex::active_names(),
+            |key| properties.checked_value(key),
+            |requests| {
+                requested = requests.len();
+                crate::android::installd::check_initial_data(
+                    lease.data(&path)?,
+                    requests,
+                    &list,
+                    admitted,
+                )
+            },
+        )?;
+        assert_eq!(requested, 13);
+        assert_eq!(files.list, list);
+        let state = |r: &[u8]| {
+            settings::package_state(
+                &files.packages,
+                r,
+                admitted.package(),
+                admitted.version(),
+                admitted.target_sdk(),
+            )
+        };
+        let before = state(&files.restrictions)?;
+        assert!(before.single_app_image);
+        assert!(before.package.stopped);
+        assert_eq!(before.package.code_path, code);
+        assert_eq!(
+            before.package.app_id as u32,
+            crate::android::binder::FixturePrincipal::VisualProbe(admitted).uid()
+        );
+        assert_eq!(before.package.first_install_time, now);
+        let owner = package_cache::publish_initial(&lease, &path, admitted, &files)?;
+        assert_eq!(identity(&lease.root)?, owner);
+        assert_eq!(
+            package_cache::installed_state(&lease.root, owner, admitted)?,
+            before
+        );
+        assert_eq!(
+            package_cache::publish_initial(&lease, &path, admitted, &files)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(identity(&lease.root)?, owner);
+        let after =
+            settings::on_component_use(&files.restrictions, admitted.package())?.ok_or(BAD)?;
+        assert!(!state(&after)?.package.stopped);
+        assert!(settings::on_component_use(&after, admitted.package())?.is_none());
+        assert!(
+            product()?
+                .files(
+                    Application::new(&inventory, &apk)?,
+                    modified,
+                    now,
+                    role_apex::active_names(),
+                    |key| properties.checked_value(key),
+                    |requests| Ok(vec![[1, 2]; requests.len()])
+                )
+                .is_err()
+        );
+        let missing = product()?.files(
+            Application::new(&inventory, &apk)?,
+            modified,
+            now,
+            role_apex::active_names(),
+            |key| properties.checked_value(key),
+            |_| Err(io::ErrorKind::NotFound.into()),
+        );
+        assert!(matches!(missing,Err(e) if e.kind()==io::ErrorKind::NotFound));
+        println!(
+            "fresh package files {} {} {}, {} data pairs",
+            files.packages.len(),
+            files.list.len(),
+            files.restrictions.len(),
+            requested
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the pinned APK and platform XML"]
+    fn installed_permission_profile_matches_counter_checks() -> io::Result<()> {
+        use crate::android::{package::inspection_for_tests, permissions::Permissions};
+        review_packages()?;
+        let mut rules = platform_rules(false)?;
+        assert!(rules.take_splits().is_empty());
+        assert!(rules.package_list_gids()?.is_empty());
+        let table = features(Some(rules), false)?;
+        assert_eq!(table, features(None, false)?);
+        assert!(table.has("android.hardware.ram.normal", 0));
+        assert!(!table.has("android.software.incremental_delivery", 0));
+        let low = features(None, true)?;
+        assert!(low.has("android.hardware.ram.low", 0));
+        // SystemServer r1 gates ConsumerIrService on this feature.
+        for profile in [&table, &low] {
+            assert!(!profile.has("android.hardware.consumerir", 0));
+        }
+        let mut permissions = Permissions::new(&platform_manifest()?)?;
+        assert_eq!(core_defaults()?.analog_clock_seconds_hand_fps, 1);
+        let uid = 10009;
+        permissions.install(uid, &inspection_for_tests::counter(), None, || {
+            panic!("no splits for Counter")
+        })?;
+        for name in [
+            "STATUS_BAR_SERVICE",
+            "INTERACT_ACROSS_USERS",
+            "INTERACT_ACROSS_USERS_FULL",
+        ] {
+            assert_eq!(
+                permissions.check(Some(&format!("android.permission.{name}")), uid, 0, uid)?,
+                -1
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a retained post-AET-170 packages snapshot and its admitted APK"]
+    fn complete_package_list_matches_snapshot() -> io::Result<()> {
+        use crate::android::package::{app_info, inspect, settings};
+        review_packages()?;
+        let dir = std::path::PathBuf::from(std::env::var_os("AETHER_LIST_REFERENCE").ok_or(BAD)?);
+        let bytes = fs::read(std::env::var_os("AETHER_LIST_APK").ok_or(BAD)?)?;
+        let app = AdmittedApp::from_digest(&sha256_hex(&bytes)).ok_or(BAD)?;
+        let manifest = inspect(&bytes).map_err(io::Error::other)?.manifest;
+        assert_eq!(manifest.package, app.package());
+        let mut xml = fs::read(dir.join("packages.xml"))?;
+        let restrictions = fs::read(dir.join("users/0/package-restrictions.xml"))?;
+        let state = settings::package_state(
+            &xml,
+            &restrictions,
+            app.package(),
+            app.version(),
+            app.target_sdk(),
+        )?;
+        assert!(state.single_app_image);
+        let mut info = app_info::application_info(&manifest, &state.package, 0, 0)?;
+        let rules = platform_rules(false)?;
+        let image = packages().ok_or(BAD)?;
+        let list = settings::package_list(&xml, &info, image, &rules)?;
+        assert_eq!(list, fs::read_to_string(dir.join("packages.list"))?);
+        info.uid += 1;
+        assert!(settings::package_list(&xml, &info, image, &rules).is_err());
+        info.uid -= 1;
+        let scan = info.scan_source_dir.take();
+        assert!(settings::package_list(&xml, &info, image, &rules).is_err());
+        info.scan_source_dir = scan;
+        let key = b"/system/priv-app/Shell";
+        let offset = xml.windows(key.len()).position(|w| w == key).ok_or(BAD)?;
+        xml[offset + key.len() - 1] = b'X';
+        assert!(settings::package_list(&xml, &info, image, &rules).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn unique_geometry() {
-        let line = format!("fs /system/lib64/libbase.so {}", "a".repeat(240));
-        assert!(geometry(&line).is_ok());
+        let anchor = "/system/lib64/libbase.so";
+        let line = format!("fs {anchor} {}", "a".repeat(240));
+        assert!(geometry(&line, anchor).is_ok());
+        assert!(geometry(&line, "/apex/com.android.art/lib64/libart.so").is_err());
         for bad in [
             "".to_string(),
             format!("{line}\n{line}"),
             format!("{line}0"),
             line.replace('a', "z"),
         ] {
-            assert!(geometry(&bad).is_err());
+            assert!(geometry(&bad, anchor).is_err());
         }
+    }
+    #[test]
+    #[ignore = "requires the pinned AOSP compatibility documents and role inventories"]
+    fn compatibility_matches_the_pinned_profile() -> io::Result<()> {
+        let digest = |ids: &[i64]| {
+            sha256_hex(
+                ids.iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+                    .as_bytes(),
+            )
+        };
+        let changes = compat_changes(35)?;
+        let reader = visual_properties()?;
+        let density =
+            crate::android::activity::configuration::CompatibilityInfo::device_density(|key| {
+                reader.get_int(key)
+            })?;
+        assert!(!crate::android::activity::configuration::low_ram(
+            |key| reader.checked_value(key),
+            || Ok(reader.get_int("ro.debuggable")? == Some(1))
+        )?);
+        assert_eq!(density, 160);
+        let bind = crate::android::activity::authority::captured_start().bind;
+        let project = crate::android::activity::configuration::CompatibilityInfo::for_device;
+        assert_eq!(project(density, &bind.info, &bind.changes)?, bind.compat);
+        assert_eq!(
+            project(density, &bind.info, &changes)?.application_density,
+            density
+        );
+        assert_eq!(changes.disabled.len(), 68);
+        assert_eq!(changes.loggable.len(), 44);
+        assert_eq!(
+            digest(&changes.disabled),
+            "97d936cd3cce5279adf599a57eb1388f58c9db352ec649058e68bc1f53c0a9d9"
+        );
+        assert_eq!(
+            digest(&changes.loggable),
+            "3253d086f0d3051c82e0e28e98da57eedaf2dd30826d7261dcc57af55b480beb"
+        );
+        // Historical zygote request before the ART XML was published.
+        let mut original = changes.disabled.clone();
+        original.remove(original.binary_search(&166_236_554).unwrap());
+        assert_eq!(
+            digest(&original),
+            "c5383001f5251532220b34a5e5b15b4304db605203a33fa41deb6cb14702dcbd"
+        );
+        let newer = compat_changes(36)?;
+        assert_eq!(newer.disabled, changes.disabled);
+        assert!(newer.loggable.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn the_platform_compat_config_is_pinned() -> io::Result<()> {
+        let rows = compat_config()?;
+        assert_eq!(rows.len(), 9);
+        assert!(rows.iter().any(|(guest, digest)| {
+            guest == "/apex/com.android.art/etc/compatconfig/libcore-platform-compat-config.xml"
+                && *digest == "e346d3106b9d8ffc95cfecded422135bbe42a8a71b962b89ac701a677239e9d7"
+        }));
+        assert!(rows.iter().any(|(guest, digest)| {
+            guest == "/system/etc/compatconfig/framework-platform-compat-config.xml"
+                && *digest == "12b62e78d4874d20aa47dab825766bd4576a431ff17e976e6ea341f37e92ffee"
+        }));
+        let names: BTreeSet<_> = rows.iter().map(|(guest, _)| guest).collect();
+        assert_eq!(names.len(), rows.len(), "one row per file");
+        Ok(())
     }
     #[test]
     fn rejects_wrong_grant() -> io::Result<()> {

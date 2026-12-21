@@ -25,6 +25,19 @@ pub(crate) fn read_only_regular(file: &File) -> io::Result<bool> {
 }
 
 pub(crate) fn send_marked_file(socket: BorrowedFd<'_>, file: &File) -> io::Result<()> {
+    marked(socket, 1, &[file.as_fd()])
+}
+
+/// The modal opening carries both mappings in a single rights message.
+pub(crate) fn send_modal_files(
+    socket: BorrowedFd<'_>,
+    dialog: &File,
+    base: &File,
+) -> io::Result<()> {
+    marked(socket, 3, &[dialog.as_fd(), base.as_fd()])
+}
+
+fn marked(socket: BorrowedFd<'_>, marker: u8, files: &[BorrowedFd<'_>]) -> io::Result<()> {
     let enabled: libc::c_int = 1;
     // SAFETY: socket is live and setsockopt reads only the supplied integer.
     let status = unsafe {
@@ -39,7 +52,7 @@ pub(crate) fn send_marked_file(socket: BorrowedFd<'_>, file: &File) -> io::Resul
     if status < 0 {
         return Err(io::Error::last_os_error());
     }
-    if send(socket, &[1], &[file.as_fd()])? == 1 {
+    if send(socket, &[marker], files)? == 1 {
         Ok(())
     } else {
         Err(io::ErrorKind::WriteZero.into())

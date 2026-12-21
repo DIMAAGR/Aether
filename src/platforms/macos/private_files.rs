@@ -32,6 +32,17 @@ pub(crate) fn same_version(
 }
 
 pub(crate) fn read_object(dir: &File, name: &[u8], limit: usize) -> io::Result<(Vec<u8>, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    read_versioned_object(dir, name, limit).map(|(bytes, metadata)| (bytes, metadata.ino()))
+}
+
+/// Read one private object, retaining its source metadata for a later
+/// consistency check across a group of files.
+pub(crate) fn read_versioned_object(
+    dir: &File,
+    name: &[u8],
+    limit: usize,
+) -> io::Result<(Vec<u8>, std::fs::Metadata)> {
     use std::{io::Read, os::unix::fs::MetadataExt};
     let file = open(dir, name, true, false, false)?;
     let metadata = file.metadata()?;
@@ -48,7 +59,7 @@ pub(crate) fn read_object(dir: &File, name: &[u8], limit: usize) -> io::Result<(
     if bytes.len() as u64 != metadata.len() {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok((bytes, metadata.ino()))
+    Ok((bytes, metadata))
 }
 
 #[cfg(all(test, feature = "keystore"))]

@@ -1,0 +1,44 @@
+{"capture": "counter-00", "seconds": 40.05, "cpu_ms": 854.7, "idle_wakeups_per_s": 2.7, "interrupt_wakeups_per_s": 173.0, "threads": [134, 133], "java_threads": [131, 130], "footprint_mib": [141.4, 138.3]}
+{"capture": "counter-01", "seconds": 40.04, "cpu_ms": 816.3, "idle_wakeups_per_s": 3.8, "interrupt_wakeups_per_s": 156.8, "threads": [134, 133], "java_threads": [131, 130], "footprint_mib": [134.2, 136.5]}
+{"capture": "counter-02", "seconds": 40.06, "cpu_ms": 803.5, "idle_wakeups_per_s": 2.2, "interrupt_wakeups_per_s": 153.1, "threads": [134, 133], "java_threads": [131, 130], "footprint_mib": [134.0, 136.2]}
+thread	captures	median_ticks	max_ticks	state
+Thread-5	3	20	22	Sleeping
+android.bg	3	5	5	Native
+binder:20167_2	1	3	3	Native
+pool-23-thread-1	3	3	3	TimedWaiting
+binder:20167_3	1	3	3	Native
+binder:20221_3	1	3	3	Native
+main	3	2	2	Native
+Signal Catcher	3	2	2	Runnable
+appscheduling.default	3	2	2	Native
+binder:20221_1	1	2	2	Native
+binder:20167_1	1	1	1	Native
+binder:20221_2	1	1	1	Native
+binder:20268_1	1	1	1	Native
+binder:20268_2	1	1	1	Native
+binder:20268_3	1	1	1	Native
+HeapTaskDaemon	3	0	0	WaitingForTaskProcessor
+ReferenceQueueDaemon	3	0	0	Waiting
+FinalizerDaemon	3	0	0	Waiting
+FinalizerWatchdogDaemon	3	0	0	Waiting
+aether-idle-request	3	0	0	Native
+Thread-1	3	0	0	Sleeping
+watchdog.monitor	3	0	0	Native
+android.fg	3	0	0	Native
+android.ui	3	0	0	Native
+android.io	3	0	1	Native
+android.display	3	0	0	Native
+android.anim	3	0	0	Native
+android.anim.lf	3	0	0	Native
+watchdog	3	0	0	TimedWaiting
+pool-29-thread-1	3	0	0	Waiting
+PowerStatsService	3	0	0	Native
+ActivityManager	3	0	0	Native
+ActivityManager:procStart	3	0	0	Native
+ActivityManager:kill	3	0	0	Native
+ActivityManager:handler	3	0	0	Native
+ActivityManager:killHandler	3	0	0	Native
+OomAdjuster	3	0	0	Native
+batterystats-handler	3	0	0	Native
+batterystats-worker	3	0	0	TimedWaiting
+bgres-controller	3	0	0	Native

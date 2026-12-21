@@ -1,10 +1,15 @@
 //! Backend Darwin.
 
+// Only the Core's hosted workers compose and apply a profile.
+#[cfg(feature = "keystore")]
+pub(crate) mod confinement;
 pub(crate) mod core_foundation;
 pub(crate) mod fd_events;
 pub(crate) mod idle_sleep;
 #[cfg(feature = "keystore")]
 pub(crate) mod key_wrapping;
+#[cfg(feature = "keystore")]
+pub(crate) mod legacy_digest;
 pub mod memory;
 pub(crate) mod memory_pressure;
 pub(crate) mod packet_stream;

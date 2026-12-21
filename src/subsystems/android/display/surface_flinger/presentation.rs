@@ -2,8 +2,10 @@
 //! here: the producer has already completed CPU writes. The Metal endpoint
 //! reports the frame number only after the drawable is actually presented.
 use super::*;
+mod input;
 mod panel;
 use crate::platforms::{memory::file::readonly_shm, unix_rights};
+use input::{Event, Keys};
 pub(super) use panel::Panel;
 use scene_wire::drawing::Frame;
 use std::{
@@ -13,16 +15,15 @@ use std::{
     sync::Arc,
 };
 
-const INITIAL: [i32; 2] = [1200, 2667];
-
-fn resize(message: i64, producer: u32) -> Option<([i32; 2], [u8; 13])> {
+// A resize stays inside the app's whole extent, as the scene admitted it.
+fn resize(message: i64, producer: u32, full: [i32; 2]) -> Option<([i32; 2], [u8; 13])> {
     let bits = message as u64;
     let w = (bits & 65535) as i32;
     let h = ((bits >> 16) & 65535) as i32;
     if bits >> 32 != 0x80000008
         || producer == 0
-        || !(240..=1200).contains(&w)
-        || !(240..=2667).contains(&h)
+        || !(240..=full[0]).contains(&w)
+        || !(240..=full[1]).contains(&h)
     {
         return None;
     }
@@ -34,8 +35,13 @@ fn resize(message: i64, producer: u32) -> Option<([i32; 2], [u8; 13])> {
     Some(([w, h], packet))
 }
 
+const FLAG_NOT_TOUCHABLE: i32 = 0x10;
 type Credit = Option<Arc<File>>;
+// The drawing parser admits 32 callbacks per transaction. Past that a newer
+// frame waits behind the queued one instead of inheriting its callbacks.
+const SUPERSEDED_CALLBACKS: usize = 32;
 struct Cached {
+    format: i32,
     size: [i32; 2],
     file: Arc<File>,
     credit: Credit,
@@ -80,28 +86,105 @@ fn admission(
 }
 
 pub(super) struct Queue {
+    owner: (u32, u32),
     waiting: Option<WaitingInput>,
     held: Credit,
     charges: BTreeMap<u64, Credit>,
     recent: VecDeque<[i32; 2]>,
     displayed: [i32; 2],
+    // The app's whole extent: its first frame, checked against the scene's
+    // compatibility scale before anything is presented.
+    full: [i32; 2],
     requested: Option<[i32; 2]>,
     pub(super) listener: u32,
     pub(super) generation: i32,
     cache: BTreeMap<u64, Cached>,
     producer: i32,
     frames: VecDeque<(Frame, Arc<File>)>,
+    backpressure: bool,
     previous: Option<(u64, i64)>,
+    // The previous buffer went back to its producer when its successor was
+    // latched. It stays the displayed frame for statistics and ordering.
+    released: bool,
     in_flight: Option<i64>,
+    serial: u32,
+    withdrawn_after: Option<i64>,
     receipt: [u8; 8],
     filled: usize,
-    gesture: bool,
-    keys: u128,
+    gesture: Option<i64>,
+    keys: Keys,
     closing: bool,
     finish_sent: bool,
 }
 
+// Keep original frame ids where possible. A newly visible producer
+// can restart at one, but the Metal receipt must never alias an old offer.
+fn next_serial(last: u32, frame: i64) -> io::Result<u32> {
+    let number = u32::try_from(frame)
+        .ok()
+        .filter(|n| *n != 0)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    Ok(number.max(last.checked_add(1).ok_or(io::ErrorKind::InvalidData)?))
+}
+
 impl Queue {
+    pub(super) fn withdraw(&mut self) {
+        self.withdrawn_after = self.previous.map(|(_, number)| number);
+    }
+
+    pub(super) fn withdrawn(&self) -> bool {
+        self.withdrawn_after.is_some()
+    }
+
+    // r1 Layer::releasePreviousBuffer and setTransactionCompletedListeners:
+    // the producer still needs its buffers and completion callbacks when a
+    // hidden layer is never latched. An offered frame must finish first.
+    pub(super) fn release_hidden(
+        &mut self,
+        id: scene::LayerId,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if !self.withdrawn() || self.awaiting_receipt() {
+            return Ok(());
+        }
+        if let Some((buffer, number)) = self.previous
+            && !self.released
+        {
+            send(self.listener, 2, release_id(buffer, number))?;
+            self.released = true;
+            self.held = None;
+        }
+        while let Some((frame, _)) = self.frames.pop_front() {
+            self.charges.remove(&frame.buffer);
+            self.withdrawn_after = Some(frame.number);
+            send(frame.listener, 2, release(&frame))?;
+            for commit in [true, false] {
+                if let Some(parcel) = stats(id, &frame, None, false, -1, commit) {
+                    send(frame.listener, 1, parcel)?;
+                }
+            }
+            eprintln!(
+                "surfaceflinger: released hidden layer={} frame={}",
+                id.sequence(),
+                frame.number
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn awaiting_receipt(&self) -> bool {
+        self.in_flight.is_some()
+    }
+
+    pub(super) fn can_switch(&self) -> bool {
+        self.presented_base()
+            && self.filled == 0
+            && self.waiting.is_none()
+            && self.requested.is_none()
+            && self.gesture.is_none()
+            && matches!(&self.keys, Keys::Local(keys) if keys.is_empty())
+    }
+
     // The map has already withdrawn the layer and the endpoint is detached.
     // Release our references only. Client mappings have independent lifetimes.
     pub(super) fn retire(self, id: scene::LayerId, died: bool) {
@@ -115,6 +198,10 @@ impl Queue {
         );
     }
 
+    pub(super) fn presented_base(&self) -> bool {
+        !self.closing && self.previous.is_some()
+    }
+
     fn ready_to_finish(&self) -> bool {
         self.closing && !self.finish_sent && self.frames.is_empty() && self.in_flight.is_none()
     }
@@ -123,36 +210,61 @@ impl Queue {
         self.waiting.map(|input| input.until)
     }
 
-    pub(super) fn new(frame: &Frame) -> Self {
+    pub(super) fn new(frame: &Frame, local: bool, uid: u32) -> Self {
         Self {
+            owner: (uid, (frame.buffer >> 32) as u32),
             waiting: None,
             recent: VecDeque::new(),
             held: None,
             charges: BTreeMap::new(),
-            displayed: INITIAL,
+            displayed: [frame.width, frame.height],
+            full: [frame.width, frame.height],
             requested: None,
             listener: frame.listener,
             generation: frame.generation,
             cache: BTreeMap::new(),
             producer: frame.producer_id,
             frames: VecDeque::new(),
+            backpressure: false,
             previous: None,
+            released: false,
             in_flight: None,
+            serial: 0,
+            withdrawn_after: None,
             receipt: [0; 8],
             filled: 0,
-            gesture: false,
-            keys: 0,
+            gesture: None,
+            keys: if local {
+                Keys::Local(BTreeMap::new())
+            } else {
+                Keys::Remote(0)
+            },
             closing: false,
             finish_sent: false,
         }
     }
 
+    pub(super) fn enable_backpressure(
+        &mut self,
+        frame: &Frame,
+        [w, h]: [i32; 2],
+    ) -> io::Result<()> {
+        if self.full != [w, h] || frame.destination != [0, 0, w, h] {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.backpressure = true;
+        Ok(())
+    }
+
     pub(super) fn check(&self, frame: &Frame) -> io::Result<()> {
-        if self.listener != frame.listener
+        if self.owner.1 != (frame.buffer >> 32) as u32
+            || self.listener != frame.listener
             || self.generation != frame.generation
             || self.producer != frame.producer_id
             || self.frames.iter().any(|(f, _)| f.buffer == frame.buffer)
-            || self.previous.is_some_and(|(id, _)| id == frame.buffer)
+            || self
+                .previous
+                .is_some_and(|(id, _)| id == frame.buffer && !self.released)
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -161,7 +273,10 @@ impl Queue {
             .back()
             .map(|(f, _)| f.number)
             .or(self.previous.map(|(_, n)| n));
-        if last.is_some_and(|n| frame.number <= n) {
+        if last
+            .max(self.withdrawn_after)
+            .is_some_and(|n| frame.number <= n)
+        {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if self.frames.len() >= 3 {
@@ -170,84 +285,181 @@ impl Queue {
         Ok(())
     }
 
-    pub(super) fn evict(&mut self, listener: u32, buffer: u64) -> bool {
-        // Only release the cache reference. The pending queue and Metal
-        // own independent references through the final presentation.
-        self.listener == listener && self.cache.remove(&buffer).is_some()
+    pub(super) fn owns_cache(&self, uid: u32, listener: u32, buffer: u64) -> bool {
+        self.owner == (uid, (buffer >> 32) as u32)
+            && self.listener == listener
+            && self.cache.contains_key(&buffer)
     }
 
-    pub(super) fn cached(&self, id: u64) -> Option<(i32, [i32; 2])> {
+    pub(super) fn evict(&mut self, uid: u32, listener: u32, buffer: u64) -> bool {
+        // Only release the cache reference. The pending queue and Metal
+        // own independent references through the final presentation.
+        self.owns_cache(uid, listener, buffer) && self.cache.remove(&buffer).is_some()
+    }
+
+    pub(super) fn cached(&self, id: u64) -> Option<(i32, [i32; 2], i32)> {
         self.cache
             .get(&id)
-            .map(|entry| (self.generation, entry.size))
+            .map(|entry| (self.generation, entry.size, entry.format))
     }
 
     #[cfg(test)]
-    fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<()> {
+    fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<Vec<Frame>> {
         self.enqueue_charged(frame, source, None)
+    }
+
+    /// Android 15 r1 `Layer::setBuffer`: a buffer that was never latched is
+    /// released as soon as a newer one replaces it, and its transaction
+    /// callbacks complete with the frame that is latched in its place. The
+    /// front frame may already be offered to Metal, so it is never replaced.
+    fn supersede(&mut self, frame: &mut Frame) -> Vec<Frame> {
+        // r1 SurfaceFlinger keeps auto-timestamped transactions in
+        // order when BLAST has requested backpressure on this layer.
+        if self.backpressure {
+            return Vec::new();
+        }
+        let merged = self
+            .frames
+            .iter()
+            .skip(1)
+            .map(|(f, _)| f.callbacks.len())
+            .sum::<usize>()
+            + frame.callbacks.len();
+        if self.frames.len() < 2 || merged > SUPERSEDED_CALLBACKS {
+            return Vec::new();
+        }
+        let mut callbacks = Vec::with_capacity(merged);
+        let dropped: Vec<Frame> = self
+            .frames
+            .drain(1..)
+            .map(|(mut old, _)| {
+                self.charges.remove(&old.buffer);
+                callbacks.append(&mut old.callbacks);
+                old
+            })
+            .collect();
+        for callback in frame.callbacks.drain(..) {
+            if !callbacks.iter().any(|(id, _)| *id == callback.0) {
+                callbacks.push(callback);
+            }
+        }
+        frame.callbacks = callbacks;
+        dropped
     }
 
     pub(super) fn enqueue_charged(
         &mut self,
-        frame: Frame,
+        mut frame: Frame,
         source: Option<&File>,
         mut credit: Credit,
-    ) -> io::Result<()> {
+    ) -> io::Result<Vec<Frame>> {
         self.check(&frame)?;
         let size = [frame.width, frame.height];
-        let file = if frame.format == 2 {
-            if size != self.displayed && self.requested != Some(size) {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            let file = if let Some(reader) = source {
-                if self.cache.contains_key(&frame.buffer)
-                    || self
-                        .cache
-                        .values()
-                        .filter(|entry| entry.size == size)
-                        .count()
-                        >= 3
-                {
-                    return Err(io::ErrorKind::InvalidData.into());
+        let file =
+            if frame.format == 2 || (frame.format == 1 && matches!(self.keys, Keys::Local(_))) {
+                if size != self.displayed && self.requested != Some(size) {
+                    return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                // The Binder loan ends with this call. Own one read-only
-                // descriptor per allocation, independently of frame count.
-                let file = Arc::new(reader.try_clone()?);
-                self.cache.insert(
-                    frame.buffer,
-                    Cached {
-                        size,
-                        file: Arc::clone(&file),
-                        credit: credit.clone(),
-                    },
-                );
+                let file = if let Some(reader) = source {
+                    if self.cache.contains_key(&frame.buffer)
+                        || self
+                            .cache
+                            .values()
+                            .filter(|entry| entry.size == size)
+                            .count()
+                            >= 3
+                    {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    // The Binder loan ends with this call. Own one read-only
+                    // descriptor per allocation, independently of frame count.
+                    let file = Arc::new(reader.try_clone()?);
+                    self.cache.insert(
+                        frame.buffer,
+                        Cached {
+                            format: frame.format,
+                            size,
+                            file: Arc::clone(&file),
+                            credit: credit.clone(),
+                        },
+                    );
+                    file
+                } else {
+                    let entry = self
+                        .cache
+                        .get(&frame.buffer)
+                        .filter(|entry| entry.size == size && entry.format == frame.format)
+                        .ok_or(io::ErrorKind::PermissionDenied)?;
+                    credit = entry.credit.clone();
+                    Arc::clone(&entry.file)
+                };
+                // Android can return to a previous allocation without sending
+                // its descriptor again. Keep at most three size sets per layer.
+                // In-flight frames hold independent rights until their receipt.
+                self.recent.retain(|s| *s != size);
+                self.recent.push_back(size);
+                if self.recent.len() > 3
+                    && let Some(old) = self.recent.pop_front()
+                {
+                    self.cache.retain(|_, entry| entry.size != old);
+                }
                 file
             } else {
-                let entry = self
-                    .cache
-                    .get(&frame.buffer)
-                    .filter(|entry| entry.size == size)
-                    .ok_or(io::ErrorKind::PermissionDenied)?;
-                credit = entry.credit.clone();
-                Arc::clone(&entry.file)
+                Arc::new(source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?)
             };
-            // Android can return to a previous allocation without sending
-            // its descriptor again. Keep at most three size sets per layer.
-            // In-flight frames hold independent rights until their receipt.
-            self.recent.retain(|s| *s != size);
-            self.recent.push_back(size);
-            if self.recent.len() > 3
-                && let Some(old) = self.recent.pop_front()
-            {
-                self.cache.retain(|_, entry| entry.size != old);
-            }
-            file
-        } else {
-            Arc::new(source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?)
-        };
+        let dropped = self.supersede(&mut frame);
         self.charges.insert(frame.buffer, credit);
         self.frames.push_back((frame, file));
+        Ok(dropped)
+    }
+
+    fn confirm_frame(
+        &mut self,
+        id: scene::LayerId,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let latch = self.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
+        let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
+        let producer = frame.buffer >> 32;
+        timing("receipt", id, ("frame", frame.number), None);
+        if let Some(parcel) = stats(id, &frame, self.previous, !self.released, latch, false) {
+            send(frame.listener, 1, parcel)?;
+        }
+        eprintln!(
+            "surfaceflinger: presented layer={} frame={} buffer={} previous={:?}",
+            id.sequence(),
+            frame.number,
+            frame.buffer,
+            self.previous
+        );
+        self.displayed = [frame.width, frame.height];
+        if self.requested == Some(self.displayed) {
+            self.requested = None;
+            eprintln!(
+                "surfaceflinger: resized producer={producer} extent={:?} frame={}",
+                self.displayed, frame.number
+            );
+        }
+        self.held = self.charges.remove(&frame.buffer).flatten();
+
+        self.previous = Some((frame.buffer, frame.number));
+        self.released = false;
         Ok(())
+    }
+
+    // The old base no longer has focus. Consume only its outstanding
+    // presentation, never forwarding interleaved events to either Activity.
+    fn drain_receipt(&mut self, endpoint: &mut UnixStream) -> io::Result<Option<i64>> {
+        let Some(message) = self.receipt(endpoint)? else {
+            return Ok(None);
+        };
+        if message < 0 {
+            if message == (i64::MIN | (9 << 32)) {
+                self.closing = true;
+            }
+            return Ok(None);
+        }
+        Ok(Some(message))
     }
 
     fn receipt(&mut self, socket: &mut UnixStream) -> io::Result<Option<i64>> {
@@ -266,10 +478,9 @@ impl Queue {
             return Ok(Some(value));
         }
         if self.in_flight.is_none()
-            || !self
-                .frames
-                .front()
-                .is_some_and(|(frame, _)| frame.number == i64::from_le_bytes(self.receipt))
+            || self.frames.is_empty()
+            || self.serial == 0
+            || value != i64::from(self.serial)
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -277,18 +488,104 @@ impl Queue {
     }
 }
 
+// Android 15 r1 ITransactionCompletedListener ON_RELEASE_BUFFER: the
+// ReleaseCallbackId parcelable, Fence::NO_FENCE flattened (CPU writes have
+// completed and Metal never read the buffer) and the acquired buffer count.
+pub(super) fn release(frame: &Frame) -> Parcel {
+    release_id(frame.buffer, frame.number)
+}
+
+fn release_id(buffer: u64, number: i64) -> Parcel {
+    let mut w = Writer::default();
+    w.interface("android.gui.ITransactionComposerListener");
+    w.i32(1).i64(buffer as i64).i64(number);
+    w.i32(4).i32(0).i32(0);
+    w.i32(super::super::vsync::max_acquired_buffers(60));
+    Parcel::new(w.bytes, Vec::new())
+}
+
 fn now() -> io::Result<i64> {
     let (seconds, nanos) = clock_time(Clock::Monotonic)?;
     Ok(seconds * 1_000_000_000 + nanos)
 }
 
+enum DrainProgress {
+    Waiting,
+    Confirmed(Option<scene::LayerId>),
+    Complete,
+}
+
+/// Finish the old presentation on its own serials. The base remains held
+/// while the presenter still needs it to draw the modal removal.
+fn drain_offer(
+    id: scene::LayerId,
+    queues: &mut BTreeMap<scene::LayerId, Queue>,
+    panel: &mut Panel,
+    endpoint: &mut UnixStream,
+    mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+) -> io::Result<DrainProgress> {
+    let queue = queues.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
+    if queue.awaiting_receipt() || panel.busy() {
+        let Some(receipt) = queue.drain_receipt(endpoint)? else {
+            return Ok(DrainProgress::Waiting);
+        };
+        let removed = if receipt >= panel::TAG {
+            panel.confirm(receipt, queues, &mut send)?
+        } else {
+            queue.confirm_frame(id, &mut send)?;
+            None
+        };
+        return Ok(DrainProgress::Confirmed(removed));
+    }
+    if panel.uses_base(id) {
+        let producer = queue.owner.1;
+        let full = queue.full;
+        if !panel.update(
+            panel::Overlay {
+                geometry: None,
+                bounds: full,
+                modal: Some((id, 0.)),
+            },
+            producer,
+            queues,
+            endpoint,
+            &mut send,
+            true,
+        )? {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        return Ok(DrainProgress::Waiting);
+    }
+    queue.release_hidden(id, &mut send)?;
+    Ok(DrainProgress::Complete)
+}
+
+/// AET-152 interaction timeline on the guest CLOCK_MONOTONIC, the clock of
+/// FrameworkProbe and the presenter's calibration line. Audit builds only.
+#[cfg(feature = "counter-audit")]
+pub(super) fn timing(stage: &str, layer: scene::LayerId, key: (&str, i64), at: Option<i64>) {
+    if let Some(ns) = at.or_else(|| now().ok()) {
+        eprintln!(
+            "surfaceflinger: timing {stage} layer={} {}={} ns={ns}",
+            layer.sequence(),
+            key.0,
+            key.1
+        );
+    }
+}
+
+#[cfg(not(feature = "counter-audit"))]
+#[inline(always)]
+pub(super) fn timing(_: &str, _: scene::LayerId, _: (&str, i64), _: Option<i64>) {}
+
 // Android 15 r1 ITransactionCompletedListener.cpp. NO_FENCE is represented
-// by an absent fence after synchronous completion. The *previous* buffer
-// remains owned until its successor has actually reached the display.
+// by an absent fence after synchronous completion. The *previous* buffer is
+// named here only when it was not already released at the successor's latch.
 fn stats(
     layer: scene::LayerId,
     frame: &Frame,
     previous: Option<(u64, i64)>,
+    release: bool,
     latch: i64,
     commit: bool,
 ) -> Option<Parcel> {
@@ -326,12 +623,27 @@ fn stats(
         .i64(0)
         .i32(0)
         .i32(1)
-        .i64(if commit { 0 } else { buffer as i64 })
-        .i64(if commit { 0 } else { number });
+        .i64(if commit || !release { 0 } else { buffer as i64 })
+        .i64(if commit || !release { 0 } else { number });
     Some(Parcel::new(w.bytes, offsets))
 }
 
 impl SurfaceFlinger<'_> {
+    fn release_retired_dialog(&mut self, id: scene::LayerId) -> io::Result<()> {
+        if self.windows.scene().owner(id).is_none() {
+            if let Some(queue) = self.pending.get_mut(&id) {
+                // The removal receipt ended the presenter's use of this
+                // popup. Return its last displayed and unoffered buffers.
+                queue.withdraw();
+                queue.release_hidden(id, |listener, code, parcel| {
+                    self.binder.notify_parcel(listener, code, parcel)
+                })?;
+            }
+            self.retire(id, false);
+        }
+        Ok(())
+    }
+
     pub(super) fn present_visible(&mut self) {
         if let Err(error) = self.present_next() {
             eprintln!("surfaceflinger: closing presentation {error:?}");
@@ -347,6 +659,47 @@ impl SurfaceFlinger<'_> {
             .display
             .configuration()
             .ok_or(io::ErrorKind::NotConnected)?;
+        if let Some(id) = self.draining {
+            match drain_offer(
+                id,
+                &mut self.pending,
+                &mut self.panel,
+                endpoint,
+                |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel),
+            )? {
+                DrainProgress::Waiting => return Ok(()),
+                DrainProgress::Confirmed(removed) => {
+                    if let Some(dialog) = removed {
+                        self.release_retired_dialog(dialog)?;
+                    }
+                    self.retry_update = true;
+                    return Ok(());
+                }
+                DrainProgress::Complete => {}
+            }
+            let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
+            let producer = (queue.previous.ok_or(io::ErrorKind::InvalidData)?.0 >> 32) as u32;
+            if queue.closing {
+                let mut close = [0u8; 13];
+                close[0] = 9;
+                close[1..5].copy_from_slice(&producer.to_be_bytes());
+                events
+                    .as_mut()
+                    .ok_or(io::ErrorKind::NotConnected)?
+                    .write_all(&close)?;
+            }
+            self.draining = None;
+            self.retry_update = true;
+            let scene = self.windows.scene();
+            if !scene
+                .windows
+                .iter()
+                .any(|w| w.layer == id && scene.may_submit(id, w.sink.uid, producer))
+            {
+                self.retire(id, false);
+            }
+            return Ok(());
+        }
         let scene = self.windows.scene();
         let visible = self
             .windows
@@ -363,6 +716,16 @@ impl SurfaceFlinger<'_> {
         let id = window.layer;
         let producer = window.sink.pid;
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
+        if scene::app_extent(display, window.sink.scale) != Some(queue.full) {
+            eprintln!(
+                "surfaceflinger: extent {:?} does not match scale {}",
+                queue.full, window.sink.scale
+            );
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let full = queue.full;
+        let factor =
+            scene::compat_factor(window.inverse_scale).ok_or(io::ErrorKind::InvalidData)?;
         let waiting = queue.waiting.take();
         if let Some(input) = events
             && let Some(message) = match waiting {
@@ -381,18 +744,40 @@ impl SurfaceFlinger<'_> {
                     self.retry_update = true;
                     return Ok(());
                 }
-                let focused = self.windows.permits_input(window);
+                let dialog = if self.managed.is_some() {
+                    scene.dialog(window)
+                } else {
+                    None
+                };
+                if !self.panel.accepts_input(dialog.map(|(w, _)| w.layer)) {
+                    eprintln!("surfaceflinger: input refused during modal transition");
+                    return Ok(());
+                }
+                let target = dialog.map_or(window, |(w, _)| w);
+                let focused = self.windows.permits_input(target);
                 let expired = waiting.is_some_and(|event| std::time::Instant::now() >= event.until);
-                if !focused || queue.previous.is_none() || expired {
+                if !focused || self.offered != Some(id) || queue.previous.is_none() || expired {
                     eprintln!("surfaceflinger: input refused focus={focused} expired={expired}");
                     return Ok(());
                 }
-                match admission(
-                    &self.listeners,
-                    display,
-                    &scene.windows,
-                    waiting.map(|event| event.update),
-                ) {
+                let local = match &mut self.managed {
+                    Some(WindowSlot::Ready(manager)) if waiting.is_none() => {
+                        Some(manager.target_connection(target)?)
+                    }
+                    Some(_) => return Err(io::ErrorKind::PermissionDenied.into()),
+                    None => None,
+                };
+                let authorization = if local.is_some() {
+                    Admission::Ready
+                } else {
+                    admission(
+                        &self.listeners,
+                        display,
+                        &scene.windows,
+                        waiting.map(|event| event.update),
+                    )
+                };
+                match authorization {
                     Admission::Await(update) => {
                         queue.waiting = Some(waiting.unwrap_or_else(|| {
                             eprintln!("surfaceflinger: awaiting input update={update}");
@@ -417,70 +802,80 @@ impl SurfaceFlinger<'_> {
                         }
                     }
                 }
-                if let Some((extent, packet)) = resize(message, producer) {
-                    if !queue.gesture && queue.requested.is_none() && queue.displayed != extent {
+                if let Some((extent, packet)) = resize(message, producer, full) {
+                    if dialog.is_none()
+                        && queue.gesture.is_none()
+                        && queue.requested.is_none()
+                        && queue.displayed != extent
+                    {
                         input.write_all(&packet)?;
                         queue.requested = Some(extent);
                         eprintln!("surfaceflinger: resize producer={producer} extent={extent:?}");
                     }
                     return Ok(());
                 }
-                let packet = match (message as u64 >> 32) as u8 {
-                    4 | 5 => keyboard(message, producer, &mut queue.keys),
-                    _ if queue.requested.is_none() => {
+                let time = if local.is_some() { now()? } else { 0 };
+                let event = match (message as u64 >> 32) as u8 {
+                    4 | 5 => keyboard(message, producer, &mut queue.keys, time),
+                    _ if queue.requested.is_none()
+                        && (local.is_none()
+                            || target
+                                .sink
+                                .endpoint
+                                .channel()
+                                .is_some_and(|c| c.flags & FLAG_NOT_TOUCHABLE == 0)) =>
+                    {
                         let [w, h] = queue.displayed;
-                        let x = (message & 65535) * i64::from(w) / 1200;
-                        let y = ((message >> 16) & 65535) * i64::from(h) / 2667;
+                        let x = (message & 65535) * i64::from(w) / i64::from(full[0]);
+                        let y = ((message >> 16) & 65535) * i64::from(h) / i64::from(full[1]);
                         gesture(
                             (message & !0xffffffff) | (y << 16) | x,
                             producer,
+                            display,
                             window.region,
                             &mut queue.gesture,
+                            time,
                         )
                     }
                     _ => None,
                 };
-                let Some(packet) = packet else {
+                let Some(event) = event else {
                     eprintln!("surfaceflinger: invalid gesture");
                     return Ok(());
                 };
-                input.write_all(&packet)?;
+                if let Some(channel) = local {
+                    // Modal windows own outside taps as well. Preserve raw display
+                    // coordinates and translate by the frame, not the shadow.
+                    let offset = dialog.map_or([0; 2], |(_, d)| d.frame_origin);
+                    channel.publish_local(event.local(target.inverse_scale, offset)?)?;
+                } else {
+                    input.write_all(&event.packet(producer))?;
+                }
+                timing("gesture", id, ("action", i64::from(event.action)), None);
                 return Ok(());
             }
             if message >= panel::TAG {
-                self.panel
-                    .confirm(message, &mut self.pending, self.binder)?;
+                let removed =
+                    self.panel
+                        .confirm(message, &mut self.pending, |listener, code, parcel| {
+                            self.binder.notify_parcel(listener, code, parcel)
+                        })?;
+                if let Some(dialog) = removed {
+                    self.release_retired_dialog(dialog)?;
+                }
                 self.retry_update = true;
                 return Ok(());
             }
-            let latch = queue.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
-            let (frame, _) = queue.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
-            if let Some(parcel) = stats(id, &frame, queue.previous, latch, false) {
-                self.binder.notify_parcel(frame.listener, 1, parcel)?;
-            }
-            eprintln!(
-                "surfaceflinger: presented layer={} frame={} buffer={} previous={:?}",
-                id.sequence(),
-                frame.number,
-                frame.buffer,
-                queue.previous
-            );
-            queue.displayed = [frame.width, frame.height];
-            if queue.requested == Some(queue.displayed) {
-                queue.requested = None;
-                eprintln!(
-                    "surfaceflinger: resized producer={producer} extent={:?} frame={}",
-                    queue.displayed, frame.number
-                );
-            }
-            queue.held = queue.charges.remove(&frame.buffer).flatten();
-            if queue.previous.is_none() {
+            queue.confirm_frame(id, |listener, code, parcel| {
+                self.binder.notify_parcel(listener, code, parcel)
+            })?;
+            if !self.announced {
                 let mut visible = [0u8; 13];
                 visible[0] = 7;
                 visible[1..5].copy_from_slice(&producer.to_be_bytes());
                 input.write_all(&visible)?;
+                self.announced = true;
             }
-            queue.previous = Some((frame.buffer, frame.number));
         }
         if queue.in_flight.is_some() || self.panel.busy() {
             return Ok(());
@@ -496,16 +891,39 @@ impl SurfaceFlinger<'_> {
             queue.finish_sent = true;
             return Ok(());
         }
-        if *app == VisualFixture::Input && events.is_some() && queue.previous.is_some() {
+        if events.is_some() && queue.previous.is_some() {
             let idle = queue.frames.is_empty();
-            if self.panel.update(
-                scene.input_panel(window),
-                producer,
-                &mut self.pending,
-                endpoint,
-                self.binder,
-                idle,
-            )? {
+            let overlay = if matches!(self.managed, Some(WindowSlot::Ready(_)))
+                && let Some((top, dialog)) = scene.dialog(window)
+            {
+                Some(panel::Overlay::dialog(window, top, dialog, factor))
+            } else if self.panel.modal() {
+                Some(panel::Overlay {
+                    geometry: None,
+                    bounds: full,
+                    modal: Some((id, 0.)),
+                })
+            } else if app.is(VisualFixture::Input) {
+                Some(panel::Overlay {
+                    geometry: scene.input_panel(window).map(|(id, [x, y, scale, alpha])| {
+                        (id, [x / factor, y / factor, scale / factor, alpha])
+                    }),
+                    bounds: full,
+                    modal: None,
+                })
+            } else {
+                None
+            };
+            if let Some(overlay) = overlay
+                && self.panel.update(
+                    overlay,
+                    producer,
+                    &mut self.pending,
+                    endpoint,
+                    |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel),
+                    idle,
+                )?
+            {
                 return Ok(());
             }
         }
@@ -514,7 +932,9 @@ impl SurfaceFlinger<'_> {
             return Ok(());
         };
         let size = [frame.width, frame.height];
-        if frame.number > i64::from(u32::MAX)
+        if !(1..=i64::from(u32::MAX)).contains(&frame.number)
+            || !(1..1 << 13).contains(&frame.width)
+            || !(1..=i32::from(u16::MAX)).contains(&frame.height)
             || frame.buffer >> 32 != u64::from(producer)
             || (size != queue.displayed && Some(size) != queue.requested)
             || frame.format != 2
@@ -529,26 +949,26 @@ impl SurfaceFlinger<'_> {
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        let serial = next_serial(self.last_serial, frame.number)?;
         unix_rights::send_marked_file(endpoint.as_fd(), file)?;
         endpoint.write_all(&producer.to_le_bytes())?;
         if events.is_some() {
-            // Bit 61 marks a non-default extent. Preserve the Android frame
-            // number in the low word for the ordinary presentation receipt.
-            let wire = if size == INITIAL {
-                frame.number
-            } else {
-                (1i64 << 61)
-                    | (i64::from(frame.width) << 48)
-                    | (i64::from(frame.height) << 32)
-                    | frame.number
-            };
+            // Explicit extent even for legacy sizes. The receipt names
+            // the session serial in the low word. Android callbacks keep frame.number.
+            let wire = (1i64 << 61)
+                | (i64::from(frame.width) << 48)
+                | (i64::from(frame.height) << 32)
+                | i64::from(serial);
             endpoint.write_all(&wire.to_le_bytes())?;
+            self.last_serial = serial;
+            queue.serial = serial;
             self.windows
                 .latch(id, display)
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
             let latch = now()?;
             queue.in_flight = Some(latch);
-            if let Some(parcel) = stats(id, frame, queue.previous, latch, true) {
+            timing("sent", id, ("frame", frame.number), Some(latch));
+            if let Some(parcel) = stats(id, frame, queue.previous, false, latch, true) {
                 self.binder.notify_parcel(frame.listener, 1, parcel)?;
             }
         }
@@ -559,13 +979,31 @@ impl SurfaceFlinger<'_> {
             id.sequence(),
             frame.number
         );
+        // Android 15 r1 Layer::releasePendingBuffer names the previous buffer
+        // in the composition that latches its successor. Here no reader is
+        // left: Metal finished it before its receipt, the panel redraw waits
+        // for an idle queue, and the window maps the successor on receipt.
+        let latched = frame.number;
+        if queue.in_flight.is_some()
+            && let Some((buffer, number)) = queue.previous
+            && !queue.released
+        {
+            self.binder
+                .notify_parcel(queue.listener, 2, release_id(buffer, number))?;
+            queue.released = true;
+            queue.held = None;
+            eprintln!(
+                "surfaceflinger: released layer={} frame={number} buffer={buffer} latched={latched}",
+                id.sequence()
+            );
+        }
         Ok(())
     }
 }
 
 // A small hardware keyboard contract. Preserve OS shortcuts on the Mac.
 // Translate scalar values and AppKit function keys only after focus validation.
-fn keyboard(message: i64, pid: u32, held: &mut u128) -> Option<[u8; 13]> {
+fn keyboard(message: i64, pid: u32, held: &mut Keys, time: i64) -> Option<Event> {
     let bits = message as u64;
     let action = (bits >> 32) as u8;
     if pid == 0 || bits >> 40 != 1 << 23 || !matches!(action, 4 | 5) || bits & 0xfffc0000 != 0 {
@@ -622,17 +1060,14 @@ fn keyboard(message: i64, pid: u32, held: &mut u128) -> Option<[u8; 13]> {
         }
         _ => return None,
     };
-    let mask = 1_u128 << code;
-    if (*held & mask == 0) != (action == 4) {
-        return None;
-    }
-    *held ^= mask;
-    let mut packet = [0; 13];
-    packet[0] = action;
-    packet[1..5].copy_from_slice(&pid.to_be_bytes());
-    packet[5..9].copy_from_slice(&code.to_be_bytes());
-    packet[12] = shift;
-    Some(packet)
+    let down_time = held.transition(code, action == 4, time)?;
+    Some(Event {
+        action,
+        x: code,
+        y: u32::from(shift),
+        down_time,
+        time,
+    })
 }
 
 #[test]
@@ -646,67 +1081,112 @@ fn punctuation_uses_the_virtual_key_map() {
         (63, 76, 1),
         (64, 9, 1),
     ] {
-        let packet = keyboard(i64::MIN | (4 << 32) | scalar, 1, &mut 0).unwrap();
+        let packet = keyboard(i64::MIN | (4 << 32) | scalar, 1, &mut Keys::Remote(0), 0)
+            .unwrap()
+            .packet(1);
         assert_eq!((packet[8], packet[12]), (code, shift));
     }
 }
 
 #[test]
 fn keyboard_requires_ordered_key_pairs_and_preserves_shift() {
-    let mut held = 0;
+    let mut held = Keys::Remote(0);
     let down = i64::MIN | (4 << 32) | (1 << 16) | 0xf702;
     let up = down | (1 << 32);
-    assert!(keyboard(up, 1, &mut held).is_none());
+    assert!(keyboard(up, 1, &mut held, 0).is_none());
     assert_eq!(
-        keyboard(down, 1, &mut held).unwrap()[5..],
+        keyboard(down, 1, &mut held, 0).unwrap().packet(1)[5..],
         [0, 0, 0, 21, 0, 0, 0, 1]
     );
-    assert!(keyboard(down, 1, &mut held).is_none());
-    assert!(keyboard(up, 1, &mut held).is_some());
-    assert_eq!(held, 0);
-    assert!(keyboard(down | (1 << 22), 1, &mut held).is_none());
+    assert!(keyboard(down, 1, &mut held, 0).is_none());
+    assert!(keyboard(up, 1, &mut held, 0).is_some());
+    assert!(matches!(held, Keys::Remote(0)));
+    assert!(keyboard(down | (1 << 22), 1, &mut held, 0).is_none());
 }
 
 // The native window supplies normalized Q16 coordinates. The compositor
 // owns the authorized display bounds. The Android dispatcher performs the
 // transform from logical display pixels into the app's buffer space.
-fn gesture(message: i64, pid: u32, region: [i32; 4], active: &mut bool) -> Option<[u8; 13]> {
+fn gesture(
+    message: i64,
+    pid: u32,
+    display: DisplayConfiguration,
+    region: [i32; 4],
+    active: &mut Option<i64>,
+    time: i64,
+) -> Option<Event> {
     let bits = message as u64;
     if bits >> 40 != 1 << 23 || pid == 0 {
         return None;
     }
     let action = (bits >> 32) as u8;
-    let x = (((bits & 65535) * 1080) >> 16) as i32;
-    let y = ((((bits >> 16) & 65535) * 2400) >> 16) as i32;
+    let x = (((bits & 65535) * u64::from(display.width)) >> 16) as i32;
+    let y = ((((bits >> 16) & 65535) * u64::from(display.height)) >> 16) as i32;
     if action > 3
-        || (action == 0) == *active
+        || (action == 0) == active.is_some()
         || !(region[0]..region[2]).contains(&x)
         || !(region[1]..region[3]).contains(&y)
     {
         return None;
     }
-    *active = matches!(action, 0 | 2);
-    let mut packet = [0; 13];
-    packet[0] = action;
-    packet[1..5].copy_from_slice(&pid.to_be_bytes());
-    packet[5..9].copy_from_slice(&x.to_be_bytes());
-    packet[9..].copy_from_slice(&y.to_be_bytes());
-    Some(packet)
+    let down_time = active.unwrap_or(time);
+    *active = matches!(action, 0 | 2).then_some(down_time);
+    Some(Event {
+        action,
+        x: x as u32,
+        y: y as u32,
+        down_time,
+        time,
+    })
 }
 
 #[test]
 fn coordinates_and_order_are_scoped_to_the_authorized_region() {
+    let display = DisplayConfiguration::new(1080, 2400, 420).unwrap();
     let full = [0, 0, 1080, 2400];
-    let mut active = false;
+    let mut active = None;
     let center = i64::MIN | 0x80008000;
-    assert!(gesture(center, 7, [0, 0, 1, 1], &mut active).is_none());
-    let down = gesture(center, 7, full, &mut active).unwrap();
+    assert!(gesture(center, 7, display, [0, 0, 1, 1], &mut active, 0).is_none());
+    let down = gesture(center, 7, display, full, &mut active, 0)
+        .unwrap()
+        .packet(7);
     assert_eq!(down[5..9], 540_i32.to_be_bytes());
     assert_eq!(down[9..], 1200_i32.to_be_bytes());
-    assert!(gesture(center, 7, full, &mut active).is_none());
-    assert!(gesture(center | (3 << 32), 7, full, &mut active).is_some());
-    assert!(!active);
-    assert!(gesture(center | (1 << 32), 7, full, &mut active).is_none());
+    assert!(gesture(center, 7, display, full, &mut active, 0).is_none());
+    assert!(gesture(center | (3 << 32), 7, display, full, &mut active, 0).is_some());
+    assert!(active.is_none());
+    assert!(gesture(center | (1 << 32), 7, display, full, &mut active, 0).is_none());
+}
+
+#[test]
+fn normalized_touches_use_display_coordinates_before_region_checks() {
+    for (w, h) in [(1360, 768), (721, 1281), (16384, 16384)] {
+        let display = DisplayConfiguration::new(w, h, 240).unwrap();
+        let mut active = None;
+        let (x, y) = ((w / 2) as i32, (h / 2) as i32);
+        let center = i64::MIN | 0x80008000;
+        assert!(gesture(center, 17, display, [0, 0, x, y], &mut active, 0).is_none());
+        assert!(active.is_none());
+        let region = [x, y, w as i32, h as i32];
+        let down = gesture(center, 17, display, region, &mut active, 0)
+            .unwrap()
+            .packet(17);
+        assert_eq!(down[5..9], x.to_be_bytes());
+        assert_eq!(down[9..], y.to_be_bytes());
+        let up = gesture(
+            i64::MIN | (1 << 32) | 0xffff_ffff,
+            17,
+            display,
+            region,
+            &mut active,
+            0,
+        )
+        .unwrap()
+        .packet(17);
+        assert_eq!(up[5..9], (w - 1).to_be_bytes());
+        assert_eq!(up[9..], (h - 1).to_be_bytes());
+        assert!(active.is_none());
+    }
 }
 
 #[test]
@@ -784,7 +1264,9 @@ fn input_waits_only_for_the_exact_scene_and_listener_update() {
 mod tests {
     use super::*;
 
-    fn frame(buffer: u64, number: i64) -> Frame {
+    pub(super) const UID: u32 = 10009;
+
+    pub(super) fn frame(buffer: u64, number: i64) -> Frame {
         Frame {
             listener: 12,
             callbacks: vec![(number, 0)],
@@ -803,14 +1285,93 @@ mod tests {
     }
 
     #[test]
+    fn local_dialog_reuses_only_its_original_rgba_allocation() {
+        let file = File::open("/dev/null").unwrap();
+        let rgba = Frame {
+            format: 1,
+            ..frame(5, 1)
+        };
+        let mut local = Queue::new(&rgba, true, UID);
+        let mut remote = Queue::new(&rgba, false, UID);
+        remote
+            .enqueue(
+                Frame {
+                    format: 1,
+                    ..frame(5, 1)
+                },
+                Some(&file),
+            )
+            .unwrap();
+        assert_eq!(remote.cached(5), None);
+        local.enqueue(rgba, Some(&file)).unwrap();
+        let (_, first) = local.frames.pop_front().unwrap();
+        assert_eq!(local.cached(5), Some((7, local.displayed, 1)));
+        assert!(local.enqueue(frame(5, 2), None).is_err());
+        assert!(
+            local
+                .enqueue(
+                    Frame {
+                        format: 1,
+                        generation: 8,
+                        ..frame(5, 2)
+                    },
+                    None
+                )
+                .is_err()
+        );
+        local
+            .enqueue(
+                Frame {
+                    format: 1,
+                    ..frame(5, 2)
+                },
+                None,
+            )
+            .unwrap();
+        assert!(!local.evict(UID, 13, 5));
+        assert!(local.evict(UID, 12, 5));
+        assert_eq!(local.cached(5), None);
+        assert!(Arc::ptr_eq(&first, &local.frames[0].1));
+    }
+
+    #[test]
+    fn only_a_held_presented_base_can_supply_the_modal_opening() {
+        let id = (84_u64 << 32) | 1;
+        let mut q = Queue::new(&frame(id, 1), true, UID);
+        let file = File::open("/dev/null").unwrap();
+        q.enqueue(frame(id, 1), Some(&file)).unwrap();
+        assert!(q.modal_base(84, true).is_err());
+        q.frames.pop_front();
+        q.previous = Some((id, 1));
+        q.serial = 15;
+        assert!(q.modal_base(83, true).is_err());
+        let (frame, base) = q.modal_base(84, true).unwrap();
+        assert_eq!(frame, 15);
+        assert!(Arc::ptr_eq(&base.unwrap(), &q.cache[&id].file));
+        q.in_flight = Some(7);
+        assert!(q.modal_base(84, true).is_err());
+        q.in_flight = None;
+        q.released = true;
+        assert!(q.modal_base(84, false).is_err());
+        q.released = false;
+        assert!(q.evict(UID, 12, id));
+        assert!(q.modal_base(84, true).is_err());
+        assert!(q.modal_base(84, false).unwrap().1.is_none());
+    }
+
+    #[test]
     fn resize_is_scoped_and_eviction_preserves_in_flight_ownership() {
         let packet = |w: i64, h: i64| i64::MIN | (8 << 32) | (h << 16) | w;
-        assert!(resize(packet(1200, 1200), 0).is_none());
-        assert!(resize(packet(1201, 1200), 1).is_none());
-        assert!(resize(packet(1200, 239), 1).is_none());
-        assert!(resize(packet(1200, 750) | (1 << 44), 1).is_none());
-        let (size, _) = resize(packet(1200, 750), 1).unwrap();
-        let mut q = Queue::new(&frame(1, 1));
+        let full = [1200, 2667];
+        assert!(resize(packet(1200, 1200), 0, full).is_none());
+        assert!(resize(packet(1201, 1200), 1, full).is_none());
+        assert!(resize(packet(1200, 239), 1, full).is_none());
+        assert!(resize(packet(1200, 750) | (1 << 44), 1, full).is_none());
+        // Without compatibility scaling the whole extent is the display's.
+        assert!(resize(packet(1200, 750), 1, [1080, 2400]).is_none());
+        assert!(resize(packet(1080, 2400), 1, [1080, 2400]).is_some());
+        let (size, _) = resize(packet(1200, 750), 1, full).unwrap();
+        let mut q = Queue::new(&frame(1, 1), false, UID);
         let file = File::open("/dev/null").unwrap();
         let landscape = || Frame {
             height: 750,
@@ -821,12 +1382,13 @@ mod tests {
         assert!(q.enqueue(landscape(), Some(&file)).is_err());
         q.requested = Some(size);
         q.enqueue(landscape(), Some(&file)).unwrap();
-        assert_eq!(q.cached(1), Some((7, INITIAL)));
-        assert_eq!(q.cached(2), Some((7, size)));
-        assert!(!q.evict(13, 1));
-        assert!(q.evict(12, 1));
+        assert_eq!(q.full, full, "the first frame is the whole extent");
+        assert_eq!(q.cached(1), Some((7, full, 2)));
+        assert_eq!(q.cached(2), Some((7, size, 2)));
+        assert!(!q.evict(UID, 13, 1));
+        assert!(q.evict(UID, 12, 1));
         assert_eq!(q.cached(1), None);
-        assert!(!q.evict(12, 1));
+        assert!(!q.evict(UID, 12, 1));
         assert!(q.frames[0].1.metadata().is_ok());
         q.frames.clear();
         assert!(q.enqueue(frame(2, 3), None).is_err());
@@ -834,7 +1396,7 @@ mod tests {
 
     #[test]
     fn allocation_owns_one_descriptor_until_last_frame_retires() {
-        let mut q = Queue::new(&frame(7, 1));
+        let mut q = Queue::new(&frame(7, 1), false, UID);
         let reader = File::open("/dev/null").unwrap();
         q.enqueue(frame(7, 1), Some(&reader)).unwrap();
         drop(reader);
@@ -844,7 +1406,7 @@ mod tests {
         q.previous = Some((8, 2));
         q.enqueue(frame(7, 3), None).unwrap();
         assert!(Arc::ptr_eq(&q.frames[0].1, &q.cache[&7].file));
-        assert!(q.evict(q.listener, 7));
+        assert!(q.evict(UID, q.listener, 7));
         assert!(q.frames[0].1.metadata().is_ok());
         q.frames.clear();
         assert!(file.upgrade().is_none());
@@ -853,7 +1415,7 @@ mod tests {
     #[test]
     fn cache_is_local_and_cannot_reuse_a_presented_or_pending_buffer() {
         let file = File::open("/dev/null").unwrap();
-        let mut q = Queue::new(&frame(7, 1));
+        let mut q = Queue::new(&frame(7, 1), false, UID);
         q.enqueue(frame(7, 1), Some(&file)).unwrap();
         assert!(q.enqueue(frame(7, 2), None).is_err());
         q.frames.clear();
@@ -879,12 +1441,148 @@ mod tests {
             assert!(q.enqueue(f, None).is_err());
         }
         q.enqueue(frame(7, 3), None).unwrap();
-        assert!(Queue::new(&frame(7, 1)).enqueue(frame(7, 3), None).is_err());
+        assert!(
+            Queue::new(&frame(7, 1), false, UID)
+                .enqueue(frame(7, 3), None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn blast_preserves_order_and_credit_until_the_receipt() {
+        let file = File::open("/dev/null").unwrap();
+        let first = frame(1, 1);
+        let mut q = Queue::new(&first, true, UID);
+        assert!(
+            q.enable_backpressure(&first, [first.width + 1, first.height])
+                .is_err()
+        );
+        assert!(!q.backpressure);
+        q.enable_backpressure(&first, [first.width, first.height])
+            .unwrap();
+        for n in 1..=3 {
+            assert!(
+                q.enqueue(frame(n, n as i64), Some(&file))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert_eq!(
+            q.check(&frame(4, 4)).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(q.charges.len(), 3);
+        for (i, (f, _)) in q.frames.iter().enumerate() {
+            assert_eq!(f.number, i as i64 + 1);
+            assert_eq!(f.callbacks, [(f.number, 0)]);
+        }
+    }
+
+    #[test]
+    fn only_unoffered_frames_are_superseded_and_their_callbacks_survive() {
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1), false, UID);
+        assert!(q.enqueue(frame(1, 1), Some(&file)).unwrap().is_empty());
+        assert!(q.enqueue(frame(2, 2), Some(&file)).unwrap().is_empty());
+        // The front frame stays even when it has not been offered yet.
+        let dropped = q.enqueue(frame(3, 3), Some(&file)).unwrap();
+        assert_eq!(dropped.len(), 1);
+        assert_eq!((dropped[0].buffer, dropped[0].number), (2, 2));
+        assert!(dropped[0].callbacks.is_empty());
+        assert!(!q.charges.contains_key(&2));
+        let numbers: Vec<_> = q.frames.iter().map(|(f, _)| f.number).collect();
+        assert_eq!(numbers, [1, 3]);
+        assert_eq!(q.frames[1].0.callbacks, [(2, 0), (3, 0)]);
+        // The released allocation may return at once; a duplicate id does not.
+        q.in_flight = Some(10);
+        let dropped = q
+            .enqueue(
+                Frame {
+                    callbacks: vec![(3, 1), (4, 0)],
+                    ..frame(2, 4)
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(dropped.iter().map(|f| f.number).collect::<Vec<_>>(), [3]);
+        assert_eq!(q.frames[1].0.callbacks, [(2, 0), (3, 0), (4, 0)]);
+        assert_eq!(q.frames[0].0.number, 1);
+        assert!(q.enqueue(frame(1, 5), None).is_err());
+        assert!(q.enqueue(frame(2, 5), None).is_err());
+    }
+
+    #[test]
+    fn a_full_callback_set_waits_instead_of_superseding() {
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1), false, UID);
+        q.enqueue(frame(1, 1), Some(&file)).unwrap();
+        let many = |buffer, number: i64| Frame {
+            callbacks: (0..20).map(|i| (number * 100 + i, 0)).collect(),
+            ..frame(buffer, number)
+        };
+        q.enqueue(many(2, 2), Some(&file)).unwrap();
+        assert!(q.enqueue(many(3, 3), Some(&file)).unwrap().is_empty());
+        assert_eq!(q.frames.len(), 3);
+        assert_eq!(
+            q.enqueue(frame(4, 4), Some(&file)).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn a_previous_released_at_latch_can_return_but_a_held_one_cannot() {
+        let mut q = Queue::new(&frame(7, 1), false, UID);
+        q.enqueue(frame(7, 1), Some(&File::open("/dev/null").unwrap()))
+            .unwrap();
+        q.frames.clear();
+        q.previous = Some((7, 1));
+        assert!(q.enqueue(frame(7, 2), None).is_err());
+        q.released = true;
+        q.enqueue(frame(7, 2), None).unwrap();
+        assert!(q.enqueue(frame(7, 3), None).is_err());
+        // Ordering still follows the displayed frame.
+        q.frames.clear();
+        assert!(q.enqueue(frame(7, 1), None).is_err());
+    }
+
+    #[test]
+    fn presentation_names_the_previous_release_only_when_still_held() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 5).unwrap();
+        let tail = |release, commit| {
+            let parcel = stats(layer, &frame(9, 3), Some((7, 2)), release, 40, commit).unwrap();
+            parcel.bytes[parcel.bytes.len() - 16..].to_vec()
+        };
+        let named = [7i64.to_le_bytes(), 2i64.to_le_bytes()].concat();
+        assert_eq!(tail(true, false), named);
+        assert_eq!(tail(false, false), [0; 16]);
+        let committed = Frame {
+            callbacks: vec![(3, 1)],
+            ..frame(9, 3)
+        };
+        let parcel = stats(layer, &committed, Some((7, 2)), true, 40, true).unwrap();
+        assert_eq!(parcel.bytes[parcel.bytes.len() - 16..], [0; 16]);
+    }
+
+    #[test]
+    fn release_parcel_matches_the_android_15_listener() {
+        let parcel = release(&frame(0x0000_0042_0000_0007, 9));
+        let mut expected = Writer::default();
+        expected.interface("android.gui.ITransactionComposerListener");
+        expected
+            .i32(1)
+            .i64(0x0000_0042_0000_0007)
+            .i64(9)
+            .i32(4)
+            .i32(0)
+            .i32(0);
+        expected.i32(super::super::super::vsync::max_acquired_buffers(60));
+        assert_eq!(parcel.bytes, expected.bytes);
+        assert!(parcel.offsets.is_empty());
     }
 
     #[test]
     fn finish_waits_for_admitted_frames_and_is_delivered_once() {
-        let mut q = Queue::new(&frame(2, 4));
+        let mut q = Queue::new(&frame(2, 4), false, UID);
         assert!(!q.ready_to_finish());
         q.enqueue(frame(2, 4), Some(&File::open("/dev/null").unwrap()))
             .unwrap();
@@ -900,15 +1598,90 @@ mod tests {
     }
 
     #[test]
+    fn the_new_surface_cannot_acknowledge_the_old_offer() {
+        let (mut socket, mut sender) = UnixStream::pair().unwrap();
+        let mut q = Queue::new(&frame(2, 1), true, UID);
+        q.enqueue(frame(2, 1), Some(&File::open("/dev/null").unwrap()))
+            .unwrap();
+        q.in_flight = Some(7);
+        q.serial = next_serial(15, 1).unwrap();
+        assert_eq!(q.serial, 16);
+        for stale in [1i64, 15] {
+            sender.write_all(&stale.to_le_bytes()).unwrap();
+            assert!(q.receipt(&mut socket).is_err());
+        }
+        sender.write_all(&16i64.to_le_bytes()).unwrap();
+        assert_eq!(q.receipt(&mut socket).unwrap(), Some(16));
+        assert_eq!(q.frames.front().unwrap().0.number, 1);
+        assert_eq!(next_serial(16, 16).unwrap(), 17);
+        assert_eq!(next_serial(17, 42).unwrap(), 42);
+        assert!(next_serial(u32::MAX, 1).is_err());
+        q.previous = Some((2, 1));
+        assert!(q.can_switch() && q.awaiting_receipt());
+        sender.write_all(&i64::MIN.to_le_bytes()).unwrap();
+        assert_eq!(q.drain_receipt(&mut socket).unwrap(), None);
+        sender.write_all(&15i64.to_le_bytes()).unwrap();
+        assert!(q.drain_receipt(&mut socket).is_err());
+        sender.write_all(&16i64.to_le_bytes()).unwrap();
+        assert_eq!(q.drain_receipt(&mut socket).unwrap(), Some(16));
+        q.in_flight = None;
+        assert!(q.can_switch());
+        q.gesture = Some(1);
+        assert!(!q.can_switch());
+        q.gesture = None;
+        q.filled = 1;
+        assert!(!q.can_switch());
+    }
+
+    #[test]
+    fn hidden_frames_release_once_without_a_display_receipt_or_replay() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        q.previous = Some((1, 1));
+        q.enqueue(frame(2, 2), Some(&file)).unwrap();
+        q.enqueue(frame(3, 3), Some(&file)).unwrap();
+        q.in_flight = Some(1);
+        q.withdraw();
+        q.release_hidden(layer, |_, _, _| panic!("must wait"))
+            .unwrap();
+        q.in_flight = None;
+        q.frames.pop_front();
+        q.previous = Some((2, 2));
+        let mut sent = Vec::new();
+        q.release_hidden(layer, |listener, code, p| {
+            sent.push((listener, code, p));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[0].2.bytes, release(&frame(2, 2)).bytes);
+        assert_eq!(sent[1].2.bytes, release(&frame(3, 3)).bytes);
+        assert_eq!(sent[2].1, 1);
+        assert_eq!(
+            sent[2].2.bytes,
+            stats(layer, &frame(3, 3), None, false, -1, false)
+                .unwrap()
+                .bytes
+        );
+        assert!(q.frames.is_empty() && q.released);
+        assert!(q.check(&frame(3, 3)).is_err());
+        assert!(q.check(&frame(3, 4)).is_ok());
+        q.release_hidden(layer, |_, _, _| panic!("duplicate"))
+            .unwrap();
+    }
+
+    #[test]
     fn only_a_complete_matching_receipt_can_advance_the_display() {
         let (mut socket, mut sender) = UnixStream::pair().unwrap();
         socket.set_nonblocking(true).unwrap();
-        let mut q = Queue::new(&frame(2, 4));
+        let mut q = Queue::new(&frame(2, 4), false, UID);
         q.enqueue(frame(2, 4), Some(&File::open("/dev/null").unwrap()))
             .unwrap();
         sender.write_all(&4_i64.to_le_bytes()).unwrap();
         assert!(q.receipt(&mut socket).is_err());
         q.in_flight = Some(12);
+        q.serial = 4;
         sender.write_all(&3_i64.to_le_bytes()).unwrap();
         assert!(q.receipt(&mut socket).is_err());
         sender.write_all(&[4]).unwrap();

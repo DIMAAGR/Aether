@@ -8,7 +8,7 @@ use super::binder::{
 };
 use std::{
     fs::File,
-    io,
+    io::{self, Read, Write},
     os::unix::{fs::MetadataExt, net::UnixStream},
 };
 
@@ -84,6 +84,15 @@ impl DirectoryBoot {
         self
     }
 
+    /// Signal registration before the one-shot CE preparation. No media grant.
+    pub fn with_internal_storage(mut self, channel: UnixStream) -> io::Result<Self> {
+        if !self.prepared_ce || self.launch.is_some() || self.media.is_some() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.launch = Some(LaunchStorage::Registering(channel));
+        Ok(self)
+    }
+
     pub fn admit(
         slot_successful: Option<bool>,
         checkpoint_marker: Option<&[u8]>,
@@ -111,6 +120,7 @@ impl DirectoryBoot {
 // reset cannot reuse a prior admission. EOF revokes the consumer even if
 // the service crashes. No path, identity or secret travels on this channel.
 enum LaunchStorage {
+    Registering(UnixStream),
     Pending(UnixStream),
     Reset(UnixStream),
     Prepared(UnixStream),
@@ -119,6 +129,17 @@ enum LaunchStorage {
 }
 
 impl LaunchStorage {
+    fn registered(&mut self) -> io::Result<()> {
+        *self = match std::mem::replace(self, Self::Revoked) {
+            Self::Registering(mut channel) => {
+                channel.write_all(b"V")?;
+                Self::Pending(channel)
+            }
+            other => other,
+        };
+        Ok(())
+    }
+
     fn reset(&mut self) -> Result<(), i32> {
         match std::mem::replace(self, Self::Revoked) {
             Self::Pending(channel) => {
@@ -130,7 +151,6 @@ impl LaunchStorage {
     }
 
     fn prepare(&mut self, serial: Option<i32>) -> Result<(), i32> {
-        use std::io::Write;
         match std::mem::replace(self, Self::Revoked) {
             Self::Reset(mut channel) if serial == Some(0) => {
                 channel.write_all(&[1]).map_err(|_| ILLEGAL_STATE)?;
@@ -159,9 +179,12 @@ struct Vold<'a> {
 }
 
 #[doc(hidden)]
-pub fn serve(channel: UnixStream, boot: DirectoryBoot) -> io::Result<()> {
+pub fn serve(channel: UnixStream, mut boot: DirectoryBoot) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::Vold)?;
     let service = HostService::register_with_security_context(domain, "vold", Stability::System)?;
+    if let Some(launch) = &mut boot.launch {
+        launch.registered()?;
+    }
     println!("vold: registered");
     service.run(&mut Vold {
         user_zero_serial: None,
@@ -181,6 +204,113 @@ pub fn observe(
     code: u32,
 ) -> io::Result<Option<Vec<u8>>> {
     HostClient::new(Domain::remote(channel, principal)?).call_by_name("vold", DESCRIPTOR, code)
+}
+
+// User 0, already provisioned, internal CE only. There is no volume
+// publication or key material in this operation.
+const OPEN_STORAGE: [u32; 4] = [SET_LISTENER, RESET, USER_ADDED, PREPARE_USER_STORAGE];
+
+pub(crate) fn storage_request(code: u32) -> Option<Parcel> {
+    let mut out = Writer::default();
+    out.interface(DESCRIPTOR);
+    let mut offsets = Vec::new();
+    match code {
+        SET_LISTENER => super::binder::host_service::push_binder(
+            &mut out,
+            &mut offsets,
+            super::activity::authority::STORAGE_LISTENER_NODE,
+        ),
+        RESET => (),
+        USER_ADDED => {
+            out.i32(0).i32(0).i32(-1);
+        }
+        PREPARE_USER_STORAGE => {
+            out.i32(-1).i32(0).i32(2);
+        }
+        _ => return None,
+    }
+    let mut request = Parcel::new(out.bytes, offsets);
+    request.clear = true;
+    Some(request)
+}
+
+/// EOF or a duplicate marker permanently invalidates this opening.
+pub(crate) struct InternalStorage(UnixStream);
+
+impl InternalStorage {
+    #[cfg(test)]
+    pub(super) fn test_session() -> io::Result<(Self, UnixStream)> {
+        let (mut owner, client) = UnixStream::pair()?;
+        owner.write_all(b"V")?;
+        let live = Self::acquire(client, || owner.write_all(&[1]))?;
+        Ok((live, owner))
+    }
+
+    pub(crate) fn prepare(host: &HostService, channel: UnixStream) -> io::Result<Self> {
+        Self::acquire(channel, || {
+            let service = host.lookup("vold")?;
+            for code in OPEN_STORAGE {
+                let request = storage_request(code).ok_or(io::ErrorKind::InvalidInput)?;
+                host.call_void(&service, code, &request)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn acquire(
+        mut channel: UnixStream,
+        prepare: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<Self> {
+        channel.set_read_timeout(Some(std::time::Duration::from_secs(12)))?;
+        let mut marker = [0];
+        channel.read_exact(&mut marker)?;
+        if marker != *b"V" {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        channel.set_nonblocking(true)?;
+        let storage = Self(channel);
+        storage.check()?;
+        prepare()?;
+        // The local owner writes before replying to prepareUserStorage.
+        (&storage.0).read_exact(&mut marker)?;
+        if marker != [1] {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        storage.check()?;
+        Ok(storage)
+    }
+
+    pub(crate) fn signal(&self) -> std::os::fd::BorrowedFd<'_> {
+        std::os::fd::AsFd::as_fd(&self.0)
+    }
+
+    pub(crate) fn check(&self) -> io::Result<()> {
+        loop {
+            match (&self.0).read(&mut [0]) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+                Ok(0) => return Err(io::ErrorKind::NotConnected.into()),
+                Ok(_) => {
+                    let _ = self.0.shutdown(std::net::Shutdown::Both);
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
+        }
+    }
+}
+
+// Before object translation, only the original local listener is valid.
+pub(crate) fn matches_storage_request(code: u32, parcel: &Parcel) -> bool {
+    OPEN_STORAGE.contains(&code)
+        && parcel.clear
+        && parcel.file.is_none()
+        && parcel.region.is_none()
+        && parcel.tube.is_none()
+        && !parcel.input_channel
+        && storage_request(code).is_some_and(|expected| {
+            expected.bytes == parcel.bytes && expected.offsets == parcel.offsets
+        })
 }
 
 fn request(call: &Call<'_>) -> Result<(i32, Option<u32>), i32> {
@@ -447,6 +577,68 @@ impl Service for Vold<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_internal_ce_sequence_matches_the_private_operation() {
+        for code in OPEN_STORAGE {
+            let mut parcel = storage_request(code).unwrap();
+            assert!(matches_storage_request(code, &parcel));
+            for i in 0..parcel.bytes.len() {
+                parcel.bytes[i] ^= 1;
+                assert!(!matches_storage_request(code, &parcel));
+                parcel.bytes[i] ^= 1;
+            }
+            parcel.offsets.push(0);
+            assert!(!matches_storage_request(code, &parcel));
+            parcel.offsets.pop();
+            parcel.clear = false;
+            assert!(!matches_storage_request(code, &parcel));
+            parcel.clear = true;
+            parcel.file = Some(std::sync::Arc::new(File::open("/dev/null").unwrap()));
+            assert!(!matches_storage_request(code, &parcel));
+        }
+        for code in [
+            MONITOR,
+            USER_STARTED,
+            FSTRIM,
+            SET_CE_STORAGE_PROTECTION,
+            KEYGUARD_CHANGED,
+        ] {
+            assert!(storage_request(code).is_none());
+        }
+    }
+
+    #[test]
+    fn internal_storage_requires_registration_and_one_live_preparation() -> io::Result<()> {
+        for bad in [&b"X"[..], b"V\x01"] {
+            let (mut owner, client) = UnixStream::pair()?;
+            owner.write_all(bad)?;
+            assert!(InternalStorage::acquire(client, || panic!("premature preparation")).is_err());
+        }
+        for bad in [&b""[..], b"X", b"\x01\x01"] {
+            let (mut owner, client) = UnixStream::pair()?;
+            owner.write_all(b"V")?;
+            assert!(InternalStorage::acquire(client, || owner.write_all(bad)).is_err());
+        }
+        let (owner, client) = UnixStream::pair()?;
+        let mut boot = DirectoryBoot::admit(None, None, 0, vec![])?
+            .with_prepared_ce()
+            .with_internal_storage(owner)?;
+        let launch = boot.launch.as_mut().unwrap();
+        launch.registered()?;
+        let live = InternalStorage::acquire(client, || {
+            launch.reset().unwrap();
+            launch.prepare(Some(0)).unwrap();
+            Ok(())
+        })?;
+        live.check()?;
+        launch.revoke();
+        assert_eq!(
+            live.check().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        Ok(())
+    }
 
     #[test]
     fn private_launch_requires_reset_and_replay_and_revokes_on_second_reset() {

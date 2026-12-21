@@ -44,14 +44,14 @@ final class DrawableEvidence {
     }
 
     // The first panel-only presentation must change the retained base
-    // inside the projected rectangle and leave every outside pixel intact.
+    // inside the Canvas rectangle and leave every outside pixel intact.
     func panelDelta(_ pose: SIMD4<Float>, _ size: SIMD2<Int32>) {
         let before = buffers[next].contents()
         let after = buffers[1 - next].contents()
-        let x0 = max(0, Int(floor(pose.x * Float(width) / 1080)))
-        let y0 = max(0, Int(floor(pose.y * Float(height) / 2400)))
-        let x1 = min(width, Int(ceil((pose.x + Float(size.x) * pose.z) * Float(width) / 1080)))
-        let y1 = min(height, Int(ceil((pose.y + Float(size.y) * pose.z) * Float(height) / 2400)))
+        let x0 = max(0, Int(floor(pose.x)))
+        let y0 = max(0, Int(floor(pose.y)))
+        let x1 = min(width, Int(ceil(pose.x + Float(size.x) * pose.z)))
+        let y1 = min(height, Int(ceil(pose.y + Float(size.y) * pose.z)))
         guard x1 > x0 && y1 > y0 else { return }
         var changed = 0
         for y in 0..<height {
@@ -99,7 +99,7 @@ final class LayoutProbe {
     private var step = 0
     private var secondScroll = false
 
-    func advance(_ window: NSWindow, size: SIMD2<Int>) {
+    func advance(_ window: NSWindow, size: SIMD2<Int>, full: SIMD2<Int>) {
         guard window.isVisible else { return }
         guard window.isKeyWindow else {
             switch phase {
@@ -108,14 +108,17 @@ final class LayoutProbe {
             }
             return
         }
+        func canvas(_ width: CGFloat, _ height: CGFloat) -> SIMD2<Int>? {
+            PresentationArea.canvas(for: CGRect(x: 0, y: 0, width: width, height: height), full: full)
+        }
         switch phase {
-        case .initial where size == SIMD2(1200, 1920):
+        case .initial where size == canvas(300, 480):
             phase = .live
             print("layout live begin")
             resize(window)
         case .live:
             if !scheduled { resize(window) }
-        case .square where size == SIMD2(1200, 1200):
+        case .square where size == canvas(480, 480):
             phase = .landscape
             // Keep a pointer down through a real resize. The delegate must
             // cancel it before the geometry change goes to the producer.
@@ -126,10 +129,10 @@ final class LayoutProbe {
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { return }
             window.sendFixtureEvent(down)
             window.setContentSize(NSSize(width: 720, height: 450))
-        case .landscape where size == SIMD2(1200, 750):
+        case .landscape where size == canvas(720, 450):
             phase = .portrait
             window.setContentSize(NSSize(width: 252, height: 560))
-        case .portrait where size == SIMD2(1200, 2667):
+        case .portrait where size == full:
             phase = .drag
             drag(window, step: 0)
         default: break

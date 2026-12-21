@@ -365,6 +365,18 @@ Toda nova APEX ou novo patch exige build reproduzível, auditoria e admissão po
 
 **Revisão.** Reavaliar se um app ou a referência usar cpusets que de fato restringem processadores, ou quando a AET-031 pedir grupos para threads de outro worker.
 
+### Revisão experimental: prioridade do próprio worker de aplicativo
+
+**Autorização (20/12/2026).** O mantenedor aprovou o planejamento e a implementação experimental de prioridade limitada da própria thread, com controles negativos e revisão técnica antes da integração. Preservar a admissão anterior do SystemServer e as recusas da AET-030.
+
+**Candidato.** O principal autenticado de aplicativo da sessão visual pode solicitar, para o TID chamador vivo ou zero (PRIO_PROCESS), somente o delta Android observado entre nice 0 e −2. Usar a classe QoS pública USER_INITIATED do pthread atual quando a classe inicial for DEFAULT e reversível. Restaurar exatamente a classe e prioridade relativa originais em retorno a zero ou retirada. Comparar o estado nativo que antecede e sucede a chamada. O valor Linux é publicado depois da confirmação nativa. O estado do processo, o grupo, cpuset, política de disco, latência e as demais threads ficam sob as regras anteriores. A equivalência física de nice e QoS permanece experimental.
+
+**QGK e isolamento.** A concessão só existe durante a vida do registro Linux de uma thread autenticada, no mesmo worker; o estado da autorização não é copiável pelo clone Bionic nem derivado do nome da thread, classe Java ou pacote. Cada filha parte de sua condição nativa independente e precisa solicitar sua própria capacidade. Se a thread não tiver uma classe restaurável, a operação retorna erro. Erro de readback exige restauração, falha dessa restauração encerra o worker. A ausência de concessão mantém o comportamento anterior. A conservação do nice nativo do processo deve ser comprovada junto ao peer e à filha.
+
+**Revisão local da implementação (20/12/2026).** [G10.3ak](../../tasks/evidencias/169/prioridade-thread.md) preservou os controles nativos, do registro Linux e a fixture AET-030 nas duas sessões (231126.hmK0N3D8). A revisão técnica autoriza a composição experimental de C. A equivalência e aceite integrado seguem D–G.
+
+**Condições de integração.** Revisar caminhos de TID zero, TID próprio, TID alheio/vencido, sessão sem domínio, domínio shell/referência, faixa fora do recorte, setThreadGroup/cpuset, readback e rollback. Preservar o negativo shell do scheduler_probe.c da AET-030. Provar em laboratório thread descartável e registro Linux autenticado antes do uso por app. Comparar a sequência Android 15 da G10.3ag–ai e registrar a diferença de herança da pthread nativa. A série manual de cinco amostras inválidas requer causa por execução; sem logs individuais não imputar uma causa retroativa. Usar um caso dirigido de benchmark com retenção e diagnóstico causal antes/depois. D–G e regressão conforme o lote.
+
 ## ADR 022 — Bloqueio do repouso ocioso durante o bootstrap
 
 **Decisão aprovada para o M05.** O PowerManager original mantém as referências Java e solicita um bloqueio parcial por nome nas transições entre zero e uma referência. A adaptação JNI pede à autoridade da sessão uma asserção pública IOKit `kIOPMAssertionTypePreventUserIdleSystemSleep`. A tela pode apagar. Fechamento da tampa, repouso pelo menu e bateria crítica continuam sob controle do macOS. A asserção não tem efeito em Dark Wake. Nenhuma preferência de energia é gravada. [Contrato Darwin](https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridlesystemsleep) · [JNI do PowerManager](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/jni/com_android_server_power_PowerManagerService.cpp)
@@ -1092,6 +1104,239 @@ Em 16/12/2026, a [saída do Pós-M06](../research/consolidacao-pos-m06.md#saída
 Incrementar N uma vez por entrega executável distinta que se disponibiliza para uso ou validação compartilhada, inclusive uma nova candidata da mesma versão. Nunca reiniciar N. Incrementar PATCH ao entregar correções compatíveis, MINOR ao entregar uma capacidade pública nova ou consolidar um marco, zerando PATCH. Reservar 1.0 para o primeiro contrato público estável. Após a estabilização, incompatibilidades públicas incrementam MAJOR. Documentação, testes isolados e recompilações da mesma entrega não alteram o identificador.
 
 **Alternativas e consequências.** Data, contagem de commits e contador em build.rs variam com relógio, clone e máquina. O valor versionado torna a recompilação reproduzível, exige revisar os dois manifestos e lockfiles e não substitui o hash Git ou o diário de validação. A CLI informa sua versão ao dashboard. Execução direta usa a versão compilada. Na divergência, identificar também o dashboard. Rever ao implantar um pipeline de distribuição que reserve números de maneira atômica.
+
+## ADR 079 — Confinamento do worker hospedado antes de APKs de terceiros
+
+**Decisão do mantenedor em 17/12/2026.** Antes de executar o primeiro APK de terceiros, confinar no host o worker hospedado que executa o código do aplicativo. A solução é genérica para aplicativos Android, não para um APK. Reaproveita AET-037, 038 e 039. Preserva QuickCore e QGK, com concessão sob demanda, isolamento por aplicativo e revogação. Segue em builds incrementais com as matrizes de regressão e a medição do custo. Não troca segurança por desempenho e não introduz camadas nem processos residentes desnecessários. A calculadora Fossify entra depois da prova de isolamento efetivo. A ampliação da AET-118 continua dependente da AET-062, como no ADR 076.
+
+**Proposta, dependente de prova.** O Core compõe um perfil SBPL que nega por padrão, a partir das concessões da sessão, e o worker o aplica com `sandbox_init` antes de carregar o linker. Falha fechada. Recursos chegam como descritores ou subcaminhos de leitura verificados. Escrita somente nos dados privados do app. Rede, `fork`, `exec`, Mach e IOKit negados salvo concessão nomeada e medida. Em 17/12, uma fixture avulsa no macOS 27 confirmou leitura concedida, EPERM para arquivo externo, symlink, rede e `fork`, descritor anterior utilizável e custo de 13,6 a 32,9 ms com o host carregado.
+
+**Alternativas.** App Sandbox por entitlements exige bundle e assinatura por worker, deixa contêiner residual, conflita com Hardened Runtime no ELF copiado e exigia clonar recursos a cada abertura. Broker residente ou máquina virtual contrariam este ADR e o ADR 076.
+
+**Primeira prova, build 36.** O worker visual criado pelo Core roda confinado em produção, com falha fechada e eficácia conferida por um connect de loopback que precisa receber EPERM. Matriz 41/42 com uma falha só de formatação, custo de 11,8 a 14,8 ms por abertura e abertura dentro da dispersão do build 35. [Resultado](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36).
+
+**Consequências e revisão.** `sandbox_init` é API pública deprecada e o SBPL não tem contrato estável, então os controles positivos e negativos entram na matriz de cada build. Rever se o macOS retirar a API, se um controle negativo passar, se o custo de abertura exceder a dispersão sem perfil ou se o perfil exigir concessão ampla. [Levantamento](../research/isolamento-hospedado.md) · [AET-149](../../tasks/149-confinamento-hospedado.md)
+
+## ADR 080 — Uma implementação canônica de JNI do framework por processo
+
+**Decisão do mantenedor em 18/12/2026.** Nenhum processo hospedado mantém duas implementações de Binder, Parcel ou de outro JNI do framework, nem inicializando as duas, nem redirecionando símbolos entre elas. O `libandroid_runtime` original fixado é a implementação canônica e o único dono do estado JNI do processo, com a identidade e a ABI que o Android espera. As bibliotecas do Aether ficam só com a integração: associar a única VM (ADR 039), chamar os registros originais e iniciar o pool de threads do `libbinder`. O caminho até a UAPI Binder mediada continua único.
+
+**Motivo.** As cópias compiladas de `android_util_Binder.cpp`, `android_os_Parcel.cpp`, `android_os_MessageQueue.cpp`, `android_util_AssetManager.cpp` e de outras fontes existiam porque o `AndroidRuntime::mJavaVM` ficava nulo fora de `startVm`. O ADR 039 resolveu isso. Com as duas cópias carregadas, cada biblioteca original liga às próprias funções, e as do Aether às delas. Em 18/12 o `libmedia_jni` usou os offsets nulos do `Parcel` original e derrubou o SystemServer ([AET-153](../../tasks/153-mediaplayer-system-server.md)).
+
+**Alternativas descartadas.** Exportar a cópia do Aether como global ou visível ao namespace `system` mantém um fork do upstream e deixa o JNI interno do `libandroid_runtime` ligado à cópia original. Inicializar também os offsets originais cria dois donos do estado de `BinderProxy` e `JavaBBinder`. As duas escondem a origem.
+
+**Execução.** Incremental, pela [AET-156](../../tasks/156-binder-jni-canonico.md). Cada incremento traz um verificador de dono único, diferenciais, matriz e medidas de inicialização, memória e desempenho. Remover ou mudar uma prova da M03 ou da baseline M00 exige ADR próprio. Substitutos de bibliotecas que não são carregadas (`libandroid_servers`, `libalarm_jni`) entram depois dos duplicados reais, e suas adaptações de comportamento passam a ser contrato da camada Linux.
+
+**Revisão.** Rever se um registro original exigir um recurso que o perfil não concede, se o custo de carga do `libandroid_runtime` nas provas superar a dispersão medida ou se o binário fixado mudar.
+
+## ADR 081 — Regras permanentes de consolidação e de dono único
+
+**Decisão do mantenedor em 18/12/2026.** Estas regras são permanentes e valem para todo código de produção do Aether, em Rust, C, C++, Swift ou Python. Elas complementam os oito critérios do [QGK](../architecture/qgk.md#18-critérios-para-introduzir-abstrações) (ADR 008). Mudá-las exige um novo registro.
+
+1. Cada contrato tem um único dono efetivo por escopo.
+2. Cada contrato tem uma única implementação canônica dentro do processo, sem estados concorrentes desnecessários.
+3. O estado mutável é privado por processo. Recursos imutáveis são compartilhados quando for seguro.
+4. A composição é explícita. A posse é representada por tipos e RAII quando aplicável.
+5. Primeiro se resolve, depois se invoca diretamente, sem intermediário genérico no caminho quente.
+6. Disponibilidade, preparação, prontidão, concessão, execução e liberação são conceitos distintos.
+7. O Gate OUT de um consumidor não invalida os demais.
+8. Free respeita referências, dependências, operações em voo e políticas de permanência.
+9. Nenhuma abstração nova sem responsabilidade, invariante ou benefício demonstrável.
+10. Reaproveitar o AOSP quando ele já satisfaz o contrato.
+11. Host Native First, sem violar a ABI, a semântica Android ou o isolamento.
+12. A infraestrutura operacional fica separada do laboratório.
+13. Nenhuma exceção específica de aplicativo.
+
+**Motivo.** Na AET-156, a investigação encontrou seis variantes compiladas do mesmo JNI do framework e a composição de produção dentro de um arquivo de laboratório (`tests/differential/m03.rs`, incluído por `src/hosted.rs` sob `allow(dead_code)`). O ADR 080 resolve o caso do JNI. Estas regras impedem que o padrão volte em outros contratos.
+
+**Alternativas.**
+
+- Tratar cada caso por ADR isolado: mantém o critério implícito e permite que soluções históricas sobrevivam à sua finalidade.
+- Um mecanismo central de registro ou de ciclo de vida: contraria os ADRs 002 e 008.
+
+**Aplicação.**
+
+- Toda remoção verifica antes os consumidores diretos e indiretos, FFI, JNI, `dlsym`, features, diferenciais e contratos Android.
+- Código inativo não é tratado como código morto. Controles negativos, provas de marcos anteriores e caminhos de recuperação são preservados.
+- `allow(dead_code)` não serve para esconder organização ou código obsoleto.
+- Não há metas de redução de linhas ou de arquivos. O critério é complexidade, redundância e custo operacional medidos.
+- [AET-156](../../tasks/156-binder-jni-canonico.md)
+
+**Revisão.** Quando uma regra impedir um contrato Android demonstrado ou uma medida mostrar custo maior do que a alternativa.
+
+## ADR 082 — Qualidade idiomática de custo zero sobre o QGK
+
+**Decisão do mantenedor em 18/12/2026, subordinada ao [ADR 083](#adr-083--precedência-e-integração-operacional-do-qgk).** O código do Aether deve ser difícil de usar errado, fácil de expandir e simples de manter, sem custo desnecessário em execução. O QGK continua sendo a arquitetura. Os padrões de projeto servem à implementação dele e não o substituem.
+
+**Princípios permanentes.**
+
+1. **Tipos que expressam invariantes.** Newtypes e value objects para identidades, digests, caminhos, descritores e unidades. `enum` para estados e resultados fechados. Typestate onde a ordem de um ciclo de vida é um contrato. Um estado inválido não deve ser representável.
+2. **Custo zero primeiro.** Preferir:
+   - resolução em compilação;
+   - generics com trait bounds;
+   - `match` estático;
+   - `#[repr(transparent)]`;
+   - referências diretas.
+
+   Heap, `dyn`, locks, wrappers e cópias só entram com necessidade medida.
+3. **Traits só para contratos comportamentais reais**, conforme os critérios do QGK §18. Extension traits para operações coesas sobre tipos externos. Não criar uma trait por struct.
+4. **Padrões como ferramentas idiomáticas.** Factory é um construtor que valida. Strategy é um generic ou um `enum`. Adapter fica na fronteira de plataforma ou ABI. Facade é o `mod.rs`. State é typestate ou `enum`. Builder só quando a construção tem complexidade real. Não importar mecanicamente Dart, Java ou Clean Architecture.
+5. **Uma regra, um lugar.** Validações, conversões, regras de identidade e autorização e sequências de domínio repetidas viram uma operação do dono. Sem registro, gerenciador ou roteador global (ADR 008).
+6. **Erros tipados por dono.** Preservam causa e classificação. RAII e posse para todo recurso.
+7. **Fronteiras explícitas.** Dependências acíclicas pela taxonomia do RULES. FFI e ABI documentadas.
+
+**Aplicação.**
+
+- Cada mudança registra o problema, o invariante, o dono, o custo de execução e memória e os testes.
+- Mudanças no caminho quente exigem comparação do release antes e depois.
+- [AET-157](../../tasks/157-qualidade-arquitetural.md)
+
+**Revisão.** Quando uma medida mostrar custo da abstração no caminho quente, ou quando um princípio entrar em conflito com um contrato Android ou de ABI demonstrado.
+
+## ADR 083 — Precedência e integração operacional do QGK
+
+**Decisão do mantenedor em 18/12/2026.** O QGK é a arquitetura fundamental do Aether. Padrões de projeto, DRY, SOLID, value objects, traits e gerenciamento de estado ficam subordinados a ele (ADR 082). Os recursos idiomáticos do Rust servem para tornar o QGK mais explícito, verificável e difícil de violar. Ele não deve virar só documentação enquanto o código migra para uma arquitetura convencional.
+
+**Regras permanentes.**
+
+1. O QGK tem precedência sobre padrões arquiteturais genéricos quando houver conflito.
+2. Nenhuma refatoração elimina garantias operacionais do QGK só para reduzir código.
+3. Gate IN, Await, Couple, Execute, Gate OUT e Free mantêm suas distinções semânticas quando aplicáveis.
+4. Gate OUT não é destruição física do recurso.
+5. Disponibilidade, prontidão, inicialização, autorização e residência em memória são conceitos distintos.
+6. Uma capacidade sob demanda não vira serviço permanentemente inicializado só para facilitar reúso.
+7. Autoridades locais não são centralizadas só para satisfazer DRY.
+8. Nenhum intermediário obrigatório entra nos caminhos frequentes.
+9. Escopos, políticas de permanência, gerações e ciclos de vida independentes não são eliminados.
+10. Capacidade inativa não é código morto.
+11. O QGK não é substituído por Clean Architecture, Service Locator, contêiner de injeção de dependência ou outro modelo convencional.
+12. Value objects, traits, typestate, ownership, lifetimes, RAII e os demais recursos expressam e protegem as invariantes do QGK.
+13. Uma capacidade relevante só está arquiteturalmente concluída depois de demonstrar sua integração operacional ao QGK. A integração cobre identidade, dono e autoridade, escopo, geração, demanda, dependências, disponibilidade, prontidão, acoplamento, execução direta, permanência, retirada de consumidores, liberação física e inspeção. Funções auxiliares, value objects e operações puramente computacionais não precisam ser Gates.
+14. A integração reutiliza os mecanismos concretos do QGK que já existem no Aether. Quando faltar um mecanismo, a lacuna é registrada e a implementação vai para o dono correto.
+    - A ausência de um mecanismo central não é ausência de QGK.
+    - A descentralização não justifica deixar os conceitos só na documentação.
+    - Não se criam estruturas artificiais só para materializar a nomenclatura.
+15. A observação (QGK Inspector, Aether Studio) lê o estado real do dono. Ela não cria uma segunda fonte de verdade nem custo no caminho frequente quando ninguém observa.
+
+**Mudanças de semântica.** Uma proposta que altere a semântica fundamental do QGK é apresentada separadamente e depende de aprovação explícita do mantenedor.
+
+**Verificação.** Antes e depois de cada refatoração relevante, testes arquiteturais e comportamentais demonstram que a aderência ao QGK foi preservada ou melhorada. [AET-157](../../tasks/157-qualidade-arquitetural.md)
+
+**Revisão.** Só por decisão do mantenedor.
+
+## ADR 084 — Falha fatal nos logs reprova o caso positivo
+
+**Decisão do mantenedor em 18/12/2026.** Um caso positivo não é aprovado apenas pelo resultado funcional ou pelo código de saída esperado quando seus logs ou evidências mostram SIGABRT, falha fatal de JNI, corrupção de estado ou encerramento inesperado de uma capacidade.
+
+**Motivo.** A bateria de estabilidade do build 52 encontrou `reset-restored` aprovado enquanto o SystemServer abortava em todas as execuções. O abort vinha de `Debug.getGpuTotalUsageKb`, que constrói um `BpfMapRO` sem o mapa BPF. O caso só passava quando o SIGTERM do supervisor chegava antes da syscall pendente. Nos 63 lotes retidos, as únicas assinaturas fatais em casos aprovados eram esse abort mascarado. [AET-156](../../tasks/156-binder-jni-canonico.md#i2b--implementação-do-build-52-1812)
+
+**Regras.**
+
+1. O [executor de lotes](../../tests/support/batch.py) varre os logs de erro de todas as sessões do caso aprovado (`*.stderr` e `stderr.log`, inclusive as sessões que o stdout nomeia). Uma assinatura de `FATAL` muda o resultado para FAILED com o motivo `falha fatal mascarada: <categoria>`. O log do caso recebe só o arquivo, a linha e a categoria, nunca o conteúdo.
+2. As categorias iniciais são:
+   - `SIGABRT` do convidado;
+   - syscall pendente;
+   - operação fora do perfil;
+   - JNI fatal;
+   - log Android de nível F;
+   - exceção fatal Java;
+   - sinal fatal;
+   - exceção não capturada (`Exception in thread "…"`, a thread morre). Entrou no build 54, junto com a leitura das sessões LAB pelo nome relativo ([AET-168](../../tasks/168-auditoria-servicos-system-server.md)).
+
+   Uma categoria nova entra no executor, nunca num caso isolado.
+3. Um controle negativo que provoca uma dessas condições de propósito declara a categoria em `Case.expects`. Uma categoria desconhecida impede o plano de começar. Um controle negativo continua obrigado a demonstrar a recusa esperada.
+4. A corrupção de estado continua verificada pelas asserções do próprio caso, como inventários, hashes e metadados. Um marcador textual só entra no executor quando tiver origem conhecida e nenhum falso positivo nos lotes retidos.
+5. A estabilidade não está demonstrada enquanto houver falha fatal mascarada pelo encerramento do supervisor. Uma falha que só não aparece porque o SIGTERM chegou antes conta como falha.
+
+**Alternativas.**
+
+- Verificar por caso: rejeitada, porque repetiria a regra e deixaria casos sem ela.
+- Só ler a saída do processo: rejeitada, porque foi exatamente o que mascarou o abort.
+
+**Consequências.** Casos que antes passavam por corrida podem falhar até a correção da causa. A relação entre encerramento, operações assíncronas e o Gate OUT e o Free da sessão está na [AET-157](../../tasks/157-qualidade-arquitetural.md#encerramento-da-sessão-operações-assíncronas-e-gate-out-e-free-1812).
+
+**Revisão.** Só por decisão do mantenedor.
+
+## ADR 085 — QuickCore como autoridade fundamental do ambiente hospedado
+
+**Decisão do mantenedor em 19/12/2026.** O QuickCore é o núcleo operacional do Aether. Ele não é uma infraestrutura auxiliar subordinada ao SystemServer do Android. O objetivo não é reimplementar o SystemServer em Rust. É identificar, preservar e implementar os contratos Android de que os aplicativos precisam, numa arquitetura própria, orientada pelo QGK e pelas capacidades do hospedeiro. O Aether não administra um aparelho Android completo. O que o hospedeiro já faz continua sob a autoridade dele, e o Aether entrega aos aplicativos as informações e operações correspondentes.
+
+**Regras.**
+
+1. Cada responsabilidade do SystemServer é avaliada individualmente e recebe um destino:
+   - **do Aether**: o QuickCore assume a autoridade, ou uma autoridade própria de um subsistema assume;
+   - **do hospedeiro**: usa os recursos nativos do macOS;
+   - **sob demanda**: integra-se operacionalmente ao QGK (Gate IN no primeiro consumidor, Free sem consumidores);
+   - **sem relevância no ambiente hospedado**: é omitida por um contrato de compatibilidade correto, ou seja, a resposta que um aparelho Android sem aquela capacidade daria.
+2. **Um único dono por estado.** Durante a migração, cada estado tem uma só autoridade. A troca de dono de um estado acontece por operação inteira, com Gate OUT do dono anterior antes do Gate IN do novo, nunca com escrita concorrente.
+3. **Referência diferencial.** O SystemServer original continua disponível como referência, em sessão separada, para comparação comportamental e investigação de compatibilidade. A coexistência é controlada: as duas implementações podem rodar de forma independente, mas nunca como autoridades do mesmo estado na mesma sessão.
+4. **Destino de produção.** A arquitetura final executa os aplicativos sem depender do SystemServer original, que pode continuar no laboratório.
+5. **Concebido para o Aether.** O QuickCore não reproduz a arquitetura interna do Android: a compatibilidade é externa (contratos Binder, AIDL, intents e comportamento observável pelo app), não estrutural.
+
+**Relação com os ADRs anteriores.**
+
+- Amplia o papel do QuickCore descrito no [QGK](../architecture/qgk.md#3-quickcore) e no ADR 017. O QuickCore deixa de ser só composição e supervisão e passa a ser a autoridade do ambiente hospedado. As capacidades especializadas continuam nas autoridades dos subsistemas, como Gates. Assim a regra "o núcleo só cresce com responsabilidade genuinamente fundamental" continua valendo para o código do `core`.
+- Revisa o **destino** do ADR 077. "Serviços upstream podem permanecer implementações isoladas" passa a valer só como etapa de transição e no laboratório. A **transição** do ADR 077 continua como método: uma operação inteira por vez, referência em sessão separada, reversão em nova sessão.
+- Mantém o ADR 077 contra o "coordenador genérico Rust", que só trocaria o monólito por decisões globais. Mantém o ADR 083 inteiro: precedência do QGK, autoridades locais e nenhum intermediário obrigatório no caminho frequente.
+
+**Alternativas.**
+
+- Manter o SystemServer como autoridade e só podar serviços: rejeitada. O Aether continuaria administrando um aparelho Android inteiro, com custo permanente medido na AET-168 (fila do `statsd`, sondagens) e decisões fora do QGK.
+- Reimplementar o SystemServer em Rust com a mesma estrutura: rejeitada. Reproduz a arquitetura interna do Android e as responsabilidades do hospedeiro.
+- Manter as duas implementações como autoridades paralelas: rejeitada. Duplica autoridade e estado.
+
+**Consequências.**
+
+- A migração é longa e incremental. A unidade de migração é a operação inteira, com prova diferencial contra a referência.
+- O inventário e a medição da [AET-168](../../tasks/168-auditoria-servicos-system-server.md) e o mapa de destinos da [AET-116/125](../../tasks/evidencias/125/closure.tsv) passam a ser insumos da [AET-169](../../tasks/169-quickcore-autoridade.md).
+- A [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) (autoridade nativa de janelas em Rust) é o primeiro caso concreto deste destino.
+- A suíte diferencial ganha o papel de comparar a produção sem SystemServer com a referência original.
+
+**Complemento do mantenedor (19/12/2026).**
+
+- **QuickCore mínimo.** O QuickCore coordena as autoridades distribuídas pelos subsistemas e não absorve as responsabilidades numa estrutura monolítica. Não há correspondência obrigatória de um serviço Android para um serviço Rust. Uma autoridade coerente pode atender aos contratos de vários serviços, e as responsabilidades de um serviço podem se distribuir entre autoridades que já existem. Um serviço Android desnecessário não vira um serviço Rust igualmente desnecessário.
+- **Ordem de preferência para cada responsabilidade.** Ela não prevalece sobre compatibilidade, segurança ou integridade:
+  1. reutilizar uma autoridade existente do Aether;
+  2. usar uma capacidade nativa do hospedeiro;
+  3. implementar diretamente em Rust;
+  4. reutilizar código upstream isolado, como biblioteca, quando houver vantagem demonstrada de custo transitivo, licença, footprint, complexidade e desempenho. Isso responde à primeira questão aberta. Dependências extensas do SystemServer não voltam para reaproveitar uma funcionalidade pequena.
+- **Três regimes reproduzíveis, selecionados de forma explícita e isolada,** com os mesmos aplicativos, fixtures, dados iniciais, configurações e otimizações compartilhadas:
+  - **Híbrido:** QuickCore e SystemServer coexistem, com dono único por estado. É a arquitetura de transição e o instrumento para achar contratos ausentes e diferenças.
+  - **SystemServer:** o original exerce as responsabilidades dos serviços, com a infraestrutura fundamental do Aether. É a referência funcional e de desempenho.
+  - **QuickCore:** o SystemServer não é iniciado. Nenhum contrato pode recorrer em silêncio ao original. É o destino de produção.
+  
+  A arquitetura atual fica preservada como baseline histórica, separada dos três regimes.
+- **Metodologia de execução em lote.** Complementa o ADR 077 e o ADR 075. A operação inteira continua sendo a unidade arquitetural de transferência de autoridade, mas deixa de ser a unidade de execução de baterias. Etapas:
+  - A, investigação integral;
+  - B, projeto completo;
+  - C, implementação integral em lote, incluindo os três regimes e os instrumentos. Nela valem só `cargo check`, tipos, análise estática e testes unitários locais;
+  - D, primeira validação integrada, que coleta todas as falhas sem parar a cada uma, salvo risco à segurança, à integridade ou à validade das evidências;
+  - E, correções em lote por causa compartilhada;
+  - F, revalidação seletiva e depois matrizes completas, com o ADR 084;
+  - G, comparação de desempenho dos regimes depois da equivalência funcional.
+- **Preservação.** Antes de qualquer mudança estrutural: uma baseline reproduzível e imutável do build atual (binários, bibliotecas, manifests, configurações, fixtures e evidências de desempenho) e uma auditoria das otimizações já feitas. A auditoria as classifica como reutilizável integralmente, reutilizável com adaptação, específica do SystemServer original, dispensável na arquitetura definitiva ou dependente de investigação. Nenhuma duplicação eliminada volta. A infraestrutura compartilhada não sai só porque hoje o SystemServer a usa.
+- **Organização.** A implementação estrutural acontece num branch dedicado. A `main` e os builds históricos ficam preservados. A arquitetura não é publicada como estável nem integrada à `main` antes das validações. Commits coerentes por conjunto de responsabilidades não disparam matrizes completas.
+- **Coordenação.** O trabalho exclusivo do SystemServer deixa de receber otimização, exceto o necessário para mantê-lo como referência funcional e para manter os testes diferenciais válidos. A multimídia (AET-153) evolui sobre a autoridade nativa definitiva.
+
+**Questão aberta, decidida na etapa B da AET-169 (19/12/2026).**
+
+- Como apresentar aos aplicativos os serviços cuja implementação muda de processo, preservando nomes, descritores e semântica Binder.
+
+**Decisão.** O mantenedor aprovou a direção da [arquitetura do QuickCore](../architecture/quickcore.md) (B1, B3 e B4) depois de uma revisão externa. As correções da revisão entraram no documento.
+
+- O serviço mantém nome, descritor AIDL e códigos r1, e é registrado no Service Manager original como `host_service` do domínio Binder da sessão.
+- O Service Manager só resolve a referência. As transações vão direto ao nó da autoridade, e nem ele nem o QuickCore ficam no caminho frequente.
+- UID e SID são autoritativos. Uma transação oneway não traz PID.
+- Ordem oneway, reentrada, concorrência, morte e referências são critérios a provar na implementação, e não garantias presumidas do `host_service` atual.
+- **Alternativas.** Uma fachada Java num processo ART enxuto é aceita **por interface**, mediante evidência de custo. Alterar os managers do app é rejeitado. Encaminhar ao SystemServer é proibido no regime QuickCore.
+- **Fronteira.** O QuickCore compõe, supervisiona e conduz o ciclo de vida. A semântica de atividades, pacotes, permissões, usuários e configurações fica nas autoridades dos subsistemas (QGK §3).
+- **Critério 6 do QGK.** A duplicação de PackageManager e ActivityManager se justifica por três registros:
+  - o custo medido (PMS com 43% do boot por classe);
+  - a autoridade duplicada de sete estados (A7);
+  - o objetivo deste ADR.
+- **Condição de revisão.** Um contrato cujo codificador Rust não alcance a igualdade byte a byte com custo proporcional passa à fachada Java por interface. A troca é registrada na tarefa.
+
+**Revisão.** Só por decisão do mantenedor.
 
 ## ADR 090 — Modelo administrativo compartilhado
 

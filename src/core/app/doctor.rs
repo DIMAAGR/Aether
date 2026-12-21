@@ -13,8 +13,23 @@ pub use crate::core::domain::diagnosis::{Check, State};
 /// bem-sucedida do pacote inteiro.
 pub fn check(path: &Path) -> Result<Vec<Check>, ApkError> {
     let bytes = package::read_file(path)?;
+    let (_, mut checks) = check_bytes(&bytes)?;
+    checks.push(Check::new(
+        State::Indeterminate,
+        "assinatura",
+        "a assinatura criptográfica fica fora da inspeção",
+    ));
+    checks.push(Check::new(
+        State::Indeterminate,
+        "execução",
+        "resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução",
+    ));
+    Ok(checks)
+}
+
+pub(crate) fn check_bytes(bytes: &[u8]) -> Result<(package::Inventory, Vec<Check>), ApkError> {
     let mut libraries = Vec::new();
-    let inventory = package::inspect_with_native(&bytes, |library, elf| {
+    let inventory = package::inspect_with_native(bytes, |library, elf| {
         if library.abi != "arm64-v8a" {
             return;
         }
@@ -100,15 +115,5 @@ pub fn check(path: &Path) -> Result<Vec<Check>, ApkError> {
         checks.push(check);
     }
     checks.append(&mut libraries);
-    checks.push(Check::new(
-        State::Indeterminate,
-        "assinatura",
-        "a assinatura criptográfica fica fora da inspeção",
-    ));
-    checks.push(Check::new(
-        State::Indeterminate,
-        "execução",
-        "resolução de símbolos, carregamento de classes e contratos de runtime exigem evidência em execução",
-    ));
-    Ok(checks)
+    Ok((inventory, checks))
 }

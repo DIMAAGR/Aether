@@ -19,7 +19,7 @@ use std::ops::Range;
 pub(super) const RECOVERY_INDEX_BYTES: u64 = 32 * 1024;
 mod mapping;
 use mapping::{Backing, Mapping};
-pub(super) use mapping::{FileMapping, MappingSource};
+pub(super) use mapping::{FileMapping, IndexFormat, IndexPin, MappingSource};
 mod image;
 pub(crate) use image::{ImagePage, ImagePurpose};
 mod pins;
@@ -79,12 +79,16 @@ impl AddressSpace {
         self.check_art_address_space = true;
     }
 
-    fn outside(&self, range: &Range<usize>) -> Result<Outside, Pending> {
+    /// The parts of `range` that no owned mapping covers, in order. Starts at
+    /// the first mapping that ends after `range.start` and stops at the first
+    /// that begins at or after its end, since `owned` is sorted without overlap.
+    fn gaps(&self, range: &Range<usize>) -> Vec<Range<usize>> {
         let mut cursor = range.start;
         let mut gaps = Vec::new();
-        for Mapping { range: owned, .. } in &self.owned {
-            if owned.end <= cursor || owned.start >= range.end {
-                continue;
+        let first = self.owned.partition_point(|m| m.range.end <= range.start);
+        for Mapping { range: owned, .. } in &self.owned[first..] {
+            if owned.start >= range.end {
+                break;
             }
             if owned.start > cursor {
                 gaps.push(cursor..owned.start);
@@ -94,6 +98,11 @@ impl AddressSpace {
         if cursor < range.end {
             gaps.push(cursor..range.end);
         }
+        gaps
+    }
+
+    fn outside(&self, range: &Range<usize>) -> Result<Outside, Pending> {
+        let gaps = self.gaps(range);
         if gaps.is_empty() {
             return Ok(Outside::Nothing);
         }
@@ -243,8 +252,16 @@ impl AddressSpace {
         Ok(true)
     }
 
+    /// The owned mapping that contains `address`, in O(log n). `owned` is
+    /// sorted by start without overlap (`insert` removes its range first),
+    /// so the ends are sorted as well.
+    fn mapping_at(&self, address: usize) -> Option<&Mapping> {
+        let at = self.owned.partition_point(|m| m.range.end <= address);
+        self.owned.get(at).filter(|m| m.range.start <= address)
+    }
+
     fn owns_page(&self, page: usize) -> bool {
-        self.owned.iter().any(|m| m.range.contains(&page))
+        self.mapping_at(page).is_some()
             || self
                 .image
                 .binary_search_by_key(&page, |p| p.address)
@@ -252,9 +269,8 @@ impl AddressSpace {
     }
 
     pub(super) fn shared_file_word(&self, at: usize) -> bool {
-        self.owned.iter().any(|mapping| {
-            mapping.range.contains(&at) && mapping.backing == Backing::SharedReadOnlyFile
-        })
+        self.mapping_at(at)
+            .is_some_and(|mapping| mapping.backing == Backing::SharedReadOnlyFile)
     }
 
     // Futex precisa de uma palavra residente com acesso atômico. Este perfil
@@ -263,14 +279,219 @@ impl AddressSpace {
     pub(super) fn atomic_word(&self, at: usize, write: bool) -> Result<bool, Pending> {
         let page = at / PAGE_SIZE * PAGE_SIZE;
         let anonymous = self
-            .owned
-            .iter()
-            .any(|m| m.range.contains(&page) && m.backing == Backing::Anonymous)
+            .mapping_at(page)
+            .is_some_and(|m| m.backing == Backing::Anonymous)
             || self
                 .image
                 .binary_search_by_key(&page, |p| p.address)
                 .is_ok();
         Ok(at % 4 == 0 && anonymous && self.accessible(at, 4, write)?)
+    }
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+
+    // Deterministic xorshift, so a failure names its sequence.
+    fn next(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    fn invariant(space: &AddressSpace) {
+        for pair in space.owned.windows(2) {
+            assert!(pair[0].range.start < pair[0].range.end);
+            assert!(pair[0].range.end <= pair[1].range.start, "{:?}", pair);
+        }
+    }
+
+    fn linear(space: &AddressSpace, address: usize) -> Option<Range<usize>> {
+        space
+            .owned
+            .iter()
+            .find(|m| m.range.contains(&address))
+            .map(|m| m.range.clone())
+    }
+
+    #[test]
+    fn binary_lookup_matches_the_linear_scan_through_inserts_and_removes() {
+        const PAGES: usize = 512;
+        let base = 1 << 32;
+        let mut space = AddressSpace::new();
+        let mut state = 0x9e37_79b9_7f4a_7c15;
+        for step in 0..4000 {
+            let start = (next(&mut state) as usize) % PAGES;
+            let len = 1 + (next(&mut state) as usize) % 24;
+            let range = base + start * PAGE_SIZE..base + (start + len).min(PAGES) * PAGE_SIZE;
+            let backing = if next(&mut state) % 3 == 0 {
+                Backing::SharedReadOnlyFile
+            } else {
+                Backing::Anonymous
+            };
+            if next(&mut state) % 3 == 0 {
+                space.remove(&range);
+            } else {
+                space.insert(range, backing, None, None);
+            }
+            invariant(&space);
+            if step % 50 == 0 {
+                // Every page, plus the gaps before the first and after the last.
+                for page in
+                    (base - 2 * PAGE_SIZE..base + (PAGES + 2) * PAGE_SIZE).step_by(PAGE_SIZE)
+                {
+                    for address in [page, page + 1, page + PAGE_SIZE - 1] {
+                        let found = space.mapping_at(address).map(|m| m.range.clone());
+                        assert_eq!(
+                            found,
+                            linear(&space, address),
+                            "step {step} address {address:#x}"
+                        );
+                        assert_eq!(space.owns_page(page), linear(&space, page).is_some());
+                        let shared = space.owned.iter().any(|m| {
+                            m.range.contains(&address) && m.backing == Backing::SharedReadOnlyFile
+                        });
+                        assert_eq!(space.shared_file_word(address), shared);
+                    }
+                }
+            }
+        }
+        assert!(!space.owned.is_empty());
+    }
+
+    // The scan `outside` used before build 45, kept as the reference.
+    fn linear_gaps(space: &AddressSpace, range: &Range<usize>) -> Vec<Range<usize>> {
+        let mut cursor = range.start;
+        let mut gaps = Vec::new();
+        for m in &space.owned {
+            if m.range.end <= cursor || m.range.start >= range.end {
+                continue;
+            }
+            if m.range.start > cursor {
+                gaps.push(cursor..m.range.start);
+            }
+            cursor = cursor.max(m.range.end);
+        }
+        if cursor < range.end {
+            gaps.push(cursor..range.end);
+        }
+        gaps
+    }
+
+    #[test]
+    fn windowed_gaps_match_the_linear_scan() {
+        const PAGES: usize = 256;
+        let base = 1 << 32;
+        let mut space = AddressSpace::new();
+        let mut state = 0x2545_f491_4f6c_dd1d;
+        for step in 0..3000 {
+            let start = (next(&mut state) as usize) % PAGES;
+            let len = 1 + (next(&mut state) as usize) % 16;
+            let range = base + start * PAGE_SIZE..base + (start + len).min(PAGES) * PAGE_SIZE;
+            if next(&mut state) % 3 == 0 {
+                space.remove(&range);
+            } else {
+                space.insert(range, Backing::Anonymous, None, None);
+            }
+            // Ranges that start and end in gaps, inside mappings, on their
+            // edges, before the first and after the last, and empty ones.
+            for _ in 0..20 {
+                let a = (next(&mut state) as usize) % (PAGES + 8);
+                let b = a + (next(&mut state) as usize) % 40;
+                let probe =
+                    base - 4 * PAGE_SIZE + a * PAGE_SIZE..base - 4 * PAGE_SIZE + b * PAGE_SIZE;
+                assert_eq!(
+                    space.gaps(&probe),
+                    linear_gaps(&space, &probe),
+                    "step {step} {probe:x?}"
+                );
+            }
+        }
+        // A fully covered range has no gap; an empty range has none either.
+        let page = |n: usize| base + n * PAGE_SIZE;
+        let mut space = AddressSpace::new();
+        space.insert(page(0)..page(4), Backing::Anonymous, None, None);
+        space.insert(page(4)..page(6), Backing::Anonymous, None, None);
+        assert!(space.gaps(&(page(1)..page(6))).is_empty());
+        assert!(space.gaps(&(page(3)..page(3))).is_empty());
+        let gaps = space.gaps(&(page(5)..page(8)));
+        assert_eq!((gaps.len(), gaps.first()), (1, Some(&(page(6)..page(8)))));
+    }
+
+    #[test]
+    fn remove_splits_only_the_mappings_it_meets() {
+        let mut space = AddressSpace::new();
+        let page = |n: usize| (1 << 32) + n * PAGE_SIZE;
+        for (a, b) in [(0, 4), (4, 8), (10, 12), (20, 30)] {
+            space.insert(page(a)..page(b), Backing::Anonymous, None, None);
+        }
+        space.remove(&(page(2)..page(11)));
+        let ranges: Vec<_> = space.owned.iter().map(|m| m.range.clone()).collect();
+        assert_eq!(
+            ranges,
+            [page(0)..page(2), page(11)..page(12), page(20)..page(30)]
+        );
+        // A range in a gap, and one past the last mapping, change nothing.
+        space.remove(&(page(14)..page(16)));
+        space.remove(&(page(40)..page(41)));
+        assert_eq!(space.owned.len(), 3);
+        space.remove(&(page(0)..page(100)));
+        assert!(space.owned.is_empty());
+        assert!(space.mapping_at(page(1)).is_none());
+    }
+
+    #[test]
+    fn lookups_still_refuse_gaps_partial_ranges_file_words_and_the_tail() {
+        // Addresses the host does not map: a refusal here can only come
+        // from the guest bookkeeping.
+        let page = |n: usize| (1 << 40) + n * PAGE_SIZE;
+        let mut space = AddressSpace::new();
+        space.insert(page(0)..page(2), Backing::Anonymous, None, None);
+        space.insert(page(4)..page(6), Backing::SharedReadOnlyFile, None, None);
+        // A gap between mappings and an address after the last one.
+        assert!(!space.owns_page(page(3)));
+        assert!(!space.owns_page(page(6)));
+        assert!(!space.accessible(page(3), 8, false).unwrap());
+        assert!(!space.accessible(page(6) + 16, 4, true).unwrap());
+        // A range that starts in a mapping and runs into the gap.
+        assert!(!space.accessible(page(2) - 8, 16, false).unwrap());
+        // A futex word in a file mapping, and one past the end.
+        assert!(space.shared_file_word(page(4) + 8));
+        assert!(!space.atomic_word(page(4) + 8, false).unwrap());
+        assert!(!space.atomic_word(page(7), false).unwrap());
+        assert!(!space.shared_file_word(page(6)));
+    }
+
+    /// `cargo test --release --lib owned_lookup_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn owned_lookup_cost() {
+        let mut space = AddressSpace::new();
+        let base = 1usize << 32;
+        for i in 0..4096 {
+            let start = base + 2 * i * PAGE_SIZE;
+            space.insert(start..start + PAGE_SIZE, Backing::Anonymous, None, None);
+        }
+        let probes: Vec<usize> = (0..8192).map(|i| base + i * PAGE_SIZE).collect();
+        let time = |f: &dyn Fn(usize) -> bool| {
+            let begin = std::time::Instant::now();
+            let mut hits = 0;
+            for _ in 0..50 {
+                for &p in &probes {
+                    hits += usize::from(f(std::hint::black_box(p)));
+                }
+            }
+            (
+                begin.elapsed().as_nanos() as f64 / (50.0 * probes.len() as f64),
+                hits,
+            )
+        };
+        let (binary, a) = time(&|p| space.owns_page(p));
+        let (scan, b) = time(&|p| space.owned.iter().any(|m| m.range.contains(&p)));
+        assert_eq!(a, b);
+        println!("owned_lookup_cost mappings=4096 binary_ns={binary:.1} linear_ns={scan:.1}");
     }
 }
 

@@ -1,0 +1,496 @@
+{
+  "session": "activity-df90b38a9fbbc02dd0ed5944593a7d72",
+  "window": 27123,
+  "pid": 84581,
+  "metrics": {
+    "started": 16,
+    "reaped": 16,
+    "forced": 0,
+    "unmatched": 0,
+    "withdrawn": true,
+    "activity_pids": [
+      84581
+    ],
+    "preview_exit": [
+      0
+    ],
+    "sampled_workers": 16,
+    "sampled_cpu_ms": 13861.6,
+    "sampled_idle_wakeups": 56,
+    "largest_worker_mib": 143.5,
+    "largest_worker_threads": 133,
+    "presentations": 37,
+    "drops": 1,
+    "revoked": true
+  },
+  "deliveries": [
+    "visual: input finished pid=84581 action=0 x=540 y=1260",
+    "visual: input finished pid=84581 action=1 x=540 y=1260",
+    "visual: input finished pid=84581 action=0 x=540 y=1260",
+    "visual: input finished pid=84581 action=1 x=540 y=1260"
+  ],
+  "clicks": [
+    {
+      "id": 1,
+      "down": {
+        "id": 1,
+        "action": 0,
+        "received_ns": 659771455479791,
+        "mapped_ns": 659771455482208,
+        "sent_ns": 659771455497916,
+        "relay": {
+          "id": 1,
+          "action": 0,
+          "pid": 84564,
+          "tid": 16556040,
+          "begin_ns": 659771456210916,
+          "forwarded_ns": 659771456361333,
+          "cpu_ns": 85666
+        }
+      },
+      "up": {
+        "id": 1,
+        "action": 1,
+        "received_ns": 659771455556041,
+        "mapped_ns": 659771455556583,
+        "sent_ns": 659771455559791,
+        "relay": {
+          "id": 1,
+          "action": 1,
+          "pid": 84564,
+          "tid": 16556040,
+          "begin_ns": 659771457088500,
+          "forwarded_ns": 659771457097083,
+          "cpu_ns": 8000
+        }
+      },
+      "frame": {
+        "id": 7,
+        "received_ns": 659771620647791,
+        "submit_ns": 659771620789375,
+        "presented_ns": 659771653216666,
+        "receipt_ns": 659771653563458
+      },
+      "down_to_present_ns": 197736875,
+      "up_to_present_ns": 197660625,
+      "up_to_receipt_ns": 198007417
+    },
+    {
+      "id": 2,
+      "down": {
+        "id": 2,
+        "action": 0,
+        "received_ns": 659771666309166,
+        "mapped_ns": 659771666309875,
+        "sent_ns": 659771666314791,
+        "relay": {
+          "id": 2,
+          "action": 0,
+          "pid": 84564,
+          "tid": 16556040,
+          "begin_ns": 659771666421916,
+          "forwarded_ns": 659771666437333,
+          "cpu_ns": 14500
+        }
+      },
+      "up": {
+        "id": 2,
+        "action": 1,
+        "received_ns": 659771666336583,
+        "mapped_ns": 659771666336958,
+        "sent_ns": 659771666338416,
+        "relay": {
+          "id": 2,
+          "action": 1,
+          "pid": 84564,
+          "tid": 16556040,
+          "begin_ns": 659771666504333,
+          "forwarded_ns": 659771666507333,
+          "cpu_ns": 2791
+        }
+      },
+      "frame": {
+        "id": 13,
+        "received_ns": 659771821011916,
+        "submit_ns": 659771821173333,
+        "presented_ns": 659771853217458,
+        "receipt_ns": 659771853672416
+      },
+      "down_to_present_ns": 186908292,
+      "up_to_present_ns": 186880875,
+      "up_to_receipt_ns": 187335833
+    }
+  ],
+  "counts": [
+    {
+      "value": 0,
+      "frame": 1,
+      "begin_ns": 659771187356333,
+      "ocr_ns": 235461374,
+      "verified_ns": 659771453504958,
+      "sha256": "c9800b9fc69e9cd85c5ce3acef724c689c0bf02ff363c7d0ba20838b7c102462",
+      "text": "Count:O",
+      "png": "clicks/count-0.png",
+      "buffer": 363272628862976
+    },
+    {
+      "value": 1,
+      "frame": 7,
+      "begin_ns": 659771653645666,
+      "ocr_ns": 9214291,
+      "verified_ns": 659771665897166,
+      "sha256": "a09b6651e1a5aefdc3b7d48c9f1adbd5618351ff47de57b6b0c806abe6f11214",
+      "text": "Count:1",
+      "png": "clicks/count-1.png",
+      "buffer": 363272628862976
+    },
+    {
+      "value": 2,
+      "frame": 13,
+      "begin_ns": 659771853765041,
+      "ocr_ns": 10635250,
+      "verified_ns": 659771867525041,
+      "sha256": "daebb16abf72902a04379b86ee7e7cec3ea08186d78dc6c4d25acde846f75c4b",
+      "text": "Count:2",
+      "png": "clicks/count-2.png",
+      "buffer": 363272628862976
+    }
+  ],
+  "frames": [
+    {
+      "id": 1,
+      "received_ns": 659771031679208,
+      "submit_ns": 659771155798708,
+      "presented_ns": 659771186548000,
+      "receipt_ns": 659771187192500
+    },
+    {
+      "id": 2,
+      "received_ns": 659771453680750,
+      "submit_ns": 659771453844666,
+      "presented_ns": 659771486549250,
+      "receipt_ns": 659771486887291
+    },
+    {
+      "id": 3,
+      "received_ns": 659771487368375,
+      "submit_ns": 659771487520500,
+      "presented_ns": 659771519882791,
+      "receipt_ns": 659771520261375
+    },
+    {
+      "id": 4,
+      "received_ns": 659771520600791,
+      "submit_ns": 659771520731083,
+      "presented_ns": 659771553216208,
+      "receipt_ns": 659771553521708
+    },
+    {
+      "id": 5,
+      "received_ns": 659771554029458,
+      "submit_ns": 659771554156791,
+      "presented_ns": 659771586549666,
+      "receipt_ns": 659771586894458
+    },
+    {
+      "id": 6,
+      "received_ns": 659771587216708,
+      "submit_ns": 659771587345041,
+      "presented_ns": 659771619883208,
+      "receipt_ns": 659771620215666
+    },
+    {
+      "id": 7,
+      "received_ns": 659771620647791,
+      "submit_ns": 659771620789375,
+      "presented_ns": 659771653216666,
+      "receipt_ns": 659771653563458
+    },
+    {
+      "id": 8,
+      "received_ns": 659771666033458,
+      "submit_ns": 659771666153041,
+      "presented_ns": 659771686550083,
+      "receipt_ns": 659771686933375
+    },
+    {
+      "id": 9,
+      "received_ns": 659771687322750,
+      "submit_ns": 659771687430666,
+      "presented_ns": 659771719883625,
+      "receipt_ns": 659771720314333
+    },
+    {
+      "id": 10,
+      "received_ns": 659771720917541,
+      "submit_ns": 659771721098125,
+      "presented_ns": 659771753217125,
+      "receipt_ns": 659771753613416
+    },
+    {
+      "id": 11,
+      "received_ns": 659771754515708,
+      "submit_ns": 659771754709291,
+      "presented_ns": 659771786550541,
+      "receipt_ns": 659771786974416
+    },
+    {
+      "id": 12,
+      "received_ns": 659771787569416,
+      "submit_ns": 659771787752958,
+      "presented_ns": 659771819884083,
+      "receipt_ns": 659771820312750
+    },
+    {
+      "id": 13,
+      "received_ns": 659771821011916,
+      "submit_ns": 659771821173333,
+      "presented_ns": 659771853217458,
+      "receipt_ns": 659771853672416
+    },
+    {
+      "id": 14,
+      "received_ns": 659771867588666,
+      "submit_ns": 659771867679583,
+      "presented_ns": 659771886550958,
+      "receipt_ns": 659771886917166
+    },
+    {
+      "id": 15,
+      "received_ns": 659771887829708,
+      "submit_ns": 659771887974041,
+      "presented_ns": 659771919884458,
+      "receipt_ns": 659771920253291
+    },
+    {
+      "id": 16,
+      "received_ns": 659771923732333,
+      "submit_ns": 659771923905250,
+      "presented_ns": 659771953217958,
+      "receipt_ns": 659771953605833
+    },
+    {
+      "id": 17,
+      "received_ns": 659771954003583,
+      "submit_ns": 659771954131625,
+      "presented_ns": 659771986551416,
+      "receipt_ns": 659771987365208
+    },
+    {
+      "id": 18,
+      "received_ns": 659771987648416,
+      "submit_ns": 659771987777166,
+      "presented_ns": 659772019884875,
+      "receipt_ns": 659772020323416
+    },
+    {
+      "id": 19,
+      "received_ns": 659772020888666,
+      "submit_ns": 659772021023083,
+      "presented_ns": 659772053218333,
+      "receipt_ns": 659772053593125
+    },
+    {
+      "id": 20,
+      "received_ns": 659772054139541,
+      "submit_ns": 659772054262000,
+      "presented_ns": 659772086551833,
+      "receipt_ns": 659772087395291
+    },
+    {
+      "id": 21,
+      "received_ns": 659772087719250,
+      "submit_ns": 659772087840416,
+      "presented_ns": 659772119885333,
+      "receipt_ns": 659772121178166
+    },
+    {
+      "id": 22,
+      "received_ns": 659772121647416,
+      "submit_ns": 659772121894000,
+      "presented_ns": 659772153218791,
+      "receipt_ns": 659772153583416
+    },
+    {
+      "id": 23,
+      "received_ns": 659772154225125,
+      "submit_ns": 659772154349583,
+      "presented_ns": 659772186552291,
+      "receipt_ns": 659772186944250
+    },
+    {
+      "id": 24,
+      "received_ns": 659772187568916,
+      "submit_ns": 659772187713750,
+      "presented_ns": 659772219885708,
+      "receipt_ns": 659772220298250
+    },
+    {
+      "id": 25,
+      "received_ns": 659772220736791,
+      "submit_ns": 659772220847708,
+      "presented_ns": 659772253219208,
+      "receipt_ns": 659772253581500
+    },
+    {
+      "id": 26,
+      "received_ns": 659772254103041,
+      "submit_ns": 659772254225791,
+      "presented_ns": 659772286552666,
+      "receipt_ns": 659772286966541
+    },
+    {
+      "id": 27,
+      "received_ns": 659772287501625,
+      "submit_ns": 659772287628333,
+      "presented_ns": 659772319886166,
+      "receipt_ns": 659772320260791
+    },
+    {
+      "id": 28,
+      "received_ns": 659772320759375,
+      "submit_ns": 659772320895583,
+      "presented_ns": 659772353219625,
+      "receipt_ns": 659772354187583
+    },
+    {
+      "id": 29,
+      "received_ns": 659772354516958,
+      "submit_ns": 659772354637791,
+      "presented_ns": 659772386553125,
+      "receipt_ns": 659772387683375
+    },
+    {
+      "id": 30,
+      "received_ns": 659772388097833,
+      "submit_ns": 659772388328208,
+      "presented_ns": 659772419886541,
+      "receipt_ns": 659772420330625
+    },
+    {
+      "id": 31,
+      "received_ns": 659772420883583,
+      "submit_ns": 659772421029333,
+      "presented_ns": 659772453220041,
+      "receipt_ns": 659772453593583
+    },
+    {
+      "id": 32,
+      "received_ns": 659772454075625,
+      "submit_ns": 659772454202416,
+      "presented_ns": 659772486553500,
+      "receipt_ns": 659772486949291
+    },
+    {
+      "id": 33,
+      "received_ns": 659772487342916,
+      "submit_ns": 659772487455375,
+      "presented_ns": 659772519887041,
+      "receipt_ns": 659772520255416
+    },
+    {
+      "id": 34,
+      "received_ns": 659772520672708,
+      "submit_ns": 659772520784250,
+      "presented_ns": 659772553220458,
+      "receipt_ns": 659772553621125
+    },
+    {
+      "id": 35,
+      "received_ns": 659772554025208,
+      "submit_ns": 659772554160375,
+      "presented_ns": 659772586553958,
+      "receipt_ns": 659772587264208
+    },
+    {
+      "id": 36,
+      "received_ns": 659772587511833,
+      "submit_ns": 659772587640250,
+      "presented_ns": 659772619887416,
+      "receipt_ns": 659772620295625
+    },
+    {
+      "id": 37,
+      "received_ns": 659772620784625,
+      "submit_ns": 659772620898875,
+      "presented_ns": 659772653220916,
+      "receipt_ns": 659772653608833
+    }
+  ],
+  "layer": 49,
+  "preparation_ms": {
+    "renderer_prepare": 55.409583263099194,
+    "window_hidden": 280.8516250224784,
+    "window_prepare": 41.10429168213159
+  },
+  "dispatch": [
+    {
+      "id": 1,
+      "action": 0,
+      "pid": 84581,
+      "tid": 6,
+      "received_ns": 787793732915000,
+      "authorized_ns": 787793735537000,
+      "created_ns": 787793736051000,
+      "injecting_ns": 787793737183000,
+      "finished_ns": 787793787161000,
+      "durations_ns": {
+        "authorization": 2622000,
+        "motion": 514000,
+        "lookup": 1132000,
+        "inject": 49978000
+      }
+    },
+    {
+      "id": 1,
+      "action": 1,
+      "pid": 84581,
+      "tid": 6,
+      "received_ns": 787793788023000,
+      "authorized_ns": 787793788785000,
+      "created_ns": 787793788843000,
+      "injecting_ns": 787793789555000,
+      "finished_ns": 787793805903000,
+      "durations_ns": {
+        "authorization": 762000,
+        "motion": 58000,
+        "lookup": 712000,
+        "inject": 16348000
+      }
+    },
+    {
+      "id": 2,
+      "action": 0,
+      "pid": 84581,
+      "tid": 6,
+      "received_ns": 787793942577000,
+      "authorized_ns": 787793943626000,
+      "created_ns": 787793943714000,
+      "injecting_ns": 787793944172000,
+      "finished_ns": 787793968498000,
+      "durations_ns": {
+        "authorization": 1049000,
+        "motion": 88000,
+        "lookup": 458000,
+        "inject": 24326000
+      }
+    },
+    {
+      "id": 2,
+      "action": 1,
+      "pid": 84581,
+      "tid": 6,
+      "received_ns": 787793968790000,
+      "authorized_ns": 787793969480000,
+      "created_ns": 787793969519000,
+      "injecting_ns": 787793969947000,
+      "finished_ns": 787794002802000,
+      "durations_ns": {
+        "authorization": 690000,
+        "motion": 39000,
+        "lookup": 428000,
+        "inject": 32855000
+      }
+    }
+  ]
+}

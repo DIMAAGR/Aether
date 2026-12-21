@@ -1,7 +1,92 @@
 //! Entradas distintas que exercitam o mesmo runner Bionic do M02.
 use super::{bionic_resources, root, sha256};
+use aether::android::runtime::Role;
 use aether::execution::process::{self, Artifact};
 use std::{fs, process::ExitCode};
+
+/// Host file and digest of a canonical runtime integration (ADR 080, AET-156).
+fn runtime_integration(
+    integration: aether::android::runtime::Integration,
+) -> (std::path::PathBuf, &'static str) {
+    (
+        root()
+            .join(aether::android::runtime::HOST_DIRECTORY)
+            .join(integration.file),
+        integration.sha256,
+    )
+}
+
+// Only the canonical managed server receives this reference media closure.
+// Publishing a file makes it available to Bionic, which loads it on request.
+type MediaComponent = (&'static str, std::path::PathBuf, &'static str);
+
+fn reference_media_components(
+    canonical_server: bool,
+    enabled: bool,
+    local: bool,
+) -> Result<Vec<MediaComponent>, &'static str> {
+    if !canonical_server || !enabled {
+        return Ok(Vec::new());
+    }
+    let catalog = include_str!("../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv");
+    include_str!("media-jni.lock")
+        .lines()
+        .map(|guest| {
+            let image = if local && guest == "/system/lib64/libmedia_jni.so" {
+                "/system/lib64/libmedia_jni-local.so"
+            } else {
+                guest
+            };
+            let digest = catalog
+                .lines()
+                .find(|row| row.split_whitespace().last() == Some(image))
+                .and_then(|row| row.split_whitespace().next())
+                .ok_or("imagem de mídia ausente")?;
+            let name = image
+                .strip_prefix("/system/lib64/")
+                .ok_or("caminho de mídia inválido")?;
+            Ok((guest, root().join("target/m05-media").join(name), digest))
+        })
+        .collect()
+}
+
+#[test]
+fn reference_media_closure_requires_canonical_server_and_preserves_original_soundpool() {
+    // The app, visual app and noncanonical server never select the canonical role.
+    for local in [false, true] {
+        assert!(
+            reference_media_components(false, true, local)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            reference_media_components(true, false, local)
+                .unwrap()
+                .is_empty()
+        );
+        let files = reference_media_components(true, true, local).unwrap();
+        assert_eq!(files.len(), 9);
+        let (_, path, digest) = files
+            .iter()
+            .find(|(guest, _, _)| *guest == "/system/lib64/libsoundpool.so")
+            .unwrap();
+        assert!(path.ends_with("target/m05-media/libsoundpool.so"));
+        assert_eq!(
+            *digest,
+            "307a46c2a31fe98b41a8f0de0ae763baf962c5a2e487ee399070dede161fa4aa"
+        );
+        assert_eq!(process::art_file_relro(digest), Some(0x18000..0x1c000));
+        let (_, path, _) = files
+            .iter()
+            .find(|(guest, _, _)| *guest == "/system/lib64/libmedia_jni.so")
+            .unwrap();
+        assert!(path.ends_with(if local {
+            "libmedia_jni-local.so"
+        } else {
+            "libmedia_jni.so"
+        }));
+    }
+}
 
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
 const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
@@ -147,7 +232,7 @@ const R8_PROBE: [(&str, &str, &str); 5] = [
     ),
 ];
 const INSTALL_CLIENT: &str = "/data/local/tmp/aether-diff/install-activity.dex";
-const VISUAL_CLIENT_SHA: &str = "aa6b67708d4382124f2a180f9112cceddb891332520c749c6785a22af8f4ce89";
+const VISUAL_CLIENT_SHA: &str = "9c0cfcf6ac736a097e678008a931e1162f04f2bb25dbc68c4e007a7b948d7ec9";
 const SERIAL_CLIENT_SHA: &str = "ebe3b093033d6d6bfc0d6d1d2b88125aa7238a3d11727f22b56ad8830be11ff2";
 const DIRECT_CLIENT_SHA: &str = "be2494cd46bc58e9ab0480d39dfb71b58a50694ddaf6fb9fd3870e76c7b15045";
 const HOME_INSTALL_CLIENT_SHA: &str =
@@ -155,7 +240,7 @@ const HOME_INSTALL_CLIENT_SHA: &str =
 const INSTALL_CLIENT_SHA: &str = "8457d4547257f8e6cdd052d788414644b13edabb646677e9c6bc2810ddcdedb1";
 const LEGACY_INSTALL_CLIENT_SHA: &str =
     "19ad6df7b456f756ca7a96fa6019ccd6e34b1c9eadf622f7e77aa3cb7c39ac5b";
-use aether::android::visual_fixture::VisualFixture;
+use aether::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 const ACTIVITY_APK: &str = "/data/local/tmp/aether-diff/activity-probe.apk";
 const READY_AREA: &str = "/dev/__properties__/u:object_r:servicemanager_prop:s0";
 const SERIAL_AREA: &str = "/dev/__properties__/properties_serial";
@@ -190,6 +275,18 @@ const ART_ENV: &[&str] = &[
     "ANDROID_TZDATA_ROOT=/apex/com.android.tzdata",
     "ANDROID_DATA=/data",
 ];
+/// The rest of Android 15's init.environ.rc `on early-init` exports, read
+/// from the API 35 reference system image. init's services inherit them.
+/// StorageManagerService.getVolumeList builds the legacy volume from
+/// EXTERNAL_STORAGE, so without it every getExternalStorageDirectory call
+/// fails in SystemServer (AET-149, build 41).
+const INIT_ENVIRON: &[&str] = &[
+    "ANDROID_BOOTLOGO=1",
+    "ANDROID_ASSETS=/system/app",
+    "ANDROID_STORAGE=/storage",
+    "EXTERNAL_STORAGE=/sdcard",
+    "ASEC_MOUNTPOINT=/mnt/asec",
+];
 
 fn binder_fixture_principal(
     value: &str,
@@ -197,8 +294,7 @@ fn binder_fixture_principal(
     match value {
         "shell" => Ok(aether::linux::BinderFixturePrincipal::Shell),
         role if role.starts_with("visual-") => {
-            let app = VisualFixture::ALL
-                .into_iter()
+            let app = AdmittedApp::all()
                 .find(|app| role.strip_prefix("visual-") == Some(app.stem()))
                 .ok_or("unknown visual role")?;
             Ok(aether::linux::BinderFixturePrincipal::VisualProbe(app))
@@ -418,12 +514,17 @@ pub(super) fn vold(args: &[String]) -> ExitCode {
                             .with_launch_storage(inherited_policy_stream(channel)?)
                             .with_media_directory(fs::File::from(inherited_binder_fd(media)?))?
                     }
-                    [state, channel] if state == "verified-ce" => {
+                    [state, channel] if matches!(state.as_str(), "verified-ce" | "internal-ce") => {
                         if channel.parse::<i32>()? == fd.parse::<i32>()? {
                             return Err("duplicate storage descriptor".into());
                         }
-                        boot.with_prepared_ce()
-                            .with_launch_storage(inherited_policy_stream(channel)?)
+                        let channel = inherited_policy_stream(channel)?;
+                        let boot = boot.with_prepared_ce();
+                        if state == "internal-ce" {
+                            boot.with_internal_storage(channel)?
+                        } else {
+                            boot.with_launch_storage(channel)
+                        }
                     }
                     _ => return Err("unverified storage layout".into()),
                 };
@@ -450,24 +551,59 @@ pub(super) fn installd(args: &[String]) -> ExitCode {
         let [channel, storage, seapp_contexts, mode @ ..] = args else {
             return Err("uso: installd CANAL DIRETORIO SEAPP_CONTEXTS".into());
         };
+        #[cfg(feature = "keystore")]
+        if let [request] = mode
+            && seapp_contexts == "--fresh-data"
+        {
+            let descriptors = [channel, storage, request]
+                .map(|value| value.parse::<i32>())
+                .into_iter()
+                .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+            if descriptors.len() != 3 {
+                return Err("descritores duplicados na criação de dados".into());
+            }
+            return Ok(aether::android::installd::serve_initial_data(
+                inherited_policy_stream(channel)?,
+                fs::File::from(inherited_binder_fd(storage)?),
+                inherited_policy_stream(request)?,
+            )?);
+        }
+        let mut pinned = None;
         let (mode, proof) = match mode {
-            [flag, option, fd, package] if flag == "--reopen" && option == "--receipt" => {
+            [flag, option, fd, target]
+                if flag == "--reopen"
+                    && matches!(option.as_str(), "--receipt" | "--installed-receipt") =>
+            {
+                use aether::android::{admission::AdmittedApp, installd::Receipt};
+                let receipt = if option == "--installed-receipt" {
+                    // Reject every alias before taking ownership of any descriptor.
+                    let data = storage.parse::<i32>()?;
+                    if data == fd.parse::<i32>()? || data == channel.parse::<i32>()? {
+                        return Err("descritor de dados duplicado".into());
+                    }
+                    pinned = Some(fs::File::from(inherited_binder_fd(storage)?));
+                    Receipt::Installed(
+                        AdmittedApp::from_digest(target).ok_or("aplicativo ausente do catálogo")?,
+                    )
+                } else {
+                    Receipt::Creation(target.clone())
+                };
                 if fd.parse::<i32>()? == channel.parse::<i32>()? {
                     return Err("canal de recibo duplicado".into());
                 }
-                (
-                    &mode[..1],
-                    Some((package.clone(), inherited_policy_stream(fd)?)),
-                )
+                (&mode[..1], Some((receipt, inherited_policy_stream(fd)?)))
             }
             _ => (mode, None),
         };
-        Ok(aether::android::installd::serve(
+        Ok(aether::android::installd::serve_with_receipt(
             inherited_policy_stream(channel)?,
-            fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-                .open(storage)?,
+            match pinned {
+                Some(data) => data,
+                None => fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .open(storage)?,
+            },
             &fs::read_to_string(seapp_contexts)?,
             match mode {
                 [] => false,
@@ -560,12 +696,23 @@ pub(super) fn installd_observer(args: &[String]) -> ExitCode {
 
 pub(super) fn graphics_allocator(args: &[String]) -> ExitCode {
     let run = || -> Result<(), Box<dyn std::error::Error>> {
-        let [channel] = args else {
-            return Err("uso: graphics-allocator CANAL".into());
-        };
-        Ok(aether::android::graphics_allocator::serve(
-            inherited_policy_stream(channel)?,
-        )?)
+        use aether::android::graphics_allocator;
+        use std::io::Write;
+        match args {
+            [channel] => graphics_allocator::serve(inherited_policy_stream(channel)?)?,
+            [channel, flag, signal] if flag == "--registered" => {
+                if channel.parse::<i32>()? == signal.parse::<i32>()? {
+                    return Err("duplicate allocator descriptor".into());
+                }
+                let mut owner = inherited_policy_stream(signal)?;
+                graphics_allocator::serve_with_registration(
+                    inherited_policy_stream(channel)?,
+                    move || owner.write_all(b"G"),
+                )?;
+            }
+            _ => return Err("uso: graphics-allocator CANAL [--registered CANAL]".into()),
+        }
+        Ok(())
     };
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -647,7 +794,7 @@ pub(super) fn broker(args: &[String]) -> ExitCode {
         descriptors.insert(policy.parse::<i32>()?);
         let (display, rest) = match rest {
             [flag, owner, rest @ ..] if flag == "--private-display" => {
-                let config = aether::android::display::DisplayConfiguration::new(1080, 2400, 420)?;
+                let config = aether::display::visual_configuration()?;
                 (
                     Some((
                         owner.parse::<usize>()?,
@@ -1079,6 +1226,74 @@ fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn st
     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
     Ok(())
 }
+// AppSearchModule is in the managed class path. Only its loader decides
+// when to load Icing. Publish no native code in the application worker.
+fn publish_appsearch() -> Result<(), Box<dyn std::error::Error>> {
+    let mount = bionic_resources::decode_filesystem(include_str!("appsearch-fs.txt").trim())?;
+    let objects = root().join("target/store/sha256");
+    for row in include_str!("appsearch-native.lock").lines() {
+        let mut fields = row.split_whitespace();
+        let (Some(digest), Some(size), Some(guest), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err("invalid AppSearch manifest".into());
+        };
+        if !matches!(
+            guest.strip_prefix("/apex/com.android.appsearch/lib64/"),
+            Some("libc++.so" | "libicing.so" | "libprotobuf-cpp-lite.so")
+        ) || projected_role_path(guest)
+        {
+            return Err("unexpected AppSearch namespace".into());
+        }
+        let relro = process::art_file_relro(digest).ok_or("missing AppSearch RELRO")?;
+        let size = size.parse::<u64>()?;
+        let path = objects.join(&digest[..2]).join(digest);
+        let file = Artifact::Library
+            .open_with(&path, &[digest], size..=size)
+            .map_err(|e| {
+                format!("AppSearch {guest}: {e} (tests/differential/prepare-appsearch.py)")
+            })?;
+        if !file.metadata()?.permissions().readonly() {
+            return Err("writable AppSearch artifact".into());
+        }
+        aether::linux::publish_system_image_node(guest.as_bytes(), file, 1000, 1000, 0o644)?;
+        aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
+        aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires provisioned Android 15 AppSearch libraries"]
+fn appsearch_pins_match_the_native_namespace_and_require_managed_authority() {
+    let mut files = Vec::new();
+    for row in include_str!("appsearch-native.lock").lines() {
+        let fields = row.split_whitespace().collect::<Vec<_>>();
+        let [digest, size, guest] = fields.as_slice() else {
+            panic!("invalid AppSearch manifest")
+        };
+        let path = root()
+            .join("target/store/sha256")
+            .join(&digest[..2])
+            .join(digest);
+        let size = size.parse::<u64>().unwrap();
+        let file = Artifact::Library
+            .open_with(&path, &[digest], size..=size)
+            .unwrap();
+        assert!(file.metadata().unwrap().permissions().readonly());
+        let span = process::art_file_relro(digest).unwrap();
+        assert_eq!((span.start | span.end) % 16384, 0);
+        assert!(Artifact::Library.open(&path, &"0".repeat(64)).is_err());
+        files.push(*guest);
+    }
+    assert_eq!(files.len(), 3);
+    let error = publish_appsearch().unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+}
+
 fn publish_system_assets(manifest: &str) -> Result<(), Box<dyn std::error::Error>> {
     for row in manifest.lines() {
         let mut fields = row.split_whitespace();
@@ -1488,17 +1703,15 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     } else {
         signed_digest.clone()
     };
-    let shell_fixture = include_str!("../fixtures/visual-probes/signed.lock")
-        .lines()
-        .filter_map(|line| line.split_once("  "))
-        .find_map(|(digest, name)| (digest == visual_digest).then_some(name));
+    // Any app of the admission registry, SDK fixture or reviewed row.
+    let shell_fixture = AdmittedApp::from_digest(&visual_digest).map(AdmittedApp::file);
     let activity_thread_probe = installer
         || matches!(args, [case, _, mode] if case == "framework" && mode == "activity-thread");
     let home_app = std::env::var_os("AETHER_TEST_HOME_SEQUENCE").is_some();
     let visual = std::env::var("AETHER_TEST_INSTALLED_HASH")
         .ok()
         .filter(|_| !home_app)
-        .and_then(|hash| VisualFixture::from_digest(&hash));
+        .and_then(|hash| AdmittedApp::from_digest(&hash));
     let probe_app = home_app || std::env::var_os("AETHER_TEST_PROBE_SEQUENCE").is_some();
     if probe_app && std::env::var_os("AETHER_TEST_SYSTEM_UI_SEQUENCE").is_some() {
         return Err("conflicting launch profiles".into());
@@ -1566,7 +1779,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )),
             Ok("audio-policy") => Some((
                 "libandroid_servers-audio-policy.so",
-                "da360e20d21111b95634c620d51a67f83bf466dda9e68ce210e143be012a963f",
+                "dcba48339c8ae35e03d2f757b0f4e1c0a98d725ae7e29895680ca9dc3a4da437",
                 0xe8000..0xf4000,
             )),
             Ok("audio-client") => Some((
@@ -1756,6 +1969,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         || system_server_jni
             .as_ref()
             .is_some_and(|(name, _, _)| *name == "libandroid_servers-hwui-policy.so");
+    // The process loads the pinned libandroid_runtime.so, which then owns every
+    // framework JNI binding it defines (ADR 080, AET-156). The public
+    // SystemServer runs the original AndroidRuntime::startReg and a
+    // libandroid_servers without runtime copies (I2b). The other SystemServer
+    // JNI variants are laboratory controls that still carry those copies, and
+    // the shell installer does not load the original: both keep the
+    // self-contained libraries, each the single owner in its process.
+    let canonical_server = system_server_jni
+        .as_ref()
+        .is_some_and(|(name, _, _)| *name == "libandroid_servers-audio-policy.so");
+    let canonical_runtime = ui_start.is_some() || canonical_server;
     let framework_launcher = activity_thread_probe || process_name_probe || system_server_launcher;
     let asset_manager_probe = asset_manager_probe
         || hosted_resources_probe
@@ -1901,9 +2125,27 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         ART_ENTRY
     };
     let install_fd;
+    let visual_mode;
     let direct_server = server_bootstrap_probe
         && std::env::var_os("AETHER_TEST_DIRECT_SERVER").as_deref()
             == Some(std::ffi::OsStr::new("1"));
+    // AET-170 step 6: an admitted user app receives in its ART what r1's
+    // nativePostForkChild and applicationInit give it, before any app code.
+    // FrameworkProbe is on the boot class path, in the platform domain.
+    let specialization = visual
+        .filter(|_| probe_app && ui_start.is_some())
+        .map(|app| {
+            let target = app.target_sdk();
+            let disabled = aether::android::runtime::art_disabled_changes(target)
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            (
+                format!("target-sdk={target}"),
+                format!("art-disabled={disabled}"),
+            )
+        });
     let mut art_argv = vec![
         art_entry,
         "-Xint",
@@ -1925,7 +2167,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     ];
     if activity_thread_probe
         && probe_app
-        && visual == Some(VisualFixture::Counter)
+        && visual.is_some_and(|app| app.is(VisualFixture::Counter))
         && std::env::var_os("AETHER_TEST_COUNTER_TEXT").as_deref()
             == Some(std::ffi::OsStr::new("1"))
     {
@@ -1991,6 +2233,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         FRAMEWORK_ASSET_MANAGER,
                         seq.as_str(),
                     ]);
+                    if let Some((target, disabled)) = &specialization {
+                        art_argv.insert(1, aether::android::runtime::USER_APP_HIDDEN_API_POLICY);
+                        art_argv.extend([target.as_str(), disabled.as_str()]);
+                    }
                 } else {
                     art_argv.extend([
                         "activity-thread",
@@ -2088,6 +2334,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 }
             })
             .collect::<Vec<_>>();
+        if platform_scan {
+            binder_env.extend(INIT_ENVIRON);
+        }
         if standalone {
             system_path = format!("SYSTEMSERVERCLASSPATH={server_classpath}");
             standalone_path = format!("STANDALONE_SYSTEMSERVER_JARS={standalone_jars}");
@@ -2403,7 +2652,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     });
                     let probe = verified_classpath_file(
                         &path,
-                        "38c42944e2d2864d1b2b83aeaa29d0c623ad3f6eb959878d9bea07a417d6e2cf",
+                        "c83291809c8b33a39dc7e331ab501abdd9efd9a048932cf1f828090d0e31ce24",
                     )
                     .or_else(|error| {
                         if visual {
@@ -2424,24 +2673,30 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
                         &artifacts.join("framework-probe/visual-v2/worker/classes.dex"),
-                        "0c42c6bb80e10f131977675d38646f12a2c458458d7faf01a11be1f9af64f240",
+                        "01af4a4de6d50219b0c0d234a9a98edb392439bd8e0a18ba0ee3fa5dcd6640b0",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {
                     publish_framework_probe(&artifacts)?;
                 }
                 if standalone || probe_app {
-                    let library = artifacts.join("framework-probe/libaether_classloader.so");
-                    let verified = Artifact::Library
-                        .open(
-                            &library,
+                    let (library, digest) = if canonical_runtime {
+                        runtime_integration(aether::android::runtime::CLASS_LOADER)
+                    } else {
+                        (
+                            artifacts.join("framework-probe/libaether_classloader.so"),
                             "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f",
                         )
+                    };
+                    let verified = Artifact::Library
+                        .open(&library, digest)
                         .map_err(|err| format!("ClassLoaderFactory JNI: {err}"))?;
                     let guest = b"/system/lib64/libaether_classloader.so";
+                    let relro = process::art_file_relro(digest)
+                        .ok_or("RELRO de ClassLoaderFactory ausente")?;
                     aether::linux::publish_readonly_file(guest, verified)?;
                     aether::linux::publish_filesystem(guest, system_fs)?;
-                    aether::linux::publish_file_relro(guest, 0x8000..0xc000)?;
+                    aether::linux::publish_file_relro(guest, relro)?;
                 }
                 if companions {
                     let art_fs = bionic_resources::filesystem(
@@ -2486,6 +2741,27 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             .map_err(|e| format!("probe {parent}/{name}: {e}"))?;
                         }
                     }
+                    // The app's own private directories, under its credentials.
+                    // The Core binds them by path. The outside profile has
+                    // only inherited caches and keeps that narrower grant.
+                    if !home_app && std::env::var_os("AETHER_TEST_OUTSIDE").is_none() {
+                        let directory =
+                            |key: &str| -> Result<fs::File, Box<dyn std::error::Error>> {
+                                let path =
+                                    std::env::var_os(key).ok_or("missing probe directory")?;
+                                Ok(open_private_device_root(path)?)
+                            };
+                        let data_fs = bionic_resources::filesystem(
+                            &root.join("target/differential/managed-probes/binder/files"),
+                            "/data/local/tmp/aether-diff/libaether_binder_probe.so",
+                        )?;
+                        aether::linux::grant_app_data(
+                            directory("AETHER_TEST_PROBE_DATA")?,
+                            directory("AETHER_TEST_PROBE_DEVICE_DATA")?,
+                            data_fs,
+                        )
+                        .map_err(|e| format!("app data: {e}"))?;
+                    }
                     let driver = root.join("target/m05-egl/libGLES.so");
                     let hash = "3a2248e320aba69fca7d6a57ad9b04d292bc081cef56a58f312d06d92fff1b67";
                     let library = Artifact::Library.open(&driver, hash)?;
@@ -2509,6 +2785,15 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         return Err("unexpected installed APK".into());
                     }
                     let apk = Artifact::Apk.open(&snapshot.join("installed.apk"), &hash)?;
+                    // Native code of the admitted APK, before the linker or any guest code.
+                    let admission = std::time::Instant::now();
+                    let images = aether::linux::admit_package_code(&apk, &hash)?;
+                    if images > 0 {
+                        eprintln!(
+                            "native code: {images} images admitted in {} us",
+                            admission.elapsed().as_micros()
+                        );
+                    }
                     aether::linux::publish_system_image_node(
                         guest.as_bytes(),
                         apk,
@@ -2603,6 +2888,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     if companions {
                         publish_system_assets(include_str!("font-assets.lock"))
                             .map_err(|err| format!("fonts: {err}"))?;
+                        publish_appsearch()?;
+                        if server_bootstrap_probe
+                            && std::env::var_os("AETHER_TEST_DATA_VOLUME").is_some()
+                        {
+                            aether::linux::grant_search_index()?;
+                        }
                         for &(guest, digest, size) in COMPANIONS.iter().chain(SHARED_SERVICES) {
                             let name = guest.rsplit('/').next().unwrap();
                             let file = Artifact::Classpath
@@ -2639,20 +2930,39 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let visual_services = direct_server
                             && *name == "libandroid_servers-audio-policy.so"
                             && std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some();
-                        let path = if visual_services {
+                        // One JNI for both public SystemServers: startReg registers
+                        // VelocityTracker, the only difference of the visual one.
+                        let canonical_jni = canonical_server.then(|| {
+                            include_str!("audio-policy-canonical-jni.lock")
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                        });
+                        let path = if let Some(lock) = &canonical_jni {
+                            window_manager_profile
+                                .as_ref()
+                                .ok_or("perfil WindowManager ausente")?
+                                .join(lock[1])
+                        } else if visual_services {
                             artifacts.join("framework-probe/libandroid_servers-visual.so")
                         } else if let Some(profile) = &window_manager_profile {
                             profile.join(name)
                         } else {
                             staged.join(name)
                         };
-                        let expected = if visual_services {
+                        let expected = if let Some(lock) = &canonical_jni {
+                            lock[0]
+                        } else if visual_services {
                             include_str!("visual-jni.lock")
                                 .split_whitespace()
                                 .next()
                                 .unwrap()
                         } else {
                             *digest
+                        };
+                        let relro = match &canonical_jni {
+                            Some(_) => process::art_file_relro(expected)
+                                .ok_or("RELRO do JNI do SystemServer ausente")?,
+                            None => relro.clone(),
                         };
                         let file = if *name == "libandroid_servers-package-clock.so" {
                             Artifact::Library.open_with(&path, &[expected, "78b18aba4c0130ddbd3206ccc653e6fe5445d1090260ea77c1fb0f0278d1d284"], 0..=u64::MAX)?
@@ -2662,7 +2972,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let guest = b"/system/lib64/libandroid_servers.so";
                         aether::linux::publish_readonly_file(guest, file)?;
                         aether::linux::publish_filesystem(guest, system_fs)?;
-                        aether::linux::publish_file_relro(guest, relro.clone())?;
+                        aether::linux::publish_file_relro(guest, relro)?;
                     }
                     if server_power_stats {
                         let name = "android.hardware.power.stats@1.0.so";
@@ -2812,17 +3122,22 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         && !(launch_activity && shell_fixture.is_some()))
                     || server_bootstrap_probe
                 {
-                    let library = artifacts.join("framework-probe/libaether_framework_queue.so");
-                    let verified = Artifact::Library
-                        .open(
-                            &library,
+                    let (library, digest) = if canonical_runtime {
+                        runtime_integration(aether::android::runtime::QUEUE)
+                    } else {
+                        (
+                            artifacts.join("framework-probe/libaether_framework_queue.so"),
                             "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153",
                         )
+                    };
+                    let verified = Artifact::Library
+                        .open(&library, digest)
                         .map_err(|err| format!("componente JNI da fila: {err}"))?;
                     let queue = FRAMEWORK_QUEUE.as_bytes();
+                    let relro = process::art_file_relro(digest).ok_or("RELRO da fila ausente")?;
                     aether::linux::publish_readonly_file(queue, verified)?;
                     aether::linux::publish_filesystem(queue, system_fs)?;
-                    aether::linux::publish_file_relro(queue, 0x4000..0x8000)?;
+                    aether::linux::publish_file_relro(queue, relro)?;
                 }
                 if binder_probe || dispatch_probe || asset_manager_probe || manifest_probe {
                     if !(activity_thread_probe || server_bootstrap_probe)
@@ -2841,41 +3156,41 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         // Typeface preloads files by path before consuming the shared map.
                         publish_system_assets(include_str!("font-assets.lock"))
                             .map_err(|err| format!("fonts: {err}"))?;
-                        if probe_app && visual.is_some() {
-                            (
-                                "libaether_visual_worker.so",
-                                "b8a2d90792afa7fa61d927f5fb645516731e929bc3e9ba10fdac6405b135ebc8",
-                            )
-                        } else {
-                            (
-                                "libaether_activity_binder_pool.so",
-                                "b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e",
-                            )
-                        }
+                        runtime_integration(
+                            if probe_app && visual.is_some() {
+                                Role::VisualApp
+                            } else {
+                                Role::App
+                            }
+                            .binder(),
+                        )
+                    } else if canonical_server {
+                        // SystemServer: the original startReg, then the Binder pool.
+                        runtime_integration(Role::SystemServer.binder())
                     } else if installer || (server_art_service && aosp_profile.is_some()) {
                         // The installer receives its asynchronous result on this pool.
-                        // SystemServer with the Binder thread pool Zygote starts.
+                        // SystemServer with the Binder thread pool Zygote starts (until I2b).
                         (
-                            "libaether_system_server_binder_pool.so",
+                            artifacts
+                                .join("framework-probe/libaether_system_server_binder_pool.so"),
                             "08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15",
                         )
                     } else if server_art_service {
+                        // Laboratory SystemServer without the pool, built from the canonical
+                        // source; it shares the I2b risk of the pinned servers JNI.
                         (
-                            "libaether_system_server_binder.so",
-                            "4a4d7829a88fb1a034ac067c592a3d6a170f80c8609c6296132904530f8cdc02",
+                            artifacts.join("framework-probe/libaether_runtime_server_direct.so"),
+                            "cbc39a81c76c00be8235d098424164ba85ec53865caf4dcfb0f8254a5aa55372",
                         )
                     } else {
+                        // M03 probes without libandroid_runtime: the copied control.
                         (
-                            "libaether_framework_binder.so",
+                            artifacts.join("framework-probe/libaether_framework_binder.so"),
                             "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510",
                         )
                     };
                     for (guest, host, digest) in [
-                        (
-                            FRAMEWORK_BINDER,
-                            artifacts.join("framework-probe").join(binder_image),
-                            binder_digest,
-                        ),
+                        (FRAMEWORK_BINDER, binder_image, binder_digest),
                         (
                             "/system/lib64/libhidlbase.so",
                             staged.join("libhidlbase.so"),
@@ -3012,7 +3327,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             aether::linux::publish_filesystem(guest, system_fs)?;
                         }
                     }
-                    let asset_component = if asset_manager_probe || manifest_probe {
+                    let asset_component = if (asset_manager_probe || manifest_probe)
+                        && canonical_runtime
+                    {
+                        let (host, digest) = runtime_integration(aether::android::runtime::ASSETS);
+                        (FRAMEWORK_ASSET_MANAGER, host, digest)
+                    } else if asset_manager_probe || manifest_probe {
                         (
                             FRAMEWORK_ASSET_MANAGER,
                             native.join("libaether_framework_asset_manager.so"),
@@ -3103,40 +3423,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             "de86aed1ec8808fc67e250b73d9f4d2e0a8c1ac574a105d6da741f40137c5a36",
                         ));
                     }
-                    if system_server_jni
-                        .as_ref()
-                        .is_some_and(|(name, _, _)| *name == "libandroid_servers-audio-policy.so")
-                    {
-                        if std::env::var_os("AETHER_TEST_MEDIA_JNI").is_some() {
-                            let catalog = include_str!(
-                                "../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv"
-                            );
-                            // Only this closed server composition excludes media.player.
-                            // Preserve the original JNI for all other profiles and apps.
-                            let local = direct_server
-                                && std::env::var_os("AETHER_TEST_LOCAL_CODECS").as_deref()
-                                    == Some(std::ffi::OsStr::new("1"));
-                            for guest in include_str!("media-jni.lock").lines() {
-                                let image = if local && guest == "/system/lib64/libmedia_jni.so" {
-                                    "/system/lib64/libmedia_jni-local.so"
-                                } else {
-                                    guest
-                                };
-                                let digest = catalog
-                                    .lines()
-                                    .find(|row| row.split_whitespace().last() == Some(image))
-                                    .and_then(|row| row.split_whitespace().next())
-                                    .ok_or("imagem de mídia ausente")?;
-                                let name = image
-                                    .strip_prefix("/system/lib64/")
-                                    .ok_or("caminho de mídia inválido")?;
-                                components.push((
-                                    guest,
-                                    root.join("target/m05-media").join(name),
-                                    digest,
-                                ));
-                            }
-                        }
+                    // Only this closed server composition excludes media.player.
+                    // Preserve the original JNI for all other profiles and apps.
+                    let local = direct_server
+                        && std::env::var_os("AETHER_TEST_LOCAL_CODECS").as_deref()
+                            == Some(std::ffi::OsStr::new("1"));
+                    components.extend(reference_media_components(
+                        canonical_server,
+                        std::env::var_os("AETHER_TEST_MEDIA_JNI").is_some(),
+                        local,
+                    )?);
+                    if canonical_server {
                         const VINTF_JNI: &str =
                             "4b6e0c52043a922b82e45f99fdc4307cec61061b66a85aa6b600df5a080bd6aa";
                         components.extend([
@@ -3185,7 +3482,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let input = |name:&str,expected:&str| ->Result<fs::File,Box<dyn std::error::Error>> {
                             use std::os::unix::fs::OpenOptionsExt;
                             let mut file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(dir.join(name))?;
-                            if !file.metadata()?.is_file() || file.metadata()?.len() > 1024 * 1024 {
+                            // The Core's limit for an admitted APK. The digest pins the content.
+                            if !file.metadata()?.is_file() || file.metadata()?.len() > 16 * 1024 * 1024 {
                                 return Err("invalid installer input".into());
                             }
                             let mut bytes = Vec::new();
@@ -3206,19 +3504,18 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             Ok("hosted") | Err(std::env::VarError::NotPresent) => "hosted",
                             _ => return Err("invalid shell launch mode".into()),
                         };
-                        // Only the four signed, pinned SDK fixtures may select the visual
-                        // installer. The shell receives a verified read-only FD, never a path.
+                        // Only an admitted app may select the visual installer. The shell
+                        // receives a verified read-only FD, never a path.
                         let visual = shell_fixture;
                         let mode = match (visual, mode, launch_activity) {
                             (None, _, _) => mode,
-                            (Some("hello.apk"), "hosted", false)
-                            | (Some("hello.apk"), "direct", true) => "visual-hello",
-                            (Some("counter.apk"), "hosted", false)
-                            | (Some("counter.apk"), "direct", true) => "visual-counter",
-                            (Some("input.apk"), "hosted", false)
-                            | (Some("input.apk"), "direct", true) => "visual-input",
-                            (Some("layout.apk"), "hosted", false)
-                            | (Some("layout.apk"), "direct", true) => "visual-layout",
+                            (Some(file), "hosted", false) | (Some(file), "direct", true) => {
+                                let app = AdmittedApp::all()
+                                    .find(|app| file.strip_suffix(".apk") == Some(app.stem()))
+                                    .ok_or("unsupported visual fixture")?;
+                                visual_mode = format!("visual-{}", app.package());
+                                visual_mode.as_str()
+                            }
                             _ => return Err("unsupported visual fixture operation".into()),
                         };
                         let guest = INSTALL_CLIENT.as_bytes();
@@ -3841,9 +4138,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )?;
             if let Some(root) = std::env::var_os("AETHER_TEST_ARTD_DATA") {
                 use std::os::unix::fs::OpenOptionsExt;
+                // Search only: the confined artd may not list the volume root.
                 let directory = fs::OpenOptions::new()
                     .read(true)
-                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .custom_flags(libc::O_SEARCH | libc::O_NOFOLLOW)
                     .open(root)?;
                 aether::linux::grant_data_volume(directory)?;
             }
@@ -4116,6 +4414,19 @@ pub(super) fn child(args: &[String]) -> ExitCode {
         [flag, rest @ ..] if flag == "--no-trace" => (rest, false),
         _ => (rest, true),
     };
+    // Before the snapshot, the linker or any guest code (ADR 079).
+    #[cfg(feature = "keystore")]
+    match aether::activity::confine_worker() {
+        Ok(Some(spent)) => eprintln!(
+            "confinement: applied in {:.3} ms",
+            spent.as_secs_f64() * 1e3
+        ),
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("erro: confinamento do host: {error}");
+            return ExitCode::from(4);
+        }
+    }
     match launch(profile, rest, trace) {
         Ok(result) => {
             println!("retorno: {result}");

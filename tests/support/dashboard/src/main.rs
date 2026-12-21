@@ -78,15 +78,19 @@ fn watch_terminal() -> io::Result<()> {
             loop {
                 // SAFETY: the dedicated descriptor and writable single record
                 // stay live across poll. No callback or pointer is retained.
-                let result = unsafe { libc::poll(&mut fd, 1, -1) };
+                let result = unsafe { libc::poll(&mut fd, 1, 1000) };
                 if result < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                     continue;
                 }
-                if result > 0 && fd.revents & libc::POLLHUP != 0 {
-                    // The controlling terminal has gone. No screen can be restored.
+                // Darwin may revoke the tty without waking an existing
+                // poll. Bound the wait even if crossterm is spinning on EOF.
+                // Probe our own descriptor without taking stdin's read lock.
+                if fd.revents & (libc::POLLHUP | libc::POLLNVAL) != 0 || !terminal.is_terminal() {
                     std::process::exit(0);
                 }
-                break;
+                if result != 0 {
+                    break;
+                }
             }
         })?;
     Ok(())
@@ -166,7 +170,7 @@ fn main() -> io::Result<()> {
         println!("Aether {} {} {}", s.meta, s.run.name, s.run.status());
         for row in s.rows() {
             println!("{}  {}  {}", row.title, row.state, row.file.display());
-            if tab == 3 && row.key == "counter-sample" {
+            if tab == 3 {
                 println!("{}", row.detail);
             }
         }

@@ -29,3 +29,13 @@ Primeira compilação dos testes recusou literal de nanossegundos fora de i32 (1
 [Build 19 proposto](146-escala.md#atribuição-por-processo) · expor por papel os intervalos observados no Counter selecionado, sem somar RSS ou máximos individuais. Evitar leitura por quadro, cruzamento de geração e divulgação de caminhos. Validar saída textual e navegação em terminal estreito.
 
 [Build 19 · 96 processos](146-escala.md#resultado-do-build-19) em seis sessões. Dez dos 16 filhos por sessão com pares observados. Próximo passo é ampliar a cobertura dos processos vivos antes da retirada.
+
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados acima. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 1/4 concluídas.
+
+- [x] S1. Leitura do Counter por lote no painel e no relatório (build 18).
+- [x] S2. Navegação de fluxos atual e proposto em counter_execution_audit.html, marcando leitura, medição, hipótese e decisão. [Implementação e verificação offline](evidencias/147/plano-dashboard-pos-m06.md).
+- [ ] S3. Mapear por lote e cenário memória, workers, serviços, threads, entrada, cadência, cópias, IPC, Binder, ART, CPU, GPU e I/O.
+- [ ] S4. Fixtures com campo ausente, zero observado, lote interrompido, troca de geração e métricas parciais. Nenhuma ausência vira zero.
+  - Recorte de 20/12: leitor de evidências ligado a lote, caso, geração e PID, com dados ausentes explícitos; 31 testes do dashboard e três controles do gerador aprovados. S3/S4 permanecem abertos para os campos e lotes ainda pendentes, incluindo AET-146, comparação dos três regimes e resultados D–G.

@@ -1,0 +1,1193 @@
+//! Android 15 r1 `ApplicationInfo` and `PackageInfo` as `writeToParcel`
+//! lays them out (AET-169 G5). Reading and writing are exact inverses, so a
+//! reply built by the package authority can be compared byte for byte with
+//! the one the reference SystemServer gave for the same data.
+//!
+//! Only the shapes the reference produced for an admitted app are accepted:
+//! component arrays, signatures, non-string metadata, shared libraries and
+//! squashed back references are refused as unsupported rather than skipped.
+#![cfg_attr(
+    not(any(test, feature = "keystore")),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+#[cfg(test)]
+use crate::subsystems::android::binder::wire::Reader;
+use crate::subsystems::android::binder::{bundle, wire::Writer};
+#[cfg(test)]
+use std::io::{self, ErrorKind};
+
+#[cfg(test)]
+fn bad() -> io::Error {
+    ErrorKind::InvalidData.into()
+}
+#[cfg(test)]
+fn unsupported() -> io::Error {
+    ErrorKind::Unsupported.into()
+}
+
+#[cfg(test)]
+struct In<'r, 'a>(&'r mut Reader<'a>);
+
+#[cfg(test)]
+impl In<'_, '_> {
+    fn int(&mut self) -> io::Result<i32> {
+        self.0.i32()
+    }
+    fn long(&mut self) -> io::Result<i64> {
+        self.0.i64()
+    }
+    fn flag(&mut self) -> io::Result<bool> {
+        match self.int()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(bad()),
+        }
+    }
+    /// `Parcel.writeString8`: length, bytes, NUL, padded.
+    fn s8(&mut self) -> io::Result<Option<String>> {
+        let n = self.int()?;
+        if n == -1 {
+            return Ok(None);
+        }
+        let n = usize::try_from(n).map_err(|_| bad())?;
+        let bytes = self.0.take(n.checked_add(1).ok_or_else(bad)?)?;
+        if bytes[n] != 0 || bytes[..n].contains(&0) {
+            return Err(bad());
+        }
+        String::from_utf8(bytes[..n].to_vec())
+            .map(Some)
+            .map_err(|_| bad())
+    }
+    fn count(&mut self) -> io::Result<Option<usize>> {
+        match self.int()? {
+            -1 => Ok(None),
+            n @ 0..=1024 => Ok(Some(n as usize)),
+            _ => Err(bad()),
+        }
+    }
+    fn s8_array(&mut self) -> io::Result<Option<Vec<String>>> {
+        let Some(n) = self.count()? else {
+            return Ok(None);
+        };
+        (0..n)
+            .map(|_| self.s8()?.ok_or_else(bad))
+            .collect::<io::Result<_>>()
+            .map(Some)
+    }
+    fn int_array(&mut self) -> io::Result<Option<Vec<i32>>> {
+        let Some(n) = self.count()? else {
+            return Ok(None);
+        };
+        (0..n)
+            .map(|_| self.int())
+            .collect::<io::Result<_>>()
+            .map(Some)
+    }
+    fn s16(&mut self) -> io::Result<Option<String>> {
+        self.0.nullable_string()
+    }
+    /// A null typed array, list, sparse array or bundle.
+    fn absent(&mut self) -> io::Result<()> {
+        match self.int()? {
+            -1 => Ok(()),
+            _ => Err(unsupported()),
+        }
+    }
+}
+
+struct Out<'a>(&'a mut Writer);
+
+impl Out<'_> {
+    fn int(&mut self, value: i32) {
+        self.0.i32(value);
+    }
+    fn long(&mut self, value: i64) {
+        self.0.i64(value);
+    }
+    fn flag(&mut self, value: bool) {
+        self.int(i32::from(value));
+    }
+    fn s8(&mut self, value: Option<&str>) {
+        let Some(value) = value else {
+            self.int(-1);
+            return;
+        };
+        self.int(value.len() as i32);
+        let bytes = &mut self.0.bytes;
+        bytes.extend_from_slice(value.as_bytes());
+        bytes.push(0);
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+    }
+    fn s8_array(&mut self, value: Option<&[String]>) {
+        let Some(items) = value else {
+            self.int(-1);
+            return;
+        };
+        self.int(items.len() as i32);
+        for item in items {
+            self.s8(Some(item));
+        }
+    }
+    fn int_array(&mut self, value: Option<&[i32]>) {
+        let Some(items) = value else {
+            self.int(-1);
+            return;
+        };
+        self.int(items.len() as i32);
+        for item in items {
+            self.int(*item);
+        }
+    }
+    fn s16(&mut self, value: Option<&str>) {
+        match value {
+            Some(value) => {
+                self.0.string(value);
+            }
+            None => self.int(-1),
+        }
+    }
+    fn absent(&mut self) {
+        self.int(-1);
+    }
+}
+
+/// `PackageItemInfo` fields carried by every package item.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ItemInfo {
+    pub(crate) name: Option<String>,
+    pub(crate) package_name: Option<String>,
+    pub(crate) label_res: i32,
+    /// `TextUtils.writeToParcel` of a plain (unstyled) CharSequence.
+    pub(crate) non_localized_label: Option<String>,
+    pub(crate) icon: i32,
+    pub(crate) logo: i32,
+    pub(crate) banner: i32,
+    pub(crate) show_user_icon: i32,
+    pub(crate) archived: bool,
+    pub(crate) metadata: Option<Box<[(String, String)]>>,
+}
+
+impl ItemInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        let name = r.s8()?;
+        let package_name = r.s8()?;
+        let label_res = r.int()?;
+        // Kind 1 is a plain string; styled text carries spans.
+        if r.int()? != 1 {
+            return Err(unsupported());
+        }
+        let non_localized_label = r.s8()?;
+        let (icon, logo) = (r.int()?, r.int()?);
+        let metadata = bundle::read(r.0)?
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|(key, value)| match value {
+                        bundle::Value::String(s) => Ok((key, s)),
+                        _ => Err(unsupported()),
+                    })
+                    .collect::<io::Result<Box<[_]>>>()
+            })
+            .transpose()?;
+        Ok(Self {
+            name,
+            package_name,
+            label_res,
+            non_localized_label,
+            icon,
+            logo,
+            banner: r.int()?,
+            show_user_icon: r.int()?,
+            archived: r.flag()?,
+            metadata,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        w.s8(self.name.as_deref());
+        w.s8(self.package_name.as_deref());
+        w.int(self.label_res);
+        w.int(1);
+        w.s8(self.non_localized_label.as_deref());
+        w.int(self.icon);
+        w.int(self.logo);
+        if let Some(items) = &self.metadata {
+            let values: Vec<Vec<u16>> = items
+                .iter()
+                .map(|(_, s)| s.encode_utf16().collect())
+                .collect();
+            let entries = items
+                .iter()
+                .zip(&values)
+                .map(|((key, _), value)| (key.as_str(), bundle::Reply::String(Some(value))))
+                .collect();
+            bundle::write(w.0, entries);
+        } else {
+            w.absent();
+        }
+        w.int(self.banner);
+        w.int(self.show_user_icon);
+        w.flag(self.archived);
+    }
+}
+
+/// Android 15 r1 `ApplicationInfo`, field for field in parcel order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ApplicationInfo {
+    pub(crate) item: ItemInfo,
+    pub(crate) task_affinity: Option<String>,
+    pub(crate) permission: Option<String>,
+    pub(crate) process_name: Option<String>,
+    pub(crate) class_name: Option<String>,
+    pub(crate) theme: i32,
+    pub(crate) flags: i32,
+    pub(crate) private_flags: i32,
+    pub(crate) private_flags_ext: i32,
+    pub(crate) requires_smallest_width_dp: i32,
+    pub(crate) compatible_width_limit_dp: i32,
+    pub(crate) largest_width_limit_dp: i32,
+    pub(crate) storage_uuid: Option<(i64, i64)>,
+    pub(crate) scan_source_dir: Option<String>,
+    pub(crate) scan_public_source_dir: Option<String>,
+    pub(crate) source_dir: Option<String>,
+    pub(crate) public_source_dir: Option<String>,
+    pub(crate) split_names: Option<Vec<String>>,
+    pub(crate) split_source_dirs: Option<Vec<String>>,
+    pub(crate) split_public_source_dirs: Option<Vec<String>>,
+    pub(crate) native_library_dir: Option<String>,
+    pub(crate) secondary_native_library_dir: Option<String>,
+    pub(crate) native_library_root_dir: Option<String>,
+    pub(crate) native_library_root_requires_isa: bool,
+    pub(crate) primary_cpu_abi: Option<String>,
+    pub(crate) secondary_cpu_abi: Option<String>,
+    pub(crate) resource_dirs: Option<Vec<String>>,
+    pub(crate) overlay_paths: Option<Vec<String>>,
+    pub(crate) se_info: Option<String>,
+    pub(crate) se_info_user: Option<String>,
+    pub(crate) shared_library_files: Option<Vec<String>>,
+    pub(crate) data_dir: Option<String>,
+    pub(crate) device_protected_data_dir: Option<String>,
+    pub(crate) credential_protected_data_dir: Option<String>,
+    pub(crate) uid: i32,
+    pub(crate) min_sdk_version: i32,
+    pub(crate) target_sdk_version: i32,
+    pub(crate) long_version_code: i64,
+    pub(crate) enabled: bool,
+    pub(crate) enabled_setting: i32,
+    pub(crate) install_location: i32,
+    pub(crate) manage_space_activity_name: Option<String>,
+    pub(crate) backup_agent_name: Option<String>,
+    pub(crate) description_res: i32,
+    pub(crate) ui_options: i32,
+    pub(crate) full_backup_content: i32,
+    pub(crate) data_extraction_rules_res: i32,
+    pub(crate) cross_profile: bool,
+    pub(crate) network_security_config_res: i32,
+    pub(crate) category: i32,
+    pub(crate) target_sandbox_version: i32,
+    pub(crate) class_loader_name: Option<String>,
+    pub(crate) split_class_loader_names: Option<Vec<String>>,
+    pub(crate) compile_sdk_version: i32,
+    pub(crate) compile_sdk_version_codename: Option<String>,
+    pub(crate) app_component_factory: Option<String>,
+    pub(crate) icon_res: i32,
+    pub(crate) round_icon_res: i32,
+    pub(crate) hidden_api_policy: i32,
+    pub(crate) hidden_until_installed: bool,
+    pub(crate) zygote_preload_name: Option<String>,
+    pub(crate) gwp_asan_mode: i32,
+    pub(crate) memtag_mode: i32,
+    pub(crate) native_heap_zero_initialized: i32,
+    /// `Parcelling.BuiltIn.ForBoolean`: 1 null, 0 false, -1 true.
+    pub(crate) request_raw_external_storage_access: i32,
+    /// `SystemClock.uptimeMillis` when the object was built; it
+    /// differs between two answers for the same package.
+    pub(crate) create_timestamp: i64,
+    pub(crate) class_names_by_process: Vec<(Option<String>, Option<String>)>,
+    pub(crate) locale_config_res: i32,
+    pub(crate) allow_cross_uid_activity_switch_from_below: bool,
+    pub(crate) known_activity_embedding_certs: Option<Vec<Option<String>>>,
+}
+
+impl ApplicationInfo {
+    /// `ApplicationInfo.writeToParcel` inside a larger parcel.
+    #[cfg(test)]
+    pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
+        Self::read(&mut In(reader))
+    }
+
+    pub(crate) fn write_to(&self, writer: &mut Writer) {
+        self.write(&mut Out(writer));
+    }
+
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        // maybeWriteSquashed: 0 is a first, unsquashed write.
+        if r.int()? != 0 {
+            return Err(unsupported());
+        }
+        let item = ItemInfo::read(r)?;
+        let (task_affinity, permission, process_name, class_name) =
+            (r.s8()?, r.s8()?, r.s8()?, r.s8()?);
+        let ints = [
+            r.int()?,
+            r.int()?,
+            r.int()?,
+            r.int()?,
+            r.int()?,
+            r.int()?,
+            r.int()?,
+        ];
+        let storage_uuid = match r.int()? {
+            0 => None,
+            1 => Some((r.long()?, r.long()?)),
+            _ => return Err(bad()),
+        };
+        let scan_source_dir = r.s8()?;
+        let scan_public_source_dir = r.s8()?;
+        let source_dir = r.s8()?;
+        let public_source_dir = r.s8()?;
+        let split_names = r.s8_array()?;
+        let split_source_dirs = r.s8_array()?;
+        let split_public_source_dirs = r.s8_array()?;
+        r.absent()?; // splitDependencies
+        let native_library_dir = r.s8()?;
+        let secondary_native_library_dir = r.s8()?;
+        let native_library_root_dir = r.s8()?;
+        let native_library_root_requires_isa = r.flag()?;
+        let primary_cpu_abi = r.s8()?;
+        let secondary_cpu_abi = r.s8()?;
+        let resource_dirs = r.s8_array()?;
+        let overlay_paths = r.s8_array()?;
+        let se_info = r.s8()?;
+        let se_info_user = r.s8()?;
+        let shared_library_files = r.s8_array()?;
+        r.absent()?; // sharedLibraryInfos
+        r.absent()?; // optionalSharedLibraryInfos
+        let data_dir = r.s8()?;
+        let device_protected_data_dir = r.s8()?;
+        let credential_protected_data_dir = r.s8()?;
+        let (uid, min_sdk_version, target_sdk_version) = (r.int()?, r.int()?, r.int()?);
+        let long_version_code = r.long()?;
+        let enabled = r.flag()?;
+        let (enabled_setting, install_location) = (r.int()?, r.int()?);
+        let manage_space_activity_name = r.s8()?;
+        let backup_agent_name = r.s8()?;
+        let (description_res, ui_options, full_backup_content, data_extraction_rules_res) =
+            (r.int()?, r.int()?, r.int()?, r.int()?);
+        let cross_profile = r.flag()?;
+        let (network_security_config_res, category, target_sandbox_version) =
+            (r.int()?, r.int()?, r.int()?);
+        let class_loader_name = r.s8()?;
+        let split_class_loader_names = r.s8_array()?;
+        let compile_sdk_version = r.int()?;
+        let compile_sdk_version_codename = r.s8()?;
+        let app_component_factory = r.s8()?;
+        let (icon_res, round_icon_res, hidden_api_policy) = (r.int()?, r.int()?, r.int()?);
+        let hidden_until_installed = r.flag()?;
+        let zygote_preload_name = r.s8()?;
+        let (gwp_asan_mode, memtag_mode, native_heap_zero_initialized) =
+            (r.int()?, r.int()?, r.int()?);
+        let request_raw_external_storage_access = r.int()?;
+        if !(-1..=1).contains(&request_raw_external_storage_access) {
+            return Err(bad());
+        }
+        let create_timestamp = r.long()?;
+        let processes = r.count()?.ok_or_else(bad)?;
+        let class_names_by_process = (0..processes)
+            .map(|_| Ok((r.s16()?, r.s16()?)))
+            .collect::<io::Result<_>>()?;
+        let locale_config_res = r.int()?;
+        let allow_cross_uid_activity_switch_from_below = r.flag()?;
+        let known_activity_embedding_certs = match r.count()? {
+            None => None,
+            Some(n) => Some((0..n).map(|_| r.s16()).collect::<io::Result<_>>()?),
+        };
+        let [
+            theme,
+            flags,
+            private_flags,
+            private_flags_ext,
+            requires_smallest_width_dp,
+            compatible_width_limit_dp,
+            largest_width_limit_dp,
+        ] = ints;
+        Ok(Self {
+            item,
+            task_affinity,
+            permission,
+            process_name,
+            class_name,
+            theme,
+            flags,
+            private_flags,
+            private_flags_ext,
+            requires_smallest_width_dp,
+            compatible_width_limit_dp,
+            largest_width_limit_dp,
+            storage_uuid,
+            scan_source_dir,
+            scan_public_source_dir,
+            source_dir,
+            public_source_dir,
+            split_names,
+            split_source_dirs,
+            split_public_source_dirs,
+            native_library_dir,
+            secondary_native_library_dir,
+            native_library_root_dir,
+            native_library_root_requires_isa,
+            primary_cpu_abi,
+            secondary_cpu_abi,
+            resource_dirs,
+            overlay_paths,
+            se_info,
+            se_info_user,
+            shared_library_files,
+            data_dir,
+            device_protected_data_dir,
+            credential_protected_data_dir,
+            uid,
+            min_sdk_version,
+            target_sdk_version,
+            long_version_code,
+            enabled,
+            enabled_setting,
+            install_location,
+            manage_space_activity_name,
+            backup_agent_name,
+            description_res,
+            ui_options,
+            full_backup_content,
+            data_extraction_rules_res,
+            cross_profile,
+            network_security_config_res,
+            category,
+            target_sandbox_version,
+            class_loader_name,
+            split_class_loader_names,
+            compile_sdk_version,
+            compile_sdk_version_codename,
+            app_component_factory,
+            icon_res,
+            round_icon_res,
+            hidden_api_policy,
+            hidden_until_installed,
+            zygote_preload_name,
+            gwp_asan_mode,
+            memtag_mode,
+            native_heap_zero_initialized,
+            request_raw_external_storage_access,
+            create_timestamp,
+            class_names_by_process,
+            locale_config_res,
+            allow_cross_uid_activity_switch_from_below,
+            known_activity_embedding_certs,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        w.int(0); // first, unsquashed write
+        self.item.write(w);
+        for s in [
+            &self.task_affinity,
+            &self.permission,
+            &self.process_name,
+            &self.class_name,
+        ] {
+            w.s8(s.as_deref());
+        }
+        for n in [
+            self.theme,
+            self.flags,
+            self.private_flags,
+            self.private_flags_ext,
+            self.requires_smallest_width_dp,
+            self.compatible_width_limit_dp,
+            self.largest_width_limit_dp,
+        ] {
+            w.int(n);
+        }
+        match self.storage_uuid {
+            Some((most, least)) => {
+                w.int(1);
+                w.long(most);
+                w.long(least);
+            }
+            None => w.int(0),
+        }
+        for s in [
+            &self.scan_source_dir,
+            &self.scan_public_source_dir,
+            &self.source_dir,
+            &self.public_source_dir,
+        ] {
+            w.s8(s.as_deref());
+        }
+        w.s8_array(self.split_names.as_deref());
+        w.s8_array(self.split_source_dirs.as_deref());
+        w.s8_array(self.split_public_source_dirs.as_deref());
+        w.absent();
+        w.s8(self.native_library_dir.as_deref());
+        w.s8(self.secondary_native_library_dir.as_deref());
+        w.s8(self.native_library_root_dir.as_deref());
+        w.flag(self.native_library_root_requires_isa);
+        w.s8(self.primary_cpu_abi.as_deref());
+        w.s8(self.secondary_cpu_abi.as_deref());
+        w.s8_array(self.resource_dirs.as_deref());
+        w.s8_array(self.overlay_paths.as_deref());
+        w.s8(self.se_info.as_deref());
+        w.s8(self.se_info_user.as_deref());
+        w.s8_array(self.shared_library_files.as_deref());
+        w.absent();
+        w.absent();
+        w.s8(self.data_dir.as_deref());
+        w.s8(self.device_protected_data_dir.as_deref());
+        w.s8(self.credential_protected_data_dir.as_deref());
+        w.int(self.uid);
+        w.int(self.min_sdk_version);
+        w.int(self.target_sdk_version);
+        w.long(self.long_version_code);
+        w.flag(self.enabled);
+        w.int(self.enabled_setting);
+        w.int(self.install_location);
+        w.s8(self.manage_space_activity_name.as_deref());
+        w.s8(self.backup_agent_name.as_deref());
+        for n in [
+            self.description_res,
+            self.ui_options,
+            self.full_backup_content,
+            self.data_extraction_rules_res,
+        ] {
+            w.int(n);
+        }
+        w.flag(self.cross_profile);
+        w.int(self.network_security_config_res);
+        w.int(self.category);
+        w.int(self.target_sandbox_version);
+        w.s8(self.class_loader_name.as_deref());
+        w.s8_array(self.split_class_loader_names.as_deref());
+        w.int(self.compile_sdk_version);
+        w.s8(self.compile_sdk_version_codename.as_deref());
+        w.s8(self.app_component_factory.as_deref());
+        w.int(self.icon_res);
+        w.int(self.round_icon_res);
+        w.int(self.hidden_api_policy);
+        w.flag(self.hidden_until_installed);
+        w.s8(self.zygote_preload_name.as_deref());
+        w.int(self.gwp_asan_mode);
+        w.int(self.memtag_mode);
+        w.int(self.native_heap_zero_initialized);
+        w.int(self.request_raw_external_storage_access);
+        w.long(self.create_timestamp);
+        w.int(self.class_names_by_process.len() as i32);
+        for (process, class) in &self.class_names_by_process {
+            w.s16(process.as_deref());
+            w.s16(class.as_deref());
+        }
+        w.int(self.locale_config_res);
+        w.flag(self.allow_cross_uid_activity_switch_from_below);
+        match &self.known_activity_embedding_certs {
+            None => w.int(-1),
+            Some(certs) => {
+                w.int(certs.len() as i32);
+                for cert in certs {
+                    w.s16(cert.as_deref());
+                }
+            }
+        }
+    }
+}
+
+/// Android 15 r1 `PackageInfo` without component arrays or signatures.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PackageInfo {
+    pub(crate) package_name: Option<String>,
+    pub(crate) split_names: Option<Vec<String>>,
+    pub(crate) version_code: i32,
+    pub(crate) version_code_major: i32,
+    pub(crate) version_name: Option<String>,
+    pub(crate) base_revision_code: i32,
+    pub(crate) split_revision_codes: Option<Vec<i32>>,
+    pub(crate) shared_user_id: Option<String>,
+    pub(crate) shared_user_label: i32,
+    pub(crate) application_info: Option<ApplicationInfo>,
+    pub(crate) first_install_time: i64,
+    pub(crate) last_update_time: i64,
+    pub(crate) gids: Option<Vec<i32>>,
+    pub(crate) requested_permissions: Option<Vec<String>>,
+    pub(crate) requested_permissions_flags: Option<Vec<i32>>,
+    pub(crate) install_location: i32,
+    pub(crate) is_stub: bool,
+    pub(crate) core_app: bool,
+    pub(crate) required_for_all_users: bool,
+    pub(crate) restricted_account_type: Option<String>,
+    pub(crate) required_account_type: Option<String>,
+    pub(crate) overlay_target: Option<String>,
+    pub(crate) overlay_category: Option<String>,
+    pub(crate) overlay_priority: i32,
+    pub(crate) overlay_is_static: bool,
+    pub(crate) compile_sdk_version: i32,
+    pub(crate) compile_sdk_version_codename: Option<String>,
+    pub(crate) is_apex: bool,
+    pub(crate) is_active_apex: bool,
+    pub(crate) archive_time_millis: i64,
+    pub(crate) apex_package_name: Option<String>,
+}
+
+impl PackageInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        let package_name = r.s8()?;
+        let split_names = r.s8_array()?;
+        let (version_code, version_code_major) = (r.int()?, r.int()?);
+        let version_name = r.s8()?;
+        let base_revision_code = r.int()?;
+        let split_revision_codes = r.int_array()?;
+        let shared_user_id = r.s8()?;
+        let shared_user_label = r.int()?;
+        let application_info = if r.flag()? {
+            Some(ApplicationInfo::read(r)?)
+        } else {
+            None
+        };
+        let (first_install_time, last_update_time) = (r.long()?, r.long()?);
+        let gids = r.int_array()?;
+        // activities, receivers, services, providers, instrumentation, permissions
+        for _ in 0..6 {
+            r.absent()?;
+        }
+        let requested_permissions = r.s8_array()?;
+        let requested_permissions_flags = r.int_array()?;
+        // signatures, configPreferences, reqFeatures, featureGroups, attributions
+        for _ in 0..5 {
+            r.absent()?;
+        }
+        let install_location = r.int()?;
+        let (is_stub, core_app, required_for_all_users) = (r.flag()?, r.flag()?, r.flag()?);
+        let restricted_account_type = r.s8()?;
+        let required_account_type = r.s8()?;
+        let overlay_target = r.s8()?;
+        let overlay_category = r.s8()?;
+        let overlay_priority = r.int()?;
+        let overlay_is_static = r.flag()?;
+        let compile_sdk_version = r.int()?;
+        let compile_sdk_version_codename = r.s8()?;
+        if r.flag()? {
+            return Err(unsupported()); // signingInfo
+        }
+        let (is_apex, is_active_apex) = (r.flag()?, r.flag()?);
+        let archive_time_millis = r.long()?;
+        let apex_package_name = if r.flag()? { r.s8()? } else { None };
+        Ok(Self {
+            package_name,
+            split_names,
+            version_code,
+            version_code_major,
+            version_name,
+            base_revision_code,
+            split_revision_codes,
+            shared_user_id,
+            shared_user_label,
+            application_info,
+            first_install_time,
+            last_update_time,
+            gids,
+            requested_permissions,
+            requested_permissions_flags,
+            install_location,
+            is_stub,
+            core_app,
+            required_for_all_users,
+            restricted_account_type,
+            required_account_type,
+            overlay_target,
+            overlay_category,
+            overlay_priority,
+            overlay_is_static,
+            compile_sdk_version,
+            compile_sdk_version_codename,
+            is_apex,
+            is_active_apex,
+            archive_time_millis,
+            apex_package_name,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        w.s8(self.package_name.as_deref());
+        w.s8_array(self.split_names.as_deref());
+        w.int(self.version_code);
+        w.int(self.version_code_major);
+        w.s8(self.version_name.as_deref());
+        w.int(self.base_revision_code);
+        w.int_array(self.split_revision_codes.as_deref());
+        w.s8(self.shared_user_id.as_deref());
+        w.int(self.shared_user_label);
+        match &self.application_info {
+            Some(info) => {
+                w.int(1);
+                info.write(w);
+            }
+            None => w.int(0),
+        }
+        w.long(self.first_install_time);
+        w.long(self.last_update_time);
+        w.int_array(self.gids.as_deref());
+        for _ in 0..6 {
+            w.absent();
+        }
+        w.s8_array(self.requested_permissions.as_deref());
+        w.int_array(self.requested_permissions_flags.as_deref());
+        for _ in 0..5 {
+            w.absent();
+        }
+        w.int(self.install_location);
+        w.flag(self.is_stub);
+        w.flag(self.core_app);
+        w.flag(self.required_for_all_users);
+        w.s8(self.restricted_account_type.as_deref());
+        w.s8(self.required_account_type.as_deref());
+        w.s8(self.overlay_target.as_deref());
+        w.s8(self.overlay_category.as_deref());
+        w.int(self.overlay_priority);
+        w.flag(self.overlay_is_static);
+        w.int(self.compile_sdk_version);
+        w.s8(self.compile_sdk_version_codename.as_deref());
+        w.int(0); // no signingInfo
+        w.flag(self.is_apex);
+        w.flag(self.is_active_apex);
+        w.long(self.archive_time_millis);
+        match &self.apex_package_name {
+            Some(name) => {
+                w.int(1);
+                w.s8(Some(name));
+            }
+            None => w.int(0),
+        }
+    }
+}
+
+/// Android 15 r1 `ComponentInfo`: `PackageItemInfo`, the embedded
+/// `ApplicationInfo`, then the component fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ComponentInfo {
+    pub(crate) item: ItemInfo,
+    pub(crate) application: ApplicationInfo,
+    pub(crate) process_name: Option<String>,
+    pub(crate) split_name: Option<String>,
+    pub(crate) attribution_tags: Option<Vec<String>>,
+    pub(crate) description_res: i32,
+    pub(crate) enabled: bool,
+    pub(crate) exported: bool,
+    pub(crate) direct_boot_aware: bool,
+}
+
+impl ComponentInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        Ok(Self {
+            item: ItemInfo::read(r)?,
+            application: ApplicationInfo::read(r)?,
+            process_name: r.s8()?,
+            split_name: r.s8()?,
+            attribution_tags: r.s8_array()?,
+            description_res: r.int()?,
+            enabled: r.flag()?,
+            exported: r.flag()?,
+            direct_boot_aware: r.flag()?,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        self.item.write(w);
+        self.application.write(w);
+        w.s8(self.process_name.as_deref());
+        w.s8(self.split_name.as_deref());
+        w.s8_array(self.attribution_tags.as_deref());
+        w.int(self.description_res);
+        w.flag(self.enabled);
+        w.flag(self.exported);
+        w.flag(self.direct_boot_aware);
+    }
+}
+
+/// Android 15 r1 `ActivityInfo`. A window layout is refused as unsupported.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ActivityInfo {
+    pub(crate) component: ComponentInfo,
+    pub(crate) theme: i32,
+    pub(crate) launch_mode: i32,
+    pub(crate) document_launch_mode: i32,
+    pub(crate) permission: Option<String>,
+    pub(crate) task_affinity: Option<String>,
+    pub(crate) target_activity: Option<String>,
+    pub(crate) launch_token: Option<String>,
+    pub(crate) flags: i32,
+    pub(crate) private_flags: i32,
+    pub(crate) screen_orientation: i32,
+    pub(crate) config_changes: i32,
+    pub(crate) soft_input_mode: i32,
+    pub(crate) ui_options: i32,
+    pub(crate) parent_activity_name: Option<String>,
+    pub(crate) persistable_mode: i32,
+    pub(crate) max_recents: i32,
+    pub(crate) lock_task_launch_mode: i32,
+    pub(crate) resize_mode: i32,
+    pub(crate) requested_vr_component: Option<String>,
+    pub(crate) rotation_animation: i32,
+    pub(crate) color_mode: i32,
+    pub(crate) max_aspect_ratio: f32,
+    pub(crate) min_aspect_ratio: f32,
+    pub(crate) supports_size_changes: bool,
+    /// `mKnownActivityEmbeddingCerts`: `None` is written as -1.
+    pub(crate) known_embedding_certs: Option<Vec<String>>,
+    pub(crate) required_display_category: Option<String>,
+    pub(crate) require_content_uri_permission_from_caller: i32,
+}
+
+impl ActivityInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        let float = |r: &mut In<'_, '_>| r.int().map(|bits| f32::from_bits(bits as u32));
+        let mut info = Self {
+            component: ComponentInfo::read(r)?,
+            theme: r.int()?,
+            launch_mode: r.int()?,
+            document_launch_mode: r.int()?,
+            permission: r.s8()?,
+            task_affinity: r.s8()?,
+            target_activity: r.s8()?,
+            launch_token: r.s8()?,
+            flags: r.int()?,
+            private_flags: r.int()?,
+            screen_orientation: r.int()?,
+            config_changes: r.int()?,
+            soft_input_mode: r.int()?,
+            ui_options: r.int()?,
+            parent_activity_name: r.s8()?,
+            persistable_mode: r.int()?,
+            max_recents: r.int()?,
+            lock_task_launch_mode: r.int()?,
+            ..Self::default()
+        };
+        if r.flag()? {
+            return Err(unsupported()); // windowLayout
+        }
+        info.resize_mode = r.int()?;
+        info.requested_vr_component = r.s8()?;
+        info.rotation_animation = r.int()?;
+        info.color_mode = r.int()?;
+        info.max_aspect_ratio = float(r)?;
+        info.min_aspect_ratio = float(r)?;
+        info.supports_size_changes = r.flag()?;
+        info.known_embedding_certs = match r.count()? {
+            None => None,
+            Some(n) => Some(
+                (0..n)
+                    .map(|_| r.s16()?.ok_or_else(bad))
+                    .collect::<io::Result<_>>()?,
+            ),
+        };
+        info.required_display_category = r.s8()?;
+        info.require_content_uri_permission_from_caller = r.int()?;
+        Ok(info)
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        self.component.write(w);
+        w.int(self.theme);
+        w.int(self.launch_mode);
+        w.int(self.document_launch_mode);
+        w.s8(self.permission.as_deref());
+        w.s8(self.task_affinity.as_deref());
+        w.s8(self.target_activity.as_deref());
+        w.s8(self.launch_token.as_deref());
+        w.int(self.flags);
+        w.int(self.private_flags);
+        w.int(self.screen_orientation);
+        w.int(self.config_changes);
+        w.int(self.soft_input_mode);
+        w.int(self.ui_options);
+        w.s8(self.parent_activity_name.as_deref());
+        w.int(self.persistable_mode);
+        w.int(self.max_recents);
+        w.int(self.lock_task_launch_mode);
+        w.int(0); // no windowLayout
+        w.int(self.resize_mode);
+        w.s8(self.requested_vr_component.as_deref());
+        w.int(self.rotation_animation);
+        w.int(self.color_mode);
+        w.int(self.max_aspect_ratio.to_bits() as i32);
+        w.int(self.min_aspect_ratio.to_bits() as i32);
+        w.flag(self.supports_size_changes);
+        match &self.known_embedding_certs {
+            None => w.int(-1),
+            Some(certs) => {
+                w.int(certs.len() as i32);
+                for cert in certs {
+                    w.s16(Some(cert));
+                }
+            }
+        }
+        w.s8(self.required_display_category.as_deref());
+        w.int(self.require_content_uri_permission_from_caller);
+    }
+
+    /// `ActivityInfo.writeToParcel` inside a larger parcel.
+    #[cfg(test)]
+    pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
+        Self::read(&mut In(reader))
+    }
+
+    pub(crate) fn write_to(&self, writer: &mut Writer) {
+        self.write(&mut Out(writer));
+    }
+}
+
+/// Android 15 r1 `ProviderInfo`. URI permission patterns and path
+/// permissions may only be null or empty; entries are refused as
+/// unsupported.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProviderInfo {
+    pub(crate) component: ComponentInfo,
+    pub(crate) authority: Option<String>,
+    pub(crate) read_permission: Option<String>,
+    pub(crate) write_permission: Option<String>,
+    pub(crate) grant_uri_permissions: bool,
+    pub(crate) force_uri_permissions: bool,
+    /// `uriPermissionPatterns` and `pathPermissions`: `Some` for an empty
+    /// array, `None` for null.
+    pub(crate) uri_permission_patterns: Option<()>,
+    pub(crate) path_permissions: Option<()>,
+    pub(crate) multiprocess: bool,
+    pub(crate) init_order: i32,
+    pub(crate) flags: i32,
+    pub(crate) syncable: bool,
+}
+
+impl ProviderInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        let component = ComponentInfo::read(r)?;
+        let authority = r.s8()?;
+        let read_permission = r.s8()?;
+        let write_permission = r.s8()?;
+        let grant_uri_permissions = r.flag()?;
+        let force_uri_permissions = r.flag()?;
+        let mut empty = || match r.count()? {
+            None => Ok(None),
+            Some(0) => Ok(Some(())),
+            Some(_) => Err(unsupported()),
+        };
+        let uri_permission_patterns = empty()?;
+        let path_permissions = empty()?;
+        Ok(Self {
+            component,
+            authority,
+            read_permission,
+            write_permission,
+            grant_uri_permissions,
+            force_uri_permissions,
+            uri_permission_patterns,
+            path_permissions,
+            multiprocess: r.flag()?,
+            init_order: r.int()?,
+            flags: r.int()?,
+            syncable: r.flag()?,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        self.component.write(w);
+        w.s8(self.authority.as_deref());
+        w.s8(self.read_permission.as_deref());
+        w.s8(self.write_permission.as_deref());
+        w.flag(self.grant_uri_permissions);
+        w.flag(self.force_uri_permissions);
+        for array in [self.uri_permission_patterns, self.path_permissions] {
+            w.int(if array.is_some() { 0 } else { -1 });
+        }
+        w.flag(self.multiprocess);
+        w.int(self.init_order);
+        w.int(self.flags);
+        w.flag(self.syncable);
+    }
+
+    /// `ProviderInfo.writeToParcel` inside a larger parcel.
+    #[cfg(test)]
+    pub(crate) fn read_from(reader: &mut Reader<'_>) -> io::Result<Self> {
+        Self::read(&mut In(reader))
+    }
+
+    pub(crate) fn write_to(&self, writer: &mut Writer) {
+        self.write(&mut Out(writer));
+    }
+}
+
+/// An AIDL reply carrying `@nullable` typed results: status, then presence.
+#[cfg(test)]
+fn reply_of<T>(
+    bytes: &[u8],
+    read: impl FnOnce(&mut In<'_, '_>) -> io::Result<T>,
+) -> io::Result<Option<T>> {
+    let mut reader = Reader::new(bytes);
+    let mut r = In(&mut reader);
+    if r.int()? != 0 {
+        return Err(unsupported()); // an exception reply
+    }
+    let value = if r.flag()? { Some(read(&mut r)?) } else { None };
+    if !r.0.is_empty() {
+        return Err(bad());
+    }
+    Ok(value)
+}
+
+fn reply_with(write: impl FnOnce(&mut Out<'_>)) -> Vec<u8> {
+    let mut writer = Writer::default();
+    let mut out = Out(&mut writer);
+    out.int(0); // no exception
+    write(&mut out);
+    writer.bytes
+}
+
+#[cfg(test)]
+pub(crate) fn read_application_reply(bytes: &[u8]) -> io::Result<Option<ApplicationInfo>> {
+    reply_of(bytes, ApplicationInfo::read)
+}
+
+pub(crate) fn application_reply(info: Option<&ApplicationInfo>) -> Vec<u8> {
+    reply_with(|w| match info {
+        Some(info) => {
+            w.int(1);
+            info.write(w);
+        }
+        None => w.int(0),
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn read_package_reply(bytes: &[u8]) -> io::Result<Option<PackageInfo>> {
+    reply_of(bytes, PackageInfo::read)
+}
+
+pub(crate) fn package_reply(info: Option<&PackageInfo>) -> Vec<u8> {
+    reply_with(|w| match info {
+        Some(info) => {
+            w.int(1);
+            info.write(w);
+        }
+        None => w.int(0),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CAPTURES: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/quickcore/r1-counter-captures.txt"
+    ));
+
+    fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+        line.split(' ')
+            .find_map(|kv| kv.strip_prefix(key)?.strip_prefix('='))
+    }
+
+    /// Reference replies of the package manager for one transaction code.
+    fn replies(code: &str) -> Vec<Vec<u8>> {
+        let mut wanted = Vec::new();
+        let mut out = Vec::new();
+        for line in CAPTURES.lines().filter(|l| !l.starts_with('#')) {
+            let id = field(line, "id").unwrap();
+            if field(line, "dir") == Some("request")
+                && field(line, "interface") == Some("android.content.pm.IPackageManager")
+                && field(line, "code") == Some(code)
+            {
+                wanted.push(id.to_owned());
+            } else if field(line, "dir") == Some("reply") && wanted.iter().any(|w| w == id) {
+                let hex = field(line, "hex").unwrap();
+                out.push(
+                    (0..hex.len())
+                        .step_by(2)
+                        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                        .collect(),
+                );
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn application_info_round_trips_the_reference_bytes() {
+        let replies = replies("9");
+        assert_eq!(replies.len(), 2);
+        for reply in replies {
+            let info = read_application_reply(&reply).unwrap().unwrap();
+            assert_eq!(
+                info.item.package_name.as_deref(),
+                Some("dev.aether.probes.counter")
+            );
+            assert_eq!((info.uid, info.target_sdk_version), (10009, 35));
+            assert_eq!(application_reply(Some(&info)), reply);
+        }
+    }
+
+    #[test]
+    fn package_info_round_trips_the_reference_bytes() {
+        let replies = replies("3");
+        assert_eq!(replies.len(), 1);
+        let info = read_package_reply(&replies[0]).unwrap().unwrap();
+        assert_eq!(info.version_name.as_deref(), Some("1.0"));
+        assert!(info.application_info.is_some());
+        assert_eq!(package_reply(Some(&info)), replies[0]);
+    }
+
+    #[test]
+    fn two_answers_differ_only_in_the_creation_time() {
+        let replies = replies("9");
+        let [a, b] =
+            [&replies[0], &replies[1]].map(|r| read_application_reply(r).unwrap().unwrap());
+        assert_ne!(a.create_timestamp, b.create_timestamp);
+        assert_eq!(
+            ApplicationInfo {
+                create_timestamp: 0,
+                ..a
+            },
+            ApplicationInfo {
+                create_timestamp: 0,
+                ..b
+            }
+        );
+    }
+
+    #[test]
+    fn null_results_and_unsupported_shapes() {
+        assert_eq!(
+            read_application_reply(&application_reply(None)).unwrap(),
+            None
+        );
+        assert_eq!(read_package_reply(&package_reply(None)).unwrap(), None);
+        let mut reply = replies("9").remove(0);
+        // An exception status is not a value.
+        reply[0] = 0xff;
+        assert_eq!(
+            read_application_reply(&reply).unwrap_err().kind(),
+            ErrorKind::Unsupported
+        );
+        let mut truncated = replies("3").remove(0);
+        truncated.truncate(truncated.len() - 4);
+        assert!(read_package_reply(&truncated).is_err());
+        let mut longer = replies("9").remove(0);
+        longer.extend_from_slice(&[0; 4]);
+        assert_eq!(
+            read_application_reply(&longer).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+    }
+}

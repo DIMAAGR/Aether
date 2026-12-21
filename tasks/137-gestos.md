@@ -12,6 +12,19 @@ Exigir 0 → 1 → 2 confirmado, mesma janela e PID, zero perda ou reordenação
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 5/8 concluídas.
+
+- [x] S1. Primeiro cruzamento de clique imediato e espaçado (16/12).
+- [x] S2. Atribuir os 190 ms por trecho.
+- [x] S3. Clique até a tela no build 45 (18/12).
+- [x] S4. Travar o mais recente: implementado na [AET-143](143-quadros.md) (build 46).
+- [x] S5. Recibo antes da apresentação: implementado como liberação do exibido na trava do sucessor ([AET-143](143-quadros.md), build 47).
+- [ ] S6. Investigar os 32 ms de submissão até apresentação (`CAMetalLayer`).
+- [ ] S7. Repetir com interação física sem captura e com a referência Android.
+- [ ] S8. Aceite: 0 → 1 → 2 confirmado, mesma janela e PID, p50/p95 por trecho e menor p95 até o drawable em cada regime.
+
 ## Primeiro cruzamento em 16/12/2026
 
 Mac ARM64, Android 15, APK instalado inalterado. Repetir o [protocolo da AET-133](133-correlacao-counter.md) com AETHER_COUNTER_PREPARE=1. O primeiro dígito ativa AETHER_COUNTER_SETTLE=1 (agendar cada clique 1 s depois da confirmação anterior). O segundo ativa AETHER_COUNTER_TEXT=1 (TextWatcher e OnDrawListener na fixture, exigir --require-text no replay). Cada linha é uma sessão. Tempos em ms.
@@ -41,3 +54,44 @@ Os quatro replays confirmaram os gestos e 16/16 filhos recolhidos. Cada sessão 
 Os dois gestos de cada sessão têm a mesma contagem intermediária. As parcelas foram arredondadas separadamente. O OCR do quadro correto vem depois da apresentação. A leitura da faixa e o OCR anteriores ainda podem ocupar a thread principal e alterar o momento do próximo evento. As cinco apresentações não provam cinco buffers simultaneamente enfileirados. Medir a idade do conteúdo na origem, não descartar frames indiscriminadamente.
 
 Próximo lote, correlacionar por sessão, PID, TID, display, geração de janela, gesto, ação, buffer e frame. Medir recepção local, processamento no apresentador, serialização, transporte, leitura Rust, autorização de foco, envio ao Android, construção do MotionEvent, injeção, despacho, listener, estado, invalidação, layout, desenho, produção, disponibilidade, recepção, submissão e apresentação. Separar CPU, bloqueios, sincronização, espera do próximo pulso, automação, OCR e custo de coleta. A fixture CounterClicks usa eventos locais e uma faixa RGB no drawable. Não mede o tempo físico do mouse ou do painel.
+
+## Clique até a tela no build 45 · 18/12/2026
+
+Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. Protocolo da [AET-133](133-correlacao-counter.md#comandos-locais), com `counter-audit` 0.6.4+45. Quatro sessões (`AETHER_COUNTER_PREPARE` 0, 1, 1, 0), oito cliques, 0 → 1 → 2 conferido por OCR em todas, 16/16 filhos recolhidos. JSON de `counter_clicks.py` em [b45](evidencias/137/b45/). Decomposição por [click_path.py](evidencias/137/click_path.py) em [click_path.txt](evidencias/137/b45/click_path.txt). Os tempos do host usam o mesmo relógio. As durações do convidado são só durações.
+
+| Trecho | Faixa (ms), 8 cliques |
+|---|---|
+| DOWN recebido no apresentador → número novo apresentado | **181,8 a 197,8** |
+| UP → relay para o Core | 0,1 a 13,9 |
+| UP → chegada do quadro com o número novo | **149,1 a 166,3**, sempre com 4 quadros antes |
+| Chegada → submissão | 0,1 a 0,3 |
+| Submissão → apresentação | **30,8 a 32,5** |
+| Injeção do DOWN no convidado (`WAIT_FOR_FINISH`) | 22,6 a 69,0 |
+| Injeção do UP no convidado | 8,2 a 32,9 |
+
+**Cadência.** Depois do DOWN, os quadros chegam a cada 33,3 ms, exatos: 21, 54, 87, 121 e 154 ms. O número novo vem sempre no quinto. A regularidade indica ritmo do consumidor, não custo de CPU do app.
+
+**Causa (leitura de código e medida).**
+
+- O apresentador mantém um único quadro em voo. Em `display/surface_flinger/presentation.rs`, `in_flight` só é liberado no recibo de apresentação, cerca de 32 ms (dois períodos de 60 Hz) depois da submissão. A vazão fica então limitada a 30 quadros por segundo.
+- `frames` é uma fila FIFO (`VecDeque`), em que todo quadro enfileirado é apresentado em ordem.
+- A animação de toque (ripple) faz o app produzir quadros sem parar, enquanto o consumidor esvazia a fila a 30 por segundo. O quadro com o texto novo espera atrás de cerca de 4 quadros antigos, uns 130 ms.
+- Os 32 ms finais de submissão a apresentação se somam a isso.
+- O interpretador do ART não é o gargalo deste trecho: a injeção do UP termina em 8 a 33 ms.
+
+**Referência Android.** No BLAST (Android 12 e posteriores), cada composição do SurfaceFlinger trava o buffer mais recente aplicado à camada. Um buffer substituído antes de ser travado volta ao produtor sem ser mostrado, com `ITransactionCompletedListener.onReleaseBuffer`. A conferir no AOSP r1 antes de implementar: `Layer::setBuffer`, `TransactionCallbackInvoker` e `BLASTBufferQueue::releaseBufferCallback`.
+
+**Correções candidatas (próximo lote desta frente, AET-143):**
+
+1. **Travar o mais recente.** Ao liberar o quadro em voo, enviar só o quadro mais novo da fila. Os intermediários são devolvidos ao produtor como no BLAST, com liberação e callbacks de transação equivalentes ao AOSP. Ganho esperado: de cerca de 155 ms para um período de quadro na espera da fila.
+2. **Recibo na conclusão da cópia.** O apresentador copia o buffer compartilhado para o drawable. Depois que o comando Metal termina, não há mais leitura do SHM. Liberar o crédito nesse ponto permite 60 quadros por segundo sem reutilização precoce. A hora de apresentação continua indo nas estatísticas quando chegar.
+3. Investigar os 32 ms de submissão a apresentação (`CAMetalLayer`: `maximumDrawableCount`, `displaySyncEnabled`, transação), sem perder o recibo positivo.
+
+**Controles exigidos.**
+
+- 0 → 1 → 2 e digitação sem perda nem reordenação.
+- Nenhum buffer reutilizado antes da última leitura.
+- Créditos conservados.
+- p95 de clique menor nos dois regimes (clique imediato e espaçado).
+- Zero apresentação redundante em 30 s estáticos.
+- Matriz da AET-148 integral.

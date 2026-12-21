@@ -1,5 +1,6 @@
 //! Binder Android. A descrição aberta pertence ao processo convidado.
 
+pub(crate) mod bundle;
 mod context_transport;
 mod domain;
 mod first_use;
@@ -8,13 +9,17 @@ mod members;
 mod node_refs;
 mod offers;
 mod parcel;
+#[cfg(feature = "keystore")]
+mod startup;
 pub(crate) use node_refs::{STRONG, WEAK};
 mod policy;
+mod reference_capture;
+mod transaction_count;
 #[cfg(feature = "keystore")]
 pub(crate) use policy::visual_property_policy;
 pub(crate) mod wire;
 
-pub(crate) use context_transport::supervise;
+pub(crate) use context_transport::{ManagerChannel, SessionControl, hosted_visual_app, supervise};
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
 pub(crate) use parcel::{
@@ -164,11 +169,16 @@ pub(crate) enum Submission {
     TargetDied,
 }
 
+/// A pool thread slower than this to register is reported.
+const SLOW_SPAWN: std::time::Duration = std::time::Duration::from_millis(50);
+
 #[derive(Default)]
 pub(crate) struct OpenFile {
     hardware: bool,
     max_threads: u32,
     spawn_pending: bool,
+    // When the outstanding BR_SPAWN_LOOPER was handed out.
+    spawn_requested: Option<std::time::Instant>,
     oneway_spam_detection: bool,
     loopers: BTreeMap<i64, Looper>,
     receiver: Option<Receiver>,
@@ -200,6 +210,16 @@ impl OpenFile {
                 if self.spawn_pending && !looper.entered && !looper.registered && !looper.exited {
                     self.spawn_pending = false;
                     looper.registered = true;
+                    // Includes the runtime's own thread setup (JavaVM attach in
+                    // Java processes). Reported only when it delays the pool.
+                    if let Some(asked) = self.spawn_requested.take()
+                        && asked.elapsed() >= SLOW_SPAWN
+                    {
+                        eprintln!(
+                            "binder: thread do pool registrada {} ms depois do pedido tid={tid}",
+                            asked.elapsed().as_millis()
+                        );
+                    }
                 }
             }
             LooperCommand::Enter if !looper.registered => looper.entered = true,
@@ -231,11 +251,13 @@ impl OpenFile {
             return false;
         }
         self.spawn_pending = true;
+        self.spawn_requested = Some(std::time::Instant::now());
         true
     }
 
     pub(crate) fn cancel_spawn(&mut self) {
         self.spawn_pending = false;
+        self.spawn_requested = None;
     }
 
     pub(crate) fn thread_exit(&mut self, tid: i64) {

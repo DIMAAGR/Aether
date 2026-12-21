@@ -12,6 +12,20 @@ Atrasar cada callback não consumido, retirar uma concessão durante attach e re
 
 Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06). Registrar falhas, condições e métricas por tentativa antes de decidir.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 3/9 concluídas.
+
+- [x] S1. Decompor a referência pública da68e588 e as dependências de 2d86c3908b.
+- [x] S2. Separar as três provas distintas da abertura (boot, isUserRunning, Intent real).
+- [x] S3. Decompor o preparo e validar a persistência (builds 16 e 24).
+- [ ] S4. Substituir a barreira de fase 550 por concessão real.
+- [ ] S5. Substituir a barreira idle 600 por concessão real.
+- [ ] S6. Substituir a barreira USER_UNLOCKED por concessão real.
+- [ ] S7. Retirar checkFinishBootingLocked da rota candidata depois de extrair seus efeitos.
+- [ ] S8. Matriz: atrasar cada callback não consumido, retirar concessão durante attach, dois ambientes.
+- [ ] S9. Aceite: zero espera global na rota independente, zero acesso após retirada, menor p95 até spawn, sete eventos do Probe e quatro visuais.
+
 ## Decomposição da referência pública da68e588
 
 [Marcos de ativação](evidencias/140/pre-spawn.jsonl) em ordem. Do preparo até managed.spawn, 948,482 ms. Até observar package e activity, mais 2939,595 ms. Até disponibilidade do handler de armazenamento, mais 1639,148 ms concorrentes com o shell. Até o pedido direto, 0,350 ms. Até USER_UNLOCKED, 584,060 ms. Até o despacho pelo Core, 352,322 ms. Até autorizar o produtor, 108,734 ms. Até spawn, 17,176 ms. Total de 6589,867 ms. São intervalos de parede, com trabalho concorrente. O primeiro corte deve atacar a preparação que antecede as duas ofertas e os efeitos da fase 550. Mover apenas o recibo de unlock não elimina esses custos.

@@ -209,11 +209,22 @@ static jobject overlays(JNIEnv* env, jclass) {
 }
 #endif
 
+#ifdef AETHER_SDR_OUTPUT
+// DisplayControl asks about the output pipeline, without a display token.
+// This compositor presents SDR only and has no HDR conversion engine.
+static jboolean hdrOutputConversionSupport(JNIEnv*, jclass) {
+    return JNI_FALSE;
+}
+#endif
+
 bool register_display_device(JNIEnv* env) {
 #ifdef AETHER_COMPOSITOR_TOKEN
     if (register_android_hardware_OverlayProperties(env) != 0 || env->ExceptionCheck()) return false;
 #endif
     const JNINativeMethod control[] = {
+#ifdef AETHER_SDR_OUTPUT
+        {"nativeGetHdrOutputConversionSupport", "()Z", reinterpret_cast<void*>(hdrOutputConversionSupport)},
+#endif
         {"nativeGetPhysicalDisplayIds", "()[J", reinterpret_cast<void*>(ids)},
         {"nativeGetPhysicalDisplayToken", "(J)Landroid/os/IBinder;", reinterpret_cast<void*>(token)},
     };
@@ -226,6 +237,6 @@ bool register_display_device(JNIEnv* env) {
         {"nativeGetDesiredDisplayModeSpecs", "(Landroid/os/IBinder;)Landroid/view/SurfaceControl$DesiredDisplayModeSpecs;", reinterpret_cast<void*>(desired)},
         {"nativeGetDisplayBrightnessSupport", "(Landroid/os/IBinder;)Z", reinterpret_cast<void*>(brightness)},
     };
-    return jniRegisterNativeMethods(env, "com/android/server/display/DisplayControl", control, 2) == 0 &&
+    return jniRegisterNativeMethods(env, "com/android/server/display/DisplayControl", control, sizeof(control) / sizeof(control[0])) == 0 &&
            jniRegisterNativeMethods(env, "android/view/SurfaceControl", surface, sizeof(surface) / sizeof(surface[0])) == 0 && !env->ExceptionCheck();
 }

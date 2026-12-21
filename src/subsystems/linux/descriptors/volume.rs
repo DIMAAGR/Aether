@@ -35,6 +35,42 @@ const GROUPS: [u32; 26] = [
     3001, 3002, 3003, 3005, 3006, 3007, 3009, 3010, 3011, 3012,
 ];
 const UMASK: u32 = 0o077;
+// Shared user, cache and shared app gids, as ProcessList.computeGidsForProcess.
+const EVERYBODY: u32 = 9997;
+
+/// Who acts on the volume: the DAC identity of the process and the MLS level
+/// SELinux gives the inodes it creates.
+struct Credentials {
+    uid: u32,
+    groups: Vec<u32>,
+    level: String,
+}
+
+impl Credentials {
+    fn system() -> Self {
+        Self {
+            uid: UID,
+            groups: GROUPS.to_vec(),
+            level: "s0".into(),
+        }
+    }
+
+    /// An app of user 0. Its primary gid is its uid.
+    fn app(uid: u32, level: &str) -> Self {
+        Self {
+            uid,
+            groups: vec![uid + 10000, uid + 40000, EVERYBODY],
+            level: level.into(),
+        }
+    }
+
+    fn member(&self, gid: u32) -> bool {
+        gid == self.uid || self.groups.contains(&gid)
+    }
+}
+
+/// Guest prefixes of an app volume and the private directory each names.
+type Scope = Vec<(Vec<u8>, File)>;
 
 // SELinux classes and permission numbers minus one, as the reference selinuxfs.
 const FILE: u16 = 6;
@@ -102,6 +138,9 @@ pub(super) enum Backing {
 
 pub(super) struct Volume {
     root: File,
+    credentials: Credentials,
+    // Some for an app: only its own private directories are reachable.
+    scope: Option<Scope>,
     recovery: RefCell<recovery::Index>,
     apk_reader: bool,
     filesystem: [u8; 120],
@@ -197,9 +236,9 @@ impl Volume {
         // No DAC_OVERRIDE for artd. Require traversal/read as other.
         let shift = if self.apk_reader {
             0
-        } else if identity.uid == UID {
+        } else if identity.uid == self.credentials.uid {
             6
-        } else if identity.gid == UID || GROUPS.contains(&identity.gid) {
+        } else if self.credentials.member(identity.gid) {
             3
         } else {
             0
@@ -220,13 +259,21 @@ impl Volume {
 
     /// The directory that holds the last component of a path, and that name.
     fn parent<'a>(&self, path: &'a [u8]) -> Outcome<(Directory, &'a [u8])> {
-        let mut rest = path.strip_prefix(ROOT).ok_or(ENOENT)?;
+        let (root, mut rest) = match &self.scope {
+            Some(scope) => scope
+                .iter()
+                .find_map(|(prefix, root)| Some((root, scoped(path, prefix)?)))
+                .ok_or(ENOENT)?,
+            None => (&self.root, path.strip_prefix(ROOT).ok_or(ENOENT)?),
+        };
         while let Some(shorter) = rest.strip_suffix(b"/") {
             rest = shorter;
         }
-        let mut directory = self.enter(self.root.try_clone().map_err(host)?)?;
+        let mut directory = self.enter(root.try_clone().map_err(host)?)?;
         let (bind, target) = USER_BIND;
-        if let Some(inner) = rest.strip_prefix(bind) {
+        if self.scope.is_some() {
+            // The private directory is the root. Nothing above it is named.
+        } else if let Some(inner) = rest.strip_prefix(bind) {
             match inner {
                 b"" => rest = target,
                 [b'/', inner @ ..] => {
@@ -285,7 +332,7 @@ impl Volume {
     fn release(&self, parent: &Directory, found: &Found) -> Outcome<()> {
         self.change(parent, REMOVE_NAME)?;
         if parent.identity.mode & STICKY != 0
-            && ![parent.identity.uid, found.identity.uid].contains(&UID)
+            && ![parent.identity.uid, found.identity.uid].contains(&self.credentials.uid)
         {
             return Err(EPERM);
         }
@@ -293,22 +340,21 @@ impl Volume {
     }
 
     /// The identity of a new inode. SELinux keeps the type of the directory
-    /// and takes the level of the process, which is s0.
+    /// and takes the level of the process.
     fn newborn(&self, parent: &Directory, mode: u32, directory: bool) -> Identity {
         let inherited = parent.identity.mode & SETGID;
+        let credentials = &self.credentials;
+        let kind = parent.identity.label.splitn(4, ':').take(3);
         Identity {
-            uid: UID,
+            uid: credentials.uid,
             gid: if inherited != 0 {
                 parent.identity.gid
             } else {
-                UID
+                credentials.uid
             },
             mode: (mode & !UMASK & 0o1777) | if directory { inherited } else { 0 },
-            label: parent
-                .identity
-                .label
-                .splitn(5, ':')
-                .take(4)
+            label: kind
+                .chain([credentials.level.as_str()])
                 .collect::<Vec<_>>()
                 .join(":"),
         }
@@ -515,7 +561,7 @@ impl Volume {
     }
 
     fn may_set_attributes(&self, identity: &Identity, class: u16) -> Outcome<()> {
-        if identity.uid != UID {
+        if identity.uid != self.credentials.uid {
             return Err(EPERM);
         }
         self.require(&identity.label, class, SETATTR)
@@ -577,6 +623,72 @@ impl Volume {
 const APK_DATA: &str = "u:object_r:apk_data_file:s0";
 const APK_TEMP: &str = "u:object_r:apk_tmp_file:s0";
 
+// One name inside an APK directory, as libselinux's fts walk sees it:
+// base.apk and the native library tree NativeLibraryHelper creates, lib/<abi>
+// and the libraries extracted into it. Labels and policy still decide access.
+fn apk_tree_child(directory: &[u8], name: &[u8]) -> bool {
+    let plain = !name.is_empty()
+        && name.len() <= 255
+        && !matches!(name, b"." | b"..")
+        && !name.contains(&b'/')
+        && !name.contains(&0);
+    let parent = directory.rsplit(|b| *b == b'/').next().unwrap_or_default();
+    let grandparent = directory
+        .rsplitn(3, |b| *b == b'/')
+        .nth(1)
+        .unwrap_or_default();
+    plain
+        && match (grandparent, parent) {
+            (_, b"lib") => ABIS.contains(&name),
+            (b"lib", abi) if ABIS.contains(&abi) => name.ends_with(b".so"),
+            _ => name == b"base.apk" || name == b"lib",
+        }
+}
+
+// The class of a published package entry restoreconRecursive may relabel:
+// the package directory, base.apk and the native library tree.
+fn published_apk_entry(path: &[u8]) -> Option<u16> {
+    if package_directory(path) {
+        return Some(DIRECTORY);
+    }
+    let (directory, name) = split_last(path)?;
+    if package_directory(directory) {
+        return match name {
+            b"base.apk" => Some(FILE),
+            b"lib" => Some(DIRECTORY),
+            _ => None,
+        };
+    }
+    let lib_of_package = |p: &[u8]| p.strip_suffix(b"/lib").is_some_and(package_directory);
+    if lib_of_package(directory) {
+        return apk_tree_child(directory, name).then_some(DIRECTORY);
+    }
+    let (lib, _) = split_last(directory)?;
+    (lib_of_package(lib) && apk_tree_child(directory, name)).then_some(FILE)
+}
+
+fn split_last(path: &[u8]) -> Option<(&[u8], &[u8])> {
+    let slash = path.iter().rposition(|b| *b == b'/')?;
+    Some((&path[..slash], &path[slash + 1..]))
+}
+
+// The ABI directories NativeLibraryHelper may create under lib/.
+const ABIS: [&[u8]; 4] = [b"arm64", b"arm", b"x86_64", b"x86"];
+
+// The external storage mount points of Android 15 init.rc. The guest mounts
+// no external volume (vold lists none), so nothing exists below them.
+fn external_storage(path: &[u8]) -> bool {
+    [b"/sdcard".as_slice(), b"/storage", b"/mnt/user"]
+        .iter()
+        .any(|root| {
+            path.strip_prefix(*root)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/"))
+        })
+        && !path[1..]
+            .split(|b| *b == b'/')
+            .any(|part| matches!(part, b"" | b"." | b".."))
+}
+
 // Android 15 PackageManagerServiceUtils.getNextCodePath uses two independent
 // 16-byte URL-safe base64 suffixes. Names restrict scope, never grant access.
 fn package_directory(path: &[u8]) -> bool {
@@ -598,6 +710,12 @@ fn package_directory(path: &[u8]) -> bool {
         && package.len() > 25
         && package[package.len() - 25] == b'-'
         && suffix(&package[package.len() - 24..])
+}
+
+// What follows a scope prefix, if the path lies strictly below it.
+fn scoped<'a>(path: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
+    let rest = path.strip_prefix(prefix)?.strip_prefix(b"/")?;
+    (!rest.iter().all(|b| *b == b'/')).then_some(rest)
 }
 
 fn is_root(path: &[u8]) -> bool {
@@ -695,6 +813,13 @@ impl Descriptors {
         Ok(())
     }
 
+    /// The whole /data volume, not an app's private directories.
+    pub(super) fn has_data_volume(&self) -> bool {
+        self.volume
+            .as_ref()
+            .is_some_and(|volume| volume.scope.is_none())
+    }
+
     /// Admit system_server or restrict the artd endpoint to published code.
     pub(in crate::subsystems::linux) fn grant_volume(&mut self, root: File) -> io::Result<()> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
@@ -719,6 +844,91 @@ impl Descriptors {
             crate::platforms::memory::file::lock_exclusive(std::os::fd::AsFd::as_fd(&root))?;
         }
         self.attach_volume(root, filesystem, policy, apk_reader)
+    }
+
+    /// The credential and device private directories of the admitted app,
+    /// under its own uid, groups and MLS level. No other path of /data
+    /// becomes reachable through them, and the policy still decides.
+    pub(in crate::subsystems::linux) fn grant_app_data(
+        &mut self,
+        credential: File,
+        device: File,
+        filesystem: [u8; 120],
+    ) -> io::Result<()> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let domain = self
+            .binder_domain()
+            .filter(|domain| domain.is_activity_probe())
+            .ok_or_else(denied)?;
+        let package = domain.probe_package().ok_or_else(denied)?;
+        let uid = domain.uid();
+        let level = domain
+            .security_context()
+            .splitn(4, ':')
+            .nth(3)
+            .ok_or_else(denied)?;
+        let label = format!("u:object_r:app_data_file:{level}");
+        for directory in [&credential, &device] {
+            let metadata = directory.metadata()?;
+            let id = Identity::of(directory)?;
+            if !metadata.is_dir()
+                || metadata.mode() & 0o7777 != 0o700
+                || (id.uid, id.gid, id.mode) != (uid, uid, 0o700)
+                || id.label != label
+            {
+                return Err(denied());
+            }
+        }
+        domain.require_initial_access(&label, DIRECTORY, SEARCH | GETATTR | WRITE | ADD_NAME)?;
+        let credentials = Credentials::app(uid, level);
+        let policy: Policy = Box::new(move |label, class| {
+            let tid = crate::subsystems::linux::threads::tid()
+                .map_err(|_| io::ErrorKind::PermissionDenied)?;
+            domain.access_vector(tid, label, class)
+        });
+        self.attach_app_volume(credential, device, package, credentials, filesystem, policy)
+    }
+
+    #[cfg(test)]
+    pub(super) fn attach_test_app_volume(
+        &mut self,
+        credential: File,
+        device: File,
+        package: &str,
+        rights: u32,
+    ) {
+        let credentials = Credentials::app(10009, "s0:c9,c256,c512,c768");
+        let policy: Policy = Box::new(move |_, _| Ok(rights));
+        self.attach_app_volume(credential, device, package, credentials, [0; 120], policy)
+            .unwrap();
+    }
+
+    // The credential directory answers for both of its Android names.
+    fn attach_app_volume(
+        &mut self,
+        credential: File,
+        device: File,
+        package: &str,
+        credentials: Credentials,
+        filesystem: [u8; 120],
+        policy: Policy,
+    ) -> io::Result<()> {
+        let scope = vec![
+            (
+                format!("/data/user/0/{package}").into_bytes(),
+                credential.try_clone()?,
+            ),
+            (
+                format!("/data/data/{package}").into_bytes(),
+                credential.try_clone()?,
+            ),
+            (format!("/data/user_de/0/{package}").into_bytes(), device),
+        ];
+        self.attach_volume(credential, filesystem, policy, false)?;
+        let volume = self.volume.as_mut().expect("attached app volume");
+        volume.credentials = credentials;
+        volume.scope = Some(scope);
+        Ok(())
     }
 
     #[cfg(test)]
@@ -747,6 +957,8 @@ impl Descriptors {
         Identity::of(&root)?;
         self.volume = Some(Volume {
             root,
+            credentials: Credentials::system(),
+            scope: None,
             recovery: RefCell::default(),
             apk_reader,
             filesystem,
@@ -785,6 +997,14 @@ impl Descriptors {
             return Ok(None);
         };
         if self.has_path(path) || self.private_child(path).is_some() {
+            return Ok(None);
+        }
+        // An app volume answers only below its own private directories.
+        if let Some(scope) = &volume.scope
+            && !scope
+                .iter()
+                .any(|(prefix, _)| scoped(path, prefix).is_some())
+        {
             return Ok(None);
         }
         if path.split(|byte| *byte == b'/').any(|part| part == b"..") {
@@ -951,6 +1171,18 @@ impl Descriptors {
         {
             return Ok(Some(EACCES));
         }
+        // Linux answers a mkdirat below an absent mount point with ENOENT.
+        // ContextImpl.ensureExternalDirsExistOrFilter then reports the app's
+        // external directory as unavailable, as on a device without that
+        // volume. No host path is consulted.
+        if external_storage(path) && !self.has_path(path) {
+            return Ok(Some(-errno::ENOENT));
+        }
+        // File.mkdirs climbs to the root after that failure; the root
+        // always exists.
+        if path == b"/" {
+            return Ok(Some(-17)); // EEXIST
+        }
         Ok(self
             .volume_at(path)?
             .map(|volume| settle(volume.make_directory(path, mode))))
@@ -966,7 +1198,7 @@ impl Descriptors {
         let Some(descriptor) = self.opened.get(&fd) else {
             return Ok(Err(EBADF));
         };
-        if !descriptor.name.starts_with(b"/data/app/") || name != b"base.apk" {
+        if !descriptor.name.starts_with(b"/data/app/") || !apk_tree_child(&descriptor.name, name) {
             return Err(Pending("relative stat outside APK directory"));
         }
         Ok((|| {
@@ -979,8 +1211,10 @@ impl Descriptors {
                 return Err(EACCES);
             }
             let found = volume.find(&directory, name)?;
-            if !found.entry.metadata.is_file()
-                || found.entry.metadata.nlink() != 1
+            let metadata = &found.entry.metadata;
+            if !(metadata.is_file() && metadata.nlink() == 1
+                || metadata.is_dir() && name == b"lib"
+                || metadata.is_dir() && descriptor.name.ends_with(b"/lib"))
                 || found.identity.uid != UID
                 || !matches!(found.identity.label.as_str(), APK_DATA | APK_TEMP)
             {
@@ -1001,15 +1235,10 @@ impl Descriptors {
             .strip_prefix(b"/data/app/vmdl")
             .and_then(|s| s.strip_suffix(b".tmp"))
             .is_some_and(|s| !s.is_empty() && s.iter().all(u8::is_ascii_digit));
-        let base = path.strip_suffix(b"/base.apk");
         let (source, target, class) = if stage {
             (APK_DATA, APK_TEMP, DIRECTORY)
-        } else if package_directory(base.unwrap_or(path)) {
-            (
-                APK_TEMP,
-                APK_DATA,
-                if base.is_some() { FILE } else { DIRECTORY },
-            )
+        } else if let Some(class) = published_apk_entry(path) {
+            (APK_TEMP, APK_DATA, class)
         } else {
             return Ok(EACCES);
         };
@@ -1234,14 +1463,26 @@ impl Descriptors {
         };
         let write = || {
             let mut file = &*resource.file;
-            let at = match offset {
-                Some(offset) => offset,
-                None => file.stream_position().map_err(host)?,
+            let append = self.opened[&fd].status_flags & O_APPEND != 0;
+            let at = match (append, offset) {
+                (true, _) => file.metadata().map_err(host)?.len(),
+                (false, Some(offset)) => offset,
+                (false, None) => file.stream_position().map_err(host)?,
             };
             if at.saturating_add(bytes.len() as u64) > MAX_FILE_SIZE {
                 return Err(EFBIG);
             }
             let written = match offset {
+                // Linux pwrite64 on O_APPEND appends without moving the
+                // shared cursor. Darwin pwrite honors its explicit offset.
+                // Keep the host append atomic. FILES excludes concurrent use
+                // of this private open description, including guest dup aliases.
+                Some(_) if append => {
+                    let saved = file.stream_position().map_err(host)?;
+                    let n = file.write(bytes).map_err(host)?;
+                    file.seek(io::SeekFrom::Start(saved)).map_err(host)?;
+                    Ok(n)
+                }
                 Some(offset) => file.write_at(bytes, offset),
                 None => file.write(bytes),
             };
@@ -1427,4 +1668,74 @@ pub(super) fn listed(file: &File, listing: &Listing) -> Result<Vec<(Vec<u8>, boo
         *listing = Some(names);
     }
     Ok(listing.clone().unwrap_or_default())
+}
+
+#[cfg(test)]
+mod apk_tree_tests {
+    use super::*;
+
+    #[test]
+    fn apk_tree_admits_only_the_native_library_layout() {
+        let package: &[u8] =
+            b"/data/app/~~AAAAAAAAAAAAAAAAAAAAAA==/dev.example.app-BBBBBBBBBBBBBBBBBBBBBB==";
+        let join = |rest: &[u8]| [package, rest].concat();
+        assert_eq!(published_apk_entry(package), Some(DIRECTORY));
+        assert_eq!(published_apk_entry(&join(b"/base.apk")), Some(FILE));
+        assert_eq!(published_apk_entry(&join(b"/lib")), Some(DIRECTORY));
+        assert_eq!(published_apk_entry(&join(b"/lib/arm64")), Some(DIRECTORY));
+        assert_eq!(
+            published_apk_entry(&join(b"/lib/arm64/libx.so")),
+            Some(FILE)
+        );
+        for other in [
+            b"/oat".as_slice(),
+            b"/lib/mips",
+            b"/lib/arm64/libx.txt",
+            b"/lib/arm64/sub/libx.so",
+            b"/other.apk",
+        ] {
+            assert_eq!(published_apk_entry(&join(other)), None);
+        }
+        assert!(apk_tree_child(b"/data/app/vmdl1.tmp", b"lib"));
+        assert!(apk_tree_child(b"/data/app/vmdl1.tmp/lib", b"arm64"));
+        assert!(apk_tree_child(b"/data/app/vmdl1.tmp/lib/arm64", b"liba.so"));
+        for (directory, name) in [
+            (b"/data/app/vmdl1.tmp".as_slice(), b"oat".as_slice()),
+            (b"/data/app/vmdl1.tmp/lib", b".."),
+            (b"/data/app/vmdl1.tmp/lib/arm64", b"a/b.so"),
+            (b"/data/app/vmdl1.tmp/lib/arm64", b"liba"),
+        ] {
+            assert!(!apk_tree_child(directory, name));
+        }
+    }
+}
+
+#[cfg(test)]
+mod external_storage_tests {
+    use super::external_storage;
+
+    #[test]
+    fn only_canonical_paths_below_the_external_mount_points_are_absent() {
+        for path in [
+            b"/sdcard".as_slice(),
+            b"/sdcard/Android/data/org.example/files",
+            b"/storage/emulated/0",
+            b"/mnt/user/0",
+        ] {
+            assert!(external_storage(path), "{}", String::from_utf8_lossy(path));
+        }
+        for path in [
+            b"/".as_slice(),
+            b"/sdcardx",
+            b"/storagex/a",
+            b"/data/system",
+            b"/sdcard/../data/system",
+            b"/sdcard/./a",
+            b"/sdcard//a",
+            b"/storage/",
+            b"/mnt/media_rw",
+        ] {
+            assert!(!external_storage(path), "{}", String::from_utf8_lossy(path));
+        }
+    }
 }

@@ -9,16 +9,20 @@ use super::axml::{self, Attribute, Event, Value};
 const ANDROID_NS: &str = "http://schemas.android.com/apk/res/android";
 const MAX_DEPTH: usize = 64;
 
-const ACTION_MAIN: &str = "android.intent.action.MAIN";
-const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
+pub(crate) const ACTION_MAIN: &str = "android.intent.action.MAIN";
+pub(crate) const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
 
 /// Atributos `android:` usados aqui, com seus identificadores de recurso.
 #[derive(Clone, Copy)]
-struct AndroidAttr {
-    name: &'static str,
-    id: u32,
+pub(super) struct AndroidAttr {
+    pub(super) name: &'static str,
+    pub(super) id: u32,
 }
 
+pub(super) const DIRECT_BOOT_AWARE: AndroidAttr = AndroidAttr {
+    name: "directBootAware",
+    id: 0x0101_0505,
+};
 const NAME: AndroidAttr = AndroidAttr {
     name: "name",
     id: 0x0101_0003,
@@ -39,6 +43,27 @@ const TARGET_SDK: AndroidAttr = AndroidAttr {
     name: "targetSdkVersion",
     id: 0x0101_0270,
 };
+// Identificadores públicos conferidos no framework-res do Android 15.
+const SHARED_USER_ID: AndroidAttr = AndroidAttr {
+    name: "sharedUserId",
+    id: 0x0101_000b,
+};
+pub(super) const EXPORTED: AndroidAttr = AndroidAttr {
+    name: "exported",
+    id: 0x0101_0010,
+};
+const ENABLED: AndroidAttr = AndroidAttr {
+    name: "enabled",
+    id: 0x0101_000e,
+};
+const PROCESS: AndroidAttr = AndroidAttr {
+    name: "process",
+    id: 0x0101_0011,
+};
+pub(super) const TARGET_ACTIVITY: AndroidAttr = AndroidAttr {
+    name: "targetActivity",
+    id: 0x0101_0202,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Manifest {
@@ -48,28 +73,160 @@ pub struct Manifest {
     /// Número da API ou codinome de prévia.
     pub min_sdk: Option<String>,
     pub target_sdk: Option<String>,
-    /// Nome completo da primeira Activity com `MAIN` e `LAUNCHER`.
+    /// Nome completo da primeira Activity ou alias habilitado com `MAIN` e
+    /// `LAUNCHER`. Componentes com `android:enabled="false"` não são
+    /// resolvidos pelo PackageManager.
     pub launcher_activity: Option<String>,
     /// Quantidade de `<activity>` e `<activity-alias>` declaradas.
     pub activities: usize,
     /// Fully qualified Activity and alias declarations. Resolution and launch
     /// authorization depend on the session and are outside static inspection.
     pub activity_declarations: Vec<ActivityDeclaration>,
+    /// Nomes de `<uses-permission>`, na ordem do manifesto.
+    pub permissions: Vec<String>,
+    pub shared_user_id: Option<String>,
+    /// Valores de `android:process` na aplicação e nos componentes.
+    pub processes: Vec<String>,
+    pub services: usize,
+    pub providers: usize,
+    pub receivers: usize,
+    /// Raw attributes that become `ApplicationInfo` (AET-169 G6).
+    pub(super) declared: Declared,
 }
+
+/// Raw attributes of the elements the r1 `ParsingPackageUtils` turns into
+/// `ApplicationInfo`, kept as declared so the package authority applies the
+/// r1 defaults itself. Elements that change an answer but are not modelled
+/// yet are named in `unmodelled`, so a derivation refuses them instead of
+/// answering as if they were absent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Declared {
+    pub(super) manifest: Vec<Attribute>,
+    pub(super) application: Option<Vec<Attribute>>,
+    /// Only an unambiguous, direct launcher with a plain MAIN/LAUNCHER
+    /// filter. Inventory still records the first candidate in other cases.
+    pub(super) launcher: Option<Vec<Attribute>>,
+    /// Export policy belongs to the alias, theme and launch policy to
+    /// its earlier, direct target. Keep only the selected pair.
+    pub(super) launcher_alias: Option<(Vec<Attribute>, Vec<Attribute>)>,
+    /// Direct activities by declaration index. Explicit resolution only.
+    pub(super) explicit_activities: Vec<(usize, Vec<Attribute>)>,
+    /// The last `<supports-screens>`: r1 overwrites on each one.
+    pub(super) supports_screens: Option<Vec<Attribute>>,
+    /// Every `<profileable>` under `<application>`; r1 combines them.
+    pub(super) profileable: Vec<Vec<Attribute>>,
+    /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
+    /// answers depend on it.
+    pub(super) application_metadata: bool,
+    pub(super) has_migration: bool,
+    pub(super) has_library_process_or_property: bool,
+    pub(super) auto_verify: bool,
+    pub(super) permission_tree: bool,
+    pub(super) partially_direct_boot_aware: bool,
+    pub(super) component_properties: bool,
+    pub(super) provider_filter: bool,
+    /// Only unambiguous literal names. Missing entries prevent a negative lookup.
+    pub(super) service_names: Vec<String>,
+    /// Only a single provider with leaf metadata can be projected.
+    pub(super) private_provider: Option<ProviderDeclaration>,
+    /// `<uses-permission>`, `<uses-permission-sdk-23>` and
+    /// `<uses-permission-sdk-m>`, in manifest order, with the tag.
+    pub(super) uses_permissions: Vec<(String, Vec<Attribute>)>,
+    /// `<permission>` declarations.
+    pub(super) permissions: Vec<Vec<Attribute>>,
+    pub(super) unmodelled: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ProviderDeclaration {
+    pub(super) attributes: Vec<Attribute>,
+    pub(super) metadata: Vec<Vec<Attribute>>,
+}
+
+/// `<manifest>` and `<application>` children that would change a package
+/// answer and have no model here yet.
+const UNMODELLED: &[(&str, &str)] = &[
+    ("manifest", "uses-split"),
+    ("manifest", "uses-sdk-library"),
+    ("application", "uses-native-library"),
+    ("application", "uses-static-library"),
+    ("application", "uses-sdk-library"),
+    ("application", "static-library"),
+    ("application", "sdk-library"),
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActivityDeclaration {
     pub name: String,
     pub is_alias: bool,
+    /// Falso só para `android:enabled="false"` literal.
+    pub enabled: bool,
+    /// Activity alvo de um alias, com nome completo.
+    pub target_activity: Option<String>,
 }
 
 pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
+    parse_as(bytes, false, None)
+}
+
+/// The `framework-res.apk` manifest: the one package whose name, `android`,
+/// has no separator. r1 `ParsingPackageUtils.parseBaseApk` exempts exactly
+/// that name; an admitted app never gets this exemption.
+#[cfg(any(test, feature = "keystore"))]
+pub(super) fn parse_platform(bytes: &[u8]) -> Result<Manifest, String> {
+    let manifest = parse_as(bytes, true, None)?;
+    if manifest.package != "android" {
+        return Err(format!(
+            "`{}` is not the platform package",
+            manifest.package
+        ));
+    }
+    Ok(manifest)
+}
+
+/// Capture the single provider only for the image package that needs it.
+pub(super) fn with_provider(bytes: &[u8]) -> Result<(Manifest, Vec<Attribute>), String> {
+    let mut provider = Vec::new();
+    let manifest = parse_as(bytes, false, Some(&mut provider))?;
+    if manifest.providers != 1 {
+        return Err("esperado um único provedor".into());
+    }
+    Ok((manifest, provider))
+}
+
+/// Only earlier plain activities are eligible. The package authority
+/// checks uniqueness against the complete inventory before use.
+fn alias_pair(
+    package: Option<&str>,
+    alias: Option<&[Attribute]>,
+    targets: &[&[Attribute]],
+) -> Option<(Vec<Attribute>, Vec<Attribute>)> {
+    let package = package?;
+    let alias = alias?;
+    let name = qualify(package, &string(alias, TARGET_ACTIVITY)?);
+    let target = targets.iter().find(
+        |attrs| matches!(find(attrs, NAME), Some(Value::Str(raw)) if qualify(package,raw) == name),
+    )?;
+    Some((alias.to_vec(), target.to_vec()))
+}
+
+fn parse_as(
+    bytes: &[u8],
+    platform: bool,
+    mut provider: Option<&mut Vec<Attribute>>,
+) -> Result<Manifest, String> {
+    let capture_provider = provider.is_some();
     let events = axml::parse(bytes)?;
     let mut manifest = Manifest::default();
     let mut package = None;
     let mut stack: Vec<String> = Vec::new();
     let mut activity: Option<ActivityDeclaration> = None;
     let mut activity_is_launcher = false;
+    let mut launcher_attrs = None;
+    let mut explicit_attrs = None;
+    // Borrow candidates from the parsed AXML only until launcher selection.
+    let mut targets: Vec<&[Attribute]> = Vec::new();
+    let mut seen_filter = false;
     let mut filter = (false, false);
 
     for event in &events {
@@ -79,11 +236,193 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                     return Err(format!("XML com mais de {MAX_DEPTH} níveis"));
                 }
                 let parent = stack.last().map(String::as_str);
+                // ParsedMainComponentUtils reads this on each concrete component.
+                // An alias uses NOT_SET and cannot independently set the bit.
+                if stack.len() == 2
+                    && parent == Some("application")
+                    && matches!(
+                        name.as_str(),
+                        "activity" | "receiver" | "service" | "provider"
+                    )
+                {
+                    match find(attributes, DIRECT_BOOT_AWARE) {
+                        Some(Value::Bool(value)) => {
+                            manifest.declared.partially_direct_boot_aware |= value
+                        }
+                        Some(Value::Int(value)) => {
+                            manifest.declared.partially_direct_boot_aware |= *value != 0
+                        }
+                        Some(_) => manifest
+                            .declared
+                            .unmodelled
+                            .push(format!("<{name}> android:directBootAware")),
+                        None => {}
+                    }
+                }
+                if stack.get(2).is_some_and(|s| s == "provider") && !capture_provider {
+                    if stack.len() == 3 && name == "intent-filter" {
+                        manifest.declared.provider_filter = true;
+                    }
+                    if stack.len() == 3 && name == "meta-data" {
+                        if let Some(declaration) = &mut manifest.declared.private_provider {
+                            declaration.metadata.push(attributes.clone());
+                        }
+                    } else {
+                        manifest.declared.private_provider = None;
+                    }
+                }
+                if activity.is_some() {
+                    // A simple intent filter does not change ActivityInfo for
+                    // an explicit component. No URI matching or implicit routing.
+                    let simple = match (stack.len(), parent, name.as_str()) {
+                        (3, Some("activity"), "intent-filter") => {
+                            !seen_filter && attributes.is_empty()
+                        }
+                        (4, Some("intent-filter"), "action" | "category") => {
+                            attributes.len() == 1 && string(attributes, NAME).is_some()
+                        }
+                        _ => false,
+                    };
+                    if !simple {
+                        explicit_attrs = None;
+                    }
+                    let plain = match (stack.len(), parent, name.as_str()) {
+                        (3, Some("activity" | "activity-alias"), "intent-filter")
+                            if !seen_filter =>
+                        {
+                            seen_filter = true;
+                            attributes.is_empty()
+                        }
+                        (4, Some("intent-filter"), "action") => {
+                            attributes.len() == 1
+                                && string(attributes, NAME).as_deref() == Some(ACTION_MAIN)
+                        }
+                        (4, Some("intent-filter"), "category") => {
+                            attributes.len() == 1
+                                && string(attributes, NAME).as_deref() == Some(CATEGORY_LAUNCHER)
+                        }
+                        _ => false,
+                    };
+                    if !plain {
+                        launcher_attrs = None;
+                    }
+                }
                 match (parent, name.as_str()) {
                     (None, "manifest") => {
+                        manifest.declared.manifest = attributes.clone();
                         package = plain(attributes, "package");
                         manifest.version_code = int(attributes, VERSION_CODE);
                         manifest.version_name = string(attributes, VERSION_NAME);
+                        manifest.shared_user_id = string(attributes, SHARED_USER_ID);
+                    }
+                    (Some("manifest"), "uses-permission") => {
+                        if let Some(permission) = string(attributes, NAME) {
+                            manifest.permissions.push(permission);
+                        }
+                        manifest
+                            .declared
+                            .uses_permissions
+                            .push((name.clone(), attributes.clone()));
+                    }
+                    (Some("manifest"), "uses-permission-sdk-23" | "uses-permission-sdk-m") => {
+                        manifest
+                            .declared
+                            .uses_permissions
+                            .push((name.clone(), attributes.clone()));
+                    }
+                    (Some("manifest"), "original-package" | "adopt-permissions")
+                        if stack.len() == 1 =>
+                    {
+                        manifest.declared.has_migration = true;
+                    }
+                    (Some("manifest"), "permission-tree") => {
+                        manifest.declared.permission_tree = true;
+                    }
+                    (Some("manifest"), "permission") => {
+                        manifest.declared.permissions.push(attributes.clone());
+                    }
+                    (
+                        Some(
+                            "uses-permission" | "uses-permission-sdk-23" | "uses-permission-sdk-m",
+                        ),
+                        child,
+                    ) if stack.len() == 2 => {
+                        manifest
+                            .declared
+                            .unmodelled
+                            .push(format!("<uses-permission>/<{child}>"));
+                    }
+                    (
+                        Some("service" | "provider" | "activity" | "activity-alias" | "receiver"),
+                        "property",
+                    ) if stack.len() == 3 => {
+                        manifest.declared.component_properties = true;
+                    }
+                    (Some("manifest"), "application") => {
+                        if manifest.declared.application.is_some() {
+                            return Err("mais de um <application>".into());
+                        }
+                        manifest.declared.application = Some(attributes.clone());
+                        manifest.processes.extend(string(attributes, PROCESS));
+                    }
+                    (Some("manifest"), "supports-screens") => {
+                        manifest.declared.supports_screens = Some(attributes.clone());
+                    }
+                    (Some("application"), "meta-data") if stack.len() == 2 => {
+                        manifest.declared.application_metadata = true;
+                    }
+                    (
+                        Some("application"),
+                        "property" | "uses-library" | "library" | "processes",
+                    ) if stack.len() == 2 => {
+                        manifest.declared.has_library_process_or_property = true;
+                    }
+                    (Some("application"), "profileable") if stack.len() == 2 => {
+                        manifest.declared.profileable.push(attributes.clone());
+                    }
+                    (Some(parent @ ("manifest" | "application")), child)
+                        if stack.len() == 1 + usize::from(parent == "application")
+                            && UNMODELLED.contains(&(parent, child)) =>
+                    {
+                        manifest
+                            .declared
+                            .unmodelled
+                            .push(format!("<{parent}>/<{child}>"));
+                    }
+                    (Some("application"), "service" | "provider" | "receiver")
+                        if stack.len() == 2 =>
+                    {
+                        manifest.processes.extend(string(attributes, PROCESS));
+                        match name.as_str() {
+                            "service" => {
+                                manifest.services += 1;
+                                let mut names = attributes
+                                    .iter()
+                                    .filter_map(|a| find(std::slice::from_ref(a), NAME));
+                                if let (Some(Value::Str(name)), None) = (names.next(), names.next())
+                                    && !name.is_empty()
+                                {
+                                    manifest.declared.service_names.push(name.clone());
+                                }
+                            }
+                            "provider" => {
+                                manifest.providers += 1;
+                                if !capture_provider {
+                                    manifest.declared.private_provider = (manifest.providers == 1)
+                                        .then(|| ProviderDeclaration {
+                                            attributes: attributes.clone(),
+                                            metadata: Vec::new(),
+                                        });
+                                }
+                                if let Some(out) = provider.take() {
+                                    out.clone_from(attributes);
+                                }
+                            }
+                            _ => manifest.receivers += 1,
+                        }
+                    }
+                    (Some("provider"), _) if capture_provider && stack.len() == 3 => {
+                        return Err("filho de provider não suportado".into());
                     }
                     (None, other) => return Err(format!("raiz `{other}`; esperado `manifest`")),
                     (Some("manifest"), "uses-sdk") => {
@@ -93,13 +432,27 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                     (Some("application"), "activity" | "activity-alias") if stack.len() == 2 => {
                         let name_attr = string(attributes, NAME)
                             .ok_or_else(|| format!("<{name}> sem android:name"))?;
+                        manifest.processes.extend(string(attributes, PROCESS));
                         activity = Some(ActivityDeclaration {
                             name: name_attr,
                             is_alias: name == "activity-alias",
+                            enabled: !matches!(find(attributes, ENABLED), Some(Value::Bool(false))),
+                            target_activity: string(attributes, TARGET_ACTIVITY),
                         });
                         activity_is_launcher = false;
+                        launcher_attrs = Some(attributes);
+                        explicit_attrs = Some(attributes);
+                        seen_filter = false;
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
+                        let auto = AndroidAttr {
+                            name: "autoVerify",
+                            id: 0x0101_04ee,
+                        };
+                        manifest.declared.auto_verify |= !matches!(
+                            find(attributes, auto),
+                            None | Some(Value::Bool(false) | Value::Int(0))
+                        );
                         filter = (false, false)
                     }
                     (Some("intent-filter"), "action") if stack.len() == 4 => {
@@ -122,8 +475,39 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
                     }
                     "activity" | "activity-alias" if stack.len() == 2 => {
                         if let Some(declaration) = activity.take() {
-                            if activity_is_launcher && manifest.launcher_activity.is_none() {
-                                manifest.launcher_activity = Some(declaration.name.clone());
+                            if activity_is_launcher && declaration.enabled {
+                                if manifest.launcher_activity.is_none() {
+                                    manifest.launcher_activity = Some(declaration.name.clone());
+                                    if declaration.is_alias {
+                                        manifest.declared.launcher_alias = alias_pair(
+                                            package.as_deref(),
+                                            launcher_attrs.map(Vec::as_slice),
+                                            &targets,
+                                        );
+                                    } else {
+                                        manifest.declared.launcher = launcher_attrs.cloned();
+                                    }
+                                } else {
+                                    manifest.declared.launcher = None;
+                                    manifest.declared.launcher_alias = None;
+                                }
+                            }
+                            if !declaration.is_alias
+                                && !activity_is_launcher
+                                && let Some(attrs) = explicit_attrs
+                                && matches!(find(attrs, EXPORTED), Some(Value::Bool(_)))
+                            {
+                                manifest
+                                    .declared
+                                    .explicit_activities
+                                    .push((manifest.activity_declarations.len(), attrs.clone()));
+                            }
+                            if !declaration.is_alias
+                                && !seen_filter
+                                && let Some(attrs) = launcher_attrs
+                                && manifest.launcher_activity.is_none()
+                            {
+                                targets.push(attrs);
                             }
                             manifest.activity_declarations.push(declaration);
                         }
@@ -138,20 +522,95 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Manifest, String> {
     }
 
     manifest.package = package.ok_or("manifesto sem atributo `package`")?;
-    if !is_package_name(&manifest.package) {
+    if !(platform && manifest.package == "android") && !is_package_name(&manifest.package) {
         return Err(format!("nome de pacote inválido `{}`", manifest.package));
     }
     manifest.launcher_activity = manifest
         .launcher_activity
         .map(|name| qualify(&manifest.package, &name));
+    for service in &mut manifest.declared.service_names {
+        *service = qualify(&manifest.package, service);
+    }
     for activity in &mut manifest.activity_declarations {
         activity.name = qualify(&manifest.package, &activity.name);
+        activity.target_activity = activity
+            .target_activity
+            .take()
+            .map(|name| qualify(&manifest.package, &name));
     }
     manifest.activities = manifest.activity_declarations.len();
     Ok(manifest)
 }
 
-/// Atributo sem namespace (`package`).
+/// Offline review of the pinned image, including service intent actions.
+#[cfg(all(test, feature = "keystore"))]
+pub(crate) fn review_product_apk(
+    apk: &[u8],
+    service_actions: &mut Vec<(String, String)>,
+    properties: &mut Vec<String>,
+    provider_actions: &mut Vec<String>,
+) -> Result<String, String> {
+    let xml = super::inspection::manifest_xml(apk).map_err(|e| e.message)?;
+    let mut package = None;
+    let mut stack = Vec::new();
+    for event in axml::parse(&xml)? {
+        match event {
+            Event::Start { name, attributes } => {
+                match name.as_str() {
+                    "manifest" => package = plain(&attributes, "package"),
+                    // The fixed list profile assumes the r1 default of
+                    // profileable=true. Refuse resource indirection too.
+                    "profileable"
+                        if !matches!(
+                            find(&attributes, ENABLED),
+                            None | Some(Value::Bool(true))
+                        ) =>
+                    {
+                        return Err("system package overrides profileable".into());
+                    }
+                    "action"
+                        if stack == ["manifest", "application", "provider", "intent-filter"] =>
+                    {
+                        provider_actions
+                            .push(string(&attributes, NAME).ok_or("unknown provider action")?);
+                    }
+                    "property" => {
+                        properties.push(string(&attributes, NAME).ok_or("missing property name")?)
+                    }
+                    "action"
+                        if stack == ["manifest", "application", "service", "intent-filter"] =>
+                    {
+                        service_actions.push((
+                            package.clone().ok_or("missing package")?,
+                            string(&attributes, NAME).ok_or("unknown service action")?,
+                        ));
+                    }
+                    _ => {}
+                }
+                stack.push(name);
+            }
+            Event::End { name } => {
+                if stack.pop() != Some(name) {
+                    return Err("unbalanced element".into());
+                }
+            }
+        }
+    }
+    if !stack.is_empty() {
+        return Err("incomplete package".into());
+    }
+    package.ok_or_else(|| "missing package".into())
+}
+
+/// AconfigFlags.skipCurrentElement uses the qualified attribute name,
+/// independently of the resource map. The pinned product projects none of
+/// the four partition flag tables, so even a negated flag is unknown.
+pub(super) fn unknown_feature_flag(attributes: &[Attribute]) -> bool {
+    attributes
+        .iter()
+        .any(|a| a.namespace.as_deref() == Some(ANDROID_NS) && a.name == "featureFlag")
+}
+
 fn plain(attributes: &[Attribute], name: &str) -> Option<String> {
     attributes
         .iter()
@@ -162,7 +621,7 @@ fn plain(attributes: &[Attribute], name: &str) -> Option<String> {
         })
 }
 
-fn find(attributes: &[Attribute], attr: AndroidAttr) -> Option<&Value> {
+pub(super) fn find(attributes: &[Attribute], attr: AndroidAttr) -> Option<&Value> {
     attributes
         .iter()
         .find(|a| match a.resource_id {
@@ -206,7 +665,7 @@ fn qualify(package: &str, name: &str) -> String {
 }
 
 /// Pelo menos dois segmentos Java, cada um começando por letra.
-fn is_package_name(name: &str) -> bool {
+pub(super) fn is_package_name(name: &str) -> bool {
     let segments: Vec<&str> = name.split('.').collect();
     segments.len() >= 2
         && segments.iter().all(|s| {
@@ -225,6 +684,593 @@ mod tests {
         assert_eq!(qualify("dev.app", ".Main"), "dev.app.Main");
         assert_eq!(qualify("dev.app", "Main"), "dev.app.Main");
         assert_eq!(qualify("dev.app", "other.pkg.Main"), "other.pkg.Main");
+    }
+
+    enum V {
+        S(&'static str),
+        B(bool),
+        R(u32),
+        I(u32),
+    }
+
+    // A tree element: name, android: attributes, children.
+    struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
+
+    const IDS: [(&str, u32); 15] = [
+        ("theme", 0x0101_0000),
+        ("label", 0x0101_0001),
+        ("configChanges", 0x0101_001f),
+        ("parentActivityName", 0x0101_03a7),
+        ("icon", 0x0101_0002),
+        ("exported", 0x0101_0010),
+        ("name", 0x0101_0003),
+        ("sharedUserId", 0x0101_000b),
+        ("enabled", 0x0101_000e),
+        ("process", 0x0101_0011),
+        ("targetActivity", 0x0101_0202),
+        ("versionCode", 0x0101_021b),
+        ("authorities", 0x0101_0018),
+        ("value", 0x0101_0024),
+        ("package", 0),
+    ];
+
+    // The attribute names of IDS lead the pool, so the resource map resolves
+    // them by identifier, as aapt2 emits.
+    fn compile(root: &E, package: &str) -> Vec<u8> {
+        fn chunk(kind: u16, header: u16, body: &[u8]) -> Vec<u8> {
+            let mut out = kind.to_le_bytes().to_vec();
+            out.extend(header.to_le_bytes());
+            out.extend(((8 + body.len()) as u32).to_le_bytes());
+            out.extend(body);
+            out
+        }
+        let mut pool: Vec<String> = IDS.iter().map(|(n, _)| n.to_string()).collect();
+        pool.push(ANDROID_NS.into());
+        let mut index = |s: &str, pool: &mut Vec<String>| -> u32 {
+            match pool.iter().position(|p| p == s) {
+                Some(i) => i as u32,
+                None => {
+                    pool.push(s.into());
+                    (pool.len() - 1) as u32
+                }
+            }
+        };
+        let mut nodes = Vec::new();
+        fn walk(
+            e: &E,
+            root: bool,
+            package: &str,
+            pool: &mut Vec<String>,
+            index: &mut dyn FnMut(&str, &mut Vec<String>) -> u32,
+            nodes: &mut Vec<Vec<u8>>,
+        ) {
+            let ns = index(ANDROID_NS, pool);
+            let name = index(e.0, pool);
+            let mut attrs = Vec::new();
+            if root {
+                let (key, value) = (index("package", pool), index(package, pool));
+                attrs.push((u32::MAX, key, value, 0x03u8, value));
+            }
+            for (key, value) in &e.1 {
+                let key = index(key, pool);
+                let (raw, kind, data) = match value {
+                    V::S(v) => {
+                        let i = index(v, pool);
+                        (i, 0x03, i)
+                    }
+                    V::R(id) => (u32::MAX, 0x01, *id),
+                    V::I(n) => (u32::MAX, 0x10, *n),
+                    V::B(b) => (u32::MAX, 0x12, if *b { u32::MAX } else { 0 }),
+                };
+                attrs.push((ns, key, raw, kind, data));
+            }
+            let mut body = vec![0u8; 8]; // line, comment
+            body.extend(u32::MAX.to_le_bytes());
+            body.extend(name.to_le_bytes());
+            body.extend(20u16.to_le_bytes());
+            body.extend(20u16.to_le_bytes());
+            body.extend((attrs.len() as u16).to_le_bytes());
+            body.extend([0u8; 6]);
+            for (ns, key, raw, kind, data) in attrs {
+                body.extend(ns.to_le_bytes());
+                body.extend(key.to_le_bytes());
+                body.extend(raw.to_le_bytes());
+                body.extend(8u16.to_le_bytes());
+                body.extend([0u8, kind]);
+                body.extend(data.to_le_bytes());
+            }
+            nodes.push(chunk(0x0102, 16, &body));
+            for child in &e.2 {
+                walk(child, false, package, pool, index, nodes);
+            }
+            let mut end = vec![0u8; 8];
+            end.extend(u32::MAX.to_le_bytes());
+            end.extend(name.to_le_bytes());
+            nodes.push(chunk(0x0103, 16, &end));
+        }
+        walk(root, true, package, &mut pool, &mut index, &mut nodes);
+        let mut offsets = Vec::new();
+        let mut data = Vec::new();
+        for s in &pool {
+            offsets.extend((data.len() as u32).to_le_bytes());
+            data.extend([s.len() as u8, s.len() as u8]);
+            data.extend(s.as_bytes());
+            data.push(0);
+        }
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        let mut strings = (pool.len() as u32).to_le_bytes().to_vec();
+        strings.extend(0u32.to_le_bytes());
+        strings.extend((1u32 << 8).to_le_bytes());
+        strings.extend((28 + offsets.len() as u32).to_le_bytes());
+        strings.extend(0u32.to_le_bytes());
+        strings.extend(&offsets);
+        strings.extend(&data);
+        let mut map = Vec::new();
+        for (_, id) in &IDS[..IDS.len() - 1] {
+            map.extend(id.to_le_bytes());
+        }
+        let mut body = chunk(0x0001, 28, &strings);
+        body.extend(chunk(0x0180, 8, &map));
+        for node in nodes {
+            body.extend(node);
+        }
+        chunk(0x0003, 8, &body)
+    }
+
+    fn launcher(kind: &'static str, attrs: Vec<(&'static str, V)>) -> E {
+        let filter = E(
+            "intent-filter",
+            vec![],
+            vec![
+                E("action", vec![("name", V::S(ACTION_MAIN))], vec![]),
+                E("category", vec![("name", V::S(CATEGORY_LAUNCHER))], vec![]),
+            ],
+        );
+        E(kind, attrs, vec![filter])
+    }
+
+    #[test]
+    fn inventory_preserves_candidates_outside_the_direct_launcher_profile() {
+        let main = || launcher("activity", vec![("name", V::S(".Main"))]);
+        let read = |children| {
+            let root = E("manifest", vec![], vec![E("application", vec![], children)]);
+            parse(&compile(&root, "dev.app")).unwrap()
+        };
+        assert!(read(vec![main()]).declared.launcher.is_some());
+        let mut custom = main();
+        custom.2.push(E("meta-data", vec![], vec![]));
+        for entries in [
+            vec![custom],
+            vec![main(), launcher("activity", vec![("name", V::S(".Other"))])],
+        ] {
+            let manifest = read(entries);
+            assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
+            assert!(manifest.declared.launcher.is_none());
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "keystore")]
+    fn direct_boot_is_aggregated_from_concrete_components_only() {
+        let flags = |tag, value, app| {
+            let root = E(
+                "manifest",
+                vec![],
+                vec![
+                    E("uses-sdk", vec![("targetSdkVersion", V::S("35"))], vec![]),
+                    E(
+                        "application",
+                        vec![("directBootAware", V::B(app))],
+                        vec![
+                            E(
+                                tag,
+                                vec![("name", V::S(".First")), ("directBootAware", value)],
+                                vec![],
+                            ),
+                            E(
+                                "receiver",
+                                vec![("name", V::S(".Last")), ("directBootAware", V::B(false))],
+                                vec![],
+                            ),
+                        ],
+                    ),
+                ],
+            );
+            let m = parse(&compile(&root, "dev.calc")).unwrap();
+            super::super::app_info::scan_info(&m)
+                .map(|info| info.private_flags & ((1 << 8) | (1 << 6)))
+        };
+        for tag in ["activity", "receiver", "service", "provider"] {
+            assert_eq!(flags(tag, V::B(true), false).unwrap(), 1 << 8);
+            assert_eq!(flags(tag, V::B(false), true).unwrap(), 1 << 6);
+            assert!(flags(tag, V::R(42), false).is_err());
+        }
+        assert_eq!(flags("activity-alias", V::B(true), false).unwrap(), 0);
+    }
+
+    #[test]
+    fn only_unique_literal_service_names_can_establish_absence() {
+        let service = |attrs| E("service", attrs, vec![]);
+        let root = E(
+            "manifest",
+            vec![],
+            vec![E(
+                "application",
+                vec![],
+                vec![
+                    service(vec![("name", V::S(".First"))]),
+                    service(vec![("name", V::S("Second"))]),
+                    service(vec![("name", V::S("external.Third"))]),
+                    service(vec![("name", V::R(42))]),
+                    service(vec![("name", V::S(".One")), ("name", V::S(".Two"))]),
+                ],
+            )],
+        );
+        let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+        assert_eq!(manifest.services, 5);
+        assert_eq!(
+            manifest.declared.service_names,
+            ["dev.calc.First", "dev.calc.Second", "external.Third"]
+        );
+    }
+
+    #[test]
+    fn private_provider_only_projects_requested_metadata() {
+        use crate::android::binder::wire::{Reader, Writer};
+        use crate::android::package::{
+            app_info::{GET_META_DATA, GET_URI_PERMISSION_PATTERNS, provider_info},
+            parcel_info::{ApplicationInfo, ItemInfo, ProviderInfo},
+        };
+        let item = || {
+            E(
+                "meta-data",
+                vec![("name", V::S("dev.calc.Init")), ("value", V::S("init"))],
+                vec![],
+            )
+        };
+        let provider = |exported, children| {
+            E(
+                "provider",
+                vec![
+                    ("name", V::S(".Startup")),
+                    ("authorities", V::S("dev.calc.init")),
+                    ("exported", V::B(exported)),
+                ],
+                children,
+            )
+        };
+        let manifest = |children| {
+            parse(&compile(
+                &E("manifest", vec![], vec![E("application", vec![], children)]),
+                "dev.calc",
+            ))
+            .unwrap()
+        };
+        let app = ApplicationInfo {
+            enabled: true,
+            item: ItemInfo {
+                package_name: Some("dev.calc".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lookup = |manifest: &Manifest, flags| {
+            provider_info(manifest, app.clone(), "dev.calc.Startup", flags)
+        };
+        let single = manifest(vec![provider(false, vec![item()])]);
+        let bind = lookup(&single, GET_URI_PERMISSION_PATTERNS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(bind.component.item.metadata, None);
+        assert_eq!(bind.uri_permission_patterns, Some(()));
+        assert!(!bind.component.exported);
+        assert_eq!(bind.authority.as_deref(), Some("dev.calc.init"));
+        let info = lookup(&single, GET_META_DATA).unwrap().unwrap();
+        assert_eq!(info.uri_permission_patterns, None);
+        assert_eq!(
+            info.component.item.metadata.as_deref().unwrap(),
+            [("dev.calc.Init".into(), "init".into())]
+        );
+        let mut writer = Writer::default();
+        info.write_to(&mut writer);
+        let mut reader = Reader::new(&writer.bytes);
+        assert_eq!(ProviderInfo::read_from(&mut reader).unwrap(), info);
+        assert!(reader.is_empty());
+        assert_eq!(lookup(&single, 0x80000).unwrap(), None);
+        assert!(provider_info(&single, app.clone(), "other", 0).is_err());
+        for entries in [
+            vec![provider(true, vec![])],
+            vec![provider(false, vec![]), provider(false, vec![])],
+            vec![provider(false, vec![item(), item()])],
+            vec![provider(
+                false,
+                vec![E("grant-uri-permission", vec![], vec![])],
+            )],
+        ] {
+            assert!(lookup(&manifest(entries), GET_META_DATA).is_err());
+        }
+    }
+
+    #[test]
+    fn exported_alias_keeps_intent_identity_and_inherits_the_private_target_theme() {
+        use crate::android::{
+            intent::Intent,
+            package::{app_info::launcher_info, parcel_info::ApplicationInfo},
+        };
+        let target = || {
+            E(
+                "activity",
+                vec![
+                    ("name", V::S(".Splash")),
+                    ("exported", V::B(false)),
+                    ("theme", V::R(42)),
+                ],
+                vec![],
+            )
+        };
+        let alias = |exported| {
+            launcher(
+                "activity-alias",
+                vec![
+                    ("name", V::S(".Green")),
+                    ("targetActivity", V::S("dev.calc.Splash")),
+                    ("exported", V::B(exported)),
+                    ("icon", V::R(31)),
+                ],
+            )
+        };
+        let app = ApplicationInfo {
+            enabled: true,
+            private_flags: 1 << 12,
+            permission: Some("dev.calc.PRIVATE".into()),
+            item: crate::android::package::parcel_info::ItemInfo {
+                package_name: Some("dev.calc".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let project = |entries| {
+            let root = E("manifest", vec![], vec![E("application", vec![], entries)]);
+            let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+            launcher_info(&manifest, &app, false)
+        };
+        let info = project(vec![target(), alias(true)]).unwrap();
+        assert_eq!(info.target_activity.as_deref(), Some("dev.calc.Splash"));
+        assert_eq!((info.theme, info.component.item.icon), (42, 31));
+        assert_eq!(info.permission, None);
+        assert_eq!(
+            Intent::launcher(&info).unwrap().component,
+            Some(("dev.calc".into(), "dev.calc.Green".into()))
+        );
+        let root = E(
+            "manifest",
+            vec![],
+            vec![E("application", vec![], vec![target(), alias(true)])],
+        );
+        let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+        let lookup = |class| {
+            crate::android::package::app_info::activity_info(&manifest, &app, false, class, 0)
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(lookup("dev.calc.Green"), info);
+        let private = lookup("dev.calc.Splash");
+        assert!(!private.component.exported);
+        assert_eq!(
+            private.component.item.name.as_deref(),
+            Some("dev.calc.Splash")
+        );
+        assert_eq!(private.target_activity, None);
+        assert_eq!((private.theme, private.component.item.icon), (42, 0));
+        assert_eq!(private.permission, app.permission);
+        let mut complex = target();
+        complex.2.push(E("meta-data", vec![], vec![]));
+        for entries in [
+            vec![alias(true)],
+            vec![target(), alias(false)],
+            vec![alias(true), target()],
+            vec![target(), target(), alias(true)],
+            vec![target(), alias(true), alias(true)],
+            vec![complex, alias(true)],
+        ] {
+            assert!(project(entries).is_err());
+        }
+    }
+
+    #[test]
+    fn private_leaf_after_launcher_never_inherits_launcher_overrides() {
+        use crate::android::package::{app_info::activity_info, parcel_info::ApplicationInfo};
+        let mut app = ApplicationInfo {
+            enabled: true,
+            private_flags: 1 << 12,
+            permission: Some("dev.calc.PRIVATE".into()),
+            ..Default::default()
+        };
+        app.item.package_name = Some("dev.calc".into());
+        let project = |entries: Vec<E>| {
+            let mut children = vec![launcher(
+                "activity",
+                vec![
+                    ("name", V::S(".Home")),
+                    ("exported", V::B(true)),
+                    ("theme", V::R(42)),
+                ],
+            )];
+            children.extend(entries);
+            let root = E("manifest", vec![], vec![E("application", vec![], children)]);
+            let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+            activity_info(&manifest, &app, false, "dev.calc.Main", 0)
+        };
+        let leaf = || {
+            E(
+                "activity",
+                vec![("name", V::S(".Main")), ("exported", V::B(false))],
+                vec![],
+            )
+        };
+        let info = project(vec![leaf()]).unwrap().unwrap();
+        assert!(!info.component.exported);
+        assert_eq!(info.theme, 0);
+        assert_eq!(info.permission, app.permission);
+        assert!(info.target_activity.is_none());
+        assert!(project(vec![leaf(), leaf()]).is_err());
+        let mut disabled = leaf();
+        disabled.1.push(("enabled", V::B(false)));
+        let mut complex = leaf();
+        complex.2.push(E("meta-data", vec![], vec![]));
+        for entry in [disabled, complex] {
+            assert!(project(vec![entry]).is_err());
+        }
+        let direct = || {
+            E(
+                "activity",
+                vec![
+                    ("name", V::S(".Main")),
+                    ("exported", V::B(true)),
+                    ("label", V::R(7)),
+                    ("parentActivityName", V::S(".Home")),
+                    ("configChanges", V::I(0x80)),
+                ],
+                vec![E(
+                    "intent-filter",
+                    vec![],
+                    vec![
+                        E(
+                            "action",
+                            vec![(
+                                "name",
+                                V::S("android.intent.action.APPLICATION_PREFERENCES"),
+                            )],
+                            vec![],
+                        ),
+                        E(
+                            "category",
+                            vec![("name", V::S("android.intent.category.DEFAULT"))],
+                            vec![],
+                        ),
+                    ],
+                )],
+            )
+        };
+        let info = project(vec![direct()]).unwrap().unwrap();
+        assert!(info.component.exported);
+        assert_eq!(info.component.item.label_res, 7);
+        assert_eq!(info.parent_activity_name.as_deref(), Some("dev.calc.Home"));
+        assert_eq!(info.config_changes, 0x83);
+        let mut foreign_process = direct();
+        foreign_process.1.push(("process", V::S(":other")));
+        let mut custom = direct();
+        custom.2.push(E("meta-data", vec![], vec![]));
+        let mut multi_filter = direct();
+        multi_filter.2.push(E("intent-filter", vec![], vec![]));
+        let mut uri = direct();
+        uri.2[0].2.push(E("data", vec![], vec![]));
+        for entry in [foreign_process, custom, multi_filter, uri] {
+            assert!(project(vec![entry]).is_err());
+        }
+    }
+
+    #[test]
+    fn a_disabled_alias_is_never_the_launcher() {
+        let app = E(
+            "application",
+            vec![],
+            vec![
+                E("activity", vec![("name", V::S(".Splash"))], vec![]),
+                launcher(
+                    "activity-alias",
+                    vec![
+                        ("name", V::S(".Splash.Grey")),
+                        ("enabled", V::B(false)),
+                        ("targetActivity", V::S(".Splash")),
+                    ],
+                ),
+                launcher(
+                    "activity-alias",
+                    vec![
+                        ("name", V::S(".Splash.Green")),
+                        ("enabled", V::B(true)),
+                        ("targetActivity", V::S(".Splash")),
+                    ],
+                ),
+            ],
+        );
+        let root = E("manifest", vec![], vec![app]);
+        let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+        assert_eq!(
+            manifest.launcher_activity.as_deref(),
+            Some("dev.calc.Splash.Green")
+        );
+        assert!(manifest.declared.launcher.is_none());
+        assert_eq!(manifest.activities, 3);
+        let grey = &manifest.activity_declarations[1];
+        assert!(grey.is_alias && !grey.enabled);
+        assert_eq!(grey.target_activity.as_deref(), Some("dev.calc.Splash"));
+        assert!(manifest.activity_declarations[0].enabled);
+        assert!(manifest.shared_user_id.is_none() && manifest.processes.is_empty());
+    }
+
+    #[test]
+    fn records_permissions_processes_shared_user_and_components() {
+        let app = E(
+            "application",
+            vec![("process", V::S(":app"))],
+            vec![
+                launcher(
+                    "activity",
+                    vec![("name", V::S(".Main")), ("process", V::S(":ui"))],
+                ),
+                E(
+                    "service",
+                    vec![("name", V::S(".Sync")), ("process", V::S(":sync"))],
+                    vec![],
+                ),
+                E("provider", vec![("name", V::S(".Init"))], vec![]),
+                E("receiver", vec![("name", V::S(".Boot"))], vec![]),
+                E("receiver", vec![("name", V::S(".Locale"))], vec![]),
+            ],
+        );
+        let root = E(
+            "manifest",
+            vec![("sharedUserId", V::S("android.uid.system"))],
+            vec![
+                E(
+                    "uses-permission",
+                    vec![("name", V::S("android.permission.INTERNET"))],
+                    vec![],
+                ),
+                E("permission", vec![("name", V::S("dev.app.OWN"))], vec![]),
+                app,
+            ],
+        );
+        let manifest = parse(&compile(&root, "dev.app")).unwrap();
+        assert_eq!(manifest.permissions, ["android.permission.INTERNET"]);
+        assert_eq!(
+            manifest.shared_user_id.as_deref(),
+            Some("android.uid.system")
+        );
+        assert_eq!(manifest.processes, [":app", ":ui", ":sync"]);
+        assert_eq!(
+            (manifest.services, manifest.providers, manifest.receivers),
+            (1, 1, 2)
+        );
+        assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
+    }
+
+    #[test]
+    fn only_the_platform_entry_accepts_the_android_package() {
+        let root = |package: &str| {
+            compile(
+                &E("manifest", vec![], vec![E("application", vec![], vec![])]),
+                package,
+            )
+        };
+        assert!(parse(&root("android")).is_err());
+        assert_eq!(parse_platform(&root("android")).unwrap().package, "android");
+        assert!(parse_platform(&root("dev.aether.probe")).is_err());
+        assert!(parse_platform(&root("other")).is_err());
     }
 
     #[test]

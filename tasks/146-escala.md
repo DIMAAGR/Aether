@@ -25,6 +25,37 @@ Reutilizar session.py (activation_event), worker_inventory.py, graphics_profile.
 
 Metas de investigação, sem aprovação presumida. Para cada desvio identificar causa, custo removível e limite observado. Reverter candidato que viole segurança ou piore o conjunto. Publicar evidência reproduzível e justificar viabilidade antes de solicitar fechamento da AET-130.
 
+### Contabilização de memória e recursos gráficos pelas autoridades existentes (18/12)
+
+Pedido do mantenedor depois da bateria de estabilidade do build 52. É uma oportunidade registrada, fora do escopo do build 52.
+
+O objetivo é que Android, Aether Studio, QGK Inspector e Dashboard leiam números coerentes, cada um vindo do dono que conhece o recurso, sem uma segunda fonte de verdade e sem custo quando ninguém observa ([ADR 083](../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk), regras 7, 14 e 15).
+
+**Estado atual (leitura de código e logs do build 52).**
+
+| Recurso | Dono no Aether | Quem consome hoje | Lacuna |
+|---|---|---|---|
+| Residência e pico do processo convidado | `AddressSpace::residency` em [observation.rs](../src/subsystems/linux/memory/observation.rs) | `/proc/self/status` e `smaps_rollup` em [procfs.rs](../src/subsystems/linux/procfs.rs), lidos por `Debug.getPss` e pelo coletor hospedado de `Debug.getMemoryInfo` | Só o próprio processo, porque `/proc/<pid>` de outro processo é recusado. O `AppProfiler` não soma os outros workers |
+| Memória do host | `HostMemory` em [memory_pressure.rs](../src/platforms/macos/memory_pressure.rs) | `/proc/meminfo` só para o `system_server` (`MemTotal`, `MemFree`, `Cached`, `SwapFree`) | Sem `MemAvailable` nem campos de kernel |
+| Footprint, threads e faltas por worker | Amostras do supervisor em [child_sample.rs](../src/core/app/activity/child_sample.rs) | Dashboard e benchmarks, por `activation.jsonl` | Nenhum caminho até o Android, e o painel lê a evidência e não o dono vivo |
+| Buffers gráficos | [graphics_allocator.rs](../src/subsystems/android/graphics_allocator.rs) (IAllocator v2) e a composição | Ninguém | `Debug.getGpuTotalUsageKb` responde `-1` (native hospedado do build 52). O memtrack HAL não existe, e `/sys/kernel/dmabuf` e o ION estão ausentes |
+
+**Direção proposta.**
+
+1. Cada dono expõe uma leitura somente leitura do próprio estado, como bytes por geração, processo e tipo, calculada sob demanda.
+2. O Android lê esses dados pelos contratos dele:
+   - o memtrack HAL (`IMemtrack.getMemory(pid, type)`) com o tipo `GRAPHICS` vindo do alocador;
+   - `Debug.getGpuTotalUsageKb` vindo do mesmo registro, em vez de `-1`;
+   - `/proc/<pid>` de outro worker só para o `system_server` e só com identidade confirmada pelo supervisor.
+3. Studio, QGK Inspector (AET-165, no ramo `interfaces/studio`; contrato de inspeção na [AET-157](157-qualidade-arquitetural.md#coordenação-com-a-aet-165-e-dry-no-próprio-qgk-pedido-de-1812)) e Dashboard ([AET-147](147-painel.md)) leem a mesma leitura do dono, com a mesma unidade e a mesma geração.
+
+| Campo | Valor |
+|---|---|
+| Dependências | Contrato de inspeção da AET-157/165. Sessão em Rust (AET-148) para o acesso entre workers |
+| Controles negativos | Um app lendo `/proc/<pid>` de outro processo continua recusado. Sem observador, nenhum custo medido no caminho frequente |
+| Riscos | Números do host apresentados como se fossem do kernel. Cada campo declara origem e unidade, e a ausência continua explícita (`-1`) |
+| Decisão | Proposta. Entra num lote depois do contrato de inspeção |
+
 ### Atribuição por processo
 
 17/12, base 39f2702. Lote conjunto 136/144/146/147. Reprocessar apenas activation.jsonl da geração visual confirmada por stdout e resumo da rota aprovada, sem nova execução Android. Em tests/support/dashboard/src usar o leitor do build 18. Respeitar vida, relógio Mach e start_ticks por PID. Medir máximos observados de footprint, residente e threads individualmente. Separar CPU, despertares, leitura e escrita entre amostras de cada processo. Relatar cobertura e duração amostrada. Sem estimativa de páginas compartilhadas ou uso depois do último registro. Confrontar contagens e máximos com visual_metrics.py. Invalidar reutilização de PID, nome duplicado, relógio regressivo, troca de geração, coleta ausente, amostra tardia, contador regressivo e denominador zero. Uma única amostra permite gauge, sem delta. Mostrar lacunas na CLI e no painel. Reverter retirando a decomposição, mantendo resumos e originais.
@@ -81,3 +112,20 @@ target/release/aether dashboard --run 4e8b2edfa1 --tab Performance
 [Plano do build 23](148-sessao-rust.md#resolução-e-despacho-sem-retransmissão-no-build-23) · espera de PM e envio direto do despacho no Core.
 
 [Resultado do build 23](148-sessao-rust.md#resultado-do-build-23) · despacho direto em Rust, três aberturas verificadas. Ganho de latência global inconclusivo.
+
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados acima. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 1/7 concluídas.
+
+- [x] S1. Atribuição por processo (build 19) e cobertura da retirada (build 20).
+- [ ] S2. Matriz comum: frio, quente, segundo app, concorrente, 30 s, recuperação.
+  - Recorte C de 20/12: [investigação e protocolo de memória do build 90](evidencias/146/memoria-build90.md), com controles offline 6/6, identidade temporal dos processos, limites da heurística de páginas compartilhadas, custo comum/incremental e envelope da AET-147. Execução de escala e validação das condições permanecem pendentes.
+- [ ] S3. Escala com 1 e 2 apps, depois 4 e 8 com capacidade demonstrada.
+- [ ] S4. Memória por classe, FDs, threads, faltas, energia, wakeups e trocas de contexto.
+- [ ] S5. Dez execuções intercaladas por regime comparável.
+- [ ] S6. Contabilização sob demanda de memória e GPU pelas autoridades existentes.
+- [ ] S7. Comparar com as metas da tabela, com causa e custo removível de cada desvio.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+As medidas passam a cobrir os três regimes na etapa G da AET-169. As medidas exclusivas do SystemServer param. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

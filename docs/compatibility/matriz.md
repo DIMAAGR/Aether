@@ -1,5 +1,319 @@
 # Matriz de compatibilidade
 
+[AET-169 · G11.5–6](../../tasks/evidencias/169/hibrido-g11.md) · Perfis gerenciados SDR, sem HAL térmica. Declaração da capacidade de conversão e métodos nativos de propriedades com autorização Java preservada. ABI e donos conferidos localmente, prontidão, negativa por UID e retorno autorizado em D.
+
+[AET-169 · G10.3ab–ad](../../tasks/evidencias/169/operacoes-g10.md) · QuickCore. Observadores do snapshot público de Settings e consulta sem rastreador de IME no build 75. Após o build, dispositivo virtual da sessão em input 3 e 2. Controles locais de ABI, autorização e ciclo de vida. Pendentes comparação Binder, menu e teclado nos três regimes.
+
+[AET-169 · G6.7z](../../tasks/evidencias/169/pacotes-g6.md) · A CLI por caminho de APK admitido agora cria e retira um volume exclusivo no QuickCore, usa installd separado e reentra na abertura instalada sem SystemServer.
+
+[AET-169 · G6.7y](../../tasks/evidencias/169/pacotes-g6.md) · A prova local preparou o layout, publicou base.apk pelos nomes aleatórios, validou o código e criou os dados de Fossify na mesma árvore privada antes da publicação de identity.
+
+[AET-169 · G6.7x](../../tasks/evidencias/169/pacotes-g6.md) · Os dois pares de registros iniciais compartilham uma única geração verificada antes de publicar identity por criação exclusiva.
+
+[AET-169 · G6.7w](../../tasks/evidencias/169/pacotes-g6.md) · O processo de instalação recebe apenas descritores distintos de dados, política e pedido, sem nome de caminho ou canal de aplicativo.
+
+[AET-169 · G6.7v](../../tasks/evidencias/169/pacotes-g6.md) · As 13 solicitações de dados geraram 26 diretórios principais CE e DE com inodes reais em área privada do teste.
+
+[AET-169 · G6.7u](../../tasks/evidencias/169/pacotes-g6.md) · A instalação em memória gerou packages.xml (91.345 bytes), packages.list (2.007 bytes idênticos à captura) e package-restrictions.xml (1.375 bytes antes do primeiro uso).
+
+[AET-169 · G6.7t](../../tasks/evidencias/169/pacotes-g6.md) · A leitura dos 13 APKs para a instalação verifica a revisão do produto, o descritor antes e depois, o tamanho e o digest dos bytes que entram no analisador.
+
+[AET-169 · G6.7s](../../tasks/evidencias/169/pacotes-g6.md) · O gerador em memória reproduziu os 91.345 bytes de packages.xml da captura Fossify, com 14 APKs, dois usuários compartilhados e 19 domínios.
+
+[AET-169 · G6.7r](../../tasks/evidencias/169/pacotes-g6.md) · O controle de primeiro uso exige WouldBlock com o proprietário vivo, InvalidData para identidade errada e PermissionDenied para estado divergente ou repetido.
+
+[AET-169 · G6.7q](../../tasks/evidencias/169/pacotes-g6.md) · Os 13 APKs da imagem produziram caminhos, flags, ABI, versão, SDK alvo e IDs iguais às entradas tipadas de G6.7h.
+
+[AET-169 · G6.7p](../../tasks/evidencias/169/pacotes-g6.md) · O cabeçalho ABX das versões interna e primary_physical coincide nos 426 bytes da instalação preservada.
+
+[AET-169 · G6.7o](../../tasks/evidencias/169/pacotes-g6.md) · O inventário deriva os 14 IDs sem ler ut ou userId para decidir a ordem, mantendo a igualdade das tabelas de permissões e assinaturas.
+
+[AET-169 · G6.7n](../../tasks/evidencias/169/pacotes-g6.md) · A autoridade filtra declarações e pedidos condicionados a flags desconhecidas no perfil hospedado e o escritor reproduz 993 definições em 72.823 bytes ABX com nomes reindexados.
+
+[AET-169 · G6.7m](../../tasks/evidencias/169/pacotes-g6.md) · O escritor reproduz os 11.158 bytes das seções sigs e proper-signing-keyset dos 14 pacotes e keyset-settings depois de reindexar os nomes ABX.
+
+[AET-169 · G6.7l](../../tasks/evidencias/169/pacotes-g6.md) · O escritor recupera os dados públicos de um signatário somente para os bytes exatos de um APK admitido, conferindo também o resumo do certificado.
+
+[AET-169 · G6.7k](../../tasks/evidencias/169/pacotes-g6.md) · O registro ABX da instalação comum preserva as flags de varredura antes de aplicar o estado do usuário, inclusive Direct Boot parcial em componentes concretos.
+
+[AET-169 · G6.7j](../../tasks/evidencias/169/pacotes-g6.md) · O QuickCore confere os inodes CE e DE lidos nas restrições seladas contra os dois diretórios que já valida antes de solicitar OPN1.
+
+[Counter · build 72](../../tasks/evidencias/169/janelas-g12.md) · áudio 182 e 51 observados após busca. Retorno ao retrato com recibo. O perfil de software omitiu a animação de ripple. Sem leitura do valor ou aceite.
+
+[AET-169 · G6.7i](../../tasks/evidencias/169/pacotes-g6.md) · O modelo local reconstruiu os 1.356 bytes das restrições de usuário preservadas após o primeiro uso da Fossify em G10.
+
+[AET-169 · G12.5z](../../tasks/evidencias/169/janelas-g12.md) · O compositor distingue no prefixo da transação a alteração de uma camada da retirada de uma referência ao cache.
+
+[AET-169 · G12.5y](../../tasks/evidencias/169/janelas-g12.md) · A sessão distingue o PID zero das notificações Binder do PID real das chamadas síncronas e verifica o UID, contexto visual do remetente e validade do display.
+
+[AET-169 · G12.5x](../../tasks/evidencias/169/janelas-g12.md) · No Counter, o clique chega a View.performClick e encontra IAudioService nulo antes de chamar o listener.
+
+[AET-169 · G12.5w](../../tasks/evidencias/169/janelas-g12.md) · O emissor interativo envia a extensão no bit 61 para todos os tamanhos e mantém o número Android nos 32 bits baixos.
+
+[AET-169 · G12.5v](../../tasks/evidencias/169/janelas-g12.md) · No modelo local, os pedidos síncronos e assíncronos atualizam a região de entrada da mesma superfície sem reduzir o display lógico ou reenviar o foco.
+
+[AET-169 · G12.5u](../../tasks/evidencias/169/janelas-g12.md) · O painel de entrada compara o recorte de tela inteira com a geometria vinculada ao latch.
+
+[AET-169 · G11.1](../../tasks/evidencias/169/hibrido-g11.md) · Hybrid e SystemServer compartilham a política de produto nas onze linhas B2 revistas.
+
+[AET-169 · G3.1](../../tasks/evidencias/169/transporte-g3.md) · O transporte devolve INVALID_OPERATION (-38 em STATUS_CODE) ao pedido síncrono reentrante e segue aguardando a resposta original.
+
+[AET-169 · G12.4ag](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade admite uma transição explícita antes do primeiro desenho e exige finishActivity da origem antes de activityPaused.
+
+[AET-169 · G12.4af](../../tasks/evidencias/169/vinculo-g12.md) · O dono da janela aceita dois handles traduzidos do publicador original e exige o token vigente, PID, UID e contexto de sistema.
+
+[AET-169 · G12.4ae](../../tasks/evidencias/169/vinculo-g12.md) · IPM11 projeta uma Activity direta com nome e exported=false sem filhos no pacote do UID chamador.
+
+[AET-169 · G12.2ag](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade visual oferece mount no cache do processo, condicionado ao vínculo e à concessão CE viva.
+
+[AET-169 · G6.5d](../../tasks/evidencias/169/pacotes-g6.md) · IPM 35 responde com ParceledListSlice vazia somente quando o inventário exclui candidatos para a ação simples no usuário 0.
+
+[AET-169 · G6.5c](../../tasks/evidencias/169/pacotes-g6.md) · IPM 14 retorna ausência tipada para uma classe ausente do inventário completo do pacote próprio no usuário 0.
+
+[AET-169 · G12.2af](../../tasks/evidencias/169/vinculo-g12.md) · O QuickCore envia o provedor privado único ao processo selecionado e exige AMS 31 antes de finishAttachApplication nesse perfil.
+
+[AET-169 · G6.5b](../../tasks/evidencias/169/pacotes-g6.md) · IPackageManager 15 responde pelo provedor privado único do próprio processo com metadados de texto sob demanda.
+
+[AET-169 · G6.5a](../../tasks/evidencias/169/pacotes-g6.md) · A autoridade de pacotes atende IPackageManager 11 para o launcher próprio e o destino declarado do alias no usuário 0.
+
+[AET-170 e AET-169 G12.4ac](../../tasks/evidencias/170/geometria.md) · A mesma geometria após a correção de compatibilidade ainda exige comparação dos pixels e do redimensionamento.
+
+[AET-169 · G6.7h](../../tasks/evidencias/169/pacotes-g6.md) · O modelo Rust reproduziu byte a byte os 14 registros de packages.list preservados da Fossify.
+
+[AET-169 G6.6a](../../tasks/evidencias/169/pacotes-g6.md) · user 77 do próprio processo condicionado a CE viva. Sem aceite da Fossify. A sessão Hybrid com exceção na thread de QueuedWork também não é positiva.
+
+[AET-043 e AET-169](../../tasks/evidencias/043/cli.md) · CLI --bench nos três regimes, build 67. Validação do caminho até o Metal pendente.
+
+[AET-169 · G12.2ad](../../tasks/evidencias/169/vinculo-g12.md) · O provedor atende o prefixo público e filtra overrides pelo namespace do app autorizado.
+
+[AET-169 · G6.7g](../../tasks/evidencias/169/pacotes-g6.md) · A consulta para packages.list só declara grupos vazios quando o perfil não contém origem global ou por permissão.
+
+[AET-169 · G6.7f](../../tasks/evidencias/169/pacotes-g6.md) · A sessão direta só prepara uma transição quando a instalação está parada e a confirma antes do sinal RUN_ACTIVITY.
+
+[AET-169 · G6.7e](../../tasks/evidencias/169/pacotes-g6.md) · O armazém troca os dois nomes de um par existente na mesma geração e preserva a leitura do objeto já aberto.
+
+[AET-169 · G6.7d](../../tasks/evidencias/169/pacotes-g6.md) · A transformação em memória retira stopped e nl do pacote selecionado e mantém intactos os demais valores tipados.
+
+[AET-169 · build 66](../../tasks/evidencias/169/regimes.md#build-66) · Counter e Fossify Math falharam antes de servicemanager.ready no build 65. Corrigida a publicação de /data/system e verificados produtor e leitor locais. Execução real pendente.
+
+[AET-169 · G6.7c](../../tasks/evidencias/169/pacotes-g6.md) · A linha do aplicativo comum em packages.list deriva de ApplicationInfo do usuário 0 e recebe a origem e os grupos suplementares em ordem.
+
+[AET-169 · G12.4ab](../../tasks/evidencias/169/vinculo-g12.md) · Os dois XML de fontes têm cobertura dos 204 arquivos ativos. Renderização ainda sem comparação.
+
+[AET-169 · G12.5t](../../tasks/evidencias/169/janelas-g12.md) · A janela com foco pode mudar o modo de toque no display admitido e a próxima janela herda o estado.
+
+[AET-169 · build 65](../../tasks/evidencias/169/regimes.md#build-65) · Composição direta com display, pacotes, fachadas e contagem Binder opcional. Evidência local, sem equivalência funcional demonstrada.
+
+[AET-169 · G12.2ab](../../tasks/evidencias/169/vinculo-g12.md) · O domínio visual grava oferta, consulta e primeiro uso em authority.stderr somente com -l completo.
+
+[AET-169 · G12.2aa](../../tasks/evidencias/169/vinculo-g12.md) · Os codecs de configuração, Intent, transações, PackageInfo e seus tipos aninhados agora compilam seus leitores exclusivos de comparação apenas nos testes.
+
+[AET-169 · G12.2z](../../tasks/evidencias/169/vinculo-g12.md) · A sessão oferece as cinco fachadas do G10.1 conforme Settings, associadas ao mesmo PID e UID do display.
+
+[AET-169 · G12.2y](../../tasks/evidencias/169/vinculo-g12.md) · A consulta ao inventário depende dos pins compilados e não inicia processo nem reabre APK.
+
+[AET-169 · G12.2x](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade recebe o manifesto e o estado da instalação sob lease e oferece o nó local package ao mesmo PID e UID do display.
+
+[AET-169 · G12.2w](../../tasks/evidencias/169/vinculo-g12.md) · A sessão oferece display pela autoridade visual com o PID e UID do cliente e a geometria da reserva viva.
+
+[AET-169 · build 64](../../tasks/evidencias/169/regimes.md#build-64) · O comando experimental QuickCore aciona a sessão direta para instalação admitida. Apenas controles locais, sem lançamento Android. APK avulso depende de G6.7.
+
+[AET-169 · G9.8f](../../tasks/evidencias/169/encerramento-g9.md) · O supervisor associa o PID ao recibo inicial, encaminha apresentação e resize pelo canal privado do worker e pede finish após o último quadro.
+
+[AET-169 · G12.5s](../../tasks/evidencias/169/janelas-g12.md) · A cena com WindowManager local entrega eventos diretamente à única conexão exibida após o primeiro recibo, foco e conferência de superfície, recorte, PID, UID e pacote.
+
+[AET-169 · G12.5r](../../tasks/evidencias/169/janelas-g12.md) · O compositor converte os eixos Q16 pela largura e altura do display admitido antes de verificar o recorte autorizado.
+
+[AET-169 · G12.5q](../../tasks/evidencias/169/janelas-g12.md) · A espera Binder do compositor observa o canal da janela exibida e o prazo do evento mais antigo junto do display e da apresentação.
+
+[AET-169 · G12.5p](../../tasks/evidencias/169/janelas-g12.md) · O primeiro finishDrawing entrega o evento de foco pelo canal da janela local elegível antes de autorizar sua entrada.
+
+[AET-169 · G12.2u](../../tasks/evidencias/169/vinculo-g12.md) · A sessão direta prepara o snapshot privado, APEX verificados, identidade de boot, propriedades de build, inventário de montagem e somente a declaração VINTF do produtor gráfico.
+
+[AET-169 · G12.2t](../../tasks/evidencias/169/vinculo-g12.md) · A reserva vincula display, preview opcional, domínio privado e ciclo da atividade à mesma abertura.
+
+[AET-169 · G12.2s](../../tasks/evidencias/169/vinculo-g12.md) · A abertura direta inicia o alocador do produtor visual depois da inspeção de armazenamento e exige confirmação privada após registro VINTF.
+
+[AET-169 · G12.2r](../../tasks/evidencias/169/vinculo-g12.md) · A operação recebe os canais da própria reserva após publicação autorizada do registro e confirmação de que o filho continua vivo.
+
+[AET-169 · G12.2q](../../tasks/evidencias/169/vinculo-g12.md) · A reserva ativa determina a identidade de atividade e app nos seis canais privados, com notificação e propriedades exclusivas do servicemanager.
+
+[AET-169 · G12.2p](../../tasks/evidencias/169/vinculo-g12.md) · A publicação autorizada de servicemanager.ready acorda os consumidores da sessão uma vez.
+
+[AET-169 · G12.2o](../../tasks/evidencias/169/vinculo-g12.md) · A abertura reservada aciona installd para confirmar o layout e só então prepara vold.
+
+[AET-169 · G12.2n](../../tasks/evidencias/169/vinculo-g12.md) · O encerramento do canal de CE ou qualquer byte extra rejeita a espera da atividade mesmo com sinal simultâneo do broker ou do display.
+
+[AET-169 · G12.2m](../../tasks/evidencias/169/vinculo-g12.md) · A mesma conexão que mantém o listener de IVold publica os nomes da atividade após a preparação e permanece até a confirmação da drenagem.
+
+[AET-169 · G12.2l](../../tasks/evidencias/169/vinculo-g12.md) · A preparação de CE usa o mesmo endpoint antes da publicação e exige quatro respostas vazias de sucesso e sinal privado único.
+
+[AET-169 · G12.2k](../../tasks/evidencias/169/vinculo-g12.md) · O broker valida os quatro pedidos de IVold para CE interno pelo nó primário antes da política Binder.
+
+[AET-169 · G12.2j](../../tasks/evidencias/169/vinculo-g12.md) · A reserva possui o canal de installd e recusa a segunda emissão.
+
+[AET-169 · G12.2i](../../tasks/evidencias/169/vinculo-g12.md) · A abertura instalada usa OPN1 após ICE1 e um pedido O no canal privado, separado do APP1 de criação.
+
+[AET-169 · G12.2h](../../tasks/evidencias/169/vinculo-g12.md) · O installd pode verificar as duas raízes existentes por descritor sem chamar createAppData.
+
+[AET-169 · G12.2g](../../tasks/evidencias/169/vinculo-g12.md) · O processo visual direto aplica o confinamento e aguarda um byte no pipe privado antes de carregar a imagem, o linker ou o convidado.
+
+[AET-169 · G9.8e](../../tasks/evidencias/169/encerramento-g9.md) · A saída do único cliente visual do domínio hospedado revoga o display mesmo antes do primeiro pedido Binder.
+
+[AET-169 · G9.8d](../../tasks/evidencias/169/encerramento-g9.md) · A abertura direta entrega processo, app e atividade juntos e só admite saída ordenada com a confirmação da mesma geração.
+
+[AET-169 · G12.5o](../../tasks/evidencias/169/janelas-g12.md) · O plano direto cria o display com a mesma configuração lógica que gerou o vínculo e consome a abertura ao reservar a janela.
+
+[AET-169 · G12.5n](../../tasks/evidencias/169/janelas-g12.md) · A composição reserva o display por aplicativo e só entrega a projeção do processo após a admissão, sem bloquear o compositor.
+
+[AET-169 · G12.2f](../../tasks/evidencias/169/vinculo-g12.md) · O plano instalado mantém código, autoridade de atividade e reserva de volume juntos até o início do worker.
+
+[AET-169 · G12.2e](../../tasks/evidencias/169/vinculo-g12.md) · A mesma verificação de identidade protege a preparação instalada, a fronteira anterior ao spawn e a construção da autoridade com PID real.
+
+[AET-169 · G12.2d](../../tasks/evidencias/169/vinculo-g12.md) · O APK fixado permanece aberto até o plano e a admissão direta exige o testemunho privado de installd além das identidades e rótulos de CE e DE.
+
+[G12.4aa](../../tasks/evidencias/169/regimes.md#build-63) · Alias com destino privado projetado para Calculadora. Counter direto preservado. Entrega e comparação em D.
+
+[G12.4z](../../tasks/evidencias/169/regimes.md#build-62) · Plano de Counter preparado, alias de Calculadora recusado. Ambos sem processo ou entrega.
+
+[AET-169 · G12.4y](../../tasks/evidencias/169/vinculo-g12.md) · A projeção da origem Shell reutiliza o registro do pacote e a tabela de restrições já lidos do volume, sem nova consulta Binder ou leitura do disco.
+
+[AET-169 · G12.4x](../../tasks/evidencias/169/vinculo-g12.md) · O launcher consulta ro.config.low_ram e só usa debug.force_low_ram se a primeira não resolver positivamente e ro.debuggable valer 1.
+
+[AET-169 · G12.4w](../../tasks/evidencias/169/vinculo-g12.md) · A sessão visual constrói a configuração do vínculo e do lançamento a partir do perfil e das tabelas, sem receber uma Configuration integral.
+
+[AET-169 · G12.4v](../../tasks/evidencias/169/vinculo-g12.md) · A configuração visual usa system_locales do usuário e debug.force_rtl da autoridade Global sem expor essas chaves no bundle.
+
+[AET-169 · G12.4u](../../tasks/evidencias/169/vinculo-g12.md) · O modelo recompõe os campos de entrada, cor e modo da interface da captura G9 com o perfil visual sem periféricos físicos, HDR ou gama ampla.
+
+[AET-169 · G12.4t](../../tasks/evidencias/169/vinculo-g12.md) · A projeção de compatibilidade do aplicativo instalado lê a densidade estável da origem do snapshot do app e mantém a densidade lógica independente.
+
+[AET-169 · G12.4s](../../tasks/evidencias/169/vinculo-g12.md) · O display lógico e os limites de entrada do adaptador partem de um perfil comum de largura, altura e densidade do Core.
+
+[AET-169 · G12.2c](../../tasks/evidencias/169/vinculo-g12.md) · O perfil visual hospedado usa SessionProduct::Visual sem canal ActivityLaunch quando aplicativo, autoridade e projeção ativa do display correspondem.
+
+[AET-169 · G12.2b](../../tasks/evidencias/169/vinculo-g12.md) · O plano visual leva o mesmo dono de permissões do vínculo até o atendimento, com conferência de UID e pacote.
+
+[AET-169 · G12.2a](../../tasks/evidencias/169/vinculo-g12.md) · A operação 257 de activity consulta diretamente a autoridade de permissões G7 da sessão, usando o UID autenticado pelo transporte como chamador e o UID do pedido como alvo.
+
+[AET-169 · G12.3c](../../tasks/evidencias/169/settings-g12.md) · A preparação da sessão visual instalada reúne a projeção do vínculo, a autoridade da tabela Global e os metadados do provedor fixado na imagem antes de compor a atividade.
+
+[AET-169 · G12.3b](../../tasks/evidencias/169/settings-g12.md) · O nó anônimo de Settings só atende o processo ligado após a emissão autorizada do holder na operação 30 da autoridade de atividades.
+
+[AET-169 · G12.4r](../../tasks/evidencias/169/vinculo-g12.md) · O perfil de vínculo obtém escala e peso de fonte das mesmas tabelas da sessão que produzem o Bundle, sem adicionar essas chaves ao Bundle.
+
+[AET-169 · G10.3f](../../tasks/evidencias/169/operacoes-g10.md) · O vínculo e o lançamento recebem a mesma projeção do gênero gramatical do aplicativo, sem herdar diretamente o valor privado do usuário.
+
+[AET-169 · G10.3e](../../tasks/evidencias/169/operacoes-g10.md) · A projeção de janela autorizada usa a escala da autoridade de configurações da sessão somente quando as animações estão habilitadas.
+
+[AET-169 · G12.4q](../../tasks/evidencias/169/vinculo-g12.md) · O plano de vínculo e lançamento usa o mesmo display e perfil e consome uma única preparação do processo vivo, conferindo aplicação e sequência antes de criar o filho.
+
+[AET-169 · G12.4p](../../tasks/evidencias/169/vinculo-g12.md) · O comando do worker visual recebe os canais após conferir o caminho do APK e montar o perfil de confinamento.
+
+[AET-169 · G12.4o](../../tasks/evidencias/169/vinculo-g12.md) · O plano visual sem atualizações de fontes usa o caminho r1 de fontes pré-instaladas no app e não importa handles ou FD da referência.
+
+[AET-169 · G12.4n](../../tasks/evidencias/169/regimes.md#build-61) · Projeção inicial de 20 entradas em dois volumes instalados. Saída 3 antes do processo nos dois casos. Comparar conteúdo e entrega em D.
+
+[AET-169 · G12.4m](../../tasks/evidencias/169/vinculo-g12.md) · A autoridade usa o UID exato, SDK e indicador testOnly do ApplicationInfo do pacote comum instalado.
+
+[AET-169 · G12.4l](../../tasks/evidencias/169/vinculo-g12.md) · O leitor de configurações aceita a seção opcional namespaceHashes após settings sem importar linhas dessa seção.
+
+[AET-169 · G12.4k](../../tasks/evidencias/169/vinculo-g12.md) · As 18 chaves de DeviceConfig do vínculo consultam apenas o override local correspondente antes do valor base e da conversão.
+
+[AET-169 · G12.5m](../../tasks/evidencias/169/janelas-g12.md) · Apenas o publicador de window aguarda a conclusão dos dois registros do compositor e a confirmação de display ativo.
+
+[AET-169 · G12.5l](../../tasks/evidencias/169/janelas-g12.md) · Start prepara a projeção no display ativo antes de registrar a atividade e o supervisor só a move ao compositor após conferir o par e a política.
+
+[AET-169 · G12.5k](../../tasks/evidencias/169/janelas-g12.md) · A saudação dos dois endpoints locais exige o PID atual e a confirmação do processo pelo kernel do macOS.
+
+[AET-169 · G12.4j](../../tasks/evidencias/169/vinculo-g12.md) · O broker restringe a região de fontes do vínculo hospedado ao mesmo par de autoridade e app admitido usado pela geração.
+
+[AET-169 · G12.1d](../../tasks/evidencias/169/settings-g12.md) · A primeira consulta GET_global capturada do Counter passa por SettingsAuthority e send_reply no broker local e entrega a região de 16 KiB somente leitura.
+
+[AET-169 · G10.3d](../../tasks/evidencias/169/operacoes-g10.md) · O instrumento separa papéis no mesmo PID e atribui window ao nó original do compositor.
+
+[AET-169 · G12.1c](../../tasks/evidencias/169/settings-g12.md) · O broker confere app admitido, GET_global síncrono e nó 9 para a região de geração hospedada.
+
+[AET-169 · G12.1b](../../tasks/evidencias/169/settings-g12.md) · O modelo exporta o provedor de configurações por um nó anônimo entregue ao processo ligado na resposta de activity 30.
+
+[AET-169 · G12.1a](../../tasks/evidencias/169/settings-g12.md) · A autoridade de settings só cria a região de geração no primeiro GET_global autorizado com rastreamento.
+
+[AET-169 · G9.8c](../../tasks/evidencias/169/encerramento-g9.md) · O modelo de encerramento entrega uma confirmação de destruição vinculada ao PID e à sequência de início.
+
+[AET-169 · G9.8b](../../tasks/evidencias/169/encerramento-g9.md) · Um pipe privado por lançamento leva um único pedido de encerramento ao laço Binder existente.
+
+[AET-169 · G9.8a](../../tasks/evidencias/169/encerramento-g9.md) · O modelo distingue activityDestroyed da perda de IApplicationThread, da falha no envio e do fim prematuro do transporte.
+
+[AET-169 · G12.5j](../../tasks/evidencias/169/janelas-g12.md) · A preparação entrega ao compositor apenas a identidade do publicador e do processo, a escala do animador, o fator de compatibilidade e a geometria.
+
+[AET-169 · G12.5i](../../tasks/evidencias/169/janelas-g12.md) · O gerente usa o handle retido do token da atividade para um único aviso Binder oneway após mostrar a janela.
+
+[AET-169 · G12.5h](../../tasks/evidencias/169/janelas-g12.md) · A autoridade pode publicar a referência de janela e retê-la até o envio de bindApplication.
+
+[AET-169 · G12.5g](../../tasks/evidencias/169/janelas-g12.md) · O compositor pode atender a raiz e as sessões de janela com a mesma cena e contador mediante composição explícita.
+
+[AET-169 · G12.5f](../../tasks/evidencias/169/janelas-g12.md) · O processo da janela usa a identidade validada também por attach, a escala de CompatibilityInfo e a configuração do lançamento.
+
+[AET-169 · G12.5e](../../tasks/evidencias/169/janelas-g12.md) · O modelo de domínio admite a resposta de SurfaceFlinger apenas para o app escolhido pela composição e exclui SystemServer nesse caso.
+
+[AET-169 · G12.5d](../../tasks/evidencias/169/janelas-g12.md) · O modelo distingue handle remoto de nó local e verifica o token em add e relayout. Transporte da admissão pendente.
+
+[AET-169 · G12.5c](../../tasks/evidencias/169/janelas-g12.md) · Sessão e cena com contador de nós compartilhado. Primeiro desenho sinalizado no modelo, sem apresentação em sessão.
+
+[AET-169 · G12.5b](../../tasks/evidencias/169/janelas-g12.md) · Testes de liberação de janelas e callback compartilhado. Saldo real do broker pendente.
+
+[AET-169 · G12.5a](../../tasks/evidencias/169/janelas-g12.md#identidade-da-sessão) · Controles locais de UID, PID e entrega oneway na sessão de janelas. Roteamento no compositor pendente.
+
+[AET-169/170 · G12.4i](../../tasks/evidencias/169/vinculo-g12.md#densidade-do-dispositivo) · CompatibilityInfo da captura reproduzido com densidade de dispositivo parametrizada. Propriedades reais e entrega pendentes.
+
+[AET-169 · Build 60](../../tasks/evidencias/169/regimes.md#build-60) · Estado de permissões em memória para o Counter e a Calculadora. Sem persistência, concessão em tempo de execução ou despacho pelo processo.
+
+[AET-169 · G7.3a](../../tasks/evidencias/169/regimes.md#permissões-por-operação) · Projeção em memória sem registro parcial após recusa. Leitura de splits condicionada a pedidos aplicáveis. Sem concessão persistente.
+
+[AET-169 · Build 59](../../tasks/evidencias/169/regimes.md#build-59) · Preparação instalada do Counter e Calculadora, SDK 35 e 36, com relógio de criação em milissegundos. Sem entrega ao processo. Alias da Calculadora pendente.
+
+[AET-169/170 · G12.4g](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) · Perfil de release sem overrides. Dez XML autenticados, projeções locais para os alvos 35 e 36. Referência histórica anterior ao XML do ART.
+
+[AET-169 · G12.4f](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) · Reprodução unitária da conversa G9 com LaunchActivityItem derivado. O vínculo inicial ainda é entrada da captura.
+
+[AET-169 · G12.4e](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) · Intent visual do Counter reproduzido no modelo. Quatro modos de documento no perfil standard e recusas de identidade antes do vínculo. Sem despacho real.
+
+[AET-169 · G12.4d](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) · ActivityInfo completo do Counter na captura G9 reproduzido em modelo local com o ApplicationInfo do vínculo. Abertura e perfis de manifesto mais amplos pendentes.
+
+[AET-169 · Build 58](../../tasks/evidencias/169/regimes.md#build-58) · Leitura local da instalação do Counter e das restrições do usuário 0 no perfil padrão. Escrita e efeitos no lançamento pendentes.
+
+[AET-169 · Build 57](../../tasks/evidencias/169/regimes.md#build-57) · Counter instalado no usuário 0. Identidade e APK conferidos localmente. Sem concessão de execução, estado do usuário ou início do processo.
+
+[AET-169 · Build 56](../../tasks/evidencias/169/regimes.md) · CLI experimental no macOS ARM64. Seletores expostos. QuickCore ainda sem criar processo, Hybrid sem nova transferência. Abertura funcional pendente.
+
+[AET-169 · G12.4c](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display) · Android 15 r1, macOS ARM64. Configurações de tela cheia derivadas em testes locais, sem decoração ou recorte. Sem prova de apresentação.
+
+[AET-169 · G12.4b](../../tasks/evidencias/169/vinculo-g12.md#configurações-iniciais) · Android 15 r1, macOS ARM64. Cópia inicial com 20 entradas no vínculo G9 e controles de sobrescrita. Sem prova de sessão, atualização dinâmica ou suporte numérico geral de Java.
+
+[AET-169 · G12.4a](../../tasks/evidencias/169/vinculo-g12.md) · Android 15 r1, macOS ARM64. Mapa comum do processo admitido e presença de fontes conferidos no modelo. Acesso do processo isolado fora do perfil recusado. Origem dos handles, conteúdo do mapa e transferência em sessão pendentes.
+
+[AET-169 · G12.3](../../tasks/evidencias/169/settings-g12.md) · Android 15 r1, macOS ARM64. ProviderInfo da imagem fixada igual ao modelo capturado na resposta 30. Teste unitário local com timestamp da referência. Integração com o handle, autorização e comparação em sessão pendentes.
+
+[AET-169 · G10.3](../../tasks/evidencias/169/operacoes-g10.md) · Etapa C, Android 15 r1, macOS ARM64. Vínculo local com Build.UNKNOWN desde P ou em app instantâneo. Recusa do legado sem autoridade e de Intent fora do perfil de concessões. Captura e testes unitários, sem prova integrada ou diferencial.
+
+[AET-170 · geometria](../../tasks/evidencias/170/geometria.md) · Etapa C, macOS ARM64. Preview avulso com stride alinhado, controles locais de Canvas em 1080×2400 e 1200×2667. A comparação com Android, os recibos nas duas escalas e a validação do OCR permanecem pendentes.
+
+[AET-149 · build 38](../../tasks/149-confinamento-hospedado.md#resultado-do-build-38) · Sonda de isolamento Android 15 ARM64 em macOS com código nativo do APK no worker confinado: arquivos do host inexistentes, /dev/null aberto, socket EACCES, kill do pai EPERM, biblioteca com `svc #0x80` recusada no carregamento e dados próprios graváveis. Duas sessões simultâneas. CLI 8f560f23, nativo b38eb7e0, matriz 38a 44/44.
+
+[AET-149 · build 37](../../tasks/149-confinamento-hospedado.md#resultado-do-build-37) · Counter Android 15 ARM64 em macOS com identidade visual vinda do registro do Core e worker confinado. CLI 16475b3c92 3/3, nativo e4bf01e855.
+
+[AET-149 · build 36](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36) · Counter Android 15 ARM64 em macOS com o worker visual confinado no host. CLI 7dbcc98411 3/3, nativo d766902eef. APKs de terceiros continuam sem execução.
+
+[AET-148 · build 35](../../tasks/148-sessao-rust.md#resultado-do-build-35) · Counter Android 15 ARM64 em macOS. CLI 82a0706ff7 3/3, nativo d6a3bc95a7. Registro do PackageManager conferido pelo Core em cada sessão hospedada. Fossify Calculator só em inspeção estática, sem execução.
+
+[AET-148 · build 34](../../tasks/148-sessao-rust.md#resultado-do-build-34) · Counter Android 15 ARM64 em macOS. CLI 15df253a7f 3/3, nativo 3ffde3a150. Instalação hospedada com registro do Core, assinatura verificada pelo PackageInstaller original.
+
+[AET-148 · build 33](../../tasks/148-sessao-rust.md#resultado-do-build-33) · Counter Android 15 ARM64 em macOS. CLI 68277ffb00 3/3, nativo b37746f98a, concorrência e abertura sem logs aprovados. Pacote do registro do Core no preparo e na abertura.
+
+[AET-138/141/148 · build 32](../../tasks/148-sessao-rust.md#resultado-do-build-32) · Counter Android 15 ARM64 em macOS. CLI 04d15c1110 3/3, nativo 8d9d73e7da, concorrência e abertura sem logs aprovados. Comprovante de installd consumido pelo Core. WAL instalado com quatro erros de índice, temporário com zero.
+
+[AET-138/141/148 · build 31](../../tasks/148-sessao-rust.md#resultado-do-build-31) · Counter Android 15 ARM64 em macOS. CLI db42dfba65 3/3, nativo cd24dbb403 e concorrência aprovados. O WAL instalado continua com quatro erros de índice, o temporário com zero.
+
 [AET-141/148 · build 30](../../tasks/141-reuso.md#resultado-do-build-30) · Android 15 ARM64, Counter, CLI e5de2a9b87 3/3 e nativo 935e2dbd. Um DEX exposto no app, mesma utilização de arquivos, três coletas completas. Recusa WAL do controle instalado preservada.
 
 [AET-141 · build 29](../../tasks/141-reuso.md#resultado-do-build-29) · Android 15 ARM64, Counter. Catálogo com ordem, pinos e origens preservados. CLI 988d18dee8 3/3, nativo 22697b50, mesmos acessos nas três rotas e coleta completa. Sem aceite de desempenho global.

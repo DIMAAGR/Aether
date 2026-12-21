@@ -240,6 +240,20 @@ elif [ "$mode" = binder ] || [ "$mode" = binder-system-server ] || [ "$mode" = b
             set -- "$@" -I"$generated"
         fi
     fi
+    if [ "$mode" = binder-system-server ]; then
+        # ADR 080 (AET-156): this laboratory SystemServer loads the pinned
+        # libandroid_runtime.so, so it uses the production canonical
+        # integration source without a thread pool. The production roles are
+        # built by src/subsystems/android/runtime/native/build.sh. The copied
+        # modes stay pinned only as A/B and reversal controls.
+        runtime="$binder_libs/libandroid_runtime.so"
+        test "$(shasum -a 256 "$runtime" | cut -d ' ' -f 1)" = 92d438da7bf79d8a4c4bdf2088e6edd8a42db44cf50cc77afbfb752028f82afe
+        set -- src/subsystems/android/runtime/native/runtime.cpp -DAETHER_LEGACY_SERVERS_JNI -Isrc/subsystems/android/runtime/native \
+            -I"$base" -I"$base/libs/binderthreadstate/include" -I"$native_repo/libs/binder/include" \
+            "$runtime" "$inputs/system/lib64/libbinder.so" "$inputs/system/lib64/libbase.so" \
+            "$inputs/system/lib64/libcutils.so"
+        library_output=libaether_runtime_server_direct.so
+    fi
 elif [ "$mode" = alarm ]; then
     library=libalarm_jni.so
     library_output=libaether_alarm_session.so

@@ -1,8 +1,12 @@
 # Suíte diferencial contra o Android de referência
 
+[AET-169 G11.13e](../../tasks/evidencias/169/hibrido-g11.md) · Com o AVD dedicado conferido, `python3 -B tasks/evidencias/169/append_reference.py` registra o efeito de pwrite e write com O_APPEND em arquivo temporário, sem exigir root. O controle local é `cargo test --release --features keystore --lib volume_append_tracks_file_end`. Comparar conteúdo e posição após cada operação. O limite de tamanho pertence ao host. A correspondência do modelo com a referência não substitui a execução da aplicação em D.
+
 [M06](../../tasks/evidencias/118/lote-m06.md) · Preparar o observador gráfico com `sh tests/fixtures/binder-uapi/build.sh --visual-reader` e o DEX com `sh tests/fixtures/framework-probe/build-direct.sh visual`. `aether test m06 --list` descobre os casos. `aether test m06` usa as instalações e referências locais. `--only v6-counter` seleciona o ramo e as dependências. `--failed` seleciona falhas e bloqueios do último lote concluído que contém casos v6. Sem ocorrências, informa a ausência e sai sem abrir Android. `--list` combina com ambas as opções. Depois do aceite específico repetir o M06 integral, M05 e M00. Consulte `aether dashboard --tab Tests`.
 
-Os lotes ficam em `target/differential/suites/{m00,m05,m06,aet073,aet118}/AAAAMMDD-HHMMSS-id` (UTC). A retenção global mantém os dez lotes concluídos mais recentes entre todos os grupos, além dos incompletos e dos fixados com um arquivo `.keep` na raiz do lote. Ao terminar, os logs de sessões com retirada confirmada ficam no diretório do caso, ao lado de `stdout.log`. Os caminhos brutos do stdout registram a localização no momento da execução. O replay visual procura antes a cópia arquivada. Instalações, credenciais, referências e caches ficam fora da rotação. Para importar resultados antigos com o laboratório parado, executar `python3 tests/support/suite_store.py --migrate`.
+As referências locais do Activity Probe ficam em `target/differential/references/m05/`. O README local identifica o volume CE, a instalação anterior e a captura inicial no Android. Preserve cada árvore privada com seus metadados. Os dois diretórios `activity-installer-{unlock,qgk}-030` continuam na raiz por serem entradas dos scripts.
+
+Os lotes ficam em `target/differential/suites/{m00,m05,m06,aet073,aet118,aet-169}/AAAAMMDD-HHMMSS-id` (UTC). A retenção global mantém os dez lotes concluídos mais recentes entre todos os grupos, além dos incompletos e dos fixados com um arquivo `.keep` na raiz do lote. Ao terminar, os logs de sessões com retirada confirmada ficam no diretório do caso, ao lado de `stdout.log`. Os caminhos brutos do stdout registram a localização no momento da execução. O replay visual procura antes a cópia arquivada. Instalações, credenciais, referências e caches ficam fora da rotação. Para importar resultados antigos com o laboratório parado, executar `python3 tests/support/suite_store.py --migrate`.
 
 Com um Hello instalado, `aether test visual --early-close m06-hello-<geração>` testa dois pedidos de fechar antes da primeira apresentação. Use o identificador local de dez dígitos hexadecimais. O dashboard aceita repetir esse caso isoladamente. O ensaio normal do Layout também verifica a última geometria solicitada antes do primeiro recibo. [Reprodução e resultados](../../tasks/evidencias/118/primeiro-quadro.md)
 
@@ -853,7 +857,7 @@ O segundo argumento é uma fronteira de observação. Ao alcançá-la, o supervi
 * `--gatekeeper` exige o volume persistente privado. Exige publicação sob gatekeeperd, invisibilidade para shell, descoberta por system_server e retirada após morte. O perfil só admite um diretório de credenciais vazio.
 * `--companions` usa os JARs de AdServices e SDK Sandbox já projetados. Os JARs adicionais do AVD são entradas DEX de diagnóstico com tamanho e SHA-256 verificados. Não são novos APEX instalados. Os papéis e a ordem respeitam o subconjunto do classpath do AVD. O teste exige um filho distinto do carregador de serviços para cada JAR standalone e a classe original no filho correto. O ZygoteInit original faz o prefetch. Não há fork ou Zygote persistente.
 
-Antes de usar `--companions`, executar `python3 -I tests/differential/font-assets.py`. O coletor exige a system.img de reference.lock e debugfs de e2fsprogs. Ele lê apenas as entradas regulares do diretório de fontes do sistema e os dois XML da imagem fixada, sem montar o volume. Os arquivos ficam no CAS local. O worker confere o manifesto compilado e reutiliza o mesmo descritor somente leitura. O perfil não inclui personalizações de produto nem os links legados DroidSans. A distribuição dessas fontes não faz parte da prova.
+Antes de usar `--companions`, executar `python3 -I tests/differential/prepare-appsearch.py` e `python3 -I tests/differential/font-assets.py`. O primeiro verifica o contêiner AppSearch, o JAR e as três bibliotecas do mesmo APEX. Reutiliza os objetos imutáveis do armazém. O segundo prepara as fontes. O coletor exige a system.img de reference.lock e debugfs de e2fsprogs. Ele lê apenas as entradas regulares do diretório de fontes do sistema e os dois XML da imagem fixada, sem montar o volume. Os arquivos ficam no CAS local. O worker confere o manifesto compilado e reutiliza o mesmo descritor somente leitura. O perfil não inclui personalizações de produto nem os links legados DroidSans. A distribuição dessas fontes não faz parte da prova.
 
 Com o AVD de referência iniciado, `sh tests/differential/user-serial.sh` compara ENODATA, EEXIST e o valor relido entre um diretório descartável do shell Android e o volume de teste Rust. O ELF também testa ERANGE no AVD. A prova não grava nos diretórios de usuário do dispositivo. A integração com o JNI original exige separadamente acompanhar UserDataPreparer e reabrir o volume.
 
@@ -1028,7 +1032,7 @@ Com o ambiente CE e a fixture assinada já provisionados conforme a receita ante
 ```sh
 AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1 \
   sh tests/differential/session-companions.sh \
-  target/differential/aet-030-activity-ce-71cf0281 \
+  target/differential/references/m05/activity_probe_credential_encrypted \
   'D SystemServerTiming: UpdateWatchdogTimeout' reopen \
   target/differential/activity-installer-unlock-030 \
   6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 launch
@@ -1062,7 +1066,7 @@ cmp "$ref/activity-probe.apk" "$out/activity-probe.apk"
 "$d8" --min-api 35 --output "$out" "$out/InstallActivityProbe.class"
 shasum -a 256 "$out/classes.dex" "$out/activity-probe.apk"
 export AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1
-sh tests/differential/session-companions.sh target/differential/aet-030-activity-ce-71cf0281 \
+sh tests/differential/session-companions.sh target/differential/references/m05/activity_probe_credential_encrypted \
   'D SystemServerTiming: UpdateWatchdogTimeout' reopen "$out" \
   6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 launch-app
 ```
@@ -1204,7 +1208,7 @@ PYTHONPATH=target/bench/stage2/elf-tools python3 tests/fixtures/system-server/lo
 cargo test --release --locked --features keystore --test differential --no-run
 caffeinate -i env AETHER_TEST_FIRST_USE=1 AETHER_TEST_LOCAL_CODECS=1 \
   python3 tests/differential/startup_lab.py target/direct-local.jsonl --pairs 2 \
-  --direct target/differential/aet-030-activity-ce-71cf0281 target/differential/activity-installer-qgk-030
+  --direct target/differential/references/m05/activity_probe_credential_encrypted target/differential/activity-installer-qgk-030
 ```
 
 Em modo direto cada repetição executa um comando. Para a referência remota retirar AETHER_TEST_LOCAL_CODECS e mudar o nome de saída. Retirar AETHER_TEST_FIRST_USE para medir sem o observador Binder. Conservar os resultados com falha. Uma sessão sem retirada de prontidão não tem intervalo final para startup_breakdown.py. Comparar os controles originais de HOME no volume próprio. Não misturar tempos com instalação, recompilação ou restauração de outro volume.
@@ -1260,3 +1264,13 @@ Para o controle de teclado no laboratório, prefixar apenas a execução do Inpu
 - Para validar a CLI use `./target/release/aether test m06 --only v6-public --only v6-temporary`. O primeiro usa o Counter instalado. O segundo usa o APK assinado pelo caminho, confere instalação, preparação, abertura e retirada. Evite outra abertura temporária simultânea nesse workspace durante o inventário de limpeza. Para reavaliar somente as evidências após a coleta use `verify_temporary((path / "stdout.log").read_text(), path)` em m06_suite.py com a pasta v6-temporary. Esse replay não substitui a confirmação ao vivo da remoção do volume.
 - Para cobertura da camada sem Android, use `./target/release/aether test m06 --only v6-resize`. Para interagir com o APK, use `--only v6-layout` ou `--only v6-counter`. Os casos que disputam foco são sequenciais. Os casos de duas instâncias exigem sobreposição e restauram o foco somente depois da saída da segunda janela.
 - Uma reanálise não comprova mudanças no runtime. Teste o conjunto das alterações no próximo ponto de consolidação, mantendo M00, M05 e M06 completos.
+
+## Referência de prioridade por thread (AET-169 G10.3ag)
+
+Com o AVD dedicado ativo e conferido por `sh tests/differential/reference.sh check --hashes`, executar `python3 -B tasks/evidencias/169/priority_reference.py`. O coletor compila um APK independente sem permissões para API 35. Usa instrumentação do próprio pacote e recusa instalação preexistente. Exige nice 0 → −2 → 0 na mesma HandlerThread e restauração do estado da criadora. Na referência G10.3ah a filha Java criada após Process.setThreadPriority conserva prioridade Java 5 e nice 0. Após Thread.setPriority(6) da mesma criadora, a outra filha recebe prioridade 6 e nice −2. O coletor compara os dois pares e registra os cgroups observados. O processo não necessita de root. O caso remove a instalação ao finalizar. O resultado do Android não aprova o escalonamento no Aether. Revalidar o leitor com `python3 -B tasks/evidencias/169/priority_reference_test.py`.
+
+G10.3ai exige também o NDK r28c. O mesmo APK carrega uma biblioteca própria ARM64 de 16 KiB. Após os dois pedidos e a restauração, cria uma pthread Bionic com atributos padrão e a recolhe com pthread_join. Cada filha lê UID, TID, nice e classe antes de qualquer attach ao ART. A hipótese é nice −2, −2 e 0 em SCHED_OTHER, sem herdar uma autorização no host. Qualquer divergência reprova o controle e requer investigação. Preservar o APK alinhado pelo hash de identity.stdout e as observações em priority/probe.stdout. As versões anteriores do APK não produzem essas três linhas.
+
+## Retorno após abertura de Activity opaca (G12.4al)
+
+Com o AVD dedicado ativo e verificado por sh tests/differential/reference.sh check --hashes, executar python3 -B tasks/evidencias/169/lifecycle_reference.py. O APK próprio sem permissões usa apenas duas instâncias na mesma tarefa. O roteiro coleta o primeiro frame submetido de cada uma, pausa, parada, salvamento e retorno à instância anterior. O controle recusa troca de identidade, callbacks fora de ordem e término parcial. Conferir em lifecycle/probe.stdout. O APK é removido ao fim.

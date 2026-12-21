@@ -1,0 +1,42 @@
+# G10.3ak · Capacidade experimental de prioridade da própria thread
+
+20/12/2026. Autorização explícita do mantenedor e revisão experimental do ADR 021. AET-169 etapa C.
+
+## Investigação e recorte
+
+O r1 usa QueuedWork.java e HandlerThread.java para solicitar nice −2 depois de criar e publicar Looper. Em G10.3ag–ai, APK próprio Android 15 r1 de 16 KiB confirmou a alteração da própria thread (0 → −2 → 0), sem mudar a criadora. Pthread nativa herda seu nice Linux; ART, ao anexar a filha Java, usa sua própria prioridade Java. A G10.3s e G10.3x observou no macOS ARM64 que uma mudança Mach eliminava a classe QoS solicitada, sem poder retornar ao mesmo perfil. A mudança pthread DEFAULT → USER_INITIATED → DEFAULT teve leitura integral reversível, testemunha e nice do processo inalterados. A filha criada no mesmo Builder não herdou a QoS alta. As amostras não estabeleceram equivalência da prioridade efetiva. Ver operações-g10.md para fontes, fixtures e resultados.
+
+O build 91 comprovou quatro percursos de navegação, todos recusados pela exceção da queued-work-looper (linha 421 activity-probe.stderr). O anexo manual de cinco benchmarks SHA256 6c6cac6772951ba99168b3324cb5e58368b4ef4f64ed948a1216aea565cacb9e registra código 3 e mensagem fatal genérica nos PID 96588, 96737, 96827, 96887, 97001. Consulta a activation.jsonl dos lotes e sessões preservados achou zero correspondências. O caminho run sem -l usa diagnóstico compacto e os logs individuais do anexo não estão disponíveis. A classe de falha coincide, mas a causa específica das cinco tentativas históricas não pode ser confirmada. O build 91 passa a relatar categoria, linha e classe da primeira falha fatal.
+
+## Plano e matriz
+
+| Operação | Proprietário e condição | Controle |
+|---|---|---|
+| getpriority PRIO_PROCESS, 0 ou TID próprio | registro Linux, consulta da concessão ativa própria | valor bruto 20 sem alteração; 22 ao conceder −2; 20 após revogar |
+| setpriority PRIO_PROCESS, 0 ou TID próprio, −2 | principal da sessão visual autenticado, registro vivo; classe inicial DEFAULT com relativo zero, nice do processo zero | pthread atual, leitura de volta USER_INITIATED, sem modificar peers ou processo |
+| setpriority próprio 0 durante concessão | mesma thread, restaurar perfil nativo original antes de publicar valor | readback integral, repetição idempotente, detach também restaura |
+| −1, <−2, >0, TID alheio/vencido, domínio shell/ausente, grupo/cpuset | escopo fora do recorte | recusa, sem mudança no registro ou prioridade |
+| Clone Bionic antes/durante/depois | nova entrada no registro, sem transferência da concessão | nova thread começa sem grant, pedido independente; documentar diferença pthread Linux |
+| Host recusa ou leitura diverge | backend verifica, restaura condição anterior | preservar erro; encerrar worker caso rollback falhe |
+
+A faixa experimental cobre os dois valores observados; demais pedidos seguem recusados até referência e autorização. Evitar alterar Scheduling copiável ou as operações SystemServer. Em platforms/macos/thread_policy.rs aproveitar snapshot e Error, solicitar QoS somente à thread corrente, sem misturar Mach. Em threads/mod.rs o registro Attached possui a concessão não copiável, liberação em Drop; scheduling.rs mantém a autorização pelo domínio já autenticado. Não adicionar registro, broker ou thread. Testes locais com pthread descartável, testemunha, processo e filho; negativo real AET-030 permanece no fechamento. Revisar a solução antes do caminho de produção e executar coleta dirigida do benchmark, com -l, no build anterior e no novo. Nenhuma série G ou aceite D antecipado.
+
+## Estado
+
+Planejamento autorizado, implementação experimental pendente. Primeira tentativa de diagnóstico do build 91 (230426.T9lf34cK) bloqueada pela tela ocupada, exit 3 sem iniciar sessão.
+
+## Experimento e revisão técnica anterior à entrega
+
+A estrutura Linux Attached passou a possuir a requisição não copiável, enquanto Scheduling conserva nice/grupo do SystemServer. O domínio Binder autenticado de sessão visual é a condição de aquisição; o TID deve ser zero ou o TID chamador vivo. O backend usa pthread_set_qos_class_self_np apenas na própria pthread, exige DEFAULT/relativo zero, confere o snapshot integral e restaura a condição anterior em erro. O getpriority de concessão ativa confirma o perfil antes de publicar 22. Revogação explícita e Drop retiram o pedido; falha irreversível encerra o worker. O clone transporta somente a exigência de DEFAULT independente, verificada antes da publicação do novo TID. Nenhuma propagação de nice pelo Scheduling. A negativa de grupos/cpuset e o caminho anterior do shell e SystemServer permanecem. A diferença de herança de nice da pthread r1 continua registrada.
+
+Revisão: o único handle do host é o pthread da entrada viva, confrontado com o pthread atual; nenhum identificador nativo vem do convidado. Mutex existente serializa a alteração. Classe, relativo, precedência, disco e latência são lidos depois da operação, o processo é observado nos controles. RESTORE em caso de readback divergente faz nova leitura integral; a falha de rollback não é tratada como sucesso. O valor −2/0 é o recorte observado, todos os outros pedidos explícitos seguem a recusa. A regra de autorização por domínio não depende do pacote ou do nome da thread.
+
+| Controle | Evidence-run | Resultado |
+|---|---|---|
+| Backend nativo: aquisição, recusa em peer, restauração e readback divergente | 230638.Jh6AUKlA | 2/2 |
+| Registro Linux: domínio ausente/shell, faixa, TID alheio/retirado, grupo/cpuset, filho independente e revogação em Drop | 230937.w1YSqqyZ | 2/2, filtro total 4/4 |
+| Unitários C combinados com AET-062 3A/3B | 231028.GUkzdHdC | 817 passaram, 25 ignorados |
+| Clippy com e sem keystore | 231031.UbUlzZD3 / 231042.wsLmKU0G | zero ambos |
+| Fixture existente AET-030, duas sessões sobrepostas | 231126.hmK0N3D8, lote 20261221-021126-f3f58b7854 | APPROVED, shell unprivileged thread unchanged nas duas, 54 perfis e 24 divergências esperadas por sessão |
+
+A revisão técnica e negativos locais permitem disponibilizar o recorte C experimental nos três regimes que usam as mesmas threads de aplicativo. A prova da aplicação real e equivalência física permanecem pendentes. Para a comparação dirigida, cópia imutável do executável auditado build91 em target/differential/references/pos-m06/priority-build91/aether, SHA256 989d542185cc3a8890a0010018d13d28db41b03aa2f002ebf5b2010c05e766dd. Tela ocupada em 230426 e verificações até 23h11; coletar --bench -l antes/depois quando o host ficar ocioso. Não executar séries G até a etapa prevista. O ADR084 permanece exigido.

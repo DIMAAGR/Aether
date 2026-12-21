@@ -16,6 +16,7 @@ use std::{collections::BTreeSet, io, os::unix::net::UnixStream};
 
 const NAME: &str = "netd";
 const DESCRIPTOR: &str = "android.net.INetd";
+const TETHER_GET_STATS: u32 = 14;
 const BANDWIDTH_SET_GLOBAL_ALERT: u32 = 49;
 const EX_SERVICE_SPECIFIC: i32 = -8;
 const FIREWALL_SET_TYPE: u32 = 76;
@@ -108,6 +109,24 @@ fn authorize(call: &Call<'_>) -> Result<(), i32> {
     Ok(())
 }
 
+// INetd.tetherGetStats returns a non-null array, one row per upstream
+// since netd startup. This profile has never admitted an IP interface.
+// Do not substitute host counters or manufacture a row with zero bytes.
+fn tether_stats(call: &Call<'_>) -> Result<Vec<u8>, i32> {
+    authorize(call)?;
+    if call.pid == 0 || call.code != TETHER_GET_STATS || crate::subsystems::linux::ip_available() {
+        return Err(EX_UNSUPPORTED_OPERATION);
+    }
+    let mut reader = Reader::new(call.parcel);
+    reader.interface(DESCRIPTOR).map_err(|_| EX_SECURITY)?;
+    if !reader.is_empty() || !call.objects.is_empty() {
+        return Err(EX_BAD_PARCELABLE);
+    }
+    let mut reply = Writer::default();
+    reply.i32(0).i32(0); // no exception, typed array length
+    Ok(reply.bytes)
+}
+
 // BandwidthController::setGlobalAlert rejects zero before touching quota
 // state. Without an IP family the environment has no global byte source.
 // Never arm a counter based on Unix traffic or the host's interfaces.
@@ -192,6 +211,13 @@ impl Service for Reporter<'_> {
             0x5f4e_5446 => {
                 reply.string(DESCRIPTOR);
             }
+            TETHER_GET_STATS => match tether_stats(call) {
+                Ok(bytes) => return Parcel::new(bytes, Vec::new()),
+                Err(exception) => {
+                    eprintln!("netd: rejected code={} exception={exception}", call.code);
+                    reply.i32(exception).string("INetd").i32(0);
+                }
+            },
             BANDWIDTH_SET_GLOBAL_ALERT => match global_alert(call) {
                 Ok((errno, message)) => {
                     // BinderUtil::statusFromErrcode writes a positive Linux
@@ -269,6 +295,42 @@ mod tests {
         assert_eq!(check(1, 2000, false), Err(EX_SECURITY));
         assert_eq!(check(2, 1000, false), Err(EX_BAD_PARCELABLE));
         assert_eq!(check(1, 1000, true), Err(EX_BAD_PARCELABLE));
+    }
+
+    #[test]
+    fn upstream_inventory_is_empty_only_for_an_authenticated_synchronous_query() {
+        let mut writer = Writer::default();
+        writer.interface(DESCRIPTOR);
+        let mut call = Call {
+            node: super::super::binder::host_service::NODE,
+            pid: 7,
+            uid: 1000,
+            security_context: b"u:r:system_server:s0\0",
+            code: TETHER_GET_STATS,
+            parcel: &writer.bytes,
+            objects: &[],
+        };
+        assert_eq!(tether_stats(&call).unwrap(), [0; 8]);
+        call.uid = 2000;
+        assert_eq!(tether_stats(&call), Err(EX_SECURITY));
+        call.uid = 1000;
+        call.security_context = b"u:r:netd:s0\0";
+        assert_eq!(tether_stats(&call), Err(EX_SECURITY));
+        call.security_context = b"u:r:system_server:s0\0";
+        call.pid = 0;
+        assert_eq!(tether_stats(&call), Err(EX_UNSUPPORTED_OPERATION));
+        call.pid = 7;
+        call.objects = &[0];
+        assert_eq!(tether_stats(&call), Err(EX_BAD_PARCELABLE));
+        call.objects = &[];
+        let mut wrong = Writer::default();
+        wrong.interface("android.net.IOther");
+        call.parcel = &wrong.bytes;
+        assert_eq!(tether_stats(&call), Err(EX_SECURITY));
+        let mut tail = writer.bytes.clone();
+        tail.extend_from_slice(&0i32.to_le_bytes());
+        call.parcel = &tail;
+        assert_eq!(tether_stats(&call), Err(EX_BAD_PARCELABLE));
     }
 
     #[test]

@@ -1,0 +1,1223 @@
+use super::*;
+use crate::subsystems::android::activity::tests::{CAPTURES, field, hex, masked};
+use std::cell::RefCell;
+
+const UID: u32 = 10009;
+const PACKAGE: &str = "org.fossify.math";
+const PID: u32 = 4242;
+const DENSITY_DPI: u32 = 420;
+const TYPE_BINDER: u32 = 0x7362_2a85;
+const TYPE_HANDLE: u32 = 0x7368_2a85;
+/// The handles the broker gives the app's binders, from this one up.
+const FIRST_HANDLE: u32 = 20;
+
+#[derive(Default)]
+struct Recorder {
+    forgotten: RefCell<Vec<(u32, bool)>>,
+    watched: RefCell<Vec<u32>>,
+    refuse_watch: std::cell::Cell<bool>,
+    sent: RefCell<Vec<(u32, u32, Parcel)>>,
+}
+
+impl App for Recorder {
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        if self.refuse_watch.get() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        self.forgotten.borrow_mut().push((handle, died));
+        Ok(())
+    }
+
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        self.sent.borrow_mut().push((handle, code, parcel));
+        Ok(())
+    }
+}
+
+struct Captured {
+    id: String,
+    node: Option<u64>,
+    code: u32,
+    bytes: Vec<u8>,
+    objects: Vec<u64>,
+    reply: Option<Vec<u8>>,
+}
+
+fn objects(line: &str) -> Vec<u64> {
+    match field(line, "objects").unwrap() {
+        "-" => Vec::new(),
+        list => list.split(',').map(|o| o.parse().unwrap()).collect(),
+    }
+}
+
+fn node(interface: &str) -> Option<u64> {
+    match interface {
+        ACCESSIBILITY => Some(ACCESSIBILITY_NODE),
+        INPUT_METHOD => Some(INPUT_METHOD_NODE),
+        CONNECTIVITY => Some(CONNECTIVITY_NODE),
+        NETWORK_MANAGEMENT => Some(NETWORK_MANAGEMENT_NODE),
+        VOICE_INTERACTION => Some(VOICE_INTERACTION_NODE),
+        _ => None,
+    }
+}
+
+/// The captured requests to the facades and the client callback, in order.
+fn conversation() -> Vec<Captured> {
+    let lines: Vec<&str> = CAPTURES.lines().filter(|l| !l.starts_with('#')).collect();
+    lines
+        .iter()
+        .filter(|line| field(line, "dir") == Some("request"))
+        .filter(|line| {
+            let interface = field(line, "interface").unwrap();
+            node(interface).is_some() || interface == INPUT_METHOD_CLIENT
+        })
+        .map(|line| {
+            let id = field(line, "id").unwrap();
+            let reply = lines
+                .iter()
+                .find(|r| field(r, "dir") == Some("reply") && field(r, "id") == Some(id))
+                .map(|r| hex(field(r, "hex").unwrap()));
+            Captured {
+                id: id.into(),
+                node: node(field(line, "interface").unwrap()),
+                code: field(line, "code").unwrap().parse().unwrap(),
+                bytes: hex(field(line, "hex").unwrap()),
+                objects: objects(line),
+                reply,
+            }
+        })
+        .collect()
+}
+
+/// The request as the broker hands it over: each binder of the app becomes
+/// a handle, the same one for the same binder; handles stay handles.
+fn received(bytes: &[u8], objects: &[u64], handles: &mut Vec<u64>) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    for &offset in objects {
+        let at = offset as usize;
+        let kind = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let handle = match kind {
+            TYPE_BINDER => {
+                let pointer = u64::from_le_bytes(bytes[at + 8..at + 16].try_into().unwrap());
+                let index = handles
+                    .iter()
+                    .position(|&p| p == pointer)
+                    .unwrap_or_else(|| {
+                        handles.push(pointer);
+                        handles.len() - 1
+                    });
+                FIRST_HANDLE + index as u32
+            }
+            TYPE_HANDLE => u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap()),
+            other => panic!("object type {other:#x}"),
+        };
+        let mut object = Writer::default();
+        object
+            .i32(TYPE_HANDLE as i32)
+            .i32(0)
+            .i32(handle as i32)
+            .i32(0)
+            .i64(0);
+        bytes[at..at + 24].copy_from_slice(&object.bytes);
+    }
+    bytes
+}
+
+fn call<'a>(node: u64, code: u32, uid: u32, parcel: &'a [u8], objects: &'a [u64]) -> Call<'a> {
+    Call {
+        node,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        code,
+        uid,
+        parcel,
+        objects,
+    }
+}
+
+#[test]
+fn the_focus_stroke_width_follows_the_density() {
+    assert_eq!(pixel_size(4.0, 420), 11);
+    assert_eq!(pixel_size(4.0, 160), 4);
+    assert_eq!(pixel_size(4.0, 480), 12);
+    assert_eq!(pixel_size(4.0, 120), 3);
+    assert_eq!(pixel_size(0.1, 160), 1);
+    assert_eq!(pixel_size(0.0, 160), 0);
+}
+
+#[test]
+fn the_captured_answers_are_reproduced() {
+    let conversation = conversation();
+    let app = Recorder::default();
+    let mut facades = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut handles = Vec::new();
+    let (mut answered, mut oneway) = (0, 0);
+    let mut callbacks = Vec::new();
+    for captured in &conversation {
+        let Some(node) = captured.node else {
+            callbacks.push(captured);
+            continue;
+        };
+        let parcel = received(&captured.bytes, &captured.objects, &mut handles);
+        let call = call(node, captured.code, UID, &parcel, &captured.objects);
+        match &captured.reply {
+            None => {
+                facades.oneway(&call, "dev.aether.probes.counter");
+                oneway += 1;
+            }
+            Some(expected) => {
+                let reply = facades.answer(PACKAGE, None, &call);
+                assert!(reply.offsets.is_empty(), "reply to {}", captured.id);
+                assert_eq!(&reply.bytes, expected, "reply to {}", captured.id);
+                answered += 1;
+            }
+        }
+    }
+    // Accessibility 3, 19, 25, 26; input method 1, 25, 13; connectivity 32;
+    // network management 31; four voice interaction events.
+    assert_eq!((answered, oneway), (9, 4));
+    // The input method client, the first binder the app sent it.
+    let client = FIRST_HANDLE + 1;
+    assert_eq!(*app.watched.borrow(), [client]);
+    facades.release().unwrap();
+    facades.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(client, false)]);
+    let sent = app.sent.borrow();
+    assert_eq!(sent.len(), callbacks.len());
+    assert_eq!(callbacks.len(), 1);
+    let (handle, code, parcel) = &sent[0];
+    assert_eq!((*handle, *code), (client, callbacks[0].code));
+    assert!(parcel.offsets.is_empty() && callbacks[0].objects.is_empty());
+    assert_eq!(
+        masked(&parcel.bytes, &[]),
+        masked(&callbacks[0].bytes, &[]),
+        "onStartInputResult {}",
+        callbacks[0].id
+    );
+}
+
+fn exception(reply: &Parcel) -> i32 {
+    i32::from_le_bytes(reply.bytes[..4].try_into().unwrap())
+}
+
+#[test]
+fn what_the_facades_cannot_answer_is_refused() {
+    let conversation = conversation();
+    let find = |node, code| {
+        conversation
+            .iter()
+            .find(|c| c.node == Some(node) && c.code == code)
+            .unwrap()
+    };
+    let app = Recorder::default();
+    let mut facades = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut handles = Vec::new();
+    let mut ask = |facades: &mut Facades<'_, Recorder>, captured: &Captured, uid| {
+        let parcel = received(&captured.bytes, &captured.objects, &mut handles);
+        facades.answer(
+            PACKAGE,
+            None,
+            &call(
+                captured.node.unwrap(),
+                captured.code,
+                uid,
+                &parcel,
+                &captured.objects,
+            ),
+        )
+    };
+    let add = find(INPUT_METHOD_NODE, ADD_INPUT_METHOD_CLIENT);
+    let start = find(INPUT_METHOD_NODE, START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC);
+    let cleartext = find(NETWORK_MANAGEMENT_NODE, SET_UID_CLEARTEXT_NETWORK_POLICY);
+
+    // A start before the client is added, or from another app.
+    assert_eq!(
+        exception(&ask(&mut facades, start, UID)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(exception(&ask(&mut facades, add, UID)), 0);
+    assert_eq!(
+        exception(&ask(&mut facades, add, UID)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(
+        exception(&ask(&mut facades, start, UID + 1)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(app.sent.borrow().is_empty());
+    // A client that died is forgotten.
+    facades.died(u64::from(app.watched.borrow()[0]));
+    facades.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(app.watched.borrow()[0], true)]);
+    assert_eq!(
+        exception(&ask(&mut facades, start, UID)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(app.sent.borrow().is_empty());
+
+    // Another app's cleartext policy, or a policy netd would have to apply.
+    assert_eq!(
+        exception(&ask(&mut facades, cleartext, UID + 1)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    let mut rejecting = cleartext.bytes.clone();
+    let len = rejecting.len();
+    rejecting[len - 4..].copy_from_slice(&1i32.to_le_bytes());
+    let reply = facades.answer(
+        PACKAGE,
+        None,
+        &call(
+            NETWORK_MANAGEMENT_NODE,
+            SET_UID_CLEARTEXT_NETWORK_POLICY,
+            UID,
+            &rejecting,
+            &[],
+        ),
+    );
+    assert_eq!(exception(&reply), EX_UNSUPPORTED_OPERATION);
+
+    // Another interface on a facade's node.
+    let timeout = find(ACCESSIBILITY_NODE, GET_RECOMMENDED_TIMEOUT_MILLIS);
+    let reply = facades.answer(
+        PACKAGE,
+        None,
+        &call(
+            CONNECTIVITY_NODE,
+            GET_PROXY_FOR_NETWORK,
+            UID,
+            &timeout.bytes,
+            &[],
+        ),
+    );
+    assert_eq!(exception(&reply), EX_SECURITY);
+    // Codes outside the facades are unknown transactions.
+    let reply = facades.answer(
+        PACKAGE,
+        None,
+        &call(ACCESSIBILITY_NODE, 2, UID, &timeout.bytes, &[]),
+    );
+    assert_eq!(exception(&reply), UNKNOWN_TRANSACTION);
+    assert_eq!(facades.reply_flags(9, GET_FOCUS_COLOR), STATUS_CODE);
+    assert_eq!(facades.reply_flags(VOICE_INTERACTION_NODE, PING), 0);
+}
+
+#[test]
+#[ignore = "requires G10.2d Calculator Binder capture 82a10749"]
+fn captured_ui_feedback_matches_the_query_and_four_oneway_requests() {
+    let reference =
+        std::fs::read_to_string(std::env::var_os("AETHER_AUDIO_REFERENCE").unwrap()).unwrap();
+    assert_eq!(
+        crate::shared::algorithms::digest::sha256_hex(reference.as_bytes()),
+        "14885f98bebd5bf6b3a1e1046b20619e4f2ea22ef8dc67c644e6c7472d080a33"
+    );
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut lines = reference.lines();
+    for code in [182, 51, 51, 51, 51] {
+        let request = lines.next().unwrap();
+        assert_eq!(field(request, "dir"), Some("request"));
+        assert_eq!(field(request, "interface"), Some(AUDIO));
+        assert_eq!(
+            field(request, "code").unwrap().parse::<u32>().unwrap(),
+            code
+        );
+        assert!(objects(request).is_empty());
+        let bytes = hex(field(request, "hex").unwrap());
+        let mut transaction = call(AUDIO_NODE, code, UID, &bytes, &[]);
+        if code == NAVIGATION_REPEAT_ENABLED {
+            let reply = lines.next().unwrap();
+            assert_eq!(field(reply, "dir"), Some("reply"));
+            assert_eq!(field(reply, "id"), field(request, "id"));
+            assert!(objects(reply).is_empty());
+            let actual = owner.answer(PACKAGE, None, &transaction);
+            assert_eq!(actual.bytes, hex(field(reply, "hex").unwrap()));
+            assert!(actual.offsets.is_empty());
+        } else {
+            transaction.pid = 0;
+            assert!(owner.sound_effect(&transaction).is_ok());
+            owner.oneway(&transaction, "org.fossify.math");
+        }
+    }
+    assert!(lines.next().is_none());
+    assert!(app.sent.borrow().is_empty() && app.watched.borrow().is_empty());
+}
+
+#[test]
+fn ui_feedback_exposes_only_the_read_and_the_one_way_effect() {
+    let app = Recorder::default();
+    for sound_effects in [true, false] {
+        let profile = Profile {
+            sound_effects,
+            ..Profile::default()
+        };
+        let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+        assert!(profile.offers().any(|pair| pair == ("audio", AUDIO_NODE)));
+        let mut w = Writer::default();
+        w.interface(AUDIO);
+        fn query(bytes: &[u8]) -> Call<'_> {
+            call(AUDIO_NODE, 182, UID, bytes, &[])
+        }
+        assert_eq!(owner.answer(PACKAGE, None, &query(&w.bytes)).bytes, [0; 8]);
+        for code in [51, 52, 53, 183] {
+            assert_eq!(owner.reply_flags(AUDIO_NODE, code), STATUS_CODE);
+        }
+        w.i32(0);
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, None, &query(&w.bytes))),
+            EX_BAD_PARCELABLE
+        );
+        for (effect, user, ok) in [
+            (0, -2, true),
+            (15, 0, true),
+            (-1, 0, false),
+            (16, 0, false),
+            (0, 1, false),
+            (0, -1, false),
+        ] {
+            let mut args = Writer::default();
+            args.interface(AUDIO).i32(effect).i32(user);
+            fn play(bytes: &[u8]) -> Call<'_> {
+                Call {
+                    pid: 0,
+                    ..call(AUDIO_NODE, 51, UID, bytes, &[])
+                }
+            }
+            assert_eq!(owner.sound_effect(&play(&args.bytes)).is_ok(), ok);
+            assert!(
+                owner
+                    .sound_effect(&Call {
+                        objects: &[0],
+                        ..play(&args.bytes)
+                    })
+                    .is_err()
+            );
+            args.i32(1);
+            assert!(owner.sound_effect(&play(&args.bytes)).is_err());
+        }
+    }
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
+    let app = Recorder::default();
+    let profile = Profile::default();
+    assert!(profile.offers().any(|pair| pair == ("input", INPUT_NODE)));
+    let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+    let config = crate::android::settings::captured_provider();
+    let mut args = Writer::default();
+    args.interface(INPUT);
+    let query = call(INPUT_NODE, 1, UID, &args.bytes, &[]);
+    let reply = owner.answer(PACKAGE, Some(&config), &query);
+    assert!(reply.offsets.is_empty());
+    let mut reader = Reader::new(&reply.bytes);
+    assert_eq!(reader.i32().unwrap(), 0);
+    assert_eq!(reader.nullable_string().unwrap(), None);
+    assert!(reader.is_empty());
+    assert_eq!(
+        exception(&owner.answer(PACKAGE, None, &query)),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            Some(&config),
+            &Call {
+                objects: &[0],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    for code in [4, 5, 11, 12] {
+        assert_eq!(owner.reply_flags(INPUT_NODE, code), STATUS_CODE);
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, Some(&config), &Call { code, ..query })),
+            UNKNOWN_TRANSACTION
+        );
+    }
+    let mut other = Writer::default();
+    other.interface(INPUT_METHOD);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            Some(&config),
+            &Call {
+                parcel: &other.bytes,
+                ..query
+            }
+        )),
+        EX_SECURITY
+    );
+    args.i32(1);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            Some(&config),
+            &call(INPUT_NODE, 1, UID, &args.bytes, &[])
+        )),
+        EX_BAD_PARCELABLE
+    );
+}
+
+#[test]
+fn input_devices_listener_is_held_once_until_death_or_drain() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface(INPUT);
+    let mut null = Writer::default();
+    null.interface(INPUT)
+        .i32(TYPE_BINDER as i32)
+        .i32(0)
+        .i64(0)
+        .i64(0)
+        .i32(0);
+    w.handle(&mut offsets, FIRST_HANDLE);
+    let register = |owner: &mut Facades<'_, Recorder>, bytes: &[u8], offsets: &[u64]| {
+        exception(&owner.answer(PACKAGE, None, &call(INPUT_NODE, 24, UID, bytes, offsets)))
+    };
+    assert_eq!(register(&mut owner, &null.bytes, &[]), EX_NULL_POINTER);
+    assert_eq!(register(&mut owner, &w.bytes, &[]), EX_BAD_PARCELABLE);
+    assert_eq!(
+        register(&mut owner, &w.bytes, &[0, offsets[0]]),
+        EX_BAD_PARCELABLE
+    );
+    let mut trailing = w.bytes.clone();
+    trailing.extend_from_slice(&[0; 4]);
+    assert_eq!(register(&mut owner, &trailing, &offsets), EX_BAD_PARCELABLE);
+    app.refuse_watch.set(true);
+    assert_eq!(
+        register(&mut owner, &w.bytes, &offsets),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert!(app.watched.borrow().is_empty());
+    app.refuse_watch.set(false);
+    assert_eq!(register(&mut owner, &w.bytes, &offsets), 0);
+    owner.died(u64::from(FIRST_HANDLE) + 1);
+    assert_eq!(register(&mut owner, &w.bytes, &offsets), EX_SECURITY);
+    assert_eq!(*app.watched.borrow(), [FIRST_HANDLE]);
+    owner.died(FIRST_HANDLE.into());
+    owner.died(FIRST_HANDLE.into());
+    assert_eq!(*app.forgotten.borrow(), [(FIRST_HANDLE, true)]);
+    assert_eq!(register(&mut owner, &w.bytes, &offsets), 0);
+    owner.release().unwrap();
+    owner.release().unwrap();
+    assert_eq!(
+        *app.forgotten.borrow(),
+        [(FIRST_HANDLE, true), (FIRST_HANDLE, false)]
+    );
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn device_config_observers_are_released_on_unregister_death_or_drain() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let profile = Profile::default();
+    assert!(
+        profile
+            .offers()
+            .any(|offer| offer == ("content", CONTENT_NODE))
+    );
+    let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+    let send = |owner: &mut Facades<'_, Recorder>, handle, register| {
+        let mut writer = Writer::default();
+        let mut offsets = vec![];
+        writer.interface(content::DESCRIPTOR);
+        if register {
+            writer
+                .i32(1)
+                .i32(3)
+                .string8(Some("content://settings/config/content_capture"))
+                .i32(1);
+        }
+        writer.handle(&mut offsets, handle);
+        if register {
+            writer.i32(0).i32(35);
+        }
+        let query = call(
+            CONTENT_NODE,
+            if register { 2 } else { 1 },
+            UID,
+            &writer.bytes,
+            &offsets,
+        );
+        let response = owner.answer(PACKAGE, Some(&settings), &query);
+        assert!(response.offsets.is_empty());
+        response.bytes.clone()
+    };
+    app.refuse_watch.set(true);
+    assert_ne!(send(&mut owner, 20, true), [0; 4]);
+    app.refuse_watch.set(false);
+    for id in [20, 20, 21, 22] {
+        assert_eq!(send(&mut owner, id, true), [0; 4]);
+    }
+    for _ in 0..2 {
+        assert_eq!(send(&mut owner, 20, false), [0; 4]);
+    }
+    owner.died(20);
+    owner.died(21);
+    owner.died(21);
+    owner.release().unwrap();
+    owner.release().unwrap();
+    assert_eq!(*app.watched.borrow(), [20, 21, 22]);
+    assert_eq!(
+        *app.forgotten.borrow(),
+        [(20, false), (21, true), (22, false)]
+    );
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn config_observation_cannot_authorize_other_content_or_notify_writes() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let request = |uri: &str, user, sdk| {
+        let mut writer = Writer::default();
+        let mut offsets = vec![];
+        writer
+            .interface(content::DESCRIPTOR)
+            .i32(1)
+            .i32(3)
+            .string8(Some(uri))
+            .i32(1);
+        writer.handle(&mut offsets, FIRST_HANDLE);
+        writer.i32(user).i32(sdk);
+        (writer.bytes, offsets)
+    };
+    let valid = "content://settings/config/content_capture";
+    for (uri, user, sdk) in [
+        (valid, 1, 35),
+        (valid, 0, 24),
+        ("content://settings/config/input_native_boot", 0, 35),
+        ("content://other/config/content_capture", 0, 35),
+        ("content://settings/config/content_capture/extra", 0, 35),
+        ("content://settings/config/content_capture?key=other", 0, 35),
+        ("content://settings/config/device_config_overrides", 0, 35),
+    ] {
+        let (bytes, offsets) = request(uri, user, sdk);
+        let query = call(CONTENT_NODE, 2, UID, &bytes, &offsets);
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, Some(&settings), &query)),
+            EX_SECURITY
+        );
+    }
+    let (bytes, offsets) = request(valid, 0, 35);
+    let query = call(CONTENT_NODE, 2, UID, &bytes, &offsets);
+    for bad in [
+        Call {
+            uid: UID + 1,
+            ..query
+        },
+        Call {
+            security_context: b"",
+            ..query
+        },
+    ] {
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, Some(&settings), &bad)),
+            EX_SECURITY
+        );
+    }
+    assert_eq!(exception(&owner.answer(PACKAGE, None, &query)), EX_SECURITY);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            Some(&settings),
+            &Call {
+                objects: &[],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    let mut extra = bytes.clone();
+    extra.extend([0; 4]);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            Some(&settings),
+            &Call {
+                parcel: &extra,
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    assert_eq!(owner.reply_flags(CONTENT_NODE, 3), STATUS_CODE);
+    assert!(app.watched.borrow().is_empty());
+}
+
+#[test]
+fn tracker_absence_is_scoped_to_the_no_ime_profile() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut args = Writer::default();
+    args.interface(INPUT_METHOD);
+    let query = call(INPUT_METHOD_NODE, 36, UID, &args.bytes, &[]);
+    let reply = owner.answer(PACKAGE, None, &query);
+    assert!(reply.offsets.is_empty());
+    let mut reader = Reader::new(&reply.bytes);
+    assert_eq!(reader.i32().unwrap(), 0);
+    assert_eq!(reader.nullable_local_binder().unwrap(), None);
+    assert!(reader.is_empty());
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                security_context: b"",
+                ..query
+            }
+        )),
+        EX_SECURITY
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                objects: &[0],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    assert_eq!(owner.reply_flags(INPUT_METHOD_NODE, 35), STATUS_CODE);
+    owner.profile.ime_selected = true;
+    assert_eq!(owner.reply_flags(INPUT_METHOD_NODE, 36), STATUS_CODE);
+    owner.profile.ime_selected = false;
+    args.i32(1);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &call(INPUT_METHOD_NODE, 36, UID, &args.bytes, &[])
+        )),
+        EX_BAD_PARCELABLE
+    );
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn virtual_keyboard_is_the_only_input_device_and_preserves_key_behaviors() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut request = Writer::default();
+    request.interface(INPUT);
+    let ids = owner.answer(
+        PACKAGE,
+        None,
+        &call(INPUT_NODE, 3, UID, &request.bytes, &[]),
+    );
+    assert!(ids.offsets.is_empty());
+    let mut r = Reader::new(&ids.bytes);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i32().unwrap(), 1);
+    let id = r.i32().unwrap();
+    assert_eq!(id, -1);
+    assert!(r.is_empty());
+
+    request.i32(id);
+    let result = owner.answer(
+        PACKAGE,
+        None,
+        &call(INPUT_NODE, 2, UID, &request.bytes, &[]),
+    );
+    assert!(result.offsets.is_empty());
+    let mut r = Reader::new(&result.bytes);
+    fn words<const N: usize>(r: &mut Reader<'_>) -> [i32; N] {
+        std::array::from_fn(|_| r.i32().unwrap())
+    }
+    assert_eq!(words(&mut r), [0, 1, id, 1]);
+    let path = b"/system/usr/keychars/Virtual.kcm\0";
+    assert_eq!(r.take(path.len()).unwrap(), path);
+    assert_eq!(words(&mut r), [4, 0, 107]);
+    let mut last = 0;
+    let mut checked = 0;
+    for _ in 0..107 {
+        let [code, label, number] = words(&mut r);
+        assert!(code > last);
+        last = code;
+        let mut behaviors = Vec::new();
+        loop {
+            match r.i32().unwrap() {
+                0 => break,
+                1 => behaviors.push(words::<4>(&mut r)),
+                _ => panic!("invalid behavior tag"),
+            }
+        }
+        match code {
+            29 => {
+                assert_eq!((label, number), (65, 0));
+                assert_eq!(
+                    behaviors,
+                    [
+                        [0x100001, 97, 0, 0],
+                        [0x100000, 65, 0, 0],
+                        [1, 65, 0, 0],
+                        [0, 97, 0, 0]
+                    ]
+                );
+            }
+            144 => {
+                assert_eq!((label, number), (48, 48));
+                assert_eq!(behaviors, [[0x200000, 48, 0, 0], [0, 0, 124, 0]]);
+            }
+            _ => continue,
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 2);
+    assert_eq!(words(&mut r), [0, 0, 0, id, 1, 0]);
+    assert_eq!(r.string().unwrap(), "Virtual");
+    assert_eq!(words(&mut r), [0, 0, 0]);
+    assert_eq!(
+        r.string().unwrap(),
+        "a718a782d34bc767f4689c232d64d527998ea7fd"
+    );
+    assert_eq!(words(&mut r), [0, 0x301, 2]);
+    assert_eq!(r.string8().unwrap(), None);
+    assert_eq!(r.string8().unwrap(), None);
+    assert_eq!(words(&mut r), [0, 0, 0, 0, 0, -1, -1, -1, 1, 0, 0]);
+    assert!(r.is_empty());
+    assert!(app.watched.borrow().is_empty());
+}
+
+#[test]
+fn querying_input_devices_cannot_acquire_a_host_device_or_change_the_set() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut args = Writer::default();
+    args.interface(INPUT);
+    let short = call(INPUT_NODE, 2, UID, &args.bytes, &[]);
+    assert_eq!(
+        exception(&owner.answer(PACKAGE, None, &short)),
+        EX_BAD_PARCELABLE
+    );
+    for code in [2, 3] {
+        assert_eq!(
+            exception(&owner.answer(
+                PACKAGE,
+                None,
+                &Call {
+                    code,
+                    security_context: b"",
+                    ..short
+                }
+            )),
+            EX_SECURITY
+        );
+        assert_eq!(
+            exception(&owner.answer(
+                PACKAGE,
+                None,
+                &Call {
+                    code,
+                    objects: &[0],
+                    ..short
+                }
+            )),
+            EX_BAD_PARCELABLE
+        );
+    }
+    args.i32(0);
+    let query = call(INPUT_NODE, 2, UID, &args.bytes, &[]);
+    assert_eq!(owner.answer(PACKAGE, None, &query).bytes, [0; 8]);
+    assert_eq!(
+        exception(&owner.answer(PACKAGE, None, &Call { code: 3, ..query })),
+        EX_BAD_PARCELABLE
+    );
+    args.i32(-1);
+    assert_eq!(
+        exception(&owner.answer(PACKAGE, None, &call(INPUT_NODE, 2, UID, &args.bytes, &[]))),
+        EX_BAD_PARCELABLE
+    );
+    assert!(app.watched.borrow().is_empty());
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+#[ignore = "requires the unmodified r1 Binder reply from 87e5ffe0"]
+fn captured_virtual_keyboard_differs_only_in_its_session_generation() {
+    let reference = std::fs::read(std::env::var_os("AETHER_INPUT_REFERENCE").unwrap()).unwrap();
+    assert_eq!(
+        crate::shared::algorithms::digest::sha256_hex(&reference),
+        "bcd1f981b6f2b9ac2bf18007090381dfc361ebdf81e10313b48a268dd6026b01"
+    );
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut args = Writer::default();
+    args.interface(INPUT).i32(-1);
+    let actual = owner.answer(PACKAGE, None, &call(INPUT_NODE, 2, UID, &args.bytes, &[]));
+    assert!(actual.offsets.is_empty());
+    assert_eq!(actual.bytes.len(), reference.len());
+    // InputDevice.writeToParcel puts generation after KCM and id.
+    // Compare every original byte and explicitly retain the observed delta.
+    let differences: Vec<_> = actual
+        .bytes
+        .iter()
+        .zip(&reference)
+        .enumerate()
+        .filter_map(|(offset, (&a, &b))| (a != b).then_some((offset, a, b)))
+        .collect();
+    assert_eq!(differences, [(6552, 1, 3)]);
+}
+
+#[test]
+fn virtual_key_feedback_is_scoped_to_the_session_without_an_actuator() {
+    let profile = Profile::default();
+    assert!(
+        profile
+            .offers()
+            .any(|pair| pair == ("vibrator_manager", VIBRATOR_MANAGER_NODE))
+    );
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+    let mut args = Writer::default();
+    args.interface(VIBRATOR_MANAGER);
+    let uid_offset = args.bytes.len();
+    args.i32(UID as i32).i32(0).string("example.app");
+    let effect_offset = args.bytes.len();
+    args.i32(1).i32(1).i32(-1).i32(0);
+    fn feedback<'a>(bytes: &'a [u8], objects: &'a [u64]) -> Call<'a> {
+        Call {
+            pid: 0,
+            ..call(VIBRATOR_MANAGER_NODE, 9, UID, bytes, objects)
+        }
+    }
+    let request = feedback(&args.bytes, &[]);
+    assert!(virtual_key_feedback(&request, "example.app").unwrap());
+    owner.oneway(&request, "example.app");
+    assert!(app.sent.borrow().is_empty() && app.watched.borrow().is_empty());
+    assert!(!virtual_key_feedback(&request, "another.app").unwrap());
+    assert!(!virtual_key_feedback(&feedback(&args.bytes, &[0]), "example.app").unwrap());
+    assert_eq!(owner.reply_flags(VIBRATOR_MANAGER_NODE, 9), STATUS_CODE);
+    for (at, value) in [
+        (uid_offset, -1_i32),
+        (uid_offset, UID as i32 + 1),
+        (uid_offset + 4, 1),
+        (effect_offset, 10004),
+        (effect_offset + 4, 2),
+        (effect_offset + 12, 1),
+    ] {
+        let mut changed = args.bytes.clone();
+        changed[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(!virtual_key_feedback(&feedback(&changed, &[]), "example.app").unwrap());
+    }
+    for end in 0..args.bytes.len() {
+        assert!(!matches!(
+            virtual_key_feedback(&feedback(&args.bytes[..end], &[]), "example.app"),
+            Ok(true)
+        ));
+    }
+    args.i32(0);
+    assert!(!virtual_key_feedback(&feedback(&args.bytes, &[]), "example.app").unwrap());
+}
+
+#[test]
+#[ignore = "requires the retained AET-169 G10.3aj reference"]
+fn captured_virtual_key_feedback() {
+    let reference =
+        std::fs::read_to_string(std::env::var_os("AETHER_HAPTIC_REFERENCE").unwrap()).unwrap();
+    assert_eq!(
+        crate::shared::algorithms::digest::sha256_hex(reference.as_bytes()),
+        "87ae3bdeb261d22c4168ea86e831fb62f5cd89accfc75a6a1ef10b6a6d774707"
+    );
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    assert_eq!(reference.lines().count(), 4);
+    for line in reference.lines() {
+        assert_eq!(field(line, "dir"), Some("request"));
+        assert_eq!(field(line, "sender"), Some("org.fossify.math"));
+        assert_eq!(field(line, "target"), Some("system_server"));
+        assert_eq!(field(line, "interface"), Some(VIBRATOR_MANAGER));
+        assert_eq!(field(line, "code"), Some("9"));
+        assert!(objects(line).is_empty());
+        let bytes = hex(field(line, "hex").unwrap());
+        let request = Call {
+            pid: 0,
+            ..call(VIBRATOR_MANAGER_NODE, 9, UID, &bytes, &[])
+        };
+        assert!(virtual_key_feedback(&request, "org.fossify.math").unwrap());
+        owner.oneway(&request, "org.fossify.math");
+    }
+    assert!(app.sent.borrow().is_empty() && app.watched.borrow().is_empty());
+}
+
+#[test]
+fn enabled_accessibility_list_respects_the_profile_and_user() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    for user in [0, USER_CURRENT, USER_CURRENT_OR_SELF, 1, -1] {
+        let mut writer = Writer::default();
+        writer.interface(ACCESSIBILITY).i32(-1).i32(user);
+        let request = call(
+            ACCESSIBILITY_NODE,
+            GET_ENABLED_ACCESSIBILITY_SERVICE_LIST,
+            UID,
+            &writer.bytes,
+            &[],
+        );
+        let result = owner.answer(PACKAGE, None, &request);
+        if matches!(user, 0 | USER_CURRENT | USER_CURRENT_OR_SELF) {
+            assert_eq!(result.bytes, [0; 8]);
+            assert!(result.offsets.is_empty());
+        } else {
+            assert_ne!(exception(&result), 0);
+        }
+        let extra_object = Call {
+            objects: &[0],
+            ..request
+        };
+        assert_ne!(exception(&owner.answer(PACKAGE, None, &extra_object)), 0);
+        writer.i32(0);
+        assert_ne!(
+            exception(&owner.answer(
+                PACKAGE,
+                None,
+                &call(
+                    ACCESSIBILITY_NODE,
+                    GET_ENABLED_ACCESSIBILITY_SERVICE_LIST,
+                    UID,
+                    &writer.bytes,
+                    &[]
+                )
+            )),
+            0
+        );
+    }
+    let custom = Profile {
+        custom_accessibility: true,
+        ..Profile::default()
+    };
+    assert!(!custom.offers().any(|(name, _)| name == "accessibility"));
+    assert_eq!(
+        Facades::new(&app, DENSITY_DPI, custom)
+            .reply_flags(ACCESSIBILITY_NODE, GET_ENABLED_ACCESSIBILITY_SERVICE_LIST),
+        STATUS_CODE
+    );
+}
+
+#[test]
+fn clipboard_reads_return_the_empty_session_without_acquiring_content() {
+    let app = Recorder::default();
+    let profile = Profile::default();
+    assert!(
+        profile
+            .offers()
+            .any(|pair| pair == ("clipboard", CLIPBOARD_NODE))
+    );
+    let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+    let mut request = Writer::default();
+    request
+        .interface(CLIPBOARD)
+        .string(PACKAGE)
+        .i32(-1)
+        .i32(0)
+        .i32(0);
+    for code in [GET_PRIMARY_CLIP, GET_PRIMARY_CLIP_DESCRIPTION] {
+        let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
+        let response = owner.answer(PACKAGE, None, &query);
+        assert_eq!(response.bytes, [0; 8]);
+        assert!(response.offsets.is_empty());
+    }
+    for code in [1, 2, 3, 6, 7, 8, 9, 10, 11, 12] {
+        assert_eq!(owner.reply_flags(CLIPBOARD_NODE, code), STATUS_CODE);
+        let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, None, &query)),
+            UNKNOWN_TRANSACTION
+        );
+    }
+    assert_eq!(owner.reply_flags(CLIPBOARD_NODE, PING), 0);
+    assert_eq!(owner.reply_flags(CLIPBOARD_NODE, INTERFACE), 0);
+    owner.release().unwrap();
+    assert!(app.watched.borrow().is_empty());
+    assert!(app.forgotten.borrow().is_empty());
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn clipboard_does_not_accept_another_identity_or_malformed_request() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    for (package, attribution, user, device) in [
+        ("org.other.app", None, 0, 0),
+        (PACKAGE, Some("ungranted"), 0, 0),
+        (PACKAGE, Some(""), 0, 0),
+        (PACKAGE, None, 1, 0),
+        (PACKAGE, None, -2, 0),
+        (PACKAGE, None, 0, 1),
+    ] {
+        let mut request = Writer::default();
+        request.interface(CLIPBOARD).string(package);
+        match attribution {
+            Some(tag) => request.string(tag),
+            None => request.i32(-1),
+        };
+        request.i32(user).i32(device);
+        for code in [GET_PRIMARY_CLIP, GET_PRIMARY_CLIP_DESCRIPTION] {
+            let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
+            assert_eq!(exception(&owner.answer(PACKAGE, None, &query)), EX_SECURITY);
+        }
+    }
+    let mut request = Writer::default();
+    request
+        .interface(CLIPBOARD)
+        .string(PACKAGE)
+        .i32(-1)
+        .i32(0)
+        .i32(0);
+    let query = call(
+        CLIPBOARD_NODE,
+        GET_PRIMARY_CLIP_DESCRIPTION,
+        UID,
+        &request.bytes,
+        &[],
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                security_context: b"",
+                ..query
+            }
+        )),
+        EX_SECURITY
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                objects: &[0],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                parcel: &request.bytes[..request.bytes.len() - 4],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    let mut extra = request.bytes.clone();
+    extra.extend([0; 4]);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                parcel: &extra,
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    let mut wrong = Writer::default();
+    wrong.interface(ACCESSIBILITY);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                parcel: &wrong.bytes,
+                ..query
+            }
+        )),
+        EX_SECURITY
+    );
+    assert!(app.watched.borrow().is_empty());
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn only_the_modeled_animation_scale_can_be_observed_in_global_settings() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    fn request(uri: &str, descendants: bool, user: i32, sdk: i32) -> (Vec<u8>, Vec<u64>) {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.interface(content::DESCRIPTOR)
+            .i32(1)
+            .i32(3)
+            .string8(Some(uri))
+            .i32(i32::from(descendants));
+        w.handle(&mut offsets, FIRST_HANDLE);
+        w.i32(user).i32(sdk);
+        (w.bytes, offsets)
+    }
+    let key_uri = "content://settings/global/animator_duration_scale";
+    for (uri, descendants, user, sdk) in [
+        ("content://settings/global", false, 0, 35),
+        (
+            "content://settings/global/animator_duration_scale/other",
+            false,
+            0,
+            35,
+        ),
+        (
+            "content://settings/global/animator_duration_scale?other=1",
+            false,
+            0,
+            35,
+        ),
+        (
+            "content://settings/global/window_animation_scale",
+            false,
+            0,
+            35,
+        ),
+        (key_uri, true, 0, 35),
+        (key_uri, false, 1, 35),
+        (key_uri, false, 0, 24),
+    ] {
+        let (bytes, offsets) = request(uri, descendants, user, sdk);
+        assert_eq!(
+            exception(&owner.answer(
+                PACKAGE,
+                Some(&settings),
+                &call(CONTENT_NODE, content::REGISTER, UID, &bytes, &offsets)
+            )),
+            EX_SECURITY
+        );
+    }
+    let (bytes, offsets) = request(key_uri, false, 0, 35);
+    let query = call(CONTENT_NODE, content::REGISTER, UID, &bytes, &offsets);
+    for bad in [
+        Call {
+            uid: UID + 1,
+            ..query
+        },
+        Call {
+            security_context: b"",
+            ..query
+        },
+    ] {
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, Some(&settings), &bad)),
+            EX_SECURITY
+        );
+    }
+    assert_eq!(owner.answer(PACKAGE, Some(&settings), &query).bytes, [0; 4]);
+    assert_eq!(*app.watched.borrow(), [FIRST_HANDLE]);
+    owner.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(FIRST_HANDLE, false)]);
+}

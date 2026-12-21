@@ -1,0 +1,1096 @@
+//! The QuickCore package authority (AET-169 G6.5): `IPackageManager` as a
+//! host Binder service for the codes an admitted app was observed to use,
+//! answered from the admitted packages and the system features.
+//!
+//! What this authority cannot answer faithfully is refused with
+//! `UnsupportedOperationException` and logged as `unanswered`, so the
+//! regime manifest and stage D count it. It never answers `null` for a
+//! package it does not know, since that package may be a system package
+//! the reference would have shown. Codes outside the table get
+//! `UNKNOWN_TRANSACTION`, as the r1 `Stub.onTransact` default does.
+#![cfg_attr(
+    not(any(test, feature = "keystore")),
+    expect(
+        dead_code,
+        reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
+    )
+)]
+use super::{
+    Manifest,
+    app_info::{self, PackageState},
+    parcel_info,
+    system_config::SystemFeatures,
+};
+use crate::subsystems::android::binder::{
+    Parcel, STATUS_CODE,
+    host_service::{Call, NODE, Service},
+    wire::{Reader, Writer},
+};
+use std::io;
+
+pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
+const GET_PACKAGE_INFO: u32 = 3;
+const GET_APPLICATION_INFO: u32 = 9;
+const GET_ACTIVITY_INFO: u32 = 11;
+const GET_SERVICE_INFO: u32 = 14;
+const GET_PROVIDER_INFO: u32 = 15;
+const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
+const GET_PACKAGES_FOR_UID: u32 = 20;
+const HAS_SYSTEM_FEATURE: u32 = 104;
+const NOTIFY_DEX_LOAD: u32 = 110;
+const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
+const QUERY_PROPERTY: u32 = 209;
+const PING: u32 = 0x5f50_4e47;
+const INTERFACE: u32 = 0x5f4e_5446;
+const ANSWERED: [u32; 11] = [
+    QUERY_INTENT_CONTENT_PROVIDERS,
+    GET_SERVICE_INFO,
+    GET_PROVIDER_INFO,
+    GET_ACTIVITY_INFO,
+    GET_PACKAGE_INFO,
+    GET_APPLICATION_INFO,
+    GET_PACKAGES_FOR_UID,
+    HAS_SYSTEM_FEATURE,
+    NOTIFY_DEX_LOAD,
+    GET_SDK_SANDBOX_PACKAGE_NAME,
+    QUERY_PROPERTY,
+];
+const UNKNOWN_TRANSACTION: i32 = -74;
+const EX_SECURITY: i32 = -1;
+const EX_BAD_PARCELABLE: i32 = -2;
+const EX_NULL_POINTER: i32 = -4;
+const EX_UNSUPPORTED_OPERATION: i32 = -7;
+/// `Process.FIRST_APPLICATION_UID`.
+const FIRST_APPLICATION_UID: u32 = 10000;
+
+// Ordered by package name. The image review checks this projection against
+// every pinned APK. A different installation remains usable without it.
+pub(crate) const SYSTEM_PACKAGE_NAMES: &[&str] = &[
+    "android",
+    "android.ext.services",
+    "android.ext.shared",
+    "com.android.adservices.api",
+    "com.android.connectivity.resources",
+    "com.android.location.fused",
+    "com.android.modulemetadata",
+    "com.android.packageinstaller",
+    "com.android.permissioncontroller",
+    "com.android.providers.settings",
+    "com.android.safetycenter.resources",
+    "com.android.sdksandbox",
+    "com.android.shell",
+];
+
+/// A package this authority installed for user 0.
+pub(crate) struct Installed {
+    pub(crate) manifest: Manifest,
+    pub(crate) state: PackageState,
+}
+
+/// What the composition gives the authority.
+pub(crate) type FeatureTable = std::sync::LazyLock<
+    io::Result<SystemFeatures>,
+    Box<dyn FnOnce() -> io::Result<SystemFeatures> + Send>,
+>;
+#[derive(Clone, Copy)]
+pub(crate) struct SystemPackages {
+    pub(crate) sdk_sandbox: &'static str,
+    pub(crate) provider_actions: &'static [&'static str],
+    pub(crate) properties: &'static [&'static str],
+}
+pub(crate) struct PackageAuthority {
+    pub(crate) low_ram: bool,
+    pub(crate) single_app_image: bool,
+    pub(crate) packages: Vec<Installed>,
+    pub(crate) features: FeatureTable,
+    /// The fixed product resolves the SDK service and property names together.
+    pub(crate) system: fn() -> Option<SystemPackages>,
+    /// `SystemClock.uptimeMillis` of the guest.
+    pub(crate) uptime_millis: Box<dyn Fn() -> io::Result<i64> + Send>,
+}
+
+enum Refusal {
+    /// An exception reply, with the reason logged.
+    Exception(i32, String),
+}
+
+fn malformed(_: io::Error) -> Refusal {
+    Refusal::Exception(EX_BAD_PARCELABLE, "malformed request".into())
+}
+
+fn unanswered(reason: impl Into<String>) -> Refusal {
+    Refusal::Exception(EX_UNSUPPORTED_OPERATION, reason.into())
+}
+
+impl PackageAuthority {
+    pub(crate) fn private_activity(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        class: &str,
+    ) -> io::Result<parcel_info::ActivityInfo> {
+        let info = self.own_activity(app, class)?;
+        if info.component.exported {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(info)
+    }
+
+    // ActivityManager.checkComponentPermission r1 checks ownership before
+    // exported. This is an explicit same-process visit, never a public lookup.
+    pub(crate) fn own_activity(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        class: &str,
+    ) -> io::Result<parcel_info::ActivityInfo> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let package = self
+            .own(
+                u32::try_from(app.uid).map_err(|_| denied())?,
+                app.item.package_name.as_deref().ok_or_else(denied)?,
+            )
+            .map_err(|_| denied())?;
+        let manifest = &package.manifest;
+        if manifest.launcher_activity.as_deref() == Some(class)
+            || manifest.activity_declarations.iter().any(|entry| {
+                Some(&entry.name) == manifest.launcher_activity.as_ref()
+                    && entry.target_activity.as_deref() == Some(class)
+            })
+        {
+            return Err(denied());
+        }
+        app_info::activity_info(manifest, app, self.low_ram, class, 0)?
+            .filter(|info| {
+                info.component.enabled
+                    && info.component.process_name == app.process_name
+                    && info.target_activity.is_none()
+                    && info.launch_mode == 0
+                    && info.document_launch_mode == 0
+            })
+            .ok_or_else(denied)
+    }
+
+    fn own(&self, uid: u32, name: &str) -> Result<&Installed, Refusal> {
+        self.packages
+            .iter()
+            .find(|p| p.manifest.package == name && p.state.app_id as u32 == uid)
+            .ok_or_else(|| unanswered(format!("package {name} for uid {uid}")))
+    }
+
+    fn info(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
+        let component = matches!(
+            call.code,
+            GET_ACTIVITY_INFO | GET_SERVICE_INFO | GET_PROVIDER_INFO
+        );
+        if component && request.i32().map_err(malformed)? != 1 {
+            return Err(Refusal::Exception(
+                EX_BAD_PARCELABLE,
+                "expected ComponentName".into(),
+            ));
+        }
+        let name = request.nullable_string().map_err(malformed)?;
+        let class = component
+            .then(|| request.string())
+            .transpose()
+            .map_err(malformed)?;
+        let flags = request.i64().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if user != 0 {
+            return Err(unanswered(format!("user {user}")));
+        }
+        let name = name.ok_or_else(|| unanswered("a null package name"))?;
+        // ComputerEngine.getPackageInfoInternalBody returns null for an
+        // absent ordinary APK. Never infer absence from an ownership denial.
+        if call.code == GET_PACKAGE_INFO
+            && self.single_app_image
+            && let [app] = self.packages.as_slice()
+            && app.state.app_id as u32 == call.uid
+            && name != app.manifest.package
+            && flags & !app_info::ANSWERED_FLAGS == 0
+            && flags & 0x2000 == 0 // MATCH_UNINSTALLED_PACKAGES needs historical state
+            && super::manifest::is_package_name(&name)
+            && !SYSTEM_PACKAGE_NAMES.contains(&name.as_str())
+            && (self.system)().is_some()
+        {
+            return Ok(parcel_info::package_reply(None));
+        }
+        let package = self.own(call.uid, &name)?;
+        if call.code == GET_SERVICE_INFO {
+            let name = class
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| unanswered("empty service name"))?;
+            let manifest = &package.manifest;
+            let names = &manifest.declared.service_names;
+            if flags & !app_info::ANSWERED_FLAGS != 0
+                || names.len() != manifest.services
+                || names.iter().any(|candidate| candidate == name)
+            {
+                return Err(unanswered("service present or inventory incomplete"));
+            }
+            // ComputerEngine.getServiceInfo returns null before generating
+            // ApplicationInfo. The client raises NameNotFoundException.
+            let mut reply = Writer::default();
+            reply.i32(0).i32(0);
+            return Ok(reply.bytes);
+        }
+        let refused = |error: io::Error| unanswered(error.to_string());
+        let now = (self.uptime_millis)().map_err(refused)?;
+        if call.code == GET_PACKAGE_INFO {
+            let info = app_info::package_info(&package.manifest, &package.state, flags, now)
+                .map_err(refused)?;
+            return Ok(parcel_info::package_reply(Some(&info)));
+        }
+        let app_flags = if call.code == GET_PROVIDER_INFO {
+            flags & !app_info::GET_URI_PERMISSION_PATTERNS
+        } else {
+            flags
+        };
+        let info = app_info::application_info(&package.manifest, &package.state, app_flags, now)
+            .map_err(refused)?;
+        let Some(class) = class else {
+            return Ok(parcel_info::application_reply(Some(&info)));
+        };
+        let mut reply = Writer::default();
+        reply.i32(0);
+        if call.code == GET_PROVIDER_INFO {
+            let provider =
+                app_info::provider_info(&package.manifest, info, &class, flags).map_err(refused)?;
+            reply.i32(i32::from(provider.is_some()));
+            if let Some(provider) = provider {
+                provider.write_to(&mut reply);
+            }
+        } else {
+            let activity =
+                app_info::activity_info(&package.manifest, &info, self.low_ram, &class, flags)
+                    .map_err(refused)?;
+            reply.i32(i32::from(activity.is_some()));
+            if let Some(activity) = activity {
+                activity.write_to(&mut reply);
+            }
+        }
+        Ok(reply.bytes)
+    }
+
+    fn dispatch(&self, call: &Call<'_>) -> Result<Vec<u8>, Refusal> {
+        let mut request = Reader::new(call.parcel);
+        request
+            .interface(DESCRIPTOR)
+            .map_err(|_| Refusal::Exception(EX_SECURITY, "interface token".into()))?;
+        if !call.objects.is_empty() {
+            return Err(unanswered("objects in a request"));
+        }
+        let mut reply = Writer::default();
+        reply.i32(0);
+        match call.code {
+            GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_SERVICE_INFO
+            | GET_PROVIDER_INFO => {
+                return self.info(call, &mut request);
+            }
+            QUERY_INTENT_CONTENT_PROVIDERS => {
+                use crate::android::intent::Intent;
+                if request.i32().map_err(malformed)? != 1 {
+                    return Err(unanswered("missing provider intent"));
+                }
+                let mut intent = Intent::read(&mut request).map_err(|e| {
+                    if e.kind() == io::ErrorKind::Unsupported {
+                        unanswered("provider intent shape")
+                    } else {
+                        malformed(e)
+                    }
+                })?;
+                let resolved = request.nullable_string().map_err(malformed)?;
+                let flags = request.i64().map_err(malformed)?;
+                let user = request.i32().map_err(malformed)?;
+                finish(&mut request)?;
+                let action = intent
+                    .action
+                    .take()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| unanswered("missing provider action"))?;
+                let plain = Intent {
+                    content_user_hint: -2,
+                    ..Default::default()
+                };
+                if user != 0
+                    || flags != 0
+                    || resolved.is_some()
+                    || intent != plain
+                    || call.uid < FIRST_APPLICATION_UID
+                    || !self
+                        .packages
+                        .iter()
+                        .any(|p| p.state.app_id as u32 == call.uid)
+                    || self
+                        .packages
+                        .iter()
+                        .any(|p| p.manifest.declared.provider_filter)
+                {
+                    return Err(unanswered("provider query outside simple action profile"));
+                }
+                let product =
+                    (self.system)().ok_or_else(|| unanswered("provider filter inventory"))?;
+                if product.provider_actions.contains(&action.as_str()) {
+                    return Err(unanswered("provider action needs resolution"));
+                }
+                // A complete inventory excludes a match. No provider acquisition.
+                reply.i32(1).i32(0);
+            }
+            GET_PACKAGES_FOR_UID => {
+                let uid = request.i32().map_err(malformed)? as u32;
+                finish(&mut request)?;
+                if uid != call.uid || uid < FIRST_APPLICATION_UID {
+                    // Visibility of other UIDs needs the system packages.
+                    return Err(unanswered(format!("packages of uid {uid}")));
+                }
+                let names: Vec<&str> = self
+                    .packages
+                    .iter()
+                    .filter(|p| p.state.app_id as u32 == uid)
+                    .map(|p| p.manifest.package.as_str())
+                    .collect();
+                if names.is_empty() {
+                    return Err(unanswered(format!("packages of uid {uid}")));
+                }
+                reply.i32(names.len() as i32);
+                for name in names {
+                    reply.string(name);
+                }
+            }
+            HAS_SYSTEM_FEATURE => {
+                let name = request.string().map_err(malformed)?;
+                let version = request.i32().map_err(malformed)?;
+                finish(&mut request)?;
+                reply.i32(i32::from(
+                    self.features
+                        .as_ref()
+                        .map_err(|_| unanswered("system feature inventory"))?
+                        .has(&name, version),
+                ));
+            }
+            GET_SDK_SANDBOX_PACKAGE_NAME => {
+                finish(&mut request)?;
+                reply.string(
+                    (self.system)()
+                        .ok_or_else(|| unanswered("SDK sandbox role"))?
+                        .sdk_sandbox,
+                );
+            }
+            QUERY_PROPERTY => {
+                let name = request.nullable_string().map_err(malformed)?;
+                let _component_type = request.i32().map_err(malformed)?;
+                finish(&mut request)?;
+                let name =
+                    name.ok_or_else(|| Refusal::Exception(EX_NULL_POINTER, "propertyName".into()))?;
+                let image =
+                    (self.system)().ok_or_else(|| unanswered("system property inventory"))?;
+                if image.properties.contains(&name.as_str())
+                    || self
+                        .packages
+                        .iter()
+                        .any(|p| p.manifest.declared.component_properties)
+                {
+                    return Err(unanswered("package property needs visibility and value"));
+                }
+                // A non-null, empty ParceledListSlice.
+                reply.i32(1).i32(0);
+            }
+            code => return Err(unanswered(format!("code {code}"))),
+        }
+        Ok(reply.bytes)
+    }
+}
+
+fn finish(request: &mut Reader<'_>) -> Result<(), Refusal> {
+    if request.is_empty() {
+        Ok(())
+    } else {
+        Err(Refusal::Exception(
+            EX_BAD_PARCELABLE,
+            "trailing request data".into(),
+        ))
+    }
+}
+
+impl Service for PackageAuthority {
+    fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        if self.reply_flags(call.node, call.code) == STATUS_CODE {
+            eprintln!(
+                "package-authority: unknown code={} uid={}",
+                call.code, call.uid
+            );
+            return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
+        }
+        let mut reply = Writer::default();
+        match call.code {
+            PING => {}
+            INTERFACE => {
+                reply.string(DESCRIPTOR);
+            }
+            _ => match self.dispatch(call) {
+                Ok(bytes) => return Parcel::new(bytes, Vec::new()),
+                Err(Refusal::Exception(exception, reason)) => {
+                    eprintln!(
+                        "package-authority: unanswered code={} uid={} exception={exception} reason={reason}",
+                        call.code, call.uid
+                    );
+                    reply.i32(exception).string(&reason).i32(0);
+                }
+            },
+        }
+        Parcel::new(reply.bytes, Vec::new())
+    }
+
+    // notifyDexLoad records secondary dex use for background dexopt, which
+    // this runtime does not run; the app observes nothing either way.
+    fn oneway(&mut self, call: &Call<'_>) {
+        let mut request = Reader::new(call.parcel);
+        if call.code != NOTIFY_DEX_LOAD || request.interface(DESCRIPTOR).is_err() {
+            eprintln!(
+                "package-authority: unanswered oneway code={} uid={}",
+                call.code, call.uid
+            );
+        }
+    }
+
+    fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node == NODE && (ANSWERED.contains(&code) || matches!(code, PING | INTERFACE)) {
+            0
+        } else {
+            STATUS_CODE
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn captured_packages() -> PackageAuthority {
+    tests::authority(Default::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{inspection, system_config};
+    use super::*;
+    use std::collections::BTreeSet;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering},
+    };
+
+    const CAPTURES: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/quickcore/r1-counter-captures.txt"
+    ));
+    const UID: u32 = 10009;
+
+    fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+        line.split(' ')
+            .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
+    }
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// Request and reply pairs the app exchanged with the reference.
+    fn exchanges() -> Vec<(u32, Vec<u8>, Option<Vec<u8>>)> {
+        let lines: Vec<&str> = CAPTURES.lines().collect();
+        lines
+            .iter()
+            .filter(|line| {
+                field(line, "dir") == Some("request")
+                    && field(line, "interface") == Some(DESCRIPTOR)
+            })
+            .map(|line| {
+                let id = field(line, "id").unwrap();
+                let reply = lines.iter().find(|reply| {
+                    field(reply, "dir") == Some("reply") && field(reply, "id") == Some(id)
+                });
+                (
+                    field(line, "code").unwrap().parse().unwrap(),
+                    hex(field(line, "hex").unwrap()),
+                    reply.map(|reply| hex(field(reply, "hex").unwrap())),
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn authority(clock: Arc<AtomicI64>) -> PackageAuthority {
+        let apk = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/visual-probes/build/counter-unsigned.apk"
+        );
+        let manifest = inspection::inspect_file(std::path::Path::new(apk))
+            .unwrap()
+            .manifest;
+        let first = [
+            0x0d, 0x18, 0x90, 0x65, 0xe5, 0xd5, 0xa7, 0xc2, 0x90, 0x5e, 0x05, 0x00, 0x52, 0xdd,
+            0x15, 0x14,
+        ];
+        let second = [
+            0x17, 0xf1, 0x1b, 0x05, 0x4f, 0xb5, 0x8a, 0xbf, 0x43, 0x1d, 0xb3, 0x45, 0xee, 0xa6,
+            0x53, 0xe1,
+        ];
+        let mut features = system_config::Collector::new(false);
+        features
+            .read(
+                "<permissions><privapp-permissions package=\"p\"/></permissions>",
+                system_config::Partition::Platform,
+            )
+            .unwrap();
+        PackageAuthority {
+            low_ram: false,
+            single_app_image: false,
+            packages: vec![Installed {
+                manifest,
+                state: PackageState {
+                    code_path: app_info::code_path("dev.aether.probes.counter", &first, &second),
+                    app_id: UID as i32,
+                    se_info: app_info::default_se_info(10000),
+                    primary_cpu_abi: None,
+                    first_install_time: 1_797_572_248_884,
+                    last_update_time: 1_797_572_248_884,
+                    stopped: false,
+                },
+            }],
+            features: FeatureTable::new(Box::new(move || {
+                Ok(features
+                    .finish(&system_config::DeviceState::default())
+                    .features)
+            })),
+            system: || {
+                Some(SystemPackages {
+                    sdk_sandbox: "com.android.sdksandbox",
+                    provider_actions: &[],
+                    properties: &[],
+                })
+            },
+            uptime_millis: Box::new(move || Ok(clock.load(Ordering::Relaxed))),
+        }
+    }
+
+    fn call<'a>(code: u32, uid: u32, parcel: &'a [u8]) -> Call<'a> {
+        Call {
+            node: NODE,
+            pid: 2,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            code,
+            uid,
+            parcel,
+            objects: &[],
+        }
+    }
+
+    /// The timestamp the reference wrote, so a reply can be compared whole.
+    fn timestamp(code: u32, reply: &[u8]) -> i64 {
+        match code {
+            GET_APPLICATION_INFO => {
+                parcel_info::read_application_reply(reply)
+                    .unwrap()
+                    .unwrap()
+                    .create_timestamp
+            }
+            GET_PACKAGE_INFO => {
+                parcel_info::read_package_reply(reply)
+                    .unwrap()
+                    .unwrap()
+                    .application_info
+                    .unwrap()
+                    .create_timestamp
+            }
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn captured_requests_get_the_captured_replies() {
+        let clock = Arc::new(AtomicI64::new(0));
+        let mut authority = authority(clock.clone());
+        let exchanges = exchanges();
+        let mut answered = BTreeSet::new();
+        for (code, request, reply) in &exchanges {
+            let call = call(*code, UID, request);
+            match reply {
+                Some(expected) => {
+                    clock.store(timestamp(*code, expected), Ordering::Relaxed);
+                    assert_eq!(authority.reply_flags(NODE, *code), 0);
+                    let built = authority.answer(&call);
+                    assert_eq!(&built.bytes, expected, "code {code}");
+                    assert!(built.offsets.is_empty());
+                    answered.insert(*code);
+                }
+                None => {
+                    assert_eq!(*code, NOTIFY_DEX_LOAD, "only the oneway lacks a reply");
+                    authority.oneway(&call);
+                }
+            }
+        }
+        let expected: BTreeSet<u32> = ANSWERED
+            .into_iter()
+            .filter(|code| {
+                !matches!(
+                    *code,
+                    NOTIFY_DEX_LOAD
+                        | GET_ACTIVITY_INFO
+                        | GET_SERVICE_INFO
+                        | GET_PROVIDER_INFO
+                        | QUERY_INTENT_CONTENT_PROVIDERS
+                )
+            })
+            .collect();
+        // G5 excludes notifyDexLoad (oneway). G10 counts component lookups without payloads.
+        assert_eq!(answered, expected);
+    }
+
+    #[test]
+    fn an_unavailable_clock_does_not_invent_an_application_timestamp() {
+        let mut authority = authority(Arc::new(AtomicI64::new(0)));
+        authority.uptime_millis = Box::new(|| Err(io::ErrorKind::Unsupported.into()));
+        let (code, request, _) = exchanges()
+            .into_iter()
+            .find(|(code, _, _)| *code == GET_APPLICATION_INFO)
+            .unwrap();
+        let reply = authority.answer(&call(code, UID, &request));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+    }
+
+    fn exception(reply: &[u8]) -> i32 {
+        Reader::new(reply).i32().unwrap()
+    }
+
+    #[test]
+    fn activity_queries_use_only_the_callers_manifest() {
+        let mut owner = authority(Arc::new(AtomicI64::new(42)));
+        owner.low_ram = true;
+        owner.features = FeatureTable::new(Box::new(|| panic!("unexpected feature lookup")));
+        owner.system = || panic!("unexpected system inventory");
+        let manifest = &owner.packages[0].manifest;
+        let class = manifest.launcher_activity.clone().unwrap();
+        let package = manifest.package.clone();
+        let query = |name: &str, flags, user| {
+            let mut request = Writer::default();
+            request
+                .interface(DESCRIPTOR)
+                .i32(1)
+                .string(&package)
+                .string(name)
+                .i64(flags)
+                .i32(user);
+            request.bytes
+        };
+        for flags in [0, 0x40000, 0xc0000, 0x10000000] {
+            let reply = owner.answer(&call(GET_ACTIVITY_INFO, UID, &query(&class, flags, 0)));
+            let mut reader = Reader::new(&reply.bytes);
+            assert_eq!(reader.i32().unwrap(), 0);
+            assert_eq!(reader.i32().unwrap(), 1);
+            let info = parcel_info::ActivityInfo::read_from(&mut reader).unwrap();
+            assert!(reader.is_empty());
+            assert_eq!(info.component.item.name.as_ref(), Some(&class));
+            assert_eq!(info.component.application.create_timestamp, 42);
+            assert_eq!(info.task_affinity, info.component.application.task_affinity);
+            assert_eq!(info.max_recents, 6);
+        }
+        let filtered = owner.answer(&call(GET_ACTIVITY_INFO, UID, &query(&class, 0x80000, 0)));
+        assert_eq!(filtered.bytes, [0; 8]);
+        for (uid, bytes) in [
+            (UID + 1, query(&class, 0, 0)),
+            (UID, query(&class, 0, 1)),
+            (UID, query("unknown", 0, 0)),
+            (UID, query(&class, 1 << 42, 0)),
+        ] {
+            assert_eq!(
+                exception(&owner.answer(&call(GET_ACTIVITY_INFO, uid, &bytes)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        let mut trailing = query(&class, 0, 0);
+        trailing.push(0);
+        let mut missing = Writer::default();
+        missing.interface(DESCRIPTOR).i32(0);
+        for bytes in [trailing, missing.bytes] {
+            assert_eq!(
+                exception(&owner.answer(&call(GET_ACTIVITY_INFO, UID, &bytes)).bytes),
+                EX_BAD_PARCELABLE
+            );
+        }
+    }
+
+    #[test]
+    fn missing_package_requires_a_reviewed_single_app_installation() {
+        let mut service = authority(Arc::new(AtomicI64::new(0)));
+        service.uptime_millis = Box::new(|| panic!("absence has no timestamp"));
+        let query = |s: &mut PackageAuthority, uid, name: &str, flags, user| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).string(name).i64(flags).i32(user);
+            s.answer(&call(GET_PACKAGE_INFO, uid, &w.bytes))
+        };
+        let absent = "dev.test.missing";
+        let refused = |reply: Parcel| assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        refused(query(&mut service, UID, absent, 0, 0));
+        service.single_app_image = true;
+        assert_eq!(query(&mut service, UID, absent, 0, 0).bytes, [0; 8]);
+        refused(query(&mut service, UID + 1, absent, 0, 0));
+        refused(query(&mut service, UID, absent, 0, 1));
+        refused(query(&mut service, UID, absent, 0x2000, 0));
+        refused(query(&mut service, UID, absent, -1, 0));
+        refused(query(&mut service, UID, "dev..test", 0, 0));
+        for name in SYSTEM_PACKAGE_NAMES {
+            refused(query(&mut service, UID, name, 0, 0));
+        }
+        service.system = || None;
+        refused(query(&mut service, UID, absent, 0, 0));
+    }
+
+    #[test]
+    fn service_absence_requires_complete_own_names_but_no_clock() {
+        let mut owner = authority(Arc::new(AtomicI64::new(0)));
+        owner.uptime_millis = Box::new(|| panic!("service absence needs no timestamp"));
+        owner.features = FeatureTable::new(Box::new(|| panic!("no feature inventory")));
+        owner.system = || panic!("no system inventory");
+        let query = |name: &str, user, flags| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR)
+                .i32(1)
+                .string("dev.aether.probes.counter")
+                .string(name)
+                .i64(flags)
+                .i32(user);
+            w.bytes
+        };
+        let absent = query("a.b.Absent", 0, 0x280);
+        assert_eq!(
+            owner.answer(&call(GET_SERVICE_INFO, UID, &absent)).bytes,
+            [0; 8]
+        );
+        for (uid, bytes) in [
+            (UID + 1, absent.clone()),
+            (UID, query("Absent", 1, 0)),
+            (UID, query("Absent", 0, 1 << 42)),
+            (UID, query("", 0, 0)),
+        ] {
+            assert_eq!(
+                exception(&owner.answer(&call(GET_SERVICE_INFO, uid, &bytes)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        owner.packages[0].manifest.services += 1;
+        assert_eq!(
+            exception(&owner.answer(&call(GET_SERVICE_INFO, UID, &absent)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+        owner.packages[0]
+            .manifest
+            .declared
+            .service_names
+            .push("a.b.Absent".into());
+        assert_eq!(
+            exception(&owner.answer(&call(GET_SERVICE_INFO, UID, &absent)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+    }
+
+    #[test]
+    #[ignore = "requires installed Fossify Calculator APK"]
+    fn provider_query_from_installed_apk() {
+        let mut owner = authority(Arc::new(AtomicI64::new(42)));
+        let path = std::env::var_os("AETHER_LIST_APK").unwrap();
+        let manifest = inspection::inspect_file(std::path::Path::new(&path))
+            .unwrap()
+            .manifest;
+        assert_eq!(manifest.package, "org.fossify.math");
+        owner.packages[0].state.code_path =
+            app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
+        assert_eq!(
+            manifest.declared.service_names,
+            ["androidx.room.MultiInstanceInvalidationService"]
+        );
+        owner.packages[0].manifest = manifest;
+        let main = "org.fossify.math.activities.MainActivity";
+        for flags in [0x100c0000, 0x100c0280] {
+            let mut query = Writer::default();
+            query
+                .interface(DESCRIPTOR)
+                .i32(1)
+                .string("org.fossify.math")
+                .string(main)
+                .i64(flags)
+                .i32(0);
+            let reply = owner.answer(&call(GET_ACTIVITY_INFO, UID, &query.bytes));
+            let mut reader = Reader::new(&reply.bytes);
+            assert_eq!(reader.i32().unwrap(), 0);
+            assert_eq!(reader.i32().unwrap(), 1);
+            let info = parcel_info::ActivityInfo::read_from(&mut reader).unwrap();
+            assert!(reader.is_empty());
+            assert_eq!(info.component.item.name.as_deref(), Some(main));
+            assert!(!info.component.exported);
+            let app = &info.component.application;
+            for (class, exported, label) in [
+                (
+                    "org.fossify.math.activities.SettingsActivity",
+                    true,
+                    0x7f1103f8,
+                ),
+                (
+                    "org.fossify.commons.activities.AboutActivity",
+                    false,
+                    0x7f11001c,
+                ),
+            ] {
+                let child = owner.own_activity(app, class).unwrap();
+                assert_eq!(child.component.exported, exported);
+                assert_eq!(child.component.item.label_res, label);
+                assert_eq!(child.parent_activity_name.as_deref(), Some(main));
+                assert_eq!(child.config_changes, 0x83);
+                assert_eq!(owner.private_activity(app, class).is_err(), exported);
+                let mut foreign = app.clone();
+                foreign.uid += 1;
+                assert!(owner.own_activity(&foreign, class).is_err());
+            }
+            let launcher = owner.packages[0]
+                .manifest
+                .launcher_activity
+                .as_deref()
+                .unwrap();
+            assert!(owner.own_activity(app, launcher).is_err());
+            assert_eq!(info.task_affinity, info.component.application.task_affinity);
+            assert_eq!(
+                exception(
+                    &owner
+                        .answer(&call(GET_ACTIVITY_INFO, UID + 1, &query.bytes))
+                        .bytes
+                ),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        let mut find = Writer::default();
+        find.interface(DESCRIPTOR).i32(1);
+        crate::android::intent::Intent {
+            action: Some("androidx.content.action.LOAD_EMOJI_FONT".into()),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut find);
+        find.i32(-1).i64(0).i32(0);
+        assert_eq!(
+            owner
+                .answer(&call(QUERY_INTENT_CONTENT_PROVIDERS, UID, &find.bytes))
+                .bytes,
+            [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+        );
+        let mut missing = Writer::default();
+        missing
+            .interface(DESCRIPTOR)
+            .i32(1)
+            .string("org.fossify.math")
+            .string("j.E")
+            .i64(0x280)
+            .i32(0);
+        assert_eq!(
+            owner
+                .answer(&call(GET_SERVICE_INFO, UID, &missing.bytes))
+                .bytes,
+            [0; 8]
+        );
+        let mut query = Writer::default();
+        query
+            .interface(DESCRIPTOR)
+            .i32(1)
+            .string("org.fossify.math")
+            .string("androidx.startup.InitializationProvider")
+            .i64(app_info::GET_META_DATA)
+            .i32(0);
+        assert_eq!(
+            exception(
+                &owner
+                    .answer(&call(GET_PROVIDER_INFO, UID + 1, &query.bytes))
+                    .bytes
+            ),
+            EX_UNSUPPORTED_OPERATION
+        );
+        let reply = owner.answer(&call(GET_PROVIDER_INFO, UID, &query.bytes));
+        let mut reader = Reader::new(&reply.bytes);
+        assert_eq!(reader.i32().unwrap(), 0);
+        assert_eq!(reader.i32().unwrap(), 1);
+        let info = parcel_info::ProviderInfo::read_from(&mut reader).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!(
+            info.authority.as_deref(),
+            Some("org.fossify.math.androidx-startup")
+        );
+        assert!(!info.component.exported);
+        let offered =
+            app_info::binding_provider(&owner.packages[0].manifest, &info.component.application)
+                .unwrap()
+                .unwrap();
+        assert_eq!(offered.authority, info.authority);
+        assert_eq!(offered.component.item.name, info.component.item.name);
+        assert!(offered.component.item.metadata.is_none());
+        assert_eq!(offered.uri_permission_patterns, Some(()));
+        assert!(info.uri_permission_patterns.is_none());
+        let metadata = info.component.item.metadata.unwrap();
+        assert_eq!(metadata.len(), 3);
+        for class in [
+            "androidx.emoji2.text.EmojiCompatInitializer",
+            "androidx.lifecycle.ProcessLifecycleInitializer",
+            "androidx.profileinstaller.ProfileInstallerInitializer",
+        ] {
+            assert!(metadata.contains(&(class.into(), "androidx.startup".into())));
+        }
+    }
+
+    #[test]
+    fn implicit_provider_query_requires_proven_absence() {
+        use crate::android::intent::Intent;
+        let mut owner = authority(Arc::new(AtomicI64::new(0)));
+        owner.uptime_millis = Box::new(|| panic!("empty provider list needs no clock"));
+        owner.features = FeatureTable::new(Box::new(|| panic!("no feature inventory")));
+        let query = |user, flags, package| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(1);
+            Intent {
+                action: Some("dev.find".into()),
+                package,
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(&mut w);
+            w.i32(-1).i64(flags).i32(user);
+            w.bytes
+        };
+        let bytes = query(0, 0, None);
+        let code = QUERY_INTENT_CONTENT_PROVIDERS;
+        let reply = owner.answer(&call(code, UID, &bytes));
+        assert_eq!(reply.bytes, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        for (uid, data) in [
+            (UID + 1, bytes.clone()),
+            (UID, query(1, 0, None)),
+            (UID, query(0, 1, None)),
+            (UID, query(0, 0, Some("explicit".into()))),
+        ] {
+            assert_eq!(
+                exception(&owner.answer(&call(code, uid, &data)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        assert_eq!(
+            exception(
+                &owner
+                    .answer(&call(code, UID, &bytes[..bytes.len() - 1]))
+                    .bytes
+            ),
+            EX_BAD_PARCELABLE
+        );
+        owner.packages[0].manifest.declared.provider_filter = true;
+        assert_eq!(
+            exception(&owner.answer(&call(code, UID, &bytes)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+        owner.packages[0].manifest.declared.provider_filter = false;
+        owner.system = || {
+            Some(SystemPackages {
+                sdk_sandbox: "",
+                properties: &[],
+                provider_actions: &["dev.find"],
+            })
+        };
+        assert_eq!(
+            exception(&owner.answer(&call(code, UID, &bytes)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+        owner.system = || None;
+        assert_eq!(
+            exception(&owner.answer(&call(code, UID, &bytes)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
+    }
+
+    #[test]
+    fn identity_queries_are_independent_of_both_inventories() {
+        let mut owner = captured_packages();
+        owner.features = FeatureTable::new(Box::new(|| Err(io::ErrorKind::NotFound.into())));
+        owner.system = || None;
+        for (code, bytes, expected) in exchanges() {
+            if expected.is_none() {
+                continue;
+            }
+            let reply = owner.answer(&call(code, UID, &bytes));
+            if matches!(
+                code,
+                HAS_SYSTEM_FEATURE | QUERY_PROPERTY | GET_SDK_SANDBOX_PACKAGE_NAME
+            ) {
+                assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+            } else {
+                assert_eq!(exception(&reply.bytes), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_answered_is_refused() {
+        let clock = Arc::new(AtomicI64::new(0));
+        let mut authority = authority(clock);
+        let exchanges = exchanges();
+        let request = |code: u32| {
+            exchanges
+                .iter()
+                .find(|(c, ..)| *c == code)
+                .map(|(_, request, _)| request.clone())
+                .unwrap()
+        };
+        // Another UID asking for the app, or the app asking for another UID.
+        let info = request(GET_APPLICATION_INFO);
+        let reply = authority.answer(&call(GET_APPLICATION_INFO, 10010, &info));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        let mut other = Writer::default();
+        other
+            .interface(DESCRIPTOR)
+            .string("com.android.settings")
+            .i64(0)
+            .i32(0);
+        let reply = authority.answer(&call(GET_PACKAGE_INFO, UID, &other.bytes));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        let mut uid = Writer::default();
+        uid.interface(DESCRIPTOR).i32(1000);
+        let reply = authority.answer(&call(GET_PACKAGES_FOR_UID, UID, &uid.bytes));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        // Request flags that ask for components.
+        let mut activities = Writer::default();
+        activities
+            .interface(DESCRIPTOR)
+            .string("dev.aether.probes.counter")
+            .i64(1)
+            .i32(0);
+        let reply = authority.answer(&call(GET_PACKAGE_INFO, UID, &activities.bytes));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        // A wrong token, trailing data and an unknown code.
+        let mut token = Writer::default();
+        token.interface("android.os.IOther").i32(UID as i32);
+        let reply = authority.answer(&call(GET_PACKAGES_FOR_UID, UID, &token.bytes));
+        assert_eq!(exception(&reply.bytes), EX_SECURITY);
+        let mut trailing = request(GET_SDK_SANDBOX_PACKAGE_NAME);
+        trailing.extend_from_slice(&[0; 4]);
+        let reply = authority.answer(&call(GET_SDK_SANDBOX_PACKAGE_NAME, UID, &trailing));
+        assert_eq!(exception(&reply.bytes), EX_BAD_PARCELABLE);
+        assert_eq!(authority.reply_flags(NODE, 1), STATUS_CODE);
+        let reply = authority.answer(&call(1, UID, &trailing));
+        assert_eq!(reply.bytes, UNKNOWN_TRANSACTION.to_le_bytes());
+        // A property a system package declares.
+        authority.system = || {
+            Some(SystemPackages {
+                sdk_sandbox: "com.android.sdksandbox",
+                provider_actions: &[],
+                properties: &["android.window.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS"],
+            })
+        };
+        let property = request(QUERY_PROPERTY);
+        let reply = authority.answer(&call(QUERY_PROPERTY, UID, &property));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+        let mut authority = captured_packages();
+        authority.packages[0].manifest.declared.component_properties = true;
+        let reply = authority.answer(&call(QUERY_PROPERTY, UID, &property));
+        assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+    }
+}

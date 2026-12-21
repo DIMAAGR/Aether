@@ -7,6 +7,33 @@ use std::{
     },
 };
 
+/// Single reader on a blocking stream, before transferring it to the provider.
+#[cfg(feature = "keystore")]
+pub(crate) fn first_byte(stream: &UnixStream) -> io::Result<Option<u8>> {
+    let mut byte = 0u8;
+    loop {
+        // SAFETY: the borrowed socket remains open and byte is writable for
+        // exactly one byte. MSG_PEEK leaves the protocol for its sole reader.
+        match unsafe {
+            libc::recv(
+                stream.as_raw_fd(),
+                std::ptr::from_mut(&mut byte).cast(),
+                1,
+                libc::MSG_PEEK,
+            )
+        } {
+            0 => return Ok(None),
+            1 => return Ok(Some(byte)),
+            _ => {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            }
+        }
+    }
+}
+
 pub(crate) struct Connected(UnixStream);
 
 pub(crate) struct Listener {

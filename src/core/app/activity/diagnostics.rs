@@ -54,6 +54,9 @@ impl Drop for Scratch {
 }
 
 fn category(line: &str) -> Option<&'static str> {
+    if fatal(line.as_bytes()) {
+        return Some("err");
+    }
     if line.starts_with("policy ") || line.starts_with("avc:") {
         return Some("policy");
     }
@@ -109,20 +112,24 @@ fn printable(s: &str) -> String {
 
 impl Scratch {
     pub(super) fn create(dest: &Path, command: &mut Command) -> io::Result<Self> {
+        let (scratch, stderr) = Self::new(dest)?;
+        command.stderr(stderr);
+        Ok(scratch)
+    }
+
+    pub(super) fn new(dest: &Path) -> io::Result<(Self, File)> {
         let root = dest.with_extension("scratch");
         fs::DirBuilder::new().mode(0o700).create(&root)?;
         let scratch = Self {
             work: root.join("session"),
             root,
         };
-        command.stderr(
-            File::options()
-                .append(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(scratch.root.join("host.stderr"))?,
-        );
-        Ok(scratch)
+        let stderr = File::options()
+            .append(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(scratch.root.join("host.stderr"))?;
+        Ok((scratch, stderr))
     }
 
     pub(super) fn host_log(&self) -> io::Result<File> {
@@ -138,16 +145,23 @@ impl Scratch {
         if !success {
             reason = printable(tail(&host).lines().last().unwrap_or("session failed"));
             let prefix = "presentation failed or revoked at ";
-            if let Some((_, suffix)) = tail(&self.work.join("preview.stdout")).rsplit_once(prefix) {
+            let preview = tail(&self.work.join("preview.stdout"));
+            if let Some((_, suffix)) = preview.rsplit_once(prefix) {
                 let id: String = suffix.chars().take_while(char::is_ascii_digit).collect();
                 if !id.is_empty() {
                     reason.push_str(&format!(" ({prefix}{id})"));
                 }
             }
+            if preview.lines().any(|line| line == "screen_locked=1") {
+                reason.push_str(" (macOS screen locked)");
+            }
             eprintln!("{reason}");
         }
-        let LaunchLogs::Only { err, warn, policy } = mode else {
-            return Ok(());
+        let (err, warn, policy) = match mode {
+            LaunchLogs::Only { err, warn, policy }
+            | LaunchLogs::TerminalOnly { err, warn, policy } => (err, warn, policy),
+            LaunchLogs::Terminal => (true, true, true),
+            _ => return Ok(()),
         };
         let source = if self.work.is_dir() {
             fs::rename(host, self.work.join("host.stderr"))?;
@@ -157,16 +171,25 @@ impl Scratch {
         };
         let mut paths = fs::read_dir(source)?.collect::<io::Result<Vec<_>>>()?;
         paths.sort_by_key(|p| p.file_name());
-        fs::DirBuilder::new().mode(0o700).create(dest)?;
         let output = dest.join("filtered.log");
-        let mut file = File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&output)?;
+        let mut file = if matches!(mode, LaunchLogs::Only { .. }) {
+            fs::DirBuilder::new().mode(0o700).create(dest)?;
+            Some(
+                File::options()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&output)?,
+            )
+        } else {
+            None
+        };
         let mut emit = |text: String| {
             eprintln!("{text}");
-            writeln!(file, "{text}")
+            if let Some(file) = &mut file {
+                writeln!(file, "{text}")?;
+            }
+            Ok::<_, io::Error>(())
         };
         for entry in paths {
             let path = entry.path();
@@ -181,7 +204,9 @@ impl Scratch {
             for record in BufReader::new(input).split(b'\n') {
                 let bytes = record?;
                 let line = String::from_utf8_lossy(&bytes);
-                if let Some(key) = category(&line) {
+                if mode == LaunchLogs::Terminal {
+                    emit(format!("[{name}] {}", printable(&line)))?;
+                } else if let Some(key) = category(&line) {
                     if (key == "err" && err)
                         || (key == "warn" && warn)
                         || (key == "policy" && policy)
@@ -191,12 +216,227 @@ impl Scratch {
                 }
             }
         }
-        if err && !success {
+        if err && !success && mode != LaunchLogs::Terminal {
             emit(format!("[err] supervisor {reason}"))?;
         }
-        eprintln!("log {}", output.display());
+        if file.is_some() {
+            eprintln!("log {}", output.display());
+        }
         Ok(())
     }
+}
+
+// Mirror the fatal classes from tests/support/batch.py for the private
+// child streams. A normal supervisor exit cannot certify an aborted worker.
+fn fatal(line: &[u8]) -> bool {
+    fatal_kind(&String::from_utf8_lossy(line)).is_some()
+}
+
+fn fatal_kind(line: &str) -> Option<&'static str> {
+    let mut fields = line.split_ascii_whitespace();
+    let android_fatal = fields
+        .next()
+        .is_some_and(|date| date.as_bytes().get(2) == Some(&b'-'))
+        && fields.next().is_some_and(|time| time.contains(':'))
+        && (0..2).all(|_| fields.next().is_some_and(|id| id.parse::<u32>().is_ok()))
+        && fields.next() == Some("F");
+    if android_fatal {
+        return Some("log fatal Android");
+    }
+    for (prefix, category) in [
+        ("linux: SIGABRT thread=", "SIGABRT"),
+        ("linux: syscall pendente ", "syscall pendente"),
+        ("Exception in thread \"", "exceção Java não capturada"),
+    ] {
+        if line.starts_with(prefix) {
+            return Some(category);
+        }
+    }
+    for (marker, category) in [
+        ("fora do perfil", "operação fora do perfil"),
+        ("JNI DETECTED ERROR", "JNI fatal"),
+        ("JNI FATAL", "JNI fatal"),
+        ("Runtime aborting", "aborto do runtime"),
+        ("FATAL EXCEPTION", "exceção fatal Java"),
+        ("Fatal signal ", "sinal fatal"),
+    ] {
+        if line.contains(marker) {
+            return Some(category);
+        }
+    }
+    None
+}
+
+// Only expose the class of an uncaught exception and a known framework
+// priority refusal. Arbitrary application messages need the original log.
+fn java_failure_context(line: &str) -> Option<String> {
+    let tail = line.strip_prefix("Exception in thread \"")?;
+    let (thread, error) = tail.split_once("\" ")?;
+    let name = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 128
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._$-".contains(&b))
+    };
+    let (class, message) = error.split_once(": ").unwrap_or((error.trim(), ""));
+    if !name(class) {
+        return None;
+    }
+    let mut description = class.to_owned();
+    if name(thread) {
+        description = format!("{class} em {thread}");
+    }
+    if class == "java.lang.SecurityException"
+        && let Some(tid) = message
+            .strip_prefix("No permission to set the priority of ")
+            .and_then(|value| value.trim().parse::<u32>().ok())
+    {
+        description.push_str(&format!(" (prioridade recusada, TID {tid})"));
+    }
+    Some(description)
+}
+
+fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
+    let mut line = Vec::new();
+    let mut last = 0u64;
+    let mut revoked = false;
+    let mut number = 0u64;
+    loop {
+        line.clear();
+        if input.by_ref().take(1 << 20).read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        if line.len() == 1 << 20 || revoked {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        number += 1;
+        let text = String::from_utf8_lossy(&line);
+        if let Some(kind) = fatal_kind(&text) {
+            let context = java_failure_context(&text)
+                .map_or_else(String::new, |detail| format!(" · {detail}"));
+            return Err(io::Error::other(format!(
+                "falha fatal no processo hospedado · linha {number} · {kind}{context}"
+            )));
+        }
+        if !preview {
+            continue;
+        }
+        if line.starts_with(b"presented=") {
+            let (number, time) = std::str::from_utf8(&line[10..])
+                .ok()
+                .and_then(|s| s.trim_end().split_once(" time="))
+                .ok_or(io::ErrorKind::InvalidData)?;
+            last = number
+                .parse::<u64>()
+                .ok()
+                .filter(|&n| n > last && n < 1 << 62)
+                .ok_or(io::ErrorKind::InvalidData)?;
+            if !time.parse::<f64>().is_ok_and(|t| t.is_finite() && t > 0.) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        revoked = line == b"revoked\n";
+    }
+    if preview && (!revoked || last == 0) {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(())
+}
+
+pub(super) fn check_direct(logs: &Path) -> io::Result<()> {
+    check_workers(logs, &["activity-probe.stderr", "preview.stderr"])
+}
+
+pub(super) fn check_managed(logs: &Path) -> io::Result<()> {
+    check_workers(
+        logs,
+        &["activity-probe.stderr", "preview.stderr", "managed.stderr"],
+    )
+}
+
+pub(super) fn check_installation(logs: &Path) -> io::Result<()> {
+    check_workers(logs, &[])
+}
+
+fn check_workers(logs: &Path, required: &[&str]) -> io::Result<()> {
+    let check = |name: &str, preview| {
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(logs.join(name))?;
+        if !file.metadata()?.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        check_stream(BufReader::new(file), preview)
+            .map_err(|e| io::Error::new(e.kind(), format!("{name} · {e}")))
+    };
+    for name in required {
+        check(name, false)?;
+    }
+    for entry in fs::read_dir(logs)? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name != "preview.stdout"
+            && !required.contains(&name)
+            && (name.ends_with(".stderr") || name.ends_with(".stdout"))
+        {
+            check(name, false)?;
+        }
+    }
+    if !required.is_empty() {
+        check("preview.stdout", true)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn first_fatal_diagnostic_keeps_the_category_without_copying_app_messages() {
+    let priority = b"startup\nException in thread \"queued-work-looper\" java.lang.SecurityException: No permission to set the priority of 11\n";
+    let error = check_stream(&priority[..], false).unwrap_err().to_string();
+    assert!(error.contains("linha 2"));
+    assert!(error.contains("java.lang.SecurityException em queued-work-looper"));
+    assert!(error.contains("prioridade recusada, TID 11"));
+    let arbitrary =
+        b"Exception in thread \"main\" java.lang.IllegalStateException: local private message\n";
+    let error = check_stream(&arbitrary[..], false).unwrap_err().to_string();
+    assert!(error.contains("java.lang.IllegalStateException"));
+    assert!(!error.contains("local private message"));
+}
+
+#[cfg(test)]
+#[test]
+fn direct_receipts_require_order_and_terminal_revocation() {
+    let check = |text: &str| check_stream(text.as_bytes(), true);
+    assert!(check("presented=1 time=2.5\npanel receipt=1\npresented=4 time=3\nrevoked\n").is_ok());
+    for bad in [
+        "revoked\n",
+        "presented=2 time=1\n",
+        "presented=2 time=1\npresented=2 time=3\nrevoked\n",
+        "presented=2 time=NaN\nrevoked\n",
+        "presented=1 time=1\nrevoked\nlate\n",
+    ] {
+        assert!(check(bad).is_err());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fatal_child_output_survives_a_clean_exit() {
+    for fatal in [
+        "linux: SIGABRT thread=x",
+        "12-20 12:12:12.123  1  2 F tag",
+        "JNI DETECTED ERROR",
+        "Exception in thread \"a\"",
+        "FATAL EXCEPTION",
+        "Runtime aborting",
+        "Fatal signal 6",
+    ] {
+        assert!(check_stream(fatal.as_bytes(), false).is_err());
+        assert_eq!(category(fatal), Some("err"));
+    }
+    assert!(check_stream(&b"12-20 12:12:12.123  1  2 I tag\n"[..], false).is_ok());
 }
 
 #[cfg(test)]
@@ -241,6 +481,42 @@ mod tests {
     }
 
     #[test]
+    fn benchmark_requires_worker_logs_even_without_retention() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+        let (scratch, _host) = Scratch::new(&dest)?;
+        let logs = &scratch.work;
+        fs::create_dir(logs)?;
+        fs::write(logs.join("preview.stdout"), "presented=1 time=1\nrevoked\n")?;
+        assert!(check_direct(logs).is_err());
+        fs::write(logs.join("activity-probe.stderr"), "")?;
+        assert!(check_direct(logs).is_err());
+        fs::write(logs.join("preview.stderr"), "")?;
+        check_direct(logs)?;
+        assert!(check_managed(logs).is_err());
+        fs::write(logs.join("managed.stderr"), "ready\n")?;
+        check_managed(logs)?;
+        fs::write(
+            logs.join("managed.stderr"),
+            "Exception in thread \"worker\" failure\n",
+        )?;
+        assert!(check_managed(logs).is_err());
+        scratch.finish(
+            &dest,
+            LaunchLogs::TerminalOnly {
+                err: true,
+                warn: false,
+                policy: false,
+            },
+            false,
+        )?;
+        drop(scratch);
+        assert!(!dest.exists() && !dest.with_extension("scratch").exists());
+        Ok(())
+    }
+
+    #[test]
     fn failure_and_off() -> io::Result<()> {
         let mut id = [0; 16];
         process::entropy(&mut id)?;
@@ -268,6 +544,62 @@ mod tests {
             "[err] supervisor aether run: failed (presentation failed or revoked at 92)\n"
         );
         fs::remove_dir_all(dest)
+    }
+
+    #[test]
+    fn a_revocation_under_a_locked_screen_says_so() -> io::Result<()> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+        let scratch = Scratch::create(&dest, &mut Command::new("unused"))?;
+        fs::create_dir(&scratch.work)?;
+        fs::write(
+            scratch.work.join("preview.stdout"),
+            "screen_locked=1\npresentation failed or revoked at 608\n",
+        )?;
+        fs::write(scratch.root.join("host.stderr"), "aether run: failed\n")?;
+        let only = LaunchLogs::Only {
+            err: true,
+            warn: false,
+            policy: false,
+        };
+        scratch.finish(&dest, only, false)?;
+        assert_eq!(
+            fs::read_to_string(dest.join("filtered.log"))?,
+            "[err] supervisor aether run: failed (presentation failed or revoked at 608) \
+             (macOS screen locked)\n"
+        );
+        fs::remove_dir_all(dest)
+    }
+
+    #[test]
+    fn terminal_diagnostics_leave_no_session_or_filtered_log() -> io::Result<()> {
+        for mode in [
+            LaunchLogs::Terminal,
+            LaunchLogs::TerminalOnly {
+                err: true,
+                warn: false,
+                policy: false,
+            },
+        ] {
+            for success in [true, false] {
+                let mut id = [0; 16];
+                process::entropy(&mut id)?;
+                let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+                let (scratch, host) = Scratch::new(&dest)?;
+                drop(host);
+                fs::create_dir(&scratch.work)?;
+                fs::write(
+                    scratch.work.join("worker.stderr"),
+                    "error: bad\nwarning: test\n",
+                )?;
+                scratch.finish(&dest, mode, success)?;
+                drop(scratch);
+                assert!(!dest.try_exists()?);
+                assert!(!dest.with_extension("scratch").try_exists()?);
+            }
+        }
+        Ok(())
     }
 
     #[test]

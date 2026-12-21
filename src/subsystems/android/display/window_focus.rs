@@ -16,6 +16,7 @@ struct Target {
     pid: u32,
     uid: u32,
     handles: [u32; 3],
+    parent: Option<LayerId>,
     package: String,
 }
 
@@ -25,14 +26,38 @@ impl Target {
         window.layer == self.layer
             && sink.pid == self.pid
             && sink.uid == self.uid
-            && sink
-                .endpoint
-                .channel()
-                .is_some_and(|c| !c.panel && c.handles == self.handles && c.package == self.package)
+            && sink.endpoint.channel().is_some_and(|c| {
+                c.panel == self.parent.is_some()
+                    && c.dialog.map(|d| d.base) == self.parent
+                    && c.handles == self.handles
+                    && c.package == self.package
+            })
     }
 
     fn current(&self, windows: &[InputWindow]) -> bool {
-        let mut matching = windows.iter().filter(|w| matches(&w.sink, self.handles[0]));
+        if let Some(parent) = self.parent {
+            let Some((top, rest)) = windows.split_first() else {
+                return false;
+            };
+            return self.matches(top)
+                && !top.hidden
+                && top.alpha == 1.
+                && rest.iter().any(|w| {
+                    w.layer == parent
+                        && !w.hidden
+                        && w.sink.pid == self.pid
+                        && w.sink.uid == self.uid
+                        && w.sink.endpoint.channel().is_some_and(|c| {
+                            !c.panel && c.handles == [0; 3] && c.package == self.package
+                        })
+                });
+        }
+        // Local base windows all use zero handles. A retained, hidden
+        // Activity is not a competing local focus target. Remote handles
+        // must remain unique even while hidden.
+        let mut matching = windows
+            .iter()
+            .filter(|w| (self.handles[0] != 0 || !w.hidden) && matches(&w.sink, self.handles[0]));
         matching.next().is_some_and(|w| self.matches(w)) && matching.next().is_none()
     }
 }
@@ -95,6 +120,7 @@ impl WindowFocus {
                     layer,
                     pid: sink.pid,
                     uid: sink.uid,
+                    parent: None,
                     handles: channel.handles,
                     package: channel.package.clone(),
                 }),
@@ -102,6 +128,55 @@ impl WindowFocus {
             }),
             active: None,
         })
+    }
+
+    /// The window session and dispatcher share the committed scene. Local
+    /// channels have no remote handles and cannot use the listener protocol.
+    pub(super) fn local(
+        &mut self,
+        windows: &[InputWindow],
+        layer: LayerId,
+        submit: impl FnOnce() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        use std::io::ErrorKind::PermissionDenied;
+        let window = windows
+            .iter()
+            .find(|w| w.layer == layer)
+            .ok_or(PermissionDenied)?;
+        let sink = &window.sink;
+        let channel = sink.endpoint.channel().ok_or(PermissionDenied)?;
+        if self.pending.is_some()
+            || window.hidden
+            || window.alpha != 1.0
+            || channel.handles != [0; 3]
+            || channel.panel != channel.dialog.is_some()
+        {
+            return Err(PermissionDenied.into());
+        }
+        match (&self.active, channel.dialog) {
+            (None, None) => {}
+            (Some(active), Some(dialog))
+                if active.layer == dialog.base && active.current(windows) => {}
+            _ => return Err(PermissionDenied.into()),
+        }
+        const FLAG_NOT_FOCUSABLE: i32 = 0x8;
+        if channel.flags & FLAG_NOT_FOCUSABLE != 0 {
+            return Ok(());
+        }
+        let target = Target {
+            layer,
+            pid: sink.pid,
+            uid: sink.uid,
+            parent: channel.dialog.map(|d| d.base),
+            handles: channel.handles,
+            package: channel.package.clone(),
+        };
+        if !target.current(windows) {
+            return Err(PermissionDenied.into());
+        }
+        submit()?;
+        self.active = Some(target);
+        Ok(())
     }
 
     pub(super) fn release(&mut self, layer: LayerId) {
@@ -208,6 +283,7 @@ mod tests {
                     flags: 0x1810120,
                     extent: [1200, 2667],
                     panel: false,
+                    dialog: None,
                     occlusion: 0,
                     package: "android".into(),
                     handles: [token, 8, 9],
@@ -237,6 +313,76 @@ mod tests {
         WindowFocus::default()
             .stage(request(), &[update(1, 7)], true)
             .unwrap()
+    }
+
+    #[test]
+    fn local_focus_requires_a_unique_channel_and_no_pending_remote_grant() {
+        let target = |n| {
+            let mut w = window(id(n), 42, 0);
+            let super::super::scene::Endpoint::Channel(channel) = &mut w.sink.endpoint else {
+                panic!()
+            };
+            channel.handles = [0; 3];
+            w
+        };
+        let mut focus = WindowFocus::default();
+        assert!(
+            focus
+                .local(&[target(1), target(2)], id(1), || panic!())
+                .is_err()
+        );
+        assert!(
+            focus
+                .local(&[window(id(1), 42, 7)], id(1), || panic!())
+                .is_err()
+        );
+        let mut remote = pending();
+        assert!(remote.local(&[target(1)], id(1), || panic!()).is_err());
+        assert!(remote.pending.is_some());
+        focus.local(&[target(1)], id(1), || Ok(())).unwrap();
+        assert!(focus.permits(&target(1)));
+        assert!(!focus.permits(&target(2)));
+        focus.release(id(1));
+        assert!(!focus.permits(&target(1)));
+    }
+
+    #[test]
+    fn modal_focus_requires_the_live_parent_and_successful_delivery() {
+        let mut base = window(id(1), 42, 0);
+        let super::super::scene::Endpoint::Channel(channel) = &mut base.sink.endpoint else {
+            panic!()
+        };
+        channel.handles = [0; 3];
+        let mut child = base.clone();
+        child.layer = id(2);
+        let super::super::scene::Endpoint::Channel(channel) = &mut child.sink.endpoint else {
+            panic!()
+        };
+        channel.panel = true;
+        channel.dialog = Some(super::super::scene::Dialog {
+            base: id(1),
+            origin: [0; 2],
+            frame_origin: [0; 2],
+            dim: 0.5,
+        });
+        let scene = [child, base];
+        let mut focus = WindowFocus::default();
+        assert!(focus.local(&scene, id(2), || panic!()).is_err());
+        focus.local(&scene, id(1), || Ok(())).unwrap();
+        let mut foreign = scene.clone();
+        foreign[0].sink.pid += 1;
+        assert!(focus.local(&foreign, id(2), || panic!()).is_err());
+        assert!(
+            focus
+                .local(&scene, id(2), || Err(std::io::ErrorKind::BrokenPipe.into()))
+                .is_err()
+        );
+        assert!(focus.permits(&scene[1]));
+        focus.local(&scene, id(2), || Ok(())).unwrap();
+        assert!(!focus.permits(&scene[1]));
+        assert!(focus.permits(&scene[0]));
+        focus.reconcile(&scene[..1]);
+        assert!(!focus.permits(&scene[0]));
     }
 
     #[test]

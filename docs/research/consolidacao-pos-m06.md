@@ -100,7 +100,7 @@ Cada tarefa abaixo herda estes critérios. Preparar implementação e matriz com
 
 ## Saída do Pós-M06
 
-O [quadro gerado](../../MARCOS.md) conta 20 entregas com a [migração da sessão para Rust](../../tasks/148-sessao-rust.md). A [AET-133](../../tasks/133-correlacao-counter.md) é a referência concluída. O cenário público c9fe61fcb2 levou 8.414,516 ms do preparo até spawn e 11.020,965 ms da entrada da CLI à apresentação. As duas origens diferem. Fixar os controles da AET-118 sem exigir sua expansão antecipada. AET-043 e 116 coordenam a medição de todas as frentes. Incorporar as decisões de cache da 044, substituições da 129 e custos de ART e runner na 141.
+O [quadro gerado](../../MARCOS.md) conta 29 entregas. A [AET-169](../../tasks/169-quickcore-autoridade.md) coordena a transferência de autoridade pelo ADR 085. As AET-150, 151, 152, 156, 157 e 168 integram a consolidação. As AET-170 e 171 preservam a referência de compatibilidade e a reabertura após reinício. A [AET-133](../../tasks/133-correlacao-counter.md) é a referência concluída. O cenário público c9fe61fcb2 levou 8.414,516 ms do preparo até spawn e 11.020,965 ms da entrada da CLI à apresentação. As duas origens diferem. Fixar os controles da AET-118 sem exigir sua expansão antecipada. AET-043 e 116 coordenam a medição de todas as frentes. Incorporar as decisões de cache da 044, substituições da 129 e custos de ART e runner na 141.
 
 ```mermaid
 flowchart LR
@@ -117,6 +117,8 @@ flowchart LR
   H & D --> E[146 · escala] --> N[147 · painel]
   Q & R & J & E & N --> T[130 · consolidação]
   T --> V{Aceite integrado}
+  QC[169 · QuickCore] --> V
+  REF[170 · compatibilidade] & VOL[171 · reabertura] --> V
   V -->|aprovado| X[Expandir controles da 118 antes do M07]
   V -->|falha| Y[Reabrir origem no Pós-M06]
 ```

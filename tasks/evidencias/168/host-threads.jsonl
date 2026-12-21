@@ -1,0 +1,5 @@
+{"batch": "20261219-103920-steady-b55", "capture": "counter-00", "seconds": 40.05, "host_top_threads_ms_by_creation_index": null}
+{"batch": "20261219-103920-steady-b55", "capture": "counter-01", "seconds": 40.04, "host_top_threads_ms_by_creation_index": null}
+{"batch": "20261219-103920-steady-b55", "capture": "counter-02", "seconds": 40.06, "host_top_threads_ms_by_creation_index": null}
+{"batch": "20261219-104354-steady-b55-host", "capture": "counter-00", "seconds": 40.05, "host_top_threads_ms_by_creation_index": [[347.8, 8], [208.5, 106], [56.2, 19], [32.2, 100], [29.9, 1]]}
+{"batch": "20261219-104354-steady-b55-host", "capture": "counter-01", "seconds": 40.05, "host_top_threads_ms_by_creation_index": [[380.7, 8], [210.6, 107], [53.8, 19], [30.5, 101], [28.6, 1]]}

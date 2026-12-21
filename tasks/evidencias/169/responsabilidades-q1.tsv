@@ -1,0 +1,147 @@
+component	iniciado_b54	destino_125	operacoes	boot_fases_ms	destino_preliminar_adr085
+com.android.server.StorageManagerService	não	rust	install	0	Aether (autoridade Rust)
+com.android.server.SystemServiceManager	não	rust	install,resolve,execute,present,close	0	Aether (autoridade Rust)
+com.android.server.am.ActivityManagerService	não	rust	execute,present,close	0	Aether (autoridade Rust)
+com.android.server.am.UserController	não	rust	execute,present,close	0	Aether (autoridade Rust)
+com.android.server.display.DisplayManagerService	sim	rust	present	29	Aether (autoridade Rust)
+com.android.server.input.InputManagerService	não	rust	execute,present,close	0	Aether (autoridade Rust)
+com.android.server.pm.InitAppsHelper	não	rust	install,resolve,execute,present,close	0	Aether (autoridade Rust)
+com.android.server.pm.PackageManagerService	não	rust	install,resolve,execute,present,close	0	Aether (autoridade Rust)
+com.android.server.pm.UserManagerService	não	rust	install,resolve,execute,present,close	0	Aether (autoridade Rust)
+com.android.server.wm.ActivityTaskManagerService	não	rust	execute,present,close	0	Aether (autoridade Rust)
+com.android.server.wm.ActivityTaskSupervisor	não	rust	execute,present,close	0	Aether (autoridade Rust)
+com.android.server.wm.DisplayContent	não	rust	execute,present,close	0	Aether (autoridade Rust)
+com.android.server.wm.RootWindowContainer	não	rust	execute,present,close	0	Aether (autoridade Rust)
+com.android.server.wm.WindowManagerService	não	rust	execute,present,close	0	Aether (autoridade Rust)
+com.android.server.locksettings.LockSettingsService	não	processo	execute	0	Aether (fronteira de processo)
+com.android.server.pm.Installer	sim	processo	install,resolve,execute,present,close	0	Aether (fronteira de processo)
+com.android.server.SystemService	não	upstream	install,resolve,execute,present,close	0	a decidir (no caminho de operação)
+com.android.server.alarm.AlarmManagerService	sim	upstream	present	3	a decidir (no caminho de operação)
+com.android.server.devicepolicy.DevicePolicyManagerService	não	upstream	present	0	a decidir (no caminho de operação)
+com.android.server.inputmethod.InputMethodManagerService	não	upstream	present	0	a decidir (no caminho de operação)
+com.android.server.pm.PackageInstallerService	não	upstream	install,resolve,execute,present,close	0	a decidir (no caminho de operação)
+com.android.server.pm.StagingManager	não	upstream	install,resolve,execute,present,close	0	a decidir (no caminho de operação)
+com.android.server.policy.PermissionPolicyService	sim	upstream	install	35	a decidir (no caminho de operação)
+com.android.server.BatteryService	sim	host	-	1	hospedeiro
+com.android.server.audio.AudioService	não	host	-	0	hospedeiro
+com.android.server.clipboard.ClipboardService	sim	host	-	0	hospedeiro
+com.android.server.cpu.CpuMonitorService	sim	host	-	0	hospedeiro
+com.android.server.display.color.ColorDisplayService	sim	host	-	0	hospedeiro
+com.android.server.graphics.fonts.FontManagerService	não	host	-	0	hospedeiro
+com.android.server.lights.LightsService	sim	host	-	0	hospedeiro
+com.android.server.locales.LocaleManagerService	sim	host	-	0	hospedeiro
+com.android.server.location.LocationManagerService	não	host	-	0	hospedeiro
+com.android.server.notification.NotificationManagerService	sim	host	-	19	hospedeiro
+com.android.server.power.PowerManagerService	sim	host	-	39	hospedeiro
+com.android.server.power.ThermalManagerService	sim	host	-	5	hospedeiro
+com.android.server.powerstats.PowerStatsService	sim	host	-	3	hospedeiro
+com.android.server.sensors.SensorService	sim	host	-	0	hospedeiro
+com.android.server.storage.DeviceStorageMonitorService	sim	host	-	1	hospedeiro
+com.android.server.timedetector.TimeDetectorService	não	host	-	0	hospedeiro
+com.android.server.timezonedetector.TimeZoneDetectorService	não	host	-	0	hospedeiro
+com.android.server.vibrator.VibratorManagerService	não	host	-	0	hospedeiro
+android.os.profiling.ProfilingService	não	eliminavel	-	0	omissão por contrato
+com.android.server.DockObserver	sim	eliminavel	-	1	omissão por contrato
+com.android.server.GestureLauncherService	sim	eliminavel	-	2	omissão por contrato
+com.android.server.PinnerService	sim	eliminavel	-	0	omissão por contrato
+com.android.server.SystemServer	não	eliminavel	-	0	omissão por contrato
+com.android.server.SystemServerInitThreadPool	não	eliminavel	install,resolve,execute,present,close	0	omissão por contrato
+com.android.server.adb.AdbService	não	eliminavel	-	0	omissão por contrato
+com.android.server.apphibernation.AppHibernationService	sim	eliminavel	-	1	omissão por contrato
+com.android.server.camera.CameraServiceProxy	sim	eliminavel	-	1	omissão por contrato
+com.android.server.dreams.DreamManagerService	sim	eliminavel	-	2	omissão por contrato
+com.android.server.pm.LauncherAppsService	sim	eliminavel	-	0	omissão por contrato
+com.android.server.recoverysystem.RecoverySystemService	não	eliminavel	-	0	omissão por contrato
+com.android.server.scheduling.RebootReadinessManagerService	não	eliminavel	-	0	omissão por contrato
+com.android.server.testharness.TestHarnessModeService	sim	eliminavel	-	0	omissão por contrato
+com.android.server.wearable.WearableSensingManagerService	sim	eliminavel	-	3	omissão por contrato
+com.android.ecm.EnhancedConfirmationService	sim	upstream	-	0	sob demanda (QGK)
+com.android.role.RoleService	sim	upstream	-	24	sob demanda (QGK)
+com.android.safetycenter.SafetyCenterService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.BinaryTransparencyService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.BinderCallsStatsService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.CachedDeviceStateService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.ConnectivityServiceInitializer	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.DeviceIdleController	sim	upstream	-	9	sob demanda (QGK)
+com.android.server.DropBoxManagerService	sim	upstream	-	2	sob demanda (QGK)
+com.android.server.LooperStatsService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.NetworkScoreService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.NetworkStatsServiceInitializer	sim	upstream	-	37	sob demanda (QGK)
+com.android.server.SensitiveContentProtectionManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.SensorNotificationService	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.SerialService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.SystemConfigService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.UiModeManagerService	sim	upstream	-	6	sob demanda (QGK)
+com.android.server.accessibility.AccessibilityManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.accounts.AccountManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.adaptiveauth.AdaptiveAuthService	sim	upstream	-	2	sob demanda (QGK)
+com.android.server.adservices.AdServicesManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.app.GameManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.appbinding.AppBindingService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.appsearch.AppSearchModule	não	upstream	-	0	sob demanda (QGK)
+com.android.server.biometrics.AuthService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.biometrics.BiometricService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.blob.BlobStoreManagerService	sim	upstream	-	5	sob demanda (QGK)
+com.android.server.companion.virtual.VirtualDeviceManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.compat.overrides.AppCompatOverridesService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.connectivity.IpConnectivityMetrics	sim	upstream	-	3	sob demanda (QGK)
+com.android.server.content.ContentService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.deviceconfig.DeviceConfigInit	não	upstream	-	0	sob demanda (QGK)
+com.android.server.devicestate.DeviceStateManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.emergency.EmergencyAffordanceService	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.flags.FeatureFlagsService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.gpu.GpuService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.grammaticalinflection.GrammaticalInflectionService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.healthconnect.HealthConnectManagerService	sim	upstream	-	5	sob demanda (QGK)
+com.android.server.incident.IncidentCompanionService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.integrity.AppIntegrityManagerService	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.job.JobSchedulerService	sim	upstream	-	28	sob demanda (QGK)
+com.android.server.location.altitude.AltitudeService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.logcat.LogcatManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.media.MediaCommunicationService	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.media.MediaSessionService	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.media.metrics.MediaMetricsManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.media.projection.MediaProjectionManagerService	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.net.watchlist.NetworkWatchlistService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.om.OverlayManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.ondeviceintelligence.OnDeviceIntelligenceManagerService	sim	upstream	-	2	sob demanda (QGK)
+com.android.server.ondevicepersonalization.OnDevicePersonalizationSystemService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.os.BugreportManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.os.DeviceIdentifiersPolicyService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.os.NativeTombstoneManagerService	sim	upstream	-	2	sob demanda (QGK)
+com.android.server.people.PeopleService	sim	upstream	-	6	sob demanda (QGK)
+com.android.server.permission.access.AccessCheckingService	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.pm.BackgroundInstallControlService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.pm.CrossProfileAppsService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.pm.DataLoaderManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.pm.ShortcutService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.pm.verify.domain.DomainVerificationService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.power.hint.HintManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.resources.ResourcesManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.restrictions.RestrictionsManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.rollback.RollbackManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.sdksandbox.SdkSandboxManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.search.SearchManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.security.AttestationVerificationManagerService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.security.FileIntegrityService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.security.KeyChainSystemService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.security.rkp.RemoteProvisioningService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.sensorprivacy.SensorPrivacyService	não	upstream	-	4	sob demanda (QGK)
+com.android.server.slice.SliceManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.soundtrigger.SoundTriggerService	sim	upstream	-	4	sob demanda (QGK)
+com.android.server.soundtrigger_middleware.SoundTriggerMiddlewareService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.speech.SpeechRecognitionManagerService	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.stats.StatsCompanion	não	upstream	-	0	sob demanda (QGK)
+com.android.server.stats.bootstrap.StatsBootstrapAtomService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.stats.pull.StatsPullAtomService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.textclassifier.TextClassificationManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.textservices.TextServicesManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.texttospeech.TextToSpeechManagerService	sim	upstream	-	2	sob demanda (QGK)
+com.android.server.timezonedetector.location.LocationTimeZoneManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.tracing.TracingServiceProxy	sim	upstream	-	1	sob demanda (QGK)
+com.android.server.trust.TrustManagerService	sim	upstream	-	8	sob demanda (QGK)
+com.android.server.twilight.TwilightService	sim	upstream	-	0	sob demanda (QGK)
+com.android.server.uri.UriGrantsManagerService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.usage.StorageStatsService	não	upstream	-	0	sob demanda (QGK)
+com.android.server.usage.UsageStatsService	sim	upstream	-	6	sob demanda (QGK)
+com.android.server.voiceinteraction.VoiceInteractionManagerService	sim	upstream	-	2	sob demanda (QGK)

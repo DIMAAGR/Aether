@@ -26,14 +26,74 @@ impl Drop for Running {
 }
 
 impl Running {
-    fn finish(mut self, timeout: Duration) -> io::Result<()> {
-        let status = process::wait_for_exit(&mut self.0, timeout, [], |_, _| {})?
+    /// Only a live, owned child can acknowledge an intentional stop.
+    pub(super) fn stop(&mut self, name: &str) -> io::Result<()> {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(status) = self.0.try_wait()? {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!("{name} exited: {status}"),
+            ));
+        }
+        let status = process::terminate_and_wait(&mut self.0, Duration::from_secs(12))?
             .ok_or(io::ErrorKind::TimedOut)?;
-        if !status.success() {
-            return Err(io::Error::other(format!("check-policy: {status}")));
+        if status.signal() != Some(libc::SIGTERM) {
+            return Err(io::Error::other(format!("{name}: {status}")));
         }
         Ok(())
     }
+
+    pub(super) fn finish(self, timeout: Duration) -> io::Result<()> {
+        self.wait_success("check-policy", timeout)
+    }
+
+    pub(super) fn wait_success(mut self, name: &str, timeout: Duration) -> io::Result<()> {
+        let status = process::wait_for_exit(&mut self.0, timeout, [], |_, _| {})?
+            .ok_or(io::ErrorKind::TimedOut)?;
+        if !status.success() {
+            return Err(io::Error::other(format!("{name}: {status}")));
+        }
+        Ok(())
+    }
+}
+
+fn policy_command() -> Command {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = root.join("target/differential/aet-029/uapi/source");
+    let mut command = Command::new(source.join("check-policy"));
+    command
+        .current_dir(root)
+        .arg(source.join("policy/precompiled_sepolicy"))
+        .arg("--socket")
+        .stdin(Stdio::null());
+    command
+}
+
+pub(super) fn direct(logs: &Path) -> io::Result<(Running, UnixStream)> {
+    let mut command = policy_command();
+    command
+        .env_clear()
+        .stdout(Stdio::null())
+        .stderr(binder_domain::log(logs, "policy.stderr")?);
+    start_policy(command, false)
+}
+
+pub(super) fn installation(logs: &Path) -> io::Result<(Running, UnixStream)> {
+    let mut command = policy_command();
+    command
+        .env_clear()
+        .stdout(Stdio::null())
+        .stderr(binder_domain::log(logs, "install-policy.stderr")?);
+    start_policy(command, true)
+}
+
+fn start_policy(mut command: Command, install: bool) -> io::Result<(Running, UnixStream)> {
+    let (client, server) = UnixStream::pair()?;
+    process::inherit_adapter_endpoint(&mut command, server);
+    let child = Running(command.spawn()?);
+    drop(command);
+    let client = crate::android::binder::visual_property_policy(client, install)?;
+    Ok((child, client))
 }
 
 impl Evaluator {
@@ -52,14 +112,7 @@ impl Evaluator {
             Phase::Preview(_, Some(_)) => b'V',
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         };
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let source = root.join("target/differential/aet-029/uapi/source");
-        let mut command = Command::new(source.join("check-policy"));
-        command
-            .current_dir(root)
-            .arg(source.join("policy/precompiled_sepolicy"))
-            .arg("--socket")
-            .stdin(Stdio::null());
+        let mut command = policy_command();
         for (key, value) in adapter.get_envs() {
             if let Some(value) = value {
                 command.env(key, value);
@@ -78,25 +131,22 @@ impl Evaluator {
     }
 
     pub(super) fn supervise(
-        mut self,
+        self,
         mut control: UnixStream,
         logs: &Path,
         store: &Path,
+        binding: volume::Binding,
     ) -> io::Result<()> {
         let mut phase = [0];
         control.read_exact(&mut phase)?;
         if phase[0] != self.phase {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let (client, server) = UnixStream::pair()?;
-        process::inherit_adapter_endpoint(&mut self.command, server);
-        let child = Running(self.command.spawn()?);
-        drop(self.command);
-        let client = crate::android::binder::visual_property_policy(client, self.phase == b'I')?;
+        let (child, client) = start_policy(self.command, self.phase == b'I')?;
         // The adapter only receives the management channel, never the policy.
         let (owner, remote) = UnixStream::pair()?;
         unix_rights::send_marked_file(control.as_fd(), &File::from(OwnedFd::from(remote)))?;
-        let broker = self.domain.launch(owner, client, logs, store)?;
+        let broker = self.domain.launch(owner, client, logs, store, binding)?;
         let monitor = std::thread::spawn(move || broker.supervise());
         let observed = readiness::serve(control);
         monitor
@@ -119,13 +169,13 @@ mod tests {
             None,
             &Command::new("unused"),
             Path::new("counter.apk"),
-            VisualFixture::Counter.digest(),
+            VisualFixture::Counter.app().digest(),
             Default::default(),
         )
         .unwrap();
         assert_eq!(
             pending
-                .supervise(one, Path::new("."), Path::new("."))
+                .supervise(one, Path::new("."), Path::new("."), Default::default())
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::PermissionDenied
@@ -136,7 +186,7 @@ mod tests {
                 None,
                 &Command::new("unused"),
                 Path::new("counter.apk"),
-                VisualFixture::Counter.digest(),
+                VisualFixture::Counter.app().digest(),
                 Default::default()
             )
             .is_err()

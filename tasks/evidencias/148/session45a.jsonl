@@ -1,0 +1,17 @@
+{"id":"activity-25431fcdcc1bbdaeaba2f5a8a8235575","role":"managed","files":144,"bytes":178591427,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-25431fcdcc1bbdaeaba2f5a8a8235575","role":"activity-probe","files":93,"bytes":75837342,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-8dc097a7be31f5a43ecba284d47a2e76","role":"managed","files":144,"bytes":178591427,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-8dc097a7be31f5a43ecba284d47a2e76","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-8dc097a7be31f5a43ecba284d47a2e76","role":"activity-probe","files":93,"bytes":75837342,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-7e0e8d3059804b39be575bec21edad7e","role":"managed","files":144,"bytes":178591427,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-7e0e8d3059804b39be575bec21edad7e","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-7e0e8d3059804b39be575bec21edad7e","role":"activity-probe","files":93,"bytes":75837342,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-817927d697d6157e072101a2093ff72c","role":"managed","files":143,"bytes":178460001,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-817927d697d6157e072101a2093ff72c","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-817927d697d6157e072101a2093ff72c","role":"artd-1","files":143,"bytes":178460001,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-bf6c190cb6f02cdca2c7ba175e5045b8","role":"managed","files":144,"bytes":178591073,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-bf6c190cb6f02cdca2c7ba175e5045b8","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-c95a9f2477b7fb1c6f6e589db48f9990","role":"managed","files":144,"bytes":178591073,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-c95a9f2477b7fb1c6f6e589db48f9990","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-fdb01c02037abad95ac528a578471f92","role":"managed","files":144,"bytes":178591073,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-fdb01c02037abad95ac528a578471f92","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}

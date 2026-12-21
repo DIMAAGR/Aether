@@ -84,7 +84,10 @@ impl DispatchGate {
         file.seek(SeekFrom::End(0))?;
         input.write_all(&[byte])?;
         if next == Step::Dispatch {
-            let marker = format!("PackageManager resolved {package}/{component} uid=10009");
+            let marker = format!(
+                "PackageManager resolved {} uid=10009",
+                crate::android::admission::short_component(package, component)
+            );
             readiness::resolved(&mut file, child.0.id(), marker.as_bytes())?;
             if child.0.try_wait()?.is_some() {
                 return Err(io::ErrorKind::BrokenPipe.into());
@@ -151,7 +154,7 @@ pub(super) struct Plan {
     dispatch: DispatchGate,
     trace: bool,
     input: PathBuf,
-    app: VisualFixture,
+    app: AdmittedApp,
     step: Step,
 }
 
@@ -163,7 +166,7 @@ impl Plan {
         digest: &str,
         trace: bool,
     ) -> io::Result<Self> {
-        let app = VisualFixture::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
+        let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
         let mut input = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target/differential/framework-probe/direct/client");
         let step = match phase {

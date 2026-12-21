@@ -1,8 +1,22 @@
 import unittest
-from service_inventory import binder, lifecycle
+from service_inventory import binder, interests, lifecycle
 
 
 class Inventory(unittest.TestCase):
+    def test_interest_neither_requires_nor_implies_publication(self):
+        lookup = "binder-interest us=2 pid=9 role=app name=power code=1"
+        lines = [lookup, lookup.replace("code=1", "code=2"), lookup.replace("pid=9", "pid=8"),
+                 lookup.replace("role=app", "role=other"), "binder-offer us=4 pid=4 name=audio",
+                 "binder-first us=9 pid=9 role=app name=audio code=51 since_offer_us=5"]
+        calls = interests(lines, 9)
+        self.assertEqual([i["app"] for i in calls], [True, True, False, True])
+        self.assertEqual({i["name"] for i in calls}, {"power"})
+        offer, = binder(lines, 9)
+        self.assertEqual(offer["first"][0]["code"], 51)
+        for invalid in [lookup, lookup.replace("code=1", "code=3"), lookup + " extra"]:
+            with self.assertRaises(ValueError):
+                interests([lookup, invalid], 9)
+
     def test_service_generations_and_unobserved_offer(self):
         rows = binder(["binder-offer us=10 pid=2 name=activity",
                        "binder-offer us=13 pid=4 name=activity",

@@ -267,6 +267,18 @@ mod tests {
         Some(Packet { count, size })
     }
 
+    // Dropping the peer does not guarantee that a nonblocking read already
+    // observes EOF. Wait for readiness, then still require an actual EOF.
+    fn assert_peer_closed(stream: &PacketStream) {
+        let interest = fd_events::Interest {
+            fd: stream.as_fd(),
+            read: true,
+            write: false,
+        };
+        fd_events::poll(&[interest], Some(Duration::from_secs(2))).unwrap();
+        assert_eq!(stream.receive(&mut [0; 4], false).unwrap(), None);
+    }
+
     #[test]
     fn channel_export_excludes_file_rights_on_both_ends() {
         use std::os::fd::OwnedFd;
@@ -287,7 +299,7 @@ mod tests {
         assert_eq!(server.receive(&mut data, false).unwrap(), packet(3, 3));
         assert_eq!(&data[..3], b"ack");
         drop(endpoint);
-        assert!(server.receive(&mut data, false).unwrap().is_none());
+        assert_peer_closed(&server);
 
         let [a, b] = PacketStream::pair().unwrap();
         a.send_files(b"x", &[file.as_fd()]).unwrap();
@@ -320,7 +332,7 @@ mod tests {
         drop(left);
         let mut buffer = [0; 8];
         assert_eq!(right.receive(&mut buffer, false).unwrap(), packet(4, 4));
-        assert_eq!(right.receive(&mut buffer, false).unwrap(), None);
+        assert_peer_closed(&right);
         let error = right.send(b"late").unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
     }

@@ -178,6 +178,33 @@ pub(super) fn connect(
     connections: &Arc<AtomicUsize>,
     tube: Option<BitTubeSender>,
 ) -> io::Result<UnixStream> {
+    let owner = lifetime.upgrade().ok_or(ErrorKind::NotConnected)?;
+    let mut live = owner.lock().unwrap_or_else(|error| error.into_inner());
+    if live.writer.is_none() {
+        return Err(ErrorKind::NotConnected.into());
+    }
+    let mut collection = if let Some(collection) = &mut live.vsync_workers {
+        // Limit retained completions as well as live subscriptions. Join
+        // only finished workers when opening another connection.
+        while let Some(index) = collection
+            .workers
+            .iter()
+            .position(|worker| worker.is_finished())
+        {
+            if collection.workers.swap_remove(index).join().is_err() {
+                collection.failed = true;
+                return Err(io::Error::other("vsync worker"));
+            }
+        }
+        if collection.workers.len() >= MAX_CONNECTIONS {
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        Some(live)
+    } else {
+        // The reference display retains its original detached workers.
+        drop(live);
+        None
+    };
     // Keep the MSRV until AtomicUsize::try_update is available there.
     #[allow(deprecated)]
     let reserved = connections.fetch_update(Relaxed, Relaxed, |count| {
@@ -190,7 +217,7 @@ pub(super) fn connect(
     let queue = ReadQueue::new()?;
     queue.change(host.as_fd(), Some(CLIENT))?;
     queue.change(revoked.as_fd(), Some(REVOKED))?;
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("android-display-vsync".into())
         .spawn(move || {
             let _connection = connection;
@@ -203,6 +230,9 @@ pub(super) fn connect(
                 tube,
             );
         })?;
+    if let Some(live) = &mut collection {
+        live.vsync_workers.as_mut().unwrap().workers.push(worker);
+    }
     Ok(guest)
 }
 
@@ -266,7 +296,7 @@ fn serve(
                     return Ok(());
                 };
                 let live = lifetime.lock().unwrap_or_else(|error| error.into_inner());
-                if live.is_none() {
+                if live.writer.is_none() {
                     return Ok(());
                 }
                 // Serialize the nonblocking send with revocation. The queue
@@ -450,6 +480,121 @@ mod tests {
         assert_ne!(receive(&mut independent)[1], 0);
         independent.write_all(&[REQUEST_NEXT]).unwrap();
         assert_ne!(receive(&mut independent)[1], 0);
+    }
+
+    #[test]
+    fn direct_display_collects_all_workers_and_closes_their_channels() -> io::Result<()> {
+        use std::os::fd::OwnedFd;
+        for revoke_first in [false, true] {
+            let mut display = fixture();
+            let receipt = display.collect_vsync_on_drop()?;
+            let count = Arc::clone(&display.vsync_connections);
+            let view = display.view();
+            let mut pending = client(&display);
+            let mut idle = client(&display);
+            let mut events = Events::new(&view)?;
+            let [rx, _sender_dup] = events.steal().unwrap();
+            let mut rx = UnixStream::from(OwnedFd::from(rx));
+            rx.set_read_timeout(Some(Duration::from_secs(1)))?;
+            let other = fixture();
+            let mut independent = client(&other);
+            assert_eq!(count.load(Relaxed), 3);
+            // A weak reader may have upgraded while the display owner
+            // starts its withdrawal. It cannot keep its workers alive.
+            let lifetime = view.lifetime.upgrade().unwrap();
+
+            pending.write_all(&[REQUEST_NEXT])?;
+            events.request()?;
+            if revoke_first {
+                display.revocation().revoke();
+                assert_eq!(
+                    display.connect_vsync().unwrap_err().kind(),
+                    ErrorKind::PermissionDenied
+                );
+                assert!(Events::new(&view).is_err());
+            }
+            drop(display);
+            receipt.finish()?;
+
+            // The supervisor's collection has already joined the workers.
+            // No retry or sleep is needed to observe their resource release.
+            assert_eq!(count.load(Relaxed), 0);
+            assert!(view.configuration().is_none());
+            assert!(lifetime.lock().unwrap().vsync_workers.is_none());
+            drop(lifetime);
+            assert!(!view.alive());
+            assert!(Events::new(&view).is_err());
+            assert_eq!(idle.read(&mut [0])?, 0);
+            let mut remaining = Vec::new();
+            pending.read_to_end(&mut remaining)?;
+            assert!(remaining.is_empty() || remaining.len() == 24);
+            remaining.clear();
+            rx.read_to_end(&mut remaining)?;
+            assert!(remaining.is_empty() || remaining.len() == 220);
+            independent.write_all(&[REQUEST_NEXT])?;
+            assert_ne!(receive(&mut independent)[1], 0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn direct_display_reuses_completed_worker_slots() -> io::Result<()> {
+        let mut display = fixture();
+        let receipt = display.collect_vsync_on_drop()?;
+        let count = Arc::clone(&display.vsync_connections);
+        for _ in 0..MAX_CONNECTIONS * 2 {
+            let deadline = std::time::Instant::now() + Duration::from_secs(1);
+            let mut stream = loop {
+                match display.connect_vsync() {
+                    Ok(stream) => break stream,
+                    Err(error)
+                        if error.kind() == ErrorKind::WouldBlock
+                            && std::time::Instant::now() < deadline =>
+                    {
+                        std::thread::yield_now();
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
+            stream.set_read_timeout(Some(Duration::from_secs(1)))?;
+            stream.shutdown(std::net::Shutdown::Write)?;
+            assert_eq!(stream.read(&mut [0])?, 0);
+            let state = display.lifetime.lock().unwrap();
+            assert!(state.vsync_workers.as_ref().unwrap().workers.len() <= MAX_CONNECTIONS);
+        }
+        drop(display);
+        receipt.finish()?;
+        assert_eq!(count.load(Relaxed), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn direct_display_collection_requires_a_completed_successful_join() -> io::Result<()> {
+        let mut pending = fixture();
+        let receipt = pending.collect_vsync_on_drop()?;
+        assert!(pending.collect_vsync_on_drop().is_err());
+        assert!(receipt.finish().is_err());
+        drop(pending);
+
+        let mut display = fixture();
+        let receipt = display.collect_vsync_on_drop()?;
+        let count = Arc::clone(&display.vsync_connections);
+        let mut stream = client(&display);
+        let injected_failure = std::thread::spawn(|| panic!("injected vsync worker failure"));
+        display
+            .lifetime
+            .lock()
+            .unwrap()
+            .vsync_workers
+            .as_mut()
+            .unwrap()
+            .workers
+            .push(injected_failure);
+        drop(display);
+        assert!(receipt.finish().is_err());
+        assert_eq!(count.load(Relaxed), 0);
+        assert_eq!(stream.read(&mut [0])?, 0);
+        Ok(())
     }
 
     #[test]

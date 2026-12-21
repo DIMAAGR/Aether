@@ -208,3 +208,139 @@ O [leitor Rust do worker](141-reuso.md#resultado-do-build-28) verifica e entrega
 ## Integração no build 30
 
 A [seleção dos DEX de sessão](141-reuso.md#resultado-do-build-30) fica no publicador Rust hospedado. O controle diferencial não usa o filtro. A composição do adaptador e a posse do lock do volume ainda estão pendentes.
+
+## Plano do build 31 · base 3ed0ca0
+
+Em visual.rs::open, reserve(dir) protege clientes novos, mas a reserva de volume é temporária e termina depois de resolve_locked. O adaptador em session.py:3510–3524 cria a raiz, anchor, objects e data ou reabre o caminho e adquire flock não bloqueante após iniciar o gerenciador. O intervalo anterior inclui leitura de catálogo, preparação de APEX e criação do processo. O cliente legado só conhece o lock de volume. O Core deve adquirir a mesma trava antes da resolução ou da criação dos subdiretórios, mantê-la entre instalação e preparações e encerrar após a coleta. Preservar a reserva do diretório do aplicativo e os locks independentes de verity, data e WAL.
+
+Usar diretórios privados do usuário, operações relativas sem seguir links e identidade de raiz e data por dispositivo e inode. Fixar a mesma identidade antes do spawn, nas concessões Binder e no retorno. Em vez de soltar a reserva e tentar recuperar a exclusividade depois, herdar no adaptador uma duplicata do descritor bloqueado, sem novo flock nem LOCK_UN, com fechamento em exec para descendentes. Preservar a cópia até o fim do adaptador inclusive se o pai morrer. LAB mantém a criação e o lock existentes. Reverter juntos a preparação Rust e a entrada do adaptador.
+
+Matriz do build 30 mais instalação exclusiva, reabertura, rejeição de concorrente que só abre volume, exclusão entre preparações, troca de raiz ou data, link, modo incorreto, falha de spawn, encerramento de pai ou adaptador, descritor sem herança para o próximo exec e liberação final. Repetir a recusa de concessão WAL sem autorização e os testes de recuperação e concorrência locais de AET-138. Validar também abertura com logs desligados e concorrência externa durante a apresentação. Sem promover WAL instalado nem alterar os contratos públicos.
+
+## Resultado do build 31
+
+Aether 0.6.4, build 31. Mudou o protocolo interno de entrega do volume ao adaptador. A CLI mantém a reserva do aplicativo e a trava do volume desde a resolução até a coleta. O adaptador recebe uma duplicata que fecha no próximo exec. A prova local de saída antecipada do pai simula o fechamento da cópia após spawn. LAB conserva seu fluxo. O adaptador ainda supervisiona o boot e o encerramento. Tarefa aberta.
+
+Em 17/12/2026, macOS Apple Silicon e Counter Android 15, a primeira matriz iniciada em 194014.5sDsv7WJ aprovou 8a08c365c3 e a sessão nativa 8da32fa1. Faltou espaço ao compilar o dashboard em 194212.etW7zwXU. O executável ainda indicava build 30. Após a limpeza, recompilação seletiva 194950.uFKO7aVb, versões e PTY 194955.YJq3QHA9 passaram.
+
+Na repetição a partir de 195045.2ofo2oNd, passaram os recortes Rust com keystore (77), nativo (71), sem features (3), hospedados (5 em cada configuração), recuperação (40), dashboard (13 e 16), adaptador, auditorias e PTY 195339.BDvm04vh. CLI padrão restaurada. Lote db42dfba65 com build, v6-public e v6-temporary aprovados, nativo cd24dbb403 aprovado. Os [três lançamentos](evidencias/148/launch31b.jsonl) tiveram 16 coletas cada. O [Counter](evidencias/148/counter31b.jsonl) manteve quatro erros de índice no instalado e zero no temporário. Sem promoção do WAL ou conclusão de ganho de tempo sob carga concorrente.
+
+Compilar o [controle de concorrência](evidencias/148/lease.rs) com `rustc --edition 2024 -D warnings tasks/evidencias/148/lease.rs -o target/lease31`. Executar pelo executor de lote com Counter instalado. Nos lotes 2230fff5c0 e e6ed457a11, uma trava legada impediu a resolução, a execução visual bloqueou a segunda CLI e a resolução voltou a funcionar após a saída. [Amostras](evidencias/148/lease31.jsonl) de 274 e 414 tentativas sem lacuna observada. Abertura sem logs aprovada em 3f456777b5 e 22ce6dbbbd. Testes do executor em 195444.fwcP4QW4. Evidências brutas locais com prefixo run-20261217- nos logs de aether-context-tools.
+
+## Plano do build 32 · comprovantes de installd
+
+Base f66714c. Em session.py:1679, 1737 e 3565 o adaptador cria o par de sockets e devolve o escritor por SCM_RIGHTS a binder_grants.rs:106. installd/mod.rs:175–201 envia ICE1 para o /data reaberto após registro e validação CE. Na criação para flags 3, usuário zero e pacote selecionado, create_app_data consome o escritor mesmo na falha e publica APP1 somente com sucesso e inodes positivos (386–413). supervise_ui:462–505 lê APP1 antes do pedido ao Core. visual_request.rs:194 já confere os mesmos inodes contra o volume. installed_package deriva o nome dos pins das fixtures para LAB e para a seleção da UI. catalog.rs::Entry::resolve e visual.rs::resolve_locked já escolhem o pacote a partir de conteúdo verificado. O comprovante não é um commit de instalação nem substitui o catálogo ou a recuperação WAL.
+
+Passar o par diretamente de binder_grants a installd e ao VisualRequest da mesma geração. Validar ICE1 antes de vold e APP1 antes da admissão, uma vez, com EOF e prazos absolutos de 12 s e 1 s. Conferir identidade de data nas duas etapas e preservar sondagens do produtor, diretórios, APK, IVold, concessão e coleta. Evitar bloquear a fila do broker durante a espera. Instalação, preparação e LAB não recebem esse canal. Em falha descartar a geração, nunca recuperar autorização de transcrição ou sessão anterior. Reverter protocolo e adaptador juntos. Manter o leitor anterior só como oráculo diferencial.
+
+Matriz do build 31 mais produtor installd, oráculo de encerramento, fragmentação, EOF antecipado ou ausente, campos e pacote divergentes, repetição, volume alterado e prazos. Conferir o despacho de geração antes do início de vold. Usar Counter assinado, registro sem logs e nativo além de CLI instalada e temporária. A mudança elimina uma passagem de FD, sem hipótese de ganho global mensurável nesta série.
+
+### Subtarefas do build 32
+
+- [x] Core cria o par de installd em binder_grants e entrega o escritor diretamente a installd ([install_receipt.rs](../src/core/app/activity/install_receipt.rs)).
+- [x] VisualRequest valida ICE1 antes de vold e APP1 antes da admissão, uma vez, com EOF e prazos de 12 s e 1 s.
+- [x] Adaptador deixa de criar o par e de transcrever o comprovante. InstallReceipt removido de session.py.
+- [x] Testes locais de fragmentação, EOF antecipado ou ausente, campos e pacote divergentes, repetição e volume alterado.
+- [x] Pending retém o descritor original do manifesto e publica somente os bytes vinculados antes da decisão.
+- [x] Preparo revalida o APK por hash completo, rótulo e vínculo quando só o ctime muda, antes e depois da decisão de cache.
+- [x] Manifesto com identidade estrita (dispositivo, inode, tamanho, links, modo, dono, grupo e mtime) e conteúdo idêntico quando só o ctime muda. Negativas de troca, conteúdo alterado com mtime restaurado, mesmo tamanho e modo.
+- [x] Matriz do build 31 com produtor installd, CLI instalada e temporária, nativo, registro sem logs e auditorias.
+- [x] Registrar resultado, evidências e quadro.
+- [x] Retirada sem eventos quando o Core recusa a decisão. hosted_worker em session.py:774 delega a limpeza aos guardas do Core e a sessão terminava em manager.ready, fora da coleta. Depois de recolher o adaptador e unir os monitores, que reapam os guardas em retorno antecipado, o Core registra session.core.collected apenas em falha com logs completos. suite_store.collect aceita esse evento terminal. As sessões aprovadas mantêm o último evento. Oito diretórios órfãos anteriores foram compactados em 17/12 para target/differential/orphans-build32.tar.gz, 1472 arquivos conferidos antes da remoção. Como eram em boa parte clones APFS, a remoção liberou pouco espaço.
+
+### Mudança de ctime sem autor identificado
+
+Em 17/12/2026, macOS 27 arm64, cinco execuções seletivas de v6-temporary. Um observador por sondagem de 0,5 ms registrou em todas as sessões, inclusive instalação aprovada, uma única alteração apenas de ctime 0,25–1,05 s após a última escrita do manifesto de sessão. Modo 0644, um link, dono, tamanho, mtime e conteúdo inalterados. Único atributo estendido com.apple.provenance. No instante, lsof mostrou apenas o Core com o descritor retido, e nenhum processo na instalação. O adaptador não chama chmod, chown, utime nem rename sobre o arquivo. Ensaios isolados no mesmo diretório, com escrita, fsync, F_FULLFSYNC, flock, clone e leitura, não reproduziram a mudança. chmod, chown e utime para o mesmo valor reproduzem o padrão. Autor desconhecido. O ctime deixou de ser aceito como única prova de versão. A comparação estrita continua em todos os demais campos e uma divergência só de ctime exige o conteúdo integral igual ao vinculado.
+
+## Resultado do build 32
+
+Aether 0.6.4, build 32. O Core emite o canal de installd e consome ICE1 e APP1 sem transcrição do adaptador. O preparo e a publicação do manifesto deixaram de aceitar o ctime como única prova de versão, mantendo identidade estrita e exigindo o conteúdo integral vinculado. Em falha, o Core registra session.core.collected depois de recolher os guardas. O adaptador ainda supervisiona boot e encerramento. Tarefa aberta.
+
+Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. As [tentativas anteriores](evidencias/148/attempts32.jsonl) falharam no temporário por mudança só de ctime, primeiro no APK, depois no manifesto. Na primeira matriz completa 41/43 passos aprovados. Os dois recortes Rust falharam no mesmo caso, manifest-mode, porque sob umask 077 a fixture já nascia 0600 e o chmod virava mudança só de ctime, corretamente aceita. A fixture passou a inverter sempre um bit de modo e o caso passou nas umasks 077 e 022. Sessões dessa matriz aprovadas: nativo 95b384f73c, CLI db44d4488e 3/3, concorrência 2f58f3c7c1 e sem logs d3c8f33cf0.
+
+Repetição integral 42/42. Formatação, catálogo, checks, recortes Rust com keystore (86) e nativo (80), hospedados, recuperação, Clippy, sete testes Python do perfil, executor com o novo evento terminal, dashboard, auditores, PTY, quadro e git diff --check. Nativo 8d9d73e7da, CLI 04d15c1110 3/3, concorrência b23fba6da3 e sem logs d870070707. CLI e00998937e, nativa 7231902f. CLI padrão restaurada.
+
+Auditorias da repetição: [sessões](evidencias/148/session32e.jsonl), [projeção nativa](evidencias/148/projection32e.jsonl), [arquivos](evidencias/148/files32e.jsonl), [E/S visual](evidencias/148/visual32e.jsonl), [artefatos](evidencias/148/artifact32e.jsonl), [reuso](evidencias/148/reuse32e.jsonl), [prontidão](evidencias/148/readiness32e.jsonl), [lançamentos](evidencias/148/launch32e.jsonl) e [Counter](evidencias/148/counter32e.jsonl). As três aberturas tiveram 16 coletas cada e 7 a 8 apresentações. O WAL instalado manteve quatro erros de índice e o temporário zero, como no build 31. [Carga do host](evidencias/148/load32.jsonl) sem compilação durante as sessões da CLI. Na janela da nativa houve processos de build em 27 de 43 amostras. Sem conclusão de desempenho. Os oito diretórios órfãos anteriores à correção continuam em target/differential.
+
+## Plano do build 33 · pacote pelo registro do Core
+
+Base 42077bf. No preparo e na abertura hospedados fora do LAB, catalog.rs::Entry::send envia digest, signer, pacote e componente. session.py::read_catalog:2362 confere o registro contra verified.lock e devolve só signer e componente. O pacote usado depois vem de installed_package:2357, que o deriva de signed.lock em supervise_ui:472, nas expectativas do PackageManager:1955, na verificação de installd:2094 e na espera da resolução:2941 e 2960. A instalação inicial e o LAB não recebem registro e continuam a derivar o nome com verify_activity.
+
+Fixar o registro do Core uma única vez por processo depois de conferi-lo. installed_package passa a devolver o pacote desse registro para o mesmo digest e recusa outro digest enquanto ele estiver fixado. A tabela de fixtures permanece apenas como oráculo de consistência em read_catalog. Instalação e LAB mantêm a derivação. Reverter adaptador e teste juntos.
+
+### Subtarefas do build 33
+
+- [x] read_catalog e prepared_catalog devolvem o pacote do registro, depois das mesmas conferências.
+- [x] Registro fixado uma vez por processo, recusa de segunda fixação e de digest divergente.
+- [x] installed_package usa o pacote do registro fixado e mantém a derivação só sem registro.
+- [x] main fixa o registro no preparo e na abertura hospedados.
+- [x] Testes do adaptador com registro válido, pacote divergente, segunda fixação, digest divergente e ausência de registro.
+- [x] Matriz do build 32.
+- [x] Registrar resultado, evidências e quadro.
+
+## Resultado do build 33
+
+Aether 0.6.4, build 33. No preparo e na abertura hospedados, o adaptador fixa uma vez o registro do Core e passa a usar o pacote dele em installed_package. Outro digest ou segunda fixação são recusados. verified.lock e signed.lock seguem como oráculo em read_catalog. Instalação inicial e LAB mantêm a derivação. O adaptador ainda supervisiona boot e encerramento. Tarefa aberta.
+
+Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. Matriz do build 32 aprovada na primeira execução, 42/42, com 18 testes do adaptador, inclusive o novo caso de fixação. Nativo b37746f98a, CLI 68277ffb00 3/3, concorrência 421ebe132d e sem logs e08168caad. CLI d57a6cf0ef, nativa 8e9364b1. CLI padrão restaurada. Auditorias 10/10 com os [lançamentos](evidencias/148/launch33a.jsonl), [Counter](evidencias/148/counter33a.jsonl), [sessões](evidencias/148/session33a.jsonl), [projeção](evidencias/148/projection33a.jsonl), [arquivos](evidencias/148/files33a.jsonl), [E/S visual](evidencias/148/visual33a.jsonl), [artefatos](evidencias/148/artifact33a.jsonl), [reuso](evidencias/148/reuse33a.jsonl) e [prontidão](evidencias/148/readiness33a.jsonl). Três aberturas com 16 coletas e 8 a 10 apresentações. WAL instalado com quatro erros de índice, temporário com zero. [Carga](evidencias/148/load33.jsonl) registrada. Nessas amostras e nas do build 32 o campo studio também contou o Visual Studio Code por um erro do amostrador e não indica Android Studio. O [amostrador corrigido](evidencias/148/load.py) só conta Android Studio. O watch de M05 do mantenedor recompilou em paralelo durante parte da série. Sem conclusão de desempenho.
+
+Reproduzir com `sh tasks/evidencias/148/matrix.sh <tsv> <rótulo>` e `sh tasks/evidencias/148/audit.sh <lote-v6> <lote-nativo> <sufixo> <tsv>`.
+
+## Plano do build 34 · registro do Core na instalação
+
+Base 44ff8a4. visual.rs::create lê a origem uma vez, fixa o digest em VisualFixture e publica a cópia antes de provision. activity.rs::session em Phase::Install hospedada não envia registro. main em session.py:4760 chama verify_activity, que confere o hash, o APK base não assinado e executa apksigner do SDK, e o pacote é derivado de signed.lock. O PackageInstaller original verifica a assinatura no commit. O catálogo launcher-v1 só é publicado por Entry::resolve depois do commit e da verificação do código instalado, o que não muda.
+
+Na instalação hospedada, o Core lê a cópia publicada uma vez, confere o digest, aplica Entry::inspect ao manifesto e envia o mesmo registro do preparo pela entrada padrão, sem concessão. O adaptador lê o registro, exige EOF, fixa o pacote e dispensa verify_activity. LAB e o Activity Probe mantêm verify_activity. Falha de inspeção impede o spawn. Não publicar o catálogo antes do commit. Reverter Core e adaptador juntos.
+
+### Subtarefas do build 34
+
+- [x] Entry::installation lê a cópia, confere o digest e o manifesto e devolve o canal com o registro.
+- [x] session envia o registro apenas na instalação hospedada de fixture visual.
+- [x] Adaptador usa prepared_catalog e pin_catalog na instalação hospedada e mantém verify_activity em LAB.
+- [x] Testes Rust com APK alterado, manifesto divergente e registro idêntico ao do preparo.
+- [x] Teste do adaptador para a seleção do leitor por modo.
+- [x] Matriz e auditorias.
+- [x] Registrar resultado, evidências e quadro.
+
+## Resultado do build 34
+
+Aether 0.6.4, build 34. Na instalação hospedada de fixture visual, Entry::installation lê a cópia publicada, confere digest e manifesto e envia pela entrada padrão o mesmo registro do preparo. O adaptador seleciona o leitor por catalog_reader, fixa o pacote e não executa verify_activity nem apksigner. LAB e o Activity Probe mantêm a verificação independente. O catálogo launcher-v1 continua publicado só depois do commit. Tarefa aberta.
+
+Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. Matriz 42/42 na primeira execução, com os testes de catálogo incluindo os quatro APKs assinados e registro idêntico entre instalação e preparo, e 19 testes do adaptador. Nativo 3ffde3a150, CLI 15df253a7f 3/3, concorrência 1bf7900b1b e sem logs 1c41b01086. Nativa 835dbb18. CLI padrão restaurada. Auditorias 10/10 com [lançamentos](evidencias/148/launch34a.jsonl), [Counter](evidencias/148/counter34a.jsonl), [sessões](evidencias/148/session34a.jsonl), [projeção](evidencias/148/projection34a.jsonl), [arquivos](evidencias/148/files34a.jsonl), [E/S visual](evidencias/148/visual34a.jsonl), [artefatos](evidencias/148/artifact34a.jsonl), [reuso](evidencias/148/reuse34a.jsonl), [prontidão](evidencias/148/readiness34a.jsonl) e [carga](evidencias/148/load34.jsonl). Três aberturas com 16 coletas e 7 a 9 apresentações. WAL instalado com quatro erros de índice, temporário com zero.
+
+O trabalho retirado foi medido isoladamente com `python3 tasks/evidencias/148/verify_cost.py 5`: [700,5 a 1811,0 ms, mediana 840,4 ms](evidencias/148/verify34.jsonl) e um processo JVM por instalação. O total do temporário em uma amostra por build variou de 56.664 a 66.104 ms entre os builds 33 e 34, sem conclusão de ganho global.
+
+## Plano do build 35 · registro do PackageManager conferido pelo Core
+
+Base 980c176. session.py::check_package_settings:1924 roda em exercise_readiness:4351 no caminho de produção. Ele lê os logs de installd e o packages.list e confere UID, depuração, caminho, seinfo, grupos, versão e instalador do app, além dos pacotes do sistema do perfil. visual.rs::create publica identity e o catálogo launcher-v1 depois de verified_code, sem conferir o registro do PackageManager em Rust. O primeiro desenho supôs o arquivo no armazenamento íntegro do volume. A leitura do volume instalado do Counter deu NotFound. O Android reescreve packages.list a cada boot no snapshot privado da sessão, em session/data/system/packages.list, onde a linha exata do app apareceu nas sete sessões do build 34.
+
+Novo package_list no Core lê esse arquivo por descritores, sem seguir links, depois de recolher o adaptador e antes de retirar os logs, em toda sessão hospedada bem-sucedida de fixture visual. Exige linhas únicas, depuração zero em todas e a linha exata do app admitido. Uma recusa reprova a sessão. A verificação Python continua como oráculo independente, inclusive dos pacotes do sistema. Reverter a chamada e o módulo juntos.
+
+### Subtarefas do build 35
+
+- [x] package_list::check com UTF-8, limite, final de linha, campos, duplicatas, depuração e linha do app.
+- [x] package_list::verify pelo snapshot privado da sessão, arquivo regular com um link.
+- [x] session confere o registro após recolher o adaptador e antes da retirada dos logs.
+- [x] Testes de linha válida, duplicata, depuração, UID, caminho, seinfo, versão, ausência, campo extra, bytes inválidos e tamanho, e leitura recusada com link físico, link simbólico ou fixture diferente.
+- [x] Primeira matriz 35a: 41/42. v6-temporary falhou com Visual preview input revoked. O apresentador perdeu o foco, o quadro 2 foi descartado oito vezes e finish(false) encerrou em android_window.swift:579. A verificação nova roda só depois da sessão. O mesmo erro já aparecera em v6-public no build 32 (b1d9a91783).
+- [x] Apresentador: DropRetry. Depois do primeiro quadro apresentado, um descarte com a janela fora da tela não gasta tentativas e espera windowDidChangeOcclusionState. Antes disso, o recuo por vsync permanece, porque o AppKit publica tarde a oclusão de uma janela recém-exibida. A primeira versão, aplicada também ao quadro 1, elevou o primeiro quadro de 131–392 ms para 576 ms e foi restrita. window_checks cobre os seis casos.
+- [x] Repetição dos casos afetados: v6-metal, v6-resize, v6-public e v6-temporary 6/6 (d350fc2082). A oclusão real não foi forçada no teste.
+- [x] Matriz 35b: 40/42. bitten (watchdog do lmkd, 20 ms contra limite de 100 ms) falhou com load average 26, causado por StorageManagement, VS Code e compilação. v6-temporary falhou na preparação do usuário: o Core recusou settings_secure.xml com InvalidData genérico e o adaptador relatou missing settings verification. Essa preparação foi além do BOOT_COMPLETED, ao contrário das aprovadas, e o XML temporário não foi preservado.
+- [x] Diagnóstico de user_settings: a recusa passa a nomear a configuração e o motivo (removed, default missing, default differs, schedule not proven, added, changed), nunca o valor, e só nomes em minúsculas, dígitos e sublinhado até 64 bytes. Teste refusal_names_the_setting_without_its_value. Repetições: bitten aprovado, v6 3/3 duas vezes.
+- [x] Matriz completa 35c e auditorias.
+- [x] Bateria estática da calculadora no build 35.
+- [x] Registrar resultado, evidências e quadro.
+
+## Resultado do build 35
+
+Aether 0.6.4, build 35. Toda sessão hospedada bem-sucedida de fixture visual confere em Rust a linha exata do app no packages.list privado da sessão, com linhas únicas e depuração zero. O apresentador não gasta tentativas com quadros descartados enquanto a janela está coberta depois do primeiro quadro. A recusa das configurações do usuário nomeia a configuração e o motivo. Tarefa aberta.
+
+Em 17/12/2026, macOS 27 Apple Silicon, Counter Android 15. Três matrizes. 35a: 41/42, falha de apresentação sob perda de foco, corrigida. 35b: 40/42, bitten sob load average 26 e recusa sem nome das configurações do usuário numa preparação que passou do BOOT_COMPLETED. Diagnóstico adicionado, repetições aprovadas. 35c: 41/42, só a formatação do teste novo, repetida e aprovada com git diff --check. Nativo d6a3bc95a7, CLI 82a0706ff7 3/3, concorrência a8ff10dd23 e sem logs 328f5c835d. Auditorias 10/10 com [lançamentos](evidencias/148/launch35c.jsonl), [Counter](evidencias/148/counter35c.jsonl), [sessões](evidencias/148/session35c.jsonl), [projeção](evidencias/148/projection35c.jsonl), [arquivos](evidencias/148/files35c.jsonl), [E/S visual](evidencias/148/visual35c.jsonl), [artefatos](evidencias/148/artifact35c.jsonl), [reuso](evidencias/148/reuse35c.jsonl) e [prontidão](evidencias/148/readiness35c.jsonl). Três aberturas com 16 coletas cada, 7 a 8 apresentações e um descarte no primeiro quadro, como no build 34. [Carga do host](evidencias/148/load35.jsonl).
+
+A causa da configuração recusada na 35b continua aberta. O XML temporário não foi preservado e as repetições passaram. A próxima recusa trará o nome. A [bateria da calculadora](evidencias/118/external/calculator-b35.jsonl) repetiu a referência do build 34 em todos os passos.
+
+**Encerramento com drenagem (18/12).** A sequência Gate OUT → drenagem pelo `shutdown` original → Free proposta na [AET-157](157-qualidade-arquitetural.md#encerramento-da-sessão-operações-assíncronas-e-gate-out-e-free-1812) pertence à sessão em Rust. Não duplicar na sessão em Python.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Concluída. A sessão Rust é a base da composição onde entra a seleção do regime (grupo G2). Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

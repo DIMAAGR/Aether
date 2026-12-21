@@ -14,6 +14,7 @@ CLASS = r"[A-Za-z_$][\w.$]+"
 CALLBACK = re.compile(rf"(OnBootPhase_\d+|ssm\.on\w+User-0(?:_\{{[|A-Za-z]+\}})?)_({CLASS})$")
 START = re.compile(rf"^\S+ \S+ +(\d+) +(\d+) I SystemServiceManager: Starting ({CLASS})$")
 OFFER = re.compile(r"binder-offer us=(\d+) pid=(\d+) name=([\w./-]+)$")
+INTEREST = re.compile(r"binder-interest us=(\d+) pid=(\d+) role=([\w.-]+) name=([\w./-]+) code=([12])$")
 FIRST = re.compile(r"binder-first us=(\d+) pid=(\d+) role=([\w.-]+) name=([\w./-]+) code=(\d+) since_offer_us=(\d+)$")
 
 
@@ -64,6 +65,26 @@ def lifecycle(lines, pid):
     return rows, dict(threads)
 
 
+def interests(lines, app_pid):
+    """A manager lookup can precede publication or return no object at all."""
+    seen = set()
+    results = []
+    for line in lines:
+        if not line.startswith("binder-interest "):
+            continue
+        m = INTEREST.fullmatch(line)
+        if not m:
+            raise ValueError("unrecognized Binder interest")
+        pid = int(m[2])
+        key = (pid, m[3], m[4], m[5])
+        if key in seen:
+            raise ValueError("duplicate first lookup")
+        seen.add(key)
+        results.append(dict(sender_pid=pid, role=m[3], app=pid == app_pid, name=m[4],
+                            code=int(m[5]), us=int(m[1])))
+    return results
+
+
 def binder(lines, app_pid):
     offers = {}
     for line in lines:
@@ -91,11 +112,12 @@ def inventory(session):
     managed, = [e["pid"] for e in map(json.loads, (session/"activation.jsonl").read_text().splitlines())
                 if e["event"] == "managed.spawn"]
     rows, threads = lifecycle((session/"managed.stderr").read_text(errors="replace").splitlines(), managed)
-    offers = binder((session/"authority.stderr").read_text(errors="replace").splitlines(), app)
+    lines = (session/"authority.stderr").read_text(errors="replace").splitlines()
+    offers = binder(lines, app)
     if not any(c["app"] for o in offers for c in o["first"]) or not rows or managed not in threads:
         raise ValueError("missing lifecycle, Binder observation or main thread")
     return dict(generation=session.name, managed_pid=managed, app_pid=app, services=rows,
-                timing_threads=threads, offers=offers)
+                timing_threads=threads, offers=offers, interests=interests(lines, app))
 
 
 if __name__ == "__main__":

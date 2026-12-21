@@ -1,8 +1,1102 @@
 # Continuidade do Pós-M06
 
-Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 17/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
+Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 20/12/2026, Mac ARM64, Android 15, 8 GB. Campanha aberta. M07 bloqueado.
 
 ## Ponto de retomada
+
+20/12 · [Build 92](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.15. Etapa C, 66/86. G10.3ak disponível experimentalmente, AET030 aprovado, AET062 3B aguardando prova CLI dirigida. A coleta do benchmark antes/depois está pendente por tela ocupada; continuar G11 e 3C.
+
+20/12 · **AET-062 3A/3B**. [Identidade](../../tasks/evidencias/062/identidade-instalacao-c.md), [plano de contratos](../../tasks/evidencias/062/contratos-vinculo-plano.md). Recibo AETP2 vincula identidade, origem fresh-r1; --verify reautentica instalação parada e projeta Settings sem worker. Recibo AETP1 permanece legível e sem nova origem autenticada. Lote combinado e Clippy aprovados. Prova CLI build92 pendente; 3C segue preparação de contratos de vínculo e divergência de registro de permissões da imagem.
+
+20/12 · **G10.3ak implementada em C**. [Prova e revisão](../../tasks/evidencias/169/prioridade-thread.md). Backend nativo 2/2, registro 2/2, lote 817/25, Clippy ambos, controle AET030 duas sessões aprovado. Build92 em preparação. Tela ocupada bloqueia apenas diagnóstico antes/depois; binário auditado build91 preservado para coleta dirigida. Nenhuma atribuição retroativa das cinco amostras e nenhum aceite D–G.
+
+20/12 · **Áudio G11.10b** [evidência](../../tasks/evidencias/153/referencia-soundpool.md). Seis efeitos reais autenticados (38.850 bytes) e seis decodificações offline, CAS idempotente e negativos; MediaExtractor/MediaCodec e IDs 35/36/37 em investigação, sem projeção no runtime. [UiMode](../../tasks/evidencias/169/uimode-g10.md) plano por consumidor e autorização do callback. Services prepara coleta própria Search da QueueActivity de Fossify Music.
+
+20/12 · [G11.13g e G11.10b](../../tasks/evidencias/169/hibrido-g11.md). Referência explícita build 91 comprova carregamento SoundPool e avanço AppSearch ao lite lexicon; falha em assets e mapa, NetworkStack/Tethering e android.anim. Áudio separadamente; próxima implementação do mapa depende da conclusão do recorte de prioridade. Preservar falha do caso.
+
+20/12 · **G10.3ak**. [Plano de prioridade por thread](../../tasks/evidencias/169/prioridade-thread.md), autorização experimental expressa. Revisão ADR021 aberta; implementação e controles locais antes da integração. As cinco amostras manuais (PID 96588, 96737, 96827, 96887, 97001) não foram localizadas em activation.jsonl do histórico preservado. Não imputar a cada uma a exceção observada nos quatro controles de navegação. Diagnóstico dirigido do benchmark build91 pendente de ociosidade do host. Prosseguir frentes independentes.
+
+20/12 · [G10.3b por consumidor](../../tasks/evidencias/169/consumidores-g10.md). C, nove APKs, 101 contratos, 210 operações/APK, 61 consultas; sem despacho observado na baseline b55 dos seis candidatos sob demanda. Próximo recorte UiMode em investigação dirigida. [AET-154](../../tasks/evidencias/154/plano-catalogo.md) plano de recortes, precedência e oráculos; AET-062 autenticação e instalação inativa validadas em sete casos do build 91, resta identidade e admissão.
+
+20/12 · [Build 91](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.14. Etapa C, 66/86. Os quatro roteiros de navegação e os sete controles de instalação inativa foram coletados. Nenhuma admissão de execução nova e nenhuma amostra G válida. Prosseguir G10/G11 e identidade AET-062.
+
+20/12 · **G12.4bk · Quatro controles dirigidos build 91**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Build 91, destinos e cálculo preservados nos quatro roteiros; a exceção de prioridade continua a reprovar todos pelo ADR084. Referências dos títulos restritas ao laboratório, replay offline verificado. AET-155 mantém a otimização de transições para depois da correção contratual.
+
+20/12 · [AET-157 qualidade](../../tasks/evidencias/157/qualidade-c.md). Recorte dirigido da fase 1, onze oportunidades e sete capacidades. Priorizar identidade AET-062 e coerência de fachadas AET-169, demais refatorações após os controles de ABI e evidências previstos.
+
+20/12 · [AET-146 memória](../../tasks/evidencias/146/memoria-build90.md). Investigação e seis controles offline. A heurística atual de compartilhamento não fornece limite garantido da memória compartilhada; S2–S7 seguem pendentes de recortes e lotes. Acordado envelope com AET-147, sem coeficientes inventados.
+
+20/12 · **G12.4bl · Diagnóstico de série recusada**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Nenhuma série G válida. Aguardando decisão sobre planejamento de concessão limitada de prioridade por thread; continuar frentes independentes.
+
+20/12 · **G10.2g · Observer de duração de animação**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). C. Build 91 em preparação. Testar novamente as telas com apresentação e retorno; recorte G12.4bl informa falha fatal com categoria.
+
+20/12 · [Dashboard AET-147](../../tasks/evidencias/147/plano-dashboard-pos-m06.md). S2 verificada, S3/S4 parciais. Leitura offline e histórico preservado, 31 Rust e 3 controles do gerador. Memory prepara o envelope com métricas observáveis. Ainda incluir as fontes D–G quando houver lotes completos. AET-169 C prossegue.
+
+20/12 · [Fluidez de Activities](../../tasks/evidencias/152/atividade-fluida.md). A frente Latency registrou lacunas de timestamps de painel e correlação com o caminho direto. A medição offline de quatro logs antigos não constitui baseline funcional. Otimização posterior na AET-155, depois dos contratos de ida/volta.
+
+20/12 · [Matriz D–G](../../tasks/evidencias/169/matriz-validacao-d.md) preparada pela frente Matrix, quatro controles locais aprovados. Usar o replay após a coleta dirigida. D–G e M00 pendentes. O mantenedor relatou abertura funcional mais recente no build 90. Uma execução preservada de Settings ainda registrou ContentObserver fora da sessão; a correção G10.2g segue em C.
+
+20/12 · O mantenedor pediu registrar a fluidez da troca entre Activities para otimização posterior, na [AET-155](../../tasks/155-latencia-continua.md). Agente Latency Sol Medium investiga instrumentos e intervalos sem executar baterias gráficas. Primeiro estabilizar ida/volta, depois comparar a apresentação e custos. AET-155 continua fora dos critérios de saída atuais.
+
+20/12 · [Build 90](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.13. Etapa C, 66/86. Conferir Settings e About, expressão 7+8 e retorno. AET-062 Sol Medium prossegue com instalação persistente; Matrix e Dashboard ativos.
+
+20/12 · **G12.4bk · Identidade da sessão de teste**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Build 90 disponível, usar diagnóstico dirigido --case settings --case about quando sessão livre.
+
+20/12 · **G11.15b · Oferta de Clipboard na série G**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). C. Compilar build 90 e testar reparos dirigidos quando houver disponibilidade gráfica.
+
+20/12 · **G9.8i · Recibo de coleta do vsync**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. G9.8i recorte implementado; encerramento funcional e recursos em D.
+
+20/12 · **G12.4bi–bk · Retirada modal e duas seleções do menu**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Construir build 90, depois testar Settings e About separadamente após os cliques e voltar ao valor 15, mantendo ADR084.
+
+20/12 · **G10.2e–f · Consumidores da SettingsActivity**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). C, build 90 em preparação. Clipboard e acessibilidade agora têm contrato inicial; confirmar Settings e About com testes dirigidos.
+
+20/12 · [AET-062 C](../../tasks/evidencias/062/preflight-c.md). Build 89 provou o preflight estático de APK autenticado de terceiros, sem admissão. Dez controles no lote inicial e um após corrigir o controle de integridade, preservando a primeira saída. Próximos recortes 2/3 de instalação e identidade da sessão seguem a fila da frente Instalação. A AET-169 C continua com G12.4bi, Clipboard, acessibilidade e G9.8i.
+
+20/12 · [Build 89](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.12. Etapa C, 66/86. G12.4bi em correção, G9.8i em implementação. AET-062 prova CLI estática em andamento. Continuar fila de frentes e G11.8b em C.
+
+20/12 · **G11.8b · Identidade dos módulos NetworkStack e Tethering**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). C. G11.8b identifica a fonte dos módulos, sem novo principal nem projeção. G12.4bi permanece prioritária.
+
+20/12 · [AET-062 preflight](../../tasks/evidencias/062/preflight-c.md) implementado em C. --preflight autentica e inspeciona APKs do perfil estático, indica registro revisado e motivos de recusa. Pós-M06 preserva a admissão por identidade compilada para install/run até integração da instalação autenticada e identidade da sessão. Lote agrupado local passou. Prova estática da CLI no próximo build. Principal continua AET-169; G12.4bi corrigir corrida do popup.
+
+20/12 · **G11.10a · Biblioteca original para a referência gerenciada**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Etapa C. Próxima coleta gerenciada deve comprovar SoundPool. Sem alteração na autoridade QuickCore.
+
+20/12 · **G12.4bi · Visitas consecutivas e transferência após fechar menu**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Corrida do popup para Settings prioritária. Teste local de duas visitas aprovado, sem aceite visual. Correção em investigação pelo agente Menu.
+
+20/12 · **G7.5a · Descoberta por consumidor de AppOps**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Etapa C. AppOps continua indisponível até operação comprovada.
+
+20/12 · **Organização paralela solicitada pelo mantenedor.** Principal GPT-6.2 Sol, com AET-169 e integração central. Agentes ativos Menu, Áudio/MIDI e Instalação em Sol High. A sessão limita a execução simultânea a quatro agentes incluindo o principal. Fila Sol Medium por dependência da AET-169: Shutdown (G9.8), Services (G10.2/3), Matrix (D–G), Dashboard (AET-147 S2–S4), Memory (AET-146, coordenar dados com dashboard), Quality (AET-157), Latency (AET-137/152), Catálogo (AET-154). [Matriz de trabalho](frentes-pos-m06.md). Preservar as responsabilidades dos agentes anteriores e rodar os controles locais em lote coordenado. A reativação de cada frente segue disponibilidade e dependências, sem iniciar D, benchmarks ou M00 antes das etapas previstas.
+
+20/12 · **G11.15a · Perfil de fachadas por build**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). C. Verificador de G11.15 compatível com build 88. Sem série G executada. Aguardar tela livre para coleta de referência de Calculator.
+
+20/12 · [Build 88](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.11. Etapa C, 66/86. Settings e About aguardam coleta dos destinos. Retomar G7.5 por consumidor. AET-062 preflight genérico em frente independente.
+
+20/12 · [Fossify Music Player](../../tasks/evidencias/153/fossify.md). A arquitetura de reprodução usa Media3 e AudioTrack. O serviço de referência media.player por si só não cobre esse consumidor. Conferir o plano de operações; AET-153 M5 pendente. AET-169 prossegue em C.
+
+20/12 · **G12.4bg–bh · Settings e About**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C, 66/86. Build 88 em preparação. Após tela livre, coletar separadamente Settings e About e conferir retorno. G12.4 precisa revisar visitas adicionais.
+
+20/12 · [AET-154](../../tasks/evidencias/154/catalogo.md), 3/8. Cinco APKs inspecionados, A6 ampliada para nove, 54 nomes citados. Preservada B2 histórica. O cliente F-Droid tem target 37; Music.apk da referência é stub com AudioPreview; Fossify Music Player usa Media3 e AudioTrack. Admitir e validar progressivamente por operação após os controles de confinamento, com prioridade para Calculator.
+
+20/12 · [Sonda de mídia](../../tasks/evidencias/153/leitura_host.md). O próprio host leu Vorbis nos insumos de M4. MIDI medido por eventos. M5 pendente de decisão e medidas de saída. Distinguir consumidores de Media3 e do MediaPlayer no catálogo. AET-169 C, Settings e About prioritários.
+
+20/12 · [AET-153 M4](../../tasks/evidencias/153/amostras.md) 4/14. Sete arquivos reproduzíveis sem AMR-NB. Sem aceite do player. M5 continua com o mantenedor. Retomar na AET-169 C, G7.5 por operação, comparar consultas de AppOps da Calculator com o despacho efetivo.
+
+20/12 · **G10.3aj · Resposta tátil de tecla virtual**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Etapa C, 66/86. Sem aceite físico ou funcional. Acompanhar D da Calculator e preparar os insumos de mídia próprios M4 da AET-153.
+
+20/12 · **G12.4bf · Dois controles da Calculator no executor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). D preparada, não executada. Menu e conversor observados em C continuam sem aceite. Prosseguir por operação nas fachadas G10.2 sem demanda artificial.
+
+20/12 · **G11.13f · Crescimento dos índices de namespaces e corpus**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Etapa C. 787 unitários, 22 ignorados. Confirmar o AppSearch em D. Próxima atividade independente é acoplar os controles separados de menu e retorno da Calculator ao executor.
+
+20/12 · [Build 87](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.10. Etapa C, 66/86. Coletas da Calculator distintas de D. Próximo recorte G11.13f no índice de namespaces do servidor de referência. Manter a restrição de prioridade.
+
+20/12 · **G10.2d · Contrato de áudio dos toques**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Referência 82a10749 fixada. Prosseguir com namespace_mapper na G11.13. Áudio efetivo ainda depende da cadeia AET-153.
+
+20/12 · **G12.4be · Últimas referências do painel**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Menu be7a04ff e retorno c2aa0b13 sem recusas gráficas. Continuar G10.2 e manter avaliação final e tratamento da falha fatal para a matriz.
+
+20/12 · **G12.4bd · Listener sem superfície**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Sem recusas de camada no retorno. Separar devolução tardia de buffer e abertura de fila na remoção do menu.
+
+20/12 · **G12.4bc · Opacidade e referências de saída**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Próximo consumidor ON_COMPLETE sem camada. Verificar a origem do listener antes de traduzir o handle e não sintetizar fence. Investigar retirada separadamente.
+
+20/12 · **G12.4bb · Destino inicial sem BufferData**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). G12.4bb confirmou a configuração da fila. Separar opacidade, ON_COMPLETE sem camada e expulsão ao retirar a superfície. Continuam pendentes o erro de prioridade e D.
+
+20/12 · **G12.4ba · Transação síncrona sem alterações**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Identificar as transações na próxima coleta do retorno. Confirmar a ordem dos quadros e o pacote opcional sem alterar os bloqueios de escalonamento.
+
+20/12 · **G12.4az · Ordem de apresentação pedida pelo produtor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Confirmar recepção de BLAST e consulta opcional antes de atribuir efeitos à mudança. Repetir os dois roteiros separados em D com tela livre e desbloqueada.
+
+20/12 · **G6.7aa · Consulta opcional de pacote**. [Evidência](../../tasks/evidencias/169/pacotes-g6.md). A consulta de pacote é independente do menu e da troca de Activity. Verificar flags em D. Investigar a combinação de flags e destino do BLAST antes do primeiro buffer.
+
+20/12 · [Build 86](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.9. Etapa C, 66/86. Investigar a consulta de pacote da Calculator e os serviços por operação. Menu e troca de Activity seguem separados para D.
+
+20/12 · **G12.4ay · Expressão preservada no retorno**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Navegação observada com expressão preservada em df7b5e2b. Em D repetir separadamente menu e conversor com avaliação final e isolamento. Retomar os serviços por consumidor, mantendo a restrição de prioridade.
+
+20/12 · **G12.4ax · Primeira apresentação do conversor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Primeira imagem real de Unit converter. Coletar retorno à origem com expressão sem resultado.
+
+20/12 · **G12.4aw · Último layout antes de INVISIBLE**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Investigar ciclo do último buffer da janela em segundo plano. Sem liberar acesso a cache de outra camada.
+
+20/12 · **G12.4av · Drenagem e primeira imagem do menu**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Rever a política de último relayout da origem com WindowManagerService r1 2579–2601. Preservar a falha de prioridade independente.
+
+20/12 · **G12.4au · Primeiras divergências no QuickCore**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Drenar o quadro em trânsito ao trocar a base, sem entrada na antiga. Conferir composição estável do menu contra a imagem anterior ao toque.
+
+20/12 · [Build 85](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.8. Etapa C, 66/86. Build experimental com uma origem retida. Separar as coletas de diagnóstico do aceite em D.
+
+20/12 · **G12.4at · Navegação de uma Activity privada**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Avanço e retorno compostos. Coletar o primeiro bloqueio das duas ações isoladamente, sem inferir a volta da ausência de erro.
+
+20/12 · **G12.4as · Retomada após perda da superfície**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Conectar avanço e retorno ao ciclo da Activity. Respeitar activityStopped e evitar nova criação da origem.
+
+20/12 · **G12.4ar · Recibos do compositor entre Activities**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). O Android destrói a superfície em setWindowStopped. Recriar o produtor no retorno e manter o canal.
+
+20/12 · **G12.4aq · Foco e custódia de duas janelas**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Conservar a ordem de recibos por apresentação sem confundir números de quadro de produtores independentes. Não reaproveitar entrada pendente.
+
+20/12 · **G12.4ap · Recibo do menu no laboratório**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Coletor atualizado. O quadro 1 de 7a8b03b9 não comprova menu. Prosseguir com parada e retorno da origem.
+
+20/12 · [Build 84](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.7. Etapa C, 66/86. Distinguir painel apresentado de snapshot base e implementar retorno com a instância retida.
+
+20/12 · **G12.4ao · Destino privado após o desenho**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Projeção do conversor confirmada. Preservar o cliente e o token da origem na parada e no retorno.
+
+20/12 · **G12.4am–an · Menu da Calculator e destino do conversor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Menu em modelo, falta apresentação e interação em D. Usar 5f85033f 37/42 para a próxima transição. Manter a falha de android.anim e ausência de parada no diagnóstico.
+
+20/12 · **G12.4al · Retorno à instância já desenhada**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Referência de ciclo de vida independente confirmada. Separar retorno da Activity do desmonte da sessão e da troca inicial que destrói Splash.
+
+20/12 · **G11.8a · Origem dos callbacks de tethering**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Manter falha de resolução de G11.8 visível. Duas operações identificadas no r1. G12.4al independe da captura interativa.
+
+20/12 · [Build 83](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.6. Etapa C, 66/86. Em curso G11.8a, callbacks de rede no servidor gerenciado. Não acrescentar pré-requisitos de rede ao QuickCore.
+
+20/12 · **G12.2am · Repouso observado e fechamento automático**. [Evidência](../../tasks/evidencias/043/cli.md). Aguardar D para janela real e G para comparação. G12.4ai ainda depende do desbloqueio da tela.
+
+20/12 · **G10.3ai · Pthread criada sem vínculo com o ART**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). A herança Bionic depende do nice efetivo, enquanto ART reaplica a prioridade Java. Não há equivalência do escalonamento nem autorização transitiva. AVD encerrado.
+
+20/12 · **G9.8h · PID direto da admissão à coleta**. [Evidência](../../tasks/evidencias/169/encerramento-g9.md). Registros completos posteriores ao build 82 exigem o mesmo PID até a retirada em G. Falta execução real de D.
+
+20/12 · **G10.2c · Interesse por consumidor**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). QuickCore 683ed266 só emite coleta no fluxo de ativação. Cruzar identidade e ordem da saída no supervisor direto.
+
+20/12 · [Build 82](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.5. Etapa C, 66/86. G10.2c em curso. Mantida comparação integrada para G.
+
+20/12 · **G10.2b · Integridade da contagem**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Não calcular médias sobre sessões incompletas. Prosseguir com a observação das consultas das doze fachadas.
+
+20/12 · **G12.2al · Distribuição por fase**. [Evidência](../../tasks/evidencias/043/cli.md). Comparador G requer a nova linha de fases. Coletar os três regimes com o mesmo build após integração.
+
+20/12 · **G12.2ak · Diagnóstico antes do descarte**. [Evidência](../../tasks/evidencias/043/cli.md). Falha ou ausência dos fluxos obrigatórios invalida a amostra mesmo sem retenção. Pendente validação D/G.
+
+20/12 · **G11.15 · Vínculo do processo nas séries**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Série G agora depende de confirmação de despacho. G11 continua parcial. Tela ainda bloqueada para G10.2 e G12.4ai.
+
+20/12 · **G10.2a · Despacho de áudio durante interação**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Capturar os Parcels 182 e 51 quando o host estiver disponível. Não usar os digests antigos como aceite de estabilidade.
+
+20/12 · **G12.2aj · Séries intercaladas do laboratório**. [Evidência](../../tasks/evidencias/043/cli.md). O instrumento de G está pronto para a matriz posterior. Sem medição da série. Retomar C sem mudar a contagem.
+
+20/12 · [Build 81](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.4. Etapa C, 66/86. G9.8g e G11.13e na entrega. Comparação intercalada da CLI em preparação, apenas com dados sintéticos em C.
+
+20/12 · **G11.13e · Escrita no final do volume**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). 195051.ykd5ixhr no Android e 194827.ADfimC1U local. Conferir no próximo build.
+
+20/12 · **G11.13d · Crescimento e reabertura do índice**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). O Icing usa SEEK_END explícito. Investigar separadamente o limite do volume para descritores O_APPEND.
+
+20/12 · **G9.8g · Identidade na retirada**. [Evidência](../../tasks/evidencias/169/encerramento-g9.md). G9.8 em C. Confirmação após revogação já não vale. Alteração posterior ao build 80, sem aceite de saída real.
+
+20/12 · **G12.4ak · Retorno de parada do chamador**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Coleta interativa pendente. Não habilitar pilha por inferência. Em paralelo revisar G11 e G10 por consumidor.
+
+20/12 · [Build 80](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.3. Etapa C, 66/86. Retomar o ciclo de vida de G12.4ai. A captura depende de tela desbloqueada e ociosa. Faltam lotes de D e seguintes.
+
+20/12 · **G12.4aj · Retenção das próximas coletas locais**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Repetir G12.4ai apenas com sessão desbloqueada e ociosa. Usar o diretório impresso pelo executor.
+
+20/12 · **G12.2ai · Concorrência por sessão**. [Evidência](../../tasks/evidencias/043/cli.md). Máximos independentes nas séries. A medição dos três regimes segue em D.
+
+20/12 · **G10.3ah · Herança Java e prioridade da thread**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Sem concessão nova para prioridade. A referência G10.3ah separa o campo Java do nice. Próximo recorte independente de instrumentação G12.2ah.
+
+20/12 · **G10.3ag · Prioridade da própria HandlerThread**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Confrontar G10.3ag com G10.3x sem equiparar QoS solicitada e nice. Manter recusa no Aether e comparar o caminho ART da filha.
+
+20/12 · **G11.14 · Oferta, limpeza e falha de thread**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.14 não transfere serviços. Ofertas não demonstram prontidão. Reter 220708 para D, preservar restrição de prioridade e preparar a referência por thread.
+
+20/12 · **G10.3af · Consultas repetidas ao display**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). G10.3af não concede propriedades. Preservar a coleta G12.4ai para host disponível e o seguimento de G11.13.
+
+20/12 · **G11.13c · Cabeçalho sob demanda**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Manter em aberto o boot e a recuperação completa do Icing. G12.4ai aguarda tela disponível. Retomar as operações observadas de G10.2 e G10.3.
+
+20/12 · **G11.13b · Índices materializados do Icing**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.13c tratar persistent_hash_map.m vazio antes do primeiro append. Não liberar leitura antecipada. Testar guarda, crescimento, identidade e descarte antes de escrever.
+
+20/12 · **G12.4ai · Referência após o desenho**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Aguardar oportunidade visual para G12.4ai. Não inferir a pilha a partir da inspeção do DEX.
+
+20/12 · [Build 79](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.2. Etapa C, 66/86. Referência visual G12.4ai bloqueada pela tela. Prosseguir com G11.13b, mmap de Icing no volume CE, sem liberar índices arbitrários.
+
+20/12 · **G11.13a · Montagem do AppSearch**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Não repetir o toque enquanto o host estiver bloqueado. Investigar mmap e MS_SYNC em G11.13b, mantendo os limites dos índices SQLite.
+
+20/12 · **G11.12c · Estatísticas sem upstream**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Fase 600 alcançada. Localizar o descritor de fstatfs em G11 e retomar a referência G12.4ai. Preparar 79 após desbloqueio.
+
+20/12 · [Build 78](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.1. Etapa C, 66/86. Investigar o consumidor onMenuItemClick em e71a9734 e a transferência após o desenho, sem supor o alvo. G11 preserva pendências NetworkStack, tethering e áudio.
+
+20/12 · **G11.13 · Namespace nativo do AppSearch**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Preparar build 78. Retomar G12.4 na solicitação de nova Activity depois do desenho de e71a9734. A coleta manual 683ed266 do Counter termina com 53 apresentações e revogação. ZipException no DEX cru segue na AET-141.
+
+20/12 · **G11.12b · Leitores nativos de estatísticas**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Próxima investigação independente G11, duas exceções de AppSearch com origem comum em libicing.so. SoundPool depende da cadeia da AET-153. Sem novo boot.
+
+20/12 · **G11.12a · Seletor de contabilidade e sincronização**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Continuar G11.12b no consumidor nativo de libnetworkstats. Conferir BpfMapRO da configuração e de interfaces sem permitir escrita ou duplicar estado.
+
+20/12 · **G11.11 · Assinatura de eventos de dispositivos**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). G11.11 no fonte. Em C investigar a recusa 95 do seletor de estatísticas em MobileDataStatsHandler, preservando o isolamento da rede.
+
+20/12 · **G12.5ad.3b · Diálogo da Activity e devolução do foco**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Etapa C, 66/86. Perfil modal implementado no fonte após o build 77. Comparar Fossify em D. Prosseguir G11 com a falha de UEventObserver da referência 205710.
+
+20/12 · **G12.5ad.3a · Reutilização local do buffer de diálogo**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Etapa C. Prosseguir com admissão, relayout e retirada de um diálogo da Activity.
+
+20/12 · [Build 77](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.0. Etapa C, 66/86. Comparação de memória pendente em lote. Prosseguir G12.5ad.3 com reutilização de buffers RGBA e admissão modal.
+
+20/12 · **G12.2ah · Memória do processo e da sessão**. [Evidência](../../tasks/evidencias/043/cli.md). Métricas de memória em --bench nos três regimes, sem execução integrada em C. Preparar build 77 e prosseguir G12.5ad.3.
+
+20/12 · **G12.5ad.2 · Foco e entrada da camada apresentada**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Foco e tradução com cancelamento exercitados isoladamente. Próxima demanda do mantenedor inclui memória no bench. Retomar ad.3, admissão e retirada de diálogo, depois.
+
+20/12 · **G12.5ad.1 · Confirmações de dois canais**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Dois canais no poll. Prosseguir foco, cancelamento de gesto, transformação local e ciclo de vida.
+
+20/12 · **G12.5ac.2 · Envio e posse do quadro**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Emissor protegido por identidade, camada e última apresentação. Prosseguir ad com dois canais monitorados no mesmo poll, transferência de foco, entrada e ciclo de vida antes de admitir a segunda janela.
+
+20/12 · **G12.5ac.1 · Leitor e kernel Metal**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Leitor e kernel prontos para dois direitos só na primeira composição modal. Em ac.2 ligar o envio ao último recibo e à camada autorizada. Admissão de segunda janela continua fechada.
+
+20/12 · **G12.5ab · Geometria da janela centralizada**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Modelo de geometria com medidas independentes. Tipo ainda recusado. Em G12.5ac preservar o teto de bytes do leitor e os recibos da base. Depois ad, foco e canais.
+
+20/12 · **G11.10 · Observador de captura externa**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Cliente e transação 95 implementados, sem dispositivo de captura. Confirmar ciclo em D. A carga obrigatória de SoundPool pertence à AET-153. Prosseguir G12.5ab.
+
+20/12 · **G11.9 · Fim da leitura de despertares**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). JNI canônico recompilado e auditado. Confirmar na etapa D. Próxima exceção gerenciada em ExternalCaptureStateTracker.connect. G12.5ab independente.
+
+20/12 · **G10.3ae · Tecla local e comparação do Parcel**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Duas referências de teclado reprovadas. Tecla e 6744 bytes coletados na segunda, diferença de geração registrada. Três falhas gerenciadas anteriores ausentes nesta amostra, duas de rede e sete exceções continuam. Primeiro erro em BatteryStatsService.nativeWaitWakeup. G12.5ab permanece independente.
+
+20/12 · **G12.5aa · Admissão anterior à política de janela**. [Evidência](../../tasks/evidencias/169/janelas-g12.md). Abertura de diálogo continua bloqueada até G12.5ab–ad. Em paralelo a referência de teclado 205532 ficou incompleta antes da tecla. Tratar aquisição de OCR no laboratório.
+
+20/12 · **G11.8 · Resolução dos módulos de rede**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Quatro ações sem candidato nos APKs autenticados. O framework sonda a cada 200 ms mesmo com ausência declarada. Manter reprovação em D. Seguir na composição e no despacho de janelas secundárias com o painel existente.
+
+20/12 · [Build 76](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.9.3. Etapa C, 66/86. Sobre bc305a08. Teclado e G11.5–7 incluídos. Seguir na resolução dos módulos de rede e preservar os controles de entrada, janela e Activity.
+
+20/12 · **G11.7 · Declaração de altitude**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Inventário VINTF gerenciado agora declara altitude v2. Permanecem Network Stack e tethering, ambos com falha de resolução de módulo. Conferir pacotes antes de mudar o perfil.
+
+20/12 · **G11.6 · Propriedades sem HAL térmica**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). JNI canônico atualizado sem substituir o artefato de A0. Conferir a oferta em D. Próximo ponto é o fragmento VINTF de altitude r1.
+
+20/12 · **G11.5 · Conversão HDR na prontidão de display**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Depois do build 75. Adaptação JNI do perfil SDR nos dois regimes gerenciados. A0 intacta. Próximo bloqueio é a inicialização de HardwarePropertiesManagerService em perfil sem HAL térmica.
+
+20/12 · **G10.3ad · Identidade do dispositivo de entrada**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Após o build 75, teclado implementado no modelo. Coleta condicionada a 60 s ociosos, sem sessão concorrente. Avançar em G11 e nas janelas sem alterar a referência.
+
+20/12 · [Build 75](../../tasks/evidencias/043/cli.md) disponível sobre 2e48643b. CLI e dashboard 0.9.2. Etapa C, 66/86. Próximo contrato de entrada é a identidade do teclado virtual emitida no despachante local. Confrontar 3 e 2 com o mapa AOSP e a captura isolada. Preservar as restrições de janelas, Activity e prioridade.
+
+20/12 · **G10.3ac · Consulta do rastreador de IME**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Consulta 36 implementada, diferença de telemetria registrada para D. Continuam pendentes o diálogo, a transição posterior e o encerramento integrado.
+
+20/12 · **G10.3ab · Observadores de DeviceConfig**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Após o build 74, content 1 e 2 implementados para o snapshot. Seguir com input_method 36, janela de diálogo e transição após desenho. Restrições de prioridade mantidas. Sem aceite funcional.
+
+20/12 · **G10.3aa · Teclado virtual e observador de dispositivos**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Registro 24 implementado após build 74. Pendentes 3 e 2. Três novos casos Fossify em 24ffdcba, 9876ac69 e e71a9734, priorizar observadores de configuração, janelas secundárias e lançamento depois de desenhar.
+
+20/12 · **Build 74** sobre d187c4b7. [Entrega experimental](../../tasks/evidencias/043/cli.md) inclui input 1. Prosseguir em C pela sequência de input 24, 3 e 2 do Counter 76bd65b4, separada da estratégia do Fossify. Não inferir resposta do código de transação.
+
+20/12 · **G11.4** sobre 4f19eda4. [Cinco falhas gerenciadas](../../tasks/evidencias/169/hibrido-g11.md) isoladas de consumer_ir ausente por recurso. Verificador de D recusa falhas mesmo com ofertas. Preservar a referência do build 55. Preparar entrega da consulta input e avançar a matriz de C.
+
+20/12 · **G3.2** sobre b5a07542. [Transporte](../../tasks/evidencias/169/transporte-g3.md) verificado localmente com um fio por autoridade e dois endpoints. 735 aprovados, 17 ignorados. 66/86 na AET-169. Seguir com condições de oferta no perfil visual G10 e G11. Não atribuir ganho a falhas de inicialização.
+
+20/12 · **G10.3z e G11.3** sobre 71c58117. [Fossify](../../tasks/evidencias/169/operacoes-g10.md) exige input 1 no primeiro toque. Implementado após build 73. [Doze donos no recorte gerenciado](../../tasks/evidencias/169/hibrido-g11.md). 731 aprovados, 17 ignorados. Seguir em C com testes locais do broker G3. Em D provar toque, rolagem, encerramento e ausência de falhas fatais.
+
+20/12 · **Build 73** sobre 20ea55c4. [CLI e dashboard](../../tasks/evidencias/043/cli.md) 0.9.0 experimentais verificados em C. Prosseguir com transporte, consumidores de G10 e donos de G11. Lançamento temporário e equivalência pendentes em D e etapas seguintes.
+
+20/12 · **G6.7z** sobre `90c20a4f`. [Composição do APK temporário no QuickCore](../../tasks/evidencias/169/pacotes-g6.md), 729 aprovados e dezessete ignorados. Preparar entrega experimental da CLI e dashboard. G10.2 e G10.3 seguem por consumidor, G11 ainda pendente.
+
+20/12 · **G6.7y** sobre `517d375a`. [Código e dados na mesma concessão](../../tasks/evidencias/169/pacotes-g6.md), 728 aprovados e dezessete ignorados. Resolver a projeção de configurações do usuário temporário por consumidor e compor a abertura com o canal privado.
+
+20/12 · **G6.7x** sobre `da80b25e`. [Primeira geração de réplicas do volume](../../tasks/evidencias/169/pacotes-g6.md), 728 aprovados e dezessete ignorados. Preparar o layout privado novo e o caminho aleatório do APK a partir do inventário admitido, mantendo os leitores e a autorização existentes.
+
+20/12 · **G6.7w** sobre `2b586c27`. [Canal privado de criação no installd](../../tasks/evidencias/169/pacotes-g6.md), 727 aprovados e dezessete ignorados. Publicar as réplicas iniciais de ambos os registros de uma vez, com identidade final exclusiva e lista privada separada.
+
+20/12 · **G6.7v** sobre `3e0daff8`. [Pedidos de criação dos dados de usuário](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Conectar a criação isolada via canal privado de installd, com identidade do volume e autorização por operação, antes de publicar.
+
+20/12 · **G6.7u** sobre `05122186`. [Três arquivos da mesma instalação](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Obter CE/DE pelo dono installd com a política de sessão e preservar a validação OPN1 da abertura.
+
+20/12 · **G6.7t** sobre `6513efd5`. [Inventário sob demanda para a instalação](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Compor o registro, a lista e as restrições a partir de uma instalação nova, conferindo os inodes recebidos do proprietário dos dados.
+
+20/12 · **G6.7s** sobre `65bd366e`. [Documento ABX completo da instalação inicial](../../tasks/evidencias/169/pacotes-g6.md), 726 aprovados e dezessete ignorados. Unir o inventário autenticado e os arquivos de pacote da instalação temporária antes de publicar no volume.
+
+20/12 · **G6.7r** sobre `ec4f3f8e`. [Exclusão de réplicas no primeiro uso](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Gerar o documento de pacotes completo com chaves compartilhadas e registros de domínio, comparar com a captura em memória.
+
+20/12 · **G6.7q** sobre `2594bbd0`. [Campos de varredura da imagem](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Investigar a janela de exclusão no teste de réplicas e compor a escrita de pacote, domínios e usuários compartilhados.
+
+20/12 · **G6.7p** sobre `a86b6774`. [Identificação de build e partições](../../tasks/evidencias/169/pacotes-g6.md), 724 aprovados e dezessete ignorados. Derivar caminhos, flags e metadados dos APKs verificados do sistema e emitir os registros de pacote.
+
+20/12 · **G6.7o** sobre `2aef8686`. [Ordem da imagem e IDs da instalação limpa](../../tasks/evidencias/169/pacotes-g6.md), 723 aprovados e dezessete ignorados. Compor cabeçalho de versão a partir das propriedades do produto e conferir as duas entradas de volume.
+
+20/12 · **G6.7n** sobre `0c8c599e`. [Declarações efetivas e precedência da imagem](../../tasks/evidencias/169/pacotes-g6.md), 722 aprovados e dezessete ignorados. Derivar os metadados da imagem verificada por pacote e a alocação dos IDs da instalação inicial.
+
+20/12 · **G6.7m** sobre `1bab9c69`. [Índices de certificados e conjuntos de chaves](../../tasks/evidencias/169/pacotes-g6.md), 720 aprovados e dezessete ignorados. Derivar as declarações de permissões do inventário revisado, sem alterar concessões.
+
+20/12 · **G6.7l** sobre `b6a2dc87`. [Identidade de assinatura para instalação temporária](../../tasks/evidencias/169/pacotes-g6.md), 719 aprovados e dezesseis ignorados. Compor índices de certificados na ordem de escrita e identificadores de chave na ordem de instalação.
+
+20/12 · **G6.7k** sobre `6194f125`. [Atributos de instalação e Direct Boot](../../tasks/evidencias/169/pacotes-g6.md), 717 aprovados e quinze ignorados. Prosseguir com os dados de assinatura do pacote admitido e a tabela compartilhada do documento.
+
+20/12 · [Revisão da etapa C](../../tasks/evidencias/169/cobertura-c.md) sobre ff6bc743. 62/86. Continuar G6.7k com os atributos de package. G9.8 aguarda prova de saída.
+
+20/12 · **G6.7j** sobre `9c10d11b`. [Conferência de dados selados antes de OPN1](../../tasks/evidencias/169/pacotes-g6.md), 715 aprovados e quatorze ignorados. Revisar cobertura efetiva dos contratos G5 e da composição G12 com as capturas locais.
+
+20/12 · [Acompanhamento do Counter](../../tasks/evidencias/169/janelas-g12.md) no build 72. Operações 182 e 51, dois recibos de resize e revogação. Sem verificação dos pixels. Prosseguir com G6.7j a partir de 52e9d2e1.
+
+20/12 · **G6.7i** sobre `d16ebeb8`. [Estado inicial do usuário zero](../../tasks/evidencias/169/pacotes-g6.md), 715 aprovados e treze ignorados. Registrar o acompanhamento do clique no build 72 e conferir a origem dos dados CE e DE antes de publicar.
+
+20/12 · **G12.5z** sobre `2d161603`. [Identificação de camada no caminho de descarte](../../tasks/evidencias/169/janelas-g12.md), 714 aprovados e doze ignorados. Retomar G6.7, com a representação dos registros iniciais de usuário em ABX.
+
+20/12 · **Build 72** sobre 936ce7fb. [CLI e dashboard](../../tasks/evidencias/043/cli.md), 713 passaram e 12 ignorados. G10.3y integrado no código. Confirmar incremento em D. Agora G12.5z e depois G6.7.
+
+20/12 · **G12.5y** sobre `426cba18`. [Notificações da sessão e efeito de clique](../../tasks/evidencias/169/janelas-g12.md), 713 aprovados e doze ignorados. Build 72. G12.5z, rastrear o campo da primeira transação gráfica recusada antes do primeiro quadro.
+
+20/12 · **G12.5x** sobre `1feaaf71`. [Primeira falha causal no clique do Counter](../../tasks/evidencias/169/janelas-g12.md), 711 aprovados e doze ignorados. G10.3y para IAudioService. G12.5y para separar as recusas anteriores ao gesto.
+
+20/12 · **Build 71** sobre 1127a436. [CLI e dashboard](../../tasks/evidencias/043/cli.md), 711 passaram e 12 ignorados. Prioridade do mantenedor para o clique do Counter. Retomar G6.7 após o diagnóstico.
+
+20/12 · **G12.5w** sobre `35ab50f5`. [Extensão explícita no transporte interativo](../../tasks/evidencias/169/janelas-g12.md), 711 aprovados e doze ignorados. Empacotar o build 71 e conferir o consumidor da lista de pacotes em G6.7.
+
+20/12 · **G12.5v** sobre `325c82ac`. [Geometria da janela em relayout assíncrono](../../tasks/evidencias/169/janelas-g12.md), 711 aprovados e doze ignorados. Verificar o transporte explícito de dimensões ao apresentador e os controles da AET-170.
+
+20/12 · **G12.5u** sobre `9d8f8ac5`. [Recorte do painel e integridade do relayout](../../tasks/evidencias/169/janelas-g12.md), 710 aprovados e doze ignorados. G12.5v, conferir IWindowSession 7 e coordenadas do recibo de redimensionamento.
+
+20/12 · **G11.1** sobre `af92f3cc`. [Perfil visual administrado e controle G11.2](../../tasks/evidencias/169/hibrido-g11.md), 710 aprovados e doze ignorados. G11, revisar oportunidades de transferência com desligamento limpo. Preservar os três regimes.
+
+20/12 · **G3.1** sobre `d7d581b6`. [Reentrada durante chamada síncrona](../../tasks/evidencias/169/transporte-g3.md), 709 aprovados e doze ignorados. Investigar G11 por propriedade de estado e operação, sem substituir o núcleo SystemServer no Hybrid.
+
+20/12 · **Build 70** sobre 80dd0b03. [CLI e dashboard](../../tasks/evidencias/043/cli.md), 708 passaram e 12 ignorados. [QoS não propagada na amostra](../../tasks/evidencias/169/operacoes-g10.md), sem autorização nova. G3 agora tem consumidor síncrono em G12.4ah. Tratar a reentrada com o slot existente antes da etapa D.
+
+20/12 · **G12.4ag** sobre `50daa76d`. [Troca de Activity no mesmo processo, incluindo G12.4ah](../../tasks/evidencias/169/vinculo-g12.md), 707 aprovados e doze ignorados. Investigar herança de QoS nos descendentes criados pelo worker. Sem mudar concessões.
+
+20/12 · **G12.4af** sobre `ee576349`. [Substituição do token sem janela ativa](../../tasks/evidencias/169/vinculo-g12.md), 706 aprovados e onze ignorados. G12.4ag e ah, autorizar pedidos e ligar a substituição ao ciclo de vida.
+
+20/12 · **G12.4ae** sobre `bb663084`. [Activity privada do próprio pacote](../../tasks/evidencias/169/vinculo-g12.md), 706 aprovados e onze ignorados. Seguir com autorização de startActivity e identidade do segundo lançamento.
+
+20/12 · **Build 69** sobre 2821ae67. [Worker e CLI](../../tasks/evidencias/043/cli.md) com diagnóstico ART separado. Sem nova sessão. Seguir G12.4ae e manter a recusa de prioridade.
+
+20/12 · **G12.4ad** sobre c75278e5. [Referência Fossify](../../tasks/evidencias/169/vinculo-g12.md) falhou. Corrigir prefixo no worker AET-170, preservar restrição de prioridade, seguir G12.4ae.
+
+20/12 · **G12.2ag** sobre `67e51d44`. [Armazenamento externo ausente no cache de vínculo](../../tasks/evidencias/169/vinculo-g12.md), 705 aprovados e onze ignorados. G9.8 e G12.4, investigar a transição da Activity de entrada para uma classe privada no mesmo processo.
+
+20/12 · **G6.5d** sobre `e7820b65`. [Pesquisa implícita de provedor](../../tasks/evidencias/169/pacotes-g6.md), 704 aprovados e onze ignorados. Mapear IStorageManager 30 e 35 e o estado sem volume externo.
+
+20/12 · **G6.5c** sobre `9dc6d5f0`. [Ausência de serviço no pacote admitido](../../tasks/evidencias/169/pacotes-g6.md), 703 aprovados e onze ignorados. Conferir filtros de provedores da imagem e do pacote para IPM 35. Confirmar os argumentos reais em D.
+
+20/12 · **G12.2af** sobre `e89ce1fa`. [Vínculo e publicação do provedor privado](../../tasks/evidencias/169/vinculo-g12.md), 701 aprovados e onze ignorados. Investigar IPM 14 e 35 antes de assumir criação de serviços. Em D comparar lista, holder e pedido real com a referência.
+
+20/12 · **G10.3s** sobre d3c95521. [QoS nativa](../../tasks/evidencias/169/operacoes-g10.md) restaurada em pthread descartável. Precedência Mach perdeu a classe. Escalonamento do app continua restrito por decisão do mantenedor. Prosseguir G12.2af.
+
+20/12 · **Build 68** sobre 6b52271c. [Retenção da CLI](../../tasks/evidencias/043/cli.md) nos três regimes. 697 testes de biblioteca passaram, onze ignorados. Mantenedor confirmou preservar a restrição de escalonamento. Investigar precedência e QoS na thread isolada, prosseguir com G12.2af. Sem aceite integrado.
+
+20/12 · **G6.5b** sobre `d603186a`. [Consulta de provedor privado](../../tasks/evidencias/169/pacotes-g6.md), 696 aprovados e onze ignorados. G12.2af com AMS 31 antes da lista. Manter a restrição de nice até decisão do mantenedor sobre ADR 021 e AET-030.
+
+20/12 · **G6.5a** sobre `e95a1e5a`. [Consulta de Activity pelo proprietário](../../tasks/evidencias/169/pacotes-g6.md), 695 aprovados e dez ignorados. Investigar os consumidores de 14, 15 e 35 e distinguir as consultas da publicação por AMS 31.
+
+20/12 · **G12.4ac sobre fc861363**. [Quatro logs do Counter](../../tasks/evidencias/170/geometria.md). Geometria igual após AET-170, sem atribuição de causa para qualidade ou resize. Cinco controles locais. Prosseguir G6.7 e manter os controles visuais para D.
+
+20/12 · **G6.7h** sobre `300073d0`. [Lista completa do produto fixado](../../tasks/evidencias/169/pacotes-g6.md), 694 aprovados e dez ignorados. Mapear o consumidor e o ponto de publicação antes de escrever a lista. Aprofundar evidência visual do Counter.
+
+20/12 · **G6.6a e G10.3p sobre 7fd0c7f0**. [user 77](../../tasks/evidencias/169/pacotes-g6.md) no domínio visual após o build 67. 694 unitários passaram e nove ignorados. Exceção de prioridade da Fossify em Hybrid separada da aquisição de preferências. Retomar G6.7h, sem antecipar validação funcional.
+
+20/12 · **G12.2ae sobre f239a758**. [CLI e dashboard 0.7.0+67](../../tasks/evidencias/043/cli.md) com --bench, --repeat e correção de LIST_config. Sem bateria Android. Investigar agora SharedPreferences e UserManager na Fossify, depois prioridade da thread e G6.7h. Manter a distinção entre apresentação, toque, resize e qualidade.
+
+20/12 · **G12.2ad** sobre `e6c2f38f`. [Leitura pública de DeviceConfig](../../tasks/evidencias/169/vinculo-g12.md), 691 aprovados e nove ignorados. Seguir com a instrumentação de AET-043 nos três regimes e retomar G6.7h.
+
+20/12 · **G6.7g** sobre `4f86b50b`. [Grupos suplementares da lista por operação](../../tasks/evidencias/169/pacotes-g6.md), 690 aprovados e nove ignorados. Derivar registros de sistema do inventário verificado e comparar a lista completa de G10, sem instalação ou boot.
+
+20/12 · **G6.7f** sobre `505cd43f`. [Primeiro uso na liberação do worker](../../tasks/evidencias/169/pacotes-g6.md), 689 aprovados e nove ignorados. Revisar a origem dos GIDs de packages.list sem confundir os grupos de processo e os derivados de permissões. Execuções de apps continuam para D.
+
+20/12 · **G6.7e** sobre `a132b2f3`. [Publicação conjunta de réplicas](../../tasks/evidencias/169/pacotes-g6.md), 688 aprovados e nove ignorados. Conectar a transição apenas a uma instalação parada no ponto de uso e conferir os campos observáveis antes de liberar o worker.
+
+20/12 · **G6.7d** sobre `abc6e02c`. [Primeiro uso no ABX do usuário](../../tasks/evidencias/169/pacotes-g6.md), 686 aprovados e nove ignorados. G6.7e · validar a substituição de primário e reserva na mesma geração do armazém, sem alterar transações existentes.
+
+20/12 · **G12.2ac** sobre `bf79d73e`. [Build 66 e evidências manuais do build 65](../../tasks/evidencias/169/regimes.md#build-66). Falha comum anterior ao handshake por statfs sem exportação. Preservar os diretórios e conferir a prontidão no lote D. Seguir em C pelo ABX do usuário 0 no G6.7. Nenhum serviço adicional ou alteração nos regimes de referência.
+
+20/12 · **G6.7c** sobre `163ac1b3`. [Registro da instalação comum](../../tasks/evidencias/169/pacotes-g6.md), 684 aprovados e nove ignorados. Seguir a transição de stopped e nl no ABX do usuário, com preservação de outros registros, antes de publicar réplicas.
+
+20/12 · **G12.4ab / G10.3m** sobre `5fb9dc4d`. [Fontes do worker](../../tasks/evidencias/169/vinculo-g12.md) inspecionadas sem nova dependência de início. Prosseguir G6.7 pelo escritor e pela propriedade da vista privada. Sem boot em C.
+
+20/12 · **G12.5t** sobre `950bc550`. [Modo de toque do display por solicitação](../../tasks/evidencias/169/janelas-g12.md), 682 aprovados e nove ignorados. Conferir no G12.4 os ativos de fonte efetivamente acessíveis ao worker e a inicialização sem região de outro domínio.
+
+20/12 · **Etapa C** sobre `5f4f878d`. [Build 65](../../tasks/evidencias/169/regimes.md#build-65) com 680 testes de biblioteca aprovados, nove ignorados, dois controles privados avulsos e 29 testes do painel. Seguir G12.5 com o produtor de modo de toque e G10.3 por consumidor. Sem execução Android.
+
+20/12 · **G12.2ab** sobre `c40f1135`. [Observação privada do Binder direto](../../tasks/evidencias/169/vinculo-g12.md), 680 aprovados e nove ignorados. Reunir a composição posterior ao build 64 no próximo executável experimental. Sem lançamento Android na etapa C.
+
+20/12 · **G12.2aa** sobre `f7cb4cc6`. [Leitores diferenciais fora do executável](../../tasks/evidencias/169/vinculo-g12.md), 679 aprovados e nove ignorados. A8 · manter contagem explícita e primeiro uso no domínio direto. Conferir término e privacidade do relatório.
+
+20/12 · **G12.2z** sobre `ebc5c8e8`. [Fachadas no endpoint visual](../../tasks/evidencias/169/vinculo-g12.md), 679 aprovados e nove ignorados. G12.2 · separar leitores diferenciais e conferir os caminhos ainda sem consumidor no produto. Depois A8 no domínio direto.
+
+20/12 · **G12.2y** sobre `12e3fcb6`. [Papel SDK e propriedades dos pacotes](../../tasks/evidencias/169/vinculo-g12.md), 678 aprovados e nove ignorados. G12.2z · oferecer as fachadas G10.1 conforme o estado do perfil e manter cada cliente limitado à sessão.
+
+20/12 · **G12.2x** sobre `3cc8a79b`. [PackageManager da instalação admitida](../../tasks/evidencias/169/vinculo-g12.md), 677 aprovados e nove ignorados. G12.2y · inventariar propriedades e papel SDK pelos manifestos fixados. Expandir o controle da fronteira por consumidor.
+
+20/12 · **G12.2w** sobre `44b1f030`. [Oferta local de display](../../tasks/evidencias/169/vinculo-g12.md), 676 aprovados e nove ignorados. G12.2x · derivar dependências por operação do PackageManager e manter as consultas fora do perfil explícitas.
+
+20/12 · **G12.2v** sobre `07da1d0f`. [Build 64](../../tasks/evidencias/169/regimes.md#build-64). CLI ligada ao supervisor de instalações. 675 aprovados e nove ignorados, imagem privada separada e 29 testes do painel. Seguir G12.2 com a auditoria do que ainda não tem consumidor, depois A8 e G10.3 por operação. Execução real em D.
+
+20/12 · **G9.8f** sobre `36c35975`. [Supervisão da janela AppKit](../../tasks/evidencias/169/encerramento-g9.md), 673 aprovados e nove ignorados. G12.2v · conectar a sessão instalada à CLI experimental, preservando o isolamento e o diagnóstico de falhas.
+
+20/12 · **G12.5s** sobre `754e2012`. [Toque e teclado na sessão focada](../../tasks/evidencias/169/janelas-g12.md), 671 aprovados e nove ignorados. G12 · supervisionar apresentação e encerramento, incluindo perda do apresentador, PID e consumo do último recibo.
+
+20/12 · **G12.5r** sobre `8fac354e`. [Coordenadas de gesto no display ativo](../../tasks/evidencias/169/janelas-g12.md), 669 aprovados e nove ignorados. G12.5s · rotear tecla e toque à conexão da janela local focada. Preservar a confirmação de cena remota nos demais regimes.
+
+20/12 · **G12.5q** sobre `9e246cfa`. [Retorno do canal de entrada no compositor](../../tasks/evidencias/169/janelas-g12.md), 668 aprovados e nove ignorados. G12.5r · corrigir geometria de gestos e conectar entrada local por janela, sem impor listener remoto.
+
+20/12 · **G12.5p** sobre `a9b17065`. [Foco no primeiro desenho local](../../tasks/evidencias/169/janelas-g12.md), 666 aprovados e nove ignorados. G12.5q · integrar respostas do canal e prazo do evento mais antigo à espera existente do compositor.
+
+20/12 · **G12.2u** sobre `104e4d59`. [Arquivos privados da sessão instalada](../../tasks/evidencias/169/vinculo-g12.md), 663 aprovados e nove ignorados. G12 · ligar apresentação, entrada, cancelamento e encerramento à sessão privada. A CLI ainda interrompe antes do convidado.
+
+20/12 · **G12.2t** sobre `b706523c`. [Aquisição EGL por demanda da atividade](../../tasks/evidencias/169/vinculo-g12.md), 662 aprovados e oito ignorados. G12.2u · recortar a preparação de arquivos e propriedades da sessão direta por consumidor.
+
+20/12 · **G12.2s** sobre `c671fa26`. [Registro do alocador no consumo visual](../../tasks/evidencias/169/vinculo-g12.md), 660 aprovados e oito ignorados. G12.2t · aquisição EGL por primeira requisição e retirada por EOF.
+
+20/12 · **G12.2r** sobre `8c569e11`. [Supervisão do registro privado](../../tasks/evidencias/169/vinculo-g12.md), 659 aprovados e oito ignorados. G12.2s · ativar alocador somente ao adquirir os canais gráficos do app.
+
+20/12 · **G12.2q** sobre `f7568f19`. [Domínio Binder de uma reserva visual](../../tasks/evidencias/169/vinculo-g12.md), 658 aprovados e oito ignorados. G12.2r · supervisionar o registro até a retirada dos consumidores.
+
+20/12 · **G12.2p** sobre `0129d1d3`. [Prontidão do registro no domínio direto](../../tasks/evidencias/169/vinculo-g12.md), 657 aprovados e oito ignorados. G12.2q · compor domínio privado e papéis, vincular o consumidor de prontidão à abertura.
+
+20/12 · **G12.2o** sobre `18bdaf15`. [Ciclo de vida dos dois filhos de armazenamento](../../tasks/evidencias/169/vinculo-g12.md), 656 aprovados e oito ignorados. G12 · conectar os participantes do domínio privado sem canal gerenciado e verificar posse de propriedades e cancelamento.
+
+20/12 · **G12.2n** sobre `7a6c6231`. [Revogação de CE na espera da atividade](../../tasks/evidencias/169/vinculo-g12.md), 655 aprovados e oito ignorados. G10.3g e G12.2o · delimitar o uso de installd por operação com as contagens existentes e compor os filhos sob demanda.
+
+20/12 · **G12.2m** sobre `075ffb07`. [Concessão de CE e endpoint únicos](../../tasks/evidencias/169/vinculo-g12.md), 654 aprovados e oito ignorados. G12.2n · incorporar revogação à espera existente e preparar vold pelo inventário de diretório.
+
+20/12 · **G12.2l** sobre `117de358`. [Confirmação de armazenamento por sessão](../../tasks/evidencias/169/vinculo-g12.md), 654 aprovados e oito ignorados. G12.2m · transferir o endpoint e a concessão de CE da preparação à atividade. Reusar o inventário de diretório do supervisor.
+
+20/12 · **G12.2k** sobre `27ee424d`. [Escopo da preparação de armazenamento interno](../../tasks/evidencias/169/vinculo-g12.md), 652 aprovados e oito ignorados. G12.2l · enviar a sequência e verificar a concessão privada da mesma sessão.
+
+20/12 · **G12.2j** sobre `1d018dbf`. [Produtor ligado à reserva instalada](../../tasks/evidencias/169/vinculo-g12.md), 650 aprovados e oito ignorados. G12.2k · preservar a autorização do domínio e a ordem entre ICE1, preparação CE por IVold e abertura.
+
+20/12 · **G12.2i** sobre `1201bcb2`. [Comprovante de abertura sob demanda](../../tasks/evidencias/169/vinculo-g12.md), 650 aprovados e oito ignorados. G12.2j · prender a ponta emissora e o descritor do volume à reserva de abertura.
+
+20/12 · **G12.2h** sobre `ac2ce3f9`. [Inspeção de dados instalados sem reconciliação](../../tasks/evidencias/169/vinculo-g12.md), 649 aprovados e oito ignorados. G12.2i · exigir pedido privado na abertura, sem confundir com criação. O desbloqueio continua sob responsabilidade de IVold.
+
+20/12 · **G12.2g** sobre `178df6dc`. [Liberação após publicação](../../tasks/evidencias/169/vinculo-g12.md), 648 aprovados e oito ignorados. G12.2h · derivar createAppData do vínculo instalado e preservar o testemunho independente de installd.
+
+20/12 · **G9.8e** sobre `ec154c7d`. [Saída antes da associação Binder](../../tasks/evidencias/169/encerramento-g9.md), 647 aprovados e oito ignorados. G12.2g · impedir execução convidada antes da publicação e da transferência do controle de encerramento.
+
+20/12 · **G9.8d** sobre `a2dd7120`. [Posse do processo até a drenagem](../../tasks/evidencias/169/encerramento-g9.md), 646 aprovados e oito ignorados. G9.8 · cobrir perda do canal do worker antes de attach no domínio privado. G12 · ligar broker e admissão.
+
+20/12 · **G12.5o** sobre `7871133b`. [Reserva consumida pela abertura direta](../../tasks/evidencias/169/janelas-g12.md), 645 aprovados e oito ignorados. G9.8 · integrar o ciclo do processo com o atendimento da atividade, preservando a recusa de saída prematura. Ligar o broker com reserva em G12.
+
+20/12 · **G12.5n** sobre `93d660d0`. [Reserva de janela antes do PID](../../tasks/evidencias/169/janelas-g12.md), 645 aprovados e oito ignorados. G12.5o · consumir a reserva e o plano juntos na abertura direta.
+
+20/12 · **G12.2f** sobre `e3f3d7d8`. [Plano direto e aquisição dos canais](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.5n · desfazer a dependência circular entre o registro de installd, a prontidão do broker e o PID da janela. Adiar a entrega da projeção até o token da autoridade.
+
+20/12 · **G12.2e** sobre `bd2c8201`. [Identidade antes da criação do processo](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.2f · consumir o plano com a admissão de dados e compor os endpoints privados sob demanda.
+
+20/12 · **G12.2d** sobre `418aba30`. [Admissão direta de armazenamento](../../tasks/evidencias/169/vinculo-g12.md), 644 aprovados e oito ignorados. G12.2e · conferir a identidade completa antes do spawn e compor admissão, projeção e canais do worker.
+
+20/12 · **G12.4aa** sobre e4e13afa, [build 63](../../tasks/evidencias/169/regimes.md#build-63). Counter e Calculadora chegam ao plano sem processo. 643 testes de biblioteca, oito ignorados, mais um perfil e 29 do painel. Segue G12.2d para reaproveitar o testemunho de installd e as verificações de dados do app no caminho direto.
+
+20/12 · **G12.4z** sobre 0bef0390, [build 62](../../tasks/evidencias/169/regimes.md#build-62). Counter chega à preparação do lançamento, Calculadora recusa alias. 642 testes de biblioteca, oito ignorados, mais um perfil e 29 do painel. Segue G12.4aa para ActivityInfo do alias e depois a composição do processo sem SystemServer.
+
+20/12 · **G12.4y** sobre `940059ab`. [Visibilidade da origem no registro do lançamento](../../tasks/evidencias/169/vinculo-g12.md), 642 aprovados e oito ignorados. G12.4z · compor a preparação da CLI com InitialActivity e conferir o ponto de parada anterior ao processo.
+
+20/12 · **G12.4x** sobre `e451d15e`. [Memória reduzida por consumidor](../../tasks/evidencias/169/vinculo-g12.md), 641 aprovados e oito ignorados. G12.4y · determinar visibilidade do shell no registro ABX já verificado.
+
+20/12 · **G12.4w** sobre `57a7720e`. [Configuração inicial da sessão visual](../../tasks/evidencias/169/vinculo-g12.md), 640 aprovados e oito ignorados. G12.4x · resolver propriedades do lançamento por consumidor e determinar a origem visível do shell no registro de pacotes.
+
+20/12 · **G12.4v** sobre `1bf6a169`. [Idioma e direção do layout](../../tasks/evidencias/169/vinculo-g12.md), 640 aprovados e oito ignorados. G12.4w · construir a configuração inicial sem importar a estrutura da referência.
+
+20/12 · **G12.4u** sobre `03cc2d51`. [Entrada e modo de interface do produto](../../tasks/evidencias/169/vinculo-g12.md), 638 aprovados e oito ignorados. G12.4v · resolver idioma e direção do layout do usuário visual.
+
+20/12 · **G12.4t** sobre `ae277e0a`. [Densidade estável da imagem](../../tasks/evidencias/169/vinculo-g12.md), 636 aprovados e oito ignorados. G12.4 · compor campos de entrada e cor segundo o perfil de dispositivos, além de localizar preferências de idioma e modo de interface.
+
+20/12 · **G12.4s** sobre `497b4736`. [Perfil lógico do produto](../../tasks/evidencias/169/vinculo-g12.md), 634 aprovados e oito ignorados. G12.4t · obter a densidade do dispositivo das propriedades efetivas do produto com precedência r1.
+
+20/12 · **G12.2c** sobre `2dba2e0e`. [Produto visual sem adaptador](../../tasks/evidencias/169/vinculo-g12.md), 633 aprovados e oito ignorados. G12.4 · unificar a origem do display da sessão e compor o perfil de configuração sem copiar a captura de referência.
+
+20/12 · **G12.2b** sobre `661c64ad`. [Atendimento visual e controle de encerramento](../../tasks/evidencias/169/vinculo-g12.md), 632 aprovados e oito ignorados. G12.2c · selecionar as propriedades do produto visual na composição sem canal de lançamento gerenciado e conferir o dono do display antes da alteração das propriedades.
+
+20/12 · **G12.2a** sobre `27396aa2`. [Permissões no endpoint de atividades](../../tasks/evidencias/169/vinculo-g12.md), 631 aprovados e oito ignorados. G12.2b · reunir publicação de activity, activity_task e window no atendimento com encerramento conduzido pelo dono da sessão.
+
+20/12 · **G12.3c** sobre `574fde27`. [Oferta de Settings na sessão visual](../../tasks/evidencias/169/settings-g12.md), 630 aprovados e oito ignorados. G12.2 · conectar a autoridade de permissões à operação 257 com identidade autenticada e recusas explícitas.
+
+20/12 · **G12.3b** sobre `245f850f`. [Aquisição explícita do provedor](../../tasks/evidencias/169/settings-g12.md), 629 aprovados e oito ignorados. G12.3c · compor a oferta da imagem antes do atendimento, mantendo a aquisição no pedido 30.
+
+20/12 · **G12.4r** sobre `a079c934`. [Preferências de fonte da sessão](../../tasks/evidencias/169/vinculo-g12.md), 629 aprovados e oito ignorados. Encaminhamento corrigido na G12.3b. O pedido Binder não abre arquivos.
+
+20/12 · **G10.3f** sobre `21ae4af6`. [Gênero gramatical por consumidor](../../tasks/evidencias/169/operacoes-g10.md), 628 aprovados e oito ignorados. G12.4 · derivar escala e peso de fonte das tabelas da sessão sob a mesma prova de imagem.
+
+20/12 · **G10.3e** sobre `21a261ca`. [Escala de animação por consumidor](../../tasks/evidencias/169/operacoes-g10.md), 627 aprovados e oito ignorados. Projetar a configuração gramatical por aplicativo antes do vínculo e do lançamento.
+
+20/12 · **G12.4q** sobre `81df0867`. [Vínculo do processo visual](../../tasks/evidencias/169/vinculo-g12.md), 625 aprovados e oito ignorados. G10.3 · mapear consumidores da configuração por operação e permissão antes de compor o perfil visual.
+
+20/12 · **G12.4p** sobre `8b787201`. [Processo e controlador do adaptador](../../tasks/evidencias/169/vinculo-g12.md), 624 aprovados e oito ignorados. Compor os modelos de vínculo e lançamento com os relógios de processo da G12.4 e associá-los ao filho admitido.
+
+20/12 · **G12.4o** sobre `b27bbfc6`. [Fontes pré-instaladas do worker visual](../../tasks/evidencias/169/vinculo-g12.md), 623 aprovados e oito ignorados. Compor o vínculo antes da partida do worker, com relógios do processo, configuração e lançamento derivados dos dados da sessão.
+
+20/12 · **G12.4n** sobre `341a4daf`. [Build 61](../../tasks/evidencias/169/regimes.md#build-61). Counter e calculadora chegam a 20 entradas de coreSettings e encerram com 3 antes do processo. Biblioteca 622 aprovados e oito ignorados, painel 29 aprovados. Investigar a inicialização de fontes no vínculo visual e a composição do lançamento. Seguem 56/86 e 212/407.
+
+20/12 · **G12.4m** sobre `af73c5fc`. [Leitor admitido e índice sob demanda](../../tasks/evidencias/169/vinculo-g12.md), 621 aprovados e oito ignorados. Preparar a projeção na CLI instalada em G12.4n, ainda sem iniciar um worker.
+
+20/12 · **G12.4l** sobre `299110dc`. [Estrutura ABX de SettingsState](../../tasks/evidencias/169/vinculo-g12.md), 620 aprovados e oito ignorados. Vincular a leitura das quatro tabelas à instância instalada e ao diretório do usuário 0. Tratar apenas a ausência comprovada de Config como tabela vazia.
+
+20/12 · **G12.4k** sobre `ec71dc82`. [Precedência de DeviceConfig](../../tasks/evidencias/169/vinculo-g12.md), 619 aprovados e oito ignorados. Tratar o segundo elemento namespaceHashes do SettingsState nos ABX instalados e conferir a ausência de settings_config.xml antes de ligar as tabelas.
+
+20/12 · **G12.5m** sobre `ef4af0d1`. [Confirmação de registro do compositor](../../tasks/evidencias/169/janelas-g12.md), 618 aprovados e oito ignorados. Compor os insumos de settings para o vínculo em G12.4, mantendo DeviceConfig separado das tabelas diretamente legíveis.
+
+20/12 · **G12.5l** sobre `6ac6b3ec`. [Plano do display no supervisor](../../tasks/evidencias/169/janelas-g12.md), 617 aprovados e oito ignorados. Ordenar a aquisição de SurfaceFlingerAIDL pelo publicador. A composição do processo permanece pendente.
+
+20/12 · **G12.5k** sobre `323ee1df`. [Canais locais e PID do supervisor](../../tasks/evidencias/169/janelas-g12.md), 616 aprovados e oito ignorados. Vincular o plano de janelas ao display concedido, conferir política e passar a projeção ao compositor no supervisor.
+
+20/12 · **G12.4j** sobre `0192cade`. [Mapa de fontes no broker](../../tasks/evidencias/169/vinculo-g12.md), 615 aprovados e oito ignorados. Seguir com a identidade local no supervisor da G12.5 e a entrega do plano ao compositor.
+
+20/12 · **G12.1d** sobre `67794584`. [Entrega de geração ao leitor](../../tasks/evidencias/169/settings-g12.md), 614 aprovados e oito ignorados. G12.1 implementada no broker. AET-169 com 56/86 e Pós-M06 com 212/407 (52%). Seguir com o mapa de fontes no vínculo. A integração da sessão segue pendente.
+
+20/12 · **G10.3d** sobre `86917e8e`. [Primeiro uso por dono e consumidor](../../tasks/evidencias/169/operacoes-g10.md), 613 aprovados e oito ignorados. Provar a transferência da geração na G12.1d. As 89 responsabilidades seguem em análise.
+
+20/12 · **G12.1c** sobre `2c6751f5`. [Identidade e região no broker](../../tasks/evidencias/169/settings-g12.md), 612 aprovados e oito ignorados. Separar ofertas por endpoint na G10.3 e provar a entrega de geração no broker.
+
+20/12 · **G12.1b** sobre `9ea76b68`. [Provedor no endpoint de atividades](../../tasks/evidencias/169/settings-g12.md), 610 aprovados e oito ignorados. Delimitar o novo papel interno no broker pelo app, operação e nó sem ampliar as permissões de outros participantes.
+
+20/12 · **G12.1a** sobre `0aa0b0a1`. [Aquisição da região por operação](../../tasks/evidencias/169/settings-g12.md), 609 aprovados e oito ignorados. Compor o nó anônimo do provedor no endpoint da atividade e restringir a região no broker sem ampliar as operações permitidas.
+
+20/12 · **G9.8c** sobre `017353fb`. [Confirmação consumida pelo worker](../../tasks/evidencias/169/encerramento-g9.md), 607 aprovados e oito ignorados. Seguir com a composição de settings na G12.1, com escopo de leitura por consumidor, nó e operação. G9.8 aguarda a ligação ao processo Android.
+
+19/12 · **G9.8b** sobre `9c9fe2eb`. [Pedido de encerramento do proprietário](../../tasks/evidencias/169/encerramento-g9.md), 606 aprovados e oito ignorados. Vincular a confirmação de destruição ao PID e à sequência do worker e coletar o status com a infraestrutura existente.
+
+19/12 · **G9.8a** sobre `a29e6c67`. [Drenagem da atividade](../../tasks/evidencias/169/encerramento-g9.md), 605 aprovados e oito ignorados. Levar o pedido de encerramento ao laço Binder sem thread de espera adicional e limitar o prazo da drenagem.
+
+19/12 · **G12.5j** sobre `8fdf2b5d`. [Posse do plano de janela](../../tasks/evidencias/169/janelas-g12.md), 604 aprovados e oito ignorados. G9.8, verificar a morte do processo e a drenagem de referências no encerramento, preservando a distinção entre destruição e saída efetiva.
+
+19/12 · **G12.5i** sobre `fd33fcf2`. [Primeiro desenho pelo token](../../tasks/evidencias/169/janelas-g12.md), 604 aprovados e oito ignorados. Retirar o empréstimo prolongado de Start no compositor. Manter somente os dados da janela enquanto a autoridade de atividades consome o plano.
+
+19/12 · **G12.5h** sobre `99555d6a`. [Publicação da referência remota](../../tasks/evidencias/169/janelas-g12.md), 603 aprovados e oito ignorados. Usar o próprio token como destino da notificação de desenho, com identidade do compositor e sem fila paralela.
+
+19/12 · **G12.5g** sobre `c97706b3`. [Roteamento no compositor](../../tasks/evidencias/169/janelas-g12.md), 601 aprovados e oito ignorados. Implementar a ponta de publicação e a retenção de window no vínculo, sem depender de consulta pelo app.
+
+19/12 · **G12.5f** sobre `14d634fb`. [Janela derivada do lançamento](../../tasks/evidencias/169/janelas-g12.md), 599 aprovados e oito ignorados. Compor window no serviço do compositor somente com admissão explícita e separar os cookies de morte.
+
+19/12 · **G12.5e** sobre `48c810ed`. [Canal de entrada no domínio Binder](../../tasks/evidencias/169/janelas-g12.md), 598 aprovados e oito ignorados. Derivar a janela do plano de atividade e verificar o PID no primeiro desenho.
+
+19/12 · **G12.5d** sobre `5650db94`. [Identidade do token da atividade](../../tasks/evidencias/169/janelas-g12.md), 597 aprovados e oito ignorados. Próximo passo delimitar a resposta com canal de entrada no broker por autoridade e consumidor.
+
+19/12 · **G12.5c** sobre `6b51aa39`. [Roteamento no modelo](../../tasks/evidencias/169/janelas-g12.md), 596 aprovados e oito ignorados. Próximo passo tratar a identidade do token da atividade visto pelo compositor, sem aceitar um número de nó como handle.
+
+19/12 · **G12.5b** sobre `eb024c99`. [Liberação de referências](../../tasks/evidencias/169/janelas-g12.md), 595 aprovados e oito ignorados. Seguir com o roteamento por sessão e o contador do compositor.
+
+19/12 · **G12.5a** sobre `cfeee997`. [Identidade](../../tasks/evidencias/169/janelas-g12.md#identidade-da-sessão) conferida no modelo, 595 aprovados e oito ignorados. Próximo passo equilibrar watch e forget dos callbacks e janelas. Depois compartilhar o contador do compositor, rotear sessões e resolver o token da atividade no domínio receptor.
+
+19/12 · **G12.4i** sobre `12287a84`. [Densidades](../../tasks/evidencias/169/vinculo-g12.md#densidade-do-dispositivo) do dispositivo e display separadas. 594 aprovados, oito ignorados. G12.4 aberto para composição de sessão. Avançar na fronteira entre janela e compositor G12.5, UID/PID nas chamadas síncronas e contador de nós compartilhado.
+
+19/12 · **Build 60** sobre `464f281a`. [G7.3b](../../tasks/evidencias/169/regimes.md#build-60) projetou permissões nos dois volumes instalados. 593 aprovados, oito ignorados. Controle dos arquivos fixados aprovado separadamente. Seguir com CompatibilityInfo do vínculo e a escala do G9.9, mantendo o display parametrizado.
+
+19/12 · **G7.3a** sobre `bf7da36d`. [Permissões](../../tasks/evidencias/169/regimes.md#permissões-por-operação) com publicação só no sucesso. 593 aprovados e sete ignorados. Compor com o framework-res e as duas fontes de regras de divisão do perfil.
+
+19/12 · **Build 59** sobre `2e262ffb`. [G12.4h](../../tasks/evidencias/169/regimes.md#build-59) preparou ApplicationInfo e compatibilidade para o Counter e a Calculadora. 592 aprovados, sete ignorados. Seguir com a aplicação do G7 ao pacote instalado, sem inferir features desconhecidas. Alias da Calculadora segue fora do launcher G12.4d.
+
+19/12 · **G12.4g** sobre `c48804c0`. [Compatibilidade](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) calculada no modelo, 590 aprovados, sete ignorados, controle da imagem aprovado separadamente. Seguir com o ApplicationInfo do vínculo e o relógio de createTimestamp. Conferir a preparação no caminho local antes de abrir o processo.
+
+19/12 · **G12.4f** sobre `6b0ae00c`. [Transação inicial](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) derivada no modelo. 588 aprovados, seis ignorados. Seguir com os conjuntos disabled e loggable de bindApplication a partir dos XML efetivos de AET-170.
+
+19/12 · **G12.4e** sobre `86084d54`. [Intent visual](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) conferido com #22 e controles locais. 587 aprovados, seis ignorados. Compor LaunchActivityItem usando o vínculo, a geometria e o referrer filtrado. Identidade dinâmica vem da sessão.
+
+19/12 · **G12.4d** sobre `ef705ad5`. [ActivityInfo](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) coincide com a captura G9. 585 aprovados, seis ignorados. Próximo passo projetar Intent e os campos da transação de lançamento, sem inventar identidade ou handles.
+
+19/12 · **Build 58** sobre `b109dc14`. [G6.7b](../../tasks/evidencias/169/regimes.md#build-58) recuperou PackageState do Counter sob lease. 582 unitários aprovados, seis ignorados. Seguir com ActivityInfo de G12.4d. Ainda faltam o escritor, o vínculo e o processo.
+
+19/12 · **Build 57** sobre `3a999b0a`. [G6.7a](../../tasks/evidencias/169/regimes.md#build-57) confere o UID e o APK instalados do Counter. Seguir com as restrições do usuário 0 no mesmo volume e ActivityInfo em G12.4d. Sem escritor temporário nem abertura QuickCore.
+
+19/12 · **Build 56 experimental** sobre `3dacd5e0`. [Uso e limites](../../tasks/evidencias/169/regimes.md). SystemServer padrão. Hybrid compartilha a periferia já hospedada. QuickCore chega ao registro da plataforma sem iniciar Android. Próximo passo G6.7/G12, recuperar o UID da instalação sob lease e conferir o vínculo com o APK. Manter a recusa em vez de conceder identidade presumida.
+
+19/12 · **G12.4c** sobre `bf12d73d`. [Geometria do display](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display). 580 aprovados, seis ignorados. Pendente derivar ActivityInfo do lançamento a partir do G6 e integrar o modelo. Prioridade do mantenedor para a CLI experimental dos três regimes.
+
+19/12 · **G12.4b** sobre `f441aaf1`. [Cópia inicial de coreSettings](../../tasks/evidencias/169/vinculo-g12.md#configurações-iniciais) conferida no modelo, 577 aprovados e seis ignorados. Faltam insumos da sessão e composição. Próximo passo G12.4c, derivar a configuração do display compartilhada entre vínculo, atividade e janela, sem fixar geometria.
+
+19/12 · **G12.4a** sobre `4367da77`. [Vínculo do processo](../../tasks/evidencias/169/vinculo-g12.md). Projeção de serviços e transporte de fontes no modelo, 574 aprovados e seis ignorados. Próximo recorte independente de janela é o snapshot de coreSettings com o dono G8. Distinguir Secure, System e Global persistidos, DeviceConfig e padrões do produto.
+
+19/12 · **G12.3 implementada** sobre `d893002d`. [Modelo da imagem e reprodução](../../tasks/evidencias/169/settings-g12.md). 55/86 na AET-169, 211/407 no Pós-M06. A comparação explícita do APK com a captura passou. G12.4 deve compor serviços já disponíveis, configuração, coreSettings e fontes sem duplicar estado ou adquirir por especulação. Sem boot de validação.
+
+19/12 · **AET-169 C, G10.3b–c** sobre `b78ed680`. [43 relações, 59 consultas, cinco ausências e vínculo](../../tasks/evidencias/169/operacoes-g10.md). Testes locais 570 aprovados, cinco ignorados. G10.3 segue aberta para composição sob demanda. Próximo recorte independente de tela é G12.3, comparar a imagem e a captura do SettingsProvider antes de admitir metadados privilegiados. Não ampliar a admissão de APK de usuário. G9.8 depende de G12 e G10.2 exige referências. O painel acompanha eventos de suítes, sem eventos artificiais para a etapa C.
+
+19/12 · **AET-169 etapa C, G10.3a** sobre `30632fe8`. [Inspeção e reprodução](../../tasks/evidencias/169/ofertas-g10.md). As 89 responsabilidades têm 92 nomes identificados. Nas seis aberturas do build 55 houve 87 ofertas por sessão para esse grupo e nenhum primeiro despacho observado. A2 preserva nomes com ponto. G10.3 segue aberta. O cruzamento com A4 em seguida a `6d0930c7` vinculou 43 arestas a 21 classes. Próximo recorte independente de janela é conferir as condições dos cinco ausentes e revisar `deviceidle`, `jobscheduler`, `device_identifiers` e `uri_grants` no fluxo de atividades antes de compor as ofertas. Não confundir tentativa de publicação com autorização ou prontidão.
+
+AET-170 em `b9f4fc45` e `30632fe8`. Parâmetros de largura e altura preservados no broker, 16/16 unitários de identidade visual. Geometrias calibradas do Counter restritas à instrumentação. G10.2 aguarda chamadas observadas. Permanecem as pendências da retomada abaixo.
+
+19/12 · **AET-169 etapa C, AET-170 passo 3 implementado** em `quickcore/aet-169`, base `dba0317a`. O último commit anterior corrigiu a espera da concessão do volume na AET-149. A investigação parou na escolha de `--visual-preview`. Sem alterações rastreadas na retomada, `website/` local preservado. Última sessão fixada `20261219-231814-art-specialization`, exit 3 por tela bloqueada.
+
+- O preview usa `live.swift`. A geometria vem do segmento autorizado. Corrigidos também Layout, Input, Counter e comparador. [Comandos e resultados](../../tasks/evidencias/170/geometria.md). Sem bateria funcional. Pós-M06 em 210/407, 2/29 tarefas encerradas. AET-169 em 54/86.
+- Seguir com G10.3, distinguindo classes da B2, nomes publicados e aquisição real na AET-125. G10.2 requer chamadas observadas. G9.8 depende de G12. Híbrido e QuickCore ainda recusados até a composição G11/G12. Não iniciar D por serviço.
+- AET-170 mantém 1b(b) em lote próprio, passo 6 parcial, controles com override e nova captura pendentes. O total de IDs depende dos APEX ativos. Comparar os IDs, não só a quantidade. M00 somente no encerramento autorizado.
+
+**Regra do mantenedor (18/12):** a campanha segue sem parar, inclusive sem supervisão. Ao concluir a admissão da calculadora (AET-149, builds 38–41, com bateria funcional), voltar imediatamente às otimizações estruturais do Pós-M06, mantendo a cadência da bateria de APKs externos.
+
+19/12 · **AET-170 passo 1b (a): compatconfig do APEX do ART** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - O XML do ART fica fixado e publicado em `/apex/com.android.art/etc/compatconfig`. O system_server o lê e registra 289 mudanças, antes 273 (lote `aet-170/20261219-231045-apex-compatconfig`, fixado).
+  - O passo 6 ganhou a classificação da reflexão do probe. Lista pública de flags do Android 15 (sha256 40134e20…): `sRendererEnabled` é `blocked`, e as 4 chamadas posteriores são `unsupported`.
+- **Pendente:**
+  - Passo 1b (b): o XML do tethering, pelo laboratório.
+  - Conferir a lista do pedido ao zygote (69 ids para target 35).
+  - Passo 6, primeiro recorte (commit b4d92ccc): o app admitido parte com a política de API oculta ligada, e o probe aplica o target e as mudanças do ART (`visual: art target=36 disabled=[166236554]`). Falta a validação com janela (calculadora 10/10 e 9/9, Counter) e o controle positivo de um membro `blocked` negado. Home e a Activity Probe ficam para o segundo recorte.
+  - Repetir as sessões com janela quando a tela estiver desbloqueada.
+- **Reprodução:** `sh tests/fixtures/aosp-profile/compat_config.sh` e, depois, `target/release/aether run org.fossify.math -l --hold 30` com `grep CompatConfig <sessão>/managed.stderr`.
+
+19/12 · **AET-149 recolhimento do domínio Binder e AET-170 roteiros em 1080×2400** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - Roteiros da calculadora na escala 1,0: entrada 10/10 (15) e reabertura 9/9 (72). Os três controles foram recusados pelos motivos declarados (lotes `20261219-220302-calculator-snapshot` e `20261219-220756-calculator-controls`, fixados).
+  - AET-149: o `Broker` recolhe os serviços antes da autoridade. Isso elimina o SIGABRT do apexd no caminho de falha. O teste `broker_reaps_services_before_the_authority` falha sem a correção. Com o binário corrigido, 0 de 4 sessões abortaram (lote `20261219-225815-broker-reap`, fixado).
+  - Lib: 566 testes aprovados e 5 ignorados. A intermitência de volume foi registrada na AET-149.
+- **Bloqueio:** a tela bloqueou por inatividade (`screen_locked=1`). O caminho em ordem com o binário corrigido espera uma sessão desbloqueada.
+- **Pendente:**
+  - Quando a tela estiver desbloqueada: `sh tasks/evidencias/118/script_controls.sh target/audit-bin/aether` e o roteiro de entrada; depois, a descoberta G10.2 com o roteiro.
+  - AET-170 passos 4 e 5. Passo 6, novo, em investigação: o worker do app inicia o ART com target `kUnset`, política de API oculta `kDisabled` e nenhuma mudança desabilitada. No r1, um app de usuário recebe o próprio target, a política 2 e a lista do `applicationInit`. Antes de escolher a alternativa, mapear a reflexão do `FrameworkProbe` e o caminho da lista do zygote até o worker.
+  - M00 no encerramento.
+- **Reprodução:** `env AETHER_APP_SCRIPT=$PWD/tasks/evidencias/118/calculator-input-1080x2400.script target/audit-bin/aether run org.fossify.math -l --hold 120` (binário `cargo build --release --locked --features counter-audit`, copiado para `target/audit-bin/`).
+
+19/12 · **AET-171 e AET-170 passo 4a** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - AET-171: as instalações voltam a abrir depois da reinicialização, que renumerou o volume.
+  - AET-170 4a: os perfis do zygote, o `packages.list` e o `session.py` seguem a configuração de compatibilidade, e o zygote aceita o `--disabled-compat-changes`. Calculadora e Counter abriram em 1080×2400, sem logs fatais (lote `20261219-215927-discover-g10`, fixado).
+  - G10.2, descoberta: na abertura, a calculadora não chama nenhuma das 12 fachadas. A contagem está em `tasks/evidencias/169/binder-count-discover-g10.tsv`.
+- **Pendente:**
+  - G10.2: uma sessão com interação, pelo build `counter-audit` e o roteiro da calculadora, para achar chamadas às fachadas.
+  - AET-170: a lista de mudanças desabilitadas no ART, o passo 4 (overrides) e o passo 5.
+  - A M00 das AET-170 e 171 no encerramento do lote.
+- **Reprodução:** `python3 tasks/evidencias/169/capture_g10.py $PWD/target/release/aether target/differential/suites/aet-169/<UTC>-discover-g10 discover`.
+
+19/12 · **AET-169 G9.9.3b.2–4: janela de app, despachante e sessão de janelas** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - G9.9.3b.2: camada da janela de app na autoridade de janelas (`display/window_authority.rs`).
+  - G9.9.3b.3: conexão de entrada por janela (`display/input_dispatcher.rs`).
+  - G9.9.3b.4: sessão de janelas (`display/window_session.rs`), com `addToDisplayAsUser`, `relayout`, `finishDrawing`, callback de voltar e `remove`. Os codecs novos são a `Transaction` pós-desenho e o `OnBackInvokedCallbackInfo`. O `SurfaceControl` passa a levar nós locais. Com isso, G9.9 está completo na etapa C.
+  - Roadmap: o Pós-M06 conta as tarefas de otimização da campanha (150–152, 156, 157, 168–170). O MARCOS mostra as subtarefas marcadas.
+  - Lib: 564 testes aprovados e 5 ignorados. Clippy limpo nas duas configurações.
+- **Pendente:**
+  - G12.5: compor a sessão no serviço hospedeiro do SurfaceFlinger. Isso inclui o contador de nós comum, o `window_drawn` e a regra do domínio para o `input_channel`.
+  - G9.8, G10.2–G12 e as etapas D–G.
+  - AET-170 passos 4 e 5, que são validação em lote.
+- **Reprodução:** `CARGO_INCREMENTAL=0 cargo test --release --features keystore --lib window_session`.
+
+19/12 · **AET-169 G9.9.3b.1 e AET-170 passos 1–3** (branch `quickcore/aet-169`).
+
+- **Feito:**
+  - G9.9.3b decidido como aplicação da ordem do ADR 085, sem ADR novo: camada e cena na autoridade de display, entrada por despachante Rust. A condição de revisão está na tarefa.
+  - G9.9.3b.1: codec r1 do `InputMessage` (`display/input_message.rs`), com 8 testes que repetem o `StructLayout_test.cpp`.
+  - AET-170 passo 1: os 8 XML de `compatconfig` da imagem de `reference.lock` (`src/core/app/activity/compat_config.lock`, `tests/fixtures/aosp-profile/compat_config.sh`), no armazém. A publicação espera o passo 3.
+  - Lib: 549 testes aprovados e 5 ignorados. Clippy limpo nas duas configurações.
+- **Pendente:**
+  - AET-170: passos 1, 2 e 3a–3d feitos. Os XML são publicados, e cena, apresentação, presenter, broker e harnesses visuais tiram a extensão da escala. Faltam o passo 4 (controles com override) e o 5 (nova captura de referência e M00), que são validação em lote. A tarefa registra a conferência do caminho não interativo para a etapa D. **O build deste branch roda o Counter em escala 1,0**, então capturas e matrizes antigas em 0,9 deixam de ser a referência.
+  - G9.9.3b.2–4: camada da janela no estado da cena, despachante e sessão.
+- **Reprodução:** `tests/fixtures/aosp-profile/compat_config.sh` e `CARGO_INCREMENTAL=0 cargo test --release --features keystore --lib`.
+
+19/12 · **AET-169 etapa C: G9.9 (janelas e display) no branch `quickcore/aet-169`** (último commit eb086568).
+
+- **Feito:**
+  - G9.9.1: `display` 1/5/41/55 (`display/display_manager.rs`), 17 respostas byte a byte.
+  - G9.9.2: `window` 4/41/73 (`display/window_manager.rs`), com sessões por processo iniciado.
+  - G9.9.3a: codecs r1 da sessão (`display/window_parcels.rs`), com `addToDisplayAsUser` e os dois `relayout` byte a byte.
+  - G9.9.4: `window_drawn()` na autoridade de atividades, com os dois `scheduleEnterAnimationComplete`.
+  - Lib: 540 testes aprovados e 5 ignorados. Clippy limpo.
+- **Descoberta:** [AET-170](../../tasks/170-configuracao-de-compatibilidade.md). A sessão não tem `etc/compatconfig`, e o r1 habilita mudanças desconhecidas. Toda mudança `@Disabled` fica ativa, e o Counter roda com escala 0,9. Os codecs tomam a escala como entrada. A correção é um build próprio, com nova captura de referência.
+- **Pendente:**
+  - G9.9.3b: dono da camada e do canal de entrada sem `system_server`, com ADR antes de implementar. As opções estão na tarefa.
+  - G9.8, G10.2 (captura com app do catálogo), G10.3, G11 e G12.
+- **Próximo:** propor o ADR do G9.9.3b. Antes, medir na referência a ordem `addToDisplay` → `setInputWindows` → `finishDrawing` e o formato `InputMessage` r1.
+
+19/12 · **AET-169 etapa C: G9 e G10.1 no branch `quickcore/aet-169`** (último commit 18b5f07c).
+
+- **Feito:**
+  - G9.1: captura de referência `20261219-160644-capture-g9` (fixada com `.keep`), na fixture `tests/fixtures/quickcore/r1-counter-captures-g9.txt`.
+  - G9.2–G9.7: codificadores de `bindApplication` e `ClientTransaction` (`activity/`), autoridade de atividades (`activity/authority.rs`) e `getContentProvider("settings")`. A reencenação dá as 13 respostas e as 7 chamadas ao app, byte a byte.
+  - G8.5: o holder do provedor de settings.
+  - G10.1: as cinco fachadas observadas (`facades.rs`), com as 9 respostas e o `onStartInputResult` byte a byte.
+  - Lib: 530 testes aprovados e 5 ignorados. Clippy limpo nas duas configurações.
+- **Pendente:**
+  - G9.8: saída do processo, com o G12.
+  - G9.9: acoplamento de janelas (`window` 4/41/73, `IWindowSession` 2/4/6/10/40, `display` 1/5/41/55, `IApplicationThread` 44).
+  - G10.2: 12 fachadas da B2 sem chamada no Counter, que precisam de captura com um app do catálogo.
+  - G10.3: ofertas pela AET-125.
+  - G11, G12.1–G12.4, G6.6/G6.7 e G7.5/G7.6.
+- **Próximo:** G9.9. Primeiro, ler o r1 de `IWindowSession.addToDisplayAsUser`/`relayout` e de `IDisplayManager.getDisplayInfo`, e o que a autoridade gráfica Rust (`subsystems/android/display`) já responde. Depois decidir com a captura o que fica com ela e o que fica com a autoridade de atividades.
+
+19/12, 23h30 · **AET-169 etapa C: G5 a G8 no branch `quickcore/aet-169`** (último commit 3c90ed15).
+
+- **Feito:**
+  - G5 parcial: `ApplicationInfo` e `PackageInfo` r1 (`package/parcel_info.rs`) e o `Bundle` de settings (`settings/bundle.rs`), byte a byte contra a captura.
+  - G6.1–G6.5: manifesto com padrões r1, estado de instalação, derivação de `ApplicationInfo`/`PackageInfo`, recursos do sistema e a autoridade de pacotes (`package/authority.rs`). Os 12 pedidos capturados recebem as 12 respostas capturadas.
+  - G7.1–G7.4: definições de `framework-res`, permissões pedidas e divididas, concessões de instalação e `checkPermission` (`permissions/`).
+  - G8.1–G8.4 e G8.6: autoridade de settings somente leitura (`settings/`), `GET_global` com `enforceSettingReadable`, tabela r1 de chaves gerada por `tests/differential/settings_tables.py` e `MemoryIntArray` criado pelo hospedeiro.
+- **Pendente:** G6.6 e G6.7 (usuários e escritor único, com G9/G12), G7.5 e G7.6 (AppOps, URI e permissões em tempo de execução), G8.5 (com o G9), G9, G10, G11 e G12. O G12.1 admite a região de settings do principal da autoridade no broker.
+- **Próximo:** G9 atividades. A captura do G5 só selecionou códigos nomeados. O G9 precisa de uma nova captura de referência com `IActivityClientController`, `IApplicationThread` 41/44/54 e `IActivityTaskManager` 17 (`AETHER_TEST_BINDER_CAPTURE`).
+- **Verificações:** só `cargo check`, clippy e testes unitários. A lib tem 520 aprovados e 5 ignorados.
+- **Módulos novos:** todos levam `expect(dead_code)` até a composição do G12.
+
+19/12, 21h00 · **AET-169 etapa C em andamento no branch `quickcore/aet-169`** (último commit df9c80b0; a `main` fica em 7ed14ac4).
+
+- **Feito:**
+  - G1, instrumentos:
+    - I-169-1 no apresentador (a6b33635);
+    - contador Binder `AETHER_BINDER_COUNT=1` e `contrato ausente`, com `tests/differential/binder_count.py` (a0692b2d);
+    - manifesto `regime.json`.
+  - G2 parcial (da291425): `aether run --regime systemserver|hybrid|quickcore`, com recusa explícita de `hybrid` e `quickcore` até o G11 e o G12.
+  - G4 (df9c80b0): `tests/differential/aidl_tables.py` e `aidl/r1-transactions.tsv`, com 1316 métodos de 15 interfaces. Os códigos do Counter resolvem para o fluxo esperado.
+- **G3:** a chamada síncrona de dentro de `answer` está em `tasks/evidencias/169/patches/g3-host-service-call.patch`. Ela entra com o primeiro consumidor (critério 1 do QGK §18).
+- **Próximo:** G5 e G6 juntos, porque o codificador de Parcelables só tem consumidor com a autoridade de pacotes.
+  - O layout r1 de `ApplicationInfo` e `ActivityInfo` já está decodificado em `src/subsystems/android/binder/host_service/launch/info.rs`. Ele serve de referência e de teste de ida e volta.
+  - O limite de parcel é 28 KiB (`MAX_PARCEL`).
+  - Os códigos a atender primeiro são os do Counter: `package` 3, 9, 20, 104, 110, 145 e 209.
+- **Verificações da C:** só `cargo check`, clippy e testes unitários. As 483 da lib e as 10 do bin passam.
+- **Reprodução das tabelas AIDL:** baixe as 15 fontes de android-15.0.0_r1 listadas no cabeçalho do TSV, com os digests, e rode `python3 -I tests/differential/aidl_tables.py <arquivos>`.
+
+19/12, 18h00 · **AET-169 etapa B concluída: arquitetura, matriz, apresentação, regimes, plano, reavaliação e validação.** Base 034c08f7.
+
+- **Documento:** [docs/architecture/quickcore.md](../architecture/quickcore.md), revisão 2. Incorpora as nove correções da revisão externa aprovada pelo mantenedor:
+  - o QuickCore compõe, e a semântica fica nos subsistemas;
+  - o Service Manager só resolve nomes;
+  - transação oneway sem PID;
+  - operações do QGK completas;
+  - resolução genérica de capacidades;
+  - dono do SettingsProvider;
+  - indisponibilidade separada de contrato não implementado;
+  - vários consumidores;
+  - manifesto do regime.
+
+  A questão aberta do ADR 085 ficou registrada como decidida: `host_service`.
+- **Evidências:**
+  - `tasks/evidencias/169/matriz_b2.py` e `matriz-b2.tsv`. Reprodução: `python3 matriz_b2.py target/differential/suites/aet-169/20261219-084249-baseline-b55 <Context.java r1>`. O `Context.java` r1 tem sha256 3142929d…; baixe-o do gitiles em android-15.0.0_r1, `core/java/android/content/Context.java`.
+  - Notas "Reavaliação pela AET-169" nas tarefas 125, 146, 148, 149, 153, 154, 156, 157 e 168.
+- **Fato novo:** o SettingsProvider roda dentro do system_server. A decisão sobre o dono de `settings` e de `content` depende de prova no início do G8, e o G9 espera por ela.
+- **Próximo:** etapa C no branch `quickcore/aet-169`, com o regime padrão SystemServer. Os grupos seguem esta ordem:
+  - G1: instrumentos, com I-169-1, o contador Binder, `contrato ausente` e o manifesto;
+  - G2: `enum Regime`;
+  - G3: transporte do `host_service`;
+  - G4 e G5: AIDL e Parcelables;
+  - G6 a G12: as autoridades.
+
+  Durante a C, só `cargo check`, clippy e testes unitários. Nenhuma bateria antes do fim da C.
+
+19/12, 15h00 · **AET-169 etapa A: inventário, dependências, estado, revisão e contratos.** Base 583ce2da.
+
+- **Concluídas:** A1–A7 e A9. Evidências em `tasks/evidencias/169/`:
+  - A2: `responsabilidades-a2.tsv`;
+  - A3: `iniciados-a3.tsv`;
+  - A4: `dependencias-a4.tsv`;
+  - A5: `revisao-a5.md`;
+  - A6: `contratos-a6.tsv`;
+  - A7: `estado-a7.tsv`;
+  - A9: `host-native-a9.md` e `dominios-a9.tsv`.
+
+  As fontes r1 baixadas ficam no scratchpad da sessão. Para reproduzir, use os arquivos gitiles citados em cada script: `services.tar.gz` d62ed5cf, `apex.tar.gz` bb449ffd, `SystemServer.java` 9c258419, `SystemServiceRegistry.java` 753ccf26 e os 15 serviços Mainline.
+- **Parciais, dependentes de instrumento (C3):**
+  - A0, cliques: corrida de fim de sessão do apresentador de auditoria (I-169-1);
+  - A8: contador Binder sob demanda.
+- **Achados que pesam na B:**
+  - 28 das 90 classes "sob demanda" têm dependentes no boot;
+  - 7 estados com dois donos em potencial;
+  - lacuna de contrato no volume de áudio (EINVAL);
+  - recusas sem contrato limpo (fs-verity com EACCES, `storaged` em laço, zygote, NetworkStats, `dropbox` antes de existir);
+  - a decisão de permissão em tempo de execução está em aberto;
+  - os recursos declarados precisam concordar com os serviços de cada regime;
+  - o PackageManager responde por 43% do boot por classe.
+- **Próximo:** etapa B (B1–B7), começando pela arquitetura e pela matriz de responsabilidades. Nenhuma implementação antes do fim da B. A implementação vai num branch dedicado.
+
+19/12, 12h00 · **AET-169 etapa A: baseline b55, auditoria das otimizações e A3.** Base 8819ac34.
+
+- **Checklists.** As 16 tarefas do Pós-M06 que só tinham texto (116, 131, 132, 134–142, 144–147) ganharam a seção Subtarefas, derivada dos próprios critérios. Ficaram 46/121 marcadas, só com evidência no arquivo (8819ac34).
+- **A0, parcial.**
+  - Tag `baseline/b55` (93032cec).
+  - Manifestos `tasks/evidencias/169/baseline-b55*.tsv` e cópia em `target/baselines/b55*`, feita por clones APFS, somente leitura e com `.keep`.
+  - Conferência: `python3 tasks/evidencias/169/baseline.py check b55`.
+  - Lote `suites/aet-169/20261219-084249-baseline-b55`, fixado, com seis aberturas (primeiro quadro em 10,9 s de mediana desde `session.prepare`).
+  - Cliques bloqueados pela corrida de fim de sessão do instrumento (I-169-1, para a C3).
+- **A1.** [otimizacoes-a1.md](../../tasks/evidencias/169/otimizacoes-a1.md): 30 itens, sendo 18 R, 6 A, 7 S e 2 D.
+- **A3.** [iniciados-a3.tsv](../../tasks/evidencias/169/iniciados-a3.tsv): 136 de 146 classes iniciadas, 7 componentes internos, 1 base abstrata e 2 desligados pelo perfil (câmera e classificador de texto).
+- **Disco.** 5,1 GiB livres de 228 GiB. `target` soma 99 GiB, dos quais 51 GiB estão em `suites`. Liberar espaço antes de lotes grandes.
+- **Próximo.** A2 e A4, com as dependências invisíveis (JNI, reflexão, Binder, callbacks, broadcasts, jobs) a partir do r1, e a A8 com a contagem Binder. A A5, a A6, a A7 e a A9 vêm em seguida. Nenhuma implementação antes do fim das etapas A e B.
+
+19/12, 08h30 · **ADR 085: QuickCore como autoridade fundamental do ambiente hospedado.** Base cbda7753.
+
+- **Decisão do mantenedor.** Cada responsabilidade do SystemServer vai para um destino: Aether (QuickCore ou subsistema), hospedeiro, sob demanda pelo QGK, ou omissão por contrato. Um dono por estado. O SystemServer original fica como referência diferencial. A produção final dispensa o original.
+- **Registro.**
+  - ADR 085 revisa o destino do ADR 077 e amplia o papel do QuickCore no QGK §3.
+  - A tarefa [AET-169](../../tasks/169-quickcore-autoridade.md) abre na fase 1 (Q1–Q7), com o `closure.tsv` da AET-116/125 e as medições da AET-168 como insumos.
+  - A categoria `exceção não capturada` foi acrescentada à lista do ADR 084.
+- **Próximo:**
+  - Q1–Q2 (mapa de responsabilidades e de estado), junto com o A1 da AET-168, que é o mesmo inventário;
+  - os itens "a ler" do A3.
+
+19/12, 08h00 · **Build 55: contratos de CPU por thread e custo do SystemServer ocioso.** Base 6fa5e3ca.
+
+- **Entregue.** `tgkill` de sinal RT sem equivalente → `EAGAIN` (o despejo SIGQUIT do ART derrubava o SystemServer) e `/proc/self/task/<tid>/stat` com CPU do hospedeiro. Unitários 478/5, clippy limpo. `host` 3/8, só pelas mesmas sete threads da AET-168.
+- **AET-168, medição A2** ([tarefa](../../tasks/168-auditoria-servicos-system-server.md)). Instrumento `tasks/evidencias/168/steady_state.py`; lotes fixados em `suites/aet-168/`.
+  - SystemServer ocioso: cerca de 2% de um núcleo e cerca de 160 wakeups/s.
+  - Atribuição: 45% vai para o `socket_writer_queue` do `libstatssocket`, que repete um atom a cada 5 ms sem `statsd`. 25% vai para a sondagem do `TetheringManager`.
+  - Proposta: destino Rust do `statsdw`, que descarta como um `statsd` sem configuração. Implementação só depois de A1 e A3.
+- **Próximo:**
+  - AET-168 A1 (inventário completo) e A3 (classificação das sete threads e dos reconectores);
+  - contagem Binder sob demanda;
+  - plano integral e implementação;
+  - E2 vivo e E6.
+
+19/12, 01h15 · **Build 54: encerramento ordenado e varredura fatal ampliada.** Base 227aadf6.
+
+- **Entregue (AET-157 E1, E3 e E5; E2, E4 e E6 parciais).**
+  - A sessão LAB direta pede `S` ao controlador.
+  - O controlador executa os passos originais do `ShutdownThread`, sem o diálogo (desvio a revisar).
+  - O `sys.powerctl` é aceito só do `system_server`.
+  - O supervisor verifica o inventário antes do Free.
+  - Gate OUT → drenagem: 223–435 ms.
+- **Causas corrigidas no caminho:**
+  - `batterystats-handler` morto no boot: JNI r1 `CpuPowerStatsCollector`, sem biblioteca nova;
+  - carregador do `PackageManagerInternal`;
+  - área `powerctl_prop`;
+  - contratos de `fchownat` e de `chmod` relativo.
+- **Achado.** A varredura do ADR 084 não lia o `managed.stderr` das sessões LAB e não conhecia `Exception in thread`. Corrigida, ela mostra sete threads do SystemServer mortas desde antes do build 52. A bateria `host` ficou 3/8 por essa categoria. Pedido do mantenedor (19/12): auditar esses serviços sem ampliar o build 54. Tarefa [AET-168](../../tasks/168-auditoria-servicos-system-server.md) aberta na fase 1.
+- **Instrumentos de entrega tardia e spawn do pool:** nenhuma ocorrência na bateria `host`. Validar no A/B do desbloqueio.
+- **Próximo:**
+  - AET-168 A1–A2 (inventário e medição), que também alimenta H2 da regressão do desbloqueio;
+  - E2 vivo no Counter visual (usuário ocioso);
+  - E6 ao vivo;
+  - M1 da mídia;
+  - I4–I6.
+- **Reprodução:** `./target/release/aether test host`. Para varrer um caso: `batch.fatal(<pasta do caso>)`, com `tests/support` no `sys.path`.
+
+19/12, 00h40 · **Build 53: consultas de escalonamento e investigação do desbloqueio.** Base 734fb794.
+
+- **Pedido do mantenedor (19/12).** Aprovados:
+  - encerramento ordenado (AET-157 e AET-148);
+  - contabilização sob demanda (AET-146);
+  - início da multimídia (AET-153 e AET-154);
+  - investigação da regressão antes de qualquer otimização.
+- **Entregue.** As syscalls 120, 121 e 270 do ART. Unitários 473/5, clippy limpo. `host` 7/8: o `parallel` falhou pela corrida conhecida do encerramento abrupto e depois passou 3/3 sozinho. Nenhuma assinatura fatal.
+- **Regressão do desbloqueio** ([AET-156](../../tasks/156-binder-jni-canonico.md#investigação-causal-1912-antes-de-qualquer-otimização-pedido-do-mantenedor)):
+  - o intervalo é bimodal nos dois builds;
+  - o modo lento é a transação do shell esperando uma thread livre do pool Binder do SystemServer;
+  - descartados: os `onUnlockedUser` dos serviços (cerca de 30 ms) e os leitores do BatteryStats (ablação X1);
+  - H1 (crescimento atrasado do pool) e H2 (trabalho do BOOT_COMPLETED para componentes que o app não usa) ficam abertas.
+  - Próximo instrumento: registro do pool Binder sob demanda.
+- **Encerramento ordenado.** Plano aprovado, com matriz, na [AET-157](../../tasks/157-qualidade-arquitetural.md#plano-aprovado-do-encerramento-ordenado-1912): o `IPowerManager.shutdown` original e o `sys.powerctl` como aviso, com verificação independente e Free pelo supervisor (E1–E8). A implementação começa no build 54.
+- **Multimídia.** A investigação está na [AET-153](../../tasks/153-mediaplayer-system-server.md#início-autorizado-e-investigação-da-multimídia-1912):
+  - o JNI de mídia só chega ao SystemServer por `AETHER_TEST_MEDIA_JNI`;
+  - o catálogo se divide em C1 (`MediaPlayer`, `Ringtone`) e C2 (`MediaCodec` e `AudioTrack` via Media3);
+  - o Fossify Music Player usa C2.
+- **Próximo:**
+  - E1–E8 do encerramento;
+  - M1 do JNI de mídia por papel;
+  - registro do pool Binder;
+  - I4–I6.
+
+18/12, 23h55 · **Build 52 (AET-156, I2b): SystemServer canônico validado.** Base bc6bcf2e.
+
+- **SystemServer.** O launcher roda o `AndroidRuntime::startReg` original. Os natives hospedados de `Process` e `Debug.getGpuTotalUsageKb` são registrados depois. O `libandroid_servers` foi religado sem as 48 cópias (lock `audio-policy-canonical-jni.lock`, aced254d…).
+- **Contratos Linux novos, genéricos:**
+  - `NETLINK_KOBJECT_UEVENT` responde `EAFNOSUPPORT`;
+  - `kill` entre workers que não são apps responde `EPERM`;
+  - `/proc/config.gz` existe para o `system_server`.
+- **Matriz.**
+  - Oráculo: saída 0.
+  - Biblioteca: 471 aprovados e 5 ignorados. Clippy sem avisos.
+  - `host`: 8/8 em 3 baterias com a varredura fatal.
+  - M06 com janela: 16/16.
+  - Os detalhes estão na [AET-156](../../tasks/156-binder-jni-canonico.md#matriz-do-build-52).
+- **ADR 084 (mantenedor).** Uma falha fatal nos logs reprova o caso positivo, e o executor de lotes agora aplica isso. A série anterior aprovava um `reset-restored` com abort mascarado pelo SIGTERM.
+- **A/B contra o build 50 (10 + 10).**
+  - `InitBeforeStartServices` caiu 252 ms, e o app ocupa 15 MiB a menos.
+  - Há uma **regressão aberta** de cerca de +380 ms na mediana entre o desbloqueio e o despacho: as respostas Binder do SystemServer ao shell ficam mais lentas.
+  - Próximo instrumento: perfil por thread nessa janela.
+- **Oportunidades registradas fora do escopo:**
+  - Gate OUT, drenagem e Free da sessão na AET-157 (com a AET-148);
+  - contabilização de memória e gráficos pelas autoridades existentes na AET-146.
+- **Próximo:**
+  - atribuir a regressão do desbloqueio;
+  - I4–I6;
+  - bateria de APKs externos (vencida);
+  - Fossify Calculator até Perfect.
+
+18/12, 22h · **Build 51 (AET-156, lote B) validado sem janela, restrito aos processos de app.** Base d3f62a77.
+
+- Nativos de produção em `src/subsystems/android/runtime/native/` e `android::runtime::{Role, integrações}`.
+- Bateria `aether test host`:
+  - a primeira deu 3/8, com três causas independentes;
+  - **causa 1:** a ponte `binderFrameworkEnv` faltava para os `libandroid_servers` fixados. Ela agora repassa ao `AndroidRuntime::getJNIEnv()`;
+  - **causa 2:** o instalador não carrega o `libandroid_runtime`. Ele volta ao pool autocontido;
+  - **causa 3:** dois donos no SystemServer, com `InputWindowHandle` e `fid == null`. O SystemServer volta às bibliotecas do build 50 até o I2b;
+  - o bundle do `sandbox` não clonava `target/android-runtime`, o que foi corrigido;
+  - depois disso: **8/8** em `suites/m05/20261218-220507-dec36b8d31`, fixado;
+  - biblioteca 468/0/5, clippy aprovado.
+- `single_owner.py` agora fecha imports por papel, com controle negativo. Resultados:
+  - `app` e `visual_app`: 0 duplicados e 0 imports pendentes;
+  - SystemServer: igual ao build 50.
+- **Mudança de plano:** o SystemServer canônico depende do I2b. A queda de mídia da AET-153 no SystemServer continua aberta até lá.
+- Pendentes do lote B, com o Mac ocioso:
+  - `aether test m06 --only v6-public --only v6-temporary --only v6-buffer --only v6-focus`;
+  - `media`;
+  - calculadora;
+  - A/B contra `target/ab/aether-b50`.
+- Próximo: I2b, com religação dos `libandroid_servers*` sem as cópias e retirada da ponte, e o SystemServer canônico. Depois, AET-157 fase 1.
+- Tarefas novas da mesma tarde:
+  - AET-157, qualidade arquitetural, com os ADRs 082 e 083 e coordenação com a AET-165 do branch do Studio;
+  - o branch do Studio reserva AET-160 a 167.
+
+18/12, 20h · **AET-156: fase 1 refeita sobre a arquitetura real** (pedido do mantenedor). Base 540a16aa.
+
+- Leituras integrais: RULES, QGK, arquitetura, proposta e migração, AET-125, 130 e 148, ADRs 001, 002, 007, 008, 039, 077, 079 e 080.
+- Achados:
+  - a composição de produção dos workers vive em `tests/differential/m03.rs`, incluído por `src/hosted.rs` sob `allow(dead_code)`;
+  - o SystemServer público é o modo de prova `server-bootstrap`, ligado por 13 variáveis `AETHER_TEST_*`;
+  - seis variantes compiladas do JNI de Binder, mais um órfão (`libaether_visual_server.so`).
+- Regras permanentes no [ADR 081](../decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
+- Proposta da estrutura `android::runtime::{profile, artifacts}`:
+  - `bootstrap` não é criado, porque a composição já pertence a `core/app`;
+  - `jni/` não é criado em Rust, porque o estado JNI é do código convidado.
+- **Decisão do mantenedor:** os nativos de produção ficam em `src/subsystems/android/runtime/native/`, junto do dono.
+- Trabalho em andamento fora de commit: `register_runtime.cpp`, modos `runtime-*` do `build-queue.sh` e o guarda em `register_assets.cpp`. As linhas do `art-images.tsv` estão no rascunho da sessão.
+- Próximo: lote A (verificador de dono único, inventário de mapas, medidas de base e remoção do órfão). Ele não depende da decisão.
+
+18/12, 18h40 · **Build 50 e nova decisão do mantenedor ([ADR 080](../decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo)):** uma implementação canônica de JNI do framework por processo, a do `libandroid_runtime` original. Frente nova: [AET-156](../../tasks/156-binder-jni-canonico.md), em fase 1.
+
+- **Inventário:** Binder e Parcel, MessageQueue, AssetManager e ClassLoaderFactory são cópias exportadas que coexistem com o original. Debug, FileObserver e a política do HWUI são cópias internas. Os substitutos de `libandroid_servers` e `libalarm_jni` vêm depois.
+- **Build 50:** sexta fixture `media` (AET-153 P3). No app, o `libmedia_jni` não existe no perfil.
+- **Próximo:**
+  1. Concluir a fase 1 da AET-156: registros por classe em execução, custo do `libandroid_runtime` nas provas da M03 e `startReg` contra o registro seletivo.
+  2. Plano final e I0 (verificador e linha de base).
+  3. AET-154: janelas secundárias da calculadora, só leitura, em paralelo.
+
+18/12, 18h10 · **[AET-153](../../tasks/153-mediaplayer-system-server.md#investigação-18122026-só-leitura), investigação concluída.** O gatilho foi o carregador do Mac, ligado às 16:25:23 (`pmset`). O `Notifier` toca o som de carga pela `BackgroundThread`, passando por `Ringtone` e `MediaPlayer`. Hipótese principal (H4): o `libmedia_jni` liga `parcelForJavaObject` à cópia do `libandroid_runtime` fixado, cujos offsets nunca foram inicializados, porque o Aether registra `Parcel` e `Binder` a partir da própria cópia compilada. Se for isso, apps de mídia também caem. Plano P1–P5 na tarefa. **Próximo:** P1 e P3 (instrumento `dladdr` e fixture `media`), depois P2 (gatilho de carregador em auditoria).
+
+**AET-154:** o arquivo da Uptodown era a própria loja e foi descartado. O Fossify Music Player 1.8.6 veio da F-Droid, com o mesmo assinante da calculadora. A variante do AOSP Music fica com o mantenedor: a da imagem é um stub.
+
+18/12, 17h40 · **Decisão do mantenedor:** a AET-152 fica pausada com o resultado do build 49. I2 de digitação, I4, C3–C6 e a proposta C12 passam para a [AET-155](../../tasks/155-latencia-continua.md), futura. Frentes ativas: [AET-153](../../tasks/153-mediaplayer-system-server.md) (MediaPlayer, com AOSP Music e Fossify Music Player), o catálogo da AET-154 (calculadora até Perfect) e as demais otimizações do Pós-M06. As próximas ações do build 49 listadas abaixo ficam substituídas por estas.
+
+18/12, 17h20 · **Nova frente paralela: [AET-154](../../tasks/154-catalogo-de-compatibilidade.md)**, um catálogo de 20 apps reais.
+
+- **Escopo:** não é critério de saída do Pós-M06 e não antecipa o M07.
+- **Regras:** um app novo a cada três builds, sem exceções por app.
+- **Prioridade:** Fossify Calculator até Perfect (janelas secundárias e `packages.xml`), depois Fossify Notes, AOSP Music e OpenCalc. A fixture de `MediaPlayer` acompanha a AET-153.
+- **Alternância:** as otimizações estruturais (AET-152) continuam junto.
+
+18/12, 17h05 · **Build 49** ([AET-152](../../tasks/152-latencia-de-interacao.md#build-49--lote-1-apresentação)): C11 adotado, com vsync da layer desligado em janela e religado em tela cheia. O toque até a tela caiu de 91 para 44,5 ms na mediana, e a parte do Aether para 36,6 ms. O C2a (devolver o buffer na conclusão da cópia da GPU) foi medido sem ganho e revertido.
+
+**I3:** o ART não domina. O app espera o contrato de dois quadros do Android, com o clique postado depois do quadro do estado pressionado.
+
+**Validação:** matriz 49a 52/52, com a subsequência da calculadora repetida depois de uma perda de foco causada pelo uso do Mac. Auditorias 11/11. Cliques padrão 4/4.
+
+**Achado:** [AET-153](../../tasks/153-mediaplayer-system-server.md), queda esporádica do SystemServer em `MediaPlayer.native_setup`.
+
+**Próximas ações:**
+
+1. I2 de digitação no Input Probe.
+2. I4 (atrace) para a cauda de cerca de 36 ms no p95 de `onDraw` → SF.
+3. C6 (`CAMetalDisplayLink`) para a cauda do macOS.
+4. C4 e C5 para a injeção.
+5. Proposta ao mantenedor, sem implementar:
+   - um período de vsync do convidado menor que o do painel encurtaria os dois quadros do app, de cerca de 25 ms;
+   - isso muda a taxa reportada aos apps e o custo de CPU.
+6. Bateria de APKs externos entre os builds 50 e 52.
+
+18/12, 16h15 · **Build 48, instrumentos da [AET-152](../../tasks/152-latencia-de-interacao.md#decomposição-medida-build-48-cliques)** (só na auditoria). I1 e I2 de cliques prontos: linha do tempo única com calibração interpolada, N cliques com intervalos aleatórios, linhas `timing` do SF e `timeline.py`.
+
+**Medido em 160 cliques:**
+
+- **Total mediano:** 106 ms.
+- **Parte do Aether:** 57 ms.
+- **App, da injeção ao enfileiramento:** 46 ms. Composição:
+  - clique postado atrás do quadro em curso, cerca de 14 ms;
+  - vsync, cerca de 11 ms;
+  - desenho com contrapressão, cerca de 20 ms.
+- **macOS do `commit` à apresentação:** 32 ou 49 ms, conforme o estado do sistema.
+- **SystemServer:** 3 a 4 ms.
+- **Relay, Binder e socket:** menos de 0,5 ms (C10 refutado).
+
+**A/B intercalado:** `displaySyncEnabled = false` leva o macOS a cerca de 10 ms na mediana e o total a 56–60 ms. A contagem de drawables não tem efeito.
+
+**Retenção:** os lotes brutos da linha de base saíram pela retenção global antes do `.keep`, mas os pontos estão em `b48/clicks.json`. Fixar cada lote de medida assim que ele terminar.
+
+**Próximas ações:**
+
+1. I2 de digitação no Input Probe.
+2. I3: perfil do app e do SystemServer, para separar ART, Skia e espera.
+3. I4: atrace.
+4. Plano do lote:
+   - C11: sem vsync em janela, com vsync em tela cheia;
+   - C2: liberar na conclusão da GPU, com duas remessas;
+   - C4 e C5;
+   - C3.
+
+18/12, 15h48 · Base 9460779 (build 47 e a bateria estática b47 enviados). O mantenedor corrigiu o escopo: as taxas de 30, 60 e 120 fps são só referências, e o seletor de taxa (build 48) foi revertido antes do commit. Nova tarefa, a [AET-152](../../tasks/152-latencia-de-interacao.md):
+
+- latência interna abaixo de 16 ms, de preferência abaixo de 8;
+- perfil separado de ART, InputManager, Binder, SurfaceFlinger e Metal;
+- cliques e digitação com mediana, p95 e p99;
+- a pesquisa do mantenedor integrada ao plano (C1 a C9).
+
+O histórico não tem medida de 30 a 60 ms: a fonte foi perguntada ao mantenedor.
+
+**Próximas ações:**
+
+1. I1: linha do tempo única. O `CLOCK_MONOTONIC` do convidado é o do host, e só o apresentador precisa de calibração.
+2. I2: carga estatística de cliques e digitação, com linha de base no build 47.
+3. I3: perfil amostrado do app e do SystemServer.
+4. I4: ponte de atrace no diagnóstico.
+5. Só então os candidatos, como um lote.
+
+18/12, 15h34 · Base a80680f (build 46 enviado). **Build 47** ([AET-143](../../tasks/143-quadros.md#resultado-do-build-47)): o `previous` passa a ser liberado na trava do sucessor. Clique de 84 a 98 ms em 8 de 8 medidas, com a parte do Aether em 52 a 65 ms. Matriz 47a 52/52 e auditorias 11/11.
+
+**Pedido do mantenedor (18/12):** metas por taxa de quadros (30, 60 e 120 fps), registradas na AET-143. A meta de 30 fps está cumprida.
+
+**Próximas ações:**
+
+1. Taxa do convidado configurável (30, 60 ou 120 Hz) e medição por condição.
+2. Etapa do macOS de 2 para 1 período e vazão de 60 fps.
+3. Frente estrutural do ART, para o app caber no orçamento.
+4. Observações abertas da AET-151.
+5. Bateria de APKs externos a partir do build 47 (até o 49).
+
+18/12, 14h26 · Base 1bdb49f (build 45 enviado). **Build 46** ([AET-143](../../tasks/143-quadros.md#resultado-do-build-46)): travar o mais recente com `onReleaseBuffer`. Matriz 46a 52/52 e auditorias 11/11. O clique sem quadros em fluxo caiu para 102–107 ms. Com quadros em fluxo continua em 188–202 ms. Causa medida: o BBQ fica com `previous` e o quadro em voo adquiridos (`max_acquired = 1`), então os quadros novos esperam na fila FIFO do BBQ.
+
+**Próximas ações:**
+
+1. Build 47: liberar o `previous` na trava do sucessor (`onReleaseBuffer`, NO_FENCE e `INVALID_ID` nas estatísticas), como o `releasePendingBuffer` do AOSP em `postComposition`. Repetir o protocolo de cliques e a matriz.
+2. Só depois, se ainda for preciso, duas remessas em voo.
+3. Observações abertas da AET-151.
+4. Bateria de APKs externos entre os builds 47 e 49.
+
+Lotes fixados com `.keep`: m06 `20261218-171435-15e6009121` e `-171358-326f00eb6f` (auditorias), além dos quatro aet118 de cliques.
+
+18/12, 13h35 · Base 60be23b (build 44 em 12fc0ed e a bateria estática b44 enviados). **Build 45** na árvore: `outside` por janela (AET-150), [AET-151](../../tasks/151-leitura-antecipada-classpath.md) encerrada sem ganho (código retirado) e análise da latência do clique pedida pelo mantenedor ([AET-137](../../tasks/137-gestos.md#clique-até-a-tela-no-build-45--18122026)). Matriz 45a 52/52, auditorias 11/11, repetição seletiva 11/11.
+
+**Clique.** Leva de 182 a 198 ms até a tela. Cerca de 150 ms são fila FIFO esvaziada a 30 quadros por segundo: um quadro em voo até o recibo de apresentação, que chega uns 32 ms depois do commit. O plano está na [AET-143](../../tasks/143-quadros.md#próximo-lote--vazão-do-apresentador-e-latência-do-clique-18122026).
+
+**Regra do mantenedor (18/12, 13h):** depois da análise do clique, voltar às otimizações. A correção da vazão do apresentador é a próxima otimização, a de maior efeito visível.
+
+Lições do dia:
+
+- Fixar com `.keep` os lotes de medição antes de rodar a matriz, porque a retenção de 10 lotes recolheu os lotes do build 44 (os dados derivados estavam commitados).
+- Sessões avulsas pelo executor, nunca `aether run` direto na raiz.
+
+**Próximas ações:**
+
+1. Lote da AET-143, item 1: duas remessas em voo, com o instrumento de cliques antes e depois.
+2. Observações em aberto da AET-151: pageins das APEX e chamadas Mach.
+3. Bateria de APKs externos entre os builds 47 e 49.
+
+18/12, 12h08 · Base dfe2ec6 (builds 42 e 43 commitados e enviados). **Build 44 da [AET-150](../../tasks/150-camada-linux.md#resultado-do-build-44) concluído**, a primeira otimização da camada Linux depois da calculadora, conforme a regra do mantenedor. Busca binária em `AddressSpace::mapping_at` e `remove` por janela. Equivalência pseudoaleatória contra a varredura linear e controles negativos. Matriz 44a 52/52 e auditorias 11/11.
+
+- Medição intercalada ABBA com [interleave.py](../../tasks/evidencias/150/interleave.py): binário `mem43` (memória do dfe2ec6) contra `mem44`, mesma versão. Lote limpo `aet118/20261218-145910-62e129e4f5`, com StartServices de 4926 para 4127 ms e abertura de 9299 para 8216 ms nas medianas, e p95 menor.
+- Perfil: `accessible` de 7,3% para 0,1% e categoria aether-memory de 9,6% para 1,1%.
+- Instrumentos corrigidos: `services_tree.py` (etapa interna sem fechamento), `guest_profile.py` (cópia somente leitura do objcopy) e `interleave.py` (um caso por coorte, porque o executor roda a coorte em paralelo e o bloqueio exclusivo recusa a segunda abertura).
+- Sono do host: o Mac em bateria entra em sono ocioso. As medições longas rodam sob `caffeinate -di`. O relatório exclui sessões com sono, quando o BOOTTIME do convidado passa da duração monotônica do caso.
+
+**Próximas ações:**
+
+1. Bateria estática de APKs externos neste build (`tasks/evidencias/118/external_battery.sh`).
+2. `AddressSpace::outside`, ainda linear (0,4%).
+3. Investigação das frentes estruturais do ART (vdex, imagem de boot e Nterp sob o heap alto), maiores do perfil: interpretador 23,7%, abertura de DEX 13% (`adler32_simd_` cerca de 12%) e verificação 7,9%.
+4. Pendências da AET-149: janelas secundárias e rótulo real.
+
+Reprodução:
+
+```
+python3 -I tasks/evidencias/150/interleave.py run 10 mem43=<bin> mem44=<bin>
+python3 -I tasks/evidencias/150/interleave.py profile 9 mem43=<bin> mem44=<bin>
+python3 -I tasks/evidencias/150/interleave.py report <lote>...
+```
+
+18/12, 10h50 · Base ddd54b3, builds 42 e 43 na árvore, sem commit. **Calculadora com bateria funcional** ([build 42](../../tasks/149-confinamento-hospedado.md#build-42--roteiro-funcional-genérico)): entrada 7 + 8 = 15, segunda sessão 9 × 8 = 72, histórico persistido e conferido por inspeção somente leitura. Peças novas: índice WAL do SQLite do próprio app (`*-shm`) mapeado de forma compartilhada, reaproveitando a concessão do índice de recuperação (descriptors/volume/recovery.rs, `IndexPin`), e o passo `match` por digest de pixels no instrumento, porque o OCR preciso do Vision falha no host. [Build 43](../../tasks/149-confinamento-hospedado.md#build-43--lista-de-aplicativos): `aether list apps [--json]`, pedido do mantenedor. O Studio não mostra a calculadora porque lê só `verified.lock`. A troca pela lista fica no branch `interfaces/studio`. Lacunas registradas: janelas secundárias (diálogos) não são compostas pelo apresentador, launchers `.app` no M09. Disco: o host encheu às 10h27. Foram removidas as sessões avulsas não citadas e as saídas antigas de build script (17 GiB livres). Matriz 43a: 52/52, e auditorias 11/11 (confinamento entre 11,2 e 14,0 ms, acima da 41a, em observação). Commit e push dos builds 42 e 43. Próximo: a volta às otimizações (o SystemServer leva de 5,1 a 5,5 s em StartServices, com StartPackageManagerService de 1,35 a 1,5 s e InitBeforeStartServices de cerca de 1 s nas sessões da calculadora). Bateria estática de APKs externos: próxima entre os builds 44 e 46.
+
+18/12, 09h10 · Base ddd54b3 (builds 39, 40 e 41 commitados e enviados: bf438e7, 431837a e ddd54b3). Build 42 em andamento, sem commit. Feitos: roteiro funcional genérico (app_script.swift, AETHER_APP_SCRIPT no Core, validação em hosted.py e session.py) e F_SETLKW sem conflito. A calculadora já **digita e calcula** 7 + 8 = 15 no worker confinado. Em andamento: JNI de SQLite no worker visual (register_thread_pool.cpp, binário 13ed7ff1…), para a persistência do histórico. **Bloqueio:** a tela bloqueou às 09:03, e as sessões com janela param no primeiro quadro. Ao desbloquear: repetir `AETHER_APP_SCRIPT=$PWD/tasks/evidencias/118/calculator-input.script target/release/aether run org.fossify.math -l --hold 120` e depois `calculator-reopen.script`, com o build `--features counter-audit`. Em seguida, matriz 42a e auditorias, commit e push. O binário anterior do worker visual (b8a2d907) está no scratchpad da sessão. O volume instalado da calculadora pode ter sessões revogadas sob bloqueio (ver a hipótese do settings_secure na 41a). Enquanto isso, frentes independentes do Pós-M06 sem janela.
+
+18/12, 09h · Base 8e5b51d, builds 39–41 na mesma árvore, sem commit (instantâneos em refs/aether/wip-b39 e wip-b40). **A calculadora abriu** no build 41 (tela desbloqueada às 08h): janela do APK, primeiro quadro em 115 ms, teclado completo, fechamento limpo ([build 41](../../tasks/149-confinamento-hospedado.md#build-41--calculadora)). Peças: coluna targetSdkVersion no registro (admission.rs, catalog::admit, install_receipt::consume, zygote::probe e session.py), `INIT_ENVIRON` do init.environ.rc da imagem API 35 no perfil do SystemServer (m03.rs), mkdirat sob armazenamento externo ausente com ENOENT e `/` com EEXIST (descriptors/volume.rs::external_storage) e cadeia de instalação até 16 MiB. Matriz 41a: 45/49. Passaram v6, lease, volume-off, isolation-pair e calculator. Falharam lib-native e lib-keystore, porque o teste ignorado do catálogo percorria a calculadora (corrigido: só fixtures), e native-counter e isolation, com "SettingsProvider changed secure settings". Essas duas foram a primeira sessão de cada volume depois das sessões revogadas sob bloqueio na 40a, e a sessão seguinte do mesmo volume passou. A causa não está nomeada. A recusa agora cita os nomes das linhas alteradas (user_settings::changed_names, nunca valores). A experiência com e sem INIT_ENVIRON passou nas duas. Repetição seletiva 41b: lib-native, lib-keystore, fmt, clippy, native-counter, isolation, isolation-pair e calculator. Depois, commits separados 39/40/41 e o [build 42](../../tasks/149-confinamento-hospedado.md#build-42--roteiro-funcional-genérico-plano) (roteiro funcional genérico no apresentador instrumentado, bateria funcional da calculadora). Em seguida, volta às otimizações do Pós-M06.
+
+18/12 · Base 8e5b51d. Build 39 da AET-149 implementado, sem commit: artd confinado (app_worker::hosted_base, artd.rs::confinement, Profile::open_entry e transient_entries, raiz com O_SEARCH no m03), auditoria de confinamento do artd e diagnóstico de tela bloqueada (android_window.swift, diagnostics.rs, batch.py, isolation.py). **Bloqueio ambiental:** a tela do Mac está bloqueada desde 01:46:13, e toda sessão com janela revoga a prévia. Matriz 39a, primeira passada (02:08–02:12): 39/45, e os seis restantes são as sessões com janela, todas com `screen_locked=1`. O lote passou a classificá-las como BLOCKED, seguindo as linhas `evidência` e o stderr da CLI. Antes do commit, repetir com a tela desbloqueada as sessões com janela (native-counter, v6, lease, volume-off, isolation e isolation-pair) e as auditorias. Reproduzir: CARGO_INCREMENTAL=0 sh tasks/evidencias/148/matrix.sh <tsv> 39a e audit.sh sobre os lotes v6 e nativo. [Plano do build 40](../../tasks/149-confinamento-hospedado.md#build-40--admissão-genérica) (admissão genérica: registro apps.lock, `AdmittedApp` no lugar de `VisualFixture`, perfil da AET-062). A implementação começa na mesma árvore e entra no mesmo lote de validação quando a tela for desbloqueada. Os commits separam os dois builds.
+
+18/12 · Base 2ee5d5c. [Build 38](../../tasks/149-confinamento-hospedado.md#resultado-do-build-38) concluído. O código nativo do APK roda no worker confinado. A sonda dev.aether.probes.isolation devolve `hosts=-2 users=-2 null=0 socket=-13 connect=-13 parent=-1 data=ok darwin=refused`, sozinha e ao lado do counter. Peças: volume com escopo de app (descriptors/volume.rs::grant_app_data, Credentials e Scope), EACCES de inet para app, getppid, kill de app, /dev/null virtual e recusa do código de pacote com SVC estrangeiro em thread_pointer::inspect_fixed_code. Matriz 38a 44/44, auditorias 11/11, admissão nativa de 95 a 166 µs. As cópias anteriores dos JNI, da360e20 e b367f6eb, ficaram no scratchpad da sessão e não são mais necessárias. Próximo: bateria estática da calculadora (devida desde o 35). Depois, o build 39 com o artd confinado: o artd recebe hoje o volume inteiro em modo apk_reader (artd.rs, AETHER_TEST_ARTD_DATA) e não executa dex2oat, então o perfil SBPL lê os artefatos verificados e o APK publicado, sem escrita. Em seguida, o build 40 com a admissão genérica (VisualFixture aparece em 23 arquivos e o principal VisualProbe fixa UID 10009 e c9) e o build 41 com a calculadora. Intermitência anotada: com duas sessões simultâneas, uma validação de áudio recebeu um `screen_state=on` a menos sob contenção. Reproduzir: python3 tasks/evidencias/149/isolation.py target/release/aether [--with counter].
+
+18/12 · Base 08efe78. [Build 37](../../tasks/149-confinamento-hospedado.md#resultado-do-build-37). Identidade visual vinda do registro do Core, com seletores 5 e 9 e quadros de pacote e launcher em catalog.rs::Entry::identity e managed.rs. HeadlessServer e InstallActivityProbe ficaram genéricos, e a tag do Zygote é derivada de signed.lock. Novos pinos de DEX em build-direct.sh e m03.rs. Matriz 37a 41/42, com volume-off revogado uma vez e aprovado 3/3 isolado (intermitência de janela aberta, grupo do 35a). Auditorias 11/11. Próximo: build 38, com o quinto APK dev.aether.probes.isolation já gerado e assinado (unsigned e0aff93a…, signed 291ce375…, assinante a038bf7f…, autoridade em .git/aether-visual-isolation-authority-v1, APK em target/differential/visual-probes/ref-m05-close4). Falta acrescentar as linhas em sha256.lock, signed.lock e verified.lock, a variante VisualFixture::Isolation (readiness.rs tem match exaustivo) e os casos visual-install para a quinta fixture. Depois, provar o carregamento de .so do APK hospedado e os controles do convidado com o resultado `isolation:` no log do app. Matrizes com CARGO_INCREMENTAL=0. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 36
+
+17/12 · Base f7aedea. [Build 36](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36). Worker visual confinado em produção pelo perfil do Core (platforms/macos/confinement.rs, app_worker.rs::profile, m03::child). Matriz 41/42 com formatação repetida e aprovada, CLI 7dbcc98411 3/3, nativo d766902eef, 11,8 a 14,8 ms por abertura. Próximo: build 37 da AET-149, com controles negativos originados no código nativo de um APK de teste próprio (open externo, symlink, connect, fork e svc direto), repetidos com dois apps e duas sessões. Depois, artd e dex2oat (38), admissão genérica (39) e calculadora (40). Estreitar a leitura de target ao conjunto observado quando os controles do convidado existirem. Bateria estática da calculadora entre os builds 38 e 40. Aberto: causa da configuração recusada na 35b. Matrizes com CARGO_INCREMENTAL=0. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 35
+
+17/12 · Base 3903033. [Build 35](../../tasks/148-sessao-rust.md#resultado-do-build-35). packages.list conferido pelo Core, apresentador tolerante a janela coberta, recusa nomeada das configurações do usuário. Matriz final 41/42 com formatação repetida e aprovada, CLI 82a0706ff7 3/3, nativo d6a3bc95a7. Nova frente aprovada pelo mantenedor: [AET-149](../../tasks/149-confinamento-hospedado.md), confinamento genérico do worker hospedado antes de qualquer APK de terceiros ([ADR 079](../decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros), [levantamento](isolamento-hospedado.md)). Próximo: build 36, com inventário das concessões pelo errno da camada Linux, módulo de plataforma com sandbox_init e perfil SBPL composto pelo Core, aplicação antes do linker, falha fechada e custo de abertura medido com e sem o perfil. A bateria estática da calculadora volta entre os builds 38 e 40. Aberto: causa da configuração recusada na 35b. Rodar matrizes com CARGO_INCREMENTAL=0. Espaço livre em torno de 3 GiB. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 34
+
+17/12 · Base 44ff8a4. [Build 34](../../tasks/148-sessao-rust.md#resultado-do-build-34). A instalação hospedada recebe o registro do Core e não executa mais apksigner no adaptador. Matriz 42/42, CLI 15df253a7f 3/3, nativo 3ffde3a150. Lotes anteriores saem pela retenção de dez. Os números ficam em tasks/evidencias/148. Espaço livre em torno de 4 GiB, target/debug cresce com o watch do mantenedor. Próximo lote AET-148: com o nome do pacote e a verificação no Core, mapear o restante da instalação no adaptador, complete_installer e as expectativas de PackageManager em session.py:1955 e 2094, e a supervisão de setup em supervise_setup. Avaliar qual etapa pode migrar para Rust sem perder o oráculo LAB. Preservar o controle negativo do WAL. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 33
+
+17/12 · Base 42077bf. [Build 33](../../tasks/148-sessao-rust.md#resultado-do-build-33). Preparo e abertura hospedados usam o pacote fixado do registro do Core. Matriz 42/42 na primeira execução, CLI 68277ffb00 3/3, nativo b37746f98a. Roteiros versionados em tasks/evidencias/148/matrix.sh e audit.sh. O watch de M05 do mantenedor reage a alterações e compila em paralelo, sem remover caches durante sua execução. Próximo lote AET-148: a instalação inicial ainda verifica o APK em Python com apksigner em verify_activity e deriva o pacote. Mapear catalog.rs::Entry::resolve, visual.rs e o caminho de instalação para que o Core envie o registro também na instalação, com recuperação interrompida, sem antecipar a publicação do catálogo antes do commit do PackageInstaller. Preservar LAB e o controle negativo do WAL. Oito diretórios órfãos do build 32 seguem em target/differential. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 32
+
+17/12 · Base f66714c. [Build 32](../../tasks/148-sessao-rust.md#resultado-do-build-32). O Core emite o canal de installd e consome ICE1 e APP1, sem transcrição pelo adaptador. Mudanças só de ctime sem autor identificado levaram à verificação por identidade estrita e conteúdo integral no preparo e no manifesto. Em falha o Core registra session.core.collected e a coleta do lote move a sessão. Repetição integral 42/42, CLI 04d15c1110 3/3, nativo 8d9d73e7da, concorrência e sem logs aprovados. CLI padrão restaurada. Próximo lote AET-148 com AET-141 e AET-138. Mapear installed_package em session.py:2357 e seus usos em 472, 1955, 2094 e 2941, read_catalog e prepared_catalog contra catalog.rs::Entry::send, para que o pacote venha só do registro do Core fora do LAB. Incluir recuperação interrompida e a sequência de instalação antes de mover a responsabilidade. Preservar LAB e o controle negativo do WAL. Avaliar a remoção dos oito diretórios órfãos de target/differential após registrar seus identificadores. Conferir espaço antes de compilar. M06/M05/M00 integrais apenas no encerramento.
+
+## Histórico do build 31
+
+17/12 · Base 3ed0ca0. [Build 31](../../tasks/148-sessao-rust.md#resultado-do-build-31). A CLI mantém a trava do volume em Rust até a coleta. Repetição db42dfba65 aprovada, PTY e concorrência conferidos. Usar o executor também nas provas avulsas e manter dez lotes concluídos no total. Referências privadas em target/differential/references/m05. Próximo passo em AET-148 com AET-141 e AET-138 é mapear InstallReceipt, installed_package e o catálogo Rust, incluindo recuperação interrompida, antes de mover a responsabilidade de instalação. Preservar LAB e o controle negativo do WAL. Demais frentes e encerramento continuam pendentes.
+
+## Histórico do build 30
 
 17/12 · Base fda30d2. [Build 30](../../tasks/141-reuso.md#resultado-do-build-30). Omissão dos quatro DEX de laboratório confirmada em 17 publicações. CLI e5de2a9b87 e nativa 935e2dbd aprovadas, PTY ao vivo, CLI padrão restaurada. Preservar libGLES e reaberturas de JAR. Abertura instalada lenta, PM terminou antes das recusas WAL esperadas. Próximo lote AET-148 com AET-141 e AET-138. Investigar posse do lock do volume em tools/android_session/session.py:3517, visual.rs::reserve, activity.rs::session e admissão do cache. Evitar lacuna entre resolução e escrita, preservar exclusão de clientes antigos, encerramento e controle LAB. Revisar critérios do WAL sem promover a concessão instalada antecipadamente. Conferir espaço antes de compilar. Acompanhar Binder 48727d3d, áudio d3dc6c12f0 e apresentação 8678b4e4. M06/M05/M00 integrais apenas no encerramento.
 

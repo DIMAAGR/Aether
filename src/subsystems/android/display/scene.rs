@@ -5,11 +5,35 @@ use std::collections::BTreeMap;
 pub(super) const HIDDEN: u32 = 4;
 const OPAQUE: u32 = 0x400;
 pub(super) const NO_COLOR_FILL: u32 = 0x4000;
-const BUFFER_STATE: u32 = 0x40000;
+pub(super) const BUFFER_STATE: u32 = 0x40000;
 pub(super) const CONTAINER: u32 = 0x80000;
 const EFFECT: u32 = 0x20000;
 const TYPE_MASK: u32 = 0xf0000;
 const MAX_LAYERS: usize = 4096;
+
+/// The r1 factor whose inverse a WindowInfo carries: 1 without scaling.
+/// Dividing by it is exact where multiplying by the inverse is not.
+pub(super) fn compat_factor(inverse: f32) -> Option<f32> {
+    if inverse == 1. {
+        return Some(1.);
+    }
+    super::compatibility::SCALES
+        .iter()
+        .map(|&(_, factor)| factor)
+        .find(|factor| 1. / factor == inverse)
+}
+
+/// The display as an app sees it at the `inverse` scale of its WindowInfo:
+/// 1 without compatibility scaling, or the inverse of an r1 factor. The
+/// rounding is r1's, half up (1080×2400 at 1/0.9 is 1200×2667).
+pub(super) fn app_extent(display: super::DisplayConfiguration, inverse: f32) -> Option<[i32; 2]> {
+    compat_factor(inverse).map(|_| {
+        [
+            (display.width as f32 * inverse).round() as i32,
+            (display.height as f32 * inverse).round() as i32,
+        ]
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct LayerId(i32);
@@ -38,11 +62,25 @@ pub(super) enum Error {
     Capacity,
 }
 
+/// Mirrors the existing modal mapping limit in frame_reader.h.
+pub(super) const MAX_MODAL_BYTES: i64 = 12_801_600;
+
+/// Projected only by the in-process window owner. A remote WindowInfo
+/// cannot designate another layer as the backing image of a dialog.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Dialog {
+    pub(super) base: LayerId,
+    pub(super) origin: [i32; 2],
+    pub(super) frame_origin: [i32; 2],
+    pub(super) dim: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Channel {
     pub(super) flags: i32,
     pub(super) extent: [i32; 2],
     pub(super) panel: bool,
+    pub(super) dialog: Option<Dialog>,
     pub(super) package: String,
     pub(super) occlusion: i32,
     pub(super) handles: [u32; 3],
@@ -134,6 +172,7 @@ struct Layer {
     flags: u32,
     handle_alive: bool,
     producer_retired: bool,
+    blast_destination: Option<[i32; 2]>,
     placement: Placement,
 }
 
@@ -172,18 +211,50 @@ pub(super) struct Scene {
 }
 
 impl Scene {
+    pub(super) fn dialog(&self, main: &InputWindow) -> Option<(&InputWindow, Dialog)> {
+        if self.windows.len() < 2 {
+            return None;
+        }
+        let base = main.sink.endpoint.channel()?;
+        if self.latched != Some(main.layer)
+            || base.panel
+            || base.handles != [0; 3]
+            || !self.may_submit(main.layer, main.sink.uid, main.sink.pid)
+        {
+            return None;
+        }
+        let top = self
+            .windows
+            .iter()
+            .take_while(|w| w.layer != main.layer)
+            .find(|w| !w.hidden && w.alpha > 0.)?;
+        let channel = top.sink.endpoint.channel()?;
+        let dialog = channel.dialog?;
+        (channel.panel
+            && channel.handles == [0; 3]
+            && dialog.base == main.layer
+            && channel.package == base.package
+            && top.sink.uid == main.sink.uid
+            && top.sink.pid == main.sink.pid
+            && top.inverse_scale == main.inverse_scale
+            && self.may_submit(top.layer, top.sink.uid, top.sink.pid))
+        .then_some((top, dialog))
+    }
+
     // Window order is front to back. Only the admitted Input panel above
     // its own main surface can be sampled. Coordinates here are display
     // pixels, independent of the main Canvas backing scale.
     pub(super) fn input_panel(&self, main: &InputWindow) -> Option<(LayerId, [f32; 4])> {
         let package = crate::android::visual_fixture::VisualFixture::Input.package();
         let channel = main.sink.endpoint.channel()?;
+        let display = self.latched_display?;
+        let full = [0, 0, display.width as i32, display.height as i32];
         if channel.package != package || channel.panel || self.latched != Some(main.layer) {
             return None;
         }
         for w in self.windows.iter().take_while(|w| w.layer != main.layer) {
             let panel = match &w.sink.endpoint {
-                Endpoint::Channel(c) => c.panel && c.package == package,
+                Endpoint::Channel(c) => c.panel && c.dialog.is_none() && c.package == package,
                 Endpoint::Passive {
                     package: name,
                     flags: 0x41800208,
@@ -207,7 +278,7 @@ impl Scene {
                 if p.hidden
                     || p.relative_to.is_some()
                     || p.corner_radius != 0.
-                    || !matches!(p.crop, [0, 0, -1, -1] | [0, 0, 0, 0] | [0, 0, 1080, 2400])
+                    || !(matches!(p.crop, [0, 0, -1, -1] | [0, 0, 0, 0]) || p.crop == full)
                 {
                     return None;
                 }
@@ -255,6 +326,30 @@ impl Scene {
                 self.latched_display = None;
             }
         }
+    }
+
+    // A one-way Binder transaction has no caller PID. The live layer
+    // handle and UID authorize setup only. Submission still needs the
+    // allocator-backed producer PID and a matching first destination.
+    pub(super) fn configure_blast(&mut self, id: LayerId, uid: u32, size: [i32; 2]) -> bool {
+        let Some(layer) = self.layers.get_mut(&id) else {
+            return false;
+        };
+        if layer.owner != super::window_authority::AUTHORITY
+            || !layer.handle_alive
+            || layer.producer_retired
+            || layer.flags & TYPE_MASK != BUFFER_STATE
+            || layer.metadata.get(&1).map(Vec::as_slice) != Some(&uid.to_le_bytes())
+            || layer.blast_destination.is_some_and(|old| old != size)
+        {
+            return false;
+        }
+        layer.blast_destination = Some(size);
+        true
+    }
+
+    pub(super) fn blast_destination(&self, id: LayerId) -> Option<[i32; 2]> {
+        self.layers.get(&id)?.blast_destination
     }
 
     pub(super) fn may_submit(&self, id: LayerId, uid: u32, pid: u32) -> bool {
@@ -313,6 +408,7 @@ impl Scene {
                 flags,
                 handle_alive: true,
                 producer_retired: false,
+                blast_destination: None,
                 placement: Placement {
                     priority: -1,
                     category: (0, false),
@@ -334,6 +430,14 @@ impl Scene {
             },
         );
         Ok(id)
+    }
+
+    /// The owner of a live layer.
+    pub(super) fn owner(&self, id: LayerId) -> Option<u32> {
+        self.layers
+            .get(&id)
+            .filter(|layer| layer.handle_alive)
+            .map(|layer| layer.owner)
     }
 
     pub(super) fn name(&self, owner: u32, id: LayerId) -> Result<&str, Error> {
@@ -513,13 +617,18 @@ impl Scene {
                     return Err(Error::Unsupported);
                 }
                 if placement.matrix != [1., 0., 0., 1.] {
+                    let [factor, skew_x, skew_y, factor_y] = placement.matrix;
                     if matches!(sink.endpoint, Endpoint::Consumer)
                         || inverse_scale != 1.
-                        || placement.matrix != [0.9, 0., 0., 0.9]
+                        || [skew_x, skew_y] != [0., 0.]
+                        || factor_y != factor
+                        || !super::compatibility::SCALES
+                            .iter()
+                            .any(|&(_, value)| value == factor)
                     {
                         return Err(Error::Unsupported);
                     }
-                    inverse_scale = 1. / placement.matrix[0];
+                    inverse_scale = 1. / factor;
                 }
                 path.push((placement.z, cursor));
                 can_occlude |= placement.can_occlude;
@@ -546,18 +655,20 @@ impl Scene {
                             eprintln!("surfaceflinger: invalid crop ancestor for {id:?}");
                             return Err(Error::Owner);
                         }
-                        // The admitted 1200x2667 CPU buffer maps to the 1080x2400
+                        // The app's buffer, in its own scale, maps back to the
                         // display. Clip to the inherited bounds after latch.
                         if self.latched == Some(id) {
+                            let shown =
+                                |extent: i32| (extent as f32 / inverse_scale).round() as i32;
                             region = [
                                 region[0].max(0),
                                 region[1].max(0),
                                 region[2]
                                     .min(display.width as i32)
-                                    .min((channel.extent[0] * 9 + 5) / 10),
+                                    .min(shown(channel.extent[0])),
                                 region[3]
                                     .min(display.height as i32)
-                                    .min((channel.extent[1] * 9 + 5) / 10),
+                                    .min(shown(channel.extent[1])),
                             ];
                         } else {
                             region = [0; 4];
@@ -781,6 +892,7 @@ mod tests {
                     },
                     extent: [1200, 2667],
                     panel,
+                    dialog: None,
                     occlusion: 0,
                     package: "dev.aether.probes.input".into(),
                     handles: if panel { [4, 5, 6] } else { [1, 2, 3] },
@@ -819,6 +931,27 @@ mod tests {
         let square = super::super::DisplayConfiguration::new(600, 600, 420).unwrap();
         scene.latch(main, square).unwrap();
         assert_eq!(scene.windows[1].region, [0, 0, 600, 600]);
+        for (crop, accepted) in [
+            ([0, 0, 1080, 2400], false),
+            ([0, 0, 600, 599], false),
+            ([0, 0, 600, 600], true),
+            ([0, 0, -1, -1], true),
+        ] {
+            scene
+                .apply(
+                    1,
+                    vec![(
+                        root,
+                        Update {
+                            crop: Some(crop),
+                            ..Default::default()
+                        },
+                    )],
+                    square,
+                )
+                .unwrap();
+            assert_eq!(scene.input_panel(&scene.windows[1]).is_some(), accepted);
+        }
         scene.latch(main, display).unwrap();
         assert_eq!(scene.windows, original);
         let base = scene.windows[1].clone();
@@ -988,6 +1121,7 @@ mod tests {
                             flags: 0x1810120,
                             extent: [1200, 2667],
                             panel: false,
+                            dialog: None,
                             occlusion: 0,
                             package: "android".into(),
                             handles: [1, 2, 3],
@@ -1058,6 +1192,92 @@ mod tests {
         assert!(!std::sync::Arc::ptr_eq(&offered, &scene.windows));
         assert_eq!(offered.len(), 1);
         assert!(scene.windows.is_empty());
+    }
+
+    #[test]
+    fn the_app_extent_follows_the_r1_compat_factors() {
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        assert_eq!(app_extent(display, 1.), Some([1080, 2400]));
+        assert_eq!(app_extent(display, 1.1111112), Some([1200, 2667]));
+        assert_eq!(app_extent(display, 1. / 0.5), Some([2160, 4800]));
+        assert_eq!(compat_factor(1.1111112), Some(0.9));
+        assert_eq!(0.9 / compat_factor(1.1111112).unwrap(), 1., "exact");
+        for refused in [1.1, 0.9, 2.4, f32::NAN, f32::INFINITY, 0.] {
+            assert_eq!(app_extent(display, refused), None, "{refused}");
+        }
+    }
+
+    // After AET-170 the Counter is not downscaled: its buffer is the
+    // display, under an identity matrix, and the latched region is whole.
+    // A downscaled path still clips the buffer back to display pixels.
+    fn app_window(matrix: [f32; 4], extent: [i32; 2]) -> Result<Scene, Error> {
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut scene = Scene::default();
+        let root = create(&mut scene, 1, None);
+        let layer = scene.create(
+            1,
+            Creation {
+                name: "app".into(),
+                flags: BUFFER_STATE,
+                parent: Some(root),
+                metadata: BTreeMap::from([
+                    (1, 10009u32.to_le_bytes().to_vec()),
+                    (6, 84u32.to_le_bytes().to_vec()),
+                ]),
+            },
+        )?;
+        let sink = Update {
+            sink: Some(InputSink {
+                uid: 10009,
+                name: "app".into(),
+                pid: 84,
+                config: 0,
+                scale: 1. / matrix[0],
+                endpoint: Endpoint::Channel(Channel {
+                    flags: 0x81810120u32 as i32,
+                    extent,
+                    panel: false,
+                    dialog: None,
+                    occlusion: 0,
+                    package: "dev.aether.probes.counter".into(),
+                    handles: [1, 2, 3],
+                    application: "app".into(),
+                    crop: root,
+                }),
+            }),
+            hidden: Some(false),
+            ..Default::default()
+        };
+        let placement = Update {
+            layer_stack: Some(0),
+            hidden: Some(false),
+            matrix: Some(matrix),
+            ..Default::default()
+        };
+        scene.apply(1, vec![(root, placement), (layer, sink)], display)?;
+        scene.latch(layer, display)?;
+        Ok(scene)
+    }
+
+    #[test]
+    fn a_latched_channel_maps_its_buffer_at_any_compat_scale() {
+        for (factor, extent) in [(1., [1080, 2400]), (0.9, [1200, 2667]), (0.5, [2160, 4800])] {
+            let scene = app_window([factor, 0., 0., factor], extent).unwrap();
+            assert_eq!(scene.windows[0].region, [0, 0, 1080, 2400], "{factor}");
+            assert_eq!(scene.windows[0].inverse_scale, 1. / factor);
+        }
+        for matrix in [
+            [0.88, 0., 0., 0.88],
+            [0.9, 0., 0., 0.8],
+            [0.9, 0.1, 0., 0.9],
+            [1.25, 0., 0., 1.25],
+        ] {
+            assert_eq!(
+                app_window(matrix, [1200, 2667]).err(),
+                Some(Error::Unsupported),
+                "{matrix:?}"
+            );
+        }
     }
 
     #[test]

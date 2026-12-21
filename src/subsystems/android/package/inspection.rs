@@ -1,7 +1,7 @@
 use super::inventory::{KNOWN_ABIS, dex_order, native_abi};
 use super::{
-    ApkError, DexFile, ErrorKind, Inventory, MAX_APK_SIZE, MAX_ENTRY_SIZE, MAX_MANIFEST_SIZE,
-    MAX_TOTAL_EXTRACTED, NativeLibrary, dex, manifest,
+    ApkError, DexFile, ErrorKind, Inventory, LIBRARY_ALIGNMENT, MAX_APK_SIZE, MAX_ENTRY_SIZE,
+    MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED, NativeLibrary, dex, manifest,
 };
 use crate::shared::algorithms::digest::sha256_hex;
 use crate::shared::codecs::zip::{Entry, Method, ZipArchive};
@@ -63,6 +63,59 @@ pub fn extract_native_library<'a>(
         )
     })?;
     Ok(archive.read(entry, MAX_ENTRY_SIZE)?)
+}
+
+/// SHA-256 de um arquivo mapeável e as faixas (offset, tamanho) dos seus
+/// `PT_LOAD` executáveis.
+pub type NativeCodeImage = (String, Vec<(u64, u64)>);
+
+/// Imagens executáveis de um APK já admitido por digest, por SHA-256 do
+/// arquivo mapeado: cada `lib/arm64-v8a/*.so` com faixas relativas (cópia
+/// extraída pelo NativeLibraryHelper) e, se armazenada e alinhada a 16 KiB,
+/// o próprio APK com faixas absolutas (carga direta pelo linker).
+pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> {
+    use crate::subsystems::execution::elf;
+    let archive = ZipArchive::parse(apk)?;
+    let mut budget = Budget(MAX_TOTAL_EXTRACTED);
+    let mut whole = Vec::new();
+    let mut images = Vec::new();
+    for entry in archive.entries() {
+        if native_abi(&entry.name) != Some("arm64-v8a") {
+            continue;
+        }
+        let library = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
+        let ranges = elf::executable_ranges(&library)
+            .map_err(|e| ApkError::new(ErrorKind::Library, format!("`{}`: {e}", entry.name)))?;
+        if matches!(entry.method, Method::Stored) && entry.data_offset % LIBRARY_ALIGNMENT == 0 {
+            whole.extend(
+                ranges
+                    .iter()
+                    .map(|(offset, size)| (entry.data_offset + offset, *size)),
+            );
+        }
+        images.push((sha256_hex(&library), ranges));
+    }
+    if !whole.is_empty() {
+        images.push((sha256_hex(apk), whole));
+    }
+    Ok(images)
+}
+
+/// The manifest of the platform package (`framework-res.apk`), which has
+/// no code and the only name without a separator (AET-169 G7.1).
+#[cfg(feature = "keystore")]
+pub(crate) fn platform_manifest(bytes: &[u8]) -> Result<super::Manifest, ApkError> {
+    manifest::parse_platform(&manifest_xml(bytes)?)
+        .map_err(|e| ApkError::new(ErrorKind::Manifest, e))
+}
+
+pub(super) fn manifest_xml(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, ApkError> {
+    let archive = ZipArchive::parse(bytes)?;
+    let mut budget = Budget(MAX_TOTAL_EXTRACTED);
+    let entry = archive
+        .find(MANIFEST)
+        .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
+    budget.read(&archive, entry, MAX_MANIFEST_SIZE)
 }
 
 /// Inventário estático dos bytes de um APK.

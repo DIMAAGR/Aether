@@ -15,6 +15,7 @@ unsafe extern "C" {
         class: *mut u32,
         relative: *mut i32,
     ) -> i32;
+    fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +75,93 @@ struct Native {
     latency: i32,
     qos: u32,
     relative: i32,
+}
+
+const QOS_DEFAULT: u32 = 0x15; // sys/qos.h
+const QOS_USER_INITIATED: u32 = 0x19;
+
+/// A reversible request for the current pthread. The live guest thread
+/// registry owns this value and releases it on that same pthread.
+pub(crate) struct OwnQos {
+    key: usize,
+    original: Native,
+}
+
+impl OwnQos {
+    pub(crate) fn acquire() -> Result<Self, Error> {
+        let key = process::thread_key();
+        let original = default_qos()?;
+        let grant = Self { key, original };
+        request_qos(original, grant.requested())?;
+        Ok(grant)
+    }
+
+    /// Check a child created while its parent held the request. The child
+    /// must have its own default class before starting any guest code.
+    pub(crate) fn require_independent_default() -> Result<(), Error> {
+        default_qos().map(|_| ())
+    }
+
+    pub(crate) fn confirm(&self) -> Result<(), Error> {
+        if self.key != process::thread_key() {
+            return Err(Error::Denied);
+        }
+        // SAFETY: the stored handle has been checked against the caller.
+        if unsafe { snapshot(self.key) }.is_ok_and(|state| state == self.requested()) {
+            Ok(())
+        } else {
+            Err(Error::Rollback)
+        }
+    }
+
+    pub(crate) fn revoke(&self) -> Result<(), Error> {
+        self.confirm()?;
+        request_qos(self.requested(), self.original)
+    }
+
+    fn requested(&self) -> Native {
+        Native {
+            qos: QOS_USER_INITIATED,
+            ..self.original
+        }
+    }
+}
+
+fn default_qos() -> Result<Native, Error> {
+    // SAFETY: the current pthread is live throughout this call.
+    let state = unsafe { snapshot(process::thread_key()) }?;
+    if state.qos != QOS_DEFAULT || state.relative != 0 {
+        return Err(Error::Denied);
+    }
+    Ok(state)
+}
+
+/// Compare the whole native record, including the policies this capability
+/// does not modify. Restore the previous request if Darwin refuses or the
+/// readback does not match. An incomplete restoration is fatal to the worker.
+fn request_qos(before: Native, after: Native) -> Result<(), Error> {
+    let key = process::thread_key();
+    // SAFETY: the public pthread call only affects the calling pthread. All
+    // arguments are passed by value, and class/relative come from the record.
+    let status = unsafe { pthread_set_qos_class_self_np(after.qos, after.relative) };
+    // SAFETY: this thread remains alive through the readback and rollback.
+    let observed = unsafe { snapshot(key) };
+    if status == 0 && observed.as_ref().is_ok_and(|state| *state == after) {
+        return Ok(());
+    }
+    if !observed.is_ok_and(|state| state == before) {
+        // SAFETY: only the caller's original class and relative priority are
+        // restored. No Mach precedence, disk, latency or process operation.
+        let restored = unsafe { pthread_set_qos_class_self_np(before.qos, before.relative) };
+        // SAFETY: the calling pthread remains live during this final check.
+        if restored != 0 || !unsafe { snapshot(key) }.is_ok_and(|state| state == before) {
+            return Err(Error::Rollback);
+        }
+    }
+    Err(match status {
+        libc::EACCES | libc::EPERM => Error::Denied,
+        _ => Error::Unavailable,
+    })
 }
 
 fn mach(status: i32) -> Result<(), Error> {
@@ -281,6 +369,13 @@ mod tests {
     /// # Safety
     /// The caller must keep the pthread alive.
     unsafe fn base_priority_of(key: usize) -> i32 {
+        // SAFETY: the caller keeps this pthread alive.
+        unsafe { priorities(key).0 }
+    }
+
+    /// # Safety
+    /// The caller must keep the pthread alive.
+    unsafe fn priorities(key: usize) -> (i32, i32) {
         // SAFETY: this struct is all integer fields. The output array matches
         // THREAD_EXTENDED_INFO, and the borrowed port stays live.
         unsafe {
@@ -293,7 +388,7 @@ mod tests {
                 &mut count,
             );
             assert_eq!(status, 0);
-            info.pth_priority
+            (info.pth_priority, info.pth_curpri)
         }
     }
 
@@ -311,6 +406,191 @@ mod tests {
     fn set_own(policy: Policy) {
         // SAFETY: the calling thread keeps its own pthread alive.
         unsafe { set(process::thread_key(), policy) }.unwrap();
+    }
+
+    /// Use a disposable pthread. Changing precedence can permanently
+    /// opt the calling thread out of QoS, including a reusable test thread.
+    fn round_trip(change: impl Fn(Option<Native>) + Send + 'static) -> (Native, Native, Native) {
+        let peer = own();
+        let nice = process::process_nice().unwrap();
+        let (ready, observed) = std::sync::mpsc::channel();
+        let (resume, wait) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let before = own();
+            change(None);
+            let applied = own();
+            ready.send(()).unwrap();
+            wait.recv().unwrap();
+            change(Some(before));
+            (before, applied, own())
+        });
+        observed.recv().unwrap();
+        let during = (own(), process::process_nice().unwrap());
+        resume.send(()).unwrap();
+        let states = worker.join().unwrap();
+        assert_eq!(during, (peer, nice));
+        assert_eq!((own(), process::process_nice().unwrap()), (peer, nice));
+        states
+    }
+
+    #[test]
+    fn precedence_round_trip_observes_qos_and_preserves_peer() {
+        let (before, applied, restored) = round_trip(|original| {
+            let value = original.map_or(2, |s| s.importance);
+            // SAFETY: only the live caller updates its own disposable pthread.
+            unsafe { set_importance(process::thread_key(), value) }.unwrap();
+        });
+        eprintln!("precedence before={before:?} applied={applied:?} restored={restored:?}");
+        assert_eq!(applied.importance, 2);
+        assert_eq!(restored.importance, before.importance);
+        for state in [applied, restored] {
+            assert_eq!(state.io, before.io);
+            assert_eq!(state.latency, before.latency);
+        }
+    }
+
+    const USER_INITIATED: u32 = 0x19; // sys/qos.h
+
+    fn request_self_qos(class: u32, relative: i32) {
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
+        }
+        // SAFETY: pthread/qos.h takes an unsigned class and signed offset,
+        // both by value. Only this disposable pthread can be affected.
+        let status = unsafe { pthread_set_qos_class_self_np(class, relative) };
+        assert_eq!(status, 0);
+    }
+
+    #[test]
+    fn self_qos_round_trip_on_a_fresh_thread() {
+        let (before, applied, restored) = round_trip(|original| {
+            let (class, relative) = original.map_or((USER_INITIATED, 0), |s| (s.qos, s.relative));
+            request_self_qos(class, relative);
+        });
+        eprintln!("self qos before={before:?} applied={applied:?} restored={restored:?}");
+        assert_eq!((applied.qos, applied.relative), (USER_INITIATED, 0));
+        assert_eq!(restored, before);
+    }
+
+    #[test]
+    fn own_qos_is_reversible_and_cannot_be_used_on_a_peer() {
+        let witness = own();
+        let nice = process::process_nice().unwrap();
+        std::thread::spawn(move || {
+            let before = own();
+            assert_eq!((before.qos, before.relative), (QOS_DEFAULT, 0));
+            let grant = OwnQos::acquire().unwrap();
+            assert_eq!(own(), grant.requested());
+            assert!(matches!(OwnQos::acquire(), Err(Error::Denied)));
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        let peer = own();
+                        assert_eq!(peer, before);
+                        assert!(matches!(grant.confirm(), Err(Error::Denied)));
+                        assert!(matches!(grant.revoke(), Err(Error::Denied)));
+                        assert_eq!(own(), peer);
+                    })
+                    .join()
+                    .unwrap();
+            });
+            grant.confirm().unwrap();
+            grant.revoke().unwrap();
+            assert_eq!(own(), before);
+            assert_eq!(process::process_nice().unwrap(), nice);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(own(), witness);
+    }
+
+    #[test]
+    fn own_qos_restores_the_previous_request_on_readback_mismatch() {
+        std::thread::spawn(|| {
+            let before = own();
+            // A different latency would contradict the unchanged-policy
+            // invariant even when the requested class was installed.
+            let impossible = Native {
+                qos: QOS_USER_INITIATED,
+                latency: before.latency ^ 1,
+                ..before
+            };
+            assert!(matches!(
+                request_qos(before, impossible),
+                Err(Error::Unavailable)
+            ));
+            assert_eq!(own(), before);
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn observe_child_policy_across_a_parent_qos_change() {
+        // Mirror clone_bionic's Builder, without an attached guest or grants.
+        // Reading the child on its own thread also observes its disk policy.
+        let peer = own();
+        let nice = process::process_nice().unwrap();
+        std::thread::spawn(probe_child_policy).join().unwrap();
+        assert_eq!((own(), process::process_nice().unwrap()), (peer, nice));
+    }
+
+    fn probe_child_policy() {
+        // SAFETY: each participating thread only reads its own live port.
+        let observe = || (own(), unsafe { priorities(process::thread_key()) });
+        let before = observe();
+        let control = std::thread::Builder::new()
+            .spawn(observe)
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_ne!(before.0.qos, 0);
+        request_self_qos(USER_INITIATED, 0);
+        let raised = observe();
+        let (ready, wait) = std::sync::mpsc::channel();
+        let (resume, restored) = std::sync::mpsc::channel();
+        let child = std::thread::Builder::new()
+            .spawn(move || {
+                let inherited = observe();
+                ready.send(inherited).unwrap();
+                restored.recv().unwrap();
+                let independent = observe();
+                // Contrast inheritance with a new request from the child.
+                // The parent has already withdrawn its own request.
+                assert_ne!(independent.0.qos, 0);
+                request_self_qos(USER_INITIATED, 0);
+                ready.send(observe()).unwrap();
+                restored.recv().unwrap();
+                request_self_qos(independent.0.qos, independent.0.relative);
+                (independent, observe())
+            })
+            .unwrap();
+        let initial = wait.recv().unwrap();
+        request_self_qos(before.0.qos, before.0.relative);
+        let after = observe();
+        resume.send(()).unwrap();
+        let child_request = wait.recv().unwrap();
+        let parent_during_child = observe();
+        resume.send(()).unwrap();
+        let (independent, final_child) = child.join().unwrap();
+        eprintln!("parent={before:?}/{raised:?}/{after:?}/{parent_during_child:?}");
+        eprintln!(
+            "control={control:?} child={initial:?}/{independent:?}/{child_request:?}/{final_child:?}"
+        );
+        assert_eq!(independent.0, initial.0);
+        assert_eq!(parent_during_child.0, before.0);
+        assert_eq!(
+            child_request.0,
+            Native {
+                qos: USER_INITIATED,
+                relative: 0,
+                ..independent.0
+            }
+        );
+        assert_eq!(initial.0, control.0);
+        assert_eq!(raised.0.qos, USER_INITIATED);
+        assert_eq!(after.0, before.0);
+        assert_eq!(initial.0, final_child.0);
     }
 
     #[test]

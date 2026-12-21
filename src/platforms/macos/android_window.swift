@@ -18,15 +18,15 @@ struct PresentationArea {
                       width: width, height: height)
     }
 
-    static func canvas(for bounds: CGRect) -> SIMD2<Int>? {
+    static func canvas(for bounds: CGRect, full: SIMD2<Int>) -> SIMD2<Int>? {
         guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
         let aspect = bounds.width / max(1, bounds.height)
-        // Remain inside this session's admitted display. Round to ten
-        // Canvas pixels so Android's 0.9 compatibility scale is integral.
+        // Remain inside the app's whole extent, the first frame's (AET-170).
+        // Round to ten Canvas pixels so a compatibility scale stays integral.
         func bounded(_ value: CGFloat, _ limit: Int) -> Int {
             max(240, min(limit, Int((min(value, CGFloat(limit)) / 10).rounded()) * 10))
         }
-        return SIMD2(bounded(2667 * aspect, 1200), bounded(1200 / aspect, 2667))
+        return SIMD2(bounded(CGFloat(full.y) * aspect, full.x), bounded(CGFloat(full.x) / aspect, full.y))
     }
 
     // Fill the live viewport using the last confirmed drawable. No CPU
@@ -222,6 +222,20 @@ struct DisplayReceipt {
     }
 }
 
+/// A drawable dropped while the window is not visible on screen says nothing
+/// about the producer. Visible drops spend the budget. After the first
+/// presentation an occluded drop keeps it and waits for AppKit to report the
+/// window visible again. Before that, AppKit publishes the occlusion state of
+/// a newly shown window late, so the first frame keeps the vsync retry.
+enum DropRetry: Equatable {
+    case retry(Int), awaitVisible, fail
+
+    static func after(_ attempts: Int, visible: Bool, presented: Bool) -> DropRetry {
+        if presented && !visible { return .awaitVisible }
+        return attempts > 1 ? .retry(attempts - 1) : .fail
+    }
+}
+
 #if !AETHER_WINDOW_CHECKS
 @main
 #endif
@@ -242,6 +256,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var geometry = SIMD4<Float>.zero
     private var dimensions = SIMD2<Int32>.zero
     private var panelSequence: Int64 = 1 << 62
+    private var modal = false
+    private var dim: Float = 0
     private var retryLink: CADisplayLink?
     private var remaining = 0
 
@@ -250,6 +266,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         retryLink = nil
         guard let frame = retained, let number = pending, !ending else { return }
         draw(frame, number, attempts: remaining)
+    }
+
+    private var awaitingVisible = false
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard awaitingVisible, !ending, window?.occlusionState.contains(.visible) == true else { return }
+        awaitingVisible = false
+        print("window visible again")
+        deferFrame(remaining)
     }
 
     private func deferFrame(_ attempts: Int) {
@@ -262,6 +287,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     private var ending = false
     private var closeDeferred = false
     private var closing = false
+    private var interacted = false
+    // The producer withdrew after close while a frame it authorized as
+    // visible was still in Metal (I-169-1). Finish that frame without a
+    // receipt, then end; the close timeout still bounds the wait.
+    private var revoked = false
     #if AETHER_COUNTER_CLICKS
     private var submitTime = 0.0
     private let clicks = CounterClicks()
@@ -274,12 +304,18 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
     #endif
     private var presentTotal = 0.0
     private var displayed = 0
-    private var width = 1200, height = 2667
+    // Hidden preflight has no Canvas until the first validated packet.
+    private var width = 0, height = 0
+    private var full = SIMD2<Int>.zero
     private var resizing: SIMD2<Int>?
     private var requested: SIMD2<Int>?
 
     static func main() {
-        #if AETHER_COUNTER_CLICKS
+        #if AETHER_APP_SCRIPT
+        // The script and its evidence directory, both absolute (build 42).
+        guard CommandLine.arguments.count == 7, CommandLine.arguments[5].hasPrefix("/"),
+              CommandLine.arguments[6].hasPrefix("/") else { exit(2) }
+        #elseif AETHER_COUNTER_CLICKS
         guard CommandLine.arguments.count == 6, CommandLine.arguments[3] == "Counter",
               CommandLine.arguments[4] == "25", CommandLine.arguments[5].hasPrefix("/") else { exit(2) }
         #endif
@@ -330,27 +366,27 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func prepareRenderer() -> Bool {
-        guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue() else { return false }
-        queue = commands
-        // Android CPU Canvas supplies RGBX. Do not treat padding as alpha.
-        // Read the producer's shared allocation directly, with no image
-        // provider, CPU pixel conversion, or intermediate texture.
-        let source = """
+    // Android CPU Canvas supplies RGBX. Do not treat padding as alpha.
+    // Read the producer's shared allocation directly, with no image
+    // provider, CPU pixel conversion, or intermediate texture.
+    static let presentationKernel = """
         #include <metal_stdlib>
         using namespace metal;
         kernel void present_rgbx(device const uchar4 *pixels [[buffer(0)]],
                                  device const uchar4 *panel [[buffer(1)]],
                                  constant float4 &pose [[buffer(2)]],
                                  constant int2 &size [[buffer(3)]],
+                                 constant float &dim [[buffer(4)]],
                                  texture2d<float, access::write> target [[texture(0)]],
                                  uint2 index [[thread_position_in_grid]]) {
             uint w = target.get_width();
             if (index.x >= w || index.y >= target.get_height()) return;
             float3 rgb = float3(pixels[index.y * ((w + 3u) & ~3u) + index.x].rgb) / 255.0f;
             if (pose.w > 0) {
-                float2 display = (float2(index) + 0.5f) * float2(1080.0f/1200,2400.0f/2667);
-                int2 p = int2(floor((display - pose.xy) / pose.z));
+                rgb *= 1.0f - dim;
+                // The pose is in Canvas pixels, at the app's own scale.
+                float2 canvas = float2(index) + 0.5f;
+                int2 p = int2(floor((canvas - pose.xy) / pose.z));
                 if (all(p >= int2(0)) && all(p < size)) {
                     float4 rgba = float4(panel[p.y * ((size.x+3)&~3) + p.x]) / 255.0f;
                     rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
@@ -359,8 +395,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             target.write(float4(rgb, 1.0f), index);
         }
         """
+
+    private func prepareRenderer() -> Bool {
+        guard let gpu = MTLCreateSystemDefaultDevice(), let commands = gpu.makeCommandQueue() else { return false }
+        queue = commands
         do {
-            let library = try gpu.makeLibrary(source: source, options: nil)
+            let library = try gpu.makeLibrary(source: Self.presentationKernel, options: nil)
             guard let kernel = library.makeFunction(name: "present_rgbx") else { return false }
             renderer = try gpu.makeComputePipelineState(function: kernel)
         } catch { print(error); return false }
@@ -387,7 +427,17 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         output.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         output.framebufferOnly = false
         output.isOpaque = true
-        output.drawableSize = CGSize(width: width,height: height)
+        if width > 0 { output.drawableSize = CGSize(width: width, height: height) }
+        // AET-152: in a window the WindowServer composes whole surfaces, so a
+        // drawable need not wait for the layer's own vsync (about 10 ms
+        // instead of 32 to 49 from commit to glass). Full screen may scan
+        // out directly and turns it back on to never tear.
+        output.displaySyncEnabled = false
+        #if AETHER_COUNTER_CLICKS
+        // A/B control only, validated by the Core.
+        if ProcessInfo.processInfo.environment["AETHER_TEST_DISPLAY_SYNC"] == "1" { output.displaySyncEnabled = true }
+        print("layer display_sync=\(output.displaySyncEnabled ? 1 : 0) drawables=\(output.maximumDrawableCount)")
+        #endif
         let view = AndroidContent(frame: w.contentLayoutRect)
         w.contentView = view
         w.makeFirstResponder(view)
@@ -418,8 +468,28 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         w.displayIfNeeded()
         print("window backing scale=\(w.backingScaleFactor)")
         CATransaction.flush()
-        print("window=\(w.windowNumber) source=APK RGBX=1200x2667")
+        print("window=\(w.windowNumber) source=APK RGBX=\(width)x\(height)")
         fflush(stdout)
+    }
+
+    func windowWillStartLiveResize(_ notification: Notification) {
+        interacted = true
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        interacted = true
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        interacted = true
+        layer?.displaySyncEnabled = true
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        #if AETHER_COUNTER_CLICKS
+        if ProcessInfo.processInfo.environment["AETHER_TEST_DISPLAY_SYNC"] == "1" { return }
+        #endif
+        layer?.displaySyncEnabled = false
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -428,7 +498,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard !closing, !closeDeferred, !ending else { return }
         view.cancel()
         view.presentedSize = nil
-        guard let target = PresentationArea.canvas(for: view.bounds) else { return }
+        guard width > 0, let target = PresentationArea.canvas(for: view.bounds, full: full) else { return }
         requested = target
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout", target != SIMD2(width, height),
@@ -461,12 +531,37 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         var number: Int64 = 0
         var meta = AetherPanel()
         let fd = aether_packet(channel, producer, &number, &meta)
-        guard fd >= 0 || fd == -3 else { finish(closing && fd == -2); return }
-        defer { if fd >= 0 { close(fd) } }
+        guard fd >= 0 || fd == -3 else {
+            if closing && fd == -2, let number = pending {
+                revoked = true
+                source?.cancel()
+                print("revoked with frame=\(number) in flight")
+                return
+            }
+            finish(closing && fd == -2); return
+        }
+        defer {
+            if fd >= 0 { close(fd) }
+            if meta.base_fd >= 0 { close(meta.base_fd) }
+        }
         receivedAt = CACurrentMediaTime()
         if number >= 1 << 62 {
-            guard CommandLine.arguments[3] == "Input", pending == nil,
-                  number == panelSequence + 1, let base = retained, last > 0 else { finish(false); return }
+            let isModal = meta.base_frame != 0
+            let serial = isModal ? number & ~(Int64(1) << 61) : number
+            guard pending == nil, last > 0, serial == panelSequence + 1 else { finish(false); return }
+            if isModal {
+                guard Int64(meta.base_frame) == last else { finish(false); return }
+                if meta.base_fd >= 0 {
+                    guard !modal, panel == nil,
+                          aether_base_size(meta.base_fd, Int32(width), Int32(height)) != 0,
+                          let base = mapPixels(meta.base_fd, bytes: ((width+3) & ~3) * height * 4)
+                    else { finish(false); return }
+                    retained = base
+                } else if !modal { finish(false); return }
+                modal = fd >= 0
+                dim = meta.dim
+            } else if modal || CommandLine.arguments[3] != "Input" { finish(false); return }
+            guard let base = retained else { finish(false); return }
             if fd == -3 && meta.alpha == 0 {
                 panel = nil
                 dimensions = .zero
@@ -481,15 +576,21 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                 guard panel != nil else { finish(false); return }
                 geometry = SIMD4(meta.x, meta.y, meta.scale, meta.alpha)
             }
-            panelSequence = number
+            panelSequence = serial
             pending = number
             draw(base, number, attempts: 8)
             return
         }
         let start = CACurrentMediaTime()
-        let size = meta.width == 0 ? SIMD2(1200, 2667) : SIMD2(Int(meta.width), Int(meta.height))
+        let size = SIMD2(Int(meta.width), Int(meta.height))
         if size != SIMD2(width, height) {
-            guard resizing == size else { finish(false); return }
+            // The first frame states the app's whole extent; later ones
+            // change it only as a requested resize.
+            if last == 0 && resizing == nil {
+                full = size
+            } else {
+                guard resizing == size else { finish(false); return }
+            }
             width = size.x
             height = size.y
             layer?.drawableSize = CGSize(width: width, height: height)
@@ -536,6 +637,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         encoder.setBuffer(panel ?? frame, offset: 0, index: 1)
         encoder.setBytes(&geometry, length: 16, index: 2)
         encoder.setBytes(&dimensions, length: 8, index: 3)
+        encoder.setBytes(&dim, length: 4, index: 4)
         encoder.setTexture(drawable.texture, index: 0)
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: renderer.threadExecutionWidth, height: 4, depth: 1))
@@ -573,10 +675,18 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard pending == number else { finish(false); return }
         switch receipt.accept(signal) {
         case .wait: return
-        case .dropped where attempts > 1:
-            print("drawable dropped frame=\(number)")
-            deferFrame(attempts - 1)
-        case .fail, .dropped: finish(false)
+        case .dropped:
+            switch DropRetry.after(attempts, visible: window?.occlusionState.contains(.visible) == true, presented: last > 0) {
+            case .retry(let left):
+                print("drawable dropped frame=\(number)")
+                deferFrame(left)
+            case .awaitVisible:
+                print("drawable dropped frame=\(number) occluded")
+                remaining = attempts
+                awaitingVisible = true
+            case .fail: finish(false)
+            }
+        case .fail: finish(false)
         case .presented(let when):
             #if AETHER_DRAWABLE_EVIDENCE
             print("metal completed frame=\(number)")
@@ -589,7 +699,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if ending { return }
         guard when > 0, pending == number else { print("drawable time=\(when) pending=\(String(describing:pending))"); finish(false); return }
         var receipt = number.littleEndian
-        guard write(channel, &receipt, 8) == 8 else { finish(false); return }
+        guard revoked || write(channel, &receipt, 8) == 8 else { finish(false); return }
         #if AETHER_DRAWABLE_EVIDENCE
         evidence.confirm(number)
         if number >= 1 << 62 && geometry.w > 0 && !capturedPanel {
@@ -609,6 +719,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if number >= 1 << 62 {
             print("panel receipt=\(number - (1 << 62)) alpha=\(geometry.w) time=\(when)")
             pending = nil
+            if !modal && CommandLine.arguments[3] != "Input" { retained = nil }
+            if revoked { finish(true); return }
+            #if AETHER_APP_SCRIPT
+            if !closing, let window {
+                clicks.presented(window, frame: number, time: when, panel: modal && geometry.w > 0)
+            }
+            #endif
             return
         }
         #if AETHER_COUNTER_CLICKS
@@ -617,6 +734,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         #endif
         displayed += 1
         let presentation = when - receivedAt
+        if displayed == 1 && hold == -1 {
+            print("startup pid=\(producer) frame=\(number) received=\(UInt64(receivedAt * 1e9)) presented=\(UInt64(when * 1e9))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(10)) { [weak self] in
+                guard let self, !ending, !closing else { return }
+                print(interacted ? "bench idle interrupted" : "bench idle completed")
+                window?.performClose(nil)
+            }
+        }
         if displayed == 1 { print("first_frame_ms=\(presentation * 1000)") }
         presentTotal += presentation
         print("presented=\(number) time=\(when)")
@@ -644,7 +769,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
             print("resize presented=\(width)x\(height) frame=\(number)")
             resizing = nil
             #if AETHER_DRAWABLE_EVIDENCE
-            if width == 1200 && [1200,750,2667].contains(height) {
+            // Square, landscape and portrait at the app's whole width.
+            if width == full.x && (height <= width || height == full.y) {
                 evidence.save("size-\(width)x\(height)")
             }
             #endif
@@ -652,13 +778,17 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if last == 0, !closeDeferred, let view = window?.contentView as? AndroidContent {
             view.deliver = { [weak self] message in
                 guard let self, !ending, !closing, last > 0 else { return }
+                // Geometry can also come from AppKit during initial layout.
+                // Mark real input without retaining its value or filtering it.
+                if hold == -1 && message >> 32 != 8 { interacted = true }
                 var packet = (message | (1 << 63)).littleEndian
                 if write(channel, &packet, 8) != 8 { finish(false) }
             }
         }
         last = number
         pending = nil
-        if CommandLine.arguments[3] != "Input" { retained = nil }
+        if revoked { finish(true); return }
+        if !modal && CommandLine.arguments[3] != "Input" { retained = nil }
         if closeDeferred, let window {
             closeDeferred = false
             _ = windowShouldClose(window)
@@ -682,7 +812,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         view.presentedSize = CGSize(width: width, height: height)
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout" {
-            layoutProbe.advance(window, size: SIMD2(width, height))
+            layoutProbe.advance(window, size: SIMD2(width, height), full: full)
         }
         #endif
     }
@@ -693,7 +823,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.contentsScale = window.backingScaleFactor
-        layer.drawableSize = CGSize(width: width, height: height)
+        if width > 0 { layer.drawableSize = CGSize(width: width, height: height) }
         CATransaction.commit()
         print("window backing scale=\(window.backingScaleFactor)")
     }
@@ -765,6 +895,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         close(channel)
         if displayed > 0 {
             print("displayed=\(displayed) mean_map_ms=\(mapTotal * 1000 / Double(displayed + (pending == nil ? 0 : 1))) mean_receipt_to_display_ms=\(presentTotal * 1000 / Double(displayed))")
+        }
+        // A locked session presents no drawable. Name it, so a revocation
+        // under a locked screen is not read as a guest or runtime failure.
+        if !ok, let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+           session["CGSSessionScreenIsLocked"] as? Bool == true {
+            print("screen_locked=1")
         }
         print(ok ? "revoked" : "presentation failed or revoked at \(line)")
         fflush(stdout)

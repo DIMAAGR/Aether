@@ -1,0 +1,17 @@
+{"id":"activity-b41de93bf3eebb2b1633e38c9c38b76e","role":"managed","files":144,"bytes":178591427,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-b41de93bf3eebb2b1633e38c9c38b76e","role":"activity-probe","files":93,"bytes":75837342,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-74dcdaa8ae2249845be0dc91565f027f","role":"managed","files":144,"bytes":178591427,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-74dcdaa8ae2249845be0dc91565f027f","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-74dcdaa8ae2249845be0dc91565f027f","role":"activity-probe","files":93,"bytes":75837342,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-26c5da029151176341d36a3e7f1e16d0","role":"managed","files":143,"bytes":178460001,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-26c5da029151176341d36a3e7f1e16d0","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-26c5da029151176341d36a3e7f1e16d0","role":"artd-1","files":143,"bytes":178460001,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-7b7d97348dee772c61072f5d5bf399e8","role":"managed","files":144,"bytes":178591073,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-7b7d97348dee772c61072f5d5bf399e8","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-a19123f0ca79f05009c228f6e751f004","role":"managed","files":144,"bytes":178591073,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-a19123f0ca79f05009c228f6e751f004","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-c27e8a2dd461975f235f677e2c9908f5","role":"managed","files":144,"bytes":178591073,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-c27e8a2dd461975f235f677e2c9908f5","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-f2a584c441979acc28ee5d267259673d","role":"managed","files":144,"bytes":178591427,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-f2a584c441979acc28ee5d267259673d","role":"installer","files":86,"bytes":72511065,"omitted":4,"skipped_bytes":11336}
+{"id":"activity-f2a584c441979acc28ee5d267259673d","role":"activity-probe","files":93,"bytes":75837342,"omitted":4,"skipped_bytes":11336}

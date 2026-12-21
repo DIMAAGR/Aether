@@ -1,0 +1,439 @@
+use super::*;
+use std::collections::BTreeMap;
+
+const CAPTURES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/quickcore/r1-counter-captures.txt"
+));
+const UID: u32 = 10009;
+
+fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.split(' ')
+        .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
+}
+
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// Request, its object offsets and the reply the reference gave.
+pub(crate) fn exchanges() -> Vec<(Vec<u8>, Vec<u64>, Vec<u8>)> {
+    let lines: Vec<&str> = CAPTURES.lines().collect();
+    lines
+        .iter()
+        .filter(|line| {
+            field(line, "dir") == Some("request") && field(line, "interface") == Some(DESCRIPTOR)
+        })
+        .map(|line| {
+            let id = field(line, "id").unwrap();
+            assert_eq!(field(line, "code"), Some("21"));
+            let reply = lines
+                .iter()
+                .find(|reply| {
+                    field(reply, "dir") == Some("reply") && field(reply, "id") == Some(id)
+                })
+                .unwrap();
+            let objects = field(line, "objects")
+                .unwrap()
+                .split(',')
+                .map(|offset| offset.parse().unwrap())
+                .collect();
+            (
+                hex(field(line, "hex").unwrap()),
+                objects,
+                hex(field(reply, "hex").unwrap()),
+            )
+        })
+        .collect()
+}
+
+fn caller(uid: u32) -> Option<Caller> {
+    (uid % PER_USER_RANGE == UID).then_some(Caller {
+        target_sdk: 35,
+        test_only: false,
+        privileged: false,
+    })
+}
+
+fn authority(rows: &[(&str, Option<&str>)], region: bool) -> SettingsAuthority {
+    let mut authority = SettingsAuthority::new(table::store(rows), Box::new(caller));
+    if !region {
+        authority.generations = None;
+    }
+    authority
+}
+
+fn call<'a>(code: u32, uid: u32, parcel: &'a [u8], objects: &'a [u64]) -> Call<'a> {
+    Call {
+        node: NODE,
+        pid: 2,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        code,
+        uid,
+        parcel,
+        objects,
+    }
+}
+
+fn request(authority: &str, method: &str, name: &str, tracking: bool) -> Vec<u8> {
+    let mut writer = Writer::default();
+    writer.interface(DESCRIPTOR).i32(8).i32(0);
+    writer.string(authority).string(method).string(name);
+    let extras = if tracking {
+        vec![(TRACK_GENERATION, Reply::String(None))]
+    } else {
+        Vec::new()
+    };
+    bundle::write(&mut writer, extras);
+    writer.bytes
+}
+
+fn get(authority: &mut SettingsAuthority, uid: u32, name: &str, tracking: bool) -> Parcel {
+    let parcel = request(AUTHORITY, GET_GLOBAL, name, tracking);
+    authority.answer(&call(CALL, uid, &parcel, &[]))
+}
+
+/// The `Bundle` entries of a reply, by key, as raw words after the key.
+fn reply_entries(reply: &[u8]) -> BTreeMap<String, i32> {
+    let mut reader = Reader::new(reply);
+    assert_eq!(reader.i32().unwrap(), 0);
+    let length = reader.i32().unwrap();
+    if length == 0 {
+        return BTreeMap::new();
+    }
+    reader.i32().unwrap();
+    let mut entries = BTreeMap::new();
+    for _ in 0..reader.i32().unwrap() {
+        let key = reader.string().unwrap();
+        let kind = reader.i32().unwrap();
+        let word = match kind {
+            -1 => -1,
+            1 => reader.i32().unwrap(),
+            0 => {
+                reader.string().unwrap();
+                -2
+            }
+            2 | 4 => {
+                let size = reader.i32().unwrap();
+                reader.take(size as usize).unwrap();
+                -4
+            }
+            other => panic!("value type {other}"),
+        };
+        entries.insert(key, word);
+    }
+    assert!(reader.is_empty());
+    entries
+}
+
+fn status(reply: &Parcel) -> i32 {
+    i32::from_le_bytes(reply.bytes[..4].try_into().unwrap())
+}
+
+#[test]
+fn captured_requests_get_the_captured_replies() {
+    let exchanges = exchanges();
+    assert_eq!(exchanges.len(), 3);
+    let mut authority = authority(&[], true);
+    for (request, objects, expected) in exchanges {
+        let reply = authority.answer(&call(CALL, UID, &request, &objects));
+        assert_eq!(reply.offsets, [196]);
+        assert!(reply.file.is_some());
+        assert!(matches!(reply.region, Some(SharedRegion::Settings(_))));
+        // The descriptor number is the reference's own; the broker writes ours.
+        let mut masked = expected.clone();
+        masked[204..212].copy_from_slice(&reply.bytes[204..212]);
+        assert_eq!(reply.bytes, masked);
+        assert_ne!(expected[204..212], [0; 8]);
+    }
+}
+
+#[cfg(feature = "keystore")]
+#[test]
+fn fresh_user_binds_defaults_and_refuses_unknown_global_values() {
+    let mut owner = SettingsAuthority::new(Store::fresh_global(), Box::new(caller));
+    for (request, objects, expected) in exchanges() {
+        let reply = owner.answer(&call(CALL, UID, &request, &objects));
+        assert!(reply.file.is_some());
+        let mut masked = expected;
+        masked[204..212].copy_from_slice(&reply.bytes[204..212]);
+        assert_eq!(reply.bytes, masked);
+    }
+    assert_eq!(
+        status(&get(&mut owner, UID, "unmodelled", false)),
+        DB_UNSUPPORTED_OPERATION
+    );
+    assert!(owner.can_observe_global(UID, "animator_duration_scale"));
+    assert!(!owner.can_observe_global(UID, "unmodelled"));
+    assert!(owner.global.get("animator_duration_scale").is_none());
+    assert_eq!(owner.animator_duration_scale().unwrap(), 1.0);
+    assert_eq!(
+        status(&get(&mut owner, UID, "animator_duration_scale", false)),
+        0
+    );
+    let binding = owner
+        .binding_settings(
+            &Store::fresh_secure(),
+            &Store::fresh_system(),
+            &Store::default(),
+            &core_settings::image_defaults(),
+        )
+        .unwrap();
+    assert_eq!(binding, core_settings::captured_binding());
+}
+
+#[test]
+fn generation_indices_follow_the_registry() {
+    let mut authority = authority(&[("set", Some("1")), ("null", None)], true);
+    let index = |reply: Parcel| reply_entries(&reply.bytes)[GENERATION_INDEX];
+    assert_eq!(index(get(&mut authority, UID, "set", true)), 0);
+    // Unset keys r1 does not declare share one index; declared ones do not.
+    assert_eq!(index(get(&mut authority, UID, "unknown_a", true)), 1);
+    assert_eq!(index(get(&mut authority, UID, "null", true)), 1);
+    assert_eq!(
+        index(get(
+            &mut authority,
+            UID,
+            "render_shadows_in_compositor",
+            true
+        )),
+        2
+    );
+    assert_eq!(index(get(&mut authority, UID, "set", true)), 0);
+    let entries = reply_entries(&get(&mut authority, UID, "set", true).bytes);
+    assert_eq!(entries[GENERATION], 1);
+    assert_eq!(entries[VALUE], -2);
+}
+
+#[test]
+fn untracked_and_untrackable_reads_carry_only_the_value() {
+    let mut authority = authority(&[("set", Some("1"))], true);
+    let reply = get(&mut authority, UID, "set", false);
+    assert!(reply.offsets.is_empty() && reply.file.is_none());
+    assert_eq!(
+        reply_entries(&reply.bytes).into_keys().collect::<Vec<_>>(),
+        [VALUE]
+    );
+    // NULL_SETTING_BUNDLE.
+    let null = get(&mut authority, UID, "absent", false);
+    assert_eq!(
+        reply_entries(&null.bytes),
+        BTreeMap::from([(VALUE.into(), -1)])
+    );
+    let mut without_region = self::authority(&[], false);
+    let reply = get(&mut without_region, UID, "absent", true);
+    assert!(reply.region.is_none());
+    assert_eq!(
+        reply_entries(&reply.bytes),
+        BTreeMap::from([(VALUE.into(), -1)])
+    );
+}
+
+#[test]
+fn readability_follows_enforce_setting_readable() {
+    let hidden = "adb_disconnect_sessions_on_revoke";
+    let mut authority = authority(&[], true);
+    assert_eq!(
+        status(&get(&mut authority, UID, hidden, false)),
+        EX_SECURITY
+    );
+    // A key r1 does not declare stays readable.
+    assert_eq!(status(&get(&mut authority, UID, "not_declared", false)), 0);
+    // Below the first application uid nothing is checked.
+    assert_eq!(status(&get(&mut authority, 1000, hidden, false)), 0);
+    for exempt in [
+        Caller {
+            target_sdk: 35,
+            test_only: true,
+            privileged: false,
+        },
+        Caller {
+            target_sdk: 35,
+            test_only: false,
+            privileged: true,
+        },
+    ] {
+        authority.callers = Box::new(move |_| Some(exempt));
+        assert_eq!(status(&get(&mut authority, UID, hidden, false)), 0);
+    }
+    authority.callers = Box::new(|_| None);
+    assert_eq!(
+        status(&get(&mut authority, UID, "not_declared", false)),
+        DB_UNSUPPORTED_OPERATION
+    );
+    authority.callers = Box::new(caller);
+    assert_eq!(
+        status(&get(&mut authority, UID, MULTI_SIM_DATA_CALL, false)),
+        DB_UNSUPPORTED_OPERATION
+    );
+}
+
+#[test]
+fn what_cannot_be_answered_is_refused() {
+    let mut authority = authority(&[], true);
+    let mut answer = |code: u32, parcel: &[u8]| authority.answer(&call(code, UID, parcel, &[]));
+    for method in [
+        "GET_secure",
+        "GET_system",
+        "GET_config",
+        "PUT_global",
+        "LIST_global",
+    ] {
+        let reply = answer(CALL, &request(AUTHORITY, method, "x", false));
+        assert_eq!(status(&reply), DB_UNSUPPORTED_OPERATION, "{method}");
+    }
+    let reply = answer(CALL, &request("media", GET_GLOBAL, "x", false));
+    assert_eq!(status(&reply), EX_SECURITY);
+    let mut wrong = request(AUTHORITY, GET_GLOBAL, "x", false);
+    wrong[16] ^= 1;
+    assert_eq!(status(&answer(CALL, &wrong)), EX_SECURITY);
+    let mut trailing = request(AUTHORITY, GET_GLOBAL, "x", false);
+    trailing.extend([0; 4]);
+    assert_eq!(status(&answer(CALL, &trailing)), DB_ILLEGAL_ARGUMENT);
+    assert_eq!(status(&answer(1, &[])), DB_UNSUPPORTED_OPERATION);
+    assert_eq!(status(&answer(99, &[])), UNKNOWN_TRANSACTION);
+    let other_user = request(AUTHORITY, GET_GLOBAL, "x", false);
+    assert_eq!(
+        status(&authority.answer(&call(CALL, PER_USER_RANGE + UID, &other_user, &[]))),
+        DB_UNSUPPORTED_OPERATION
+    );
+}
+
+#[test]
+fn installed_settings_caller_is_bound_to_the_exact_uid_and_lazy_key_table() {
+    let mut info = crate::android::activity::authority::captured_start()
+        .bind
+        .info;
+    let owner = SettingsAuthority::for_application(table::store(&[]), &info).unwrap();
+    let caller = (owner.callers)(UID).unwrap();
+    assert_eq!(caller.target_sdk, info.target_sdk_version);
+    assert_eq!(caller.test_only, info.is_test_only());
+    assert!(!caller.privileged);
+    assert!(
+        owner
+            .enforce_readable(UID + PER_USER_RANGE, "plain")
+            .is_err()
+    );
+    assert!(owner.enforce_readable(UID + 1, "plain").is_err());
+    assert!(owner.keys.get().is_none());
+    assert!(owner.enforce_readable(UID, "plain").is_ok());
+    assert!(owner.keys.get().is_some());
+    for invalid in [-1, 1000, 20000, 99000, 100009] {
+        info.uid = invalid;
+        assert!(SettingsAuthority::for_application(table::store(&[]), &info).is_err());
+    }
+}
+
+#[test]
+fn only_an_authorized_tracked_read_acquires_the_region() {
+    let mut owner = authority(&[], true);
+    let allocated = |owner: &SettingsAuthority| owner.generations.as_ref().unwrap().allocated();
+    assert!(!allocated(&owner));
+    assert_eq!(
+        status(&get(
+            &mut owner,
+            UID,
+            "adb_disconnect_sessions_on_revoke",
+            true
+        )),
+        EX_SECURITY
+    );
+    assert_eq!(status(&get(&mut owner, UID, "plain", false)), 0);
+    assert!(!allocated(&owner));
+    let first = get(&mut owner, UID, "first", true);
+    let second = get(&mut owner, UID, "second", true);
+    assert!(allocated(&owner));
+    let reader = first.file.as_ref().unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        reader,
+        second.file.as_ref().unwrap()
+    ));
+    let exported = std::sync::Arc::downgrade(reader);
+    drop(first);
+    drop(second);
+    assert!(exported.upgrade().is_some());
+    drop(owner);
+    assert!(exported.upgrade().is_none());
+}
+
+pub(crate) fn captured_provider() -> SettingsAuthority {
+    authority(&[], true)
+}
+
+#[test]
+fn config_reads_are_scoped_and_generation_is_optional() {
+    let mut service = authority(&[], true);
+    service.config = table::store(&[
+        ("autofill/a", Some("🙂")),
+        ("autofill/b", None),
+        ("private/x", Some("hidden")),
+        ("device_config_overrides/private:x", Some("hidden")),
+        ("device_config_overrides/autofill:a", Some("one")),
+    ]);
+    let mut list = |uid, prefix: &str, track| {
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR)
+            .i32(8)
+            .i32(0)
+            .string(AUTHORITY)
+            .string("LIST_config")
+            .i32(-1);
+        let units = prefix.encode_utf16().collect::<Vec<_>>();
+        let mut args = vec![("_prefix", Reply::String(Some(&units)))];
+        if track {
+            args.push((TRACK_GENERATION, Reply::String(None)));
+        }
+        bundle::write(&mut w, args);
+        service.answer(&call(CALL, uid, &w.bytes, &[]))
+    };
+    for prefix in ["", "/", "private/", "autofill", "autofill/a"] {
+        assert_ne!(status(&list(UID, prefix, true)), 0);
+    }
+    assert_ne!(status(&list(UID + 1, "autofill/", true)), 0);
+    for (prefix, expected) in [
+        (
+            "autofill/",
+            vec![("autofill/a", Some("🙂")), ("autofill/b", None)],
+        ),
+        (
+            OVERRIDES,
+            vec![("device_config_overrides/autofill:a", Some("one"))],
+        ),
+        ("runtime/", vec![]),
+    ] {
+        let reply = list(UID, prefix, false);
+        assert!(reply.file.is_none());
+        let mut r = Reader::new(&reply.bytes);
+        assert_eq!(r.i32().unwrap(), 0);
+        r.take(8).unwrap();
+        assert_eq!(r.i32().unwrap(), 1);
+        assert_eq!(r.string().unwrap(), VALUE);
+        assert_eq!(r.i32().unwrap(), 2);
+        let len = r.i32().unwrap() as usize;
+        let mut map = Reader::new(r.take(len).unwrap());
+        assert!(r.is_empty());
+        assert_eq!(map.i32().unwrap(), expected.len() as i32);
+        for (key, value) in expected {
+            assert_eq!(map.i32().unwrap(), 0);
+            assert_eq!(map.string().unwrap(), key);
+            assert_eq!(map.i32().unwrap(), if value.is_some() { 0 } else { -1 });
+            if let Some(text) = value {
+                assert_eq!(map.string().unwrap(), text);
+            }
+        }
+        assert!(map.is_empty());
+    }
+    let first = list(UID, "autofill/", true);
+    let second = list(UID, OVERRIDES, true);
+    assert!(
+        first.file.is_some()
+            && matches!((first.region,second.region),(Some(SharedRegion::Settings(a)),Some(SharedRegion::Settings(b))) if a==b)
+    );
+    assert_ne!(
+        reply_entries(&first.bytes)[GENERATION_INDEX],
+        reply_entries(&second.bytes)[GENERATION_INDEX]
+    );
+}

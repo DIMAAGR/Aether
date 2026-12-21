@@ -1,0 +1,17 @@
+# The result is checked by pixel digest (match: SHA-256 of the region's sRGB
+# RGBA8 pixels), because the host OCR does not read short numbers reliably.
+# A mismatch prints the observed digest (script step=N waiting digest=...).
+# AET-149 build 42: a second session on the installed calculator writes a
+# second history row through the existing WAL database. The history dialog
+# is a secondary window, which the presenter does not compose yet.
+# 1080x2400 drawable: the app at compat scale 1.0 (AET-170); coordinates from
+# the instrument's start snapshot (batch 20261219-220302-calculator-snapshot).
+wait 2000
+snapshot start
+tap 676 1332
+tap 944 1332
+tap 404 1332
+tap 944 2250
+match 0 480 1080 320 953d5710fad5e076de3693004ee49ea0f4dc4b41a81b3f6f61cf653649eac38d
+snapshot result
+close

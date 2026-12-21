@@ -1,6 +1,7 @@
 //! Mapeamento Darwin de dados a partir de um objeto de arquivo já aberto.
 use super::{Protection, page_size};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::{fs::File, io};
 
 pub(crate) fn lock_exclusive(file: BorrowedFd<'_>) -> io::Result<()> {
@@ -34,6 +35,18 @@ pub(crate) fn unlock(file: BorrowedFd<'_>) {
     // SAFETY: the descriptor remains live through flock. Closing the last
     // descriptor also releases the lock if explicit unlock fails.
     unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+}
+
+/// # Safety
+/// The caller keeps this aligned, shared file mapping live for the entire
+/// call. No address in the range may be unmapped or replaced concurrently.
+pub(crate) unsafe fn sync_shared(start: usize, length: usize) -> io::Result<()> {
+    // SAFETY: the caller holds the address space and the backing file pin.
+    if unsafe { libc::msync(start as *mut _, length, libc::MS_SYNC) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// # Safety
@@ -155,10 +168,20 @@ fn check_shm(file: &File, length: u64, access: i32) -> io::Result<bool> {
         && flags & libc::O_ACCMODE == access)
 }
 
-/// A private empty object for views whose unpopulated pages must fault with SIGBUS.
-pub(crate) fn empty_backing() -> io::Result<File> {
-    // Darwin resolves the process-private temporary directory within App
-    // Sandbox. Never take a guest path or grant access to global /tmp.
+/// The user's private Darwin temporary directory, with symbolic links
+/// resolved, as confinement grants need it. Never a guest path or global /tmp.
+/// Resolved once: confstr no longer works after the worker is confined, so
+/// the worker calls this before applying its profile.
+pub(crate) fn temporary_directory() -> io::Result<std::path::PathBuf> {
+    static RESOLVED: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    if let Some(path) = RESOLVED.get() {
+        return Ok(path.clone());
+    }
+    let path = resolve_temporary_directory()?;
+    Ok(RESOLVED.get_or_init(|| path).clone())
+}
+
+fn resolve_temporary_directory() -> io::Result<std::path::PathBuf> {
     let mut path = vec![0u8; libc::PATH_MAX as usize];
     // SAFETY: confstr writes at most path.len() bytes including the NUL.
     let size = unsafe {
@@ -172,19 +195,48 @@ pub(crate) fn empty_backing() -> io::Result<File> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     path.truncate(size - 1);
-    if !path.ends_with(b"/") {
-        path.push(b'/');
-    }
-    path.extend_from_slice(b"aether-vm.XXXXXXXX\0");
-    // SAFETY: the path is a writable NUL-terminated template. mkstemp creates
-    // the object exclusively and returns a new descriptor owned by the caller.
-    let fd = unsafe { libc::mkstemp(path.as_mut_ptr().cast()) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: a successful mkstemp has transferred ownership of this descriptor.
+    std::path::Path::new(std::ffi::OsStr::from_bytes(&path)).canonicalize()
+}
+
+/// A private empty object for views whose unpopulated pages must fault with SIGBUS.
+pub(crate) fn empty_backing() -> io::Result<File> {
+    let mut path = temporary_directory()?.into_os_string().into_vec();
+    path.push(b'/');
+    // Exclusive creation of a random name, not mkstemp. A confined worker
+    // may create files only under the aether-vm. prefix, and mkstemp also
+    // inspects the directory itself (ADR 079).
+    path.extend_from_slice(b"aether-vm.");
+    let base = path.len();
+    let fd = loop {
+        let mut random = [0u8; 12];
+        // SAFETY: getentropy fills at most 256 bytes of this live buffer.
+        if unsafe { libc::getentropy(random.as_mut_ptr().cast(), random.len()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        path.truncate(base);
+        for byte in random {
+            path.extend_from_slice(format!("{byte:02x}").as_bytes());
+        }
+        path.push(0);
+        // SAFETY: path is NUL-terminated. O_EXCL creates a new object or fails.
+        let fd = unsafe {
+            libc::open(
+                path.as_ptr().cast(),
+                libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600,
+            )
+        };
+        if fd >= 0 {
+            break fd;
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(error);
+        }
+    };
+    // SAFETY: a successful exclusive open has transferred ownership of this descriptor.
     let file = unsafe { File::from_raw_fd(fd) };
-    // SAFETY: the same buffer contains the name created by mkstemp.
+    // SAFETY: the same buffer contains the name created above.
     if unsafe { libc::unlink(path.as_ptr().cast()) } < 0 {
         return Err(io::Error::last_os_error());
     }

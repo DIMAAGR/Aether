@@ -1,0 +1,1816 @@
+# Aether engineering log
+
+Detailed results that used to live in the README, kept in their original wording. New build results are recorded here, newest first, under **Performance and build results**. The [README](../../README.md) keeps only the headline status, the key numbers and links back to this file.
+
+## Status snapshot at build 50
+
+#### Current milestone · Post-M06
+
+[1 of 19 tasks complete](../../MARCOS.md) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3) · [Exit criteria](../../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06)
+
+QuickCore resolves the installed launcher and controls admission. The current launch path still uses SystemServer, Android user readiness, an auxiliary ART process and parts of WindowManagerService. The next work targets those dependencies while preserving protected storage, authorization and native window ownership. M07 remains blocked until this campaign and native app stabilization pass.
+
+| Counter on Apple Silicon | Observed time | Measurement boundary |
+| --- | ---: | --- |
+| Installed package | **8.56 s** | CLI request to first Metal presentation |
+| Temporary APK | **52.42 s** | Installation through shutdown, including three preparation sessions and a one-second window hold |
+
+Run `1a7ed01bf7` covers two different operations. [Installation audio startup](../../tasks/140-servicos.md#instalação-visual-e-áudio-lógico) fell from about 11.1 s to 64–85 ms. Complete temporary runs varied from 52.42 to 59.19 s. The [CLI checks](../../tasks/135-cliente.md#abertura-temporária-e-instalada) and M00 passed. Full M05 and M06 regression on the latest changes remains pending.
+
+[Visual provisioning](../../tasks/125-qgk-servicos-sob-demanda.md#resultado-do-perfil-de-preparação) in a later Counter trial took 22.01 s across three sessions, down from 29.15 s. The full temporary run took 48.27 s. The installed launch took 9.20 s. Both are individual observations under uncontrolled host load.
+
+## Capability and application tables
+
+### Compatibility
+
+#### What works today
+
+| Capability | Status |
+| :--- | :--- |
+| Android ARM64 ELF execution | ✅ Working |
+| Native function invocation | ✅ Working |
+| Native ELF extraction from APK | ✅ Working |
+| APK metadata inspection | ✅ Working |
+| APK compatibility diagnostics | ✅ Verified static profile |
+| ELF segment mapping and BSS | ✅ Working |
+| Memory protection and W^X | ✅ Working |
+| Relative relocations and RELRO | ✅ Working |
+| ELF symbol resolution | 🟡 Initial support |
+| Library initializers and finalizers | 🟡 Initial support |
+| Android–Darwin ABI adaptation | 🟡 Initial support |
+| Android thread-local storage | 🟡 Initial support |
+| Original Bionic linker bootstrap | ✅ Verified for the pinned 16 KiB dynamic fixture |
+| Linux syscall compatibility | ✅ Verified for the System Probe and the pinned Bionic bootstrap |
+| Process CPU clock | ✅ The ART probe's Android vDSO call matched the original Bionic fallback in Aether for success, `EFAULT`, and resumption between reads. [AET-019](../../tasks/019-syscall-direta.md) |
+| ShadowCallStack compatibility | ❌ Known limitation |
+| Original ART startup | 🟡 Reached heap creation on Apple Silicon |
+| High-address heap arena | ✅ Verified in an isolated ARM64 fixture with SIP enabled and ad hoc signing |
+| ART high-address references | ✅ ADR 015 adopts the pinned-source high-heap variant for the conventional macOS runner. The same component ELF passed on macOS and on the Android reference, and the rebuilt APEX passes moving GC. Scope: C++ interpreter and SemiSpace only, with no JIT, AOT or boot image. Java-to-C JNI is still unproven. [AET-024](../../tasks/024-alternativas-art.md#limites-atuais) · [AET-023](../../tasks/023-dex-interpretado.md#apex-com-o-0004) |
+| DEX execution | ✅ With the rebuilt high-heap ART APEX on macOS ARM64, interpreted DEX return values, exceptions, roots, write barriers, moving SemiSpace GC with a verified heap, and large-object recovery match the Android reference. CPU, memory and GC time are measured against the same binary on the emulator. Scope: interpreter only, no boot image, no JIT. [AET-023](../../tasks/023-dex-interpretado.md) |
+| JNI integration | ✅ [Java to native JNI probe](../../tasks/025-jni-minimo.md) |
+| Android Framework | Activity lifecycle verified on the [hosted profile](../../tasks/031-activity-headless.md) |
+| Graphics and input | AppKit, Metal, pointer, keyboard, resize and independent window shutdown verified on controlled APKs |
+| Flutter compatibility | 📋 Planned |
+| Application installation | Signed probes on a provisioned environment |
+| Developer tools | [Rust test dashboard](../../tasks/131-dashboard.md) in development. ADB integration remains planned. |
+
+Implemented capabilities are currently limited to controlled, audited artifacts and the documented compatibility profile.
+
+#### Application compatibility
+
+| Application | Technology | Compatibility |
+| :--- | :--- | :--- |
+| Aether Native Probe | C / ARM64 | ✅ Working |
+| Aether Probe APK | Android / Native C | ✅ Native ELF only |
+| ShadowCallStack Probe | ARM64 / SCS | ❌ Known failure |
+| Hello, Counter, Input and Layout | Java / Android SDK 35 | [Controlled graphical flows on macOS](../../tasks/evidencias/118/lote-m06.md) |
+| Flutter Counter App | Flutter / Dart | 📋 Planned |
+| Minecraft | Android game | ⚪ Untested |
+| Genshin Impact | Android game | ⚪ Untested |
+| WhatsApp | Android application | ⚪ Untested |
+| Instagram | Android application | ⚪ Untested |
+| YouTube | Android application | ⚪ Untested |
+
+> [!NOTE]
+> No complete third-party Android application has been validated yet. Executing a native library extracted from an APK is not equivalent to launching the complete application.
+
+#### Compatibility ratings
+
+As application support expands, Aether will classify applications using the following ratings:
+
+| Rating | Description |
+| :--- | :--- |
+| 🟢 Perfect | All tested functionality works as expected. |
+| 🔵 Usable / Playable | Main functionality works with minor limitations. |
+| 🟡 Partial | Some functionality works, with significant limitations. |
+| 🟠 Boots | Starts but is not usable. |
+| 🔴 Broken | A reproducible incompatibility prevents execution. |
+| ⚪ Untested | No compatibility assessment has been performed. |
+
+Compatibility reports will include the Aether revision, application version, host environment, reproduction steps and known issues.
+
+[View the technical compatibility matrix →](../../docs/compatibility/matriz.md)
+
+---
+
+## Performance and build results
+
+### AET-169 · Experimental build 92 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.15 build 92. Build 92 contains the experimental scoped QoS capability, with the existing AET-030 negative fixture and two concurrent scheduler sessions preserved. The AET-062 receipt and stopped-package verification are included. 817 unit tests passed and 25 ignored, Clippy both profiles, CLI, dashboard and counter audit succeeded. The screen remains busy for the directed before/after benchmark; no new valid performance series claimed.
+
+### AET-169 · Scoped self-thread QoS under reviewed ADR 021 (20/12/2026)
+
+[Implementation, review and evidence](../../tasks/evidencias/169/prioridade-thread.md). Native controls 2/2, Linux registry authorization and lifecycle controls 2/2, combined 817 unit tests with 25 ignored, Clippy both profiles passed. Existing AET-030 scheduler fixture 231126.hmK0N3D8 passed two overlapping sessions, both shell denials, 54 profiles and 24 expected divergences per session. Own thread only, reversible DEFAULT/USER_INITIATED, live record ownership, no copied grant or changes to process nice. Directed application benchmark awaits idle GUI. No physical equivalence or integrated acceptance claimed.
+
+### AET-153 · Authenticated SoundPool inputs and independent service contracts (20/12/2026)
+
+[SoundPool inputs](../../tasks/evidencias/153/referencia-soundpool.md), source and AudioToolbox decoding 230412.f1u4ATuF, CAS publication 230658.Ga9jnJQa, idempotence and rejection controls 230735.mldIrv9y (exit 0). Six pinned input assets, 38,850 compressed bytes and 74,140 decoded PCM16 bytes. Assets remain outside the guest projection until the extractor/codec path is verified. [UiMode](../../tasks/evidencias/169/uimode-g10.md), sources 230136.rEupDQFu and 230334.v4W6S9o0, Player manifest 230322.Wug5xws1. Candidate operations and negatives prepared; no new service offered.
+
+### AET-062 · Reauthentication and explicit native Settings origin (20/12/2026)
+
+[Implementation and local evidence](../../tasks/evidencias/062/identidade-instalacao-c.md). The new receipt binds the initial immutable Settings origin and preserves older pending installations. `install --verify` reauthenticates the stopped package and checks the pure Settings binding without publication or launch. All 817 grouped library tests and both Clippy profiles passed. Integrated CLI verification awaits build 92.
+
+### AET-169 · Explicit SystemServer reference on build 91 (20/12/2026)
+
+[Reference collection](../../tasks/evidencias/169/hibrido-g11.md), 225911.SoINXPl8, rejected (CLI exit 3). Original SoundPool loaded, six assets unavailable; AppSearch advanced through namespace and corpus mappers to the lite lexicon. NetworkStack/Tethering resolution and the independent android.anim transaction remain unresolved. Mapped and growth extents for the lite trie were reconstructed from the existing file and pinned r1 source. No comparative result.
+
+### AET-169 · Consumer-level service inventory and catalog plan (20/12/2026)
+
+[Service inventory](../../tasks/evidencias/169/consumidores-g10.md), 9 APKs, 15 DEX files, 101 contracts, 210 operation/APK combinations and 61 static lookups. Five extraction controls passed (225344.kiZSSRJJ); full extraction 225349.kk1TBERk and r1 sources 225404.u6wc9gpa / 225444.2DKGYVhf succeeded. No new dispatch inferred from a static invoke. [Catalog plan](../../tasks/evidencias/154/plano-catalogo.md) and [provenance](../../tasks/evidencias/154/origens-catalogo.md), F-Droid artifact recheck 225225.fvjkDatw and AOSP Music investigation 225153.URIIlvrJ / 225249.kiE4BjQh succeeded. The old launchable reference remains outside the current admission profile. Functional coverage is pending D/F.
+
+### AET-169 · Experimental build 91 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.14 build 91. Build 91 contains the scoped animation-scale observer, the first fatal log diagnostic for invalid benchmarks, and authenticated inactive installation of ordinary APKs. 810 unit tests passed, 25 ignored; the selected APK manifest control, Clippy, CLI, dashboard and counter audit passed. The AET-062 installation fixture passed seven directed controls in 225559.3wSgVxLK. The directed navigation controls remain failed under ADR 084, recorded separately.
+
+### AET-169 · Verify Calculator destinations and preserved calculation using presented frames (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). All four build 91 directed navigation scripts reached their destinations, preserved the expression and evaluated it, with presentation receipts, collected PID and revoked resources. Each positive run remains failed under ADR 084 because the independent queued-work-looper priority exception is still present. The lab verifier associates retained identical pixels with their own post-tap visible receipt. 56 offline instrumentation controls passed, and replay confirmed the four observations without promoting invalid samples.
+
+### AET-062 · Build 91 stopped-package installation control (20/12/2026)
+
+[CLI evidence](../../tasks/evidencias/062/instalacao-persistente-c.md#prova-cli-de-instalação-build-91). The seven-case owned APK fixture batch passed: authenticated installation, private code and data, pending-admission listing, resolution/check refusal, conflicts and preservation of the original volume. No app worker or graphical session was started. Session identity and admission criteria remain open.
+
+### AET-157 · Targeted architectural review (20/12/2026)
+
+[Evidence](../../tasks/evidencias/157/qualidade-c.md). Static review connected eleven opportunities and seven capability lifecycles to current owners, concrete sources and regression requirements. Prioritize installation identity and consistency of Binder publication and dispatch. No production refactoring or runtime validation was performed.
+
+### AET-146 · Memory accounting and scale plan (20/12/2026)
+
+[Evidence](../../tasks/evidencias/146/memoria-build90.md). Reviewed the existing bench sampling, shared-resource heuristic and process generation risks. Planned paired progressive scale cases and explicit missing metrics with Dashboard. Six offline controls passed in 224750.PN73AIWi. No benchmark or scale-capacity claim.
+
+### AET-062 · Authenticated stopped-package installation (20/12/2026)
+
+[Implementation and local evidence](../../tasks/evidencias/062/instalacao-persistente-c.md). The new install path authenticates the APK, reuses the native package and private-volume owners, and commits a distinct pending-admission record. The final directory is published exclusively after verification. All 810 grouped library tests and both Clippy profiles passed, including refusal of the system-image signing certificates. The integrated CLI installation control and session-admission criteria remain open.
+
+### AET-169 · Identify the first fatal log in invalid benchmark samples (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The five user-supplied benchmark samples were correctly rejected. Fatal diagnostics now identify the first matching line, category and recognized Java priority refusal while preserving the original failure criteria. Local controls passed.
+
+### AET-169 · Authorize the modeled animation scale observer in the immutable settings session (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Added the exact public animation-scale observer after the manual SettingsActivity run identified its URI. The settings owner verifies modeled read access and fresh-session default behavior. All 809 grouped unit tests and both Clippy profiles passed.
+
+### AET-147 · Integrate offline dashboard evidence and preserve historical flows (20/12/2026)
+
+[Evidence](../../tasks/evidencias/147/plano-dashboard-pos-m06.md). All 14 historical diagram objects were preserved byte-identically and three flow pages were added. The reader links observations to case, generation and PID with explicit missing values. 31 dashboard tests, three generator tests, debug build, archived textual replay and 55×25 terminal control passed. S2 is complete; the remaining evidence sources and integrated acceptance for S3/S4 are open.
+
+### AET-155 · Inspect Activity transition cadence (20/12/2026)
+
+[Offline investigation](../../tasks/evidencias/152/atividade-fluida.md). The preserved build 88 traces show gaps in modal presentation timing and wire serial to Android frame correlation. The identified Settings session had 47 base receipt intervals with median 15.794 ms and maximum 25.670 ms. Its later frame does not identify a successful destination. Transition benchmarks require complete functional sessions and explicit correlation.
+
+### AET-169 · Prepare the integrated validation matrix (20/12/2026)
+
+[Matrix](../../tasks/evidencias/169/matriz-validacao-d.md) and offline replay. Four local tests passed in 223710.Bpl5kwQd. The replay checks the independently recorded executable, PID, script, presentation, retirement and fatal logs. The matrix retains D–G prerequisites, identifies missing selective-replay metadata and describes acceptance for each regime. No integrated validation was run.
+
+### AET-169 · Experimental build 90 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.13 build 90. Build 90 contains the separate fixes for the Calculator popup retirement race and the SettingsActivity clipboard consumer, plus the direct vsync collection receipt. Builds and local tests succeeded; visual verification remains pending.
+
+### AET-169 · Record the independent CLI and binary identity in graphical collections (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Graphical collection metadata now binds the CLI PID, command, version, binary digest and script digest independently of the Binder evidence. All 46 local instrumentation tests passed.
+
+### AET-169 · Require the Clipboard facade in build 90 benchmark profiles (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Updated the build-specific facade ownership check to include Clipboard in build 90. All 45 offline instrumentation controls passed.
+
+### AET-169 · Require the direct display to revoke and join its vsync workers (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Joined the direct session vsync workers after revocation and required a successful collection receipt. Three shutdown controls and both Clippy profiles passed, while preserving managed behavior.
+
+### AET-169 · Drain the retiring popup before presenting the next Activity (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Resolved the popup handoff race in the presentation owner and added independent Settings/About return-and-evaluate controls. All 804 unit tests, the real-manifest sequential visit test, both Clippy profiles and 45 instrumentation tests passed. Functional visual checks remain pending.
+
+### AET-169 · Offer a session scoped clipboard reader and the enabled accessibility list (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Implemented bounded initial clipboard read contracts and the enabled accessibility list for the SettingsActivity consumer. All 804 release unit tests and both Clippy profiles passed after the profile inventory was updated. No host pasteboard access was granted.
+
+### AET-062 · Static CLI admission controls on build 89 (20/12/2026)
+
+[Results](../../tasks/evidencias/062/preflight-c.md). Counter and Calculator matched the reviewed registry. Signed Notes and OpenCalc passed static preflight with an admission pending result; their install --check was refused. The eleven-case batch initially passed ten; the chosen modification in the signing block did not invalidate the signature and was rejected by the registry/profile. A corrected control changed signed ZIP metadata on the owned fixture and demonstrated signature rejection in a selective repeat. No app was installed or executed.
+
+### AET-169 · Experimental build 89 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.12 build 89. Build 89 includes authenticated static preflight, AppOps discovery, SoundPool provision for the canonical managed role and sequential-visit tests. The popup retirement race in the Calculator remains under repair. Full functional acceptance is pending.
+
+### AET-169 · Identify the two original connectivity modules and their shared identity (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Recovered both signed connectivity modules from the locked reference image and verified their shared UID, process, protected service actions and digests. Managed reference binding still needs an authorized module profile.
+
+### AET-062 · Authenticated APK preflight (20/12/2026)
+
+[Implementation](../../tasks/evidencias/062/preflight-c.md) and [admission plan](../../tasks/evidencias/062/admissao-generica.md). The CLI preflight authenticates the same bounded bytes used by the inventory, and independently evaluates the existing visual profile and reviewed registry. The five new local tests passed in 221533.ukc8EPIx (795 tests, 25 ignored), CLI tests in 221645.0Es0ES77 and Clippy in both release profiles in 221645.d36MBfuD and 221656.6BtQlAHE. The external APK preflight battery remains pending. Generic installation and execution grants require subsequent recortes.
+
+### AET-169 · Project the verified SoundPool closure only to the canonical managed worker (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Pinned the original SoundPool library after checking the transitive closure and native symbols. The canonical managed role selection and extraction checks passed. Android initialization remains unverified.
+
+### AET-169 · Check sequential Settings and About visits with retired Activity tokens (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Sequential private visits passed with the real Calculator manifest. Manual build 88 runs exposed a separate popup retirement race at the Activity window transfer. The visual contract remains open.
+
+### AET-169 · Observe AppOps discovery without admitting an operation (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Added consumer-scoped AppOps discovery after inspecting the retained transaction counters. No AppOps policy or operation was enabled. Grouped release tests and both Clippy profiles passed.
+
+### AET-169 · Match the QuickCore facade profile to the benchmark build (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Benchmark ownership checks now use the recorded build to require the current vibrator_manager facade while retaining historical profiles. All 44 local instrumentation tests passed.
+
+### AET-169 · Experimental build 88 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.11 build 88. Settings and About Activity contracts integrated in source. Both release binaries and the instrumented build succeeded. Nine CLI tests passed. Full graphical validation remains pending.
+
+### AET-153 · Fossify Music Player contract inspection (20/12/2026)
+
+[Evidence](../../tasks/evidencias/153/fossify.md). Verified the signed APK and traced its Media3, AudioTrack, MediaCodec and metadata paths statically. Playback and API-level contract tests remain pending.
+
+### AET-169 · Carry same process Activity extras and project declared menu destinations (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Implemented bounded same-process extras relay and explicit ActivityInfo projection for Settings and About. Real-manifest controls passed. 790 unit tests passed, 24 ignored, both Clippy profiles passed. No full functional validation yet.
+
+### AET-154 · Expand the static APK and service inventory (20/12/2026)
+
+[Evidence](../../tasks/evidencias/154/catalogo.md). Five authenticated inputs were inspected. The nine-column APK inventory cites 54 distinct services alongside the preserved historical matrix. Three local controls passed and regeneration was byte-identical. Functional admission and execution are pending.
+
+### AET-153 · Offline playback inputs on macOS (20/12/2026)
+
+[Host probe](../../tasks/evidencias/153/leitura_host.md). Six native decodes of 96,000 frames each, 24 seeks and a four-note MIDI sequence passed along with four negative controls. No audio device or Android process was started. Architecture and output latency remain open.
+
+### AET-153 · Generate reproducible media inputs (20/12/2026)
+
+[Fixture checks](../../tasks/evidencias/153/amostras.md). Two byte-identical generations of six audio files and a MIDI track on macOS 27 with FFmpeg 9.1 and afconvert. Corruption controls passed. No AMR-NB encoder available. Android playback remains untested.
+
+### AET-169 · Scope virtual key feedback to the admitted visual session (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The four captured Calculator virtual key requests passed isolated replay. The reference itself failed ADR 084. No actuator is advertised. 788 unit tests passed, 23 ignored, Clippy passed both profiles.
+
+### AET-169 · Run Calculator popup and Activity checks as independent batch cases (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Two independent QuickCore cases now check the Calculator popup and Activity round trip. 43 local controls and 14 batch tests passed. Neither shortened diagnostic qualifies as a functional pass.
+
+### AET-169 · Back growing Icing trie arrays only after verified file extension (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Restricted managed Icing trie mappings to the two document mappers and verified file growth. Release library tests passed (787, 22 ignored). Both Clippy profiles passed after replacing calls newer than Rust 1.85. AppSearch startup remains unverified.
+
+### AET-169 · Experimental build 87 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.10 build 87. The instrumented menu and Activity return no longer rejected layer transactions. Priority remains a fatal gate. 786 active tests, offline audio replay, both Clippy profiles and dashboard checks passed.
+
+### AET-169 · Replay Calculator audio requests and keep the package inventory independent of keystore (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Calculator sent one audio query and four one-way click effects. Offline replay matched the captured response. The managed reference failed on the priority exception and missing libsoundpool.so. The package inventory now compiles without keystore.
+
+### AET-169 · Release remaining panel allocations after closing the preview (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). All six allocations were released in the menu capture. No layer transaction was rejected. The menu matched its prior image and a separate return capture preserved the expression pixel for pixel. Priority still failed both sessions. 35 compositor tests passed and Clippy passed.
+
+### AET-169 · Return an unlatched completion to the local transaction listener (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The return capture recorded three empty completions, nine cache releases and no rejected layer transactions. The expression image was identical on return. The priority exception still fails the session. 786 tests passed, 21 ignored and Clippy passed.
+
+### AET-169 · Scope layer opacity and cache release to the owning window (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The menu capture confirmed the RGBX base and transparent RGBA overlay, matching the earlier image. 784 tests passed, 21 ignored, Clippy passed. Completion delivery and teardown calls still require separate handling.
+
+### AET-169 · Decode absent BufferData before the next parcelable (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). A real producer omitted BufferData and its presence word. The corrected parser accepted all five initial BLAST requests across two separate captures. The Calculator menu matched the previous image and the expression matched on return. The sessions failed the priority check.
+
+### AET-169 · Separate empty synchronous submissions from layer and callback requests (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Only an admitted window session may submit a neutral, empty synchronous transaction. Animation, callbacks and layer mutations retain separate diagnostics. 784 tests passed, 21 ignored. Clippy passed.
+
+### AET-169 · Respect initial BLAST backpressure on local window surfaces (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The initial BLAST request now preserves frame order on authorized local layers with automatic timestamps. 783 tests passed, 21 ignored and Clippy passed. The Calculator captures predate this change.
+
+### AET-169 · Prove absent APKs from the sealed single-app inventory (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/pacotes-g6.md). The optional package query now requires a complete single-app inventory to report absence. 780 unit tests passed, 21 ignored. The image review and two Calculator table checks passed separately, as did Clippy. Actual request flags remain to be verified.
+
+### AET-169 · Experimental build 86 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.9 build 86. The Calculator menu and return with 7+8 were visible in separate diagnostic captures. The priority exception still fails the sessions. Dashboard PTY passed with a retained suite after the previous one expired.
+
+### AET-169 · Capture the Calculator return with an unfinished expression (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). QuickCore showed 7+8 before and after the converter. Both the expression and full-screen PNG pairs were byte-identical. Nine collector tests passed. The session failed due to a priority exception. Evaluation to 15 is reserved for D.
+
+### AET-169 · Complete outgoing buffer transactions without claiming presentation (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). QuickCore presented the converter after the hidden queue released frames 8–10. One activityStopped arrived. The session still failed on the independent priority exception. 45 tests and both Clippy profiles passed after cleanup.
+
+### AET-169 · Allow a final layout on the existing paused surface (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests, four Calculator replays and both Clippy profiles passed. The converter reached its window add. No image yet. An outgoing cached buffer submission was rejected.
+
+### AET-169 · Drain an outstanding Metal receipt before offering the next Activity (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The QuickCore menu image shows Settings and About. The picker reached frame 11 acknowledgement but the original window failed a final relayout. Both sessions failed. 44 unit tests and two Clippy profiles passed.
+
+### AET-169 · Separate direct Calculator diagnostics for menu and Activity navigation (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Single-tap diagnostics failed. Menu produced 20 receipts without a confirmed image. After fixing script generation, navigation hit a busy window during pause with frame 11 in flight. The priority exception remains visible. Eight collector tests passed.
+
+### AET-169 · Experimental build 85 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.8 build 85. 778 library tests passed along with four opt-in library checks, CLI, AppSearch, dashboard, PTY and Clippy. Live return across Activities remains unverified.
+
+### AET-169 · Connect private Activity visits and return to the retained caller (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 778 library tests, three separate Calculator replays and both Clippy profiles passed. The post-draw pause matches the captured request. Stop acknowledgement and return are synthetic. Live navigation is pending.
+
+### AET-169 · Renew the stopped window surface only on the returning layout (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests, the separate Calculator menu replay and both Clippy profiles passed. Returning layout acquired a new surface on the original channel in the model.
+
+### AET-169 · Keep Metal receipts monotonic across independent Android producers (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 44 compositor and Binder domain tests passed. Both Clippy profiles passed. No Metal session run.
+
+### AET-169 · Retain the original window and channel during local Activity navigation (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). 48 window tests passed with one opt-in case skipped. Both Clippy profiles passed. The authenticated window operations still need the compositor and Activity lifecycle.
+
+### AET-169 · Require a presented modal drawable in the Calculator menu probe (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The earlier snapshot still showed frame 1. Six collector tests and both Swift type checks passed. The new audit step requires a changed modal drawable and matching receipt. Live coverage pending.
+
+### AET-169 · Experimental build 84 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.7 build 84. 775 library and nine CLI tests passed. Four opt-in library checks also passed, alongside AppSearch, dashboard, terminal and Clippy checks. Popup visibility and navigation pending.
+
+### AET-169 · Resolve a second private Activity against its live caller (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Both Activity replays passed. Supplying the missing menu reference completed the three-case replay. 28 authority tests and both Clippy profiles passed. No operational switch yet.
+
+### AET-169 · Attach focusable application dropdowns to the live base window (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The Calculator supplied distinct popup and Activity requests. Both managed runs failed during animation. Offline replay passed for the popup, including both draw notifications, along with 47 window tests and both Clippy profiles. No visual acceptance.
+
+### AET-169 · Observe same-task stop and return with a two-Activity Android probe (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). An owned API 35 instrumentation APK confirmed stop, save and same-instance restart before the second Activity was destroyed. Five local reader tests passed. This is a reference, not QuickCore validation.
+
+### AET-169 · Track managed tethering consumers without requiring them at direct startup (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Three archived sessions showed 41, 42 and 313 unanswered managed lookups. Five Rust and 16 offline tests passed along with both Clippy profiles. No network capability was added.
+
+### AET-169 · Experimental build 83 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.6 build 83. The production presenter signals an uninterrupted timer. 773 library tests and nine CLI tests passed, plus the dashboard, PTY, AppSearch, Calculator, Counter and Clippy checks. Session comparison remains pending.
+
+### AET-169 · Require an uninterrupted idle interval before automatic withdrawal (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). The idle interval now requires a timer receipt and rejects interactive sessions while keeping normal input delivery. Production Swift compiled, three startup tests and both Clippy profiles passed.
+
+### AET-169 · Observe native and managed priority inheritance in one Android app (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Four reader tests passed. A first AVD session ended before APK installation. A fresh supervised run confirmed different Bionic and Java child priorities under the same creator. Guest scheduling remains restricted.
+
+### AET-169 · Tie direct activity traces to the supervised process through retirement (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/encerramento-g9.md). The direct supervisor records the worker PID before release and after drain and wait. 104 composition and 16 lab tests passed, nine ignored. Both Clippy profiles passed. Real retirement still needs stage D.
+
+### AET-169 · Distinguish manager interest from Binder dispatch by consumer (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Five inventory tests, six offer tests, two Rust tests and both release Clippy profiles passed. Archived traces show dispatch may appear without a recorded lookup.
+
+### AET-169 · Experimental build 82 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.5 build 82. Nine CLI, 773 library and 16 dashboard tests passed. AppSearch, Calculator, Counter, PTY and all three Clippy checks passed separately. No functional validation.
+
+### AET-169 · Reject partial and duplicated Binder counter reports (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Three counter tests and ten capture tests passed. The mixed historical batch correctly failed. G5, G9 and G10 tables match byte for byte with their corresponding method maps.
+
+### AET-169 · Summarize measured startup intervals across repeated launches (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Nine CLI tests and six comparator tests passed along with both Clippy profiles. Timing columns must sum to the observed launch. No performance claims.
+
+### AET-169 · Require benchmark diagnostics before discarding transient logs (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Transient log checks now require applicable worker streams and surface failures before cleanup. Nine diagnostics tests, four startup tests and both release Clippy profiles passed. Synthetic exceptions were intentional.
+
+### AET-169 · Require observed Binder ownership and app attach in regime comparisons (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Five interleaving and ten owner tests passed. A historical Counter trace linked activity 25 to the observed offer and app PID. The reader rejected either PID change. No performance claim.
+
+### AET-169 · Bind interactive audio observations to their own Calculator session (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Historical Counter and Calculator interactions dispatched audio operations 182 and 51. Six Counter openings without input did not. Both Calculator pixel matches had eight uncaught exceptions each under the current fatal-log policy. Ten synthetic tests passed and three archived script outcomes were classified correctly. No audio playback verdict.
+
+### AET-169 · Prepare interleaved production bench comparisons for stage G (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Five synthetic checks passed for the stage G comparison tool. It requires complete interleaved sessions and consistent builds, pressure, energy and regime ownership. No live performance series was started.
+
+### AET-169 · Experimental build 81 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.4 build 81. The release library passed 772 tests with 18 skipped. Two of those passed separately. Eight CLI checks, one AppSearch fixture, 16 dashboard checks, terminal updates and Clippy passed. No live Android app run.
+
+### AET-169 · Honor append semantics and bound writes at the effective file end (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The prior volume test failed with EFBIG. The focused replay and all 42 descriptor tests passed after correction, as did both Clippy profiles. A dedicated Android 15 probe confirmed append bytes and cursor positions. No integrated APK verdict.
+
+### AET-169 · Replay Icing growth and reopen both URI index mappings (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Three search index tests and Clippy passed. Both mappings retained their test markers across a new volume generation. Actual AppSearch pruning remains unverified.
+
+### AET-169 · Require a live visual session for Activity lifecycle acknowledgments (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/encerramento-g9.md). 28 authority tests passed. The separate Calculator replay initially lacked the reference environment, then passed with the original capture and APK. The transport test and both Clippy configurations passed. Live shutdown remains pending.
+
+### AET-169 · Correlate the picker caller with its pause and asynchronous stop (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Offline capture (8) and storage (2) tests passed. Replaying 220708 confirms only one launch. The new collector requires the second caller's pause and stop, without reading saved state. No real picker sequence yet.
+
+### AET-169 · Experimental build 80 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.3 build 80. 769 library tests passed, 18 skipped. The installed profile check passed separately, as did 8 CLI, one local AppSearch and 16 dashboard tests, the live terminal check and Clippy. This build has no integrated or differential verdict.
+
+### AET-169 · Rotate unpinned Activity and input diagnostics through the shared suite store (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Both synthetic collector tests and all three storage tests passed. Incomplete references no longer acquire a permanent pin before their first operation. No original logs were moved.
+
+### AET-169 · Report independent process and thread maxima across session samples (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Release unit checks passed for startup (4) and CLI (8). The peak footprint, largest process count and largest thread count can occur at different times. No application comparison yet.
+
+### AET-169 · Distinguish Java thread inheritance from a caller-only priority request (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The Android app-UID control distinguished Java inheritance from native caller priority. Six Darwin policy tests and the negative app authorization control passed. The new child requested its own QoS and restored it without changing its parent.
+
+### AET-169 · Record foreground HandlerThread behavior under a dedicated Android app UID (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). A standalone Android 15 app observed foreground nice 0 to −2 to 0, a Java child at 0 and the instrumentation creator unchanged at −8. Three parser tests and three retention tests passed. No Aether scheduling permission changed.
+
+### AET-169 · Check managed offers against secondary service failures (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed manifest covers 17 B2 components. The offline checker now distinguishes publication, asynchronous AppSearch pruning failure and ADR 084 log failures. Five Rust tests, eight Python tests and both Clippy profiles passed.
+
+### AET-169 · Reuse the built-in display reply only after validating each request (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). G5 and G9 each contain 13 identical display replies. Four unit checks and both Clippy profiles passed. Requests still cross Binder and are authenticated individually. No measured speedup claimed.
+
+### AET-169 · Defer access to the Icing header until its inode grows (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). All 11 index checks and both Clippy profiles passed. The URI metadata page stayed inaccessible until two partial writes reached the pinned length. No Android boot was inferred.
+
+### AET-169 · Pin authorized document index views and sync their owned ranges (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Ten index checks and both Clippy profiles passed. Authenticated managed Icing views share the existing writer lease without granting SQLite access. The empty metadata file still requires a deferred view.
+
+### AET-169 · Guard the post-draw Activity reference by the local drawable and Binder replies (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Four offline collector checks passed. The locked display prevented the tap. Only MainActivity was confirmed in the captured Binder exchange.
+
+### AET-169 · Experimental build 79 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.2 build 79. Managed startup fixes for tethering statistics and the AppSearch mount. 765 library tests passed with 18 skipped. CLI, dashboard, terminal and Clippy checks passed. No integrated validation.
+
+### AET-169 · Publish the measured AppSearch mount for authenticated managed libraries (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The three verified native libraries now expose the same 120-byte statfs result as the checked reference. The managed collector reached frame submission but macOS was locked. Icing still failed to map the document index.
+
+### AET-169 · Serve the empty tethering inventory to the authenticated managed domain (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed reference reached phase 600 after the authenticated empty INetd 14 result. All 17 netd tests and both Clippy profiles passed. The reference still failed before input on missing fstatfs metadata.
+
+### AET-169 · Experimental build 78 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.1 build 78. This patch includes modal admission after an interactive receipt and managed changes for device events, accounting and AppSearch. CLI and dashboard checks passed. Android sessions await stage D.
+
+### AET-169 · Provision the verified AppSearch native payload for managed sessions (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The two AppSearch worker failures share a missing native library. Provisioned three verified libraries from the same reference APEX as the service JAR. The managed policy gate and artifact checks passed offline. 764 unit tests passed, 18 ignored. Both Clippy profiles passed.
+
+### AET-169 · Keep native network statistics readers separate from the configuration writer (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The installed native reader opens the configuration with read-only flags. The duplicated view cannot upgrade to the writer or acquire a statistics barrier. 764 library tests passed, 18 ignored. Both Clippy profiles passed.
+
+### AET-169 · Serialize the two network accounting views in the netd lease (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The netd lease serializes A/B selection in the no-IP profile. Closing the guest synchronization descriptor checks the same generation outside the descriptor lock. 763 unit tests passed, 18 ignored. Both Clippy profiles passed.
+
+### AET-169 · Scope guest device-event polling to the managed system domain (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Verified the installed ARM64 consumer against Android 15 r1. The managed domain can subscribe to a session with no device producers. No host device events are exposed. 761 unit tests passed, 18 ignored. Both Clippy profiles passed. Managed boot pending.
+
+### AET-169 · Admit one centered dialog over a confirmed QuickCore activity (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The direct window session now admits one centered modal after an interactive base receipt. Local tests covered loss of channel, focus transfer, dismissal and process death. 759 library tests passed, 18 ignored. Receipt retention passed separately. Both Clippy profiles passed.
+
+### AET-169 · Preserve the local RGBA allocation through cached dialog submissions (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The cached allocation carries its pixel format. Local RGBA reuse preserves in-flight rights. 757 unit tests passed, 18 ignored. Both Clippy profiles passed.
+
+### AET-169 · Experimental build 77 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.0 build 77. Bench samples session physical footprint and per-process usage with a ten-second idle interval. Scoped the VM walk in the live test to children under test control after ESRCH in the parallel run. Rerun passed 756 library and eight CLI tests. Functional comparison pending.
+
+### AET-169 · Measure session memory and ten-second idle usage across launch regimes (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/043/cli.md). Bench now separates startup, ten-second idle, memory inspection and shutdown. The session peak uses simultaneous samples, with per-process peaks and a separate shared-object estimate. Local controls passed 756 library tests with 18 ignored and eight CLI tests, both Clippy profiles and adapter syntax. Integrated measurements pending.
+
+### AET-169 · Scope modal focus and gesture delivery to a confirmed local layer (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Local focus, cancellation, receipt gating and translated coordinates passed isolated tests. Release tests passed 753 with 18 ignored. Both Clippy profiles passed. Dialog creation and removal remain gated.
+
+### AET-169 · Monitor base and dialog input acknowledgements in the same host poll (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The existing poll monitors both channels and the earliest deadline. Simultaneous Binder and second-channel readiness and the Binder-only negative control passed. Release tests passed 750 with 18 ignored and Clippy passed in both profiles.
+
+### AET-169 · Bind modal submissions to the held base and the exact Metal receipt (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The compositor can lend the held base only to a local modal overlay. Scene identity, buffer lifetime and receipt tests passed. Release tests passed 750 with 18 ignored and Clippy passed twice. Admission and actual delivery remain pending.
+
+### AET-169 · Validate on-demand modal mappings and composite premultiplied pixels in Metal (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). The Metal kernel passed an isolated three-pixel test with and without dim and after removal. Swift builds, receipt checks, Clang ASan/UBSan descriptor controls and suite syntax passed. Sender, focus and app-level validation remain open.
+
+### AET-169 · Model centered application window geometry in owner and client pixels (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Centered application window projection now distinguishes display and producer pixels, surface padding and dim. Release tests passed 747 with 18 ignored and Clippy passed twice. Secondary admission is still gated on Metal composition and focus transfer.
+
+### AET-169 · Connect the managed capture observer to the session audio policy (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed tracker now uses the authenticated audio client and a single watched listener on policy operation 95. Release tests passed 745 with 18 ignored, both Clippy configurations and ELF ownership checks passed. Runtime verification remains open, including the separate SoundPool load failure.
+
+### AET-169 · End managed wakeup reads when the hosted profile lacks Android suspend (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Managed BatteryStats uses r1's terminal read for an absent suspend source. Canonical JNI relink, ELF and ownership checks passed. Release tests passed 744 with 18 ignored and both Clippy profiles passed. Runtime confirmation pending.
+
+### AET-169 · Load Vision only for OCR and compare the captured virtual keyboard reply (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). A local key exposed one byte of generation difference across 6744 bytes. Both capture attempts failed overall, the second on seven uncaught managed exceptions. No acceptance. 744 tests passed, 18 ignored. The selected offline comparison, formatting and Clippy passed.
+
+### AET-169 · Check caller identity before secondary window and Activity policy (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/janelas-g12.md). Scoped diagnostics for rejected secondary windows and additional launches preserve identity checks and allocate no new channels. 744 library tests passed, 17 ignored. Formatting and both Clippy profiles passed. Dialog support still pending.
+
+### AET-169 · Check networking connector actions in authenticated managed APK manifests (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The authenticated image has 13 packages and 36 service actions, with no in-process or standalone candidates for either network connector. Preserved both boot errors. The selected offline test, 742 library tests, formatting and Clippy passed. 17 ignored.
+
+### AET-169 · Experimental build 76 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.3 build 76. 742 library tests passed with 17 ignored. One separately selected offline check, 7 CLI and 29 dashboard tests, PTY updates, formatting and Clippy passed. Keyboard, managed JNI and VINTF changes await D.
+
+### AET-169 · Declare the managed altitude service in the framework VINTF inventory (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Added only Android r1’s altitude v2 declaration to managed framework inventories. Confirmed upstream XML, seven owner checks, 742 passing library tests with 17 ignored, formatting and both Clippy runs. Publication awaits D.
+
+### AET-169 · Respect missing thermal HAL in managed hardware properties (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). The managed no-HAL profile keeps Java authorization and returns typed empty readings. Four JNI signatures match Android r1. Checked ELF, symbols, 6 ownership controls, 741 library tests with 17 ignored, formatting and both Clippy profiles. Managed startup remains unverified.
+
+### AET-169 · Declare SDR conversion capabilities in the managed display bridge (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Reproduced the old managed JNI and both legacy recipes. The scoped SDR capability query preserves dynamic symbols and dependencies. ELF and single-owner checks passed, 741 release tests passed, 17 ignored, both Clippy profiles passed. Guest readiness pending.
+
+### AET-169 · Serve the session virtual keyboard from pinned Android key definitions (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Input 3 and 2 share the dispatcher’s virtual id. Offline generation uses pinned AOSP inputs. 741 release tests passed, 17 ignored. Both Clippy profiles, formatting and regeneration passed. Binder comparison pending.
+
+### AET-169 · Experimental build 75 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.2 build 75. Passed 739 library tests with 17 ignored, one separately selected offline check, 7 CLI and 29 dashboard tests, PTY updates, formatting and Clippy. Guest behavior awaits stage D.
+
+### AET-169 · Report IME tracker absence in the QuickCore no-IME profile (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The no-IME session explicitly reports no tracking endpoint. Android r1 handles this case but its full service supplies a tracker. 739 release library tests passed, 17 ignored. Formatting and both Clippy configurations passed.
+
+### AET-169 · Authorize read-only DeviceConfig observer lifetimes in QuickCore (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Fossify reached three distinct main-thread failures in manual build 74 runs. Added scoped immutable Settings observers. 738 release library tests passed, 17 ignored. Formatting and both Clippy configurations passed. Menu replay pending.
+
+### AET-169 · Track input listener lifetime and correct explicit AIDL transaction IDs (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). 736 library tests passed (17 ignored), both Clippy runs and six local Python tests passed. The instrumented presenter built. AIDL IDs match the SDK compiler. No live keyboard capture yet.
+
+### AET-169 · Build 74 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.1 build 74. QuickCore now handles the velocity strategy query. Release builds, scoped formatting, Clippy, 735 library tests (17 ignored), an offline profile control, seven CLI and 29 dashboard tests and PTY checks passed. Interactive behavior remains unverified.
+
+### AET-169 · Managed startup diagnostics (20/12/2026)
+
+[Two archived Fossify sessions](../../tasks/evidencias/169/hibrido-g11.md) showed five managed startup failures each, including two after a Binder offer. Strict mode rejected both old manifests as expected. Five Python tests, the offline SystemConfig control, scoped formatting, 735 library tests (17 ignored) and both Clippy runs passed. No guest launch.
+
+### AET-169 · Local Binder transport (20/12/2026)
+
+[Four local broker tests](../../tasks/evidencias/169/transporte-g3.md) cover ordered anonymous callbacks, single-thread dispatch, nested transaction affinity and peer loss during an outstanding call in both directions. Scoped formatting, 735 release library tests (17 ignored) and both Clippy configurations passed. Guest integration pending D.
+
+### AET-169 · First touch and input ownership (20/12/2026)
+
+[Fossify](../../tasks/evidencias/169/operacoes-g10.md) reached input dispatch and dereferenced a missing InputManagerGlobal. Implemented the read-only strategy query in QuickCore. [Managed owners](../../tasks/evidencias/169/hibrido-g11.md) now cover twelve components. Rejected a shell-only trace and inspected two archived app sessions. Scoped formatting, four Python tests, 731 Rust library tests (17 ignored) and Clippy with and without keystore passed. Live touch and shutdown pending D.
+
+### AET-169 · Build 73 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.9.0 build 73. Experimental temporary APK path for QuickCore. Release builds, scoped formatting, Clippy, 729 library tests (17 ignored), two separately selected offline controls, seven CLI and 29 dashboard tests and PTY checks passed. APK execution pending stage D.
+
+### AET-169 · Package state G6.7z (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The experimental APK path now composes temporary installation and uses the existing launch path. Fresh settings reproduced the reference binding and three global responses. Unmodelled global reads fail explicitly. 729 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7y (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The staged code and real data directories now share one private lease in the fixture. The published package state and installed code checks agreed. Native extraction remains out of scope for this proof. 728 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7x (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Both replica pairs were sealed in the first generation. The private volume reopened with the expected package state and refused a second publication. 728 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7w (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The private installd operation uses a leased directory and a separate policy evaluator. The local channel test reproduced Darwin EINVAL and passed after timeouts moved before the exchange. No process-level acceptance. 727 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7v (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The package scan requested 13 data pairs. The isolated installd fixture created both roots per package, verified identities and matched the installed app check. Test authorization only. 726 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7u (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · One fresh transaction produced all three settings files and matched the full package list. The unit test used synthetic inode pairs and checked missing and duplicate data, first activation and idempotence. 726 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7t (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The on-demand product reader verified each pinned APK and retained its parsed manifest in scan order. The complete document comparison and independent Counter permission check passed. 726 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7s (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The initial package document matched all 91,345 Fossify reference bytes with volatile inputs supplied by the test. A second emission verified fresh domain links and the selected ARM64 ABI. 726 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7r (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The first-use test now distinguishes live contention, wrong identity and stale state. Reused the bounded test-only reopen from AET-149 without retrying writes. The isolated test, four volume controls and retained profile checks passed. 724 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7q (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · All thirteen system entries matched for code and library paths, ABI, flags, version, target SDK and IDs. After a concurrent WouldBlock, the replica check passed separately and in the library. The first failure remains recorded. 724 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7p (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The first differing byte exposed missing build and vendor areas in the test input. Both version records matched all 426 bytes using the normal staged QuickCore properties. The permission profile passed separately. 724 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7o (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · A fresh product scan allocated all 14 IDs and reproduced both tables independently of the retained installation timestamps. Thirty retained system rosters had the same order. The Counter permission profile also passed. 723 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7n (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Fixed effective permission definitions for the current product. The retained package tables matched 993 declarations including 969 platform entries. Counter permission checks passed separately. 722 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7m (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The 14-package signing sections matched 11,158 reindexed bytes. Separate retained controls passed for restrictions, package list and application attributes. 720 passed, seventeen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7l (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Recovered public signing metadata for the four local admitted APKs and rejected truncated copies in a separate offline check. Kept the Rust 1.85 minimum. 719 passed, sixteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7k (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · A retained Fossify package entry exposed a missing component-level direct boot bit. Rechecked the corrected manifest projection and the package attributes independently, including refusals for unresolved references. The initial synthetic fixture lacked a target SDK and now explicitly exercises API 35. 717 passed, fifteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Stage C coverage (20/12/2026)
+
+[Coverage review](../../tasks/evidencias/169/cobertura-c.md) at ff6bc743 reconciles six implementation items with retained unit results. 62 of 86 items checked. Integrated validation remains open.
+
+### AET-169 · Package state G6.7j (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The direct plan checks the existing CE and DE roots against sealed user state before asking installd for an opening receipt. Four installations matched. Two more offline snapshot tests passed. 715 passed, fourteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Follow-up on build 72 (20/12/2026)
+
+[Manual Counter session](../../tasks/evidencias/169/janelas-g12.md) · Both audio transactions were dispatched. Two resize receipts, 580 presentations and revocation observed. The software Canvas skipped the patterned ripple. No counter value or independent exit status recorded.
+
+### AET-169 · Package state G6.7i (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Reconstructing initial user records and applying first component use reproduced the archived restrictions exactly from supplied metadata. The isolated replay passed after fixing a Clippy lifetime issue. 715 passed, thirteen ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.5z (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The first rejected two-object parcel declared a layer. The shared decoder now distinguishes it from eviction without granting scene mutation. 714 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Build 72 (20/12/2026)
+
+[Release 0.8.3+72](../../tasks/evidencias/043/cli.md) · CLI and dashboard built, versions and PTY checked. Library 713 passed, 12 ignored, CLI 7 and dashboard 29 passed, two offline Calculator tests passed. Scoped formatting and Clippy passed. No app launch.
+
+### AET-169 · Direct Binder domain G12.5y (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The session exposes the navigation repeat query and validates one-way UI effects without granting playback. The broker supplies the visual SID for PID-zero notifications. Fixed a test borrow error. Audit Clippy passed. 713 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.5x (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The maintainer trace and one isolated QuickCore diagnostic both failed before the click listener. LIST_config ran twice during input. Audio lookup was absent. The diagnostic exited 1 and is retained. 711 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No acceptance.
+
+### AET-169 · Build 71 (20/12/2026)
+
+[Release 0.8.3+71](../../tasks/evidencias/043/cli.md) · CLI and dashboard built, versions and PTY checked. Library 711 passed, 12 ignored, CLI 7 and dashboard 29 passed, two offline Calculator tests passed. Scoped formatting and Clippy passed. No app launch.
+
+### AET-169 · Direct Binder domain G12.5w (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Interactive frames always carry their actual dimensions. Legacy decoding stays in the reader. Local C transport passed with zero descriptor delta. Both Swift variants typechecked. 711 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.5v (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The window session accepts bounded top-left changes through either layout operation. A stale input extent is rejected. Local parcel tests only. 711 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.5u (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Panel crops follow the latched display and truncated relayout tails are rejected. A package replica test returned WouldBlock on the first run and passed in isolation and in the unchanged library rerun. 710 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G11.1 (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/hibrido-g11.md) · The managed visual manifest now records eleven planned responsibilities. The original count assertion missed one entry. Corrected it against B2. Three offline comparator tests passed. Two archived Calculator logs were inspected for offer attempts only. 710 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G3.1 (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/transporte-g3.md) · Nested synchronous callbacks now receive INVALID_OPERATION on the original thread while the client retains the outer buffer. A scripted transport peer checked two reentries before a reply and before peer death. 709 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · G10.3x and build 70 (20/12/2026)
+
+[QoS probe](../../tasks/evidencias/169/operacoes-g10.md) · No observed propagation of the requested class to a Builder child. Both sampled priority fields stayed at 31. Scheduler restrictions unchanged. [Release 0.8.2+70](../../tasks/evidencias/043/cli.md) · CLI and dashboard built, versions and PTY checked. Library 708 passed, 12 ignored, CLI 7 and dashboard 29 passed, two separate Calculator tests passed offline. Scoped formatting and Clippy passed. No app launch.
+
+### AET-169 · Direct Binder domain G12.4ag (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · A same-process Activity handoff uses separate tokens and the original window endpoint. Offline Calculator requests exposed a missing reset flag. The corrected isolated replay passed with a normalized embedded application. No live transition yet. 707 passed, twelve ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.4af (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Window token transfer requires the authorized publisher, the current token and no live window. Fixed a test writer compilation error before rerunning all checks. 706 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.4ae (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The package owner projects private Activity metadata with no overrides. The separate installed Calculator test passed both flag sets and refused another UID. 706 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-170 · Build 69 (20/12/2026)
+
+[0.8.1+69](../../tasks/evidencias/043/cli.md) · Rebuilt the pinned visual worker with ART output separate from lifecycle events. Both release builds, version checks, PTY, scoped formatting and Clippy passed. Library 705 passed and 11 ignored, CLI 7, dashboard 29 and Python 36 passed. No guest rerun.
+
+### AET-169 · G12.4ad (20/12/2026)
+
+[SystemServer reference](../../tasks/evidencias/169/vinculo-g12.md) · Build 68 Fossify handoff failed (CLI 3, collector 1). ART diagnostics entered the strict lifecycle stream. Binder reply incomplete and worker priority denied. Recovered the second start request before the initial resume acknowledgement. No acceptance.
+
+### AET-169 · Direct Binder domain G12.2ag (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The existing CE lease backs a process-local storage query. The removed volume and denied directory creation grant no filesystem access. 705 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.5d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Reviewed all pinned provider actions and limited empty replies to proven absence. Both offline product and APK checks passed after correcting the inventory and test placement. 704 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.5c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Proven service absence is answered before reading the clock or product inventories. One additional local APK test passed. 703 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2af (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · A private provider is delivered to its owner and publication gates completion of attach. The existing Counter capture is unchanged. A separate installed APK test passed. 701 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Host scheduler G10.3s (20/12/2026)
+
+[Local pthread observations](../../tasks/evidencias/169/operacoes-g10.md) · Mach precedence reset left QoS unspecified. Self QoS restored the original requested class. Peer and process nice stayed unchanged. 699 library tests passed, eleven ignored. Scoped formatting and both Clippy configurations passed after documenting the test FFI. No production policy change.
+
+### AET-043 · Terminal diagnostics (20/12/2026)
+
+[Build 68](../../tasks/evidencias/043/cli.md) · CLI and dashboard 0.8.0+68. Terminal-only diagnostics share the existing private session and cleanup. Scoped formatting, 697 library tests (eleven ignored), seven CLI tests, 29 dashboard tests, PTY and Clippy passed. No Android run.
+
+### AET-169 · Package state G6.5b (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Fixed an initial fixture lifetime error. One additional offline test matched all three manifest entries on the installed APK and rejected a foreign UID. Binding and publication remain open. 696 passed, eleven ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.5a (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The app can query its own launcher pair without requesting either product inventory. The discovery trace only establishes the count. 695 passed, ten ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-170 and AET-169 · Counter geometry G12.4ac (20/12/2026)
+
+[Offline observations](../../tasks/evidencias/170/geometria.md) · Five layout tests passed. The post-compatibility reference and both failed QuickCore sessions used the same extent and backing scale. No resize request in the traces. No pixel verdict or guest run.
+
+### AET-169 · Package state G6.7h (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The Rust projection matched all 14 lines of the retained Android package list. Separate pinned APK and ABX test passed, including negative controls for identity and path. No publication. 694 passed, ten ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · User storage G6.6a (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/pacotes-g6.md) · Two manual Fossify openings failed in SharedPreferences. User transaction 77 now consults the session CE grant. The separate Hybrid run has an uncaught exception despite clean presentation withdrawal. Scoped rustfmt, 694 library tests and Clippy with and without keystore passed, nine tests ignored. No guest rerun.
+
+### AET-043 and AET-169 · CLI to Metal (20/12/2026)
+
+[Build 67](../../tasks/evidencias/043/cli.md) · New public measurement option, 0.7.0+67. CLI and dashboard versions agree. Scoped formatting, adapter syntax, 693 library tests (nine ignored), seven CLI tests, 29 dashboard tests, PTY and Clippy passed. No Android run or performance claim. Includes the G12.2ad provider change.
+
+### AET-169 · Direct Binder domain G12.2ad (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Two manual Counter sessions presented frames then failed during pointer processing. Public DeviceConfig reads now use the admitted session table and lazy tracking. 691 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7g (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The list writer can reject unmodelled permission groups without affecting feature reads. The separate pinned platform check also passed. 690 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7f (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The stopped package transition now runs at authorized direct worker release. A temporary volume test covered stale and repeated writes, reopening and preservation of packages.xml. 689 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7e (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · Both replica names changed together on a temporary volume. Recovery, mismatch and oversized input controls left the generation unchanged. 688 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Package state G6.7d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · First-use ABX rewriting preserves typed data, nested records and interned references. No installed volume was modified. 686 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct snapshot export order in build 66 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/regimes.md#build-66) · The maintainer’s build 65 Counter and Fossify Math launches failed before the manager handshake after 704 and 856 ms. Both manifests referenced an unpublished /data/system node. The native reader reproduced the refusal and accepted the ordered projection. Both builds, scoped formatting, private snapshot and permissions checks, CLI controls, 684 library tests (nine ignored), 29 dashboard tests, PTY and Clippy passed. App startup remains unverified.
+
+### AET-169 · Package state G6.7c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/pacotes-g6.md) · The ordinary app row passes the independent Counter check. Exercised group order, large versions, storage paths and invalid identities. No partial file was published. 684 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Preinstalled font inputs (20/12/2026)
+
+[Inspection](../../tasks/evidencias/169/vinculo-g12.md) · All 208 assets verified and all 204 active files in each configuration were available. The negative control rejected a missing file shared with an ignored family. Rendering remains untested.
+
+### AET-169 · Hosted compositor G12.5t (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The focused client can request a touch mode change on the existing input channel. Checked duplicate suppression, identity, channel loss and the next add. 682 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder diagnostics in build 65 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/regimes.md#build-65) · Both release builds, version checks, PTY, 680 library tests (nine ignored), two separate private controls, CLI regime selection, 29 dashboard tests and all three Clippy checks passed. Android integration remains pending.
+
+### AET-169 · Direct Binder domain G12.2ab (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The direct broker now writes first-use and optional totals to the session file. Truncation cannot publish a complete count marker. The original formatting of two unrelated Linux assertions was preserved. 680 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2aa (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Differential-only parcel readers are now test-only. Production modules no longer suppress dead code with keystore. The code path generator and touch mode producer are still pending. 679 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2z (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Local facade offers follow the settings profile. Input client references drain on death or teardown. Direct Binder execution remains unverified. 679 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2y (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The pinned APK roster determines the sandbox provider and property inventory on demand. The separate image check and offline inspection agreed. 678 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2x (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The admitted package backs a local Binder node. Its feature table loads on first use. The separate pinned image check passed. 677 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2w (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Bind now carries both local and remote Binder objects. The display callback is scoped to the live reservation. 676 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct launch wiring in build 64 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/regimes.md#build-64) · Installed QuickCore requests now enter the direct supervisor. Scoped formatting, both locked release builds, both Clippy profiles, 675 library tests, a separate private image check, 29 dashboard tests, dashboard Clippy and PTY passed. Nine library tests ignored. No Android execution or equivalence claim.
+
+### AET-169 · Presenter lifetime G9.8f (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · Local controls exercise presenter notifications and ordered finish over private channels. 673 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5s (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Routed focused keyboard and pointer events to the admitted local window. Preserved the remote scene acknowledgement and key bitset. 671 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5r (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Mapped normalized touches through the current display. Preserved reference coordinates and tested cropped, odd, landscape and maximum dimensions. 669 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5q (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Integrated window responses and the oldest pending deadline into compositor wait. Kept storage revocation exclusive to activity events. 668 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5p (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Sent initial focus from the committed local window through its input connection. Covered unavailable channels, non-focusable windows, duplicate drawing and remote conflicts. 666 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2u (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Staged the installed projection without managed boot files. The separate pinned-image unit passed after using the existing scratch cleanup for read-only APEX directories. 663 passed, nine ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2t (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Composed the installed activity lifetime with optional preview and demand-driven ANGLE. Unit checks cover withdrawal, malformed requests and a non-consuming first read. 662 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2s (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Bound allocator registration to the admitted producer. Reproduced and fixed a Darwin socket timeout setup race with an early publisher close. 660 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2r (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Required manager publication and a live child before handing off the private endpoints. Tested timeout, loss, early exit and shutdown. 659 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct Binder domain G12.2q (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Bound visual participants to a single reserved display and checked cancellation before policy startup. 658 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Manager readiness G12.2p (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The hosted compositor wakes on authorized manager readiness and checks liveness. Local property requests exercised denial, early disconnect and one-shot delivery. 657 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Internal storage admission G12.2o (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · G10.3g assigns storage calls in the three existing traces by operation and caller. The direct launch releases installd before guest handoff and retains vold through drain. Local children exercise release and premature exit. 656 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Internal storage admission G12.2n (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The activity wait includes CE revocation with precedence over concurrent events. The internal vold command reuses directory inventory validation without media access. 655 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Internal storage admission G12.2m (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The private Binder endpoint and its volume lease now survive through activity drain. Negative cases distinguish missing CE or DE roots from a closed broker channel. 654 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Internal storage admission G12.2l (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The internal volume handshake now distinguishes registration from CE preparation. Status-only replies must be exact. A socket pair exercises cancellation and replay. 654 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Internal storage admission G12.2k (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Restricted hosted IVold access to canonical internal CE requests. A socket test now waits for EOF. An unrelated CPU timing assertion passed on isolated and full reruns. 652 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Installed app data G12.2j (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The reserved launch owns the producer channel and passes the pinned data directory to installd. Tests inspect command construction and cancellation without starting a service. 650 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Installed app data G12.2i (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Added an on-demand installed-data witness to the native Binder loop and rejected cross-operation receipts. Tests cover both endpoints in isolation. 650 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Installed app data G12.2h (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Installed CE and DE verification checks policy and recorded identities without running reconciliation. Local tests preserve mismatches and SDK sandbox inodes. 649 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct worker release G12.2g (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Direct workers wait after confinement for service publication and handoff. A local pipe exercised release, cancellation and malformed input. 648 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct activity shutdown G9.8e (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · Hosted client teardown revokes the private display and wakes the activity even before attach. Unit coverage includes concurrent hangups and deadline handling. 647 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct activity shutdown G9.8d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · Bound direct activity serving to worker lifetime and drain identity. A local child covered early death, wrong PID or sequence and failed registration. 646 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5o (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The direct opening owns one window reservation, checked before endpoint acquisition and spawn. Revoked and missing storage paths closed the handoff without acquiring endpoints. 645 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5n (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Separated private display reservation from worker identity delivery. Window manager construction now requires an admitted offer. Tested early registration, revocation and cancellation. 645 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct launch ownership G12.2f (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Tested direct worker admission and checked descriptor cleanup after late replacement. No live broker or guest launch. 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Worker identity before spawn G12.2e (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Checked binding and launch identities before spawn, then the live PID at handoff. Invalid plans were rejected before command execution. 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Direct storage admission G12.2d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Kept the verified APK pinned and checked direct storage admission with a local installd witness. The managed proof remains required. The old dashboard orphan was stopped separately after rechecking its revoked terminal and absence of children (075011.cpEtOnyD). 644 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Alias launch plan in build 63 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/regimes.md#build-63) · Both installed profiles reached the initial plan and returned 3 before guest startup. Release builds, scoped formatting, both Clippy profiles, 643 library tests, a separate pinned profile check, 29 dashboard tests, dashboard Clippy and PTY passed. Eight library tests ignored. Differential validation pending.
+
+### AET-169 · Initial launch plan and dashboard 62 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/regimes.md#build-62) · Counter reached the initial plan. Math stopped at the direct launcher check. Both returned 3 before guest startup. Release builds, scoped formatting and both Clippy profiles passed after narrowing the unused code expectation. Library 642 passed, eight ignored, plus the pinned profile. Dashboard 29 passed, Clippy and PTY including hangup passed. [Old terminal observation](../../tasks/131-dashboard.md) remains distinct from the PTY control.
+
+### AET-169 · Shell referrer visibility G12.4y (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Reused verified ABX tables to filter the shell referrer. Inspected the G9 shell identity separately. 642 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Launcher memory policy G12.4x (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Resolved low RAM lazily with the shared boolean parser. The separate pinned profile test passed. 641 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Initial visual configuration G12.4w (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Built all three configurations from session inputs. The G9 replay supplies sequence numbers and activity identity. Zero and negative sequences were rejected. 640 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Visual locale and direction G12.4v (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Projected user locales, ordered duplicates and RTL direction into the G9 configuration. Unresolved scripts remain unsupported. 640 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Visual input and UI mode G12.4u (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Rebuilt input, color and UI mode fields against the G9 fixture. Checked product resource defaults with aapt2. 638 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Device density G12.4t (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Seven saved property trees lacked both density areas. The pinned image checks passed twice (052026.oQZQfD5u and 052139.kfCFZ4ti). First Clippy without keystore failed on an unused reader after 636 tests passed. Scoped the reader to its consumer. 636 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Logical display profile G12.4s (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The broker and preview share a product display profile. The separate Python visual identity controls passed 17/17 (051553.o2w6t2eI). 634 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Visual product admission G12.2c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Typed the display reference per test call after borrow errors E0502 and E0506 prevented the first test and Clippy builds. The hosted product now checks display ownership before opening property areas. 633 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Visual activity endpoint G12.2b (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · An initial disconnected socket control failed before registration (631 passed, one failed). A local socket probe confirmed EINVAL from peer_addr. The revised control checks the identity and EOF before readiness. 632 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Permission dispatch G12.2a (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Replaced the fixed-denial callback with direct permission checks. The initial 631-test draft forwarded internal errors. The final test also checks a generic public exception for unsupported queries. 631 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Settings composition G12.3c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · The installed visual profile prepares one provider and binding projection. One separate pinned image control passed (050435.hlgXOJlJ), including uptime bounds and structural equality. 630 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Settings composition G12.3b (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · Both checks passed 629 tests. Replaced byte mutations with typed requests asserting each refusal before replaying the three settings reads. 629 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · User font preferences G12.4r (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Both drafts passed 629 tests but Clippy without keystore found a flag unused by that test variant. Added controls for both flag states. Font fields stay outside the core bundle. 629 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Per-app configuration G10.3f (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · A synthetic grant alone cannot authorize data delivery. Bind and launch exclude the user value on denial. Local dexdump confirmed both configuration flags in the pinned image (005052.mZY3CQf3). 628 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window animation policy G10.3e (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · Initial projection checks passed 626 tests. Added compositor plan controls for bounds, positive zero, disabled animations and invalid inputs. 627 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Worker binding G12.4q (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The prepared command binds one live child to matching application and sequence. The first draft passed 625 tests. After enforcing single use, one monitor test saw WouldBlock (624 passed, eight ignored). A fork control reproduced deferred EOF. The test now requires hangup and EOF within a bounded wait. 625 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted worker G12.4p (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The visual worker owns the child independently of the managed adapter. A local child returned its live status and actual termination signal through the managed protocol. The direct drain test now runs without an adapter control socket. 624 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Font map delivery G12.4o (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The visual launch model selects the r1 preinstalled font path and refuses imported handles, mismatched launch identities and invalid sequences. Reference FD coverage remains separate. Rendering and cost are unverified. 623 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Installed core settings, build 61 (20/12/2026)
+
+[Evidence](../../tasks/evidencias/169/regimes.md#build-61) · Both installed profiles prepared 20 entries and exited with code 3 before guest startup. Release CLI and dashboard, scoped formatting, Clippy with and without keystore passed. Library 622 passed and eight ignored, one pinned image control passed separately, dashboard 29 passed. Delivery and differential comparison remain pending.
+
+### AET-169 · Font map delivery G12.4m (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · Installed settings reads use the package identity and exact UID. The initial projection skips both the readability index and the generation region. 621 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Font map delivery G12.4l (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The settings reader handles the optional r1 namespace metadata section. All twelve installed tables parsed in a read-only inspection. Gated the generic entry point after a dead-code warning in the featureless build. 620 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Font map delivery G12.4k (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The initial binding resolves non-null DeviceConfig overrides per observed key before conversion, including overrides without a base value. 619 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5m (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The window publisher consumes a bounded registration notification before lookup. The compositor can post without waiting for the activity. Tested timeout and cancellation on either side. 618 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5l (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The supervisor hands the admitted plan to the existing compositor after display authorization. Preparation moved before registration to remove a startup cycle found by inspection. 617 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Hosted compositor G12.5k (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Both native endpoints verify the supervisor PID through the kernel after the handshake. Neither replaces a process-table entry when opening or disconnecting. 616 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Font map delivery G12.4j (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/vinculo-g12.md) · The reconstructed bind parcel now passes the hosted font-map routing guard. Tests reject mismatched apps, reversed roles and the wrong method or flags. 615 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Settings composition G12.1d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · The broker delivered the captured read through the hosted provider. The local policy stub checked both denial and permission for descriptor use. 614 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · First use by endpoint G10.3d (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/operacoes-g10.md) · Shared supervisor PID and node numbers no longer merge observations across roles. Delegated window offers refer to the compositor. Removed a redundant borrow reported by both initial Clippy runs. 613 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Settings composition G12.1c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · The hosted activity principal is scoped to the admitted app and excluded from reference sessions. The broker restricts tracked reads by operation and node. 612 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Settings composition G12.1b (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · The anonymous settings provider shares the activity endpoint with a distinct owner for settings data. All three captured reads match. The default library also passed 518 with one ignored. 610 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Settings composition G12.1a (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/settings-g12.md) · Generation tracking now allocates shared memory only after an authorized tracked read. The tests cover deferred acquisition, retry, sharing and release. 609 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Activity shutdown G9.8c (20/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · One owned sleep child survived mismatched PID and start sequence, then terminated with the expected signal after a matching activity drain. A second stop was refused. 607 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Activity shutdown G9.8b (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · The activity loop accepts one finish request over a private native pipe. Replay and negative controls covered cancellation, wrong PID, repeat, early shutdown, timeout and transport loss. 606 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Activity shutdown G9.8a (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/encerramento-g9.md) · Application thread death, failed bind and EOF fail the drain. The recorded lifecycle releases the thread once on orderly destruction. 605 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window composition G12.5j (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The compositor receives an owned window projection without borrowing the activity launch plan. Its token is filled only by the authenticated offer. 604 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window composition G12.5i (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The first draw uses the retained activity binder. The r1 conversation still matches with wrong sender, malformed and repeated notifications rejected or ignored. 604 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window composition G12.5h (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The publisher pins the remote window handle before freeing the reply slot. In-memory Binder controls covered ownership, denied transfer, expiration, invalid start and duplicate publication. 603 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window composition G12.5g (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The pinned policy denies window registration to SurfaceFlinger and direct lookup to the visual app. The optional receiver now exports its node to the admitted publisher, with separate death cookies and display withdrawal. Supervisor activation remains pending. 601 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window composition G12.5f (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Window admission shares the launch target check with activity attachment. The captured plan and mismatched PID, display, scale and identity controls passed. 599 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window composition G12.5e (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The Binder domain checks the same caller and owner pair at request and reply. Hosted selection remains inactive. 598 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window composition G12.5d (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The translated activity token survives add and relayout and its death closes the window in the model. 597 passed, eight ignored. Scoped formatting and Clippy with and without keystore passed. No guest run.
+
+### AET-169 · Window composition G12.5c (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · The manager and compositor model now route one session through first draw and callback death. Both Clippy profiles and 596 unit tests passed, eight ignored.
+
+### AET-169 · Window composition G12.5b (19/12/2026)
+
+[Local evidence](../../tasks/evidencias/169/janelas-g12.md) · Window and session callbacks now release their watches on removal or death. Both Clippy profiles and 595 unit tests passed, eight ignored.
+
+### AET-169 · Window session identity (19/12/2026)
+
+[Window session tests](../../tasks/evidencias/169/janelas-g12.md#identidade-da-sessão) now exercise the broker's one-way PID and reject synchronous calls from another PID with the same UID. Both Clippy profiles and 595 library tests passed, eight ignored.
+
+### AET-169 and AET-170 · Application density (19/12/2026)
+
+[The initial model](../../tasks/evidencias/169/vinculo-g12.md#densidade-do-dispositivo) produced 467 instead of 178. Separating device density from the logical display reproduced all compatibility fields with the default device density input. Both Clippy profiles and 594 library tests passed, eight ignored. Real session properties remain unverified.
+
+### AET-169 · Build 60 installed permission state (19/12/2026)
+
+[Local projection](../../tasks/evidencias/169/regimes.md#build-60) reached in-memory permissions for Counter and Calculator. The pinned platform manifest reproduced the three distinct Counter permission denials. 593 library tests passed, eight ignored. The pinned input test passed separately. No runtime grant or process start.
+
+### AET-169 · Permission projection (19/12/2026)
+
+[Permission installation](../../tasks/evidencias/169/regimes.md#permissões-por-operação) skips split rules without requests and leaves the registry unchanged on failure. Both Clippy profiles and 593 library tests passed, seven ignored.
+
+### AET-169 · Build 59 installed application metadata (19/12/2026)
+
+[QuickCore preparation](../../tasks/evidencias/169/regimes.md#build-59) derived ApplicationInfo and compatibility lists for the installed Counter and Calculator. Both stopped before process creation. Corrected the creation clock contract to uptime milliseconds. 592 library tests passed, seven ignored.
+
+### AET-169 and AET-170 · Compatibility lists (19/12/2026)
+
+[The pinned XML projection](../../tasks/evidencias/169/vinculo-g12.md#mudanças-de-compatibilidade) matched the historical pre-ART sequence. The updated profile produced 68 disabled IDs for both admitted targets. Both Clippy profiles and 590 library tests passed, seven ignored. The pinned input test also passed separately. Process delivery remains unverified.
+
+### AET-169 · Initial transaction (19/12/2026)
+
+[Activity launch](../../tasks/evidencias/169/vinculo-g12.md#transação-inicial) now uses a derived launch item in the G9 conversation replay. The captured binding remains an input. Both Clippy profiles and 588 library tests passed, six ignored.
+
+### AET-169 · Visual intent (19/12/2026)
+
+[Counter intent](../../tasks/evidencias/169/vinculo-g12.md#intent-visual) matched G9 request 22. Mismatched identities were rejected before watching the app thread. 587 library tests passed, six ignored.
+
+### AET-169 · Initial activity metadata (19/12/2026)
+
+[Launcher model](../../tasks/evidencias/169/vinculo-g12.md#atividade-inicial) matched the full G9 Counter ActivityInfo using the bound ApplicationInfo. Both Clippy profiles and 585 library tests passed, six ignored. No session launch.
+
+### AET-169 · Build 58 package state (19/12/2026)
+
+[Read-only admission](../../tasks/evidencias/169/regimes.md#build-58) recovered the installed Counter state for user 0 and stopped before process creation. Both release builds, both Clippy profiles, 582 library tests and 29 dashboard tests passed. Six library tests were ignored. No launch or persistence claim.
+
+### AET-169 · Build 57 installed identity (19/12/2026)
+
+[QuickCore admission](../../tasks/evidencias/169/regimes.md#build-57) matched the installed Counter UID and base APK before stopping at user state (expected exit 3). One nonblocking EOF assertion initially failed. After waiting for readiness in the tests, 581 library tests passed and six were ignored. Dashboard 29/29, both release builds and Clippy profiles passed. No Android launch.
+
+### AET-169 · Build 56 experimental regimes (19/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/169/regimes.md) built at 0.6.4+56. Local release tests passed 580 with six ignored, the CLI selector passed and 29 dashboard checks passed. Both Clippy profiles passed after fixing a conditional import. QuickCore reached platform permissions and stopped before app identity. Hybrid and SystemServer were checked with an absent path only. No functional launch or acceptance.
+
+### AET-169 · G12.4 display geometry (19/12/2026)
+
+[Fullscreen configuration](../../tasks/evidencias/169/vinculo-g12.md#geometria-do-display) matched the binding, launch and window captures in local tests. Release library tests passed 580 with six ignored. Both Clippy profiles and targeted rustfmt passed.
+
+### AET-169 · G12.4 initial settings (19/12/2026)
+
+[The initial settings projection](../../tasks/evidencias/169/vinculo-g12.md#configurações-iniciais) rebuilt the 20-entry G9 bundle with fixture inputs. Release library tests passed 577 with six ignored. Fixed a feature dependency identified by default Clippy. Both Clippy profiles and targeted rustfmt passed. Live image inputs remain open.
+
+### AET-169 · G12.4 application binding inputs (19/12/2026)
+
+[Common services and font transfer](../../tasks/evidencias/169/vinculo-g12.md) passed the local capture and rejection checks. Release library tests passed 574 with six ignored. Clippy passed with and without keystore, as did targeted rustfmt. No broker or session validation.
+
+### AET-169 · G12.3 image provider model (19/12/2026)
+
+[The pinned SettingsProvider](../../tasks/evidencias/169/settings-g12.md) matched the complete G9 provider model using the captured creation time. The image test passed separately. Release library tests passed 571 with six ignored. Both Clippy profiles and targeted rustfmt passed. Session composition remains open.
+
+### AET-169 · G10.3 consumer operations and application binding (19/12/2026)
+
+[Source and journal checks](../../tasks/evidencias/169/operacoes-g10.md) covered 43 edges, 59 lookups and six archived launches. The binding codec now derives the modern serial placeholder and rejects unsupported legacy binding before acquiring a death watch. Corrected Intent fixture offsets after the first failure. Release library tests passed 570 with five ignored and both Clippy configurations passed. Stage C only.
+
+### AET-149 · Broker teardown observation (19/12/2026)
+
+[The broker test](../../tasks/149-confinamento-hospedado.md) received just one pipe EOF during the parallel run (`221456.1l51CtkW`, 568 passed, two failed including the G10 Intent fixture, five ignored). Direct NOTE_EXIT observation passed with both registration orders. Default Clippy detected a test field unused without keystore (`221901.PVelv01g`). After matching the feature gate, release Clippy passed with default features and keystore (`221924.oWhADMwl`, `221930.dzk20UOi`). Release library tests with keystore passed 570 with five ignored (`221937.Ufzx56ez`, including G10 changes). Targeted rustfmt passed (`222018.AIRPL3hA`).
+
+### AET-131 · Dashboard build 55 (19/12/2026)
+
+[Dashboard checks](../../tasks/131-dashboard.md#sincronização-com-o-build-55) caught stale build metadata. After alignment, 29 tests, Clippy and PTY checks passed. Both entry points report build 55. The Tests view follows suite journals. Local stage C checks do not create suite events.
+
+### AET-169 · Static consumers of on-demand services (19/12/2026)
+
+[The A4 join](../../tasks/evidencias/169/ofertas-g10.md) identified 43 static edges across 21 classes. Another 45 had no identified started consumer and 23 direct publications were outside class coverage. The six local projection tests passed. These counts do not establish runtime use.
+
+### AET-169 · G10.3a Binder inventory (19/12/2026)
+
+[Static inspection and archived observations](../../tasks/evidencias/169/ofertas-g10.md) identified 92 names for 89 B2 responsibilities. The six preserved build 55 launches each showed 87 offers and no recorded first dispatch for this set. The extractor now preserves dotted service names. Nine Python unit checks passed. Ownership, on-demand activation and release remain open.
+
+### AET-170 · Parametric snapshot display (19/12/2026)
+
+[Preview unit controls](../../tasks/evidencias/170/geometria.md) passed 16/16 after restoring width and height parameters. A second display and a deliberately ambiguous segment exercise the broker independently of the default profile.
+
+### AET-170 · Snapshot geometry and visual controls (19/12/2026)
+
+[Stage C evidence](../../tasks/evidencias/170/geometria.md) on `quickcore/aet-169`, base `dba0317a`. The one-shot preview now uses the authorized RGBX dimensions and stride. Layout, panel bounds, Counter crops and pixel comparison account for the two target scales. Swift type checks and offscreen controls passed, including 30 resize transitions. Python unit tests passed 32/32. Rust library tests passed 567 with 5 ignored. Release Clippy passed for default, keystore and counter-audit. The format check reported existing differences in nine untouched Rust files. No Android session, differential verdict, M00 or new build number.
+
+### AET-170 · Compat configs of the active APEXes, and the ART specialization gap (19/12/2026)
+
+On branch `quickcore/aet-169`. [AET-170](../../tasks/170-configuracao-de-compatibilidade.md)
+
+- **APEX compat configs (step 1b).** r1's `CompatConfig` also reads `etc/compatconfig` from each active APEX. The pinned image has 9 such XMLs across 6 APEXes. The Aether session activates 5 APEXes, and its system_server found only permission's XML. A model built from the published XMLs reproduces the 67 disabled ids observed in a zygote request. Without ART's and tethering's XMLs, `ALLOW_TEST_API_ACCESS` and, for target 35, `NETWORK_BLOCKED_WITHOUT_INTERNET_PERMISSION` stayed enabled for every app. ART's XML is now pinned from the APEX payload and published with r1's owners. In a session, system_server reads it and registers 289 changes instead of 273. Tethering's XML needs a lab rebuild of its container.
+- **ART specialization (step 6, investigation only).** By r1 code reading, `RuntimeInit.applicationInit` gives ART the app's target SDK and its disabled changes. The runtime flags also select hidden-API policy 2 for user apps. The Aether worker starts `dalvikvm64` with fixed options, so ART runs with target `kUnset` and policy `kDisabled`. Google's published Android 15 flags list shows that the probe's own post-start reflection is `unsupported`, so the policy can be enabled after the probe's single `blocked` write.
+- **ART specialization, first slice.** The probe turned out to be on the boot class path already, in the platform domain. An admitted user app now starts with `-Xhidden-api-policy:enabled`, and the probe sets the target SDK and ART's disabled changes before `ActivityThread.main`. The values come from the admitted row and the pinned ART config. The calculator reports `target=36 disabled=[166236554]` and runs its own code with no hidden-API access and no fatal log. Windowed scripts and a positive control are pending, because the screen was locked.
+
+### AET-149 and AET-170 · Binder domain teardown order, and the calculator battery at scale 1.0 (19/12/2026)
+
+On branch `quickcore/aet-169`. [AET-149](../../tasks/149-confinamento-hospedado.md#recolhimento-do-domínio-binder-19122026) · [AET-170](../../tasks/170-configuracao-de-compatibilidade.md)
+
+- **Calculator scripts at 1080×2400.** The input and reopen scripts and their three controls had coordinates and digests for the 0.9 drawable. With new measurements, input passes 10/10 (15 on the display) and reopen 9/9 (72). Each control is refused for its declared reason. No fatal logs in the positive sessions.
+- **apexd abort on teardown.** The fatal-log scan of the controls found `SIGABRT thread=apex-service` after libbinder's `getAndExecuteCommand … error -5`. It predates this batch: 13 of 233 sessions since 10/12, all on the failure path, where the Core collects the guards. `Broker` dropped the context authority, which stands in for the kernel driver, before its services. The apexd thread then read EIO and aborted. `Broker` now reaps its services first. A kqueue test sees the two hangups in kernel order and fails 10/10 without the fix. With the fixed binary, 4 failure-path sessions had no abort, against 5 of 6 before. The orderly path still needs one session with the screen unlocked.
+- **Lib:** 566 passed, 5 ignored, in two full runs. One earlier run hit the known `exclusive_volume_preserves_independent_data_writer` WouldBlock flake (output preserved; still under observation). Clippy clean with and without keystore.
+
+### AET-171 and AET-170 · Installs after a host restart, and the first sessions at scale 1.0 (19/12/2026)
+
+On branch `quickcore/aet-169`.
+
+- **AET-171.** After the 17:08 restart, APFS gave the data volume another `st_dev`, and every installed app was refused (`permission denied`). Two persisted records bound the device number: the launcher record and the volume's integrity-store head. Both now bind the inode and require the same file system as the parent directory. The on-disk format is unchanged, so existing installs reopen without migration.
+- **AET-170, step 4a.** The first session with the published compat XMLs was refused by the Aether zygote. Its fixed profiles, the `packages.list` oracle and `session.py` had pinned what r1 asks while every disabled change applied: GWP-ASan `ALWAYS` (now `DEFAULT` for user apps, flags 23144448, and `LOTTERY` for system apps, 18941952) and seinfo `targetSdkVersion=10000` (now the package's own). r1 also passes `--disabled-compat-changes`, which the zygote now accepts only before the class, sorted. Gap recorded: ART does not receive the list yet.
+
+| Check | Result |
+| --- | --- |
+| `aether resolve` Counter and calculator | answers again, no reinstall |
+| Sessions, batch `20261219-215927-discover-g10` | calculator and Counter: exit 0, 10 frames, `RGBX=1080x2400`, no fatal logs |
+| `cargo test --release --features keystore --lib` | 565 passed, 5 ignored; `catalog_signed_install_reopen_and_retirement` (ignored by default) passes |
+| Clippy `-D warnings`, with and without `keystore` | clean |
+
+### AET-169 · QuickCore window session, stage C (19/12/2026)
+
+On branch `quickcore/aet-169`. The [AET-169](../../tasks/169-quickcore-autoridade.md) window session now has an authority that does not depend on the SystemServer. It shares the host service with the compositor (decision (b) of G9.9.3b). Its routing is composed in G12.5.
+
+| Part | Change | Evidence |
+| --- | --- | --- |
+| App window layer | `open_app_window`, `show_app_window` and `close_app_window`, owned by the window authority | full lifecycle, 0.9 scale and refusals |
+| Input connection | one connection per window over a `PacketStream`, r1 wait queue and ANR at 5 s | sequence numbers, out-of-order answers, ANR, bound, breakage |
+| Session | `addToDisplayAsUser`, `relayout`, `finishDrawing`, back callback and `remove`; codecs for the post-draw `Transaction` and `OnBackInvokedCallbackInfo` | captured Counter conversation: the add reply matches after the channel, the relayout reply after the layer name; channel delivery and close; 7 refusals; death and release |
+
+Reading of r1 source and captures, not a differential test. `cargo test --release --features keystore --lib`: 564 passed, 5 ignored. Clippy with `-D warnings`, with and without `keystore`: clean.
+
+### AET-170 · Platform compatibility config and scale-independent display, implementation (19/12/2026)
+
+On branch `quickcore/aet-169`. The session had no `/system/etc/compatconfig`, and r1 `CompatConfig` enables a change it does not know, so every `@Disabled` change applied to every app, including the 0.9 downscale the Counter ran at. The eight XMLs now come from the `system.img` fixed in `reference.lock`, which is also where the session's jars come from: 272 changes, 64 of them disabled. They are published from the immutable store, and the display stack takes the app's extent from its compatibility scale instead of 1200×2667. Unit and harness checks only. Steps 4 and 5 (override controls, a new reference capture, M00) are batch validation. [Task](../../tasks/170-configuracao-de-compatibilidade.md)
+
+| Part | Change | Evidence |
+| --- | --- | --- |
+| Pins | `compat_config.lock` and `tests/fixtures/aosp-profile/compat_config.sh` (read in place with `debugfs`) | 8 digests match; the image lists no XML outside the lock |
+| Scene | scale 1 or the inverse of an r1 factor; extent derived from the display | scales 1, 0.9 and 0.5 latched; skewed, non-uniform and non-r1 matrices refused |
+| Compositor and presenter | whole extent from the first frame, checked against the scene; panel pose in canvas pixels | Swift built with `-warnings-as-errors` |
+| Harnesses | `whole_extent`, `layout_sequence`, `initial_layout`; ownership bounded by the first canvas | `visual_layout_test` 3, `visual_identity_test` 14, `visual_ownership_test` 4, replay, counter tests: OK |
+
+`cargo test --release --features keystore --lib`: 551 passed, 5 ignored. Clippy with `-D warnings`, with and without `keystore`: clean. The same branch also gained the r1 `InputMessage` codec for AET-169 G9.9.3b (8 tests against `StructLayout_test.cpp`). Commits 4e0e11d7 to 800b9b03.
+
+### AET-169 · QuickCore activity authority and facades, stage C (19/12/2026)
+
+On branch `quickcore/aet-169`, a new reference capture of the Counter (session `20261219-160644-capture-g9`, exit 0, no fatal logs, 82 requests and 61 replies) gave the parcels of the activity lifecycle and of the services the app calls while it starts. Checked with unit tests only, as stage C allows. Nothing is composed into a session yet (G12). [Task](../../tasks/169-quickcore-autoridade.md#etapa-c--implementação-integral-em-lote-branch-dedicado)
+
+| Part | What it answers or writes | Unit evidence |
+| --- | --- | --- |
+| `bindApplication` codec | configuration, compatibility, 20 services, core settings, font map | the captured 4820-byte request is reread and rewritten byte for byte |
+| `ClientTransaction` codec | launch, resume, top resumed, pause, destroy | the 4 captured transactions round-trip byte for byte |
+| Activity authority | `activity` 25, 26, 30, 257; `activity_task` 17; client controller 1, 2, 4, 5, 7, 10, 21, 46 | replaying the conversation gives the 13 captured replies and the 7 calls to the app, ending in `Destroyed` |
+| Facades | `accessibility`, `input_method`, `connectivity`, `network_management`, `voiceinteraction` | the 9 captured replies and `onStartInputResult` byte for byte; 4 one-way events accepted |
+
+Only the caller's strict mode header, its work source and the object contents are masked. Binder stability words are still compared. `cargo test --release --features keystore --lib`: 530 passed, 5 ignored. Clippy with `-D warnings`, with and without `keystore`: clean. Commits d535314a, 9a8b1778, 7fb25f9c, 9a5fa618, 3863b22a and 18b5f07c.
+
+### AET-169 · QuickCore authorities for packages, permissions and settings, stage C (19/12/2026)
+
+On branch `quickcore/aet-169`, three host Binder authorities answer the calls the Counter made to `system_server` in the reference capture. They were checked with unit tests only, as stage C allows. Nothing is composed into a session yet (G12). [Task](../../tasks/169-quickcore-autoridade.md#etapa-c--implementação-integral-em-lote-branch-dedicado)
+
+| Authority | Calls answered | Unit evidence |
+| --- | --- | --- |
+| Packages (`IPackageManager`) | codes 3, 9, 20, 104, 110, 145, 209 | 12 captured requests get the 12 captured replies, byte for byte |
+| Permissions | install grants, `checkPermission` | the 4 captured checks give the captured -1 |
+| Settings (`IContentProvider.call`) | `GET_global` with generation tracking | 3 captured replies match byte for byte, except the descriptor number |
+
+What these authorities cannot answer faithfully is refused and logged as `unanswered`, for the missing-contract count of stage D. `cargo test --release --features keystore --lib`: 520 passed, 5 ignored. Clippy with `-D warnings`: clean. Commits ddec7118, 734d3d24, b927ed02, 1a04d999, e56aa0b7 and 3c90ed15.
+
+### AET-169 · QuickCore design, stage B (19/12/2026)
+
+[AET-169](../../tasks/169-quickcore-autoridade.md#resultados-da-etapa-b) completes stage B with a design document. Nothing in it was implemented yet: [QuickCore architecture](../architecture/quickcore.md).
+
+- **Boundaries.** QuickCore composes, supervises and drives the environment lifecycle. Activities, packages, permissions, users and settings get their own subsystem authorities. Calls reach those authorities directly after the Service Manager resolves the name.
+- **Service presentation.** Services keep their r1 names, descriptors and codes as `host_service` nodes. UID and SID are authoritative. A one-way call carries no PID. Ordering, reentrancy, death and Parcelable byte equality are proof criteria. Recorded as decided in ADR 085.
+- **Responsibility matrix.** [171 rows](../../tasks/evidencias/169/matriz-b2.tsv), joined from the stage A tables and from the Counter's first app-side Binder calls in the b55 baseline. The ten named services the app calls are the same in all six openings.
+- **New measured fact.** SettingsProvider runs inside system_server (PID 32831 opens its APK; installd creates its data as UID 1000). Without SystemServer it needs an owner, and that decision depends on proof.
+- **Plan.** Twelve dependency-ordered groups on branch `quickcore/aet-169`, with SystemServer as the default regime. The plan also reevaluates ten coordinated tasks and sets up a validation matrix. Regimes run interleaved, and every result carries a manifest of active, removed and unavailable responsibilities.
+
+### AET-169 · build 55 baseline for the QuickCore comparison (19/12/2026)
+
+[AET-169](../../tasks/169-quickcore-autoridade.md#a0--baseline-imutável-do-build-55-1912) fixes the reference that the three regimes (Hybrid, SystemServer, QuickCore) will be compared against.
+
+- **Baseline.** Tag `baseline/b55`. A read-only clone of 7362 runtime inputs (2.55 GB) with a digest manifest. `baseline.py check b55` reports drift.
+- **Launch, six public Counter openings.** Medians from `session.prepare`: SystemServer offers at 4849 ms, app spawn at 8548 ms, first presented frame at 10 905 ms (10 686–12 615). Close to withdrawn: 320 ms. Host load average 3.4–4.8.
+- **Clicks.** Not yet measured. Both instrumented sessions failed the strict frame check because of the known end-of-session race in the audit presenter. The check was not relaxed. Fixing the instrument is tracked as I-169-1.
+- **Audit.** 30 existing optimizations classified ([A1](../../tasks/evidencias/169/otimizacoes-a1.md)). None of the reusable ones depends on SystemServer Java code. 136 of the 146 mapped classes start today ([A3](../../tasks/evidencias/169/iniciados-a3.tsv)).
+
+### Build 55 · per-thread CPU contracts and the idle SystemServer cost (19/12/2026)
+
+[AET-168](../../tasks/168-auditoria-servicos-system-server.md#medição-do-regime-estacionário-a2-1912-build-55-em-preparação) measures what the idle SystemServer spends before deciding which services to keep, defer or replace.
+
+- **What changed.** Two guest-kernel contracts:
+  - `tgkill` with a real-time signal Darwin cannot carry now returns `EAGAIN`, as Linux does with a full real-time queue. Before, ART's SIGQUIT thread dump left that call pending and killed SystemServer, and Android sends SIGQUIT to itself when it records an ANR.
+  - `/proc/self/task/<tid>/stat` reports the thread's own user and system ticks from the host, read only when the guest opens it.
+- **Checks.**
+  - Unit tests: 478 passed, 5 ignored. Clippy reports no warnings.
+  - `aether test host`: 3/8 (`suites/m05/20261219-105105-2ef97cda97`). Every failure comes from the same seven uncaught SystemServer thread exceptions as build 54, with no new category.
+- **Findings.**
+  - Idle SystemServer uses 803–855 ms of CPU per 40 s and takes 153–173 interrupt wakeups per second.
+  - About 45% of that CPU is `libstatssocket`'s `socket_writer_queue`, which retries one atom every 5 ms forever because there is no `statsd`.
+  - About 25% is `TetheringManager` polling for a tethering connector that never appears.
+
+### Build 54 · orderly session shutdown and a wider fatal scan (19/12/2026)
+
+[AET-157](../../tasks/157-qualidade-arquitetural.md#resultado-do-build-54-1912) closes the session through Gate OUT, drain and Free instead of a bare SIGTERM.
+
+- **What changed.**
+  - The private SystemServer controller runs the original `ShutdownThread` steps in order: `ACTION_SHUTDOWN`, `am.shutdown`, `PackageManagerInternal.shutdown` and `lowLevelShutdown`. The progress dialog is left out because it needs HWUI. This deviation awaits maintainer review.
+  - The property service accepts `sys.powerctl` only from the durable SystemServer, as a one-shot notice to the supervisor.
+  - The supervisor then checks the private inventory for interrupted writes before Free.
+  - The original r1 `CpuPowerStatsCollector` JNI is linked into the canonical `libandroid_servers` (lock `8fe6e77e…`). Its library, `libtimeinstate`, was already loaded. Without it the `batterystats-handler` thread died at boot and the shutdown waited on it forever.
+  - New honest Linux contracts: `fchownat` under `/data/system` (EPERM or ENOENT), and ENOENT for a relative `chmod` whose first component does not exist.
+- **Checks.**
+  - Unit tests: 475 passed, 5 ignored. Clippy reports no warnings. Offline shutdown controls pass 4/4, batch tests 14/14.
+  - Gate OUT to verified drain: 435 ms (`reactivation`) and 223 ms (`sandbox`).
+  - `aether test host`: **3/8** (`suites/m05/20261219-040828-afec1b2a69`). All five failures come from one category: SystemServer threads that died of uncaught exceptions. Each case's own flow finished with the expected exit code.
+- **Correction to builds 52 and 53.** The ADR 084 scan now reports uncaught Java thread exceptions and reads the LAB session logs, which it used to miss. Their "no fatal signature" result was incomplete. Seven SystemServer threads already died in every session of those builds. Stability is not demonstrated. [AET-168](../../tasks/168-auditoria-servicos-system-server.md) audits those services before any fix.
+
+### Build 53 · guest scheduling queries and the unlock investigation (19/12/2026)
+
+[AET-156](../../tasks/156-binder-jni-canonico.md#investigação-causal-1912-antes-de-qualquer-otimização-pedido-do-mantenedor) follows the post-unlock regression of build 52 before any optimization.
+
+- **What changed.** The Linux layer answers three more syscalls that ART's thread dump issues:
+  - `sched_getscheduler` (120) for any thread of the process;
+  - `sched_getparam` (121) for the normal class;
+  - `process_vm_readv` (270) on the process's own memory only. Another pid gets `ESRCH`.
+- **Checks.**
+  - Unit tests: 473 passed, 5 ignored. Clippy reports no warnings.
+  - `aether test host`: 7/8. The failing case, `parallel`, is the known interrupted `packages.list.tmp` write from the abrupt session stop ([AET-157](../../tasks/157-qualidade-arquitetural.md#plano-aprovado-do-encerramento-ordenado-1912)). Repeated three times alone, it passed 3/3.
+  - No fatal signature in any session log.
+- **Findings.**
+  - The unlock → dispatch interval is bimodal in both build 50 and build 52. The slow mode shows up in 4 of 16 sessions on build 50 and 8 of 16 on build 52.
+  - Measured on build 50, the slow mode is the shell's Binder call waiting for a free SystemServer pool thread. PackageManager does not compute for longer.
+  - SystemServices' unlock callbacks total about 30 ms and do not explain the interval. Neither do the BatteryStats readers (ablation X1).
+  - Next instrument: an on-demand Binder pool record.
+
+### Build 52 · canonical SystemServer JNI (18/12/2026)
+
+[AET-156 I2b](../../tasks/156-binder-jni-canonico.md#matriz-do-build-52) gives SystemServer a single owner for Binder, Parcel and framework JNI.
+
+- **What changed.**
+  - The launcher runs the original `AndroidRuntime::startReg`. Aether then registers its hosted `Process` natives and `Debug.getGpuTotalUsageKb`.
+  - `libandroid_servers` is relinked without its 48 copied units.
+  - The newly live natives get honest guest-kernel contracts: uevent netlink is unsupported, kills between workers return `EPERM`, and SystemServer can read a minimal `/proc/config.gz`.
+- **Checks.**
+  - The single-owner oracle exits 0 for every production role.
+  - Unit tests: 471 passed, 5 ignored. Clippy reports no warnings.
+  - `aether test host` passed 8/8 in three consecutive runs, and the windowed M06 subset passed 16/16.
+- **New test rule ([ADR 084](../decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo)).** A positive case now fails when any session log shows a fatal signature. The stability runs found a SystemServer abort that the supervisor's SIGTERM had been hiding.
+
+Interleaved A/B against build 50 (n = 10 each):
+
+| Measure | Build 50 | Build 52 | Change |
+| --- | ---: | ---: | --- |
+| `InitBeforeStartServices` | 807 ms | 554.5 ms | −252 ms |
+| App footprint | 103 MiB | 88 MiB | −15 MiB |
+| Unlock to dispatch, median | ≈283 ms | ≈664 ms | ≈+380 ms, under investigation |
+
+StartServices, SystemServer memory, threads and page faults are unchanged. [A/B data](../../tasks/evidencias/156/ab-b50-b52.jsonl)
+
+### Performance
+
+The [post-M06 campaign](../../docs/roadmap/roadmap.md#prioridade-atual) measures startup, input latency, presentation and idle resources. Cold launch below 500 ms and warm launch below 100 ms remain targets. [Counter traces](../../tasks/evidencias/135/catalog.jsonl) show the launch client now makes six Java Binder calls instead of eight. Host load varied across runs, so the timing data cannot isolate the effect of that change.
+
+[Build 41](../../tasks/149-confinamento-hospedado.md#build-41--calculadora) opens the first third-party APK, the maintainer's Fossify Calculator 1.4.0, through the same confined app worker as the SDK fixtures. Its window shows the display and the full keypad ([first frame](../../tasks/evidencias/118/calculator-b41-first.png)). It closes cleanly. The reviewed admission row now pins the app's targetSdkVersion (36), and the Core, installd receipt and zygote all require that exact value. Two missing Android behaviours surfaced and were fixed for every app. SystemServer now receives the rest of Android 15's `init.environ.rc` exports, read from the reference image. `EXTERNAL_STORAGE` was missing, and StorageManagerService crashed the app. Creating a directory on the absent external volume now fails with Linux's ENOENT instead of stopping the process, so `getExternalFilesDir` reports the volume as unavailable, as on a device. The functional battery (keys, calculation, persistence, reopen) is planned as a generic scripted-input instrument in build 42.
+
+[Build 42](../../tasks/149-confinamento-hospedado.md#build-42--roteiro-funcional-genérico) runs a functional battery on the Fossify Calculator through a generic scripted-input instrument. `AETHER_APP_SCRIPT` takes a text script for any admitted app, with these steps: `tap`, `expect` (on-drawable OCR), `match` (a pixel digest of a region), `snapshot`, `wait` and `close`. It works only in the `counter-audit` presenter build, which never captures the desktop or posts global events. In the confined app worker, the calculator types 7 + 8, shows "7+8", computes 15 and saves the history. A second session computes 9 × 8 = 72. A read-only check of a copy of the database finds both rows with `integrity_check=ok`. A malformed script, an expectation the app never shows and a wrong digest each fail the session for their own reason. Three missing behaviours were fixed for every app:
+- uncontended `fcntl(F_SETLKW)`, used by androidx's `ProcessLock`;
+- the SQLite JNI registration in the visual worker's app process;
+- shared read-write mappings of the app's own SQLite WAL index (`*-shm`). This reuses the SystemServer recovery-index grant: one 32 KiB region at a time, private files only, the volume writer lease and no shrinking under a live view.
+
+Results are checked by pixel digest because this host's text recognition failed in accurate mode, and fast mode does not read short numbers. The history dialog opens in the app, but the presenter composes one window per frame, so secondary windows are recorded as a new gap.
+
+[Build 43](../../tasks/149-confinamento-hospedado.md#build-43--lista-de-aplicativos) adds `aether list apps [--json]`. It lists every admitted app (SDK fixtures and reviewed third-party rows) with its version, origin and installation state. An install counts as committed only when its launcher record, published last, exists. The command takes no lock, so an open app stays open. Interfaces such as the engineering Studio and future `.app` launchers can read this list instead of parsing the admission files.
+
+**Build 51 · JNI canônico do framework nos processos de app ([AET-156](../../tasks/156-binder-jni-canonico.md#bateria-do-lote-b-falhas-causas-e-correções-1812)).**
+
+- **O que mudou:**
+  - os processos de app carregam o Binder, o Parcel, a fila, o AssetManager e o ClassLoaderFactory do `libandroid_runtime` original;
+  - os registradores finos ficam em `src/subsystems/android/runtime/native/`;
+  - nenhuma fonte de `frameworks/base` é compilada para esses processos.
+- **Oráculo estático** [`single_owner.py`](../../tests/differential/single_owner.py): 0 símbolos duplicados e 0 imports pendentes nos papéis `app` e `visual_app`. Ele agora também fecha os imports por papel, com controle negativo.
+- **SystemServer e instalador:** continuam no arranjo do build 50.
+  - Carregar o original antes do substituto de `libandroid_servers` dava dois donos ao estado de `InputWindowHandle`, e o SystemServer abortava com `fid == null`.
+  - Esse caminho depende agora de tirar as cópias do `libandroid_servers` (I2b).
+- **Bateria sem janela:** M05 `host` 8/8 e 468 testes da biblioteca.
+- **Pendentes:** casos com janela e A/B contra o build 50.
+
+**Build 50 · fixture `media` ([AET-153](../../tasks/153-mediaplayer-system-server.md)).**
+
+- Sexto probe SDK, `dev.aether.probes.media`, assinado pela autoridade local da fixture de isolamento. Uma sonda JNI informa qual biblioteca atende cada auxiliar de Binder que o `libmedia_jni` importa. Depois, num thread próprio, cria um `MediaPlayer` com um arquivo silencioso do app, sem nunca tocar.
+- **Resultado no app:** o perfil não tem o `libmedia_jni.so`, e o `MediaPlayer` falha na inicialização da classe.
+- **Queda esporádica do SystemServer:** o gatilho foi ligar o carregador do Mac, que faz o Android tocar o som de carga. A causa vem de o processo ter duas implementações de Binder e Parcel. A consolidação numa única, a original, segue pela [AET-156](../../tasks/156-binder-jni-canonico.md) ([ADR 080](../../docs/decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo)).
+- **Auditoria arquitetural da AET-156 (só documentação):**
+  - a composição de produção dos workers ainda vive num arquivo de laboratório (`tests/differential/m03.rs`);
+  - o JNI de Binder existe em seis variantes compiladas;
+  - as regras permanentes de dono único e de separação do laboratório estão no [ADR 081](../../docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único).
+- As cinco fixtures anteriores continuam com os mesmos digests.
+
+**Build 49 · apresentador sem vsync na janela ([AET-152](../../tasks/152-latencia-de-interacao.md#build-49--lote-1-apresentação)).**
+
+- Em janela, o `CAMetalLayer` deixa de esperar o próprio vsync, porque o WindowServer compõe a superfície inteira. Em tela cheia o vsync volta, para não haver tearing.
+- O trecho do macOS, do `commit` até a tela, cai de 32–49 ms para cerca de 7,6 ms na mediana.
+- O toque até a tela cai de cerca de 91 para 44,5 ms na mediana: 180 cliques intercalados.
+- O segundo clique padrão leva de 39 a 49 ms (no build 47, de 84 a 98).
+- A devolução do buffer na conclusão da cópia da GPU (C2a) foi medida sem ganho e revertida.
+- O perfil amostrado mostra o app quase sempre à espera. O clique do Android é postado para depois do quadro do estado pressionado: são dois quadros, como no Android de referência. Já o ART não domina.
+- Matriz 49a 52/52 (o `calc-input` foi repetido depois de uma perda de foco do host), auditorias 11/11.
+- A AET-152 fica pausada com este resultado, por decisão do mantenedor. Digitação, atrace e coordenação de vsync seguem para a [AET-155](../../tasks/155-latencia-continua.md), futura.
+
+**Build 48 · instrumentos de latência ([AET-152](../../tasks/152-latencia-de-interacao.md#decomposição-medida-build-48-cliques)).** Sem mudança de comportamento: só a auditoria `counter-audit` ganha N cliques com intervalos aleatórios, uma linha do tempo única (relógio do convidado, calibração interpolada) e marcas do SurfaceFlinger Rust.
+
+- Em 160 cliques, a mediana total é de 106 ms. A parte do Aether é de 57 ms, dos quais 46 ms ficam no app entre a injeção e o enfileiramento.
+- O macOS leva 32 ou 49 ms do `commit` à apresentação, conforme o estado do sistema.
+- O SystemServer leva de 3 a 4 ms. Relay, Binder e socket, menos de 0,5 ms.
+- No A/B, a layer sem vsync leva o trecho do macOS a cerca de 10 ms.
+
+**Build 47 · liberar o exibido na trava ([AET-143](../../tasks/143-quadros.md#resultado-do-build-47)).**
+
+- O buffer exibido volta ao produtor quando o sucessor é travado, como no `releasePendingBuffer` do Android 15. Não espera mais a apresentação.
+- A fila do BBQ deixou de se formar. O clique no Counter vai do toque à tela em **84–98 ms** nas oito medidas (era 182–198 ms no build 45), com a parte do Aether em 52–65 ms. Isso cumpre a [meta de 30 fps](../../tasks/143-quadros.md#metas-de-latência-por-taxa-de-quadros-pedido-do-mantenedor-18122026). As metas de 60 e 120 fps têm frentes planejadas.
+- Matriz 47a 52/52, auditorias 11/11.
+
+**Build 46 · travar o mais recente ([AET-143](../../tasks/143-quadros.md#resultado-do-build-46)).**
+
+- Um quadro ainda não oferecido ao Metal e substituído por outro mais novo volta ao produtor com `onReleaseBuffer`, como no `Layer::setBuffer` do Android 15. Seus callbacks completam com o quadro travado.
+- A auditoria `visual_frames.py` confere cada descarte.
+- O clique feito sem quadros em fluxo caiu de 182–198 ms para **102–107 ms**. Com quadros em fluxo continua em 188–202 ms, porque a fila do BBQ fica cheia enquanto a liberação do quadro exibido só chega na apresentação. A correção está planejada para o build 47.
+- Matriz 46a 52/52, auditorias 11/11.
+
+[Build 45](../../tasks/150-camada-linux.md#build-45--outside-por-janela) applies the same windowed lookup to the check for host memory outside the guest's mappings. It also records two investigations:
+
+- **Click latency** ([AET-137](../../tasks/137-gestos.md#clique-até-a-tela-no-build-45--18122026)). A click on the Counter reaches the screen in 182–198 ms. About 150 ms of that is frames waiting in a first-in, first-out queue that the presenter drains at only 30 frames per second, because it keeps one frame in flight until macOS reports it presented (about 32 ms later). The Android interpreter is not the bottleneck there. The fix belongs to [AET-143](../../tasks/143-quadros.md).
+- **Classpath read-ahead** ([AET-151](../../tasks/151-leitura-antecipada-classpath.md)). Asking macOS to prefetch the classpath jars brought no measurable gain, so it was removed.
+
+Matrix 45a passed 52/52 and the audits 11/11. The affected cases were rerun after the read-ahead was removed and passed 11/11.
+
+[Build 44](../../tasks/150-camada-linux.md#resultado-do-build-44) reduces the cost of the Linux layer when the ART calls into it. Every syscall pointer is validated against the guest's mappings. That lookup was a linear scan under the global memory lock and is now a binary search. Unmapping now touches only the mappings it meets. A randomized equivalence test against the linear scan and the existing refusals (gaps, partial ranges, futex words in file mappings, the tail) keep the contract unchanged. The comparison ran 10 interleaved Counter sessions per regime, with two binaries that differ only in this code:
+
+- StartServices: median from 4926 to 4127 ms, p95 from 5252 to 4564 ms.
+- Preparation to first frame: median from 9299 to 8216 ms, p95 from 11 056 to 9315 ms.
+- Pointer validation in the SystemServer CPU profile: from 7.3% to 0.1%.
+
+Matrix 44a passed 52/52 and the audits 11/11.
+
+[Build 40](../../tasks/149-confinamento-hospedado.md#build-40--admissão-genérica) replaces the five-fixture enum on the visual path with one admission registry. It holds the signed SDK fixtures plus reviewed third-party rows in `admitted-apps.lock`. Admitting an app is a reviewed row, never code. The Core checks digest, package, versionCode, the first enabled launcher (aliases included), sharedUserId, extra processes and native ABI, and names the item it refuses.
+
+[Build 39](../../tasks/149-confinamento-hospedado.md#build-39--artd-e-dex2oat) confines artd with a Core-composed profile limited to its own artifacts. A locked macOS session is now reported as blocked, not as a guest failure.
+
+[Build 38](../../tasks/149-confinamento-hospedado.md#resultado-do-build-38) runs an APK's own native code inside the confined app worker. The fifth fixture, an isolation probe, makes raw Linux system calls from its library. Host files stay out of reach, the network and the parent process are refused, and its own private data works, all with the answers of a reference Android app without INTERNET. A library that tries a Darwin system call is refused when it loads, and the app keeps running. Each app now gets its own private data directories under its own uid and SELinux level, and nothing else of /data. Matrix 44/44, audits 11/11, also with two apps in two sessions at once. Admitting the native code costs about 0.1 ms per launch.
+
+[Build 37](../../tasks/149-confinamento-hospedado.md#resultado-do-build-37) removes the four-fixture tables from the visual launch path. The Core now sends the package and launcher from its pinned catalog record to the SystemServer probe, which checks them in PackageManager. Matrix 41/42, with one intermittent window revocation that passed three times on its own. Launch time and confinement cost stayed within build 36's range. This clears the way for a fifth, native isolation probe.
+
+[Build 36](../../tasks/149-confinamento-hospedado.md#resultado-do-build-36) confines the hosted app worker on the host. The Core composes a deny-by-default profile per session and app. The worker applies it with `sandbox_init` before loading the Android linker and refuses to continue if it does not take effect. Reads are limited to verified artifacts and the session's own logs. Writes are limited to the app's private data. Network, `fork` and `exec` are denied. Applying the profile took 11.8 to 14.8 ms, and launch time stayed within build 35's range. Guest-originated negative controls come next.
+
+[Build 35](../../tasks/148-sessao-rust.md#resultado-do-build-35) makes the Rust Core check the app's exact `packages.list` record after every successful hosted session. The presenter now waits for a covered window to become visible again instead of failing the session on dropped frames. A refused user-settings check now names the setting, never its value. The final matrix passed after a formatting fix, and the [calculator battery](../../tasks/evidencias/118/external/calculator-b35.jsonl) matched build 34. Third-party execution now waits for [hosted worker confinement](../../tasks/149-confinamento-hospedado.md) ([ADR 079](../../docs/decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros)).
+
+[Build 34](../../tasks/148-sessao-rust.md#resultado-do-build-34) sends the Rust catalog record during hosted installation too. The Python adapter no longer starts the SDK `apksigner` JVM there, which took 0.7 to 1.8 s in isolation. Android's own PackageInstaller still verifies the signature. The full matrix passed 42/42.
+
+[Build 33](../../tasks/148-sessao-rust.md#resultado-do-build-33) makes the Python adapter take the app package name from the Rust Core catalog record during preparation and launch, instead of deriving it from fixture tables. The full matrix passed 42/42.
+
+[Build 32](../../tasks/148-sessao-rust.md#resultado-do-build-32) has the Rust Core read the installd data receipt directly, without the Python adapter relaying it. Package checks no longer trust file status-change times alone. They require identical content. The full matrix passed 42/42 on repetition.
+
+[Build 31](../../tasks/148-sessao-rust.md#resultado-do-build-31) keeps the hosted Android volume locked from resolution through teardown. Both a legacy volume client and a second CLI were blocked during the concurrency checks. The Python adapter still manages Android startup and shutdown.
+
+[Build 30](../../tasks/141-reuso.md#resultado-do-build-30) excludes four laboratory DEX files from hosted Binder exports. All 17 audited publications kept the differential fixtures out of the guest while preserving the private source tree.
+
+[Build 29](../../tasks/141-reuso.md#resultado-do-build-29) indexes the visual library catalog once per worker. Counter mapped all 195 HWUI libraries and all 34 exported JARs in three launches. Catalog selection was faster in isolation. End-to-end launch times were higher in this sample.
+
+[Build 28](../../tasks/141-reuso.md#resultado-do-build-28) verifies worker artifacts in chunks of up to 64 KiB and hands off the same open file. Both the provider and SystemServer verified all five APEX files in each of seven sessions.
+
+[Build 27](../../tasks/141-reuso.md#resultado-do-build-27) narrows the file set for the hosted Service Manager and APEX provider. Each worker skipped 19 JARs and 20 shared libraries in the Counter trials. The Android runtime and differential harness keep their full snapshots.
+
+On setup and visual launch, [build 26](../../tasks/141-reuso.md#resultado-do-build-26) publishes four verified APKs in one manifest update after the user volume is locked. This removes 13,014,500 bytes of duplicate SHA-256 input on a cache hit. Earlier workers receive the initial manifest. Installation keeps the original sequence.
+
+[Build 17 artifact verification](../../tasks/141-reuso.md#verificação-de-artefatos-em-blocos) streams SHA-256 checks in up to 64 KiB per read. The four locked APEX containers averaged 53.49 ms per set, down from 66.60 ms on the same host.
+
+[Build 16 producer timing](../../tasks/135-cliente.md#notificação-do-produtor) placed over 99% of the wait for the notification before the first service offer in all five measured sessions.
+
+[Temporary startup breakdown](../../tasks/134-prontidao.md#decomposição-do-preparo) covers 12 setup sessions. In the four final checks, the interval from SystemServer launch to storage confirmation accounted for 69–78% of setup time.
+
+[Build 15 startup measurements](../../tasks/135-cliente.md#resultado-do-build-15) separate audio and storage waits from checks in the supervisor. [Rust byte search](../../tasks/141-reuso.md#resultado-do-build-15) saved 1.12 ms per pair of searches in a replay of four logs. End-to-end launch improvements remain unverified.
+
+[Counter startup analysis](../../tasks/134-prontidao.md#resultado-dos-sete-lotes) found that installation and user setup accounted for 76–84% of elapsed time from session preparation to app attachment in three successful temporary launches. [SQLite concurrency checks](../../tasks/138-wal.md#concorrência-e-custo-de-abertura) verified reader isolation, checkpoint contention and release of the mapped WAL index using two macOS SQLite processes and a disposable database.
+
+Aether aims to execute applications with as little compatibility overhead as possible.
+
+Instead of treating every guest instruction as an operation that requires translation, Aether focuses on adapting specific incompatibilities between Android and the host.
+
+#### Current measurements
+
+The initial TLS adaptation was measured on Apple M3 using the audited AET-014 benchmark.
+
+| Operation | Native control | Aether adaptation |
+| :--- | ---: | ---: |
+| TLS read | 0.32 ns | 14.27 ns |
+| TLS read/write pair | 0.32 ns | 28.14 ns |
+| Callback window | 2.90 ns | 132.60 ns |
+| Linker loading | 0.21 ms | 1.45 ms |
+
+These measurements represent synthetic benchmark workloads, not complete application performance.
+
+[Read the benchmark methodology →](../../tasks/014-tls-e-registros.md)
+
+#### Interpreted ART performance
+
+The pinned APEX 0004 ran on the Mac and on the Android reference without rebuilding ART. For the references fixture, syscall tracing added a paired median of 51.65 ms. The sustained fixture ran the same bytecode with matching checksums in all three environments. Median process time was 2.48 s on Aether with tracing disabled, 2.10 s on Android with the same APEX and SemiSpace, and 2.06 s on the original Android ART with CMC. The clocks were measured separately, and the broader performance work remains conditional on measured bottlenecks. [Trace overhead](../../tasks/095-trace-configuravel.md) · [Guest clock costs](../../tasks/096-clock-gettime.md) · [Sustained throughput](../../tasks/097-throughput-art.md)
+
+The Galaxy S21 Ultra provides a complementary physical Android 15 baseline with 4 KiB pages and its original interpreted ART. The existing 16 KiB Android Emulator remains the functional reference. The physical series records temperature, power, clock costs, native ARM64 execution and sustained ART separately. [Physical Android measurements](../../docs/engineering/referencia-fisica-s21.md)
+
+A separate diagnostic build measures time in Linux syscall handlers and splits the Aether lifecycle into host preparation, guest initialization, Java execution, guest shutdown, and process reaping. Invalid clock identifiers now return `EINVAL` for the tested Android 15 contract. The measurements keep the existing clock route and separate blocking waits from projected service costs. [Runner and ART cost breakdown](../../docs/engineering/fronteira-mediacao-art.md)
+
+On the M3, Mach protection queries and copies dominated the measured clock mediation cost. The localized Bionic and vDSO prototypes produced similar monotonic-clock medians with the existing guest-memory checks. Interpreted ART controls isolated aggregate workload costs for string conversion, allocation and uncontended monitors. AET-096 and AET-097 remain open. [Guest memory and ART diagnostics](../../docs/engineering/backend-memoria-convidada.md)
+
+#### Native execution performance
+
+On Apple M3, the same ARM64 loop reached **99.77% to 100.21%** of native Mach-O throughput at the median across four runs from an already-loaded Android ELF. Two runs with Android Emulator stopped confirmed the median result. Across all runs, paired throughput p05 ranged from 82.94% to 94.98%. The report retains every sample and documents observed macOS stalls, system load, memory and swap activity, and the limits of the thermal checks. [AET-042 measurements and raw samples](../../tasks/042-bench-arm64.md)
+
+#### Code publication microbenchmark
+
+AET-103 compared the real Aether reservation/load path with a controlled Android 15/16 KiB Bionic fixture and a signed static Mach-O carrier. In the final 1 MiB run, the warm p50 total publication pipeline was 187.5 µs on the Android emulator, 170.4 µs for Aether's conventional RW → RX loader (9.1% faster in this scenario; exploratory bootstrap interval), and 524.1 µs for experimental `MAP_JIT`. The Mach-O carrier's 22.8 µs is only a static-section mapping measurement, not dynamic publication. The Android reference runs under HVF on the same M3, not bare-metal; the host was on battery and recorded swap use under memory pressure. These are fixture-specific results, not general application or device-performance claims, and `MAP_JIT` remains off by default. [AET-103 report](../../tasks/103-publicacao-codigo-arm64.md) · [Raw JSON](../../tests/differential/resultados/aet-103-publication.json) · [Raw samples](../../tests/differential/resultados/aet-103-publication.tsv)
+
+Aether's TLS adaptation has been optimized from 14.27 ns to 1.95 ns per read on Apple M3, reducing the measured cost by approximately 86%. The read/write pair went from 28.14 ns to 3.54 ns. Measured in the same session, the previous bridge costs 11.90 ns per dependent access and the optimized path 1.92 ns.
+
+The optimized implementation uses specialized ARM64 assembly stubs and the Mach-O TLV calling convention, reducing temporary stack usage from 736 bytes to 32–48 bytes.
+
+An isolated experimental implementation, which reads Darwin's private thread storage, achieved 0.81 ns per access. It is never used in production and serves only as a lower-bound reference for future research.
+
+These results represent synthetic TLS microbenchmarks, not complete Android application performance. ShadowCallStack compatibility remains under investigation. With the macOS custom x18 ABI enabled, each TLS access currently costs about 12.5 ns.
+
+[Read the optimization results →](../../tasks/090-otimizacao-tls.md#resultados)
+
+#### Future comparative benchmarks
+
+Aether intends to measure:
+
+- Application startup time.
+- CPU and memory consumption.
+- Native execution overhead.
+- Graphics performance.
+- Energy consumption.
+- Flutter deployment and hot reload.
+- Performance against Android Emulator and other compatibility layers.
+
+No comparative application performance advantage has been established yet.
+
+---
+
+## Launch checks and engineering evidence
+
+### Getting started
+
+#### Run Counter on a provisioned Mac
+
+Use the [pinned Android artifacts and signed fixtures](../../tests/differential/README.md) on Apple Silicon. A fresh source checkout alone cannot run these commands.
+
+```sh
+cargo build --release --locked --features keystore
+# Open a previously installed fixture
+./target/release/aether run dev.aether.probes.counter
+# Run the signed APK in a disposable environment
+./target/release/aether run target/differential/visual-probes/ref-m05-close4/counter.apk
+```
+
+<details>
+<summary>Launch checks, logs and engineering evidence</summary>
+
+[First-frame checks](../../tasks/evidencias/118/primeiro-quadro.md) · The macOS presenter defers close and resize until the first Metal receipt. The lab can repeat early closure with `aether test visual --early-close <installed-hello-volume>`.
+
+[QuickCore ownership](../../tasks/evidencias/125/README.md) covers offline launcher resolution for the four pinned fixtures, supervised finish and explicit loss of an admitted Activity. Android still provides package policy, unlock, task management and window placement.
+
+The [Rust session migration](../../tasks/148-sessao-rust.md) covers Binder, artd, installer clients, SystemServer, the app process, property snapshots, Android binary XML, package validation and log readiness. [Both Counter launch paths](../../tasks/evidencias/148/2712b125ce.jsonl) passed with native system packages and verification of four role APEX modules in build 12. Build 13 adds per-boot properties, hardware service declarations and the artd mount list. Build 14 registers for process exit before stopping services on macOS. [Installed Counter](../../tasks/evidencias/148/2bd48e055d.jsonl) passed. [Temporary Counter](../../tasks/evidencias/148/1bb8f1fc4f.jsonl) passed on retry after an unexpected lmkd reconnect. Launch orchestration and development test campaigns still require Python.
+
+The [Counter recovery test](../../tasks/138-wal.md#resultado-da-interrupção-no-android) preserved the previous SQLite commit after interrupting an Android WAL write. [Three CLI checks](../../tasks/evidencias/138/cli-d7dbdc0b51.jsonl) passed for the build, installed Counter and temporary Counter. Keystore authorization remains open.
+
+[Post-M06 campaign](../../docs/research/continuidade-pos-m06.md) · [Worker ownership](../../tasks/144-compartilhamento.md) · [Graphics transport](../../tasks/145-transporte.md) · [Measurement matrix](../../tasks/146-escala.md). The [44-case graphical run](../../tasks/evidencias/142/m06-fee3d7114d.jsonl) predates the [focused Counter validation](../../tasks/evidencias/135/slice-2d86c3908b.jsonl). Replay recorded frames, OCR and pixels without opening windows with `python3 tests/differential/visual_replay.py`.
+
+[Live resize checks](../../tasks/142-janelas.md) use `./target/release/aether test m06 --only v6-resize` for offscreen coverage and `--only v6-layout` for the Android fixture. During a geometry change the previous frame temporarily fills the window and its edges can be cropped until the new frame arrives.
+
+The [Counter CLI checks](../../tasks/135-cliente.md#abertura-temporária-e-instalada) passed for both an installed package and a temporary APK. The catalog path used six Java Binder calls in the launch client, down from eight. Temporary setup still required three preparation sessions.
+
+The installed visual launch now verifies [private storage receipts](../../tasks/139-chaves.md#confirmação-privada-de-installd) from installd for volume readiness and app identity. The Counter check passed. Startup improvement remains unproven.
+
+[Post-M06 exit criteria](../../docs/research/consolidacao-pos-m06.md#saída-do-pós-m06) keep M07 gated on structural and interactive performance. The installed [Counter](../../tasks/136-workers.md) used 16 supervised child processes, down from 17, with ANGLE acquired on demand. The [text classifier](../../tasks/140-servicos.md) was omitted for reviewed label-only profiles. [Gesture measurements](../../tasks/137-gestos.md) distinguish immediate and spaced clicks. SystemServer, user readiness and the launch VM remain on the path.
+
+[Counter execution audit](../../docs/research/counter_execution_audit.html) · [AET-133](../../tasks/133-correlacao-counter.md) verified gesture correlation and loss recovery. All [43 M06 cases](../../tasks/evidencias/043/133/m06-c9fe61fcb2.jsonl) and [42 M05 cases](../../tasks/evidencias/043/133/m05-62835fb34e.jsonl) passed, including the M00 baseline. Two installed runs reached the first Metal frame in 8.767 s and 11.021 s after command entry. Preparing AppKit offscreen reduced the median first-packet-to-display interval from 365 ms to 116 ms in a four-run experiment. Separate gesture checks verified 0 → 1 → 2 on the APK's drawable. These samples do not establish a general startup or latency guarantee.
+
+[Counter execution map](../../docs/research/counter_execution_board.html) · Source-linked launch and input path, measured historical spans and outstanding instrumentation (AET-132/043).
+
+[Visual launch and logs](../../tasks/132-caminho-run.md) · In a provisioned checkout, use `./target/release/aether run counter` for the installed fixture. Add `-l` for full diagnostics, `-l -e` for errors or `-l --only err,warn,policy` for selected messages at shutdown.
+
+[Engineering dashboard](../../tasks/131-dashboard.md) · Build the separate Rust terminal client to follow test runs, browse evidence and publish task updates. The CLI and dashboard now report **0.6.4 (build 49)**. The Tests tab follows new batches automatically. The left column counts top-level cases. Select a case and press Enter to browse individual results in Details. Use PgUp, PgDn, Home and End to navigate, `i` for case history and Esc to return. [Counter sessions](../../tasks/131-dashboard.md#lista-de-testes-internos-em-detalhes) show recorded steps separately from test verdicts. Press `a` to resume live updates after browsing history. Check either executable with `--version`. [Release numbering](../../docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether).
+
+[Verified parser cache](../../tasks/141-reuso.md#resultado-do-build-25) · The Rust supervisor checks the installed code and volume before reusing Android package metadata during user preparation. The [selective Counter run](../../tasks/evidencias/141/c004765ed8.jsonl) passed installation, all three preparation passes and launch. An earlier run missed a display audio callback. The check for both calls remains in place.
+
+[Counter performance](../../tasks/147-painel.md#resultado-do-build-18) · Use `aether dashboard --run <id> --tab Performance` to inspect the selected batch offline. The installed and temporary routes show separate times to visual attachment and first Metal presentation, alongside sampled CPU, memory, worker cleanup and dropped drawables.
+
+[Worker attribution](../../tasks/146-escala.md#resultado-do-build-19) reports each process separately. CPU, wakeups and disk deltas require paired samples from the same process lifetime. A dash indicates missing evidence.
+
+[Rust supervision](../../tasks/148-sessao-rust.md#resultado-do-build-23) now checks the PackageManager resolution and sends the final dispatch signal directly. Installed and temporary Counter launches passed the selective CLI checks. The [server supervisor](../../tasks/134-prontidao.md#resultado-do-build-24) observes storage, main idle and user unlock in order and wakes the client. Session coordination still uses Python.
+
+[Visual dispatch](../../tasks/135-cliente.md#resultado-do-build-22) requires a live Core decision and a second check of the installed file and volume owner. The Rust launch_cost reader matched seven Counter recordings and rejected seven incomplete copies.
+
+[Immediate service lookup](../../tasks/135-cliente.md#consulta-imediata-verificada) matched both Android service requests in a follow-up run. Missing services stop this experimental client.
+
+[Experimental Rust launch client](../../tasks/135-cliente.md#resultado-do-build-21) completed two installed Counter launches alongside two ART controls. The Rust client used less CPU before dispatch. Studio ran during both controls, so end-to-end timings remain inconclusive. The default build retains the Android client.
+
+[Shutdown sampling](../../tasks/146-escala.md#resultado-do-build-20) recorded paired observations for all 16 workers in one installed Counter run. Sampled intervals may cover only part of a process lifetime.
+
+</details>
+
+## Milestone notes
+
+M02 is complete for the System Probe profile. The pinned Android linker and Bionic libraries loaded the same ARM64 executable on an Apple M3 and the Android reference, and both exited with status 40. The differential suite also verifies descriptor ownership, file-backed RX mappings, live linker protections, signal context and resumption, and thread identity and futex behavior. Aether preserves W^X and rejects the audited ShadowCallStack sequence before loading. [M02 evidence](../../tests/differential/resultados/m02-bootstrap-android15-16k.json) · [Bootstrap and TLS measurements](../../tasks/012-bionic-e-linker.md#resultado-do-m02)
+
+M03 has verified original Bionic namespaces, the APK compatibility diagnostic, and the first interpreted DEX on macOS ARM64. With the standard loader and original Bionic, the audited high-heap ART APEX runs DexProbe and matches the Android reference for return, exceptions and exit codes. Guest ProcFS and Bionic thread creation passed a separate differential fixture. Guest `status` and `smaps_rollup` now report scoped memory measurements. Every garbage-collector consumer of the large-object bitmap was audited. The fix passed an isolated test with the same ELF on the Android reference and on macOS. The incremental Colab build changed only the two `libart.so` files in the APEX. On macOS, the rebuilt APEX matches Android for roots, write barriers across five moving collections, heap verification before and after each collection, and recovery of a 64 MiB large object. Collection counts and the Java heap match the same binary running on the emulator. GC pauses are 1.7–1.9× longer. Host-process time also includes the runner, its syscall trace and mediated `clock_gettime`. AET-024 is complete. ADR 015 consolidates the high-heap variant as the route for the conventional runner. The Wine-inspired provisioned low-heap layout remains an independent, optional route. M03 is complete. The same DEX produced matching class and method resolution failures, return values and exit statuses on Aether and Android. [AET-024 limits](../../tasks/024-alternativas-art.md#limites-atuais) · [Rebuilt APEX results](../../tasks/evidencias/023-apex-0004.txt) · [Bitmap audit](../../tasks/evidencias/023-bitmap-consumidores.txt) [M03 results](../../tasks/023-dex-interpretado.md) · [DEX resolution evidence](../../tasks/evidencias/023-025-managed.tsv) · [CPU and memory baseline](../../docs/engineering/baseline-heap-art.md) · [Colab build recipe](../../tests/fixtures/dex-probe/art_high_heap/COLAB.md)
+
+The native regression suite passed 133 conventional tests, 30 Colab recipe tests, and all 72 expected differential classifications, including 61 equivalent outcomes and 11 of 11 security checks. The unit and integration tests that check freed memory intervals were stabilized for parallel execution: 100/100 consecutive `cargo test --all-targets` runs passed, with and without `jit-publication`. [AET-094](../../tasks/094-testes-instaveis-intervalo.md) · [Conventional results](../../tasks/evidencias/023-apex-0004.txt) · [Differential results](../../tests/differential/resultados/m03-native-android15-16k.json)
+
+
+The JNI Probe loaded the same ARM64 library through the class loader on Aether and Android. Both matched native symbol lookup, local and global object references, a callback into Java and the exception for an absent native method. [AET-025](../../tasks/025-jni-minimo.md)
+
+Aether follows an incremental roadmap, where each milestone establishes new compatibility contracts before expanding application support.
+
+| Milestone | Goal | Status |
+| :--- | :--- | :--- |
+| M00 | Native Execution | ✅ Complete |
+| M01 | Native Compatibility | ✅ Complete |
+| M02 | System Compatibility | ✅ Complete |
+| M03 | Managed Runtime | ✅ Complete |
+| M04 | JNI Integration | ✅ Complete |
+| M05 | Android Application Lifecycle | ✅ Activity Probe verified on Android and headless macOS |
+| M06 | Graphical Application | ✅ [Graphical validation](../../tasks/evidencias/118/lote-m06.md) |
+| Post-M06 | [Architecture and performance](../../docs/research/consolidacao-pos-m06.md) | In progress on the M06 fixtures |
+| M07 | Flutter Compatibility | Blocked pending Post-M06 and native app stabilization |
+| M08 | Real Application Compatibility | 📋 Planned |
+| M09 | Application Management | 📋 Planned |
+| M10 | Developer Workflow | 📋 Planned |
+
+The Android PackageManager scanned the ART APEX and the reference platform APK with its original certificate collector and native ABI inspection. Startup reached the requirement for one privileged installer. [Package scan evidence](../../tasks/030-inicializacao-sessao.md#varredura-do-pacote-da-plataforma)
+
+The experimental AOSP fixture builds the platform resources and ExtShared from source. The Android reference verified their shared signing identity, rejected a modified DEX and denied signature capability across the Google and fixture authorities. The upstream installer also builds locally. The reference parser matched its install and uninstall intents. Colab restored the ART 0004 output and synchronized 251 projects. The first Soong plan stopped at the automotive classpath fragment. The incremental recipe supplies the public Car SDK to PermissionController. In the following 25 plans, the checkout grew to 301 projects without reaching a graph. The cause was the r1 module product, which builds the SDK from source once frameworks/base is present and then requires the stubs of every mainline module. The recipe now uses a local product that compiles against prebuilts/sdk, prunes failing consumers outside the four packages with recorded Finder markers, and still rejects any Soong error rule in their Ninja closure. With that product, Soong analysis finished after pruning one Virtualization directory. The Ninja closures still had error rules from absent providers, three for PermissionController and two for ExtServices-tplus. A static closure over the Blueprint files of all 1,425 r1 projects now lists the 42 providers outside the initial 250 projects at once. It includes the eight providers found by those plans, and the notebook syncs the list before planning. The next plan finished Soong analysis without error rules and stopped at `manifest-merger`, a host tool Soong invokes by path. The static closure now includes those tools and added only `prebuilts/manifest-merger`. The selection lists every rule-less missing input of the four APKs at once. The build then ran 6,133 of 6,189 steps and stopped at metalava API lint for the `framework-connectivity-t` stubs. The r1 `@FlaggedApi` permission field it checks is absent from the prebuilt SDK. The recipe now appends to that module's lint baseline only metalava's own MissingPermission entries for such permissions, records the hashes and stops on any other failure. The profile signer now admits the four role packages from the Colab export. It assigns the r1 certificate of each package, keeps the two certificates outside the MAC policy in a separate authority, and lays out each APEX content tree with its allowlist. It refuses an incomplete set, mixed source manifests, unreviewed bytes and embedded JNI outside the 16 KiB AArch64 contract. The Colab build exported the four packages; after review on the Mac, the signer composed profile `16d41c0c…` and `apksigner` confirmed each r1 signer role. Booting PackageManager with them still requires projecting the three APEXes. A reading of the r1 PackageManagerService constructor found five more lookups after the installer that abort boot: uninstaller, permission controller, `android.ext.services`, the `android.ext.shared` library and the SDK sandbox service. The Google framework-res used by the session names `android.ext.services`. Missing Safety Center resources only disable Safety Center. Packages inside an APEX are scanned only from active, preinstalled APEXes, so the permission, extservices and adservices APEXes must be projected. This is source inspection, not execution. [PackageManager boot lookups](../../tasks/030-inicializacao-sessao.md#consultas-do-packagemanager-depois-do-instalador) [Colab diagnosis and resume](../../tests/fixtures/aosp-profile/colab/README.md#sdk-pré-compilado-e-poda-de-consumidores) [Static closure](../../tests/fixtures/aosp-profile/colab/README.md#fechamento-estático-dos-fornecedores) [Host tools](../../tests/fixtures/aosp-profile/colab/README.md#ferramentas-de-host-chamadas-por-caminho) [Lint baselines](../../tests/fixtures/aosp-profile/colab/README.md#baselines-do-api-lint-do-metalava) [Fixture recipe and test](../../tests/fixtures/aosp-profile/README.md) [Role packages](../../tests/fixtures/aosp-profile/README.md#pacotes-de-papel-do-r1)
+
+Before any new Colab build, a dependency audit over the pinned reference image, the r1 sources and the Colab checkpoint mapped the path from PackageManager to a graphical Activity with native input. The r1 base product installs the `com.android.extservices` variant with `ExtServices-sminus`, `android.ext.adservices` and TFLite, which is also what the Google reference ships. The static Soong closure of the permission APEX needs no project outside the 316 already checked out; the extservices and adservices APEXes need the same seven. Every r1 module API member exists in the Google 352090000 javalibs with the same full JVM descriptor (539 in Permission, 674 in AdServices; a return-type mutation control was caught in every case), and the platform references into the permission module stay inside its r1 API. The 28 module aconfig flags are read-only and match the r1 release. All 7,825 internal resource constants of the Google `framework.jar` match the r1 `framework-res`, including four staged attributes assigned in `<clinit>`; the 16 differences in the first report came from keeping one ID per name. Only the UBSan runtime among the 185 graphics libraries not yet admitted uses x18. The audit separates structural admission of those libraries from validation of their execution contracts in the M06 tasks, and lists the integrity guarantees the native APEX projection must demonstrate. The maintainer chose `ExtServices-sminus` for the definitive profile, keeping the reviewed `ExtServices-tplus` as an experimental artifact, so the profile now has five role packages, including `AdServicesApk` with its own certificate; the two new members have no reviewed bytes yet and the signer refuses the profile until they do. The r1 `mke2fs`, `e2fsdroid`, `resize2fs` and `sefcontext_compile` now build natively on macOS from sources pinned to the Colab manifest, reproducibly across two work directories. Rebuilding the filesystem of the Linux-built ART APEX `d07ebc31…` with them gave a byte-identical image, including all 99 entries, SELinux labels, superblock and AVB hashtree root. The Colab recipe now builds the three APEX roots in batches after syncing the seven projects, exporting each root with its test-key reference APEX, image tree and apexer inputs; its self-test passed against the r1 Ninja. The first Colab plan with this recipe cleared the permission and adservices roots and all five members, but blocked `com.android.extservices`: the APEX NOTICE reads the license metadata behind the NDK stub `libandroid.ndk`, which resolves to the platform `libandroid`, an error rule in that checkout. The static closure now follows NDK stubs under APEX roots, leaves the other two roots unchanged and adds the 30 providers of `libandroid` to the pre-synced list, without pruning or disabling the NOTICE. The next plan passed `libandroid` and stopped at the AIDL-generated `inputconstants-rust`; the model now includes the `libstatic_assertions` and `libasync_trait` dependencies that the r1 AIDL Rust backend adds, and the two crates joined the list. With that list the plan cleared all three roots, and the build stopped at the strict R8 step of `service-permission`, missing `android.net.ProxyInfo` and `android.nfc.cardemulation.CardEmulation`. With the SDK built from source, r1 R8 receives those classes through the transitive libs of the stubs (`prebuilts/sdk/current/system/android.jar` and two module-lib jars); the prebuilt SDK jar has none. With the maintainer's approval, the recipe appends exactly those three jars as `-libraryjars` to the pinned r1 system server rules, keeping `ignore_warnings: false`; the r1 R8 rejected a probe with the upstream rules and accepted it with the patched ones. The resumed build then completed all three batches. On the Mac, the downloaded bundle matched its SHA-256, and the export checker reread all eight exports of manifest `9652a8ef…`. The five members passed with `aapt2` package checks, and the three APEX roots passed their structure and provenance checks. Each export records the R8 rules, the Virtualization prune and the two lint baselines. The two new members passed the byte review against the r1 allowlists and joined the approved set. On the Mac, the unmodified r1 `apexer` rebuilt the unsigned payload of all three roots byte-identical to the Linux reference, with the same hashtree and root. It then assembled the three APEX with the signed role packages of the profile, a per-module RSA 4096 AVB payload key and a separate container key, both kept outside the repository. Each container has the reference entries and the reference manifest, build info and NOTICE bytes, passes `avbtool verify_image` with its module key, and rejects a flipped payload byte and the other modules' keys; a second assembly reproduced all three. A verifying projection now stands in for apexd, loop devices and dm-verity: it checks each container against pinned public identities, has r1 `avbtool` verify the signature and the full hashtree, and publishes a read-only tree addressed by the hashtree root. All 34 checks passed. In an isolated session proof, an authorized `system_server` client saw exactly ART and the three role modules, while `shell` was denied. With them and the AOSP profile, the original PackageManager now scans 12 packages, resolves all six roles its constructor requires and reaches app data preparation. A Rust `installd`, ported from the r1 sources, now runs as a host process registered through the original Service Manager. It creates the data directories of five packages with the owners, modes and SELinux labels listed on the reference, and the original `Installer` noticed when it was killed. PackageManager then stores its own settings in the environment's integrity store and finishes starting, and a second session recognized those settings. The ActivityManager then connects to a Rust `lmkd`, the low-memory daemon, registers the system process and reconnects after the daemon dies. The daemon matched the original one on the Android reference in protocol, choice of process, notifications and recovery. It reads memory pressure from macOS, so when it ends a process is not equivalent to Linux, and it has not ended a real app yet. One thread can now give another its Android scheduling group, as DisplayManager does, and SystemServer starts all of its bootstrap services. Of 54 scheduling requests that the Android reference accepts, Aether refuses 24, which the test lists. A Rust battery HAL gives BatteryService the Mac battery and charger, and SystemServer starts all of its core services. At that checkpoint, startup stopped at the settings provider. [AET-121](../../tasks/121-installd-rust.md) [AET-122](../../tasks/122-lmkd-rust.md) [AET-124](../../tasks/124-hal-bateria-rust.md) [Package settings](../../tasks/030-inicializacao-sessao.md#configurações-do-packagemanager) [Boot evidence](../../tasks/030-inicializacao-sessao.md#packagemanager-com-o-perfil-aosp) [APEX projection](../../tests/fixtures/aosp-profile/README.md#projeção-verificada-dos-apex) [APEX assembly](../../tests/fixtures/aosp-profile/README.md#montagem-local-dos-apex) The R8 removal lists of the three strict system server jars were checked against the Google framework hierarchy. They show 28 removed AIDL `Stub` overrides of the hidden `Binder.getTransactionName` and `getMaxTransactionId`, in `service-permission` and `service-sdksandbox`. A control with the Google jars as library flags none. By the r1 source and a bytecode scan of the reference image, those methods only name AIDL trace slices. Rerunning r1 R8 outside the build reproduced the shipped bytes exactly in a control run. With the upstream library context, `service-adservices` came out identical. The other two jars differ only in 24 transaction-name methods across 8 `Stub` classes and in the form of 10 `List/Set.equals` calls. The maintainer kept the compiled product and accepted this divergence on condition that functional and security contracts hold. The two jars are not declared binary-equivalent to upstream ([ADR 026](../../docs/decisions/decisoes.md#adr-026--divergência-conhecida-do-r8-do-system-server)). A new differential case loads both variants side by side. Binder dispatch and `equals` matched between the variants, and transaction names differed only as the r1 `Binder` source predicts. The Aether transcript is byte-identical to the Android reference oracle, so the case is classified equivalent. Trace names emitted with the AIDL tag enabled stay outside the case. [R8 check](../../tests/fixtures/aosp-profile/colab/README.md#bibliotecas-do-r8-do-system-server) [Differential case](../../tests/differential/README.md#variantes-r8-do-system-server) [Export evidence](../../tasks/evidencias/030-binder-system-server.tsv) [R8 library jars](../../tests/fixtures/aosp-profile/colab/README.md#bibliotecas-do-r8-do-system-server) [Chain and providers](../../docs/research/fechamento-dependencias-m05-m06.md#fechamento-de-compilação) The GPU route and the input contract remain decisions tied to their tasks' proofs. Rust window authority is a pre-M06 requirement. [Other selective replacements](../../tasks/129-substituicoes-apos-m06.md) remain conditional after M06. This audit records measurements and source readings. [Dependency closure audit](../../docs/research/fechamento-dependencias-m05-m06.md) [Payload tools](../../tests/fixtures/aosp-profile/apex-tools/run.sh) [AET-119](../../tasks/119-substituicao-seletiva-componentes.md)
+
+The hosted upstream UserManager committed its two binary XML files and their reserve copies through the Android verity ioctl. A fresh worker reopened the same environment and read the catalog after supervised termination. The host-side integrity store detects modified data and stale manifests. Its measurements matched the Android reference library for eight inputs from zero bytes to 1 MiB. [AET-030 integrity evidence](../../tasks/030-inicializacao-sessao.md#integridade-persistente)
+
+PackageManager settings survive a session restart. The Rust services for app data, low-memory handling, and battery information are verified for their M05 boot contracts. [PackageManager settings](../../tasks/030-inicializacao-sessao.md#configurações-do-packagemanager) · [installd](../../tasks/121-installd-rust.md) · [lmkd](../../tasks/122-lmkd-rust.md) · [Battery HAL](../../tasks/124-hal-bateria-rust.md)
+
+The original SystemServer on macOS now completes `InstallSystemProviders` with the AOSP SettingsProvider and Shell packages. The profile uses the original SQLite and MemoryIntArray JNI with session-private storage and ashmem. The verified DeviceConfig JAR and the original HintManager JNI advance boot through RoleManager. With the original vibrator, alarm, and system clock JNI, AlarmManager finishes starting and boot reaches the missing InputManager JNI. The tested session denies wake alarms and reaches this point without adjusting the clock. A standalone probe ran the original EventHub constructor, device scan, wake method, and destructor on Android and macOS. The scan found the Android virtual keyboard in both environments. On macOS its wake notification acquired an idle-sleep assertion that the destructor released. The diagnostic SystemServer mapped the full HWUI library. Its 272 executable ranges fit in the new 512-entry signal table. Bionic grew its exit-handler mapping, and the upstream InputManager JNI reached InputFlinger and InputTracer initialization. The Unix stream differential verified socket shutdown and its effects on polling. A Rust SurfaceFlingerAIDL service now publishes the private display’s window and display updates over Binder. The original InputManager completes its constructor. A local diagnostic with the original sensor JNI starts the native sensor service and completes DeviceStateManagerService. The headless compositor supplies on-demand 60 Hz events and revokes its subscriptions with the private display. With the original HWUI and its native dependencies, the WindowManager creates Android’s Choreographer receivers and stores the global shadow settings through the original JNI. The diagnostic completes StartWindowManagerService and reaches a local SOCK_SEQPACKET socket pair while attaching the display. Input event delivery and the Activity lifecycle on macOS remain in progress. [M05 boot results](../../tasks/030-inicializacao-sessao.md#systemclocktime-e-chegada-ao-inputmanager) · [Executable range evidence](../../tasks/030-inicializacao-sessao.md#capacidade-das-faixas-executáveis)
+
+The original WindowManager started and entered display attachment. The Linux profile now provides private Unix packet pairs using the LMKD framing and native Darwin sockets. The same Android ELF verified packet boundaries, blocking behavior, readiness, closure, and descriptor transfer. The verified WindowManager profile relinked its JNI byte for byte and let the original SystemServer create the upstream input receiver. The Rust compositor now creates and updates the logical display hierarchy through the original `SurfaceControl` client. SystemServer completed `SetWindowManagerService`, initialized WindowManager and InputManager, and reached first-boot dexopt. SQLite now synchronizes both private directories backing `/data/system`. The [Watchlist database](../../tasks/030-inicializacao-sessao.md#sincronização-do-diretório-do-watchlist) passed the integrity check. The [persistent session test](../../tasks/030-inicializacao-sessao.md#provisionamento-e-reabertura-do-ambiente-art) reopened PackageManager state without starting `artd` at boot. The original ART daemon reused a provisioned ExtShared VDEX on demand. The original SystemServer recorded the [maintenance start time](../../tasks/030-inicializacao-sessao.md#registro-da-tentativa-de-manutenção) and completed LockSettingsService startup. The [Rust IVold service](../../tasks/126-vold-rust.md) handled the original storage listener, checkpoint query and maintenance with no block targets. On reopening, the framework reused the maintenance timestamp. NetworkManagementService registered its listener with the [private Rust INetd service](../../tasks/127-netd-rust.md). The [standalone connectivity loader](../../tasks/030-inicializacao-sessao.md#pré-carga-seletiva-do-systemserver) matched the Android namespace configuration and loaded the original JNI library. The full ELF requires CLAT. The [selective NetworkStats profile](../../tasks/030-inicializacao-sessao.md#networkstats-e-contabilização-no-darwin) initialized the [private netd configuration](../../tasks/030-inicializacao-sessao.md#controle-privado-do-inetd) and opened the UID rules and app permissions. The original JNI opened the [socket tag view](../../tasks/030-inicializacao-sessao.md#identidade-dos-sockets-e-networkstats). Android and Darwin probes checked socket identity across descriptor duplication and reuse. SystemServer completed NetworkStats and NetworkPolicy startup. [ConnectivityService](../../tasks/030-inicializacao-sessao.md#apex-seletivo-de-conectividade-e-descoberta-hospedada) finds IDnsResolver in the netd process and reads the original AOSP resources through PackageManager. The signed diagnostic APEX uses the existing reference JARs and a selective JNI closure. The original AudioService now reads [11 audio strategies](../../tasks/030-inicializacao-sessao.md#política-de-áudio-do-ambiente) from the environment's Rust policy service. The Binder reply matches Android byte for byte. The hosted SystemServer configured ISoundDose, discovered GateKeeper, started the modular services and completed phases 480 (LockSettingsReady) and 500 (SystemServicesReady) on the main thread. PackageManager returned from systemReady. SystemServer completed phases 520, 550 and [600](../../tasks/030-inicializacao-sessao.md#saída-da-fase-600) on the main thread through ActivityManagerService.systemReady after PackageManager loaded the AOSP module catalog. The original LockSettings client initialized user 0 with [Keystore2](../../tasks/128-keystore-locksettings.md) in a disposable environment. SystemServer finished StartServices and dispatched a message on the main Looper. Two further boots reused the stored key records. Secure settings changed in two runs and the audio policy check still fails. The application process has yet to launch. The [first Activity checklist](../../docs/engineering/primeira-activity.md) tracks what remains. Playback and capture remain unavailable. The network check still fails on missing CLAT and blocked port maps. Only Binder discovery and liveness are verified for the resolver. IP access remains unavailable. The recoverable keystore database still fails to map its SQLite shared memory. Seven packages still need writable compilation storage. The same ELF compared layer identity, hierarchy, position, inherited visibility and reference release on Android and Aether. [Packet socket evidence](../../tasks/030-inicializacao-sessao.md#par-de-sockets-unix-por-pacote) · [Verified WindowManager profile](../../tests/differential/README.md#perfil-verificado-do-windowmanager)
+
+The [M05 identity review](../../docs/research/identidade-ambiente.md) traces 49 hosted sessions. The host owns the user account. Environment custody, Android user state and per-app authorization remain separate. Independent access to credential-protected data without HOME remains unproven.
+
+The [headless product experiment](../../tasks/evidencias/130-wallpaper.md) removed the 30-second WMS boot timeout in hosted launches by disabling the wallpaper service whose provider is absent. The original signed profile remains the control. The reference APK still needs legitimate user readiness. Without HOME it remained locked.
+
+[Hosted headless timelines and sampled stacks](../../tasks/evidencias/130-headless.html) cover both HOME variants. [Audio accounting](../../tasks/130-consolidacao-qgk.md#tela-e-política-de-áudio-sem-hal) keeps logical screen state separate from device availability. [Interleaved audio trials](../../tasks/130-consolidacao-qgk.md#política-de-áudio-e-reposição-de-armazenamento) removed a one-second AudioSystem wait by changing the test supervisor’s registration order. Storage reset can still race user unlock.
+
+The [classpath trial](../../tasks/130-consolidacao-qgk.md#verificação-do-classpath-no-worker) verifies JARs in bounded chunks and publishes the same open file. [Process measurements](../../tasks/evidencias/130-application.tsv) isolate the remaining cost up to Application.
+
+The [property reader](../../tasks/130-consolidacao-qgk.md#espera-concorrente-pelo-resultado-de-propriedades) now verifies the deadline independently of startup work. The no-HOME control still leaves the user locked. The minimal window can complete all callbacks and still fail storage restoration.
+
+The [hosted Aether Home comparison](../../tasks/evidencias/119-ab.md) covered 40 cold sessions on one Mac. The platform HOME completed the seven events and supervised withdrawal in 8/10 attempts, the minimal window in 9/10. With the absent media collector disabled, median command-to-application latency was 63.27 s and 53.47 s respectively. The NoDisplay and no-HOME controls stayed locked. Audio rejections, graphics errors and the 30 s WMS timeout still block promotion. See the [timelines and sampled stacks](../../tasks/evidencias/119-ab.html) and [Android control](../../tasks/evidencias/119-home.md). The first [Rust focus check](../../tasks/evidencias/119-foco.md) preserved all seven events with the upstream WMS. After M06, [AET-119](../../tasks/119-substituicao-seletiva-componentes.md) validates the remaining transfer of authority to Rust. The [upstream WMS](../../docs/research/home-window-manager.md) remains a reference and rollback option. The target launch path has no visible Android HOME or launcher and avoids a resident android:ui process.
+
+The [compositor trial](../../tasks/130-consolidacao-qgk.md#compositor--espera-por-revogação) verified display revocation during a shared Binder wait and reproduced the reference layer lifecycle. The [session controls](../../tasks/evidencias/130-controls.tsv) passed with both windowed HOME variants, partial shutdown and a repeated timeout. The first timeout attempt failed before injection. The [app launch control](../../tasks/evidencias/030-qgk.md) reproduced all seven events of the signed APK against both Android 15 reference captures. The test supervisor now activates the allocator on an authorized HOME request and runs synthetic DEX maintenance separately. Without HOME the user remained locked for 45 seconds. A Zygote notification cut unlock queries from 41 to three, while the wait still took about 40 seconds. The graphical display contract remains open. [AET-043](../../tasks/043-bench-sessao.md) measures existing capabilities as [AET-125](../../tasks/125-qgk-servicos-sob-demanda.md) changes their lifetimes before M06. The [Binder and battery trials](../../tasks/130-consolidacao-qgk.md#checkpoint-2--espera-compartilhada-do-binder) reduced idle work while the hosted launch still hit the 30-second boot timeout.
+
+The [first Activity report](../../docs/engineering/primeira-activity.md) tracks the hosted installation. The original PackageInstaller staged the signed Activity Probe byte for byte on macOS. The original integrity check passed, the package moved into place and installd created the Android DE directory for Android UID 10009. The original installer confirmed success and the package identity survived reopening. The first client timed out after the callback. A subsequent clean installation returned success to the shell and the client exited normally. The supervisor then started the Android HOME process on demand. The original ActivityThread reached the ActivityManager over Binder. The platform HOME entered onCreate on macOS. After registering the vector drawable reference JNI, the HOME reached handleResumeActivity. The compositor verified the original display projection. InputDispatcher acknowledged the input sink and ViewRootImpl received the window input channel. The original Gralloc5 client loaded the CPU mapper and obtained a 1200 × 2667 RGBA buffer from the session allocator. WindowManager reported the platform HOME as displayed. The session compositor queued its first buffer and forwarded focus after bootFinished. After the WindowManager boot timeout, SystemServer completed [phase 1000](../../tasks/030-inicializacao-sessao.md#fase-1000-e-usuário-0). The framework unlocked user 0 and created a [dedicated process](../../docs/engineering/primeira-activity.md) for UID 10009. The [signed APK ran through all seven events](../../tasks/evidencias/031-4dce97d4.log) in its own process on macOS. The [normalized output](../../tasks/evidencias/031-4dce97d4.txt) matched the fixture and both Android 15 reference launches byte for byte, including the Intent, resource, application context and `destroy finishing=true`. The test used Android’s headless drawing API. All [ten recorded launches](../../tasks/031-activity-headless.md#sete-eventos-no-macos) matched. [Supervised shutdown](../../tasks/030-inicializacao-sessao.md#encerramento-supervisionado-do-apk) reaped all 49 child processes without SIGKILL after destruction, partial failure and timeout. StorageManagerService loaded the original media JNI and IVold passed. The [original control](../../tasks/evidencias/030-services-54c71b8c.log) failed with 34 rejected audio calls. [Follow-up trials](../../tasks/evidencias/130-audio.tsv) with both windowed HOME profiles completed all seven events and supervised shutdown on macOS. Both passed the [negative audio differential](../../tasks/130-consolidacao-qgk.md#diferencial-sem-saída-de-áudio), which requires all 47 refusals for a missing output. The reference rejected the same 27 distinct inputs. This does not establish audio playback support. Pixel presentation remains open. The [M00 regression suite](../../tasks/evidencias/030-primeiro-processo.md#regressão-da-entrega) passed. [Startup measurements](../../tasks/125-qgk-servicos-sob-demanda.md#caminho-crítico-de-abertura-do-apk) exclude failed launches from latency targets.
+
+The [temporary Counter test](../../tasks/138-wal.md#recuperação-do-counter-descartável) now opens the recovery database across five Android sessions. The isolated test verifies serial changes and WAL recovery. Keystore authorization and rollout to installed apps remain open.
+
+The Activity Probe runs on the Android 15 reference and records Application setup, resources, Intent delivery and the callback sequence through destruction. The launch and teardown inventory attributes 80 of 113 Binder requests to 60 methods. The same two FileObserver probes matched file and directory events on Android and Aether, including paired rename events, close after rename and watch cancellation across threads. Two concurrent Aether sessions kept independent queues at the same guest path. The original IntentFirewall reloaded one, zero, then one Activity rule while the worker ran. The Activity Manager finished startup, AppOps published its service, and the original incremental-delivery service took its IncFS-unavailable path. PowerManager acquired its Booting and Display partial suspend blockers using one macOS idle-sleep assertion. The headless profile also acquired the separate autosuspend lockout, completed PowerManager startup and reached DisplayManager. The session compositor now grants the original DisplayManager access to private logical display metrics. Its constructor now initializes RGB color spaces with Skia. An independent Binder client found the published display service before SystemServer teardown and observed its removal afterward. With SystemServer still alive, the compositor revoked the grant and the original DisplayDeviceRepository observed removal through its MessageQueue. LogicalDisplayMapper assigned the private device to display 0 and group 0. The original local adapter classified it as trusted. DisplayManager committed its private binary XML through AtomicFile. Android decoded the hosted file and confirmed stable dimensions of 1080 × 2400. SystemServer completed phase 100. PackageManager checked the compiler filters from the reference image and entered UserManager. Its first-boot user files still require private storage. Separate probes checked two-session isolation, owner death and revocation. [Private display](../../tasks/030-inicializacao-sessao.md#display-lógico-privado) [Power proof](../../tasks/030-inicializacao-sessao.md#bloqueios-parciais-do-powermanager) [FileObserver results](../../tasks/030-inicializacao-sessao.md#primeiros-contratos-de-inotify) Aether's Activity launch is still open. [Contract inventory](../../tasks/028-inventario-framework.md#janela-de-lançamento-e-encerramento) [Activity Probe](../../tasks/027-fixture-activity.md) · [Framework contract inventory](../../tasks/028-inventario-framework.md)
+
+The Activity Probe trace identifies the Binder transactions used during launch and teardown. The Binder Probe finds the service and receives a ping reply on the Android reference. Aether's Properties Probe matches Bionic property lookup, timed waits and host publication in a private session copy. The Unix Stream Probe matches data exchange, cancellation and read-only file descriptor transfer through a host-admitted socket. Two Aether workers completed a transaction, a reentrant callback, and a service-death notification using upstream Binder RPC over a private Unix socket. The upstream Binder `ProcessState` also initializes through the experimental UAPI, with differential checks for looper commands and read-only receive memory. A separate native `libsepol` probe evaluates the Android reference policy for service lookup and registration. The original Service Manager initializes SELinux through that evaluator, acquires the Binder context from a shared authority, and dispatches a native timer. Three workers observed one domain context and its revocation. A second domain had its own context concurrently. Two Aether clients used the original Service Manager to look up its registered Binder object and ping it by handle, matching the Android reference. A separate three-worker probe forwarded and invoked the same Binder object, and the mediator reported authenticated caller identity and death of the context owner. The experimental UAPI also delivered ordered one-way calls and a reentrant callback between workers. The original Service Manager accepted an independently hosted fixture service under Android policy, rejected unauthorized registration, and removed the service after both orderly and abrupt death. The UAPI transferred a host-granted read-only descriptor with Android policy and recipient opt-in enforced. The original Service Manager now publishes readiness in a private Bionic property area and revocation clears it. The managed Binder Probe matched the Android reference using its existing DEX and JNI library. Aether used a separate fixture provider with upstream Binder ping, while the Android reference used the real Activity Manager. The headless Binder session also passed startup-failure and timeout cleanup checks. The selected headless bootstrap resolves the original framework classes and runs upstream MessageQueue JNI on Aether and Android. Upstream ApkAssets and StringBlock read the Activity Probe's compiled resource strings and matched the missing-file error on Android. The selective JNI bootstrap also passed the Binder object and identity round-trip and dispatched immediate and scheduled callbacks through the upstream Looper. Upstream XmlBlock also decoded the Activity Probe's binary manifest on Aether and Android. The hosted BoringSSL build passed its integrity check and matched Android's SHA-256 result through Conscrypt. Android's Resources resolved the application and system tables in both environments. The upstream ActivityThread reached service discovery in an isolated Aether Binder domain. The original SystemServer published its three startup properties through Bionic in an isolated Aether session. The session property service matched the Android reference for allowed and denied writes, validation errors and serial notifications. The SystemServer advanced through its native wait, build fingerprint check and main-thread priority setup the framework’s Java service registry and the first native service registration. It created the system context, registered its Binder dumper service and started the watchdog with the experimental thread policy. The upstream Service Manager JNI now reaches the authorized APEX service lookup. A separate Binder proof serves the verified ART 0004 archive to an authorized client and verifies denial and cleanup. With the experimental ART inventory, the original SystemServer passes PlatformCompat and publishes its cache invalidation nonce through Bionic. The reference DeviceConfig JAR and private system directory let startup register FeatureFlagsService and UriGrantsManagerService. The original PowerStats initialization detects the absent HAL and the framework completes PowerStatsService startup. The original IStats AIDL service registers against the session VINTF declaration. The original Memtrack proxy also registers, and the SystemServer starts AccessCheckingService and ActivityTaskManagerService. ActivityManagerService now recovers its own PlatformCompat Binder node. The same native probe received distinct replies to concurrent calls on Android and Aether. The upstream constructor passed ProcessStatsService and reached IntentFirewall, where FileObserver requests inotify. [Bootstrap evidence](../../tasks/030-inicializacao-sessao.md#transações-concorrentes-e-retorno-ao-exportador) · [Session property service](../../tasks/030-inicializacao-sessao.md#property-service-por-sessão) The Hello, Counter, Input and Layout APKs passed the initial Android UI checks. Their Aether runtime coverage remains open. [Property and Binder results](../../tasks/029-binder-transacao.md) · [Visual Probe results](../../tasks/069-fixture-visual-probe.md)
+
+The team is running the [second optimization campaign](../../docs/research/consolidacao-pos-m06.md) with the four signed probes before expanding to other apps. Android Native Compatibility & Stabilization then validates native Java/Kotlin apps and concurrent sessions before Flutter integration starts. [Acceptance criteria](../../tasks/118-android-native-stabilization.md)
+
+
+[QuickCore and service ownership](../../tasks/evidencias/125/README.md) · The Core selects the signed visual workload before workers start and checks storage and session identity again before launch. The hosted visual profile skips the Android camera proxy. SystemServer, package resolution, task placement and Android unlock still participate in launch.
+
+[Application-first architecture](../../docs/decisions/decisoes.md#adr-073--execução-por-aplicativo) · The [post-M06 review](../../docs/research/consolidacao-pos-m06.md) separates app contracts, upstream code, Aether authority, host resources and temporary device dependencies.
+
+[Batch validation](../../docs/engineering/engenharia.md#validação-em-lote) · Run the VS Code test task **Aether · Contratos locais** or use `python3 -u tests/differential/m05_suite.py local`. Use `target/release/aether test --watch sandbox` for selective retries and **Aether · Testes ao vivo** for the terminal tree. The full M05 plan requires a provisioned lab.
+
+[Public Activity Probe command](../../tasks/evidencias/030-cli.md) · In a provisioned development checkout, build with `cargo build --release --locked --features keystore`. Run `target/release/aether activity install NAME PATH/TO/activity-probe.apk` once, then `target/release/aether activity open NAME PATH/TO/activity-probe.apk`. The Core checks the pinned APK and admits each environment. The differential Python backend still runs Android workers. Two volumes passed individually and concurrently at normal inherited priority. Three earlier background pairs failed the stricter exception check. [M05 passed for this signed fixture](../../tasks/evidencias/030-lote.md). M06 reuses the existing Rust window authority and upstream WMS.
+
+[Audio policy](../../tasks/056-audio-dispositivos.md) · M05 tests device-free Android policy and legitimate errors. Physical playback and capture require separate evidence.
+
+[Protected headless session](../../tasks/evidencias/030-sessao-protegida.md) · All ten supervised launches passed on an initialized volume without HOME. Median time to Application was 16.75 s. A second storage reset revoked the process and failed the session. Reopening succeeded in a new generation. The later integrated run verified same-boot restoration and LockSettings custody.
+
+[Roadmap decision](../../docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha) · The first optimization campaign is closed. Full window authority migration joins the second campaign. The next performance campaign covers Core and graphical apps after M06 and before M07.
+
+The [final direct comparison](../../tasks/evidencias/130-lab/README.md#comparação-final-sem-home) passed 20 supervised launches on a provisioned volume without HOME. Local codec discovery reduced median time to Application from 16.88 to 14.23 seconds.
+
+The [direct launch experiment](../../tasks/evidencias/130-lab/README.md#perfil-direto) runs the signed Activity Probe on a provisioned volume without either HOME, android:ui or a graphics allocator worker. Global boot and Java WMS remain required.
+
+The [M05 startup lab](../../tasks/evidencias/130-lab/README.md) compares the same signed APK on Android and Aether. All six hosted launches produced seven callbacks. One session failed storage restoration. The Rust display authority now owns input scene, focus and channel lifetime. Window placement still depends on WMS.
+
+**Run a visual APK in the provisioned development checkout** ([setup and limits](../../tests/differential/README.md#janela-interativa-das-fixtures-assinadas)). Build with `cargo build --release --locked --features keystore`. Only the pinned Hello, Counter, Input and Layout fixtures are admitted.
+
+```sh
+apk=target/differential/visual-probes/ref-m05-close4/counter.apk
+./target/release/aether run "$apk"                       # disposable session
+./target/release/aether install "$apk"                   # once per package
+./target/release/aether resolve counter                  # local installed launcher, no Android startup
+./target/release/aether run counter                      # installed app
+./target/release/aether run dev.aether.probes.counter    # same installation
+```
+
+Close the window before reopening the same installation. An optional `--hold 20` closes the window after 20 seconds. The path form provisions a private Android package volume on every invocation and removes it after supervised exit. Diagnostic logs remain. The development installations live under `target/differential` and are lost on `cargo clean`.
+
+**[M06 completed](../../tasks/evidencias/118/lote-m06.md) with 43/43 graphical cases, 32/32 M05 cases and the M00 baseline.** The [hosted visual cohort](../../tasks/evidencias/118/README.md) exercised four signed probes. The [latest regression](../../tasks/evidencias/118/README.md#regressão-falha-de-apresentação-e-limpeza) passed local, sandbox and M00 controls. The [input supervisor](../../tasks/evidencias/118/README.md#revogação-durante-saturação-da-entrada) observes revocation while the Android input pipe is full. The [visible-window runs](../../tasks/evidencias/118/retomada.md) exercised focus recovery after a second APK exited or was killed. The [Input selection panel](../../tasks/evidencias/118/painel.md) now composites over the live APK surface. The [resizable Layout probe](../../tasks/evidencias/118/resize.md) redraws its Android Canvas in square, landscape and portrait windows. The [region comparisons](../../tasks/evidencias/118/m06-f5779874ca.json) preserve measured pixel differences and validate bounds, contrast and scroll position. The [external inventory](../../tasks/evidencias/118/matrix.md) records 27 verified APKs and two unavailable modules. External execution remains blocked. Use `aether test m06 --failed --list` to inspect the retry plan, `aether test m06 --failed` to run it and `aether test m06` for full validation. [Dashboard](../../tasks/131-dashboard.md) follows new batches. Open Tasks for acceptance checks. The [development campaigns](../../tasks/evidencias/118/README.md#retomada) are available through `aether test visual`, `aether test corpus --resume <batch>` and `aether test signatures`. A resumed inspection never grants execution. Use [`aether inspect --signature <path.apk>`](../../tasks/evidencias/073-assinatura.md) for the API 35 signer and verified lineage with the pinned SDK. Use `aether install --check <path.apk>` to check the visual profile without writing an installation. In the provisioned lab, `target/release/aether test graphics` checks a native window using a recorded Android reference and runs the host buffer controls. The standalone interactive test stays open for 15 seconds by default. Run `./target/release/aether test graphics --hold 10` to keep the window open for ten seconds or close it earlier. The separate [installed Hello preview](../../tasks/evidencias/069-hello-host.md) displays one Android-produced frame from the signed APK in AppKit. For [live Counter presentation](../../tasks/evidencias/033-counter-host.md), run `target/release/aether activity run m06-counter-ba0a56b8ac target/differential/visual-probes/ref-m05-close4/counter.apk --hold 20` in the provisioned lab. The signed APK handles clicks. Metal reads shared RGBX buffers directly. The Input probe accepts basic ASCII keyboard events, including punctuation. The Input control selected and copied a word between fields using Android clipboard services. The same and distinct APK pairs ran in separate environments and recovered from independent close and process loss. [Hello presentation](../../tasks/032-superficie-2d-macos.md) starts with the existing compositor under [ADR 072](../../docs/decisions/decisoes.md#adr-072--m06-com-autoridade-composta). The Core supervisor now monitors child exit and both output streams on one native queue. [Ten paired trials](../../tasks/evidencias/130-pipes.tsv) measured lower parent CPU usage. [QGK consolidation](../../tasks/130-consolidacao-qgk.md) covers the existing Core through M05, including application startup, service ownership and regression evidence. Functional milestone percentages do not measure this review.
+
+The complete milestone progress is maintained separately from this README.
+
+[Live milestone progress](../../MARCOS.md) · [Technical roadmap](../../docs/roadmap/roadmap.md) · [Development board](../../tasks/README.md)
+
+---
+
+## Security investigations
+
+### Security
+
+Native execution introduces important security responsibilities.
+
+Aether currently uses:
+
+- Audited test artifacts.
+- Host-enforced memory protections.
+- W^X enforcement.
+- Explicit memory ownership.
+- Supervised child processes.
+- ELF and APK input validation.
+- Differential security regression tests.
+
+Process isolation alone is not a complete security sandbox.
+
+On macOS 27.0, the experimental ad hoc App Sandbox bundle ran the Native Probe from its own resources and denied the worker access to an identical copy outside the bundle. With Hardened Runtime enabled, macOS denied execution at the ELF entry point even after the page became read-execute. [Runner signing and isolation results](../../tasks/037-perfil-runner-macos.md)
+
+A follow-up investigation traced that denial to the code-signing requirement on executable pages. In isolated fixtures under Hardened Runtime, `MAP_JIT` with the `allow-jit` entitlement published code, ran it on another thread and invalidated it, also inside App Sandbox. A signed Mach-O mapped into the image reservation ran only when library validation was satisfied, which ad hoc signing achieved only with `disable-library-validation`. As an experimental control, `allow-unsigned-executable-memory` ran the current Native Probe and Bionic bootstrap unchanged. The production runtime keeps its current signing and entitlements. The recommended strategy is a proposal, and notarization is still untested. [Code publication results](../../tasks/092-publicacao-codigo-hardened-runtime.md) · [Strategy and comparison with Wine, QEMU, OpenJDK and others](../../docs/research/codigo-executavel-macos.md)
+
+A follow-on step integrated `MAP_JIT` into the memory backend behind the `jit-publication` feature, off by default, with the copy loader kept as the baseline and control. The memory representation now separates the kernel-reported protection (`rwx`), the publication mechanism (the `MAP_JIT` tag), and the effective per-thread protection (`r-x`); the tag alone is not proof of W^X. The functional contracts — segments, `MAP_FIXED`, relocations, RELRO, TLS, x18 and the full Bionic bootstrap — passed in both variants, including under Hardened Runtime with App Sandbox and `allow-jit`, failing closed with a clear diagnostic without the entitlement, and the differential suite reproduced its 72 expected classifications. The security validation is incomplete and inconclusive: experiments with native code that opens its own write window changed published code in some profiles, so per-thread W^X is not a boundary against untrusted guest code; containment relies on process separation and App Sandbox. The feature stays off by default and is not promoted to production. [Experimental MAP_JIT publication](../../tasks/093-publicacao-jit-experimental.md)
+
+Filesystem, network, IPC, application permissions and third-party APK admission require further implementation and validation.
+
+> [!CAUTION]
+> Do not use the current experimental runtime to execute untrusted third-party APKs or native libraries.
+
+[Security and engineering guidelines →](../../docs/engineering/engenharia.md)
+
+---

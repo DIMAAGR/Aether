@@ -43,7 +43,7 @@ pub(super) enum Value {
     Other,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Attribute {
     pub(super) namespace: Option<String>,
     pub(super) name: String,

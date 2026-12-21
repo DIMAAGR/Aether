@@ -1,0 +1,46 @@
+{"capture": "counter-00", "seconds": 40.05, "cpu_ms": 836.7, "idle_wakeups_per_s": 4.4, "interrupt_wakeups_per_s": 154.2, "threads": [134, 133], "java_threads": [131, 130], "footprint_mib": [141.9, 139.8]}
+{"capture": "counter-01", "seconds": 40.05, "cpu_ms": 854.6, "idle_wakeups_per_s": 3.5, "interrupt_wakeups_per_s": 169.5, "threads": [134, 133], "java_threads": [131, 130], "footprint_mib": [134.6, 136.8]}
+host thread	captures	median_ms	max_ms
+(unnamed)	2	827.5	827.5
+main	2	14.8	14.8
+thread	captures	median_ticks	max_ticks	state
+Thread-5	2	21	21	Sleeping
+android.bg	2	6	6	Native
+pool-23-thread-1	2	3	3	TimedWaiting
+binder:20443_3	1	3	3	Native
+binder:20494_1	1	3	3	Native
+main	2	2	2	Native
+Signal Catcher	2	2	2	Runnable
+binder:20443_1	1	2	2	Native
+ActivityManager	2	2	2	Native
+binder:20443_2	1	2	2	Native
+appscheduling.default	2	2	2	Native
+binder:20494_2	1	2	2	Native
+binder:20494_3	1	2	2	Native
+android.io	2	1	1	Native
+AudioService	2	1	1	Native
+HeapTaskDaemon	2	0	0	WaitingForTaskProcessor
+ReferenceQueueDaemon	2	0	0	Waiting
+FinalizerDaemon	2	0	0	Waiting
+FinalizerWatchdogDaemon	2	0	0	Waiting
+aether-idle-request	2	0	0	Native
+Thread-1	2	0	0	Sleeping
+watchdog.monitor	2	0	0	Native
+android.fg	2	0	0	Native
+android.ui	2	0	0	Native
+android.display	2	0	0	Native
+android.anim	2	0	0	Native
+android.anim.lf	2	0	0	Native
+watchdog	2	0	0	TimedWaiting
+pool-29-thread-1	2	0	0	Waiting
+PowerStatsService	2	0	0	Native
+ActivityManager:procStart	2	0	0	Native
+ActivityManager:kill	2	0	0	Native
+ActivityManager:handler	2	0	0	Native
+ActivityManager:killHandler	2	0	0	Native
+OomAdjuster	2	0	0	Native
+batterystats-handler	2	0	0	Native
+batterystats-worker	2	0	0	TimedWaiting
+bgres-controller	2	0	0	Native
+FileObserver	2	0	0	Native
+CpuTracker	2	0	0	TimedWaiting

@@ -1,13 +1,70 @@
-// No app, window server connection, device or Android boot required.
+// No app or Android boot. Only --composition requires a Metal device.
 import Foundation
 import QuartzCore
+import Metal
 
 @main
 struct WindowChecks {
-    static func main() {
+    // A three-pixel canvas with one premultiplied red pixel over the center.
+    // The base's X byte is zero. The last column is stride padding.
+    @MainActor
+    static func composition() throws {
+        let gpu = MTLCreateSystemDefaultDevice()!
+        let library = try gpu.makeLibrary(source: AndroidWindow.presentationKernel, options: nil)
+        let pipeline = try gpu.makeComputePipelineState(function: library.makeFunction(name: "present_rgbx")!)
+        let queue = gpu.makeCommandQueue()!
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
+                                                             width: 3, height: 1, mipmapped: false)
+        desc.storageMode = .shared
+        desc.usage = .shaderWrite
+        let output = gpu.makeTexture(descriptor: desc)!
+        let base = [UInt32](repeating: 0x00c86432, count: 4)
+        let layer: [UInt32] = [0x80000080, 0, 0, 0]
+        for (alpha, darkness, outer, center): (Float, Float, UInt32, UInt32) in [
+            (1, 0.5, 0xff643219, 0xff32198c), (1, 0, 0xffc86432, 0xff643299),
+            (0, 0, 0xffc86432, 0xffc86432)
+        ] {
+            let command = queue.makeCommandBuffer()!
+            let encoder = command.makeComputeCommandEncoder()!
+            encoder.setComputePipelineState(pipeline)
+            var pose = SIMD4<Float>(1, 0, 1, alpha)
+            var size = SIMD2<Int32>(1, 1)
+            var dim = darkness
+            encoder.setBytes(base, length: 16, index: 0)
+            encoder.setBytes(layer, length: 16, index: 1)
+            encoder.setBytes(&pose, length: 16, index: 2)
+            encoder.setBytes(&size, length: 8, index: 3)
+            encoder.setBytes(&dim, length: 4, index: 4)
+            encoder.setTexture(output, index: 0)
+            encoder.dispatchThreads(MTLSize(width: 3, height: 1, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 3, height: 1, depth: 1))
+            encoder.endEncoding()
+            command.commit()
+            command.waitUntilCompleted()
+            precondition(command.status == .completed)
+            var pixels = [UInt32](repeating: 0, count: 3)
+            output.getBytes(&pixels, bytesPerRow: 12, from: MTLRegionMake2D(0, 0, 3, 1), mipmapLevel: 0)
+            print("Metal composition", pixels.map { String($0, radix: 16) })
+            precondition(pixels == [outer, center, outer])
+        }
+    }
+
+    @MainActor
+    static func main() throws {
+        if CommandLine.arguments.dropFirst().first == "--composition" {
+            try composition()
+            return
+        }
         if CommandLine.arguments.dropFirst().first == "--resize" {
             liveResize()
             return
+        }
+        for (full, initial, landscape) in [(SIMD2(1080, 2400), 1730, 680), (SIMD2(1200, 2667), 1920, 750)] {
+            for (w, h, y) in [(300, 480, initial), (480, 480, full.x), (720, 450, landscape), (252, 560, full.y)] {
+                let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+                precondition(PresentationArea.canvas(for: bounds, full: full) == SIMD2(full.x, y))
+            }
+            precondition(PresentationArea.canvas(for: .zero, full: full) == nil)
         }
         for order: [DisplayReceipt.Signal] in [[.display(42), .gpu(true)], [.gpu(true), .display(42)]] {
             var receipt = DisplayReceipt()
@@ -26,6 +83,15 @@ struct WindowChecks {
         precondition(dropped.accept(.display(0)) == .wait)
         precondition(dropped.accept(.gpu(true)) == .dropped)
         print("Metal receipt: both callback orders, failed command, late, duplicate, NaN and dropped")
+        for presented in [false, true] {
+            precondition(DropRetry.after(8, visible: true, presented: presented) == .retry(7))
+            precondition(DropRetry.after(1, visible: true, presented: presented) == .fail)
+        }
+        precondition(DropRetry.after(8, visible: false, presented: false) == .retry(7))
+        precondition(DropRetry.after(1, visible: false, presented: false) == .fail)
+        precondition(DropRetry.after(1, visible: false, presented: true) == .awaitVisible)
+        precondition(DropRetry.after(8, visible: false, presented: true) == .awaitVisible)
+        print("Drop retry: visible and first-frame drops spend the budget, later occluded drops wait")
         for scale in [1.0, 2.0] {
             let bounds = CGRect(x: 0, y: 0, width: 600 * scale, height: 400 * scale)
             let view = PresentationArea(bounds: bounds, size: CGSize(width: 1200, height: 1200))!
@@ -76,12 +142,11 @@ struct WindowChecks {
             }
             return true
         }
-        precondition(PresentationArea.canvas(for: .zero) == nil)
         for scale in [1,2] {
             layer.contentsScale = CGFloat(scale)
             for (w,h,x,y) in sizes {
                 let bounds = CGRect(x: 0, y: 0, width: w, height: h)
-                precondition(PresentationArea.canvas(for: bounds) == SIMD2(x,y))
+                precondition(PresentationArea.canvas(for: bounds, full: SIMD2(1200, 2667)) == SIMD2(x,y))
                 PresentationArea.layout(layer, in: bounds, waiting: true)
                 precondition(layer.frame == bounds && layer.contentsGravity == .resizeAspectFill)
                 precondition(filled(w,h,scale), "uncovered edge during live resize")

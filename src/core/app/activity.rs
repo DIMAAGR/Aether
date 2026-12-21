@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use crate::android::visual_fixture::VisualFixture;
+use crate::android::{admission::AdmittedApp, visual_fixture::VisualFixture};
 const APK: &str = "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826";
 const PROFILE: &str = include_str!("activity.args");
 
@@ -80,7 +80,7 @@ pub fn window(name: &str, apk: &Path, seconds: u16) -> io::Result<bool> {
     execute(name, apk, false, true, Some(seconds))
 }
 
-fn visual_environment(name: &str, app: VisualFixture) -> bool {
+fn visual_environment(name: &str, app: AdmittedApp) -> bool {
     name.strip_prefix(&format!("m06-{}-", app.stem()))
         .is_some_and(|key| key.len() == 10 && key.bytes().all(|b| b.is_ascii_hexdigit()))
 }
@@ -90,12 +90,38 @@ mod app_worker;
 mod binder_domain;
 mod binder_policy;
 mod boot_files;
-mod catalog;
+pub(super) mod catalog;
+
+/// Called by a hosted worker before it loads the linker. When the Core
+/// composed a confinement profile for this worker, apply it or fail closed.
+/// Returns the time spent, or None when this worker has no profile.
+pub fn confine_worker() -> io::Result<Option<Duration>> {
+    let wait = match std::env::var_os(app_worker::WAIT_FOR_ACTIVITY) {
+        None => false,
+        Some(value) if value == "1" => true,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    match std::env::var(app_worker::CONFINEMENT) {
+        Ok(profile) => {
+            // Resolved before confinement, which denies confstr's lookup.
+            crate::platforms::memory::file::temporary_directory()?;
+            let spent = crate::platforms::confinement::apply(&profile)?;
+            if wait {
+                use std::os::fd::AsFd;
+                let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
+                app_worker::wait_for_activity(input)?;
+            }
+            Ok(Some(spent))
+        }
+        Err(std::env::VarError::NotPresent) if !wait => Ok(None),
+        Err(_) => Err(io::ErrorKind::InvalidData.into()),
+    }
+}
 
 #[cfg(feature = "native-launch-client")]
 #[doc(hidden)]
 pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
-    let app = VisualFixture::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
+    let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
     let (signer, component) = catalog::Entry::pins(app)?;
     let mut cert = [0; 32];
     for (i, byte) in cert.iter_mut().enumerate() {
@@ -106,19 +132,35 @@ pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
 }
 
 mod diagnostics;
+mod install_receipt;
 mod package_cache;
+mod package_list;
 mod readiness;
+mod regime;
 mod reuse;
 mod role_apex;
 mod snapshot;
+pub mod startup;
 mod system_profile;
 mod trace_match;
-mod visual;
+use startup::{Record, Window};
+pub(super) mod visual;
 mod visual_request;
+mod volume;
+pub use regime::Regime;
 pub use visual::{
-    LaunchLogs, check_visual_source, install_visual, launch_visual, launch_visual_with_logs,
-    resolve_visual,
+    Installation, LaunchLogs, PendingApp, check_visual_source, install_visual, launch_visual,
+    launch_visual_with_logs, list_apps, list_pending_apps, resolve_visual, verify_pending_app,
 };
+
+fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {
+    let mut generation = [0; 16];
+    process::entropy(&mut generation)?;
+    Ok((
+        root.join(format!("activity-{:032x}", u128::from_ne_bytes(generation))),
+        generation,
+    ))
+}
 
 fn workspace() -> io::Result<std::path::PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -141,7 +183,7 @@ fn execute(
     }
     let digest = sha256_hex(&fs::read(apk)?);
     let fixture = if visual {
-        let app = VisualFixture::from_digest(&digest).ok_or(io::ErrorKind::InvalidInput)?;
+        let app = AdmittedApp::from_digest(&digest).ok_or(io::ErrorKind::InvalidInput)?;
         let expected = format!("{}.apk", app.stem());
         if apk.file_name() != Some(expected.as_ref()) || !visual_environment(name, app) {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -166,11 +208,14 @@ fn execute(
             &store,
             &client,
             &digest,
-            fixture.map_or(Phase::Open, |_| Phase::Preview(hold, None)),
+            fixture.map_or(Phase::Open, |_| {
+                Phase::Preview(hold.map(Window::Interactive), None)
+            }),
             LaunchLogs::Full,
+            None,
         );
     }
-    provision(&workspace, &store, &client, &digest, LaunchLogs::Full)
+    provision(&workspace, &store, &client, &digest, LaunchLogs::Full, None)
 }
 
 fn user_directory(volume: &File) -> io::Result<File> {
@@ -202,18 +247,38 @@ fn provision(
     client: &Path,
     digest: &str,
     logging: LaunchLogs,
+    lease: Option<&volume::Lease>,
 ) -> io::Result<bool> {
-    if !session(workspace, store, client, digest, Phase::Install, logging)? {
+    if !session(
+        workspace,
+        store,
+        client,
+        digest,
+        Phase::Install,
+        logging,
+        lease,
+    )? {
         return Ok(false);
     }
     // Android publishes its input and trust defaults only upon first unlock.
     // Never start the app or repeat PackageInstaller to settle these writes.
-    let directory = File::open(store)?;
+    let directory = match lease {
+        Some(lease) => lease.binding.checked(store)?,
+        None => File::open(store)?,
+    };
     let initial = identity(&directory)?;
     let user = user_directory(&directory)?;
     for _ in 0..3 {
         let previous = settings_snapshot(store, &directory, &initial, &user)?;
-        if !session(workspace, store, client, digest, Phase::Prepare, logging)? {
+        if !session(
+            workspace,
+            store,
+            client,
+            digest,
+            Phase::Prepare,
+            logging,
+            lease,
+        )? {
             return Ok(false);
         }
         let current = settings_snapshot(store, &directory, &initial, &user)?;
@@ -226,7 +291,7 @@ fn provision(
     ))
 }
 
-// Full diagnostics only. Darwin uptime matches Python mach_absolute_time
+// Darwin uptime matches Python mach_absolute_time
 // and Metal presentedTime, including their exclusion of system sleep.
 fn uptime_ns() -> io::Result<i64> {
     let (seconds, nanos) = process::clock_time(process::Clock::UptimeRaw)?;
@@ -237,14 +302,30 @@ fn uptime_ns() -> io::Result<i64> {
 struct Launch {
     entry: catalog::Entry,
     marks: Option<(i64, i64)>,
+    regime: Regime,
 }
 
 #[derive(PartialEq)]
-enum Phase {
+enum Phase<'a> {
     Install,
     Prepare,
     Open,
-    Preview(Option<u16>, Option<Launch>),
+    Preview(Option<Window<'a>>, Option<Launch>),
+}
+
+#[cfg(feature = "counter-audit")]
+fn script_asset() -> (&'static Path, &'static [u8]) {
+    (
+        Path::new(concat!(env!("OUT_DIR"), "/app-script")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/app-script")).as_slice(),
+    )
+}
+
+fn window_asset() -> (&'static Path, &'static [u8]) {
+    (
+        Path::new(concat!(env!("OUT_DIR"), "/aether-window")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice(),
+    )
 }
 
 fn session(
@@ -254,37 +335,70 @@ fn session(
     digest: &str,
     phase: Phase,
     logging: LaunchLogs,
+    lease: Option<&volume::Lease>,
 ) -> io::Result<bool> {
+    let record = match phase {
+        Phase::Preview(Some(Window::Measure(r)), _) => Some(r),
+        _ => None,
+    };
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut generation = [0; 16];
-    process::entropy(&mut generation)?;
-    let logs = workspace.join(format!("activity-{:032x}", u128::from_ne_bytes(generation)));
+    let (logs, generation) = session_path(workspace)?;
     // Only the public visual launch uses the prebuilt host. The diagnostic
     // activity command retains its own instrumentation and negative cohort.
     let hosted = digest != APK && !matches!(phase, Phase::Preview(_, None));
+    if hosted != lease.is_some() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    // AET-169 B4: the single regime decision of the session composition.
+    let regime = match &phase {
+        Phase::Preview(_, Some(launch)) => launch.regime,
+        _ => Regime::default(),
+    };
+    if !regime.uses_system_server() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "QuickCore não usa o adaptador do SystemServer",
+        ));
+    }
     let mut command = Command::new("python3");
     #[cfg(feature = "counter-audit")]
     let audit = logging == LaunchLogs::Full
-        && digest == VisualFixture::Counter.digest()
+        && digest == VisualFixture::Counter.app().digest()
         && matches!(
             phase,
-            Phase::Preview(Some(25), Some(Launch { marks: Some(_), .. }))
+            Phase::Preview(
+                Some(Window::Interactive(25)),
+                Some(Launch { marks: Some(_), .. })
+            )
         )
         && std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref());
     #[cfg(not(feature = "counter-audit"))]
     let audit = false;
+    // Build 42: a scripted functional battery for any admitted app. Only the
+    // instrumented build carries it; the script is an absolute path read by
+    // the presenter, never by the guest.
+    #[cfg(feature = "counter-audit")]
+    let script = std::env::var_os("AETHER_APP_SCRIPT").filter(|path| {
+        !audit
+            && hosted
+            && logging == LaunchLogs::Full
+            && record.is_none()
+            && matches!(phase, Phase::Preview(Some(_), Some(_)))
+            && Path::new(path).is_absolute()
+    });
+    #[cfg(not(feature = "counter-audit"))]
+    let script: Option<std::ffi::OsString> = None;
     let mut observations = Vec::new();
     if hosted {
-        let asset = (
-            Path::new(concat!(env!("OUT_DIR"), "/aether-window")),
-            include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice(),
-        );
+        let asset = window_asset();
         #[cfg(feature = "counter-audit")]
         let asset = if audit {
             (
                 Path::new(concat!(env!("OUT_DIR"), "/counter-clicks")),
                 include_bytes!(concat!(env!("OUT_DIR"), "/counter-clicks")).as_slice(),
             )
+        } else if script.is_some() {
+            script_asset()
         } else {
             asset
         };
@@ -305,6 +419,10 @@ fn session(
         }
     } else {
         command.arg("tests/differential/binder-domain.py");
+    }
+    if let Some(lease) = lease {
+        lease.binding.checked(store)?;
+        lease.inherit(&mut command)?;
     }
     let scratch = if hosted && logging != LaunchLogs::Full {
         Some(diagnostics::Scratch::create(&logs, &mut command)?)
@@ -346,6 +464,23 @@ fn session(
         command.env("AETHER_TEST_ACTIVATION_TRACE", "1");
         if hosted && matches!(phase, Phase::Preview(..)) {
             command.env("AETHER_TEST_FIRST_USE", "1");
+            // AET-169 A8/G1: the on-demand Binder count, in any regime.
+            if std::env::var("AETHER_BINDER_COUNT").as_deref() == Ok("1") {
+                command.env("AETHER_TEST_BINDER_COUNT", "1");
+            }
+            // AET-169 G5: reference parcels for the chosen platform calls.
+            // The authority validates the selection again before using it.
+            if let Ok(spec) = std::env::var("AETHER_BINDER_CAPTURE")
+                && spec.len() <= 1024
+                && spec
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".:,;_$".contains(&b))
+            {
+                command.env("AETHER_TEST_BINDER_CAPTURE", spec);
+            }
+            if let Some(path) = &script {
+                command.env("AETHER_TEST_APP_SCRIPT", path);
+            }
             if audit {
                 command.env("AETHER_TEST_COUNTER_CLICKS", "1");
                 for key in ["COUNTER_SETTLE", "COUNTER_TEXT"] {
@@ -356,20 +491,39 @@ fn session(
                 if std::env::var("AETHER_COUNTER_PREPARE").as_deref() == Ok("1") {
                     command.env("AETHER_TEST_PREPARE_HIDDEN", "1");
                 }
+                // AET-152 statistical load: a click count and a random gap
+                // range in ms. Only well-formed values reach the presenter.
+                if let Ok(value) = std::env::var("AETHER_COUNTER_TARGET")
+                    && value.parse::<u16>().is_ok_and(|n| (2..=200).contains(&n))
+                {
+                    command.env("AETHER_TEST_COUNTER_TARGET", value);
+                }
+                if let Ok(value) = std::env::var("AETHER_COUNTER_GAP_MS")
+                    && let Some((low, high)) = value.split_once(',')
+                    && let (Ok(low), Ok(high)) = (low.parse::<u16>(), high.parse::<u16>())
+                    && low <= high
+                    && high <= 2000
+                {
+                    command.env("AETHER_TEST_COUNTER_GAP_MS", format!("{low},{high}"));
+                }
+                // AET-152 control: the layer's vsync back on in a window.
+                if std::env::var("AETHER_COUNTER_DISPLAY_SYNC").as_deref() == Ok("1") {
+                    command.env("AETHER_TEST_DISPLAY_SYNC", "1");
+                }
             }
         }
     } else {
         command.stdout(Stdio::null());
     }
     if let Phase::Preview(Some(hold), _) = phase {
-        command.arg("--visual-window").arg(hold.to_string());
+        command.arg("--visual-window").arg(hold.argument());
     }
     let mut decisions = visual_request::Decisions {
         trace: logging == LaunchLogs::Full,
         ..Default::default()
     };
     let admission = if phase == Phase::Install {
-        if store.try_exists()? {
+        if !hosted && store.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         if !hosted {
@@ -382,6 +536,12 @@ fn session(
             "create",
             "--install-activity",
         ]);
+        if hosted {
+            // Same catalog record as setup. The launcher catalog itself is
+            // published only after the PackageInstaller commit is verified.
+            let fd: std::os::fd::OwnedFd = catalog::Entry::installation(client, digest)?.into();
+            command.stdin(Stdio::from(fd));
+        }
         None
     } else {
         if !store.symlink_metadata()?.is_dir() {
@@ -452,7 +612,7 @@ fn session(
         );
     }
     let mut projection = None;
-    let evaluator = if hosted {
+    let evaluator = if let Some(lease) = lease {
         snapshot::create(session_logs, snapshot::Role::System)?;
         let defer = matches!(phase, Phase::Prepare | Phase::Preview(_, Some(_)));
         let deferred = reuse::measure(decisions.trace, session_logs, "system", || {
@@ -464,31 +624,44 @@ fn session(
             "apex",
             || role_apex::stage(session_logs),
         )?);
-        boot_files::stage(session_logs, &phase)?;
+        let manifest = boot_files::stage(session_logs, &phase)?;
         if defer {
-            decisions.bind_packages(package_cache::Pending::new(session_logs, deferred)?)?;
+            decisions.bind_packages(package_cache::Pending::new(
+                session_logs,
+                deferred,
+                manifest,
+            )?)?;
         }
-        Some(binder_policy::Evaluator::prepare(
-            &phase,
-            scratch.as_ref(),
-            &command,
-            client,
-            digest,
-            decisions.clone(),
-        )?)
+        Some((
+            lease.binding,
+            binder_policy::Evaluator::prepare(
+                &phase,
+                scratch.as_ref(),
+                &command,
+                client,
+                digest,
+                decisions.clone(),
+            )?,
+        ))
     } else {
         None
     };
+    if let Some(lease) = lease {
+        lease.binding.checked(store)?;
+    }
+    if let Some(r) = record {
+        r.services()?;
+    }
     let mut worker = command.spawn()?;
     drop(command);
     let mut observations = observations.into_iter();
     let mut monitors = Vec::new();
-    if let Some(evaluator) = evaluator {
+    if let Some((binding, evaluator)) = evaluator {
         let control = observations.next().expect("hosted observation channel");
         let logs = session_logs.to_owned();
         let store = store.to_owned();
         monitors.push(std::thread::spawn(move || {
-            evaluator.supervise(control, &logs, &store)
+            evaluator.supervise(control, &logs, &store, binding)
         }));
     }
     for channel in observations {
@@ -510,6 +683,7 @@ fn session(
                         projection
                             .as_ref()
                             .map(|projection| visual_request::Hosted {
+                                record,
                                 projection,
                                 logs: session_logs,
                                 decisions: &decisions,
@@ -525,6 +699,13 @@ fn session(
     } else {
         Ok(visual_request::VisualOutcome::Complete)
     };
+    if hosted {
+        let manifest = match phase {
+            Phase::Preview(_, Some(launch)) => regime.visual_manifest(launch.entry.app),
+            _ => regime.manifest(),
+        };
+        fs::write(session_logs.join("regime.json"), manifest)?;
+    }
     let result = worker.wait()?;
     let mut observed = Ok(());
     for monitor in monitors {
@@ -533,10 +714,47 @@ fn session(
             .unwrap_or_else(|_| Err(io::Error::other("session monitor failed")));
         observed = observed.and(outcome);
     }
-    if let Some(scratch) = scratch {
-        scratch.finish(&logs, logging, result.success() && observed.is_ok())?;
+    // A failed adapter leaves cleanup to the Core guards. Every monitor has
+    // joined and reaped its children, so the Core states the terminal event.
+    if hosted
+        && logging == LaunchLogs::Full
+        && !(result.success() && observed.is_ok() && authorized.is_ok())
+        && session_logs.join("activation.jsonl").is_file()
+    {
+        binder_domain::child_sample::mark(session_logs, "session.core.collected")?;
     }
+    // The Core's own proof of PackageManager's record of the admitted app,
+    // after every writer exited and before the session logs are retired.
+    let recorded = match AdmittedApp::from_digest(digest) {
+        Some(app) if hosted && result.success() && observed.is_ok() => {
+            package_list::verify(session_logs, app)
+        }
+        _ => Ok(()),
+    };
+    // A failed observation invalidates the sample but must still reach
+    // terminal/filtered diagnostics before the transient directory is dropped.
+    let recorded = recorded.and_then(|()| {
+        if let Some(r) = record
+            && result.success()
+            && observed.is_ok()
+        {
+            diagnostics::check_managed(session_logs)?;
+            r.collect(session_logs, "authority.stdout")?;
+        }
+        Ok(())
+    });
+    if let Some(scratch) = scratch {
+        scratch.finish(
+            &logs,
+            logging,
+            result.success() && observed.is_ok() && recorded.is_ok(),
+        )?;
+    }
+    recorded?;
     observed?;
+    if let Some(lease) = lease {
+        lease.binding.checked(store)?;
+    }
     Ok(authorized? == visual_request::VisualOutcome::Complete && result.success())
 }
 

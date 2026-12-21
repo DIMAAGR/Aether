@@ -1,11 +1,22 @@
 //! Logical Android display owned by the session compositor. No pixel storage,
 //! host display ID or window handle is part of this capability.
+mod compatibility;
+pub(crate) mod display_manager;
+mod fullscreen;
+mod input_dispatcher;
+mod input_message;
+
+/// Android ReservedInputDeviceId for injected events in the hosted session.
+pub(super) const VIRTUAL_KEYBOARD_ID: i32 = -1;
 mod scene;
 mod scene_wire;
 mod surface_flinger;
 mod vsync;
 mod window_authority;
 mod window_focus;
+pub(crate) mod window_manager;
+pub(crate) mod window_parcels;
+mod window_session;
 pub(crate) use surface_flinger::serve;
 
 use std::{
@@ -14,9 +25,37 @@ use std::{
     os::fd::OwnedFd,
     os::unix::net::UnixStream,
     sync::{Arc, Mutex, Weak, atomic::AtomicUsize},
+    thread::JoinHandle,
 };
 
-type DisplayLifetime = Mutex<Option<OwnedFd>>;
+type DisplayLifetime = Mutex<DisplayState>;
+
+struct DisplayState {
+    writer: Option<OwnedFd>,
+    // Only the directly supervised display owns the thread completions.
+    vsync_workers: Option<VsyncCollection>,
+}
+
+struct VsyncCollection {
+    workers: Vec<JoinHandle<()>>,
+    failed: bool,
+    outcome: Arc<Mutex<Option<io::Result<()>>>>,
+}
+
+// The composition keeps only the result, never a strong display reference.
+#[cfg(any(feature = "keystore", test))]
+pub(crate) struct VsyncReceipt(Arc<Mutex<Option<io::Result<()>>>>);
+
+#[cfg(any(feature = "keystore", test))]
+impl VsyncReceipt {
+    pub(crate) fn finish(self) -> io::Result<()> {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+            .ok_or_else(|| io::Error::other("vsync collection not completed"))?
+    }
+}
 
 /// Immutable native orientation and logical density in Android units.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,6 +67,9 @@ pub struct DisplayConfiguration {
 }
 
 impl DisplayConfiguration {
+    pub(super) fn density_dpi(self) -> u32 {
+        self.density_dpi
+    }
     pub fn new(width: u32, height: u32, density_dpi: u32) -> io::Result<Self> {
         if !(1..=16384).contains(&width)
             || !(1..=16384).contains(&height)
@@ -44,9 +86,21 @@ impl DisplayConfiguration {
     }
 }
 
+/// One startup handoff. Registration only signals when to try the
+/// authorized Binder lookup. It conveys no object or access right.
+pub(crate) struct WindowPublication {
+    pub(crate) app: super::admission::AdmittedApp,
+    // The broker must be running for installd to admit the worker.
+    // The single sender belongs to that opening, never to a guest.
+    pub(crate) plan: std::sync::mpsc::Receiver<Box<window_manager::HostedWindows>>,
+    pub(crate) registered: std::sync::mpsc::SyncSender<()>,
+}
+
 /// Unique, non-cloneable grant. Moving it into the authenticated endpoint
 /// binds its lifetime to that channel, including an incomplete handshake.
 pub struct PrivateDisplay {
+    // Moved once into the compositor after broker authorization.
+    pub(crate) windows: Option<Box<WindowPublication>>,
     pub(crate) preview: Option<(UnixStream, Option<UnixStream>)>,
     identity: [u8; 16],
     configuration: DisplayConfiguration,
@@ -66,10 +120,42 @@ impl PrivateDisplay {
             identity,
             configuration,
             preview: None,
+            windows: None,
             disconnection: Arc::new(reader.into()),
-            lifetime: Arc::new(Mutex::new(Some(writer))),
+            lifetime: Arc::new(Mutex::new(DisplayState {
+                writer: Some(writer),
+                vsync_workers: None,
+            })),
             vsync_connections: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    /// The direct supervisor requires the display's workers to be joined
+    /// when the owner leaves its Binder endpoint. Select before publication.
+    #[cfg(any(feature = "keystore", test))]
+    pub(crate) fn collect_vsync_on_drop(&mut self) -> io::Result<VsyncReceipt> {
+        let mut state = self
+            .lifetime
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if state.writer.is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        if state.vsync_workers.is_some()
+            || self
+                .vsync_connections
+                .load(std::sync::atomic::Ordering::Relaxed)
+                != 0
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let outcome = Arc::new(Mutex::new(None));
+        state.vsync_workers = Some(VsyncCollection {
+            workers: Vec::new(),
+            failed: false,
+            outcome: Arc::clone(&outcome),
+        });
+        Ok(VsyncReceipt(outcome))
     }
 
     /// Bind a host-only presentation endpoint before handing off this display.
@@ -109,6 +195,7 @@ impl PrivateDisplay {
         self.lifetime
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .writer
             .is_some()
     }
 
@@ -153,6 +240,35 @@ impl PrivateDisplay {
     }
 }
 
+impl Drop for PrivateDisplay {
+    fn drop(&mut self) {
+        let collection = {
+            let mut lifetime = self.lifetime.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(collection) = lifetime.vsync_workers.take() else {
+                return;
+            };
+            // Workers awaken on this writer's closure and may still need
+            // the lifetime mutex to leave a pending send. Join outside it.
+            lifetime.writer.take();
+            collection
+        };
+        let mut failed = collection.failed;
+        for worker in collection.workers {
+            if worker.join().is_err() {
+                failed = true;
+            }
+        }
+        *collection
+            .outcome
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(if failed {
+            Err(io::Error::other("vsync worker panicked during collection"))
+        } else {
+            Ok(())
+        });
+    }
+}
+
 /// Host-only authority to withdraw one compositor-created display.
 pub struct DisplayRevocation(Weak<DisplayLifetime>);
 
@@ -160,7 +276,11 @@ impl DisplayRevocation {
     /// Close the sole writer. Subscribers observe HUP even if Android remains alive.
     pub fn revoke(&self) {
         if let Some(lifetime) = self.0.upgrade() {
-            lifetime.lock().unwrap_or_else(|e| e.into_inner()).take();
+            lifetime
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .writer
+                .take();
         }
     }
 }
@@ -175,15 +295,23 @@ pub(crate) struct DisplayView {
 }
 
 impl DisplayView {
+    /// Sharing the read end grants no control over the sole writer.
+    pub(crate) fn disconnect_reader(&self) -> io::Result<Arc<File>> {
+        self.disconnection
+            .upgrade()
+            .ok_or(io::ErrorKind::NotConnected.into())
+    }
+
     pub(crate) fn alive(&self) -> bool {
         self.lifetime.strong_count() != 0
     }
 
-    fn configuration(&self) -> Option<DisplayConfiguration> {
+    pub(crate) fn configuration(&self) -> Option<DisplayConfiguration> {
         let lifetime = self.lifetime.upgrade()?;
         lifetime
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .writer
             .as_ref()?;
         Some(self.configuration)
     }

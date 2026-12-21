@@ -90,7 +90,10 @@ impl AddressSpace {
         for mapping in &self.owned {
             let shared = matches!(
                 mapping.backing,
-                Backing::SharedReadOnlyFile | Backing::RecoveryIndex | Backing::SharedMemory { .. }
+                Backing::SharedReadOnlyFile
+                    | Backing::RecoveryIndex
+                    | Backing::PendingIndex { .. }
+                    | Backing::SharedMemory { .. }
             );
             let view = if let Some(f) = &mapping.file {
                 let (dev, ino) = match &f.source {

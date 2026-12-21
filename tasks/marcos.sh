@@ -22,6 +22,18 @@ generate() {
         return out
     }
     function trim(s) { gsub(/^ +| +$/, "", s); return s }
+    # Concluída, ou encerrada com a hipótese medida e refutada.
+    function closed(id) { return state[id] == "Concluída" || state[id] ~ /^Encerrada/ }
+    # Subtarefas de uma tarefa: caixas de seleção em qualquer nível do arquivo.
+    function subtasks(id,    path, line) {
+        sub_count = 0; sub_checked = 0
+        path = dir file[id]
+        while ((getline line < path) > 0) {
+            if (line ~ /^[ \t]*- \[[xX ]\] /) sub_count++
+            if (line ~ /^[ \t]*- \[[xX]\] /) sub_checked++
+        }
+        close(path)
+    }
     function bar(pct,    n, i, s) {
         n = int(pct / 5 + 0.5); s = ""
         for (i = 0; i < 20; i++) s = s (i < n ? "█" : "░")
@@ -60,19 +72,25 @@ generate() {
         for (m = 1; m <= n_ms; m++) {
             k = split(ms_tasks[m], t, " ")
             total[m] = k; done[m] = 0
-            for (i = 1; i <= k; i++) if (state[t[i]] == "Concluída") done[m]++
+            for (i = 1; i <= k; i++) if (closed(t[i])) done[m]++
             pct[m] = k ? int(100 * done[m] / k + 0.5) : 0
             if (!current && done[m] < total[m]) current = m
+            sub_total[m] = 0; sub_done[m] = 0
+            for (i = 1; i <= k; i++) {
+                subtasks(t[i]); sub_total[m] += sub_count; sub_done[m] += sub_checked
+            }
         }
 
         print "# Marcos do Aether"
         print ""
         print "<!-- Gerado por tasks/marcos.sh a partir do roadmap e do quadro de tarefas. Não edite à mão. -->"
         print ""
-        print "O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas."
+        print "O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas."
         print ""
         if (current) {
             printf "**Marco atual: %s** — %d%% (%d de %d tarefas)\n\n", ms_name[current], pct[current], done[current], total[current]
+            if (sub_total[current])
+                printf "Desenvolvimento do marco atual: %d de %d subtarefas marcadas (%d%%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.\n\n", sub_done[current], sub_total[current], int(100 * sub_done[current] / sub_total[current] + 0.5)
         } else {
             print "**Todos os marcos listados estão concluídos.**"
             print ""
@@ -89,6 +107,7 @@ generate() {
             print ""
             printf "## %s · %d%%\n\n", ms_name[m], pct[m]
             if (ms_name[m] ~ /^Pós-M06 /) {
+                printf "Subtarefas marcadas: %d de %d (%d%%).\n\n", sub_done[m], sub_total[m], sub_total[m] ? int(100 * sub_done[m] / sub_total[m] + 0.5) : 0
                 print "[Plano de consolidação](docs/research/consolidacao-pos-m06.md) · [Medição](tasks/043-bench-sessao.md), [coordenação](tasks/116-coordenacao-otimizacoes.md) e [auditoria de abertura](tasks/132-caminho-run.md) orientam a campanha. AET-133 fixa a referência. AET-134 a AET-147 são obrigatórias aqui. [Cache](tasks/044-ativacao-e-cache.md) e [substituições](tasks/129-substituicoes-apos-m06.md) dependem de evidência. Ampliar os apps da [AET-118](tasks/118-android-native-stabilization.md) após a otimização."
                 print ""
             }
@@ -98,16 +117,20 @@ generate() {
             for (i = 1; i <= k; i++) {
                 id = t[i]
                 open_deps = ""
-                if (state[id] != "Concluída") {
+                if (!closed(id)) {
                     nd = split(deps[id], d, " ")
                     for (j = 1; j <= nd; j++)
-                        if (state[d[j]] != "Concluída")
+                        if (!closed(d[j]))
                             open_deps = open_deps (open_deps == "" ? "" : ", ") "[" d[j] "](tasks/" file[d[j]] ")"
                 }
                 if (open_deps == "") open_deps = "—"
                 label = state[id]
                 gsub(/\]\(evidencias\//, "](tasks/evidencias/", label)
                 if (label ~ /\]\([0-9][0-9][0-9]-/) sub(/\]\(/, "](tasks/", label)
+                if (ms_name[m] ~ /^Pós-M06 /) {
+                    subtasks(id)
+                    if (sub_count) label = label " · " sub_checked "/" sub_count " subtarefas"
+                }
                 if (ms_name[m] ~ /^M06 /) {
                     path = dir file[id]
                     count = 0

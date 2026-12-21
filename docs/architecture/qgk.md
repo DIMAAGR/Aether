@@ -22,6 +22,8 @@ Objetivos declarados: reduzir a complexidade permanente do núcleo, evitar carre
 
 O QuickCore é o núcleo mínimo. No sistema operacional, ele reúne inicialização, memória básica, escalonamento essencial, comunicação entre componentes, chamadas fundamentais e a coordenação dos Gates. Ele não implementa as capacidades especializadas e só cresce quando uma responsabilidade é genuinamente fundamental. Ser usado por vários Gates não basta para uma função entrar no núcleo.
 
+No Aether, o QuickCore é a autoridade fundamental do ambiente hospedado ([ADR 085](../decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado)). Cada responsabilidade do SystemServer vai para o Aether (o QuickCore ou a autoridade de um subsistema), para o hospedeiro, para a ativação sob demanda pelo QGK ou para a omissão por contrato. As capacidades especializadas continuam nos Gates dos subsistemas, e a regra acima continua valendo para o código do `core`. O SystemServer original fica como referência diferencial no laboratório. [AET-169](../../tasks/169-quickcore-autoridade.md) · [Arquitetura do QuickCore](quickcore.md)
+
 ## 4. Gates
 
 Um Gate é uma capacidade com identidade, contrato, dependências, recursos próprios e possíveis estados de execução, como MemoryGate, FileGate, NetworkGate ou RenderGate. No projeto original, um Gate podia ser um módulo carregável, um serviço ou um artefato `.gate`.

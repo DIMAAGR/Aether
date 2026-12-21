@@ -19,6 +19,18 @@ Rastrear View, Skia, Surface, BufferQueue, HardwareBuffer, composição, IPC, Me
 
 Aplicar a mesma matriz de Hello, Counter, Layout e Input com painel, redimensionamento, oclusão, mudança de escala, perda de foco, saída e morte durante GPU. Exigir zero divergência funcional e de posse, nenhuma cópia evitável, custo de memória e p95 documentados por variante elegível. Julgar complexidade, portabilidade, CPU, GPU, filas e isolamento. A permanece controle e reversão. Escolha definitiva requer evidência e ADR.
 
+## Subtarefas
+
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 3/7 concluídas.
+
+- [x] S1. Caminho observado e matriz de alternativas A–D.
+- [x] S2. Cadência nas gravações existentes.
+- [x] S3. Do processo à primeira apresentação.
+- [ ] S4. Rastrear por geração, PID, janela e quadro cada alocação, cópia, mapeamento, fence e recibo.
+- [ ] S5. Avaliar as variantes B, C e D contra o controle A.
+- [ ] S6. Matriz Hello, Counter, Layout e Input com redimensionamento, oclusão, escala, foco, saída e morte durante GPU.
+- [ ] S7. Aceite: zero divergência de posse, nenhuma cópia evitável, memória e p95 documentados por variante elegível.
+
 ## Cadência nas gravações existentes
 
 [Onze sessões](evidencias/145/cadence.jsonl) em 2d86c3908b e fee3d7114d. Reproduzir cruzando cada linha presented de preview.stdout, em ordem, com frame de surfaceflinger: presented de authority.stderr na mesma geração. Contar pares distintos camada e ID de buffer. Calcular deltas consecutivos dos timestamps apresentados, sem remover pausas. As faixas de 16,67 e 33,33 ms admitem ±1 ms. Pausas em uma interface estática não são perda de quadro.

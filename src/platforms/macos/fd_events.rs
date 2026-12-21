@@ -169,6 +169,8 @@ pub(crate) fn read_marker(fd: BorrowedFd<'_>) -> io::Result<()> {
 pub(crate) struct ReadQueue(OwnedFd);
 
 pub(crate) struct QueueEvent {
+    #[cfg(all(test, feature = "keystore"))]
+    pub exit_pid: Option<u32>,
     pub token: usize,
     pub hangup: bool,
     pub error: bool,
@@ -264,6 +266,11 @@ impl ReadQueue {
                 // SAFETY: elements before the reported count were initialized by kevent.
                 let event = unsafe { entry.assume_init() };
                 QueueEvent {
+                    #[cfg(all(test, feature = "keystore"))]
+                    exit_pid: (event.filter == libc::EVFILT_PROC
+                        && event.fflags & libc::NOTE_EXIT != 0
+                        && event.flags & libc::EV_ERROR == 0)
+                        .then_some(event.ident as u32),
                     token: event.udata as usize,
                     hangup: event.flags & libc::EV_EOF != 0,
                     error: event.flags & libc::EV_ERROR != 0,

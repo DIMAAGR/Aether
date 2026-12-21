@@ -5,14 +5,20 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
-fn named(target: &str) -> Option<VisualFixture> {
-    VisualFixture::ALL
-        .into_iter()
+mod installation_identity;
+mod pending;
+pub(super) use installation_identity::NativeFreshSettingsProof;
+pub use installation_identity::PendingApp;
+pub use pending::{list_pending_apps, verify_pending_app};
+
+fn named(target: &str) -> Option<AdmittedApp> {
+    AdmittedApp::all()
         .find(|app| target == app.package() || target.eq_ignore_ascii_case(app.stem()))
 }
 
-fn source(path: &Path) -> io::Result<(VisualFixture, Vec<u8>)> {
-    const LIMIT: u64 = 16 * 1024 * 1024;
+pub(in crate::core::app) const SOURCE_LIMIT: u64 = 16 * 1024 * 1024;
+
+pub(in crate::core::app) fn read_source(path: &Path) -> io::Result<Vec<u8>> {
     if !path.symlink_metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -20,25 +26,88 @@ fn source(path: &Path) -> io::Result<(VisualFixture, Vec<u8>)> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
-    if !file.metadata()?.is_file() || file.metadata()?.len() > LIMIT {
+    if !file.metadata()?.is_file() || file.metadata()?.len() > SOURCE_LIMIT {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "fora do perfil visual de arquivos regulares até 16 MiB",
         ));
     }
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    let app = VisualFixture::from_digest(&sha256_hex(&bytes)).ok_or_else(|| {
+    file.take(SOURCE_LIMIT + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
+    let bytes = read_source(path)?;
+    let app = AdmittedApp::from_digest(&sha256_hex(&bytes)).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "APK fora do perfil visual assinado",
+            "APK sem linha revisada no registro de admissão (AET-062)",
         )
     })?;
     Ok((app, bytes))
 }
 
-fn installed(root: &Path, app: VisualFixture) -> PathBuf {
+fn installed(root: &Path, app: AdmittedApp) -> PathBuf {
     root.join(format!("installed-{}", app.package()))
+}
+
+/// Installation state of one admitted app, as `aether list apps` reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Installation {
+    Absent,
+    /// A directory without the launcher record: an install never committed.
+    Incomplete,
+    /// The launcher record is published last, after a committed install.
+    Installed,
+}
+
+/// Every admitted app, in registry order, with its installation state.
+/// Read only: no lock (an open app stays open), no Android, no user data.
+pub fn list_apps() -> io::Result<Vec<(AdmittedApp, Installation)>> {
+    let root = workspace()?;
+    AdmittedApp::all()
+        .map(|app| Ok((app, installation(&installed(&root, app))?)))
+        .collect()
+}
+
+fn installation(dir: &Path) -> io::Result<Installation> {
+    let absent = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
+    match dir.symlink_metadata() {
+        Err(e) if absent(&e) => return Ok(Installation::Absent),
+        Err(e) => return Err(e),
+        Ok(m) if !m.is_dir() => return Ok(Installation::Incomplete),
+        Ok(_) => {}
+    }
+    match dir.join("launcher-v1").symlink_metadata() {
+        Ok(m) if m.is_file() => Ok(Installation::Installed),
+        Ok(_) => Ok(Installation::Incomplete),
+        Err(e) if absent(&e) => Ok(Installation::Incomplete),
+        Err(e) => Err(e),
+    }
+}
+
+#[test]
+fn installation_requires_the_launcher_record_published_last() -> io::Result<()> {
+    let root = std::env::temp_dir().join(format!("aether-list-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir(&root)?;
+    let dir = root.join("installed-x");
+    assert_eq!(installation(&dir)?, Installation::Absent);
+    fs::create_dir(&dir)?;
+    assert_eq!(installation(&dir)?, Installation::Incomplete);
+    fs::create_dir(dir.join("launcher-v1"))?;
+    assert_eq!(installation(&dir)?, Installation::Incomplete);
+    fs::remove_dir(dir.join("launcher-v1"))?;
+    std::os::unix::fs::symlink("identity", dir.join("launcher-v1"))?;
+    assert_eq!(installation(&dir)?, Installation::Incomplete);
+    fs::remove_file(dir.join("launcher-v1"))?;
+    fs::write(dir.join("launcher-v1"), b"record")?;
+    assert_eq!(installation(&dir)?, Installation::Installed);
+    let file = root.join("installed-y");
+    fs::write(&file, b"")?;
+    assert_eq!(installation(&file)?, Installation::Incomplete);
+    fs::remove_dir_all(&root)
 }
 
 #[derive(Debug)]
@@ -69,12 +138,14 @@ fn reserve(dir: &Path) -> io::Result<Reservation> {
 
 fn resolve_locked(
     reservation: &Reservation,
-    lease: &Reservation,
-    app: VisualFixture,
-) -> io::Result<catalog::Entry> {
+    lease: &volume::Lease,
+    app: AdmittedApp,
+) -> io::Result<(catalog::Entry, Vec<u8>)> {
+    pending::reject_pending(&reservation.0)?;
     let name = format!("{}.apk", app.stem());
     let (bytes, _) = private_files::read_object(&reservation.0, name.as_bytes(), 16 * 1024 * 1024)?;
-    catalog::Entry::resolve(&reservation.0, &lease.0, app, &bytes)
+    let entry = catalog::Entry::resolve(&reservation.0, &lease.root, app, &bytes)?;
+    Ok((entry, bytes))
 }
 
 /// Resolve an installed, approved launcher without starting Android or opening CE.
@@ -84,42 +155,74 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
     let dir = installed(&workspace()?, app);
     let reservation = reserve(&dir)?;
     let store = dir.join("volume");
-    let lease = reserve(&store)?;
-    visual_request::verified_code(&lease.0, app)?;
-    let entry = resolve_locked(&reservation, &lease, app)?;
+    let lease = volume::Lease::acquire(&reservation.0, false)?;
+    lease.binding.checked(&store)?;
+    visual_request::verified_code(&lease.root, app)?;
+    let (entry, _) = resolve_locked(&reservation, &lease, app)?;
     Ok(format!("{}/{}", app.package(), entry.component))
 }
 
-fn open(
-    root: &Path,
-    dir: &Path,
-    app: VisualFixture,
-    hold: u16,
+/// What the caller asked of one opening of an installed app.
+struct Opening<'a> {
+    fresh: Option<volume::SettingsTables>,
+    hold: Window<'a>,
     logs: LaunchLogs,
     start: Option<i64>,
+    regime: super::Regime,
+}
+
+fn open(
+    dir: &Path,
+    reservation: &Reservation,
+    lease: &volume::Lease,
+    app: AdmittedApp,
+    opening: Opening,
 ) -> io::Result<bool> {
-    if !dir.symlink_metadata()?.is_dir() {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
+    let Opening {
+        fresh,
+        hold,
+        logs,
+        start,
+        regime,
+    } = opening;
     let store = dir.join("volume");
+    lease.binding.checked(&store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
-    // Serialize CLI launches before the expensive host bootstrap. The
-    // supervisor still owns the separate volume lock and admission checks.
-    let reservation = reserve(dir)?;
-    // Older clients lock only the volume. Release this probe before
-    // starting the supervisor, which must acquire its own exclusive lock.
-    let entry = resolve_locked(&reservation, &reserve(&store)?, app)?;
+    let (entry, bytes) = resolve_locked(reservation, lease, app)?;
+    if !regime.uses_system_server() {
+        return regime::quickcore(
+            app,
+            &bytes,
+            logs,
+            regime::Installed {
+                fresh,
+                lease,
+                owner: entry.owner,
+                store: &store,
+                hold,
+            },
+        );
+    }
+    drop(bytes);
     let marks = match start {
         Some(start) => Some((start, uptime_ns()?)),
         None => None,
     };
     session(
-        root,
+        &workspace()?,
         &store,
         &client,
         app.digest(),
-        Phase::Preview(Some(hold), Some(Launch { entry, marks })),
+        Phase::Preview(
+            Some(hold),
+            Some(Launch {
+                entry,
+                marks,
+                regime,
+            }),
+        ),
         logs,
+        Some(lease),
     )
 }
 
@@ -127,16 +230,41 @@ fn open(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaunchLogs {
     Off,
+    Terminal,
+    TerminalOnly { err: bool, warn: bool, policy: bool },
     Only { err: bool, warn: bool, policy: bool },
     Full,
 }
 
 pub fn launch_visual(target: &str, hold: u16) -> io::Result<bool> {
-    launch_visual_with_logs(target, hold, LaunchLogs::Off)
+    launch_visual_with_logs(target, hold, LaunchLogs::Off, super::Regime::default())
 }
-pub fn launch_visual_with_logs(target: &str, hold: u16, logs: LaunchLogs) -> io::Result<bool> {
+pub fn launch_visual_with_logs(
+    target: &str,
+    hold: u16,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    launch(target, Window::Interactive(hold), logs, regime)
+}
+
+pub(super) fn launch(
+    target: &str,
+    hold: Window<'_>,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    match regime {
+        Regime::SystemServer => {}
+        Regime::Hybrid => eprintln!(
+            "hybrid experimental · núcleo SystemServer, relógio do macOS, sem novas transferências G11"
+        ),
+        Regime::QuickCore => {
+            eprintln!("quickcore experimental · sem SystemServer, inicialização parcial")
+        }
+    }
     let start = (logs == LaunchLogs::Full).then(uptime_ns).transpose()?;
-    if hold > 300 {
+    if matches!(hold, Window::Interactive(301..)) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     if let Some(app) = named(target) {
@@ -151,9 +279,18 @@ pub fn launch_visual_with_logs(target: &str, hold: u16, logs: LaunchLogs) -> io:
                 ),
             ));
         }
-        return open(&root, &dir, app, hold, logs, start);
+        let reservation = reserve(&dir)?;
+        let lease = volume::Lease::acquire(&reservation.0, false)?;
+        let opening = Opening {
+            fresh: None,
+            hold,
+            logs,
+            start,
+            regime,
+        };
+        return open(&dir, &reservation, &lease, app, opening);
     }
-    create(Path::new(target), Some(hold), logs)
+    create(Path::new(target), Some(hold), logs, regime)
 }
 
 /// Static preflight only. No grant, environment creation or worker startup.
@@ -163,11 +300,112 @@ pub fn check_visual_source(path: &Path) -> io::Result<&'static str> {
 }
 
 pub fn install_visual(path: &Path) -> io::Result<bool> {
-    create(path, None, LaunchLogs::Off)
+    let bytes = read_source(path)?;
+    if let Some(app) = AdmittedApp::from_digest(&sha256_hex(&bytes)) {
+        return create_admitted(app, bytes, None, LaunchLogs::Off, super::Regime::default());
+    }
+    pending::install(&bytes)
 }
 
-fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<bool> {
+/// A disposable installation owns its data until the same opening path as
+/// the installed app takes over. The caller removes the tree on every exit.
+fn install_temporary(
+    root: &Path,
+    store: &Path,
+    lease: &volume::Lease,
+    app: AdmittedApp,
+    bytes: &[u8],
+    logs: LaunchLogs,
+) -> io::Result<volume::SettingsTables> {
+    use crate::android::package;
+    let inventory = package::inspect(bytes).map_err(io::Error::other)?;
+    let staged = package_cache::stage_code(lease, store, app, &inventory, bytes)?;
+    provision_native(root, store, lease, app.into(), staged, logs)
+}
+
+fn provision_native(
+    root: &Path,
+    store: &Path,
+    lease: &volume::Lease,
+    app: package_cache::PackageIdentity<'_>,
+    staged: (
+        crate::android::package::settings::initial::Application<'_>,
+        i64,
+    ),
+    logs: LaunchLogs,
+) -> io::Result<volume::SettingsTables> {
+    use crate::android::package::settings::initial::Product;
+    let (application, modified) = staged;
+    let system = system_profile::installation_image()?;
+    if system
+        .iter()
+        .any(|p| p.name().eq_ignore_ascii_case(app.package))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "pacote da imagem de plataforma",
+        ));
+    }
+    let product = Product {
+        system: &system,
+        profile: system_profile::packages().ok_or(io::ErrorKind::InvalidData)?,
+        rules: system_profile::platform_rules(false)?,
+    };
+    let (dest, _) = session_path(root)?;
+    let scratch = if logs == LaunchLogs::Full {
+        println!("evidência de instalação {}", dest.display());
+        None
+    } else {
+        Some(diagnostics::Scratch::new(&dest)?)
+    };
+    let work = scratch
+        .as_ref()
+        .map_or(dest.as_path(), |(s, _)| s.work.as_path());
+    let result = (|| {
+        snapshot::create(work, snapshot::Role::System)?;
+        let properties = boot_files::install_properties(work)?;
+        let (s, ns) = process::clock_time(process::Clock::Realtime)?;
+        let files = product.files(
+            application,
+            modified,
+            regime::clock_millis(s, ns)?,
+            role_apex::active_names(),
+            |name| properties.checked_value(name),
+            |requests| lease.initial_data(store, work, requests),
+        )?;
+        diagnostics::check_installation(work)?;
+        package_cache::publish_checked(lease, store, app, &files)?;
+        Ok::<_, io::Error>(volume::SettingsTables::fresh())
+    })();
+    if let Some((scratch, mut host)) = scratch {
+        if let Err(e) = &result {
+            writeln!(host, "quickcore · instalação: {e}")?;
+        }
+        scratch.finish(&dest, logs, result.is_ok())?;
+    }
+    result.map_err(|e| io::Error::new(e.kind(), format!("quickcore · instalação: {e}")))
+}
+
+fn create(
+    path: &Path,
+    temporary: Option<Window<'_>>,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
     let (app, bytes) = source(path)?;
+    create_admitted(app, bytes, temporary, logs, regime)
+}
+
+fn create_admitted(
+    app: AdmittedApp,
+    bytes: Vec<u8>,
+    temporary: Option<Window<'_>>,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    if !regime.uses_system_server() && temporary.is_none() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
     let root = workspace()?;
     let dir = if temporary.is_some() {
         let mut nonce = [0; 16];
@@ -177,21 +415,42 @@ fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<b
         installed(&root, app)
     };
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    let pinned = File::open(&dir)?;
+    let reservation = reserve(&dir)?;
+    let pinned = &reservation.0;
     let result = (|| {
         let filename = format!("{}.apk", app.stem());
-        private_files::publish(&pinned, filename.as_bytes(), &bytes, false)?;
+        private_files::publish(pinned, filename.as_bytes(), &bytes, false)?;
         let store = dir.join("volume");
-        if !provision(&root, &store, &dir.join(filename), app.digest(), logs)? {
-            return Ok(false);
-        }
-        let volume = private_files::open_directory(&pinned, b"volume")?;
+        let lease = volume::Lease::acquire(pinned, true)?;
+        let fresh = if regime.uses_system_server() {
+            if !provision(
+                &root,
+                &store,
+                &dir.join(filename),
+                app.digest(),
+                logs,
+                Some(&lease),
+            )? {
+                return Ok(false);
+            }
+            None
+        } else {
+            Some(install_temporary(&root, &store, &lease, app, &bytes, logs)?)
+        };
+        let volume = lease.binding.checked(&store)?;
         visual_request::verified_code(&volume, app)?;
         let owner = identity(&volume)?;
-        private_files::publish(&pinned, b"identity", &owner, false)?;
-        catalog::Entry::resolve(&pinned, &volume, app, &bytes)?;
+        private_files::publish(pinned, b"identity", &owner, false)?;
+        catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
         if let Some(hold) = temporary {
-            open(&root, &dir, app, hold, logs, None)
+            let opening = Opening {
+                fresh,
+                hold,
+                logs,
+                start: None,
+                regime,
+            };
+            open(&dir, &reservation, &lease, app, opening)
         } else {
             println!("{} instalado. Use aether run {}", app.package(), app.stem());
             Ok(true)
@@ -210,7 +469,7 @@ fn create(path: &Path, temporary: Option<u16>, logs: LaunchLogs) -> io::Result<b
 
 #[test]
 fn aliases_are_explicit_and_paths_are_never_aliases() {
-    for app in VisualFixture::ALL {
+    for app in AdmittedApp::all() {
         assert_eq!(named(app.package()), Some(app));
         assert_eq!(named(&app.stem().to_uppercase()), Some(app));
         assert_eq!(named(&format!("./{}", app.stem())), None);
@@ -231,4 +490,30 @@ fn reservation_is_released_on_drop() -> io::Result<()> {
     drop(reserve(&dir)?);
     drop(duplicate);
     fs::remove_dir(dir)
+}
+
+#[test]
+#[ignore = "requires local admitted visual installations and exclusive leases"]
+fn sealed_app_data_matches_the_installed_directories() -> io::Result<()> {
+    let root = workspace()?;
+    let mut count = 0;
+    for (app, state) in list_apps()? {
+        if !matches!(state, Installation::Installed) {
+            continue;
+        }
+        let dir = installed(&root, app);
+        let reservation = reserve(&dir)?;
+        let lease = volume::Lease::acquire(&reservation.0, false)?;
+        lease.binding.checked(&dir.join("volume"))?;
+        let (entry, _) = resolve_locked(&reservation, &lease, app)?;
+        let code = visual_request::InstalledCode::acquire(&lease.root, app)?;
+        let sealed = package_cache::installed_state(&lease.root, entry.owner, app)?;
+        code.check_path(&lease.root, &sealed.package.code_path)?;
+        let (ce, de) = code.direct_roots(&lease.root)?;
+        assert_eq!(sealed.data, Some([ce, de]), "{}", app.package());
+        count += 1;
+    }
+    assert!(count > 0);
+    eprintln!("checked {count} installations");
+    Ok(())
 }

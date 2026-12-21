@@ -18,6 +18,10 @@ Os arquivos do Android de referência e os textos de aviso capturados ficam em `
 
 ## Fonte AOSP e componente de heap alto
 
+AET-169 G11.7 · [services/manifest_services.xml](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/manifest_services.xml) de frameworks/base r1, Apache-2.0, SHA-256 1cc967419383644430ca4ceb4d9ae2062773e0ccb96e6ee6c6680bb3ed61ab2f. O [fragmento de altitude](../../tests/fixtures/system-server/altitude-framework-manifest.xml) mantém o primeiro HAL v2 e omite o de vibração.
+
+AET-169 G10.3ad · Android 15 r1, frameworks/base, Apache-2.0. [Virtual.kcm](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/data/keyboards/Virtual.kcm) fixado em [keyboard-assets.lock](../../tests/differential/keyboard-assets.lock) e [KeyEvent.java](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/core/java/android/view/KeyEvent.java) fixado por SHA-256 no [gerador](../../tests/differential/virtual_keyboard.py). Executar python3 tests/differential/virtual_keyboard.py KeyEvent.java Virtual.kcm para conferir, com --write para atualizar a tabela tipada em facades/virtual_keys.rs. Aviso original preservado. Sem biblioteca Android adicional.
+
 O [lock de fontes](../../tests/fixtures/dex-probe/art_high_heap/sources.lock) fixa os sete commits e os SHA-256 dos arquivos Gitiles. `art-reference-component.sh` reextrai os arquivos num diretório temporário, aplica a série e compila a prova Android ARM64 com NDK r28c (`28.2.13676358`). Os tipos de referências e o alocador da arena vêm da árvore adaptada. O ELF da prova tem SHA-256 `fb513b7b6c994c9a6567c0646ae118bf018a2e5e7114a1969641a06d71f942de`. O mesmo arquivo retorna `42` via Bionic original nos dois ambientes. [Build e escopo](../../tests/fixtures/dex-probe/art_high_heap/README.md) · [Prova do componente](../../tasks/evidencias/023-art-high-heap-component.txt)
 
 | Projeto da fonte | Uso e registro de licença |

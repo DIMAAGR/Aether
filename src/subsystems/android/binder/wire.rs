@@ -9,6 +9,16 @@ fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
 }
 
+/// A strong binder as the receiver sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Binder {
+    Null,
+    /// A handle to another process's node.
+    Handle(u32),
+    /// One of the receiver's own nodes.
+    Local(u64),
+}
+
 /// Reads the bytes a caller sent. Nothing here trusts a length or a count.
 pub(crate) struct Reader<'a> {
     bytes: &'a [u8],
@@ -36,6 +46,22 @@ impl<'a> Reader<'a> {
         self.bytes = rest;
         self.read += padded as u64;
         Ok(&value[..length])
+    }
+
+    /// `Parcel.writeString8`.
+    pub(crate) fn string8(&mut self) -> io::Result<Option<String>> {
+        let n = self.i32()?;
+        if n == -1 {
+            return Ok(None);
+        }
+        let n = usize::try_from(n).map_err(|_| invalid())?;
+        let bytes = self.take(n.checked_add(1).ok_or_else(invalid)?)?;
+        if bytes[n] != 0 || bytes[..n].contains(&0) {
+            return Err(invalid());
+        }
+        String::from_utf8(bytes[..n].to_vec())
+            .map(Some)
+            .map_err(|_| invalid())
     }
 
     pub(crate) fn i32(&mut self) -> io::Result<i32> {
@@ -158,14 +184,41 @@ impl<'a> Reader<'a> {
     /// Consume an authenticated Binder queue token without taking a reference
     /// beyond this transaction.
     pub(crate) fn binder_token(&mut self) -> io::Result<()> {
+        self.nullable_binder_token().map(drop)
+    }
+
+    /// Like [`Self::binder_token`], telling whether there was one.
+    pub(crate) fn nullable_binder_token(&mut self) -> io::Result<bool> {
+        self.binder().map(|binder| binder != Binder::Null)
+    }
+
+    /// A strong binder: null, another process's or one of the receiver's.
+    pub(crate) fn binder(&mut self) -> io::Result<Binder> {
         if self.bytes.starts_with(&TYPE_HANDLE.to_le_bytes()) {
-            self.handle().map(drop)
+            self.handle().map(Binder::Handle)
         } else {
-            self.nullable_local_binder().map(drop)
+            Ok(self
+                .nullable_local_binder()?
+                .map_or(Binder::Null, Binder::Local))
         }
     }
 
+    /// How many bytes are left to read.
+    pub(crate) fn remaining(&self) -> usize {
+        self.bytes.len()
+    }
+
     /// The strict mode policy and work source belong to the caller's runtime.
+    /// The interface token without checking it: strict mode, work source,
+    /// header and descriptor. For observation only, never for authorization.
+    pub(crate) fn descriptor(&mut self) -> io::Result<String> {
+        self.take(8)?;
+        if self.i32()? as u32 != INTERFACE_HEADER {
+            return Err(invalid());
+        }
+        self.string()
+    }
+
     pub(crate) fn interface(&mut self, descriptor: &str) -> io::Result<()> {
         self.take(8)?;
         if self.i32()? as u32 != INTERFACE_HEADER || self.string()? != descriptor {
@@ -181,6 +234,11 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
+    /// writeStrongBinder(null) has no object offset and undeclared stability.
+    pub(crate) fn null_binder(&mut self) {
+        self.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+    }
+
     pub(crate) fn handle(&mut self, offsets: &mut Vec<u64>, handle: u32) {
         offsets.push(self.bytes.len() as u64);
         self.i32(TYPE_HANDLE as i32)
@@ -217,6 +275,22 @@ impl Writer {
         fields(self);
         let size = (self.bytes.len() - start) as i32;
         self.bytes[start..start + 4].copy_from_slice(&size.to_le_bytes());
+        self
+    }
+
+    pub(crate) fn f32(&mut self, value: f32) -> &mut Self {
+        self.i32(value.to_bits() as i32)
+    }
+
+    /// `Parcel.writeString8`: UTF-8 ending in NUL, or -1 for null.
+    pub(crate) fn string8(&mut self, value: Option<&str>) -> &mut Self {
+        let Some(value) = value else {
+            return self.i32(-1);
+        };
+        self.i32(value.len() as i32);
+        self.bytes.extend_from_slice(value.as_bytes());
+        self.bytes.push(0);
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
         self
     }
 

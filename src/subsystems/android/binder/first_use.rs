@@ -3,30 +3,64 @@
 use super::{FixturePrincipal, Parcel, offers::Offer, wire::Reader};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::{self, Write},
     sync::Mutex,
+    sync::OnceLock,
     time::Instant,
 };
 
 pub(super) struct FirstUse {
+    output: Option<File>,
+    failure: OnceLock<io::Error>,
     origin: Instant,
     observed: Mutex<Observed>,
 }
 
+// Native endpoints can share the supervisor PID and reuse local node numbers.
+type Peer = (u32, &'static str);
+
 #[derive(Default)]
 struct Observed {
-    offered: BTreeMap<(u32, u64), (String, u128)>,
-    lookups: BTreeSet<(u32, u32, &'static str)>,
-    used: BTreeSet<(u32, u32, u64, u32)>,
+    offered: BTreeMap<(Peer, u64), (String, u128)>,
+    lookups: BTreeSet<(Peer, u32, &'static str)>,
+    used: BTreeSet<(Peer, Peer, u64, u32)>,
 }
 
 impl FirstUse {
     pub(super) fn enabled() -> Option<Box<Self>> {
-        (std::env::var_os("AETHER_TEST_FIRST_USE").as_deref() == Some("1".as_ref())).then(|| {
-            Box::new(Self {
-                origin: Instant::now(),
-                observed: Mutex::default(),
-            })
+        (std::env::var_os("AETHER_TEST_FIRST_USE").as_deref() == Some("1".as_ref()))
+            .then(|| Self::new(None))
+    }
+
+    pub(super) fn new(output: Option<File>) -> Box<Self> {
+        Box::new(Self {
+            origin: Instant::now(),
+            observed: Mutex::default(),
+            output,
+            failure: OnceLock::new(),
         })
+    }
+
+    // The observation mutex orders these lines. An I/O error invalidates the
+    // report after join, never the call that happened to produce this line.
+    fn emit(&self, args: std::fmt::Arguments<'_>) {
+        if let Some(mut file) = self.output.as_ref() {
+            if self.failure.get().is_none()
+                && let Err(e) = writeln!(file, "{args}")
+            {
+                let _ = self.failure.set(e);
+            }
+        } else {
+            eprintln!("{args}");
+        }
+    }
+
+    pub(super) fn finish(&mut self) -> io::Result<Option<File>> {
+        if let Some(error) = self.failure.take() {
+            return Err(error);
+        }
+        Ok(self.output.take())
     }
 
     // Android 15 IServiceManager getService/checkService. Keep arbitrary
@@ -55,7 +89,32 @@ impl FirstUse {
             "package" => Some("package"),
             "activity" => Some("activity"),
             "window" => Some("window"),
+            "activity_task" => Some("activity_task"),
+            "display" => Some("display"),
+            "accessibility" => Some("accessibility"),
+            "content" => Some("content"),
+            "input" => Some("input"),
+            "input_method" => Some("input_method"),
+            "connectivity" => Some("connectivity"),
+            "network_management" => Some("network_management"),
+            "user" => Some("user"),
+            "voiceinteraction" => Some("voiceinteraction"),
+            "audio" => Some("audio"),
+            "appops" => Some("appops"),
+            "vibrator_manager" => Some("vibrator_manager"),
+            "clipboard" => Some("clipboard"),
+            "font" => Some("font"),
+            "location" => Some("location"),
+            "notification" => Some("notification"),
+            "power" => Some("power"),
+            "dropbox" => Some("dropbox"),
+            "serial" => Some("serial"),
+            "uimode" => Some("uimode"),
+            "search" => Some("search"),
+            "slice" => Some("slice"),
+            "usagestats" => Some("usagestats"),
             "inputflinger" => Some("inputflinger"),
+            "SurfaceFlingerAIDL" => Some("SurfaceFlingerAIDL"),
             "SurfaceFlinger" => Some("SurfaceFlinger"),
             "vold" => Some("vold"),
             "netd" => Some("netd"),
@@ -66,7 +125,7 @@ impl FirstUse {
     pub(super) fn dispatched(
         &self,
         sender: (u32, FixturePrincipal),
-        target: u32,
+        target: (u32, FixturePrincipal),
         binder: u64,
         code: u32,
         offer: Option<Offer>,
@@ -77,31 +136,39 @@ impl FirstUse {
         };
         let now = self.origin.elapsed().as_micros();
         let (pid, role) = sender;
+        let consumer = (pid, role.name());
+        let target = (target.0, target.1.name());
         if let Some(name) = lookup {
-            if state.lookups.len() < 1024 && state.lookups.insert((pid, code, name)) {
-                eprintln!(
+            if state.lookups.len() < 1024 && state.lookups.insert((consumer, code, name)) {
+                self.emit(format_args!(
                     "binder-interest us={now} pid={pid} role={} name={name} code={code}",
                     role.name()
-                );
+                ));
             }
-        } else if let Some(Offer(id, name)) = offer {
+        } else if let Some(Offer {
+            owner: (pid, principal),
+            binder: id,
+            name,
+        }) = offer
+        {
+            let publisher = (pid, principal.name());
             if state.offered.len() < 1024 {
-                eprintln!("binder-offer us={now} pid={pid} name={name}");
-                state.offered.insert((pid, id), (name, now));
+                self.emit(format_args!("binder-offer us={now} pid={pid} name={name}"));
+                state.offered.insert((publisher, id), (name, now));
                 state
                     .used
-                    .retain(|&(_, owner, node, _)| (owner, node) != (pid, id));
+                    .retain(|&(_, owner, node, _)| (owner, node) != (publisher, id));
             }
         } else if state.offered.contains_key(&(target, binder))
             && state.used.len() < 8192
-            && state.used.insert((pid, target, binder, code))
+            && state.used.insert((consumer, target, binder, code))
         {
             let (name, start) = &state.offered[&(target, binder)];
-            eprintln!(
+            self.emit(format_args!(
                 "binder-first us={now} pid={pid} role={} name={name} code={code} since_offer_us={}",
                 role.name(),
                 now - start
-            );
+            ));
         }
     }
 }
@@ -112,6 +179,56 @@ mod tests {
     use crate::subsystems::android::binder::wire::Writer;
 
     #[test]
+    fn shared_pid_and_node_keep_first_use_per_owner_and_consumer() {
+        use FixturePrincipal::*;
+        let activity = (
+            32,
+            HostedActivity(crate::android::visual_fixture::VisualFixture::Counter.app()),
+        );
+        let display = (32, SurfaceFlinger);
+        let manager = (33, ServiceManager);
+        let trace = FirstUse::new(None);
+        let offer = |owner, name: &str| {
+            trace.dispatched(
+                activity,
+                manager,
+                0,
+                3,
+                Some(Offer {
+                    owner,
+                    binder: 1,
+                    name: name.into(),
+                }),
+                None,
+            )
+        };
+        offer(activity, "activity");
+        offer(display, "window");
+        for sender in [activity, display, activity] {
+            trace.dispatched(sender, manager, 0, 2, None, Some("window"));
+            for target in [activity, display] {
+                trace.dispatched(sender, target, 1, 7, None, None);
+            }
+        }
+        {
+            let state = trace.observed.lock().unwrap();
+            assert_eq!(state.lookups.len(), 2);
+            assert_eq!(state.used.len(), 4);
+            assert_eq!(state.offered[&((32, activity.1.name()), 1)].0, "activity");
+            assert_eq!(state.offered[&((32, display.1.name()), 1)].0, "window");
+        }
+        offer(display, "window");
+        let state = trace.observed.lock().unwrap();
+        assert_eq!(state.used.len(), 2);
+        assert!(
+            state
+                .used
+                .iter()
+                .all(|(_, owner, _, _)| owner.1 == activity.1.name())
+        );
+    }
+
+    #[test]
     fn manager_interest_is_bounded_and_never_an_offer_or_a_grant() {
         let manager = FixturePrincipal::ServiceManager;
         let request = |name| {
@@ -119,6 +236,27 @@ mod tests {
             w.interface("android.os.IServiceManager").string(name);
             Parcel::new(w.bytes, vec![])
         };
+        for name in [
+            "audio",
+            "appops",
+            "vibrator_manager",
+            "clipboard",
+            "font",
+            "location",
+            "notification",
+            "power",
+            "dropbox",
+            "serial",
+            "uimode",
+            "search",
+            "slice",
+            "usagestats",
+        ] {
+            for code in [1, 2] {
+                assert_eq!(FirstUse::lookup(manager, code, &request(name)), Some(name));
+            }
+        }
+        assert!(FirstUse::lookup(manager, 1, &request("audio.private")).is_none());
         let mut parcel = request("android.service.gatekeeper.IGateKeeperService");
         for code in [1, 2] {
             assert_eq!(FirstUse::lookup(manager, code, &parcel), Some("gatekeeper"));

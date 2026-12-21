@@ -1,0 +1,672 @@
+# AET-156 — Uma implementação canônica de JNI do framework por processo
+
+**Estado:** fase 1 refeita sobre a arquitetura real (18/12, pedido do mantenedor abaixo). A implementação do lote 1 está pausada. Os registradores canônicos já compilados (`register_runtime.cpp`, modos `runtime-*` do `build-queue.sh`) continuam fora de commit até a decisão sobre a localização dos nativos de produção. Pós-M06, frente estrutural. Origem: [AET-153](153-mediaplayer-system-server.md). Decisão do mantenedor: [ADR 080](../docs/decisions/decisoes.md#adr-080--uma-implementação-canônica-de-jni-do-framework-por-processo).
+
+## Pedido do mantenedor (18/12/2026)
+
+- Nenhum processo mantém duas implementações de Binder e Parcel, nem quando as duas poderiam ser inicializadas ou os símbolos redirecionados.
+- Consolidar numa única biblioteca canônica, de preferência com a identidade e a ABI que o Android espera.
+- Separar o que do `libandroid_runtime` original se reutiliza inteiro, quais adaptações do Aether continuam necessárias e quais duplicações somem.
+- Resultado: uma implementação, um único dono do estado JNI por processo e um único caminho de integração com o Binder do Aether.
+- Não se limitar ao `MediaPlayer`: procurar duplicações iguais entre bibliotecas adaptadas e originais.
+- Preservar contratos, isolamento, compatibilidade binária, QGK e Host Native First.
+- Avançar em incrementos, com testes diferenciais e medidas de inicialização, memória e desempenho. Eliminar a origem arquitetural, não esconder o sintoma.
+
+## Pedido do mantenedor (18/12/2026, segunda mensagem)
+
+- Fundamentar a consolidação na arquitetura real do Aether e no QGK adaptado, sem nova arquitetura genérica de runtime.
+- Leitura integral feita:
+  - [RULES](../RULES.md), [QGK](../docs/architecture/qgk.md), [arquitetura](../docs/architecture/arquitetura.md), [proposta](../docs/research/architecture-proposal.md) e [migração](../docs/research/architecture-migration.md);
+  - [AET-125](125-qgk-servicos-sob-demanda.md), [AET-130](130-consolidacao-qgk.md) e [AET-148](148-sessao-rust.md);
+  - ADRs 001, 002, 007, 008, 039, 077, 079 e 080.
+- Preservar os cinco pilares e o QuickCore mínimo. Considerar o QGK completo: Gate IN → Await → Couple → Execute → Gate OUT → Free. As operações extras entram só com necessidade local.
+- Não criar `RuntimeManager`, `GateManager`, `GateRouter`, QMAP, registro global, executor ou máquina de estados global.
+- Avaliar a estrutura candidata `src/subsystems/android/runtime/` arquivo por arquivo, só onde não houver dono.
+- Separar Rust do host e código nativo da ABI Android.
+- Propor a localização definitiva dos nativos de produção que hoje estão em `tests/`.
+- Fixar as 13 regras permanentes ([ADR 081](../docs/decisions/decisoes.md#adr-081--regras-permanentes-de-consolidação-e-de-dono-único)).
+- Auditar código morto e dívida técnica, com números antes e depois.
+
+## Fundamentação na arquitetura existente
+
+| Fonte | O que vale para esta tarefa |
+|---|---|
+| ADR 008 e QGK §18 | Cada capacidade resolve uma vez e depois é invocada diretamente. Uma nova trait, gerenciador, índice ou roteador só entra se cumprir os oito critérios. Um diretório inspirado no QGK sem efeito sobre posse, resolução ou ciclo de vida não cumpre a filosofia. |
+| QGK §5 e §13 (escopos) | O estado JNI do framework tem escopo **por processo**. Ele nasce no bootstrap do worker e morre com o processo. Não é por sessão nem sob demanda. |
+| ADR 039 | A única VM é associada a `AndroidRuntime::mJavaVM` antes de qualquer registro. Outra VM é recusada. É ABI interna do binário verificado. |
+| ADR 077 | Cada capacidade tem uma única autoridade de decisão por geração. A seleção do produto pertence ao Core, antes dos workers. |
+| ADR 001, ADR 018 e QGK §17 | Reaproveitar o upstream quando ele cumpre o contrato. Não duplicar linker, namespaces nem `servicemanager`. |
+| ADR 002 | Um pacote Cargo, composição estática. Código carregado dinamicamente é só o código **convidado**. |
+| AET-148 | A composição de produção sai do laboratório para o Core. O laboratório (LAB) continua como controle independente. Mudar o caminho de um arquivo não conta como migração. |
+| AET-125 e AET-130 | Separar compilado, inicializado e residente. Medir footprint físico, memória privada, CPU ociosa, threads, wakeups e latência do primeiro acesso e dos seguintes. |
+| RULES | `core/app` compõe, `subsystems` têm os contratos, `platforms` têm as operações do host, `shared` tem o genérico. `tests/fixtures` guarda as fontes dos binários **de teste**. |
+
+## Auditoria da árvore atual (18/12, HEAD 540a16aa)
+
+### Rust de produção (`src/`, 259 arquivos `.rs`, 75.203 linhas)
+
+| Pilar e módulo | Responsabilidade concreta hoje | Relação com o runtime Android |
+|---|---|---|
+| `core/app/activity/*` (27 arquivos, 7.617 linhas) | Sessão hospedada: domínio Binder, concessões, serviços, instalador, SystemServer (`managed.rs`), worker do app (`app_worker.rs`), catálogo, volume, prontidão | Inicia os workers ART com argumentos e com cerca de 15 variáveis `AETHER_TEST_*` |
+| `core/app/worker.rs` e `worker/artifact.rs` | Composição do worker e verificação de artefatos por digest (`Artifact::Library::open`) | Dono da verificação por digest |
+| `subsystems/linux/descriptors` e `mod.rs` | `publish_readonly_file`, `publish_filesystem`, `publish_file_relro` | Dono da publicação no caminho convidado |
+| `subsystems/linux/arch/aarch64_darwin` (`art-images.tsv`, `library.rs`) | Catálogo de identidades ELF admitidas: RX e RELRO por SHA-256 | Dono da admissão das bibliotecas JNI do Aether |
+| `subsystems/android/*` | Contratos Android: Binder, display, áudio, propriedades, pacote, installd, keystore, lmkd, netd, admissão | Nenhum módulo de runtime ou JNI |
+| `src/hosted.rs` | Entrada interna dos workers hospedados | **Inclui `tests/differential/m03.rs` (4.245 linhas) e `bionic_resources.rs` por `#[path]`, sob `#[allow(dead_code)]`** |
+
+### Achados estruturais
+
+1. **A composição de produção mora num arquivo de laboratório.**
+   - O SystemServer público entra pelo modo de prova `framework … server-bootstrap` do `m03.rs` (`managed.rs:95–126`).
+   - Treze variáveis `AETHER_TEST_<capacidade>=1` ligam ramos dessa prova (`PROCESS_CPUSET`, `SESSION_ALARMS`, `COMPANIONS` e outras). As demais `AETHER_TEST_*` levam valores, como `AOSP_PROFILE`.
+   - A seleção, a verificação e a publicação dos nativos de produção estão em `m03.rs:2440–3230`, misturadas com os casos da M03.
+   - O `#[allow(dead_code)]` de `hosted.rs:91–97` esconde exatamente esse acoplamento. É o padrão que o mantenedor proibiu.
+2. **Os nativos de produção são construídos em `tests/fixtures`.**
+   - `framework-probe/build-queue.sh`, `build-classloader.sh` e `system-server/build-native.sh` geram as bibliotecas que todo SystemServer e todo app carregam.
+   - As saídas vão para `target/differential/framework-probe`, um diretório de laboratório.
+3. **O mesmo JNI do framework existe em seis variantes compiladas, mais o original.** São as variantes de Binder do inventário abaixo. Cada uma recompila `android_util_Binder.cpp`, `android_os_Parcel.cpp` e outros cinco fontes.
+4. **A identidade e a ABI ficam com o original só na metade dos casos.** A outra metade liga às cópias (AET-153).
+
+### Variantes: produção ou controle histórico
+
+Leitura dos predicados de `m03.rs` e dos argumentos de `managed.rs`, `installer.rs` e `app_worker.rs`. O inventário de mapas de uma sessão (I0) confirma.
+
+| Biblioteca (saída do build) | Quem carrega | Classe |
+|---|---|---|
+| `libaether_system_server_binder_pool.so` | SystemServer público (`AETHER_TEST_AOSP_PROFILE`) e instalador | Produção, com cópias |
+| `libaether_visual_worker.so` | App visual admitido | Produção, com cópias |
+| `libaether_activity_binder_pool.so` | App com `ui_start` fora do perfil visual | A confirmar no I0 |
+| `libaether_framework_queue.so` | SystemServer (`server-bootstrap`), instalador, provas | Produção, com cópia |
+| `libaether_framework_asset_manager.so` | SystemServer, instalador, app, provas | Produção, com cópias |
+| `libaether_classloader.so` | App (`probe_app`), provas | Produção, com cópia |
+| `libaether_system_server_process_cpuset.so` | SystemServer público (`PROCESS_CPUSET`) | Produção, adaptação Linux (`prctl`) |
+| `libaether_framework_process.so` | Workers de app e provas | Produção, adaptação de nome de processo |
+| `libaether_alarm_session.so` | SystemServer (`SESSION_ALARMS`) | Produção, substituto de `libalarm_jni` |
+| `libandroid_servers-visual.so` | SystemServer (`visual-jni.lock`) | Produção, substituto de `libandroid_servers` |
+| `libaether_incfs_file_profile.so` | Perfis sem `libincfs` original | A confirmar no I0 |
+| `libaether_framework_binder.so` | Provas M03 (`binder`, `dispatch`, `asset-manager`, `manifest`) sem `libandroid_runtime` | Controle da M03, sem dono duplo |
+| `libaether_system_server_binder.so` | SystemServer sem perfil AOSP (provas M04 e M05) | Controle histórico |
+| `libaether_system_server_process.so` | SystemServer sem `PROCESS_CPUSET` (LAB) | Controle histórico |
+| `libaether_framework_assets.so` | Provas `assets` e `incfs` | Controle da M03 |
+| `libaether_visual_server.so` | Ninguém: nenhum modo do `build-queue.sh` gera mais esse nome e nenhum consumidor o referencia | Artefato órfão em `target/` |
+
+## Fronteira entre Rust do host e código nativo da ABI Android
+
+- O JNI roda **dentro do processo convidado ARM64**, chamado pela VM ART: `JNI_OnLoad`, `RegisterNatives`, `javaObjectForIBinder`. Rust do host não chega a esse estado sem atravessar o convidado. Uma camada `jni/` em Rust do host não teria o que possuir.
+- O caminho quente (Parcel e transações) é C++ convidado sobre o `libbinder` original e a UAPI Binder mediada (`subsystems/linux` e `subsystems/android/binder`). Esse caminho continua um só.
+- Sobra para o Rust do host:
+  - escolher **quais** bibliotecas de integração um papel de processo recebe;
+  - verificar o digest;
+  - publicar no caminho convidado com RELRO;
+  - admitir RX e RELRO no catálogo ELF.
+- Esses donos já existem: `core/app/worker/artifact.rs`, `subsystems/linux` e `linux/arch/aarch64_darwin`. Falta tirar a decisão do `m03.rs`.
+- Host Native First não se aplica ao JNI do framework: o contrato é a ABI do `libandroid_runtime` (identidade, offsets, `mJavaVM`). Aplica-se às operações de host por trás dele, como áudio, energia e cpuset, através das camadas Linux e `platforms`.
+
+## Estrutura candidata `src/subsystems/android/runtime/`
+
+| Candidato | Dono existente? | Decisão |
+|---|---|---|
+| `runtime/mod.rs` | Não há módulo Rust que descreva os papéis de processo ART | **Criar**, só quando o I1 tirar a seleção do `m03.rs`. Fachada privada. |
+| `runtime/profile.rs` | A escolha está espalhada em predicados de modo de prova (`m03.rs:1471–1831`) e em variáveis `AETHER_TEST_*` | **Criar**. Um `enum` fechado de papéis (SystemServer, instalador, app visual, app) resolve uma vez a lista estática de integrações JNI, sem registro em runtime. Substitui as variáveis de capacidade do caminho público. O LAB mantém seus modos. |
+| `runtime/artifacts.rs` | Digests em constantes do `m03.rs`, RELRO em `art-images.tsv` | **Criar** um lock de produção `android-runtime.lock` (caminho convidado, digest, RELRO), lido por `include_str!`. A verificação continua em `Artifact`, a publicação em `linux` e a admissão RX em `art-images.tsv`. Sem duplicar esses donos. |
+| `runtime/bootstrap.rs` | Os argumentos do launcher `aether-*-launch` estão em `managed.rs` e `app_worker.rs` (`core/app`) | **Não criar**. A composição do processo pertence a `core/app` (RULES). |
+| `runtime/jni/vm.rs` e `runtime/jni/registration.rs` | A responsabilidade é do código convidado (`register_runtime.cpp`) | **Não criar em Rust**. A associação da VM e os registros ficam no C++ convidado, que é o único lugar onde existem. |
+
+## Localização dos nativos de produção
+
+**Decisão do mantenedor (18/12): junto do dono.** O destino é `src/subsystems/android/runtime/native/`. As alternativas abaixo ficam registradas.
+
+**Proposta.** `src/subsystems/android/runtime/native/` com:
+
+- os registradores finos (`register_runtime.cpp`, `register_queue.cpp`, `register_assets.cpp`, `register_classloader.cpp`, `register_process.cpp`, `register_alarm.cpp`);
+- os `register_*.cpp` de produção que hoje estão em `system-server/`;
+- um `build.sh` único com fontes upstream fixadas por digest;
+- o `android-runtime.lock`.
+
+Saída em `target/android-runtime/`, fora de `target/differential`.
+
+- **Motivo.** O dono do contrato é o subsistema Android. `src/` já guarda código não Rust com dono (Swift e `.S` em `platforms`). Não entra nenhum `mod.rs` para o diretório nativo.
+- **Alternativa.** Raiz `guest/android/`. Separa os toolchains mais claramente, mas afasta o código do dono e cria um sexto pilar físico, o que contraria o ADR 017.
+- **O que continua em `tests/`.** As provas M03 (`FrameworkProbe.java`, `libaether_framework_binder`, `framework_assets`), os probes C de `system-server/` (`*_probe.c`, `scheduler_reference.c`) e os oráculos. Tudo isso é laboratório.
+
+## QGK operacional aplicado ao JNI do framework
+
+| Etapa | Onde acontece | Observação |
+|---|---|---|
+| Gate IN | Core resolve o papel do processo, escolhe a lista estática e verifica os digests antes do spawn | Uma vez por processo, fora do caminho quente |
+| Await | Nenhum | A carga é síncrona no bootstrap do ART. Não há condição externa a esperar. |
+| Couple | `System.load` → `JNI_OnLoad`: associa a única VM, recusa outra e chama os `register_android_*` originais | O dono do estado é o `libandroid_runtime` original |
+| Execute | Chamadas JNI diretas do ART para o original | Sem intermediário |
+| Gate OUT e Free | Fim do processo | Escopo por processo. As páginas de arquivo imutáveis são compartilháveis e o estado mutável é privado. |
+
+As operações extras não se aplicam:
+
+- **Cancel, Try, Await.** A carga é síncrona.
+- **Revoke.** A revogação de concessão é feita pelo dono da capacidade (Binder, display), não pelo JNI.
+- **Retain, Trim, Suspend, Resume, Reset.** Não há estado reconstruível nem recuperação parcial. Descarregar o JNI exigiria descarregar a VM.
+- **Inspect.** Fica no verificador do I0, fora do processo.
+
+A regra 7 do ADR 081 não se aplica dentro do processo: há um único consumidor, a VM.
+
+## Auditoria de código morto e dívida técnica
+
+**Método** (por achado):
+
+1. consumidores diretos e indiretos (`grep` em Rust, Python, shell e locks);
+2. FFI, JNI e `dlsym`;
+3. features do Cargo;
+4. diferenciais e contratos Android;
+5. classificação: manter, simplificar, consolidar, substituir, remover ou adiar.
+
+Código inativo e código morto são coisas distintas. Controles negativos e provas de marcos anteriores ficam.
+
+**Linha de base (18/12, HEAD 540a16aa, arquivos versionados):**
+
+| Área | Linguagens: arquivos e linhas |
+|---|---|
+| `src` | `.rs` 259 / 75.203 · `.S` 9 / 805 · `.swift` 4 / 1.095 · `.h` 1 / 110 · `.java` 1 / 51 |
+| `tests/differential` | `.rs` 14 / 7.755 · `.py` 134 / 17.867 · `.sh` 48 / 2.509 · `.c` 7 / 2.271 |
+| `tests/fixtures` | `.c` 63 / 6.263 · `.cpp` 38 / 2.930 · `.py` 46 / 9.505 · `.java` 47 / 3.531 · `.sh` 76 / 4.460 · `.swift` 13 / 1.434 · `.S` 8 / 637 |
+| `tests/support` | `.rs` 22 / 4.254 · `.py` 14 / 2.501 |
+| `tools` | `.py` 2 / 5.113 (adaptador de sessão, AET-148) |
+
+Outros números:
+
+- Dependências Cargo diretas: 3 (`libc`, `miniz_oxide`, `sha2`). Pacotes em `cargo tree`: 14.
+- `target/release/aether`: 5.159.328 bytes.
+- `#[allow(dead_code)]` em `src`: 2, os dois em `hosted.rs`.
+- Bibliotecas JNI do Aether em `framework-probe`: 16 variantes, contando a órfã. Mais `libandroid_servers-visual.so` (1,39 MB).
+- Símbolos exportados duplicados com o `libandroid_runtime`: 39–41 por variante de Binder e fila, 13 no AssetManager, 4 nos assets e 1 no ClassLoader.
+
+| Achado | Classe | Destino |
+|---|---|---|
+| JNI do framework copiado em produção (Binder, Parcel, Log, SystemClock, SystemProperties, EventLog, ServiceManager, MessageQueue, AssetManager, ClassLoaderFactory) | Consolidar | I1–I3, ADR 080 |
+| `m03.rs` e `bionic_resources.rs` compilados em produção com `allow(dead_code)` | Substituir | Extrair a seleção de produção para `android::runtime` e `core/app`. O LAB fica no driver diferencial. Liga com a AET-148. |
+| `AETHER_TEST_*` como protocolo de produção entre o Core e o worker | Simplificar | Papel tipado (`runtime::profile`). Com a AET-148. |
+| `libaether_visual_server.so` | Remover | Artefato sem gerador nem consumidor |
+| Seis variantes de Binder com fontes copiadas | Consolidar | Uma integração por papel, sem fontes copiadas |
+| `libaether_framework_binder`, `_system_server_binder`, `_system_server_process`, `_framework_assets` | Manter (LAB) | Controles M03, M04 e M05. Retirar só por ADR (I5). |
+| Cópias `.inc` de `android_os_Debug`, `FileObserver` e da política do HWUI | Consolidar | I4 |
+| Substitutos de `libandroid_servers` e `libalarm_jni` | Adiar | I6. As adaptações de comportamento viram contrato Linux. |
+| Duplicações entre Rust, Python, C e Swift (oráculos Python contra produção Rust) | Levantar | Lote de auditoria separado. Oráculos independentes ficam por regra. |
+
+## Plano revisado
+
+- **Lote A, sem mudar comportamento.**
+  - Verificador de dono único (I0): estático, sobre os símbolos das bibliotecas publicadas por papel, e sobre os natives registrados.
+  - Inventário de mapas de uma sessão pública.
+  - Medidas de base: StartServices, Counter, `phys_footprint`, faltas de página, threads, FDs, wakeups em repouso e cliques.
+  - Remoção do órfão.
+- **Lote B, I1–I3, depois da decisão de localização.**
+  - Registradores canônicos no destino aprovado.
+  - `android::runtime::{profile, artifacts}` substitui a seleção de produção do `m03.rs`. O LAB não muda.
+  - Medidas A/B e matriz da AET-148.
+- **Lotes C a E.** I4 a I6, como no plano preliminar.
+
+Commits por lote validado, conforme o ADR 075.
+
+## Lote B (I1–I3), implementação do build 51 (18/12)
+
+**O que mudou:**
+
+- **Nativos de produção** em [`src/subsystems/android/runtime/native/`](../src/subsystems/android/runtime/native/):
+  - [`runtime.cpp`](../src/subsystems/android/runtime/native/runtime.cpp): VM única, Binder, Parcel, Log, SystemClock, SystemProperties, EventLog e ServiceManager originais; extras de activity e visual; pool de threads;
+  - `queue.cpp`, `assets.cpp` e `classloader.cpp`: registradores finos dos originais;
+  - `vm.h`: vínculo único da VM, como no ADR 039;
+  - [`build.sh`](../src/subsystems/android/runtime/native/build.sh) por papel, e `inputs.lock` com os insumos fixados sem ler locks de `tests/`.
+- **Saídas** em `target/android-runtime/`. Nenhuma fonte de `frameworks/base` é compilada. Cada biblioteca exporta só `JNI_OnLoad`, e as três de Binder exportam também a ponte `android::binderFrameworkEnv()` (ver abaixo). O `--as-needed` reduz os `NEEDED` ao necessário. A recompilação é reprodutível.
+
+  | Papel | SHA-256 | Bytes |
+  |---|---|---:|
+  | `server` | `e67cf196…` | 8.792 |
+  | `activity` | `cdf99943…` | 13.104 |
+  | `visual` | `524de121…` | 15.664 |
+  | `queue` | `8ade8240…` | 6.168 |
+  | `assets` | `3ec52230…` | 7.456 |
+  | `classloader` | `52792f3b…` | 6.208 |
+
+  Antes, as cópias somavam 161–175 KB por variante de Binder, 33 KB na fila e 167 KB no AssetManager.
+- **Rust:**
+  - [`android::runtime`](../src/subsystems/android/runtime/mod.rs): `Role` fechado (`SystemServer`, `App`, `VisualApp`) e a tabela única de integrações, que aplica Q3 da AET-157;
+  - os testes verificam digest, caminho e a linha RX/RELRO no `art-images.tsv`, o que aplica Q2: o RELRO sai do catálogo pelo digest, sem os literais `0x4000..0x8000` e `0x8000..0xc000` de antes;
+  - sete linhas novas no `art-images.tsv`.
+- **Seleção no `m03.rs`:**
+  - com `canonical_runtime = ui_start` (o processo do app carrega o `libandroid_runtime`), Binder, fila, AssetManager e ClassLoaderFactory vêm do `android::runtime`;
+  - o SystemServer de produção e o instalador mantêm as bibliotecas do build 50 até o I2b (ver a bateria abaixo);
+  - o SystemServer de laboratório sem perfil AOSP usa `libaether_runtime_server_direct.so` (`cbc39a81…`), compilado pelo `build-queue.sh` a partir do mesmo fonte de produção;
+  - as provas M03 sem o original continuam com as cópias (I5).
+- **Verificador:** [`single_owner.py`](../tests/differential/single_owner.py) dá 0 duplicados e 0 imports pendentes nos papéis `app` e `visual_app`. O SystemServer mantém os duplicados do build 50 até o I2b.
+- **Locais:** clippy com `-D warnings` aprovado, e 468 testes da biblioteca com keystore aprovados.
+
+**Reversão.** Voltar ao commit anterior: os digests das cópias continuam fixados e os modos de build continuam no `build-queue.sh`.
+
+**Para reproduzir o build:**
+
+```
+for r in server activity visual queue assets classloader; do
+  src/subsystems/android/runtime/native/build.sh $r
+done
+```
+
+### Matriz de validação do lote B
+
+| Caso | Esperado | Estado |
+|---|---|---|
+| `aether test host` (reset, reativação, sandbox, duas sessões em paralelo) | Aprovado, sem janela | **8/8** depois de três correções (lote `suites/m05/20261218-220507-dec36b8d31`, fixado) |
+| `cargo test --release --locked --features keystore --lib` | Aprovado | **468** aprovados, 5 ignorados |
+| Clippy com `-D warnings` em todos os alvos | Aprovado | Aprovado |
+| `single_owner.py` com fechamento de imports | 0 duplicados e 0 imports pendentes nos papéis canônicos | **0 e 0** em `app` e `visual_app`. O SystemServer mantém os números do build 50 até o I2b ([single-owner-b51.jsonl](evidencias/156/single-owner-b51.jsonl)) |
+| Controle negativo do oráculo: Binder do servidor sem a ponte | O oráculo acusa o import pendente | Acusa `_ZN7android18binderFrameworkEnvEv` nos dois `libandroid_servers` |
+| `aether test m06 --only v6-public --only v6-temporary --only v6-buffer --only v6-focus` | Aprovado | Aguarda o Mac ocioso |
+| Fixture `media` (`aether run dev.aether.probes.media`) | Os auxiliares ligam ao `libandroid_runtime` e o SystemServer não cai | Aguarda o Mac ocioso |
+| Provas M03 de Binder, fila e assets sem o original | Iguais ao build 50 (cópias inalteradas) | Aguarda |
+| Bateria funcional da calculadora | Igual ao build 50 | Aguarda o Mac ocioso |
+| A/B do build 50 (`target/ab/aether-b50`) contra o 51 | StartServices, abertura do Counter, `phys_footprint`, faltas de página, threads e cliques, intercalados | Aguarda o Mac ocioso |
+| Natives registrados por classe numa sessão (I0 dinâmico) | Nenhum native com dois donos | A instrumentar |
+
+### Bateria do lote B: falhas, causas e correções (18/12)
+
+A primeira bateria `host` do build 51 aprovou 3 de 8 casos (`suites/m05/20261218-214526-f4bb33cfa3`). As falhas tinham três causas independentes, corrigidas em conjunto antes de repetir os casos afetados.
+
+1. **Import pendente.** Os 14 `libandroid_servers*.so` fixados, inclusive o de produção `-audio-policy` (`dcba4833…`) e o `-visual`, importam `android::binderFrameworkEnv()`. O `build-native.sh` renomeia `AndroidRuntime::getJNIEnv()` para esse nome nas cópias de HwBinder e SQLite, e só as cópias antigas de Binder o definiam. O SystemServer caía com `UnsatisfiedLinkError: cannot locate symbol "_ZN7android18binderFrameworkEnvEv"`.
+   - **Correção:** o `runtime.cpp` exporta a ponte, que repassa para `AndroidRuntime::getJNIEnv()` do original e não guarda VM própria. A autoridade continua única. A ponte sai no I2b, quando os `libandroid_servers` forem religados ao nome original.
+   - **Prevenção:** o `single_owner.py` passou a fechar os imports de cada papel. Todo import forte de uma biblioteca publicada deve resolver num original ou noutra biblioteca do mesmo papel. O controle negativo, com um Binder de servidor sem a ponte, acusa exatamente esse símbolo.
+2. **Instalador sem `libandroid_runtime`.** O instalador shell não carrega o original, e o Binder canônico depende dele: `library "libandroid_runtime.so" not found`.
+   - **Correção:** o instalador volta ao pool autocontido (`08dc07e0…`). Nesse processo ele é o único dono, porque o original não está carregado.
+   - A condição `canonical_runtime` errava ao incluir o instalador.
+3. **Dois donos no SystemServer.** Com o original carregado primeiro, pelo Binder canônico, o `libandroid_runtime` liga os próprios símbolos aos originais. As cópias do `libandroid_servers` ligam às delas: `InputWindowHandle` e outros 234 símbolos fortes do I2b. A cópia inicializa o cache de campos e o `SurfaceControl.nativeSetInputWindowInfo` original lê o cache nulo: `JNI DETECTED ERROR IN APPLICATION: fid == null`.
+   - No build 50 o original entrava como dependência do servers, e as referências dele ligavam às cópias. Na prática a cópia era o dono único.
+   - **Correção:** o SystemServer de produção volta às bibliotecas do build 50 até o I2b. O caminho de laboratório sem perfil AOSP mantém o `server_direct` canônico e fica registrado com o mesmo risco.
+   - **Consequência para o plano:** no SystemServer, o I1 depende do I2b. O lote B fica restrito aos processos de app.
+4. **Bundle do sandbox.** O caso `sandbox` monta um bundle clonado com o que o worker confinado pode ler, e ele não incluía o novo `target/android-runtime`. O Zygote recebia EOF e o Android recusava o processo do app.
+   - **Correção:** o `host/hosted_profile.py` clona o diretório. É uma regra genérica, não um caso por app.
+
+Depois das correções, os casos afetados foram repetidos e o `sandbox` aprovou sozinho. Em seguida o grupo `host` inteiro aprovou 8 de 8.
+
+## I2b · fase 1: o `libandroid_servers` de produção (18/12)
+
+Medido no `libandroid_servers-audio-policy.so` (`dcba4833…`), que o SystemServer público carrega. Receita em [`window-manager-link.json`](../tests/differential/window-manager-link.json), religada por [`link-window-manager.py`](../tests/differential/link-window-manager.py) a partir de um pacote de insumos no store.
+
+- **Tamanho:** 1.088 exportações, das quais **274 duplicam o `libandroid_runtime`** ([lista](evidencias/156/servers-audio-policy-dup-runtime.txt)).
+  - Outras 26 duplicam o `libinputflinger_base` (`VibrationElement`, `InputReaderBase`), 10 o `libinput`, 6 o `libinputflinger` e cerca de 30 outras bibliotecas, com uma ou duas cada.
+- **38 funções `register_*` duplicadas.** No Android quem chama todas é o `AndroidRuntime::startReg` do Zygote, antes do `SystemServer.main`:
+  - HwBinder: `HwBinder`, `HwParcel`, `HwBlob`, `HwRemoteBinder`, `HidlMemory` e `NativeHandle`;
+  - SQLite: `CursorWindow`, `SQLiteConnection`, `SQLiteGlobal`, `SQLiteDebug` e `SQLiteRawStatement`;
+  - entrada e janela: `InputChannel`, `InputEventReceiver`, `InputWindowHandle`, `InputApplicationHandle`, `KeyEvent`, `MotionEvent`, `KeyCharacterMap`, `InputDevice`, `PointerIcon`, `VerifiedKeyEvent`, `VerifiedMotionEvent`, `DisplayViewport`, `SurfaceSession`, `WindowInfosListener` e `TunnelModeEnabledListener`;
+  - demais: `Debug`, `SELinux`, `FileObserver`, `LocalSocketImpl`, `MemoryIntArray`, `ResourceTimer`, `PerformanceHintManager`, `ClassLoaderFactory`, `SensorManager`, `HardwareBuffer`, `GraphicBuffer` e `jni_common`.
+- **27 funções `register_*` próprias.** São `com.android.server.*` do `services/core/jni`, como `InputManager`, `LightsService`, `PowerStatsService`, `SensorService`, `Vibrator*`, `HintManagerService`, `BatteryStatsService`, `OomConnection`, `LowMemDetector`, `CachedAppOptimizer` e `SystemClockTime`, mais os registradores do Aether (`display_*`, `private_display`, `power_init`, `suspend_blockers`, `istats`, `memtrack`, `meminfo`, `verity`, `charset`, `color_space`, `package_abi`, `incfs_signature` e `audio_capabilities`). Esse é o conteúdo legítimo do `libandroid_servers`.
+- **Origem histórica:** as cópias vêm do tempo em que o `mJavaVM` era nulo (antes do ADR 039). Desde então o servers já tem `NEEDED libandroid_runtime.so`. Ele ainda liga contra as cópias `libaether_framework_binder.so` e `libaether_framework_queue.so`.
+- **Fato:** o `libandroid_runtime` fixado exporta `android::AndroidRuntime::startReg(JNIEnv*)`.
+
+### Plano do I2b (fase 2)
+
+1. **Registrador canônico do SystemServer** (`runtime.cpp`, papel `server`): chamar o `AndroidRuntime::startReg` original no lugar da lista de 7 registros, como o Zygote faz.
+   - A ordem atual continua: o Binder canônico é a primeira biblioteca carregada, e os registradores do Aether carregados depois sobrescrevem os natives hospedados.
+   - **A medir:** custo do `startReg` e natives cujo registro falhe no perfil (item "ainda por levantar").
+2. **Receita do servers:** tirar as unidades das 38 funções duplicadas e os objetos `VibrationElement` e `InputReaderBase`. Ligar contra `libinputflinger_base` e contra o `libandroid_runtime`, sem `libaether_framework_*`. Retirar a troca `AndroidRuntime::getJNIEnv()` → `binderFrameworkEnv()` do `build-native.sh` e do `link-window-manager.py`.
+3. **Unidades adaptadas** (`input_window_handle_region.o`, `surface_transaction_shadow.o`, `jni_env.cpp`, `input-hosted.o`): ler cada uma.
+   - Se depende do estado de uma cópia, passa a usar a API exportada do original.
+   - Se só sobrescreve natives hospedados, continua como registrador próprio, registrado depois do `startReg`.
+4. **Ponte:** retirar o `binderFrameworkEnv` do `runtime.cpp` quando nenhuma biblioteca publicada o importar. O oráculo prova isso.
+5. **Seleção:** o SystemServer público passa ao `Role::SystemServer` canônico. Fila e assets passam ao `android::runtime`, e o `libandroid_servers-visual` passa pelo mesmo procedimento.
+
+**Matriz do I2b:**
+
+| Caso | Esperado |
+|---|---|
+| `single_owner.py` | 0 duplicados com o `libandroid_runtime` e 0 imports pendentes no papel `system_server` |
+| Controle negativo | A receita antiga continua acusada |
+| `aether test host` | 8/8 |
+| M06 `v6-*` com janela, `media` e calculadora | Iguais ao build 51 |
+| `media` | O `libmedia_jni` liga `parcelForJavaObject` ao original, sem queda (AET-153) |
+| A/B de StartServices | Custo do `startReg` medido contra o build 51 |
+
+**Riscos:**
+- natives hospedados que hoje entram por cópia e passariam a ser sobrescritos pelo original;
+- ordem de registro;
+- classes ausentes no `startReg`.
+
+**Reversão:** manter os digests do build 51 fixados até o I2b ser aprovado.
+
+## I2b · implementação do build 52 (18/12)
+
+**O que mudou:**
+
+- **SystemServer canônico.**
+  - O papel `server` de [`runtime.cpp`](../src/subsystems/android/runtime/native/runtime.cpp) chama o `AndroidRuntime::startReg` original, com as 161 entradas do `gRegJNI` do r1 (`AndroidRuntime.cpp` 8afdfcaf…), como o Zygote faz antes do `SystemServer.main`.
+  - Logo depois, reaplica o registro hospedado de `android.os.Process` do launcher (`aether_register_process`): `argv0` sobre o bloco de argumentos e grupo e prioridade de thread pelo Aether, no lugar dos cgroups.
+    - O launcher e a integração ficam em namespaces diferentes do linker. O `dlsym`, mesmo com o handle do executável, não alcança a dependência do launcher (medido: `undefined symbol`).
+    - O hook é resolvido por `dl_iterate_phdr`, no objeto cujo soname é o do launcher, pela tabela GNU hash dele. As invariantes estão documentadas no fonte.
+- **Servers sem cópias.**
+  - O `link-window-manager.py --canonical-runtime` tira da receita 48 unidades: cópias de `core/jni`, `InputReaderBase`, `VibrationElement`, o `receiver.o` (r1 sem alteração, da234b52…) e o `jni_env.cpp`, que definia o próprio `AndroidRuntime::getJNIEnv`.
+  - Também tira as ligações com `libaether_framework_*`, liga ao `libinputflinger_base` do perfil e remove do registrador as chamadas que o `startReg` já faz.
+  - O `DisplayViewport` não está no `gRegJNI`, então continua sendo chamado, agora ligado ao original.
+  - O coletor hospedado de `Debug.getMemoryInfo` continua como sobrescrita, com nome próprio (`register_hosted_debug_memory_info`).
+  - Os usuários de `binderFrameworkEnv` (`power_init_input.cpp` e `input-hosted.o`) passam a ligar ao `AndroidRuntime::getJNIEnv` original, por alias e por `llvm-objcopy --redefine-sym`.
+- **Um JNI para os dois SystemServers.** O visual só diferia pelo `VelocityTracker`, que o `startReg` registra.
+  - Resultado: `libandroid_servers-audio-policy-canonical.so`, `aced254d…` ([lock](../tests/differential/audio-policy-canonical-jni.lock)).
+  - Exportações: 1.088 → 689. Duplicados fortes com o `libandroid_runtime`: 235 → **0**. Restam 79 fracos (templates e typeinfo), que o Bionic liga ao primeiro definidor.
+- **Ponte:** o `binderFrameworkEnv` saiu da produção e ficou só no modo de laboratório do `build-queue.sh` (`AETHER_LEGACY_SERVERS_JNI`).
+- **Seleção no m03:** o SystemServer público (`audio-policy`) usa o `Role::SystemServer` canônico, mais fila, assets e o JNI acima. As outras variantes de `libandroid_servers` são controles de laboratório.
+- **Oráculo:**
+  - conta só duplicados fortes, que reprovam, e reporta os fracos à parte;
+  - no build 52, **todos os papéis de produção dão 0 duplicados e 0 imports pendentes**, e a saída é 0 ([single-owner-b52.jsonl](evidencias/156/single-owner-b52.jsonl));
+  - o controle negativo com o servers antigo acusa 248 duplicados fortes e o import da ponte.
+
+**Natives que passaram a existir.** O `startReg` registra natives que antes faltavam: `LongMultiStateCounter`, `UEventObserver`, `Process.killProcessGroup`, `setProcessGroup`, `Debug.getPss` e outros. Os que alcançam interfaces de kernel ausentes no host recebem contrato Linux honesto, por regra genérica:
+
+| Chamada | Antes | Agora |
+|---|---|---|
+| `socket(AF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT)` | Worker encerrado (`família de socket fora do perfil`) | `-EAFNOSUPPORT`, como os outros protocolos netlink sem assinatura. A sessão não tem dispositivos Linux |
+| `kill(-pgid ou outro pid)` de um worker que não é app | Worker encerrado (`kill fora do perfil`) | `-EPERM`: nenhum worker tem `CAP_KILL` sobre outro, e a vida de cada um pertence ao supervisor. O próprio processo, o próprio grupo, `-1` e `0` continuam fora do perfil |
+| `gzopen("/proc/config.gz")` em `Debug.isVmapStack`, chamado quando um app morre | `CHECK` fatal em `android_os_Debug.cpp:785` (`Kernel configs could not be fetched`) e SystemServer com saída 3 | `/proc/config.gz` da ABI Linux convidada, somente para `system_server`, como `/proc/meminfo`: gzip com bloco *stored*, apenas `CONFIG_64BIT`, `CONFIG_ARM64`, `CONFIG_ARM64_16K_PAGES`, `CONFIG_IKCONFIG(_PROC)` e `# CONFIG_VMAP_STACK is not set`. Kernels Android 15 exigem `CONFIG_IKCONFIG_PROC`. Nenhuma opção é declarada sem implementação ([libvintf KernelConfigs.cpp r1](https://android.googlesource.com/platform/system/libvintf/+/refs/tags/android-15.0.0_r1/KernelConfigs.cpp)) |
+| `Debug.getGpuTotalUsageKb` no mesmo relatório de memória | `abort()` sem mensagem em `BpfMapRO("/sys/fs/bpf/map_gpuMem_gpu_mem_total_map")`, porque `bpf()` responde ENOSYS. Ocorria em **todas** as execuções de `reset-restored`. O caso só passava quando o SIGTERM chegava antes da syscall pendente `rt_tgsigqueueinfo` | Native hospedado registrado depois do `startReg`, como o de `Process`, que devolve `-1`. É a mesma resposta do ramo "mapa inválido" de `ReadProcessGpuUsageKb`, que o construtor de [BpfMapRO r1](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-15.0.0_r1/staticlibs/native/bpf_headers/include/bpf/BpfMap.h) não deixa alcançar. O kernel convidado continua sem BPF |
+
+**Pendente para a AET-157:** encaminhar os pedidos de término do SystemServer ao supervisor, como retirada no QGK, em vez de só negá-los.
+
+### Matriz do build 52
+
+Medições de 18/12, entre 22h e 23h50 no horário local (Mac Apple Silicon, macOS 27.0). Todos os lotes foram fixados com `.keep` e passaram pela varredura fatal do [ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo).
+
+| Caso | Esperado | Observado |
+|---|---|---|
+| `single_owner.py` | Saída 0 | **0**: nenhum duplicado forte e nenhum import pendente em `system_server`, `app` e `visual_app`; 79 símbolos fracos compartilhados no servers canônico. O comando de reprodução está logo abaixo da tabela. [single-owner-b52.jsonl](evidencias/156/single-owner-b52.jsonl) |
+| `cargo test --release --locked --features keystore --lib` | Aprovado | 471 aprovados, 5 ignorados. Inclui os novos testes de `sockets`, `kill_tests` e `procfs` |
+| `cargo clippy --all-targets -D warnings` | Sem avisos | Sem avisos |
+| Executor de lotes (`tests/support`, `unittest`) | Aprovado | 15 testes. Inclui os 2 novos da varredura fatal |
+| `aether test host` | 8/8 | **8/8 em três baterias seguidas com a varredura fatal ativa**: `suites/m05/20261219-023110-4251122c37`, `…023241-890eea6bd1` e `…023409-010824b70d`. O relatório de memória rodou nas três sessões de `reset-restored`, sem abort. A primeira bateria deu 3/8, por `Process.setThreadGroup`; depois vieram `DisplayViewport`, `uevent`, `kill` de grupo, `/proc/config.gz` e `getGpuTotalUsageKb`, corrigidos nessa ordem |
+| M06 com janela: `v6-public`, `v6-temporary`, `v6-buffer`, `v6-focus`, `v6-counter`, `v6-input` | Iguais ao build 51 | **16/16** com a varredura fatal (`suites/m06/20261219-023555-48a4c3c7c3`) |
+| Fixture `media` (AET-153) | Sem `fid == null` | Sem execução válida. No app, o caso continua bloqueado pela falta do `libmedia_jni` no perfil (P6). No SystemServer, o gatilho depende do carregador (P2). Pela leitura de símbolos, o oráculo mostra uma só cópia do `libandroid_runtime`, o que elimina a H4 por construção. Isso não é execução |
+| **Estabilidade** (pedido do mantenedor) | Sessões repetidas sem queda nem falha fatal nos logs, encerramento `-15` | **Demonstrada nas baterias acima**, que somam 6 baterias `host` e 16 casos M06 sem assinatura fatal. A série anterior, sem a varredura, tinha aprovado 3 vezes um `reset-restored` com abort mascarado. Em uma repetição sob carga média 13 do host houve 2 falhas por "Activity Probe ausente" (104 s), sem assinatura fatal. Corrida intermitente conhecida: `packages.list.tmp` cortado pelo SIGTERM em `parallel` (1 de 3), registrada na [AET-157](157-qualidade-arquitetural.md#encerramento-da-sessão-operações-assíncronas-e-gate-out-e-free-1812) |
+| **Desempenho** (pedido do mantenedor) | A/B intercalado ABBA do build 50 contra o 52, abrindo o Counter (10 + 10). Os resultados estão na tabela abaixo | Ganhos em `InitBeforeStartServices` e na memória do app, uma regressão depois do desbloqueio e o resto neutro. Lote `suites/aet118/20261219-023935-81031429be`, [ab-b50-b52.jsonl](evidencias/156/ab-b50-b52.jsonl) |
+
+Comando do oráculo:
+
+```sh
+. tests/fixtures/ndk.sh
+R=target/differential/art/high-heap-apex/files
+F=target/m05-window-manager/profile-final/system/lib64
+set -- --resolve $F --resolve $R/system/lib64 --resolve $R/apex/com.android.runtime/lib64/bionic --resolve target/differential/aet-030-alarm-upstream/assets-clock
+for d in $R/apex/*/lib64; do set -- "$@" --resolve "$d"; done
+python3 tests/differential/single_owner.py --nm "$ndk_bin/llvm-nm" --system $F "$@"
+```
+
+**A/B do build 50 contra o 52** (medianas, n = 10 por regime, em ms ou MiB).
+
+| Medida | Build 50 | Build 52 | Leitura |
+|---|---:|---:|---|
+| `InitBeforeStartServices` | 807 | 554,5 | −252 ms |
+| `StartServices` | 4182 | 4173,5 | Neutro |
+| `StartPackageManagerService` | 1280,5 | 1274 | Neutro |
+| `system_server_to_offers` | 3939 | 3998 | +59 ms, dentro da dispersão |
+| `preview_open` | 3330 | 3276 | −54 ms |
+| `first_frame_ms` | 134,6 | 120,2 | −14 ms |
+| `prepare_to_first_frame` | 7967 | 8437 | **+470 ms** |
+| Desbloqueio → despacho, por sessão | 92–850 (mediana de cerca de 283) | 272–893 (mediana de cerca de 664) | **Regressão**, ver abaixo |
+| Footprint do SystemServer no fim | 137,4 | 138,1 | Neutro |
+| Threads do SystemServer | 132 | 133 | Neutro |
+| Faltas no `preflight` | 33 950 | 34 103 | Neutro |
+| Footprint do app (`core.visual.finish`) | 103,1 | 88,1 | −15 MiB |
+
+**Regressão depois do desbloqueio (aberta).**
+
+- **Fato medido.** Depois do USER_UNLOCKED, o shell faz quatro transações Binder até o despacho. No build 52, as respostas de `114 → 11` e `11 → 169` levam até 286 e 557 ms. No build 50 ficavam entre 20 e 60 ms. O CPU total do SystemServer no perfil amostrado de 10 s caiu cerca de 10% (5736 contra 6347 amostras, [b50](evidencias/156/profile-b50-system-server.txt), [b52](evidencias/156/profile-b52-system-server.txt)), sem ponto quente novo.
+- **Hipótese.** É espera, não cálculo: o trabalho pós-desbloqueio que passou a rodar com os natives originais (leitores de CPU e wakelock do BatteryStats: 35 → 56 linhas) disputa locks ou threads Binder com o PackageManager.
+- **Próximo instrumento.** Amostrar por thread só na janela do desbloqueio (`guest_profile.py report --thread`) e registrar a espera por lock do PMS.
+- A latência de clique ficou fora deste A/B: o executor do M06 só usa o binário atual.
+
+**Investigação causal (19/12, antes de qualquer otimização, pedido do mantenedor).**
+
+Ferramenta: [ablation.py](evidencias/156/ablation.py). Para cada sessão, ela copia a biblioteca do regime no caminho servido, intercala os regimes em ABBA e devolve a biblioteca original no fim. O digest servido conferido depois de cada lote é `800ad25b…`. Dados por sessão: [unlock-ablation-b50-b52-x1.jsonl](evidencias/156/unlock-ablation-b50-b52-x1.jsonl).
+
+| Lote | Regime | Desbloqueio → despacho (ms), mediana e faixa |
+|---|---|---|
+| `target/ab/ablation-x1-20261219-030839` (6 + 6) | b52 | 198 (145–576) |
+| | X1: b52 sem os natives de `LongMultiStateCounter` | 196 (138–753) |
+| `target/ab/ablation-b50-20261219-031223` (6 + 6) | b50 | 172 (87–769) |
+| | b52 | 316 (101–665) |
+
+Fatos medidos:
+- **O intervalo é bimodal nos dois builds.** Somando os dois A/B intercalados, o modo lento (acima de 500 ms) aparece em 4 de 16 sessões no b50 e em 8 de 16 no b52. A diferença das medianas é 289 ms, com p = 0,029 num teste de permutação. Só no lote desta rodada, p = 0,133.
+- **O fim a fim não piorou nesta rodada.** O `prepare_to_spawn` foi de 8276 ms no b50 e 8204 ms no b52.
+- **X1 não muda o intervalo.** Os leitores do BatteryStats (`LongMultiStateCounter`) estão descartados como causa.
+- **Os serviços não explicam o intervalo.** A soma dos `onUnlockedUser` de todos os SystemServices fica em torno de 30 ms em todas as sessões, sem relação com o intervalo: a sessão de 87 ms e a de 769 ms têm o mesmo perfil. Os maiores são ATMS, PeopleService e HealthConnect, com 5–22 ms cada.
+- **A tempestade do BOOT_COMPLETED é igual em todas as sessões.** Logo depois do desbloqueio, o ActivityManager tenta iniciar os receptores de `android.ext.services`, `com.android.packageinstaller`, `com.android.permissioncontroller` e `com.android.shell`. Todas as tentativas falham no Zygote e geram pilhas, force-stops e falha de fs-verity nas permissões. São cerca de 390 linhas na janela, tanto nas sessões lentas quanto nas rápidas, e tudo acontece nos primeiros ~90 ms.
+- **O modo lento é espera de entrega, não trabalho do PackageManager.** Só dá para medir no b50, porque o JNI canônico do b52 não imprime `onTransact()`:
+  - na sessão b50-03 (769 ms), a transação 11 do shell ao PackageManager esperou 534 ms até alguma thread Binder do SystemServer começar a atendê-la;
+  - nas sessões rápidas, essa espera ficou entre 5 e 36 ms;
+  - durante a espera, as duas únicas threads do pool (7 e 50) estavam em transações longas de entrada, iniciadas em 01.270 e 02.529;
+  - a terceira thread (157) foi criada por volta de 02.51–02.53, junto das tids 131 e 155, mas só atendeu a primeira transação em 05.245.
+
+Hipóteses, a provar antes de otimizar:
+- **H1.** O crescimento do pool Binder do SystemServer atrasa. O BR_SPAWN_LOOPER sai na hora certa ([binder.rs](../src/subsystems/linux/binder.rs), `request_looper`), mas a thread nova demora a ficar utilizável. Candidatos:
+  - a anexação à JavaVM (`javaThreadShell`) durante a tempestade;
+  - o `spawn_pending` preso até o BC_REGISTER_LOOPER.
+- **H2.** As duas transações longas de entrada vêm do trabalho disparado pelo BOOT_COMPLETED para componentes que o app não usa (instalador, controlador de permissões, ext.services), que o QGK ativaria sob demanda. Se H2 se confirmar, a disputa é estrutural e também aparece no b50, mais rara.
+- O b52 cai mais vezes no modo lento. Isso combina com o interpretador `switch` visto na amostragem da janela, que deixa as transações longas ainda mais longas.
+
+**Build 53 (entrega separada).** A tentativa de despejar as pilhas do SystemServer com SIGQUIT parou em três syscalls do ART: 120, 121 e 270. As três agora têm contrato na camada Linux ([dispatch.rs](../src/subsystems/linux/dispatch.rs), [scheduling.rs](../src/subsystems/linux/threads/scheduling.rs)):
+
+- `sched_getscheduler` devolve a classe de qualquer thread do próprio processo;
+- `sched_getparam` devolve a prioridade 0 da classe normal;
+- `process_vm_readv` só lê a memória do próprio processo, com cópia parcial por página. Outro pid recebe `ESRCH`, e flags ou vetores demais recebem `EINVAL`.
+
+O despejo continua bloqueado pelo `tgkill` com o sinal de tempo real 33, que não tem equivalente no Darwin. Esse caminho foi trocado pela ablação.
+
+Validação:
+- testes unitários com 473 aprovados e 5 ignorados, incluindo `process_vm_readv_copies_own_memory_only` e `scheduling_class_is_visible_for_threads_of_this_process_only`;
+- clippy sem avisos;
+- `aether test host` 7/8, no lote `suites/m05/20261219-032153-fd8fb2f026`, fixado. O `parallel` falhou pelo inventário privado com um arquivo a mais. É a corrida conhecida do encerramento abrupto, registrada na AET-157 e corrigida pelo plano E1–E8 de lá. Repetido sozinho, passou 3/3: `…032424-6c46d761be`, `…032443-64424aec03` e `…032501-6800c8fb63`;
+- nenhuma assinatura fatal.
+
+Próximo instrumento: um registro do pool Binder sob demanda, sem custo quando desligado. Ele marca, com relógio monotônico, o pedido de spawn, o registro, a espera e a primeira entrega por tid, além do código, do descritor e do chamador das transações de entrada que passam de 100 ms. O canal de diagnóstico continua sendo o da sessão (`trace` do dono), nunca uma variável de teste. Esse registro decide entre H1 e H2. Só depois entra uma otimização: thread pronta antes, ou ativação sob demanda dos receptores.
+
+### Revisão da resolução manual de símbolos do build 52 (pedido do mantenedor, 19/12)
+
+**O que existe.** `registerHostedProcess` em [runtime.cpp](../src/subsystems/android/runtime/native/runtime.cpp):
+
+1. percorre `dl_iterate_phdr`;
+2. escolhe o objeto cujo nome termina em `libaether_system_server_process.so`;
+3. lê o `PT_DYNAMIC` (`DT_SYMTAB`, `DT_STRTAB` e `DT_GNU_HASH`);
+4. busca `aether_register_process` na tabela GNU hash;
+5. chama o hook, que registra de novo os natives hospedados de `Process` depois do `startReg`.
+
+**Correção do código (leitura).**
+
+- **Correto para ELF64 ARM64:**
+  - o hash `h*33 + c`;
+  - o salto de `bloomWords` palavras de 64 bits;
+  - o fim da cadeia pelo bit 0;
+  - a exigência de `STT_FUNC` definido.
+- **Entrada confiável:** o arquivo é verificado por digest antes do mapeamento. A busca roda uma vez, sob o lock de bibliotecas do ART, e o objeto vive enquanto o processo viver.
+- **Ressalvas menores:**
+  - não confere `STB_GLOBAL`/`STB_WEAK`;
+  - não limita o índice ao número de símbolos;
+  - não usa o filtro bloom (só desempenho).
+
+**Problema de arquitetura.**
+
+- A busca contorna de propósito o isolamento de namespaces do linker. A ligação entre a biblioteca de runtime e o launcher é um contrato implícito, por nome de arquivo e de símbolo: o linker não o enxerga, e o oráculo de dono único também não.
+- A causa é de ordem. O launcher registra os natives hospedados antes do `InvokeMain`, e o `startReg` roda depois, dentro do `System.load` da biblioteca de runtime, apagando o registro do launcher.
+- O Zygote faz o contrário: `startReg` primeiro e registros do processo depois.
+
+**Alternativas.**
+
+| Opção | Leitura | Decisão |
+|---|---|---|
+| A. Manter, endurecida (binding, limite e bloom) | Funciona, mas o contrato continua implícito | Só como estado de transição |
+| B. Liberar a biblioteca do launcher no `ld.config.txt` e usar `dlopen(RTLD_NOLOAD)` + `dlsym` | O `ld.config.txt` é o original fixado (`art.lock`, 24659147…). Alterá-lo muda o contrato de namespaces do Android | Rejeitada |
+| C. **O launcher dono da ordem.** Antes do hook, o launcher carrega a biblioteca de runtime pela JNI (`System.load` no carregador de boot, que resolve no namespace `system`). O `startReg` roda, o launcher aplica os registros hospedados e só então chama o `InvokeMain`. O bootstrap Java do SystemServer deixa de carregar essa biblioteca | Mesma ordem do Zygote, sem busca de símbolo nem leitura de ELF. O dono da política do processo (launcher) aplica a política dele. Precisa provar que o `System.load` sem frame Java resolve no namespace `system` e que nenhum outro papel carrega a biblioteca de novo | **Recomendada** |
+
+**Plano da opção C (entrega separada, I4).**
+
+- **Mudanças:**
+  - o `activity_launch.cpp` gerado pelo `build-queue.sh` ganha o carregamento antes do `aether_register_process`;
+  - o `runtime.cpp` do papel `server` perde `findHook` e `registerHostedProcess`;
+  - o bootstrap do SystemServer deixa de chamar `System.load` dessa biblioteca;
+  - o `Debug.getGpuTotalUsageKb` hospedado vai para o registro do launcher, junto dos natives de processo.
+- **Controles negativos:**
+  - sem o carregamento prévio, o `Process.setThreadGroup` original volta e o caso precisa falhar com `SecurityException`;
+  - uma segunda carga da biblioteca por outro carregador precisa falhar visivelmente.
+- **Validação:** a matriz do build 52 inteira mais o oráculo.
+
+## Origem do problema (fatos e leitura de código)
+
+- O `tests/fixtures/framework-probe/build-queue.sh` compila cópias de fontes do `libandroid_runtime` r1 em bibliotecas próprias. As adaptações são mecânicas:
+  - retira `#include <android_runtime/AndroidRuntime.h>`;
+  - troca `AndroidRuntime::getJNIEnv()` por `android::binderFrameworkEnv()` ou `android::frameworkEnv()`;
+  - inclui os shims `jni_wrappers.h`, `register_binder.h` e `register_assets.h`.
+- O `binderFrameworkEnv()` (`register_binder.cpp`) é `vm->GetEnv(..., JNI_VERSION_1_4)`. É o mesmo que o `AndroidRuntime::getJNIEnv()` original faz com `AndroidRuntime::mJavaVM`.
+- **Causa histórica:** a VM hospedada não nasce de `AndroidRuntime::startVm`, e o `mJavaVM` ficava nulo. Desde o [ADR 039](../docs/decisions/decisoes.md#adr-039--controle-local-de-exposição-sonora-e-registro-jni-na-vm-da-sessão), o bootstrap associa a mesma VM ao símbolo exportado `_ZN7android14AndroidRuntime7mJavaVME` (`runtimeVm` em `register_audio_policy.cpp` e `register_thread_pool.cpp`). A razão da cópia deixou de existir.
+- O `libandroid_runtime.so` fixado (92d438da…) exporta `AndroidRuntime::startReg`, `AndroidRuntime::javaCreateThreadEtc` e `AndroidRuntime::mJavaVM`. Os `register_android_*` estão ali também.
+- **Sintoma demonstrado:** o `libmedia_jni` liga `parcelForJavaObject` à cópia original, de offsets nulos, e o SystemServer aborta (AET-153). O inverso também existe: código do Aether liga às próprias cópias e o JNI original às originais. São dois estados de `BinderProxy`, `JavaBBinder`, `DeathRecipientList` e `Parcel` no mesmo processo.
+
+## Inventário (18/12, `llvm-nm -D --defined-only` contra o `libandroid_runtime` fixado)
+
+### Cópias exportadas que coexistem com o original no mesmo processo
+
+| Biblioteca do Aether | Processos | Símbolos sobrepostos | Conteúdo duplicado |
+|---|---|---:|---|
+| `libaether_system_server_binder_pool.so` · `_binder.so` · `libaether_activity_binder_pool.so` · `libaether_visual_worker.so` · `libaether_visual_server.so` · `libaether_framework_binder.so` | SystemServer, instalador, app, provas | 39–40 | `android_util_Binder`, `android_os_Parcel`, `android_os_SystemClock`, `android_os_SystemProperties`, `android_util_Log`, `android_util_EventLog`, `android_os_ServiceManager`. Inclui `JavaBBinder`, `DeathRecipientList`, `javaObjectForIBinder`, `ibinderForJavaObject`, `parcelForJavaObject`, `createJavaParcelObject` e as contagens do `Debug` |
+| `libaether_framework_queue.so` | SystemServer e provas (o app já registra o `MessageQueue` original) | 41 | `android_os_MessageQueue` (`NativeMessageQueue`) |
+| `libaether_framework_asset_manager.so` · `libaether_framework_assets.so` | SystemServer, app, provas | 13 · 4 | `android_util_AssetManager`, `ApkAssets`, `StringBlock`, `XmlBlock`, `OverlayConfig`, `android_os_Trace`, `gAssetManagerOffsets` |
+| `libaether_classloader.so` | provas | 1 | `ClassLoaderFactory` |
+
+### Resultado do verificador de dono único no build 50 (lote A)
+
+Verificador: [`single_owner.py`](../tests/differential/single_owner.py), que compara os símbolos dinâmicos exportados com os das 197 bibliotecas originais do perfil. Resultado completo em [single-owner-b50.jsonl](evidencias/156/single-owner-b50.jsonl).
+
+| Papel e biblioteca | Exportados | Duplicados | Forte (código / dados) | Originais atingidos |
+|---|---:|---:|---|---|
+| SystemServer e instalador · `libaether_system_server_binder_pool.so` | 84 | 43 | 32 / 1 | `libandroid_runtime` 40, `_lazy` 3 |
+| SystemServer e instalador · `libaether_framework_queue.so` | 45 | 41 | 32 / 9 | `libandroid_runtime` |
+| Todos · `libaether_framework_asset_manager.so` | 38 | 13 | 11 / 1 | `libandroid_runtime` |
+| SystemServer · **`libandroid_servers-visual.so`** | 1.087 | 362 | 235 / 12 | `libandroid_runtime` 274, `libinputflinger_base` 26, `libinput` 10, outras 30 |
+| App visual · `libaether_visual_worker.so` | 84 | 43 | 32 / 1 | `libandroid_runtime` 40, `_lazy` 3 |
+| App visual · `libaether_classloader.so` | 2 | 1 | 1 / 0 | `libandroid_runtime` |
+| `_process_cpuset`, `_alarm_session`, `_framework_process` | 17, 7, 17 | 0 | — | — |
+
+**Achado novo.** O `system-server/build-native.sh` compila 31 fontes `core/jni` do `libandroid_runtime` dentro do substituto de `libandroid_servers`. Elas aparecem exportadas, não só com ligação interna, enquanto o original também está carregado:
+
+- HwBinder: `android_os_HwBinder`, `HwParcel`, `HwBlob`, `HwRemoteBinder`, `HidlMemory`, `NativeHandle` e `EphemeralStorage`. São vtables de `JHwBinder`, `JHwParcel` e `HwBinderDeathRecipientList` em segunda cópia.
+- SQLite: `SQLiteConnection`, `SQLiteCommon`, `SQLiteDebug`, `SQLiteGlobal`, `SQLiteRawStatement` e `CursorWindow`.
+- `android_os_Debug`, `android_os_SELinux`, `android_net_LocalSocketImpl`, `android_media_AudioSystem` e `android_util_FileObserver`.
+- `android_util_MemoryIntArray`, `android_util_CharsetUtils` e `ResourceTimer`.
+- `ClassLoaderFactory`, `NativeLibraryHelper`, `VerityUtils` e `IncrementalManager`.
+
+Há também a entrada de eventos (`NativeInputEventReceiver`, `NativeInputChannel`, `InputWindowHandle`) e `VibrationElement` do `libinputflinger_base`.
+
+Algumas dessas cópias carregam adaptações do Aether, como verity, biblioteca nativa, charset e incremental. As demais são cópias puras. Entram como **I2b**, logo depois do Binder: o original registra, e o que for adaptação vira contrato Linux ou registro fino de um único native, sem copiar o fonte.
+
+### Cópias de ligação interna (`.inc`) cujo original também está carregado
+
+O `nm` não as vê. Levantadas pela leitura de `tests/fixtures/system-server/build-native.sh`:
+
+| Fonte copiada | Original carregado | Risco |
+|---|---|---|
+| `android_os_Debug.cpp` (meminfo e process) | `libandroid_runtime` | Dois registros de natives de `android.os.Debug` |
+| `android_util_FileObserver.cpp` | `libandroid_runtime` | Estado do observador |
+| `hwui` `Properties.cpp`, `MemoryPolicy.cpp` e `android_graphics_HardwareRenderer.cpp` (`hwui-policy-*.inc`) | `libhwui` | Estado estático de propriedades do HWUI em duas cópias |
+
+### Substitutos cujo original não é carregado (sem dono duplo, mas fork do upstream)
+
+- `libandroid_servers`: `com_android_server_SystemServer.cpp`, `PowerManagerService`, `PowerStatsService`, `BatteryStatsService` (rails), `OomConnection` e `LowMemDetector`.
+- `libalarm_jni`: `AlarmManagerService`, com a adaptação comportamental do `timerfd` para `CAP_WAKE_ALARM`.
+
+Ficam para um incremento posterior, depois dos duplicados reais.
+
+### Ainda por levantar (fase 1)
+
+- [ ] Registros de natives Java por classe e por biblioteca, em execução: nenhum método pode ter dois donos.
+- [ ] Dependências e custo de carga do `libandroid_runtime` nas provas que hoje não o carregam (`binder`, `dispatch`, `queue`, `asset-manager`). São casos da M03 e da baseline M00: não podem ser enfraquecidos sem ADR.
+- [ ] Natives do `startReg` que o perfil não pode registrar (classes ausentes, efeitos na carga) e o custo dele, comparado ao registro seletivo atual.
+- [ ] Outras bibliotecas adaptadas com original carregado, fora do `framework-probe` e do `system-server`.
+
+## Plano preliminar (fase 2, a completar antes de implementar)
+
+**Alvo:** o `libandroid_runtime` original é o único dono dos natives e do estado JNI do framework em cada processo hospedado. A biblioteca do Aether vira uma integração sem fontes copiadas, com três papéis:
+
+1. Associar a única VM ao `AndroidRuntime::mJavaVM`, recusando outra VM (já é o ADR 039).
+2. Chamar os `register_android_*` originais na ordem do `gRegJNI` r1, ou o próprio `startReg`, conforme a medida.
+3. `androidSetCreateThreadFunc(AndroidRuntime::javaCreateThreadEtc)` e `ProcessState::self()->startThreadPool()`, como o Zygote faz.
+
+O caminho do Binder do Aether continua um só: `libbinder` original sobre a UAPI mediada.
+
+| Incremento | Conteúdo | Medidas e controles |
+|---|---|---|
+| I0 | Instrumento: verificador de dono único, estático (símbolos e natives por biblioteca) e dinâmico (registro por classe). Linha de base. | Abertura do SystemServer (StartServices), abertura do Counter, `phys_footprint` dos workers, microbenchmark de transação Binder, cliques |
+| I1 | Binder, Parcel, Log, SystemClock, SystemProperties, EventLog e ServiceManager pelo original. As fontes copiadas saem do build. | Suítes M03–M06 de Binder, matriz da AET-148, auditorias, fixture `media` e sessão com o gatilho de carregador (AET-153) |
+| I2 | MessageQueue pelo original também no SystemServer | Idem |
+| I3 | AssetManager, ApkAssets, StringBlock, XmlBlock, OverlayConfig e Trace pelo original | Recursos e temas nas suítes M05/M06 |
+| I4 | ClassLoaderFactory, Debug e FileObserver; política do HWUI pelo `libhwui` | Idem, e memória do HWUI |
+| I5 | Provas M03 sem cópia: carregar o original ou retirar a prova por ADR | Baseline M00 |
+| I6 | Substitutos de `libandroid_servers` e `libalarm_jni`: avaliar o original com `JNI_OnLoad`. Adaptações de comportamento viram contrato da camada Linux, não patch de fonte | Diferenciais de alarme e energia |
+
+**Reversão:** cada incremento troca uma lista de registro e remove fontes do build. A reversão é o commit anterior, em nova sessão.
+
+**Fora de escopo:** reprodução de mídia (ADR 071) e JNI de mídia no perfil do app (AET-153 P6, depois desta tarefa).
+
+## Plano do lote 1 (I1 a I3, fase 2)
+
+**Fatos que o sustentam (18/12):**
+
+- O `libandroid_runtime` fixado exporta todos os registros que as cópias definem:
+  - `register_android_os_Binder`, `_Parcel`, `_SystemClock`, `_SystemProperties` e `_ServiceManager`;
+  - `register_android_util_Log` e `_EventLog`;
+  - `register_android_os_MessageQueue` e `_Trace`;
+  - `register_android_content_AssetManager`, `_StringBlock`, `_XmlBlock` e `_res_ApkAssets`;
+  - `register_com_android_internal_content_om_OverlayConfig` e `register_com_android_internal_os_ClassLoaderFactory`;
+  - `AndroidRuntime::javaCreateThreadEtc` e `AndroidRuntime::mJavaVM`.
+- Ele vem do snapshot do sistema de referência, publicado para o SystemServer e para o app.
+- O processo de app já registra o `MessageQueue` original, com o comentário de que o receptor e a fila precisam compartilhar os field IDs do `libandroid_runtime`. É o mesmo defeito, corrigido antes caso a caso.
+
+**Mudança:**
+
+1. **Registrador canônico** (`register_runtime.cpp`), que substitui `register_binder.cpp` com as cópias e o `runtime_threads.inc` nos modos `binder-system-server`, `binder-thread-pool`, `binder-activity` e visual. Ele:
+   - associa a VM ao `AndroidRuntime::mJavaVM`, recusando outra VM, antes de qualquer registro;
+   - chama os registros originais na ordem atual;
+   - instala `AndroidRuntime::javaCreateThreadEtc`;
+   - inicia o pool do `ProcessState`;
+   - mantém os registros extras do app.
+   - Linka o `libandroid_runtime.so` fixado (digest 92d438da…) e não compila nenhuma fonte do `frameworks/base`.
+2. **`libaether_framework_queue` e `libaether_framework_asset_manager`** no SystemServer e no app viram registradores finos dos originais. Os caminhos e o Java ficam iguais, e os digests de dex não mudam.
+3. **Pins novos** em `tests/differential/m03.rs` e nos intervalos RELRO de `art-images.tsv`.
+4. **Ficam para o I5:** o modo `binder` das provas da M03 (`libaether_framework_binder.so`), `queue`, `dispatch` e `assets`. Esses processos não carregam o original, então hoje não têm dono duplo.
+
+**Verificador de dono único (I0):** um teste estático, sem Android, que falha se uma biblioteca do Aether publicada num processo com o `libandroid_runtime` definir um símbolo exportado também definido por ele, ou se o build compilar uma fonte de `core/jni` para esses modos.
+
+**Medidas A/B intercaladas** (build 50 contra o lote):
+
+- StartServices e abertura do Counter (10 sessões por regime, como na AET-150);
+- `phys_footprint` do SystemServer e do worker do app;
+- cliques (mediana e p95);
+- a fixture `media` com o carregador simulado (P2 da AET-153).
+
+**Controles:**
+
+- Matriz da AET-148, auditorias e M06 seletiva (`v6-buffer`, `v6-focus`, `v6-public`).
+- Na fixture `media`, a ligação dos auxiliares passa a ser `libandroid_runtime.so` com os offsets válidos.
+- Nenhuma diferença nas suítes de Binder da M05.
+
+## Subtarefas
+
+- [x] Inventário inicial de cópias exportadas e de ligação interna (18/12).
+- [x] Fase 1 sobre a arquitetura real: leituras, auditoria da árvore, variantes, fronteira host/convidado, estrutura candidata, QGK e linha de base (18/12).
+- [x] Regras permanentes registradas no ADR 081 (18/12).
+- [x] Decisão do mantenedor: nativos de produção em `src/subsystems/android/runtime/native/` (18/12).
+- [x] Lote A · verificador estático de dono único e linha de base do build 50 (18/12).
+- [x] Lote A · artefato órfão `libaether_visual_server.so` removido de `target/` (18/12). Não havia gerador nem consumidor.
+- [ ] Lote A · inventário de mapas e de natives registrados numa sessão pública, e medidas de base.
+- [ ] Concluir os itens "ainda por levantar".
+- [x] Plano do lote 1 (I1 a I3) com matriz e medidas.
+- [ ] Plano do I4 ao I6 depois do lote 1.
+- [x] Lote B (I1–I3) implementado no build 51 (18/12).
+- [x] Lote B · bateria headless (`host` 8/8, biblioteca, clippy e oráculo com fechamento de imports) depois das correções (18/12).
+- [x] Lote B · guarda `AETHER_CANONICAL_RUNTIME` do `register_assets.cpp` revertida (18/12).
+- [ ] Lote B · casos com janela da matriz (M06, `media`, calculadora) e A/B do build 50, com o Mac ocioso.
+- [ ] I2b: tirar dos `libandroid_servers*` as cópias do `libandroid_runtime` e de `inputflinger_base` e religar ao `AndroidRuntime::getJNIEnv()`. Pré-requisito do SystemServer canônico (I1 no servidor) e da retirada da ponte `binderFrameworkEnv`.
+- [ ] I4 a I6.
+
+## Reavaliação pela AET-169 (19/12/2026)
+
+Continua no processo do app, que não muda. Os itens exclusivos do system_server perdem prioridade. O Parcel canônico é pré-requisito dos grupos G3 e G5. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

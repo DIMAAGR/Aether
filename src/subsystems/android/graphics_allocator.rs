@@ -26,8 +26,17 @@ const UNSUPPORTED_DESCRIPTOR: i32 = 2;
 
 #[doc(hidden)]
 pub fn serve(channel: UnixStream) -> io::Result<()> {
+    serve_with_registration(channel, || Ok(()))
+}
+
+#[doc(hidden)]
+pub fn serve_with_registration(
+    channel: UnixStream,
+    registered: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let domain = Domain::remote(channel, FixturePrincipal::GraphicsAllocator)?;
     let binder = HostService::register_with_security_context(domain, NAME, Stability::Vintf)?;
+    registered()?;
     eprintln!("allocator: registered IAllocator/default");
     // HOME remains cumulative. Visual applications retain credit until the
     // last producer mapping and compositor reference are both gone.

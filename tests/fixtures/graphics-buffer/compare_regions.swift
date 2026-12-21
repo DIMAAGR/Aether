@@ -73,14 +73,20 @@ struct Region: Encodable {
 }
 
 let args = CommandLine.arguments
-guard args.count == 4 else { throw Invalid.input }
+guard args.count == 5 else { throw Invalid.input }
+let width: Int, height: Int
+switch args[4] {
+case "1080x2400": (width, height) = (1080, 2400)
+case "1200x2667": (width, height) = (1200, 2667)
+default: throw Invalid.input
+}
 let a = try pixels(args[2], 1080, 2400)
-let b = try pixels(args[3], 1200, 2667)
+let b = try pixels(args[3], width, height)
 var stats = [Region(), Region(), Region()]
 for y in 0..<2400 {
-    let row = (2*y+1) * 2667 / 4800
+    let row = (2*y+1) * height / 4800
     for x in 0..<1080 {
-        let col = (2*x+1) * 1200 / 2160
+        let col = (2*x+1) * width / 2160
         let zone: Int
         switch args[1] {
         case "hello": zone = (1100..<1300).contains(y) ? 1 : 0
@@ -89,7 +95,7 @@ for y in 0..<2400 {
         case "layout": zone = y < 156 ? 1 : (42..<1038).contains(x) && (177..<2379).contains(y) ? 2 : 0
         default: throw Invalid.input
         }
-        let i = 4*(y*1080+x), j = 4*(row*1200+col)
+        let i = 4*(y*1080+x), j = 4*(row*width+col)
         stats[zone].add(a, i, b, j)
         // ScrollView thumb at the trailing edge and the Android system
         // gesture indicator are not glyphs. Keep their full RGB deltas in

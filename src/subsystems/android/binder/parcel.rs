@@ -58,6 +58,22 @@ pub(crate) enum SharedRegion {
     Profile(u32),
 }
 
+impl SharedRegion {
+    /// Both the host sender and the wire receiver require a bounded,
+    /// read-only view covering precisely the rounded font map.
+    pub(crate) fn fonts(memory: &File, length: u64) -> io::Result<Self> {
+        if !(1..=1 << 30).contains(&length)
+            || !crate::platforms::memory::file::readonly_shm(
+                memory,
+                length.next_multiple_of(16384),
+            )?
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self::Fonts(length))
+    }
+}
+
 pub(crate) struct Parcel {
     pub(crate) clear: bool,
     pub bytes: Vec<u8>,
@@ -268,6 +284,18 @@ impl Parcel {
                 .starts_with(&[fd_at as u64, (fd_at + 24) as u64]))
     }
 
+    /// Before translation a local binder is exported by the sender.
+    /// A forwarded handle could refer to a different domain.
+    pub(super) fn exports_only_local_binders(&self) -> bool {
+        self.offsets.iter().all(|&offset| self.local_export(offset))
+    }
+
+    pub(super) fn local_export(&self, offset: u64) -> bool {
+        self.bytes
+            .get(offset as usize..)
+            .is_some_and(|bytes| bytes.starts_with(&TYPE_BINDER.to_le_bytes()))
+    }
+
     pub(crate) fn file_offset(&self) -> io::Result<Option<usize>> {
         let mut file = None;
         let mut end = 0;
@@ -394,6 +422,10 @@ pub(super) struct Caller {
     pub settings_read: bool,
     pub window_add: bool,
     pub allocate_graphics: bool,
+    // A Service Manager lookup observed by the on-demand count (AET-169).
+    pub lookup: Option<String>,
+    // A reference capture id (AET-169 G5), written again with the reply.
+    pub capture: Option<u64>,
 }
 
 pub(super) struct Incoming {
@@ -403,6 +435,8 @@ pub(super) struct Incoming {
     pub target: ContextNode,
     pub reply: Caller,
     pub return_to: Option<Weak<()>>,
+    // When the call entered the target's inbox. Only a late pickup is reported.
+    pub queued: std::time::Instant,
 }
 
 pub(super) enum Message {
@@ -1027,15 +1061,7 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             stream.read_exact(&mut length)?;
             let length = u64::from_le_bytes(length);
             let memory = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-            if !(1..=1 << 30).contains(&length)
-                || !crate::platforms::memory::file::readonly_shm(
-                    &memory,
-                    length.next_multiple_of(16384),
-                )?
-            {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            parcel.region = Some(SharedRegion::Fonts(length));
+            parcel.region = Some(SharedRegion::fonts(&memory, length)?);
             Some(Arc::new(memory))
         }
         1 => Some(Arc::new(
@@ -1638,5 +1664,18 @@ mod tests {
         assert!(peer.object(handle).is_err());
         peer.revoke_exports();
         assert_eq!(transitions(&owner), Some((0, WEAK)));
+    }
+    #[test]
+    fn local_exports_exclude_forwarded_handles_and_descriptors() {
+        let mut parcel = Parcel::new(vec![0; 48], vec![0, 24]);
+        parcel.bytes[..4].copy_from_slice(&TYPE_BINDER.to_le_bytes());
+        for kind in [TYPE_HANDLE, TYPE_FD, TYPE_BINDER] {
+            parcel.bytes[24..28].copy_from_slice(&kind.to_le_bytes());
+            assert!(parcel.local_export(parcel.offsets[0]));
+            assert_eq!(parcel.local_export(parcel.offsets[1]), kind == TYPE_BINDER);
+            assert_eq!(parcel.exports_only_local_binders(), kind == TYPE_BINDER);
+        }
+        parcel.offsets[1] = u64::MAX;
+        assert!(!parcel.exports_only_local_binders());
     }
 }

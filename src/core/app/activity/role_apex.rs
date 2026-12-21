@@ -7,7 +7,7 @@ use private_files as files;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-const LOCK: &str = include_str!("role_apex.lock");
+pub(super) const LOCK: &str = include_str!("role_apex.lock");
 const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
 const MODULES: [&str; 4] = [
     "com.android.permission",
@@ -19,6 +19,80 @@ const MODULES: [&str; 4] = [
 fn pinned(root: &File, path: &str, expected: &str) -> io::Result<()> {
     system_profile::verify(&source(root, path)?, expected)
 }
+fn verified_inventory(dir: &File, hash: &str) -> io::Result<Vec<u8>> {
+    let mut list = Vec::new();
+    source(dir, "/entries.tsv")?
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut list)?;
+    if sha256_hex(&list) != hash {
+        return Err(BAD.into());
+    }
+    Ok(list)
+}
+
+/// Read the active role payloads' compatibility declarations without staging
+/// trees or opening unrelated files. The pinned inventory authenticates the
+/// list of names as well as the digest for each document.
+pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>> {
+    let mut docs = Vec::new();
+    visit_files(base, |_, dir, path, digest| {
+        if path.starts_with(directory) && path.ends_with(".xml") {
+            let tree = files::open_directory(dir, b"tree")?;
+            docs.push(system_profile::verified_xml(&tree, path, digest)?);
+        }
+        Ok(())
+    })?;
+    Ok(docs)
+}
+
+fn visit_files(
+    base: &Path,
+    mut visit: impl FnMut(&str, &File, &str, &str) -> io::Result<()>,
+) -> io::Result<()> {
+    let store = package_cache::directory(&base.join("apex"))?;
+    let mut rows = LOCK.lines().skip(2);
+    for module in MODULES {
+        let fields: Vec<_> = rows.next().ok_or(BAD)?.split_ascii_whitespace().collect();
+        let [name, id, _, hash, _, _] = fields[..] else {
+            return Err(BAD.into());
+        };
+        if name != module {
+            return Err(BAD.into());
+        }
+        let dir = files::open_directory(&store, id.as_bytes())?;
+        let list = verified_inventory(&dir, hash)?;
+        for line in std::str::from_utf8(&list).map_err(|_| BAD)?.lines() {
+            let mut fields = line.split('\t');
+            if fields.next() != Some("file") {
+                continue;
+            }
+            let path = fields.next().ok_or(BAD)?;
+            visit(module, &dir, path, fields.nth(4).ok_or(BAD)?)?;
+        }
+    }
+    if rows.next().is_some() {
+        return Err(BAD.into());
+    }
+    Ok(())
+}
+
+pub(super) fn visit_apks(
+    base: &Path,
+    mut review: impl FnMut(File, &str, &str) -> io::Result<()>,
+) -> io::Result<()> {
+    visit_files(base, |module, dir, path, digest| {
+        if path.ends_with(".apk") {
+            let tree = files::open_directory(dir, b"tree")?;
+            review(
+                source(&tree, path)?,
+                digest,
+                &format!("/apex/{module}{path}"),
+            )?;
+        }
+        Ok(())
+    })
+}
+
 fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<String> {
     // Open only named directories from the pinned inventory. Compare complete
     // child lists as well, so additional unlisted files and links are rejected.
@@ -95,10 +169,14 @@ fn replace(root: &File, name: &[u8], data: &str) -> io::Result<()> {
     file.write_all(data.as_bytes())
 }
 
+pub(super) fn active_names() -> impl Iterator<Item = &'static str> + Clone {
+    std::iter::once("com.android.art").chain(MODULES)
+}
+
 fn inventory() -> (String, String) {
     let mut tsv = String::new();
     let mut xml = String::from("<?xml version='1.0' encoding='utf-8'?>\n<apex-info-list>");
-    for module in std::iter::once("com.android.art").chain(MODULES) {
+    for module in active_names() {
         let path = format!("/system/apex/{module}.apex");
         writeln!(tsv, "{module}\t352090000\t{path}").unwrap();
         write!(xml,r#"<apex-info moduleName="{module}" modulePath="{path}" preinstalledModulePath="{path}" versionCode="352090000" versionName="" isFactory="true" isActive="true" provideSharedApexLibs="false" />"#).unwrap();
@@ -170,13 +248,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
         let dir = files::open_directory(&store, id.as_bytes())?;
         pinned(&dir, "/record.json", record)?;
         pinned(&dir, "/container.apex", container)?;
-        let mut list = Vec::new();
-        source(&dir, "/entries.tsv")?
-            .take(1024 * 1024 + 1)
-            .read_to_end(&mut list)?;
-        if sha256_hex(&list) != hash {
-            return Err(BAD.into());
-        }
+        let list = verified_inventory(&dir, hash)?;
         // The base contains empty lib64 stubs only. Refuse unexpected contents.
         if module != MODULES[0] {
             let stub = files::open_directory(&apex, module.as_bytes())?;

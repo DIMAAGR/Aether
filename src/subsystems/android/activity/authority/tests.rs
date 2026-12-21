@@ -1,0 +1,2467 @@
+use super::*;
+use crate::subsystems::android::activity::{bind, tests::masked};
+use crate::subsystems::android::binder::SharedRegion;
+use std::cell::RefCell;
+
+const CAPTURES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/quickcore/r1-counter-captures-g9.txt"
+));
+const UID: u32 = 10009;
+const PID: u32 = 4242;
+const THREAD: u32 = 9;
+const TYPE_BINDER: u32 = 0x7362_2a85;
+const TYPE_HANDLE: u32 = 0x7368_2a85;
+
+#[derive(Default)]
+struct Recorder {
+    transfers: RefCell<Vec<(WindowChange, u64, u64)>>,
+    reject_change: bool,
+    forgotten: RefCell<Vec<(u32, bool)>>,
+    fail_code: Option<u32>,
+    watched: RefCell<Vec<u32>>,
+    sent: RefCell<Vec<(u32, u32, Parcel)>>,
+}
+
+impl App for Recorder {
+    fn change_activity(
+        &self,
+        change: WindowChange,
+        _window: Option<&HeldHandle<'_>>,
+        old: u64,
+        new: u64,
+    ) -> io::Result<()> {
+        self.transfers.borrow_mut().push((change, old, new));
+        if self.reject_change {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if change == WindowChange::Replace {
+            assert_eq!((old, new), (ACTIVITY_TOKEN, handoff::NEXT));
+        }
+        Ok(())
+    }
+
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+
+    fn forget(&self, handle: u32, died: bool) -> io::Result<()> {
+        self.forgotten.borrow_mut().push((handle, died));
+        Ok(())
+    }
+
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        if self.fail_code == Some(code) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        self.sent.borrow_mut().push((handle, code, parcel));
+        Ok(())
+    }
+}
+
+struct Captured {
+    id: u32,
+    to_app: bool,
+    interface: String,
+    code: u32,
+    bytes: Vec<u8>,
+    objects: Vec<u64>,
+    reply: Option<(Vec<u8>, Vec<u64>)>,
+}
+
+fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.split(' ')
+        .find_map(|part| part.strip_prefix(key)?.strip_prefix('='))
+}
+
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn objects(line: &str) -> Vec<u64> {
+    match field(line, "objects").unwrap() {
+        "-" => Vec::new(),
+        list => list.split(',').map(|o| o.parse().unwrap()).collect(),
+    }
+}
+
+fn conversation() -> Vec<Captured> {
+    let lines: Vec<&str> = CAPTURES.lines().filter(|l| !l.starts_with('#')).collect();
+    lines
+        .iter()
+        .filter(|line| field(line, "dir") == Some("request"))
+        .map(|line| {
+            let id = field(line, "id").unwrap();
+            let reply = lines
+                .iter()
+                .find(|r| field(r, "dir") == Some("reply") && field(r, "id") == Some(id))
+                .map(|r| (hex(field(r, "hex").unwrap()), objects(r)));
+            Captured {
+                id: id.parse().unwrap(),
+                to_app: field(line, "target") == Some("dev.aether.probes.counter"),
+                interface: field(line, "interface").unwrap().into(),
+                code: field(line, "code").unwrap().parse().unwrap(),
+                bytes: hex(field(line, "hex").unwrap()),
+                objects: objects(line),
+                reply,
+            }
+        })
+        .collect()
+}
+
+/// The request as the broker hands it over: the app's own binders become
+/// handles, and handles to this authority's nodes become its binders.
+fn received(bytes: &[u8], objects: &[u64]) -> Vec<u8> {
+    received_for(bytes, objects, ACTIVITY_TOKEN)
+}
+
+fn received_for(bytes: &[u8], objects: &[u64], activity: u64) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    for &offset in objects {
+        let at = offset as usize;
+        let kind = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let mut object = Writer::default();
+        match kind {
+            TYPE_BINDER => {
+                object
+                    .i32(TYPE_HANDLE as i32)
+                    .i32(0)
+                    .i32(THREAD as i32)
+                    .i32(0)
+                    .i64(0);
+            }
+            TYPE_HANDLE => {
+                object
+                    .i32(TYPE_BINDER as i32)
+                    .i32(0)
+                    .i64(activity as i64)
+                    .i64(activity as i64);
+            }
+            other => panic!("object type {other:#x}"),
+        }
+        bytes[at..at + 24].copy_from_slice(&object.bytes);
+    }
+    bytes
+}
+
+fn node(interface: &str) -> Option<u64> {
+    match interface {
+        ACTIVITY_MANAGER => Some(ACTIVITY_MANAGER_NODE),
+        ACTIVITY_TASK_MANAGER => Some(ACTIVITY_TASK_MANAGER_NODE),
+        CLIENT_CONTROLLER => Some(CONTROLLER_NODE),
+        _ => None,
+    }
+}
+
+pub(crate) fn captured_start() -> Start {
+    start(&conversation())
+}
+
+fn start(conversation: &[Captured]) -> Start {
+    let to_app = |code| {
+        conversation
+            .iter()
+            .find(|c| c.to_app && c.interface == bind::DESCRIPTOR && c.code == code)
+            .unwrap()
+    };
+    let bind = bind::tests::read(&to_app(bind::BIND_APPLICATION).bytes);
+    let items =
+        transaction::read_schedule(&to_app(transaction::SCHEDULE_TRANSACTION).bytes).unwrap();
+    let Item::Launch(launch) = &items[0] else {
+        panic!("launch first");
+    };
+    let provider = conversation
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == GET_CONTENT_PROVIDER)
+        .and_then(|c| c.reply.as_ref())
+        .unwrap();
+    let mut reader = Reader::new(&provider.0);
+    assert_eq!([reader.i32().unwrap(), reader.i32().unwrap()], [0, 1]);
+    let info = ProviderInfo::read_from(&mut reader).unwrap();
+    let mut permissions = Permissions::default();
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    permissions
+        .install(UID, &manifest, None, || panic!("no splits for Counter"))
+        .unwrap();
+    Start {
+        profile: Some(Default::default()),
+        packages: Some(crate::android::package::authority::captured_packages()),
+        permissions,
+        display: None,
+        compositor_registered: None,
+        settings: Some((info, crate::android::settings::captured_provider())),
+        uid: UID,
+        pid: PID,
+        start_seq: 11,
+        bind,
+        font_map: Some((
+            Arc::new(
+                crate::platforms::memory::file::shared_memory(16384, true)
+                    .unwrap()
+                    .1
+                    .unwrap(),
+            ),
+            4096,
+        )),
+        launch: (**launch).clone(),
+    }
+}
+
+#[test]
+fn a_reserved_display_needs_no_worker_until_the_activity_offer() {
+    use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
+    use std::sync::mpsc::TryRecvError;
+    let app = VisualFixture::Counter.app();
+    for fault in ["ok", "other", "revoked", "lost"] {
+        let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut display = crate::display::private_display(screen).unwrap();
+        let owner = if fault == "other" {
+            VisualFixture::Input.app()
+        } else {
+            app
+        };
+        let reservation = WindowReservation::reserve(owner, &mut display).unwrap();
+        assert!(WindowReservation::reserve(app, &mut display).is_err());
+        let publication = display.windows.take().unwrap();
+        assert!(matches!(
+            publication.plan.try_recv(),
+            Err(TryRecvError::Empty)
+        ));
+        publication.registered.send(()).unwrap();
+        let mut start = captured_start();
+        start.bind.services.retain(|(name, _)| name != "window");
+        if fault == "revoked" {
+            display.revocation().revoke();
+        }
+        if fault == "lost" {
+            drop(publication);
+            assert_eq!(
+                start.bind_windows(reservation, false).unwrap_err().kind(),
+                io::ErrorKind::BrokenPipe
+            );
+            continue;
+        }
+        let bound = start.bind_windows(reservation, false);
+        if fault == "ok" {
+            bound.unwrap();
+            start.wait_for_compositor(Duration::ZERO).unwrap();
+            assert!(publication.plan.try_recv().is_ok());
+        } else {
+            assert!(bound.is_err());
+            assert!(start.compositor_registered.is_none());
+        }
+        assert!(matches!(
+            publication.plan.try_recv(),
+            Err(TryRecvError::Disconnected)
+        ));
+    }
+}
+
+#[test]
+fn display_loss_before_attach_cancels_the_activity_wait() {
+    use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    for explicit in [false, true] {
+        let mut start = captured_start();
+        start.bind.services.clear();
+        let mut display = crate::display::private_display(screen).unwrap();
+        start
+            .prepare_windows(VisualFixture::Counter.app(), &mut display, false)
+            .unwrap();
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, start);
+        let _finish = owner.arm_finish(Duration::from_secs(1)).unwrap();
+        assert!(matches!(
+            owner.event_source().unwrap(),
+            Some(HostEvent::Activity { deadline: None, .. })
+        ));
+        if explicit {
+            display.revocation().revoke();
+        } else {
+            drop(display);
+        }
+        assert!(matches!(owner.event_source(),Err(e) if e.kind()==io::ErrorKind::NotConnected));
+        assert!(owner.drained().is_err());
+    }
+}
+
+#[test]
+fn only_window_publication_consumes_the_compositor_registration() {
+    use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
+    let prepare = || {
+        let mut start = captured_start();
+        start.bind.services.retain(|(name, _)| name != "window");
+        let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut display = crate::display::private_display(screen).unwrap();
+        start
+            .prepare_windows(VisualFixture::Counter.app(), &mut display, false)
+            .unwrap();
+        (start, display.windows.take().unwrap())
+    };
+    let (mut start, publication) = prepare();
+    publication.registered.send(()).unwrap();
+    start.wait_for_compositor(Duration::ZERO).unwrap();
+    assert_eq!(
+        start
+            .wait_for_compositor(Duration::ZERO)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotConnected
+    );
+    let (mut start, publication) = prepare();
+    drop(publication);
+    assert_eq!(
+        start
+            .wait_for_compositor(Duration::ZERO)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::BrokenPipe
+    );
+    let (mut start, publication) = prepare();
+    assert_eq!(
+        start
+            .wait_for_compositor(Duration::ZERO)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert!(publication.registered.send(()).is_err());
+}
+
+#[test]
+fn visual_start_uses_the_workers_preinstalled_fonts_without_a_reference_fd() {
+    use crate::android::visual_fixture::VisualFixture;
+    let app = VisualFixture::Counter.app();
+    let trace = conversation();
+    let prepare = |pid, sequence, change: fn(&mut Start)| {
+        let mut plan = start(&trace);
+        plan.bind.services.clear();
+        change(&mut plan);
+        Start::visual(
+            app,
+            pid,
+            sequence,
+            plan.bind,
+            plan.launch,
+            plan.settings.unwrap(),
+            plan.permissions,
+        )
+    };
+    assert!(prepare(0, 11, |_| {}).is_err());
+    assert!(prepare(PID, 0, |_| {}).is_err());
+    assert!(prepare(PID, u64::MAX, |_| {}).is_err());
+    assert!(
+        prepare(PID, 11, |s| s
+            .bind
+            .services
+            .push(("window".into(), Binder::Handle(7))))
+        .is_err()
+    );
+    assert!(prepare(PID, 11, |s| s.bind.info.target_sdk_version += 1).is_err());
+    assert!(
+        prepare(PID, 11, |s| {
+            s.launch.info.component.item.name = Some("other".into());
+            s.launch.intent.component.as_mut().unwrap().1 = "other".into();
+        })
+        .is_err()
+    );
+    assert!(prepare(PID, 11, |s| s.settings.as_mut().unwrap().0.authority = None).is_err());
+
+    assert!(prepare(PID, 11, |s| s.permissions = Permissions::default()).is_err());
+    let plan = prepare(PID, 11, |_| {}).unwrap();
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    let attach = trace
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
+        .unwrap();
+    let reply = owner.answer(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        pid: PID,
+        uid: UID,
+        security_context: b"",
+        code: ATTACH_APPLICATION,
+        parcel: &received(&attach.bytes, &attach.objects),
+        objects: &attach.objects,
+    });
+    assert_eq!(&reply.bytes[..4], &[0; 4]);
+    assert_eq!(owner.state, State::Attached);
+    let sent = recorder.sent.borrow();
+    let (handle, code, parcel) = &sent[0];
+    assert_eq!((*handle, *code), (THREAD, bind::BIND_APPLICATION));
+    assert!(parcel.file.is_none() && parcel.region.is_none());
+    assert!(parcel.offsets.is_empty());
+    assert_eq!(
+        &parcel.bytes[parcel.bytes.len() - 20..parcel.bytes.len() - 16],
+        &[0; 4]
+    );
+}
+
+#[test]
+fn the_captured_conversation_is_reproduced() {
+    let conversation = conversation();
+    let app = Recorder::default();
+    let mut plan = start(&conversation);
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    let layout = crate::android::display::DisplayConfiguration::new(1080, 2400, 420)
+        .unwrap()
+        .fullscreen(plan.bind.config.clone(), plan.launch.override_config.seq)
+        .unwrap();
+    let window = layout.window_info();
+    plan.launch = initial_launch(
+        &manifest,
+        &plan.bind,
+        plan.launch.ident,
+        false,
+        true,
+        layout.activity,
+        window,
+    )
+    .unwrap();
+    let mut authority = ActivityAuthority::new(&app, plan);
+    let mut finish = authority.arm_finish(Duration::from_secs(15)).unwrap();
+    assert!(matches!(
+        authority.event_source().unwrap(),
+        Some(HostEvent::Readable(_))
+    ));
+    let mut answered = 0;
+    for captured in &conversation {
+        if captured.to_app {
+            // The session end, as the supervisor would signal it, comes just
+            // before the reference paused the activity.
+            if captured.code == transaction::SCHEDULE_TRANSACTION
+                && transaction::read_schedule(&captured.bytes).unwrap().len() == 2
+                && answered > 0
+                && matches!(
+                    transaction::read_schedule(&captured.bytes).unwrap()[1],
+                    Item::Pause { .. }
+                )
+            {
+                assert!(finish.request(PID + 1).is_err());
+                finish.request(PID).unwrap();
+                assert!(finish.request(PID).is_err());
+                assert!(matches!(
+                    authority.event_source().unwrap(),
+                    Some(HostEvent::DisconnectUntil(_, _))
+                ));
+            }
+            // The first draw, as the session authority will report it.
+            if captured.code == SCHEDULE_ENTER_ANIMATION_COMPLETE {
+                let before = app.sent.borrow().len();
+                let mut draw = Call {
+                    node: ACTIVITY_TOKEN,
+                    code: WINDOW_DRAWN,
+                    uid: UID,
+                    pid: 0,
+                    security_context: b"u:r:surfaceflinger:s0\0",
+                    parcel: &PID.to_le_bytes(),
+                    objects: &[],
+                };
+                authority.oneway(&draw);
+                draw.uid = 1000;
+                draw.security_context = b"u:r:system_server:s0\0";
+                authority.oneway(&draw);
+                draw.security_context = b"u:r:surfaceflinger:s0\0";
+                draw.pid = PID;
+                authority.oneway(&draw);
+                draw.pid = 0;
+                draw.parcel = &[];
+                authority.oneway(&draw);
+                let wrong = (PID + 1).to_le_bytes();
+                draw.parcel = &wrong;
+                authority.oneway(&draw);
+                assert_eq!(app.sent.borrow().len(), before);
+                let expected = PID.to_le_bytes();
+                draw.parcel = &expected;
+                authority.oneway(&draw);
+            }
+            continue;
+        }
+        let Some(node) = node(&captured.interface) else {
+            continue;
+        };
+        let parcel = received(&captured.bytes, &captured.objects);
+        let call = Call {
+            node,
+            pid: if captured.reply.is_some() { PID } else { 0 },
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            code: captured.code,
+            uid: UID,
+            parcel: &parcel,
+            objects: &captured.objects,
+        };
+        match &captured.reply {
+            None => authority.oneway(&call),
+            Some((expected, expected_objects)) => {
+                let reply = authority.answer(&call);
+                if node == ACTIVITY_MANAGER_NODE && captured.code == GET_CONTENT_PROVIDER {
+                    let mut reader = Reader::with_objects(&reply.bytes, &reply.offsets);
+                    assert_eq!([reader.i32().unwrap(), reader.i32().unwrap()], [0, 1]);
+                    ProviderInfo::read_from(&mut reader).unwrap();
+                    assert_eq!(reader.nullable_local_binder().unwrap(), Some(SETTINGS_NODE));
+                    assert_eq!(
+                        reader.nullable_local_binder().unwrap(),
+                        Some(CONNECTION_NODE)
+                    );
+                }
+                assert_eq!(&reply.offsets, expected_objects, "reply to {}", captured.id);
+                assert_eq!(
+                    masked(
+                        &[&[0; 8][..], &reply.bytes].concat(),
+                        &shift(&reply.offsets)
+                    ),
+                    masked(&[&[0; 8][..], expected].concat(), &shift(expected_objects)),
+                    "reply to {}",
+                    captured.id
+                );
+                answered += 1;
+            }
+        }
+    }
+    assert_eq!(answered, 13);
+    assert_eq!(authority.state, State::Destroyed);
+    assert!(!authority.active());
+    assert!(authority.start.font_map.is_none());
+    let drained = authority.drained().unwrap();
+    assert!(drained.matches(PID, 11));
+    assert!(!drained.matches(PID + 1, 11));
+    assert!(!drained.matches(PID, 12));
+    assert_eq!(*app.forgotten.borrow(), [(THREAD, false)]);
+    assert_eq!(*app.watched.borrow(), [THREAD]);
+    let expected: Vec<_> = conversation
+        .iter()
+        .filter(|c| c.to_app && c.interface == bind::DESCRIPTOR)
+        .collect();
+    let sent = app.sent.borrow();
+    assert_eq!(sent.len(), expected.len());
+    for ((handle, code, parcel), captured) in sent.iter().zip(expected) {
+        assert_eq!((*handle, *code), (THREAD, captured.code), "{}", captured.id);
+        assert_eq!(parcel.offsets, captured.objects, "{}", captured.id);
+        assert_eq!(
+            masked(&parcel.bytes, &parcel.offsets),
+            masked(&captured.bytes, &captured.objects),
+            "{}",
+            captured.id
+        );
+    }
+    assert!(matches!(sent[0].2.region, Some(SharedRegion::Fonts(4096))));
+}
+
+/// Reply objects shifted past the eight masked header bytes.
+fn shift(offsets: &[u64]) -> Vec<u64> {
+    offsets.iter().map(|o| o + 8).collect()
+}
+
+#[test]
+fn permission_lookup_distinguishes_the_binder_caller_from_the_target() {
+    use crate::android::{
+        package::permission_decl::test_manifest,
+        permissions::{PERMISSION_DENIED, PERMISSION_GRANTED},
+    };
+    let app = Recorder::default();
+    let mut plan = captured_start();
+    let name = "dev.app.NORMAL";
+    let manifest = test_manifest(&plan.bind.package_name, 35, &[name], &[(name, 0)]);
+    let mut permissions = Permissions::default();
+    permissions
+        .install(UID, &manifest, None, || Ok(vec![]))
+        .unwrap();
+    plan.permissions = permissions;
+    let mut owner = ActivityAuthority::new(&app, plan);
+    let mut check = |caller, permission: Option<&str>, target, device| {
+        let mut request = Writer::default();
+        request.interface(ACTIVITY_MANAGER);
+        if let Some(name) = permission {
+            request.string(name);
+        } else {
+            request.i32(-1);
+        }
+        request.i32(PID as i32).i32(target).i32(device);
+        let reply = owner.answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code: CHECK_PERMISSION_FOR_DEVICE,
+            pid: PID,
+            uid: caller,
+            security_context: b"",
+            parcel: &request.bytes,
+            objects: &[],
+        });
+        assert!(reply.offsets.is_empty());
+        let mut reader = Reader::new(&reply.bytes);
+        match reader.i32().unwrap() {
+            0 => Ok(reader.i32().unwrap()),
+            error => {
+                assert_eq!(
+                    reader.string().unwrap(),
+                    "permission check outside the admitted profile"
+                );
+                Err(error)
+            }
+        }
+    };
+    let target = UID as i32;
+    assert_eq!(check(UID, Some(name), target, 0), Ok(PERMISSION_GRANTED));
+    assert_eq!(
+        check(UID, Some("unknown"), target, 0),
+        Ok(PERMISSION_DENIED)
+    );
+    assert_eq!(check(UID, None, 1000, 0), Ok(PERMISSION_DENIED));
+    assert_eq!(
+        check(UID + 1, Some(name), target, 0),
+        Err(EX_UNSUPPORTED_OPERATION)
+    );
+    assert_eq!(
+        check(UID, Some(name), target + 1, 0),
+        Err(EX_UNSUPPORTED_OPERATION)
+    );
+    assert_eq!(
+        check(UID, Some(name), target, 1),
+        Err(EX_UNSUPPORTED_OPERATION)
+    );
+    assert_eq!(owner.state, State::Starting);
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn calls_from_elsewhere_or_out_of_order_are_refused() {
+    let conversation = conversation();
+    let app = Recorder::default();
+    let mut authority = ActivityAuthority::new(&app, start(&conversation));
+    let attach = conversation
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
+        .unwrap();
+    let finish_attach = conversation
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == FINISH_ATTACH_APPLICATION)
+        .unwrap();
+    let status = |reply: Parcel| i32::from_le_bytes(reply.bytes[..4].try_into().unwrap());
+    let parcel = received(&attach.bytes, &attach.objects);
+    let mut answer = |uid: u32, code: u32, parcel: &[u8], objects: &[u64]| {
+        authority.answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            pid: PID,
+            security_context: b"",
+            code,
+            uid,
+            parcel,
+            objects,
+        })
+    };
+    // Another app, then finishing before attaching.
+    assert_eq!(
+        status(answer(
+            UID + 1,
+            ATTACH_APPLICATION,
+            &parcel,
+            &attach.objects
+        )),
+        EX_SECURITY
+    );
+    assert_eq!(
+        status(answer(
+            UID,
+            FINISH_ATTACH_APPLICATION,
+            &finish_attach.bytes,
+            &[]
+        )),
+        EX_ILLEGAL_STATE
+    );
+    assert_eq!(
+        status(answer(UID, ATTACH_APPLICATION, &parcel, &attach.objects)),
+        0
+    );
+    assert_eq!(
+        status(answer(UID, ATTACH_APPLICATION, &parcel, &attach.objects)),
+        EX_ILLEGAL_STATE
+    );
+    assert_eq!(status(answer(UID, 99, &[], &[])), UNKNOWN_TRANSACTION);
+    assert_eq!(app.sent.borrow().len(), 2);
+}
+
+#[test]
+fn an_unavailable_legacy_serial_is_refused_before_watching_the_app() {
+    let conversation = conversation();
+    let mut plan = start(&conversation);
+    plan.bind.info.target_sdk_version = 27;
+    refused_before_watch(&conversation, plan, EX_UNSUPPORTED_OPERATION);
+}
+
+#[test]
+fn the_ordinary_service_cache_is_bound_to_one_user_app() {
+    let conversation = conversation();
+    let mut plan = start(&conversation);
+    plan.bind.info.uid += 1;
+    refused_before_watch(&conversation, plan, EX_SECURITY);
+    let mut plan = start(&conversation);
+    plan.bind.package_name.push_str(".other");
+    refused_before_watch(&conversation, plan, EX_SECURITY);
+    for uid in [1000, 20000, 99000, 110009] {
+        let mut plan = start(&conversation);
+        plan.uid = uid;
+        plan.bind.info.uid = uid as i32;
+        refused_before_watch(&conversation, plan, EX_SECURITY);
+    }
+}
+
+fn refused_before_watch(conversation: &[Captured], plan: Start, expected: i32) {
+    let uid = plan.uid;
+    let app = Recorder::default();
+    let mut authority = ActivityAuthority::new(&app, plan);
+    let attach = conversation
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
+        .unwrap();
+    let reply = authority.answer(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        pid: PID,
+        security_context: b"",
+        code: ATTACH_APPLICATION,
+        uid,
+        parcel: &received(&attach.bytes, &attach.objects),
+        objects: &attach.objects,
+    });
+    assert_eq!(
+        i32::from_le_bytes(reply.bytes[..4].try_into().unwrap()),
+        expected
+    );
+    assert!(app.watched.borrow().is_empty());
+    assert!(app.sent.borrow().is_empty());
+    assert_eq!(authority.state, State::Starting);
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) fn captured_settings() -> ProviderInfo {
+    start(&conversation()).settings.unwrap().0
+}
+
+#[test]
+fn bind_and_launch_use_the_same_fullscreen_display() {
+    use crate::android::display::DisplayConfiguration;
+    let plan = start(&conversation());
+    let mut base = plan.bind.config.clone();
+    // Supply a different geometry first to catch stale fields on reconfiguration.
+    base = DisplayConfiguration::new(800, 600, 160)
+        .unwrap()
+        .fullscreen(base, 7)
+        .unwrap()
+        .global;
+    let layout = DisplayConfiguration::new(1080, 2400, 420)
+        .unwrap()
+        .fullscreen(base, plan.launch.override_config.seq)
+        .unwrap();
+    assert_eq!(layout.global, plan.bind.config);
+    assert_eq!(layout.global, plan.launch.config);
+    assert_eq!(layout.activity, plan.launch.override_config);
+    assert_eq!(layout.window_info(), plan.launch.window);
+}
+
+#[test]
+fn launcher_matches_the_complete_captured_activity_info() {
+    let plan = start(&conversation());
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    let app = &plan.bind.info;
+    assert_eq!(
+        launch_info(&manifest, app, false).unwrap(),
+        plan.launch.info
+    );
+    assert_eq!(launch_info(&manifest, app, true).unwrap().max_recents, 6);
+    let mut other = app.clone();
+    other.item.package_name = Some("other.app".into());
+    assert!(launch_info(&manifest, &other, false).is_err());
+    let mut scoped = app.clone();
+    scoped.task_affinity = plan.launch.info.task_affinity.clone();
+    assert_eq!(
+        launch_info(&manifest, &scoped, false)
+            .unwrap()
+            .task_affinity,
+        scoped.task_affinity
+    );
+}
+
+#[test]
+fn visual_intent_applies_the_document_mode_before_delivery() {
+    let plan = start(&conversation());
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    let mut info = launch_info(&manifest, &plan.bind.info, false).unwrap();
+    assert_eq!(Intent::launcher(&info).unwrap(), plan.launch.intent);
+    for (mode, flags) in [
+        (0, 0x1008_0000),
+        (1, 0x1008_0000),
+        (2, 0x1808_0000),
+        (3, 0x1000_0000),
+    ] {
+        info.document_launch_mode = mode;
+        assert_eq!(Intent::launcher(&info).unwrap().flags, flags);
+    }
+    info.document_launch_mode = 4;
+    assert!(Intent::launcher(&info).is_err());
+    info.document_launch_mode = 0;
+    info.launch_mode = 1;
+    assert!(Intent::launcher(&info).is_err());
+}
+
+#[test]
+fn launch_identity_cannot_redirect_the_bound_application() {
+    let messages = conversation();
+    let mut plan = start(&messages);
+    plan.launch.info.component.application.uid += 1;
+    refused_before_watch(&messages, plan, EX_SECURITY);
+    let mut plan = start(&messages);
+    plan.launch.info.component.item.package_name = Some("other.app".into());
+    refused_before_watch(&messages, plan, EX_SECURITY);
+    let mut plan = start(&messages);
+    plan.launch
+        .intent
+        .component
+        .as_mut()
+        .unwrap()
+        .1
+        .push_str("Other");
+    refused_before_watch(&messages, plan, EX_SECURITY);
+    let mut plan = start(&messages);
+    plan.launch.intent.component = None;
+    refused_before_watch(&messages, plan, EX_SECURITY);
+}
+
+#[test]
+fn a_hidden_shell_is_not_disclosed_in_the_initial_launch() {
+    let mut plan = start(&conversation());
+    let manifest = crate::android::package::inspection_for_tests::counter();
+    let launch = |bind: &BindApplication| {
+        initial_launch(
+            &manifest,
+            bind,
+            42,
+            false,
+            false,
+            plan.launch.override_config.clone(),
+            plan.launch.window.clone(),
+        )
+    };
+    let item = launch(&plan.bind).unwrap();
+    assert_eq!(item.ident, 42);
+    assert_eq!(item.referrer, None);
+    assert_eq!(item.token, Token::Null);
+    plan.bind.package_name.push_str(".other");
+    assert_eq!(
+        launch(&plan.bind).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+}
+
+#[test]
+fn compatibility_uses_device_density_independently_of_the_logical_display() {
+    use crate::android::activity::configuration::CompatibilityInfo;
+    let plan = start(&conversation());
+    let bind = plan.bind;
+    assert_eq!(
+        CompatibilityInfo::for_device(160, &bind.info, &bind.changes).unwrap(),
+        bind.compat
+    );
+    let mut changes = bind.changes.clone();
+    changes.disabled = vec![168_419_799, 273_564_678];
+    assert_eq!(bind.config.density_dpi, 420);
+    assert!(CompatibilityInfo::for_device(0, &bind.info, &changes).is_err());
+    let native = CompatibilityInfo::for_device(240, &bind.info, &changes).unwrap();
+    assert_eq!((native.flags, native.application_density), (4, 240));
+    assert_eq!(native.application_scale, 1.);
+    assert_eq!(native.application_density_inverted_scale, 1.);
+    let mut legacy = bind.info.clone();
+    legacy.requires_smallest_width_dp = 320;
+    assert!(CompatibilityInfo::for_device(240, &legacy, &changes).is_err());
+    changes.disabled = vec![273_564_678];
+    assert!(CompatibilityInfo::for_device(240, &bind.info, &changes).is_err());
+    changes.disabled = vec![182_811_243];
+    let scaled = CompatibilityInfo::for_device(240, &bind.info, &changes).unwrap();
+    assert_eq!(scaled.application_scale, 0.85);
+    assert_eq!(scaled.application_density, 282);
+}
+
+#[test]
+fn premature_death_failed_bind_and_eof_never_confirm_destruction() {
+    let captures = conversation();
+    let attach = captures
+        .iter()
+        .find(|c| c.interface == ACTIVITY_MANAGER && c.code == ATTACH_APPLICATION)
+        .unwrap();
+    let bytes = received(&attach.bytes, &attach.objects);
+    let call = Call {
+        node: ACTIVITY_MANAGER_NODE,
+        pid: PID,
+        security_context: b"",
+        code: ATTACH_APPLICATION,
+        uid: UID,
+        parcel: &bytes,
+        objects: &attach.objects,
+    };
+    for (failed, died) in [(false, true), (false, false), (true, false)] {
+        let app = Recorder {
+            fail_code: failed.then_some(bind::BIND_APPLICATION),
+            ..Default::default()
+        };
+        let mut owner = ActivityAuthority::new(&app, start(&captures));
+        assert!(owner.finish().is_err());
+        let reply = owner.answer(&call);
+        assert_eq!(
+            i32::from_le_bytes(reply.bytes[..4].try_into().unwrap()),
+            if failed { EX_ILLEGAL_STATE } else { 0 }
+        );
+        assert_eq!(owner.active(), !failed);
+        assert_eq!(app.sent.borrow().len(), if failed { 0 } else { 2 });
+        if died {
+            owner.died(u64::from(THREAD) + 1);
+            assert!(owner.active());
+            owner.died(THREAD.into());
+            owner.died(THREAD.into());
+            assert!(!owner.active());
+        }
+        assert!(owner.finish().is_err());
+        assert!(owner.drained().is_err());
+        assert_eq!(*app.forgotten.borrow(), [(THREAD, died)]);
+    }
+}
+
+#[test]
+fn cancellation_out_of_order_finish_and_expiry_do_not_drain_an_activity() {
+    let app = Recorder::default();
+    for step in ["cancel", "premature", "expired", "cancel-during-pause"] {
+        let mut owner = ActivityAuthority::new(&app, captured_start());
+        assert!(owner.arm_finish(Duration::ZERO).is_err());
+        let mut finish = owner.arm_finish(Duration::from_secs(15)).unwrap();
+        assert!(owner.arm_finish(Duration::from_secs(15)).is_err());
+        let expected = match step {
+            "cancel" => {
+                drop(finish);
+                io::ErrorKind::UnexpectedEof
+            }
+            "premature" => {
+                finish.request(PID).unwrap();
+                io::ErrorKind::InvalidInput
+            }
+            _ => {
+                owner.thread = Some(THREAD);
+                owner.state = State::Resumed;
+                finish.request(PID).unwrap();
+                owner.event_source().unwrap();
+                assert_eq!(owner.state, State::Pausing);
+                if step == "expired" {
+                    owner.drain.as_mut().unwrap().deadline = Some(Instant::now());
+                    io::ErrorKind::TimedOut
+                } else {
+                    drop(finish);
+                    io::ErrorKind::UnexpectedEof
+                }
+            }
+        };
+        assert_eq!(owner.event_source().err().unwrap().kind(), expected);
+        assert!(owner.drained().is_err());
+    }
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) fn captured_drain(pid: u32) -> DrainedActivity {
+    let captures = conversation();
+    let destroyed = captures
+        .iter()
+        .find(|c| c.interface == CLIENT_CONTROLLER && c.code == ACTIVITY_DESTROYED)
+        .unwrap();
+    let app = Recorder::default();
+    let mut plan = start(&captures);
+    plan.pid = pid;
+    let mut authority = ActivityAuthority::new(&app, plan);
+    authority.state = State::Destroying;
+    authority.thread = Some(THREAD);
+    authority.oneway(&Call {
+        node: CONTROLLER_NODE,
+        pid: 0,
+        uid: UID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        code: ACTIVITY_DESTROYED,
+        parcel: &received(&destroyed.bytes, &destroyed.objects),
+        objects: &destroyed.objects,
+    });
+    authority.drained().unwrap()
+}
+
+#[test]
+fn settings_generation_is_scoped_to_the_attached_activity_process() {
+    let app = Recorder::default();
+    let mut owner = ActivityAuthority::new(&app, captured_start());
+    let exchanges = crate::android::settings::exchanges();
+    assert_eq!(exchanges.len(), 3);
+    for (bytes, objects, mut expected) in exchanges {
+        let mut query = Call {
+            node: SETTINGS_NODE,
+            code: 21,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &bytes,
+            objects: &objects,
+        };
+        if owner.thread.is_none() {
+            let refused = owner.answer(&query);
+            assert_eq!(
+                i32::from_le_bytes(refused.bytes[..4].try_into().unwrap()),
+                EX_SECURITY
+            );
+            owner.thread = Some(THREAD);
+            owner.state = State::Attached;
+            // Knowing the node and completing attach do not acquire a holder.
+            let before = owner.answer(&query);
+            assert_eq!(
+                i32::from_le_bytes(before.bytes[..4].try_into().unwrap()),
+                EX_SECURITY
+            );
+            assert!(before.region.is_none() && before.file.is_none());
+            let package = owner.start.bind.package_name.clone();
+            let mut acquire = |pid, thread, caller: &str, name: &str, user, expected| {
+                let mut request = Writer::default();
+                let mut objects = Vec::new();
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .handle(&mut objects, thread);
+                request.string(caller).string(name).i32(user).i32(1);
+                let reply = owner.answer(&Call {
+                    node: ACTIVITY_MANAGER_NODE,
+                    code: GET_CONTENT_PROVIDER,
+                    uid: UID,
+                    pid,
+                    security_context: query.security_context,
+                    parcel: &request.bytes,
+                    objects: &objects,
+                });
+                assert_eq!(
+                    i32::from_le_bytes(reply.bytes[..4].try_into().unwrap()),
+                    expected
+                );
+                assert_eq!(reply.offsets.len(), if expected == 0 { 2 } else { 0 });
+                assert_eq!(owner.settings_issued, expected == 0);
+            };
+            acquire(PID + 1, THREAD, &package, "settings", 0, EX_SECURITY);
+            acquire(PID, THREAD + 1, &package, "settings", 0, EX_SECURITY);
+            acquire(PID, THREAD, "dev.other", "settings", 0, EX_SECURITY);
+            acquire(PID, THREAD, &package, "other", 0, EX_UNSUPPORTED_OPERATION);
+            acquire(
+                PID,
+                THREAD,
+                &package,
+                "settings",
+                1,
+                EX_UNSUPPORTED_OPERATION,
+            );
+            for _ in 0..2 {
+                acquire(PID, THREAD, &package, "settings", 0, 0);
+            }
+        }
+        for (uid, pid) in [(UID, PID + 1), (UID + 1, PID), (UID, 0)] {
+            query.uid = uid;
+            query.pid = pid;
+            let refused = owner.answer(&query);
+            assert_eq!(
+                i32::from_le_bytes(refused.bytes[..4].try_into().unwrap()),
+                EX_SECURITY
+            );
+            assert!(refused.file.is_none() && refused.region.is_none());
+        }
+        query.uid = UID;
+        query.pid = PID;
+        let reply = owner.answer(&query);
+        assert_eq!(reply.offsets, [196]);
+        assert!(reply.file.is_some() && matches!(reply.region, Some(SharedRegion::Settings(_))));
+        expected[204..212].copy_from_slice(&reply.bytes[204..212]);
+        assert_eq!(reply.bytes, expected);
+    }
+    owner.start.settings = None;
+    assert_eq!(owner.reply_flags(SETTINGS_NODE, 21), STATUS_CODE);
+}
+
+#[test]
+fn a_hosted_endpoint_is_bound_to_one_visual_app_before_registration() {
+    use crate::android::visual_fixture::VisualFixture;
+    let start = captured_start();
+    let app = VisualFixture::Counter.app();
+    assert!(
+        matches!(start.host_principal(app), Ok(FixturePrincipal::HostedActivity(owner)) if owner == app)
+    );
+    let (socket, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    assert_eq!(
+        start
+            .register(
+                move || {
+                    drop(socket);
+                    panic!("wrong principal")
+                },
+                VisualFixture::Input.app()
+            )
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let mut input = [0u8; 4];
+    assert_eq!(std::io::Read::read(&mut peer, &mut input).unwrap(), 0);
+}
+
+#[test]
+fn an_incomplete_visual_endpoint_never_notifies_the_supervisor() {
+    use crate::android::visual_fixture::VisualFixture;
+    use std::os::unix::net::UnixStream;
+    let app = VisualFixture::Counter.app();
+    let mut start = captured_start();
+    start.bind.services.clear();
+    let deadline = Duration::from_secs(1);
+    let (channel, mut peer) = UnixStream::pair().unwrap();
+    let result = start.serve_visual(
+        move || {
+            drop(channel);
+            panic!("premature connection")
+        },
+        app,
+        deadline,
+        deadline,
+        |_| panic!("not ready"),
+    );
+    assert_eq!(result.err().unwrap().kind(), io::ErrorKind::NotConnected);
+    assert_eq!(std::io::Read::read(&mut peer, &mut [0]).unwrap(), 0);
+
+    for (publication, drain) in [
+        (Duration::ZERO, deadline),
+        (deadline, Duration::ZERO),
+        (deadline, deadline),
+    ] {
+        let mut start = captured_start();
+        start.bind.services.clear();
+        let screen = crate::android::display::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut display = crate::display::private_display(screen).unwrap();
+        start.prepare_windows(app, &mut display, false).unwrap();
+        let (channel, mut peer) = UnixStream::pair().unwrap();
+        // Keep the peer address valid. Interrupt only the reply, after
+        // the endpoint can send its identity and enter the Binder loop.
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        peer.set_read_timeout(Some(deadline)).unwrap();
+        let result = start.serve_visual(
+            || VisualHost::prepare(app, channel, UnixStream::pair()?.0),
+            app,
+            publication,
+            drain,
+            |_| panic!("not ready"),
+        );
+        let error = result.err().unwrap();
+        if publication.is_zero() || drain.is_zero() {
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(std::io::Read::read(&mut peer, &mut [0]).unwrap(), 0);
+        } else {
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof, "{error:?}");
+            let mut pid = [0; 4];
+            std::io::Read::read_exact(&mut peer, &mut pid).unwrap();
+            assert_eq!(u32::from_le_bytes(pid), std::process::id());
+        }
+        assert!(display.windows.take().unwrap().registered.send(()).is_err());
+    }
+}
+
+#[test]
+fn display_offer_is_bound_to_the_reserved_screen_and_its_process() {
+    use crate::android::{
+        display::{DisplayConfiguration, display_manager},
+        visual_fixture::VisualFixture,
+    };
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let mut start = captured_start();
+    start.bind.services.clear();
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, start);
+    assert!(owner.offer_display().is_err());
+    let mut display = crate::display::private_display(screen).unwrap();
+    owner
+        .start
+        .prepare_windows(VisualFixture::Counter.app(), &mut display, false)
+        .unwrap();
+    owner.offer_display().unwrap();
+    assert!(owner.offer_display().is_err());
+    assert_eq!(
+        owner.start.bind.services,
+        [("display".into(), Binder::Local(DISPLAY_NODE))]
+    );
+    let mut request = Writer::default();
+    request.interface(display_manager::DESCRIPTOR).i32(0);
+    let call = Call {
+        node: DISPLAY_NODE,
+        code: 1,
+        pid: PID,
+        uid: UID,
+        security_context: b"",
+        parcel: &request.bytes,
+        objects: &[],
+    };
+    let answer = |owner: &mut ActivityAuthority<'_, Recorder>, c: &Call<'_>| {
+        Reader::new(&owner.answer(c).bytes).i32().unwrap()
+    };
+    assert_eq!(answer(&mut owner, &call), 0);
+    assert_eq!(
+        answer(
+            &mut owner,
+            &Call {
+                pid: PID + 1,
+                ..call
+            }
+        ),
+        EX_SECURITY
+    );
+    assert_eq!(
+        answer(
+            &mut owner,
+            &Call {
+                uid: UID + 1,
+                ..call
+            }
+        ),
+        EX_SECURITY
+    );
+    let node = owner
+        .start
+        .profile
+        .unwrap()
+        .offers()
+        .find_map(|(name, node)| (name == "input").then_some(node))
+        .unwrap();
+    let mut input = Writer::default();
+    input.interface("android.hardware.input.IInputManager");
+    let velocity = Call {
+        node,
+        parcel: &input.bytes,
+        ..call
+    };
+    assert_eq!(answer(&mut owner, &velocity), 0);
+    assert_eq!(
+        answer(
+            &mut owner,
+            &Call {
+                pid: PID + 1,
+                ..velocity
+            }
+        ),
+        EX_SECURITY
+    );
+    assert_eq!(
+        answer(
+            &mut owner,
+            &Call {
+                uid: UID + 1,
+                ..velocity
+            }
+        ),
+        EX_SECURITY
+    );
+    display.revocation().revoke();
+    assert_eq!(answer(&mut owner, &velocity), EX_SECURITY);
+    assert_eq!(answer(&mut owner, &call), EX_SECURITY);
+}
+
+#[test]
+fn user_unlock_query_requires_the_admitted_process_and_a_live_ce_grant() -> io::Result<()> {
+    let (storage, peer) = crate::android::vold::InternalStorage::test_session()?;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    let request = |user| {
+        let mut w = Writer::default();
+        w.interface(USER_MANAGER).i32(user);
+        w.bytes
+    };
+    let bytes = request(0);
+    let call = Call {
+        node: USER_NODE,
+        code: IS_USER_UNLOCKING_OR_UNLOCKED,
+        pid: PID,
+        uid: UID,
+        security_context: b"",
+        parcel: &bytes,
+        objects: &[],
+    };
+    let status = |owner: &mut ActivityAuthority<'_, Recorder>, call: &Call<'_>| {
+        Reader::new(&owner.answer(call).bytes).i32().unwrap()
+    };
+    assert_ne!(status(&mut owner, &call), 0);
+    owner.storage = Some(&storage);
+    assert_eq!(owner.answer(&call).bytes, [0, 0, 0, 0, 1, 0, 0, 0]);
+    for user in [-1, -2, 1, 10] {
+        assert_eq!(
+            status(
+                &mut owner,
+                &Call {
+                    parcel: &request(user),
+                    ..call
+                }
+            ),
+            EX_SECURITY
+        );
+    }
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                uid: UID + 1,
+                ..call
+            }
+        ),
+        EX_SECURITY
+    );
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                pid: PID + 1,
+                ..call
+            }
+        ),
+        EX_SECURITY
+    );
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                parcel: &bytes[..bytes.len() - 4],
+                ..call
+            }
+        ),
+        EX_BAD_PARCELABLE
+    );
+    let mut extra = bytes.clone();
+    extra.extend_from_slice(&[0; 4]);
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                parcel: &extra,
+                ..call
+            }
+        ),
+        EX_BAD_PARCELABLE
+    );
+    assert_eq!(owner.reply_flags(USER_NODE, 88), STATUS_CODE);
+    drop(peer);
+    assert_ne!(status(&mut owner, &call), 0);
+    Ok(())
+}
+
+#[test]
+fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
+    let mut plan = captured_start();
+    let mut provider = ProviderInfo::default();
+    provider.component.application = plan.bind.info.clone();
+    provider.component.process_name = plan.bind.info.process_name.clone();
+    provider.component.item.package_name = plan.bind.info.item.package_name.clone();
+    provider.component.item.name = Some("dev.fixture.Init".into());
+    provider.component.enabled = true;
+    provider.authority = Some("dev.fixture.init".into());
+    plan.bind.provider = Some(Box::new(provider.clone()));
+    let seq = plan.start_seq;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    let request = |caller, token, info: &ProviderInfo| {
+        let mut writer = Writer::default();
+        let mut offsets = Vec::new();
+        writer.interface(ACTIVITY_MANAGER);
+        writer.handle(&mut offsets, caller);
+        writer.i32(1).i32(1);
+        info.write_to(&mut writer);
+        writer.handle(&mut offsets, token);
+        writer
+            .i32(TYPE_BINDER as i32)
+            .i32(0)
+            .i64(0)
+            .i64(0)
+            .i32(0)
+            .i32(1)
+            .i32(0);
+        Parcel::new(writer.bytes, offsets)
+    };
+    let valid = request(THREAD, 12, &provider);
+    let call = Call {
+        node: ACTIVITY_MANAGER_NODE,
+        code: PUBLISH_CONTENT_PROVIDERS,
+        pid: PID,
+        uid: UID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &valid.bytes,
+        objects: &valid.offsets,
+    };
+    let status = |owner: &mut ActivityAuthority<'_, Recorder>, call: &Call<'_>| {
+        Reader::new(&owner.answer(call).bytes).i32().unwrap()
+    };
+    assert_ne!(status(&mut owner, &call), 0);
+    let mut attach = Writer::default();
+    let mut offsets = Vec::new();
+    attach.interface(ACTIVITY_MANAGER);
+    attach.handle(&mut offsets, THREAD);
+    attach.i64(seq);
+    assert_eq!(
+        status(
+            &mut owner,
+            &Call {
+                code: ATTACH_APPLICATION,
+                parcel: &attach.bytes,
+                objects: &offsets,
+                ..call
+            }
+        ),
+        0
+    );
+    let sent = recorder.sent.borrow();
+    let (_, _, parcel) = sent
+        .iter()
+        .find(|(_, code, _)| *code == bind::BIND_APPLICATION)
+        .unwrap();
+    assert_eq!(
+        bind::tests::read(&parcel.bytes).provider.as_deref(),
+        Some(&provider)
+    );
+    drop(sent);
+    let mut finish = Writer::default();
+    finish.interface(ACTIVITY_MANAGER).i64(seq).i64(0);
+    let done = Call {
+        code: FINISH_ATTACH_APPLICATION,
+        parcel: &finish.bytes,
+        objects: &[],
+        ..call
+    };
+    assert_ne!(status(&mut owner, &done), 0);
+    for bad in [
+        Call {
+            uid: UID + 1,
+            ..call
+        },
+        Call {
+            pid: PID + 1,
+            ..call
+        },
+        Call {
+            security_context: b"",
+            ..call
+        },
+        Call {
+            objects: &[],
+            ..call
+        },
+    ] {
+        assert_ne!(status(&mut owner, &bad), 0);
+    }
+    let mut other = provider.clone();
+    other.authority = Some("settings".into());
+    let mut trailing = request(THREAD, 12, &provider);
+    trailing.bytes.push(0);
+    for bad in [
+        request(THREAD + 1, 12, &provider),
+        request(THREAD, THREAD, &provider),
+        request(THREAD, 0, &provider),
+        request(THREAD, 12, &other),
+        trailing,
+    ] {
+        assert_ne!(
+            status(
+                &mut owner,
+                &Call {
+                    parcel: &bad.bytes,
+                    objects: &bad.offsets,
+                    ..call
+                }
+            ),
+            0
+        );
+        assert!(!owner.provider_published);
+    }
+    assert_eq!(status(&mut owner, &call), 0);
+    assert_ne!(status(&mut owner, &call), 0);
+    assert_eq!(recorder.watched.borrow().as_slice(), [THREAD]);
+    assert_eq!(status(&mut owner, &done), 0);
+    assert_ne!(status(&mut owner, &call), 0);
+    owner.died(THREAD.into());
+    assert_ne!(status(&mut owner, &call), 0);
+}
+
+#[test]
+fn removed_primary_storage_is_not_a_path_grant() -> io::Result<()> {
+    let (lease, peer) = crate::android::vold::InternalStorage::test_session()?;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    let package = owner.start.bind.package_name.clone();
+    let list = |user, name: &str, flags| {
+        let mut w = Writer::default();
+        w.interface(storage::DESCRIPTOR)
+            .i32(user)
+            .string(name)
+            .i32(flags);
+        w.bytes
+    };
+    let bytes = list(0, &package, 256);
+    let call = Call {
+        node: MOUNT_NODE,
+        pid: PID,
+        uid: UID,
+        code: storage::GET_VOLUME_LIST,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &bytes,
+        objects: &[],
+    };
+    let status = |owner: &mut ActivityAuthority<'_, Recorder>, call: &Call<'_>| {
+        Reader::new(&owner.answer(call).bytes).i32().unwrap()
+    };
+    assert_eq!(status(&mut owner, &call), EX_SECURITY);
+    owner.thread = Some(THREAD);
+    owner.state = State::Attached;
+    assert_ne!(status(&mut owner, &call), 0);
+    owner.storage = Some(&lease);
+    let reply = owner.answer(&call);
+    assert!(reply.offsets.is_empty() && reply.file.is_none());
+    let mut r = Reader::new(&reply.bytes);
+    assert_eq!([r.i32()?, r.i32()?, r.i32()?], [0, 1, 1]);
+    for field in ["stub_primary", "/sdcard", "/sdcard", "Unknown"] {
+        assert_eq!(r.string8()?.as_deref(), Some(field));
+    }
+    assert_eq!(
+        [r.i32()?, r.i32()?, r.i32()?, r.i32()?, r.i32()?],
+        [1, 0, 1, 0, 0]
+    );
+    assert_eq!(r.i64()?, 0);
+    assert_eq!(r.string()?, "android.os.UserHandle");
+    assert_eq!([r.i32()?, r.i32()?], [0, 0]);
+    assert_eq!(r.string8()?, None);
+    assert_eq!(r.string8()?.as_deref(), Some("removed"));
+    assert!(r.is_empty());
+    for bad in [
+        Call {
+            uid: UID + 1,
+            ..call
+        },
+        Call {
+            pid: PID + 1,
+            ..call
+        },
+        Call {
+            objects: &[0],
+            ..call
+        },
+        Call {
+            security_context: b"",
+            ..call
+        },
+    ] {
+        assert_eq!(status(&mut owner, &bad), EX_SECURITY);
+    }
+    for parcel in [
+        list(1, &package, 0),
+        list(0, "other", 0),
+        list(0, &package, 0x4000),
+    ] {
+        assert_ne!(
+            status(
+                &mut owner,
+                &Call {
+                    parcel: &parcel,
+                    ..call
+                }
+            ),
+            0
+        );
+    }
+    let mut create = Writer::default();
+    let path = format!("/sdcard/Android/data/{package}/files");
+    create
+        .interface(storage::DESCRIPTOR)
+        .string(&package)
+        .string(&path);
+    let mkdir = Call {
+        code: storage::MKDIRS,
+        parcel: &create.bytes,
+        ..call
+    };
+    let reply = owner.answer(&mkdir);
+    let mut r = Reader::new(&reply.bytes);
+    assert_eq!(r.i32()?, EX_SECURITY);
+    assert_eq!(
+        r.string()?,
+        format!("Invalid mkdirs path: {path} is not a known app path.")
+    );
+    assert_eq!(r.i32()?, 0);
+    assert!(r.is_empty());
+    drop(peer);
+    assert_eq!(status(&mut owner, &call), EX_ILLEGAL_STATE);
+    assert_eq!(status(&mut owner, &mkdir), EX_ILLEGAL_STATE);
+    Ok(())
+}
+
+#[test]
+fn only_the_live_visual_session_can_confirm_pause_and_destruction() {
+    use crate::android::{display::DisplayConfiguration, visual_fixture::VisualFixture};
+    let mut start = captured_start();
+    start.bind.services.clear();
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let mut display = crate::display::private_display(screen).unwrap();
+    start
+        .prepare_windows(VisualFixture::Counter.app(), &mut display, false)
+        .unwrap();
+    let app = Recorder::default();
+    let mut owner = ActivityAuthority::new(&app, start);
+    owner.thread = Some(THREAD);
+    owner.state = State::Pausing;
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface(CLIENT_CONTROLLER);
+    push_binder(&mut w, &mut offsets, ACTIVITY_TOKEN);
+    let pause = Call {
+        node: CONTROLLER_NODE,
+        code: ACTIVITY_PAUSED,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &offsets,
+    };
+    for invalid in [
+        Call {
+            security_context: b"",
+            ..pause
+        },
+        Call {
+            objects: &[0, offsets[0]],
+            ..pause
+        },
+        Call { pid: 0, ..pause },
+    ] {
+        assert_ne!(owner.answer(&invalid).bytes, [0; 4]);
+        assert_eq!(owner.state, State::Pausing);
+        assert!(app.sent.borrow().is_empty());
+    }
+    assert_eq!(owner.answer(&pause).bytes, [0; 4]);
+    let destroyed = Call {
+        pid: 0,
+        code: ACTIVITY_DESTROYED,
+        ..pause
+    };
+    for invalid in [
+        Call {
+            security_context: b"",
+            ..destroyed
+        },
+        Call {
+            security_context: b"u:r:system_server:s0\0",
+            ..destroyed
+        },
+        Call {
+            pid: PID,
+            ..destroyed
+        },
+        Call {
+            uid: UID + 1,
+            ..destroyed
+        },
+    ] {
+        owner.oneway(&invalid);
+        assert_eq!(owner.state, State::Destroying);
+        assert_eq!(owner.thread, Some(THREAD));
+    }
+    display.revocation().revoke();
+    owner.oneway(&destroyed);
+    assert_eq!(owner.state, State::Destroying);
+    assert!(owner.drained().is_err());
+}
+
+#[test]
+fn activity_transfer_cannot_outlive_the_old_token_or_skip_finish() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Pausing;
+    owner.thread = Some(THREAD);
+    owner.handoff = handoff::Handoff::Requested {
+        launch: Box::new(owner.start.launch.clone()),
+        finishing: false,
+    };
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface(CLIENT_CONTROLLER);
+    push_binder(&mut w, &mut offsets, ACTIVITY_TOKEN);
+    let call = Call {
+        node: CONTROLLER_NODE,
+        code: ACTIVITY_PAUSED,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &offsets,
+    };
+    let rejected = |answer: Parcel| assert_ne!(Reader::new(&answer.bytes).i32().unwrap(), 0);
+    rejected(owner.answer(&Call {
+        pid: PID + 1,
+        ..call
+    }));
+    assert_eq!(owner.state, State::Pausing);
+    rejected(owner.answer(&call));
+    assert_eq!(owner.state, State::Lost);
+    assert!(recorder.sent.borrow().is_empty());
+    assert!(owner.drained().is_err());
+}
+
+#[test]
+fn private_extras_leave_the_authority_on_launch() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    let mut bundle = Writer::default();
+    crate::android::binder::bundle::write(
+        &mut bundle,
+        vec![("x", crate::android::binder::bundle::Reply::Integer(42))],
+    );
+    let extras =
+        crate::android::binder::bundle::PrivateExtras::read(&mut Reader::new(&bundle.bytes))
+            .unwrap();
+    owner.start.launch.intent.extras = extras.clone();
+    assert!(owner.launch().is_ok());
+    assert!(owner.start.launch.intent.extras.is_none());
+    let sent = recorder.sent.borrow();
+    let parcel = &sent[0].2;
+    let items = transaction::read_schedule(&parcel.bytes).unwrap();
+    let Item::Launch(item) = &items[0] else {
+        panic!()
+    };
+    assert_eq!(item.intent.extras, extras);
+}
+
+fn calculator_plan() -> Start {
+    let path = std::env::var_os("AETHER_LIST_APK").unwrap();
+    let manifest = crate::android::package::inspect_file(std::path::Path::new(&path))
+        .unwrap()
+        .manifest;
+    let mut plan = captured_start();
+    let installed = &mut plan.packages.as_mut().unwrap().packages[0];
+    installed.state.code_path = app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
+    plan.bind.info = app_info::application_info(&manifest, &installed.state, 0, 42).unwrap();
+    plan.bind.package_name = manifest.package.clone();
+    plan.launch = initial_launch(
+        &manifest,
+        &plan.bind,
+        1,
+        false,
+        true,
+        plan.launch.override_config,
+        plan.launch.window,
+    )
+    .unwrap();
+    installed.manifest = manifest;
+    plan
+}
+
+#[test]
+#[ignore = "requires the installed Calculator manifest"]
+fn private_extras_visit_only_the_same_app_after_draw() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    let package = owner.start.bind.package_name.clone();
+    for class in [
+        "org.fossify.math.activities.SettingsActivity",
+        "org.fossify.commons.activities.AboutActivity",
+    ] {
+        let mut offsets = Vec::new();
+        let mut w = Writer::default();
+        w.interface(ACTIVITY_TASK_MANAGER);
+        w.handle(&mut offsets, THREAD);
+        w.string(&package).i32(-1).i32(1);
+        let start = w.bytes.len();
+        Intent {
+            component: Some((package.clone(), class.into())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.bytes.truncate(w.bytes.len() - 8);
+        let at = w.bytes.len();
+        w.i32(32)
+            .i32(0x4c444e42)
+            .i32(1)
+            .string("a")
+            .i32(11)
+            .i32(12)
+            .i32(1)
+            .i32(1)
+            .i32(42)
+            .i32(0)
+            .i32(-1);
+        push_binder(&mut w, &mut offsets, ACTIVITY_TOKEN);
+        w.i32(-1).i32(-1).i32(0).i32(0).i32(0);
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &offsets,
+        };
+        let resolve = |owner: &ActivityAuthority<'_, Recorder>, call: &Call<'_>| {
+            let mut request = Reader::with_objects(call.parcel, call.objects);
+            request.interface(ACTIVITY_TASK_MANAGER).unwrap();
+            owner.private_launch(call, &mut request)
+        };
+        owner.window_drawn = false;
+        assert!(resolve(&owner, &call).is_err());
+        owner.window_drawn = true;
+        let projected = resolve(&owner, &call)
+            .unwrap_or_else(|Refusal::Exception(code, reason)| panic!("{class}: {code} {reason}"));
+        let mut delivered = Writer::default();
+        projected.intent.write(&mut delivered);
+        assert_eq!(delivered.bytes, w.bytes[start..at + 44]);
+        let nested = [offsets[0], at as u64 + 12, offsets[1]];
+        assert!(
+            resolve(
+                &owner,
+                &Call {
+                    objects: &nested,
+                    ..call
+                }
+            )
+            .is_err()
+        );
+        let mut grant = w.bytes.clone();
+        grant[start + 16] = 1;
+        assert!(
+            resolve(
+                &owner,
+                &Call {
+                    parcel: &grant,
+                    ..call
+                }
+            )
+            .is_err()
+        );
+        let mut large = w.bytes.clone();
+        let pad = (crate::android::binder::MAX_PARCEL - large.len()) & !3;
+        large.splice(at + 40..at + 40, vec![0; pad]);
+        large[at..at + 4].copy_from_slice(&(32 + pad as i32).to_le_bytes());
+        let shifted = [offsets[0], offsets[1] + pad as u64];
+        assert!(
+            resolve(
+                &owner,
+                &Call {
+                    parcel: &large,
+                    objects: &shifted,
+                    ..call
+                }
+            )
+            .is_err()
+        );
+        assert!(recorder.sent.borrow().is_empty() && owner.window_drawn);
+    }
+}
+
+#[test]
+#[ignore = "requires the installed Calculator manifest"]
+fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    let package = owner.start.bind.package_name.clone();
+    let open = |owner: &mut ActivityAuthority<'_, Recorder>, token, class: &str| {
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(ACTIVITY_TASK_MANAGER);
+        w.handle(&mut objects, THREAD);
+        w.string(&package).i32(-1).i32(1);
+        Intent {
+            component: Some((package.clone(), class.to_owned())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.i32(-1);
+        push_binder(&mut w, &mut objects, token);
+        w.i32(-1).i32(-1).i32(0).i32(0).i32(0);
+        owner
+            .answer(&Call {
+                node: ACTIVITY_TASK_MANAGER_NODE,
+                code: START_ACTIVITY,
+                uid: UID,
+                pid: PID,
+                security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+                parcel: &w.bytes,
+                objects: &objects,
+            })
+            .bytes
+            .clone()
+    };
+    let draw = |owner: &mut ActivityAuthority<'_, Recorder>, node| {
+        owner.oneway(&Call {
+            node,
+            code: WINDOW_DRAWN,
+            uid: 1000,
+            pid: 0,
+            security_context: b"u:r:surfaceflinger:s0\0",
+            parcel: &PID.to_le_bytes(),
+            objects: &[],
+        });
+    };
+    let splash = ACTIVITY_TOKEN;
+    let main = handoff::NEXT;
+    assert_eq!(
+        open(
+            &mut owner,
+            splash,
+            "org.fossify.math.activities.MainActivity"
+        ),
+        [0; 8]
+    );
+    assert_eq!(control(&mut owner, FINISH_ACTIVITY, splash, &[0, 0, 0]), 0);
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, splash, &[]), 0);
+    control(&mut owner, ACTIVITY_RESUMED, main, &[0]);
+    control(&mut owner, ACTIVITY_DESTROYED, splash, &[]);
+    assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+    assert_eq!(owner.state, State::Resumed);
+    draw(&mut owner, main);
+    assert!(owner.window_drawn);
+    let original = owner.start.launch.clone();
+    let mut retired = vec![splash];
+    let mut expected_transfers = vec![(WindowChange::Replace, splash, main)];
+    for (index, class) in [
+        "org.fossify.math.activities.SettingsActivity",
+        "org.fossify.commons.activities.AboutActivity",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(open(&mut owner, main, class), [0; 8]);
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, main, &[]), 0);
+        let child = owner.handoff.node();
+        assert_eq!(child, main + 4 * (index as u64 + 1));
+        assert_eq!(
+            owner.start.launch.info.component.item.name.as_deref(),
+            Some(class)
+        );
+        expected_transfers.push((WindowChange::Push, main, child));
+        let sent = recorder.sent.borrow().len();
+        for &old in &retired {
+            assert_eq!(
+                control(&mut owner, FINISH_ACTIVITY, old, &[0, 0, 0]),
+                EX_SECURITY
+            );
+            assert_eq!(control(&mut owner, ACTIVITY_PAUSED, old, &[]), EX_SECURITY);
+            control(&mut owner, ACTIVITY_RESUMED, old, &[0]);
+            control(&mut owner, ACTIVITY_STOPPED, old, &[0, 0, 0]);
+            control(&mut owner, ACTIVITY_DESTROYED, old, &[]);
+            draw(&mut owner, old);
+        }
+        assert!(!owner.window_drawn);
+        assert_eq!(recorder.sent.borrow().len(), sent);
+        assert_eq!(owner.handoff.node(), child);
+        draw(&mut owner, child);
+        assert!(owner.window_drawn);
+        assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        control(&mut owner, ACTIVITY_STOPPED, main, &[0, 0, 0]);
+        assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        let sent = recorder.sent.borrow().len();
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+        expected_transfers.push((WindowChange::Pop, child, main));
+        let (resume, offsets) = transaction::schedule(&[Item::Resume {
+            token: Token::Node(main),
+            proc_state: -1,
+            update_proc_state: false,
+            forward: false,
+            send_compat_fake_focus: false,
+        }]);
+        {
+            let sent = recorder.sent.borrow();
+            assert_eq!(sent[sent.len() - 2].1, transaction::SCHEDULE_TRANSACTION);
+            assert_eq!(sent[sent.len() - 2].2.bytes, resume);
+            assert_eq!(sent[sent.len() - 2].2.offsets, offsets);
+        }
+        assert_eq!(recorder.sent.borrow().len(), sent + 2);
+        control(&mut owner, ACTIVITY_RESUMED, main, &[0]);
+        let sent = recorder.sent.borrow().len();
+        for &old in &retired {
+            control(&mut owner, ACTIVITY_DESTROYED, old, &[]);
+        }
+        draw(&mut owner, child);
+        assert!(!owner.window_drawn);
+        assert_eq!(recorder.sent.borrow().len(), sent);
+        assert!(matches!(owner.handoff, handoff::Handoff::Restoring { .. }));
+        control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+        assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+        assert_eq!(owner.start.launch, original);
+        assert_eq!(owner.handoff.node(), main);
+        assert_eq!(owner.state, State::Resumed);
+        draw(&mut owner, main);
+        assert!(owner.window_drawn);
+        retired.push(child);
+    }
+    assert_eq!(*recorder.transfers.borrow(), expected_transfers);
+}
+
+#[test]
+#[ignore = "requires the G12.4am picker reference and installed Calculator"]
+fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
+    let path = std::env::var_os("AETHER_PICKER_REFERENCE").expect("picker capture");
+    let raw = std::fs::read(path).unwrap();
+    let trace = String::from_utf8_lossy(&raw);
+    let row = |id: &str| {
+        let line = trace
+            .lines()
+            .find(|s| {
+                s.starts_with("binder-capture ")
+                    && field(s, "id") == Some(id)
+                    && field(s, "dir") == Some("request")
+            })
+            .unwrap();
+        (hex(field(line, "hex").unwrap()), objects(line))
+    };
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    let resolve = |owner: &ActivityAuthority<'_, Recorder>, id: &str, token| {
+        let (original, objects) = row(id);
+        let bytes = received_for(&original, &objects, token);
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &bytes,
+            objects: &objects,
+        };
+        let mut request = Reader::with_objects(&bytes, &objects);
+        request.interface(ACTIVITY_TASK_MANAGER).unwrap();
+        owner.private_launch(&call, &mut request)
+    };
+    owner.start.launch = *resolve(&owner, "14", ACTIVITY_TOKEN).ok().unwrap();
+    owner.handoff = handoff::Handoff::Complete;
+    owner.window_drawn = true;
+    assert!(resolve(&owner, "37", ACTIVITY_TOKEN).is_err());
+    let projection = resolve(&owner, "37", handoff::NEXT)
+        .ok()
+        .expect("private destination");
+    let reference = transaction::read_schedule(&row("42").0).unwrap();
+    let Item::Launch(expected) = &reference[0] else {
+        panic!()
+    };
+    assert_eq!(projection.intent, expected.intent);
+    let mut info = expected.info.clone();
+    info.component.application = projection.info.component.application.clone();
+    assert_eq!(projection.info, info);
+    assert_eq!(projection.referrer, expected.referrer);
+    assert_eq!(projection.proc_state, expected.proc_state);
+    assert_eq!(owner.state, State::Resumed);
+    assert!(owner.window_drawn && recorder.sent.borrow().is_empty());
+    let (request, objects) = row("37");
+    let bytes = received_for(&request, &objects, handoff::NEXT);
+    let start = Call {
+        node: ACTIVITY_TASK_MANAGER_NODE,
+        code: START_ACTIVITY,
+        pid: PID,
+        uid: UID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &bytes,
+        objects: &objects,
+    };
+    assert_eq!(owner.answer(&start).bytes, [0; 8]);
+    assert_eq!(owner.state, State::Pausing);
+    assert_eq!(
+        transaction::read_schedule(&recorder.sent.borrow()[0].2.bytes).unwrap(),
+        transaction::read_schedule(&row("38").0).unwrap()
+    );
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, handoff::NEXT, &[]), 0);
+    let child = owner.handoff.node();
+    assert_eq!(child, handoff::NEXT + 4);
+    assert_eq!(owner.start.launch.intent, projection.intent);
+    assert_eq!(owner.start.launch.info, projection.info);
+    assert_eq!(
+        recorder.transfers.borrow().as_slice(),
+        &[(WindowChange::Push, handoff::NEXT, child)]
+    );
+    owner.window_drawn(PID);
+    control(&mut owner, ACTIVITY_STOPPED, handoff::NEXT, &[1, 0, 0, 0]);
+    assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+    control(&mut owner, ACTIVITY_RESUMED, handoff::NEXT, &[0]);
+    control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+    owner.window_drawn(PID);
+    assert_eq!(owner.handoff.node(), handoff::NEXT);
+    assert_eq!(owner.answer(&start).bytes, [0; 8]);
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, handoff::NEXT, &[]), 0);
+    assert_ne!(child, owner.handoff.node());
+    assert_ne!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+}
+
+#[test]
+#[ignore = "requires the G12.4ad Binder reference and installed Calculator"]
+fn calculator_handoff_uses_original_requests_and_separate_tokens() {
+    let trace =
+        std::fs::read_to_string(std::env::var_os("AETHER_HANDOFF_REFERENCE").unwrap()).unwrap();
+    let row = |id: u32| {
+        let line = trace
+            .lines()
+            .find(|s| {
+                s.starts_with("binder-capture ")
+                    && field(s, "id") == Some(id.to_string().as_str())
+                    && field(s, "dir") == Some("request")
+            })
+            .unwrap();
+        (hex(field(line, "hex").unwrap()), objects(line))
+    };
+    let plan = calculator_plan();
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let request = |id, token| {
+        let (bytes, objects) = row(id);
+        Parcel::new(received_for(&bytes, &objects, token), objects)
+    };
+    let start = request(14, ACTIVITY_TOKEN);
+    let call = Call {
+        node: ACTIVITY_TASK_MANAGER_NODE,
+        code: START_ACTIVITY,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &start.bytes,
+        objects: &start.offsets,
+    };
+    let rejected = |answer: Parcel| assert_ne!(Reader::new(&answer.bytes).i32().unwrap(), 0);
+    let wrong = request(14, handoff::NEXT);
+    let mut trailing = start.bytes.clone();
+    trailing.extend_from_slice(&0i32.to_le_bytes());
+    rejected(owner.answer(&Call {
+        parcel: &trailing,
+        ..call
+    }));
+    for invalid in [
+        Call {
+            objects: &[],
+            ..call
+        },
+        Call {
+            security_context: b"",
+            ..call
+        },
+        Call {
+            uid: UID + 1,
+            ..call
+        },
+        Call {
+            parcel: &wrong.bytes,
+            ..call
+        },
+    ] {
+        rejected(owner.answer(&invalid));
+    }
+    owner.thread = Some(THREAD + 1);
+    rejected(owner.answer(&call));
+    owner.thread = Some(THREAD);
+    assert!(recorder.sent.borrow().is_empty());
+    assert_eq!(owner.answer(&call).bytes, [0; 8]);
+    rejected(owner.answer(&call));
+    assert_eq!(owner.state, State::Pausing);
+    for (id, code, token, oneway) in [
+        (16, FINISH_ACTIVITY, ACTIVITY_TOKEN, false),
+        (17, ACTIVITY_RESUMED, ACTIVITY_TOKEN, true),
+        (18, ACTIVITY_TOP_RESUMED_STATE_LOST, ACTIVITY_TOKEN, false),
+        (19, ACTIVITY_PAUSED, ACTIVITY_TOKEN, false),
+        (28, ACTIVITY_RESUMED, handoff::NEXT, true),
+        (30, ACTIVITY_DESTROYED, ACTIVITY_TOKEN, true),
+    ] {
+        let parcel = request(id, token);
+        let action = Call {
+            node: CONTROLLER_NODE,
+            code,
+            pid: if oneway { 0 } else { PID },
+            parcel: &parcel.bytes,
+            objects: &parcel.offsets,
+            ..call
+        };
+        if oneway {
+            owner.oneway(&action);
+        } else {
+            let answer = owner.answer(&action);
+            assert_eq!(
+                answer.bytes,
+                if id == 16 {
+                    [0i32, 1]
+                        .into_iter()
+                        .flat_map(i32::to_le_bytes)
+                        .collect::<Vec<_>>()
+                } else {
+                    vec![0; 4]
+                }
+            );
+            if id == 16 {
+                rejected(owner.answer(&action));
+            }
+        }
+    }
+    assert_eq!(owner.state, State::Resumed);
+    assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+    let sent = recorder.sent.borrow();
+    assert_eq!(sent.len(), 4);
+    for (i, id) in [15, 20, 21, 29].into_iter().enumerate() {
+        let actual = transaction::read_schedule(&sent[i].2.bytes).unwrap();
+        let reference = transaction::read_schedule(&row(id).0).unwrap();
+        if id == 20 {
+            let (Item::Launch(a), Item::Launch(b)) = (&actual[0], &reference[0]) else {
+                panic!()
+            };
+            assert_eq!(a.intent, b.intent);
+            // The reference install uses another randomized code path and clock.
+            // Compare the Activity projection with the same embedded app.
+            let mut expected = b.info.clone();
+            expected.component.application = a.info.component.application.clone();
+            assert_eq!(a.info, expected);
+            assert_eq!(a.referrer, b.referrer);
+            assert_eq!(a.proc_state, b.proc_state);
+            assert_eq!(actual[1..], reference[1..]);
+        } else {
+            assert_eq!(actual, reference);
+        }
+    }
+    drop(sent);
+    owner.finish().unwrap();
+    let old = request(19, ACTIVITY_TOKEN);
+    rejected(owner.answer(&Call {
+        node: CONTROLLER_NODE,
+        code: ACTIVITY_PAUSED,
+        parcel: &old.bytes,
+        objects: &old.offsets,
+        ..call
+    }));
+    let paused = request(19, handoff::NEXT);
+    assert_eq!(
+        owner
+            .answer(&Call {
+                node: CONTROLLER_NODE,
+                code: ACTIVITY_PAUSED,
+                parcel: &paused.bytes,
+                objects: &paused.offsets,
+                ..call
+            })
+            .bytes,
+        [0; 4]
+    );
+    for token in [ACTIVITY_TOKEN, handoff::NEXT] {
+        let gone = request(30, token);
+        owner.oneway(&Call {
+            node: CONTROLLER_NODE,
+            pid: 0,
+            code: ACTIVITY_DESTROYED,
+            parcel: &gone.bytes,
+            objects: &gone.offsets,
+            ..call
+        });
+        assert_eq!(owner.state == State::Destroyed, token == handoff::NEXT);
+    }
+    assert!(owner.drained().is_ok());
+}
+
+#[test]
+fn one_way_notifications_require_the_private_sender_not_a_synchronous_pid() {
+    let app = Recorder::default();
+    let mut owner = ActivityAuthority::new(&app, captured_start());
+    owner.state = State::Resumed;
+    let request = Call {
+        node: facades::VOICE_INTERACTION_NODE,
+        pid: 0,
+        uid: UID,
+        code: 51,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &[],
+        objects: &[],
+    };
+    assert!(owner.session_notification(&request));
+    assert!(!owner.session_client(&request));
+    assert!(!owner.session_notification(&Call {
+        pid: PID,
+        ..request
+    }));
+    assert!(!owner.session_notification(&Call {
+        uid: UID + 1,
+        ..request
+    }));
+    assert!(!owner.session_notification(&Call {
+        security_context: b"",
+        ..request
+    }));
+    owner.state = State::Destroyed;
+    assert!(!owner.session_notification(&request));
+}
+
+#[test]
+fn additional_launch_requires_session_identity_before_lifecycle_policy() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    owner.window_drawn = true;
+    let mut args = Writer::default();
+    args.interface(ACTIVITY_TASK_MANAGER);
+    let call = Call {
+        node: ACTIVITY_TASK_MANAGER_NODE,
+        code: START_ACTIVITY,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &args.bytes,
+        objects: &[],
+    };
+    let status = |p: Parcel| Reader::new(&p.bytes).i32().unwrap();
+    assert_eq!(
+        status(owner.answer(&Call {
+            security_context: b"",
+            ..call
+        })),
+        EX_SECURITY
+    );
+    assert_eq!(
+        status(owner.answer(&Call {
+            pid: PID + 1,
+            ..call
+        })),
+        EX_SECURITY
+    );
+    // After first draw a valid session can request a visit. An empty
+    // request is malformed, and an occupied slot still rejects the visit.
+    assert_eq!(status(owner.answer(&call)), EX_BAD_PARCELABLE);
+    owner.handoff = handoff::Handoff::Retiring;
+    assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
+    owner.window_drawn = false;
+    owner.handoff = handoff::Handoff::Complete;
+    assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
+    assert_eq!(owner.state, State::Resumed);
+    assert!(recorder.sent.borrow().is_empty());
+}
+
+fn control(owner: &mut ActivityAuthority<'_, Recorder>, code: u32, node: u64, tail: &[i32]) -> i32 {
+    let mut request = Writer::default();
+    let mut objects = Vec::new();
+    request.interface(CLIENT_CONTROLLER);
+    push_binder(&mut request, &mut objects, node);
+    for &n in tail {
+        request.i32(n);
+    }
+    let sync = matches!(code, ACTIVITY_PAUSED | FINISH_ACTIVITY);
+    let call = Call {
+        node: CONTROLLER_NODE,
+        pid: if sync { PID } else { 0 },
+        uid: UID,
+        code,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &request.bytes,
+        objects: &objects,
+    };
+    if sync {
+        Reader::new(&owner.answer(&call).bytes).i32().unwrap()
+    } else {
+        owner.oneway(&call);
+        0
+    }
+}
+
+#[test]
+fn a_visit_waits_for_stop_and_resumes_the_live_instance_without_relaunching_it() {
+    let parent = ACTIVITY_TOKEN;
+    let child = handoff::NEXT + 4;
+    for (close, fail) in [(false, false), (true, false), (false, true)] {
+        let recorder = Recorder {
+            reject_change: fail,
+            ..Default::default()
+        };
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Pausing;
+        owner.window_drawn = true;
+        let mut launch = owner.start.launch.clone();
+        let ident = launch.ident;
+        launch.ident += 1;
+        owner.handoff = handoff::Handoff::Pushing {
+            parent,
+            child,
+            launch: Box::new(launch),
+        };
+        let result = control(&mut owner, ACTIVITY_PAUSED, parent, &[]);
+        if fail {
+            assert_eq!(result, EX_ILLEGAL_STATE);
+            assert_eq!(owner.state, State::Lost);
+            assert!(recorder.sent.borrow().is_empty());
+            continue;
+        }
+        assert_eq!(result, 0);
+        assert!(!owner.window_drawn);
+        assert_eq!(owner.start.launch.ident, ident + 1);
+        control(&mut owner, ACTIVITY_STOPPED, parent, &[0, 0, 0]);
+        owner.window_drawn(PID);
+        owner.window_drawn(PID);
+        let schedules = || {
+            recorder
+                .sent
+                .borrow()
+                .iter()
+                .filter(|(_, code, _)| *code == transaction::SCHEDULE_TRANSACTION)
+                .map(|(_, _, p)| transaction::read_schedule(&p.bytes).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(schedules().len(), 3);
+        assert!(matches!(schedules()[2].as_slice(), [Item::Stop { .. }]));
+        for (token, tail) in [
+            (child, &[0, 0, 0][..]),
+            (parent, &[1, 8, 0, 0, 0]),
+            (parent, &[0, 1, 0]),
+            (parent, &[0, 0, 0, 0]),
+            (parent, &[1, 4, 0x4c444e42, 10, 0, 0]),
+        ] {
+            control(&mut owner, ACTIVITY_STOPPED, token, tail);
+            assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        }
+        control(&mut owner, ACTIVITY_STOPPED, parent, &[1, 0, 0, 0]);
+        if close {
+            owner.finish().unwrap();
+            assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+            control(&mut owner, ACTIVITY_DESTROYED, parent, &[]);
+            assert_eq!(owner.state, State::Destroying);
+            control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+            assert_eq!(owner.state, State::Destroying);
+            control(&mut owner, ACTIVITY_DESTROYED, parent, &[]);
+            assert_eq!(owner.state, State::Destroyed);
+            assert_eq!(recorder.transfers.borrow().len(), 1);
+            continue;
+        }
+        assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+        assert_eq!(owner.start.launch.ident, ident);
+        assert_eq!(owner.handoff.node(), parent);
+        assert_eq!(
+            recorder.transfers.borrow()[1],
+            (WindowChange::Pop, child, parent)
+        );
+        assert!(matches!(
+            schedules()[4].as_slice(),
+            [Item::Resume { forward: false, .. }]
+        ));
+        control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+        assert_eq!(schedules().len(), 6);
+        control(&mut owner, ACTIVITY_RESUMED, parent, &[0]);
+        control(&mut owner, ACTIVITY_RESUMED, parent, &[0]);
+        assert_eq!(schedules().len(), 7);
+        assert!(matches!(
+            schedules()[6].as_slice(),
+            [Item::Destroy { finished: true, .. }]
+        ));
+        control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
+        assert!(matches!(owner.handoff, handoff::Handoff::Initial));
+        assert_eq!(owner.state, State::Resumed);
+    }
+}

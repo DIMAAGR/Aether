@@ -1,33 +1,107 @@
 //! Hosted visual worker. The binary, code, sequence and private data roots
 //! are bound by the caller before either of the process endpoints is used.
 use super::{
-    binder_domain::{log, stream},
+    binder_domain::{child_sample, log, stream},
     binder_policy::Running,
     *,
 };
-use crate::platforms::unix_rights;
+use crate::android::{
+    activity::{
+        authority::{FinishRequest, Start, VisualHost, WindowReservation, initial_launch},
+        bind::BindApplication,
+        configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
+        transaction::LaunchActivity,
+    },
+    display::{DisplayConfiguration, PrivateDisplay},
+    package::{
+        authority::PackageAuthority,
+        parcel_info::{ApplicationInfo, ProviderInfo},
+        system_config::CompatChanges,
+    },
+    permissions::Permissions,
+    settings::SettingsAuthority,
+};
+use crate::platforms::{confinement, unix_rights};
 use std::os::{
     fd::{AsFd, OwnedFd},
     unix::{ffi::OsStrExt, process::ExitStatusExt},
 };
 
-pub(super) struct Worker {
-    child: Running,
-    control: UnixStream,
-    interactive: bool,
+/// The worker applies this profile to itself before loading the linker.
+pub(super) const CONFINEMENT: &str = "AETHER_HOST_CONFINEMENT";
+
+pub(super) const WAIT_FOR_ACTIVITY: &str = "AETHER_HOST_WAIT_FOR_ACTIVITY";
+const RUN_ACTIVITY: u8 = b'R';
+
+// One byte on the existing private stdin pipe, before the linker. Never
+// buffer bytes intended for the guest or give it a second control channel.
+pub(super) fn wait_for_activity(mut input: impl Read) -> io::Result<()> {
+    let mut command = [0];
+    input.read_exact(&mut command)?;
+    if command != [RUN_ACTIVITY] {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
 }
 
-impl Worker {
-    pub(super) fn start(
-        channel: &mut UnixStream,
-        host: &visual_request::Hosted<'_>,
-        store: &Path,
-        installed: &File,
-        app: VisualFixture,
-        sequence: u64,
-        interactive: bool,
-    ) -> io::Result<Self> {
-        let logs = host.logs;
+/// What every hosted worker of a session may read (ADR 079): verified
+/// artifacts and this session's logs. Other sessions, other environments,
+/// suite logs and external APK copies are denied. Memory backings use the
+/// exclusive temporary prefix. Nothing else is writable.
+pub(super) fn hosted_base(root: &Path, logs: &Path) -> io::Result<confinement::Profile> {
+    let target = root.join("target").canonicalize()?;
+    let differential = target.join("differential");
+    let mut profile = confinement::Profile::new();
+    profile.read(&target)?;
+    profile.deny_prefix(&differential.join("activity-"))?;
+    profile.deny_prefix(&differential.join("installed-"))?;
+    profile.deny(&differential.join("suites"))?;
+    profile.deny(&differential.join("external"))?;
+    profile.read(&logs.canonicalize()?)?;
+    profile.prefix(&crate::platforms::memory::file::temporary_directory()?.join("aether-vm."))?;
+    Ok(profile)
+}
+
+/// QuickCore grants of one visual worker: the hosted base, and only the
+/// app's own private data directories are writable.
+fn profile(
+    root: &Path,
+    logs: &Path,
+    store: &Path,
+    package: &str,
+) -> io::Result<confinement::Profile> {
+    let mut profile = hosted_base(root, logs)?;
+    let store = store.canonicalize()?;
+    profile.write(&store.join("data/data").join(package))?;
+    profile.write(&store.join("data/user_de/0").join(package))?;
+    Ok(profile)
+}
+
+// The admitted launch inputs are independent of who supplies the endpoints.
+struct WorkerSpec<'a> {
+    logs: &'a Path,
+    store: &'a Path,
+    installed: &'a File,
+    app: AdmittedApp,
+    sequence: u64,
+    counter_text: bool,
+    trace: bool,
+}
+
+impl WorkerSpec<'_> {
+    fn command<T>(
+        self,
+        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream, T)>,
+    ) -> io::Result<(PreparedWorker, T)> {
+        let Self {
+            logs,
+            store,
+            installed,
+            app,
+            sequence,
+            counter_text,
+            trace,
+        } = self;
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let option = |prefix: &str| {
             PROFILE
@@ -47,8 +121,8 @@ impl Worker {
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let binder = stream(channel)?;
-        let egl = stream(channel)?;
+        let profile = profile(root, logs, store, app.package())?;
+        let (binder, egl, owner) = endpoints()?;
         let mut command = Command::new(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, binder.into());
         let gpu = process::inherit_private_fd(&mut command, egl.into());
@@ -85,37 +159,608 @@ impl Worker {
             .env("AETHER_TEST_PROBE_SEQUENCE", sequence.to_string())
             .env("AETHER_TEST_INSTALLED_HASH", app.digest())
             .env("AETHER_TEST_INSTALLED_PATH", guest)
+            .env(CONFINEMENT, profile.text())
             .stdin(Stdio::piped())
             .stdout(log(logs, "activity-probe.stdout")?)
             .stderr(log(logs, "activity-probe.stderr")?);
-        if app == VisualFixture::Counter && host.counter_text {
+        if app.is(VisualFixture::Counter) && counter_text {
             command.env("AETHER_TEST_COUNTER_TEXT", "1");
         }
-        if host.decisions.trace {
+        if trace {
             command.env("AETHER_TEST_ARTIFACT_IO", "1");
         }
+        Ok((
+            PreparedWorker {
+                command,
+                app,
+                sequence,
+            },
+            owner,
+        ))
+    }
+}
+
+/// Inputs owned by the visual session, separate from package metadata.
+pub(super) struct VisualProfile {
+    pub display: DisplayConfiguration,
+    pub inherited_locales: String,
+    pub global_sequence: i32,
+    pub gender: GrammaticalGender,
+    pub device_density: i32,
+    pub activity_sequence: i32,
+    pub ident: i32,
+    pub low_ram: bool,
+    pub night_mode_power_save: bool,
+    pub shell_visible: bool,
+}
+
+/// The worker PID is unknown until spawn. No handles are valid before the
+/// activity endpoint is registered in this session.
+pub(super) struct InitialActivity {
+    facades: crate::android::facades::Profile,
+    packages: PackageAuthority,
+    display: DisplayConfiguration,
+    bind: BindApplication,
+    launch: LaunchActivity,
+    settings: (ProviderInfo, SettingsAuthority),
+    permissions: Permissions,
+}
+
+impl InitialActivity {
+    pub(super) fn prepare(
+        profile: VisualProfile,
+        permissions: Permissions,
+        packages: PackageAuthority,
+        info: ApplicationInfo,
+        changes: CompatChanges,
+        session: regime::SessionSettings,
+    ) -> io::Result<Self> {
+        let uid = u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
+        let [installed] = packages.packages.as_slice() else {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        };
+        let manifest = &installed.manifest;
+        if installed.state.app_id != info.uid || !permissions.installed_for(uid, &manifest.package)
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let regime::SessionSettings {
+            facades,
+            binding,
+            provider: settings,
+        } = session;
+        if profile.global_sequence <= 0 || profile.activity_sequence <= 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // Fresh visual session, no SIM configuration or asset updates.
+        // No unfiltered global configuration crosses into the app.
+        let mut config = Configuration {
+            locales: profile.inherited_locales,
+            seq: profile.global_sequence,
+            font_scale: binding.font_scale,
+            font_weight_adjustment: binding.font_weight_adjustment,
+            grammatical_gender: profile.gender.for_app(
+                info.uid,
+                binding.system_terms_enabled,
+                &permissions,
+            )?,
+            ..Default::default()
+        };
+        config.apply_locales(binding.system_locales.as_deref(), binding.force_rtl)?;
+        config.apply_visual_policy(
+            binding.has_soft_input,
+            binding.ui_mode_type,
+            binding.night_mode,
+            profile.night_mode_power_save,
+        )?;
+        // Same pair and order as ProcessList.startProcessLocked and the
+        // guest clock_gettime paths. Presentation and wall time do not enter.
+        let millis = |clock| {
+            let (seconds, nanos) = process::clock_time(clock)?;
+            regime::clock_millis(seconds, nanos)
+        };
+        let start_uptime_millis = millis(process::Clock::Monotonic)?;
+        let start_elapsed_millis = millis(process::Clock::BootTime)?;
+        let compat = CompatibilityInfo::for_device(profile.device_density, &info, &changes)?;
+        let layout = profile
+            .display
+            .fullscreen(config, profile.activity_sequence)?;
+        let window = layout.window_info();
+        let bind = BindApplication {
+            provider: crate::android::package::app_info::binding_provider(manifest, &info)?,
+            package_name: manifest.package.clone(),
+            info,
+            changes,
+            compat,
+            config: layout.global,
+            services: Vec::new(),
+            core_settings: binding.core,
+            start_uptime_millis,
+            start_elapsed_millis,
+        };
+        let launch = initial_launch(
+            manifest,
+            &bind,
+            profile.ident,
+            profile.low_ram,
+            profile.shell_visible,
+            layout.activity,
+            window,
+        )?;
+        Ok(Self {
+            packages,
+            facades,
+            display: profile.display,
+            bind,
+            launch,
+            settings,
+            permissions,
+        })
+    }
+
+    /// Report only the public projection. Never log user settings values.
+    fn log_plan(&self) {
+        let compat = &self.bind.compat;
+        println!(
+            "quickcore · compatibilidade · densidade do aplicativo {} dpi · escala {}",
+            compat.application_density, compat.application_scale
+        );
+        println!(
+            "quickcore · coreSettings · {} entradas para o vínculo · provedor {}",
+            self.bind.core_settings.len(),
+            self.settings.0.authority.as_deref().unwrap_or_default()
+        );
+        let config = &self.launch.override_config;
+        println!(
+            "quickcore · vínculo e lançamento preparados · {}×{} dp · {} dpi · origem visível={}",
+            config.screen_width_dp,
+            config.screen_height_dp,
+            config.density_dpi,
+            self.launch.referrer.is_some()
+        );
+    }
+
+    fn check_worker(&self, app: AdmittedApp) -> io::Result<()> {
+        Start::check_visual(
+            app,
+            &self.bind,
+            &self.launch,
+            &self.settings.0,
+            &self.permissions,
+        )
+    }
+
+    #[cfg(test)]
+    fn spawn(self, prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
+        self.spawn_observed(prepared, None)
+    }
+    fn spawn_observed(
+        self,
+        mut prepared: PreparedWorker,
+        record: Option<&Record>,
+    ) -> io::Result<(Worker, Start)> {
+        let app = prepared.app;
+        self.check_worker(app)?;
+        if !(1..1 << 63).contains(&prepared.sequence) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        prepared.command.env(WAIT_FOR_ACTIVITY, "1");
+        let mut worker = prepared.spawn_observed(record)?;
+        worker.require_live()?;
+        let mut start = Start::visual(
+            app,
+            worker.child.0.id(),
+            worker.sequence,
+            self.bind,
+            self.launch,
+            self.settings,
+            self.permissions,
+        )?;
+        start.packages = Some(self.packages);
+        start.profile = Some(self.facades);
+        Ok((worker, start))
+    }
+}
+
+// Consumed on spawn. The identity and sequence come from the same spec as
+// the inherited channels and command environment.
+struct PreparedWorker {
+    command: Command,
+    app: AdmittedApp,
+    sequence: u64,
+}
+
+impl PreparedWorker {
+    #[cfg(test)]
+    fn spawn(self) -> io::Result<Worker> {
+        self.spawn_observed(None)
+    }
+    fn spawn_observed(mut self, record: Option<&Record>) -> io::Result<Worker> {
+        let before = record.map(|_| uptime_ns()).transpose()?;
+        let child = self.command.spawn().map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("visual worker {}: {error}", self.app.package()),
+            )
+        })?;
+
+        let child = Running(child);
+        if let (Some(record), Some(before)) = (record, before) {
+            record.spawned(before, child.0.id())?;
+        }
+        Ok(Worker {
+            sequence: self.sequence,
+            child,
+        })
+    }
+}
+
+struct Worker {
+    sequence: u64,
+    child: Running,
+}
+
+impl Worker {
+    fn require_live(&mut self) -> io::Result<()> {
+        if let Some(status) = self.child.0.try_wait()? {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!("visual worker exited: {status}"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn release_activity(&mut self, ready: impl FnOnce(File) -> io::Result<()>) -> io::Result<()> {
+        self.require_live()?;
+        let mut input = self.child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        ready(File::from(input.as_fd().try_clone_to_owned()?))?;
+        input.write_all(&[RUN_ACTIVITY])
+    }
+
+    /// QuickCore owns the child through wait. The reference adapter has
+    /// its own T command and cannot manufacture this drain confirmation.
+    fn stop_after_drain(
+        &mut self,
+        drained: crate::android::activity::authority::DrainedActivity,
+    ) -> io::Result<()> {
+        if !drained.matches(self.child.0.id(), self.sequence) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.child.stop("visual worker")
+    }
+}
+
+/// One installed opening. The lease outlives worker admission. The
+/// supervisor supplies the endpoints only after installd has attested data.
+pub(super) struct DirectLaunch<'a> {
+    pub(super) record: Option<&'a Record>,
+    initial: InitialActivity,
+    code: visual_request::InstalledCode,
+    data: [u64; 2],
+    lease: &'a volume::Lease,
+    owner: [u8; 16],
+}
+
+impl<'a> DirectLaunch<'a> {
+    pub(super) fn new(
+        initial: InitialActivity,
+        code: visual_request::InstalledCode,
+        lease: &'a volume::Lease,
+        owner: [u8; 16],
+        data: [u64; 2],
+    ) -> io::Result<Self> {
+        initial.check_worker(code.app())?;
+        if identity(&lease.root)? != owner {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(Self {
+            record: None,
+            initial,
+            code,
+            data,
+            lease,
+            owner,
+        })
+    }
+
+    pub(super) fn facades(&self) -> crate::android::facades::Profile {
+        self.initial.facades
+    }
+
+    pub(super) fn app(&self) -> AdmittedApp {
+        self.code.app()
+    }
+
+    pub(super) fn log_plan(&self) {
+        self.initial.log_plan();
+    }
+
+    /// The supervisor takes the unique grant before starting the broker.
+    /// This consumes the opening so no second display can be substituted.
+    pub(super) fn reserve(self) -> io::Result<(ReservedLaunch<'a>, PrivateDisplay)> {
+        let mut display = crate::display::private_display(self.initial.display)?;
+        let windows = WindowReservation::reserve(self.code.app(), &mut display)?;
+        Ok((
+            ReservedLaunch {
+                launch: self,
+                windows,
+                receipt: install_receipt::Grant::default(),
+            },
+            display,
+        ))
+    }
+}
+
+pub(super) struct ReservedLaunch<'a> {
+    launch: DirectLaunch<'a>,
+    windows: WindowReservation,
+    receipt: install_receipt::Grant,
+}
+
+/// Direct session endpoints. Only the worker channel goes to the app.
+pub(super) struct OpeningChannels {
+    pub(super) worker: UnixStream,
+    pub(super) allocator: UnixStream,
+    pub(super) activity: UnixStream,
+    pub(super) installd: UnixStream,
+    pub(super) vold: UnixStream,
+}
+
+pub(super) fn start_service(mut command: Command, logs: &Path, name: &str) -> io::Result<Running> {
+    command
+        .stdout(log(logs, &format!("{name}.stdout"))?)
+        .stderr(log(logs, &format!("{name}.stderr"))?);
+    // Drop Command and all parent copies of the inherited endpoints now.
+    Ok(Running(command.spawn()?))
+}
+
+impl ReservedLaunch<'_> {
+    pub(super) fn open(
+        self,
+        store: &Path,
+        logs: &Path,
+        projection: &app_snapshot::Projection,
+        channels: OpeningChannels,
+        trace: bool,
+        egl: impl FnOnce() -> io::Result<UnixStream>,
+    ) -> io::Result<RunningActivity> {
+        let binding = self.launch.lease.binding;
+        let mut installer =
+            start_service(self.installd(store, channels.installd)?, logs, "installd")?;
+        self.start(
+            store,
+            logs,
+            projection,
+            || {
+                let (command, signal) =
+                    binder_domain::internal_vold(store, binding, logs, channels.vold)?;
+                let vold = start_service(command, logs, "vold")?;
+                Ok((channels.activity, signal, vold))
+            },
+            trace,
+            move || {
+                // The last storage inspection has completed, including EOF.
+                // No installer authority follows the guest into its session.
+                installer.stop("installd")?;
+                let allocator = binder_domain::direct::start_allocator(logs, channels.allocator)?;
+                Ok((channels.worker, egl()?, allocator))
+            },
+        )
+    }
+
+    /// Only the worker of this opening receives the producer. The app
+    /// never inherits the volume root or the witness channel.
+    pub(super) fn installd(&self, store: &Path, client: UnixStream) -> io::Result<Command> {
+        self.windows.configuration()?;
+        let launch = &self.launch;
+        let data = launch.lease.data(store)?;
+        launch
+            .code
+            .verify_dispatch_target(store, &launch.lease.root, &launch.owner)?;
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .env_clear()
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["__hosted", "installd"])
+            .stdin(Stdio::null());
+        process::inherit_adapter_endpoint(&mut command, client);
+        let fd = process::inherit_private_fd(&mut command, data.into());
+        command.arg(fd.to_string()).args([
+            crate::android::installd::SESSION_CONTEXTS,
+            "--reopen",
+            "--installed-receipt",
+        ]);
+        process::inherit_adapter_endpoint(&mut command, self.receipt.issue()?);
+        command.arg(launch.code.app().digest());
+        Ok(command)
+    }
+
+    pub(super) fn start(
+        self,
+        store: &Path,
+        logs: &Path,
+        projection: &app_snapshot::Projection,
+        storage_channels: impl FnOnce() -> io::Result<(UnixStream, UnixStream, Running)>,
+        trace: bool,
+        endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream, Running)>,
+    ) -> io::Result<RunningActivity> {
+        let Self {
+            launch,
+            windows,
+            receipt,
+        } = self;
+        windows.configuration()?;
+        let app = launch.code.app();
+        launch.lease.binding.checked(store)?;
+        let witness = receipt.register(&launch.lease.root)?;
+        windows.configuration()?;
+        launch.lease.binding.checked(store)?;
+        launch
+            .code
+            .verify_dispatch_target(store, &launch.lease.root, &launch.owner)?;
+        let (activity, storage, vold) = storage_channels()?;
+        let host = VisualHost::prepare(app, activity, storage)?;
+        windows.configuration()?;
+        launch.lease.binding.checked(store)?;
+        let (command, allocator) = launch.code.admit_direct(
+            store,
+            &launch.lease.root,
+            &launch.owner,
+            launch.data,
+            witness,
+            |installed| {
+                host.check()?;
+                reuse::measure(trace, logs, "app", || {
+                    app_snapshot::create(logs, installed, projection)
+                })?;
+                WorkerSpec {
+                    logs,
+                    store,
+                    installed,
+                    app,
+                    // A single worker per fresh private domain.
+                    sequence: 1,
+                    counter_text: false,
+                    trace,
+                }
+                .command(|| {
+                    windows.configuration()?;
+                    host.check()?;
+                    endpoints()
+                })
+            },
+        )?;
+        launch.lease.binding.checked(store)?;
+        windows.configuration()?;
+        host.check()?;
+        let (worker, mut start) = launch.initial.spawn_observed(command, launch.record)?;
+        // The hosted product currently has no animation disable policy.
+        // Running reaps the child if the compositor disappeared meanwhile.
+        start.bind_windows(windows, false)?;
+        Ok(RunningActivity {
+            worker,
+            start,
+            app,
+            host,
+            vold,
+            allocator,
+        })
+    }
+}
+
+/// Keep the child guard with its one activity until the endpoint drains.
+/// An error drops the guard without acknowledging an orderly shutdown.
+pub(super) struct RunningActivity {
+    worker: Worker,
+    start: Start,
+    app: AdmittedApp,
+    host: VisualHost,
+    vold: Running,
+    allocator: Running,
+}
+
+impl RunningActivity {
+    pub(super) fn serve(
+        self,
+        trace: Option<&Path>,
+        compositor_timeout: Duration,
+        drain_timeout: Duration,
+        ready: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let pid = self.worker.child.0.id();
+        if let Some(logs) = trace {
+            child_sample::activity(logs, "spawn", pid)?;
+        }
+        let mut vold = self.vold;
+        self.worker.serve(
+            self.start,
+            self.app,
+            || Ok(self.host),
+            compositor_timeout,
+            drain_timeout,
+            ready,
+        )?;
+        // serve returns success only after the matching drain and child wait.
+        if let Some(logs) = trace {
+            child_sample::activity(logs, "reaped", pid)?;
+        }
+        let mut allocator = self.allocator;
+        allocator.stop("graphics-allocator").and(vold.stop("vold"))
+    }
+}
+
+impl Worker {
+    fn serve(
+        mut self,
+        start: Start,
+        app: AdmittedApp,
+        connect: impl FnOnce() -> io::Result<VisualHost>,
+        compositor_timeout: Duration,
+        drain_timeout: Duration,
+        ready: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let pid = self.child.0.id();
+        if pid != start.pid || i64::try_from(self.sequence).ok() != Some(start.start_seq) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.require_live()?;
+        let drained =
+            start.serve_visual(connect, app, compositor_timeout, drain_timeout, |finish| {
+                self.release_activity(|input| ready(pid, finish, input))
+            })?;
+        self.stop_after_drain(drained)
+    }
+}
+
+/// Only the managed adapter owns the control protocol and stdin handoff.
+pub(super) struct ManagedWorker {
+    worker: Worker,
+    control: UnixStream,
+    interactive: bool,
+}
+
+impl ManagedWorker {
+    pub(super) fn start(
+        channel: &mut UnixStream,
+        host: &visual_request::Hosted<'_>,
+        store: &Path,
+        installed: &File,
+        app: AdmittedApp,
+        sequence: u64,
+        interactive: bool,
+    ) -> io::Result<Self> {
+        let (command, ()) = WorkerSpec {
+            logs: host.logs,
+            store,
+            installed,
+            app,
+            sequence,
+            counter_text: host.counter_text,
+            trace: host.decisions.trace,
+        }
+        .command(|| Ok((stream(channel)?, stream(channel)?, ())))?;
         let (mut control, client) = UnixStream::pair()?;
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let child = Running(command.spawn()?);
-        drop(command);
+        let worker = command.spawn_observed(host.record)?;
         unix_rights::send_marked_file(channel.as_fd(), &File::from(OwnedFd::from(client)))?;
-        control.write_all(&child.0.id().to_le_bytes())?;
+        control.write_all(&worker.child.0.id().to_le_bytes())?;
         Ok(Self {
-            child,
+            worker,
             control,
             interactive,
         })
     }
 
     pub(super) fn id(&self) -> i32 {
-        self.child.0.id() as i32
+        self.worker.child.0.id() as i32
     }
 
     pub(super) fn supervise(mut self) -> io::Result<()> {
         let mut op = [0];
         loop {
             self.control.read_exact(&mut op)?;
-            let child = &mut self.child.0;
+            let child = &mut self.worker.child.0;
             let status = match op[0] {
                 b'R' if self.interactive => {
                     self.interactive = false;
@@ -136,7 +781,10 @@ impl Worker {
                     .unwrap_or_else(|| -status.signal().unwrap_or(1));
                 self.control.write_all(&code.to_le_bytes())?;
                 if op[0] != b'T' || code != -libc::SIGTERM {
-                    return Err(io::Error::other(format!("visual worker: {status}")));
+                    return Err(io::Error::other(format!(
+                        "visual worker sequence {}: {status}",
+                        self.worker.sequence
+                    )));
                 }
                 return Ok(());
             }
@@ -145,5 +793,487 @@ impl Worker {
             }
             self.control.write_all(&i32::MAX.to_le_bytes())?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sleeper(sequence: u64) -> PreparedWorker {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("15");
+        PreparedWorker {
+            command,
+            sequence,
+            app: VisualFixture::Counter.app(),
+        }
+    }
+
+    #[test]
+    fn binding_uses_one_display_and_the_live_workers_identity() -> io::Result<()> {
+        use crate::android::{activity::authority::captured_start, package::inspection_for_tests};
+        let manifest = inspection_for_tests::counter();
+        let app = VisualFixture::Counter.app();
+        let project = |display, global_sequence, activity_sequence| {
+            let mut permissions = Permissions::default();
+            permissions.install(10009, &manifest, None, || Ok(vec![]))?;
+            let plan = captured_start();
+            let profile = VisualProfile {
+                display,
+                inherited_locales: "en-US".into(),
+                global_sequence,
+                gender: GrammaticalGender {
+                    application: 0,
+                    developer: 0,
+                },
+                device_density: 160,
+                activity_sequence,
+                ident: plan.launch.ident,
+                low_ram: false,
+                night_mode_power_save: false,
+                shell_visible: true,
+            };
+            InitialActivity::prepare(
+                profile,
+                permissions,
+                crate::android::package::authority::captured_packages(),
+                plan.bind.info,
+                plan.bind.changes,
+                regime::SessionSettings {
+                    facades: Default::default(),
+                    binding: crate::android::settings::core_settings::captured_binding(),
+                    provider: plan.settings.unwrap(),
+                },
+            )
+        };
+        let now = |clock| -> io::Result<i64> {
+            let (s, n) = process::clock_time(clock)?;
+            regime::clock_millis(s, n)
+        };
+        let uptime = now(process::Clock::Monotonic)?;
+        let elapsed = now(process::Clock::BootTime)?;
+        let original = DisplayConfiguration::new(1080, 2400, 420)?;
+        let reference = captured_start();
+        assert!(
+            matches!(project(original, 0, 1), Err(e) if e.kind() == io::ErrorKind::InvalidInput)
+        );
+        assert!(
+            matches!(project(original, 1, -1), Err(e) if e.kind() == io::ErrorKind::InvalidInput)
+        );
+        let prepare = |display| {
+            project(
+                display,
+                reference.bind.config.seq,
+                reference.launch.override_config.seq,
+            )
+        };
+        let initial = prepare(original)?;
+        assert_eq!(initial.launch.config, reference.launch.config);
+        assert_eq!(
+            initial.launch.override_config,
+            reference.launch.override_config
+        );
+        assert_eq!(initial.bind.config, reference.bind.config);
+        assert_eq!(initial.bind.config.grammatical_gender, 0);
+        assert_eq!(initial.launch.config.grammatical_gender, 0);
+        assert_eq!(initial.launch.override_config.grammatical_gender, 0);
+        assert_eq!(initial.bind.compat, reference.bind.compat);
+        assert_eq!(initial.launch.window, reference.launch.window);
+        assert_eq!(initial.launch.info, reference.launch.info);
+        assert!(
+            (uptime..=now(process::Clock::Monotonic)?).contains(&initial.bind.start_uptime_millis)
+        );
+        assert!(
+            (elapsed..=now(process::Clock::BootTime)?).contains(&initial.bind.start_elapsed_millis)
+        );
+        // An invalid executable path would produce a spawn error if the check
+        // were delayed until Start::visual had an actual child PID.
+        for change in [
+            (|s: &mut InitialActivity| s.bind.info.uid += 1) as fn(&mut InitialActivity),
+            |s| s.launch.info.component.exported = false,
+            |s| s.launch.info.component.application.target_sdk_version += 1,
+            |s| s.launch.intent.component = None,
+            |s| s.settings.0.authority = None,
+            |s| s.permissions = Permissions::default(),
+        ] {
+            let mut invalid = prepare(original)?;
+            change(&mut invalid);
+            let command = PreparedWorker {
+                command: Command::new("/dev/null/app"),
+                ..sleeper(17)
+            };
+            assert!(
+                matches!(invalid.spawn(command), Err(e) if e.kind() == io::ErrorKind::PermissionDenied)
+            );
+        }
+        visual_request::with_installed_code(|store, lease, code| {
+            let owner = [7; 16];
+            private_files::publish(&lease.root, b"identity", &owner, false)?;
+            let (launch, display) =
+                DirectLaunch::new(prepare(original)?, code, lease, owner, [17, 18])?.reserve()?;
+            let (client, _peer) = UnixStream::pair()?;
+            assert!(launch.installd(&store.join("data"), client).is_err());
+            let (client, _peer) = UnixStream::pair()?;
+            let command = launch.installd(store, client)?;
+            let args = command
+                .get_args()
+                .map(|s| s.to_str().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(&args[..2], &["__hosted", "installd"]);
+            assert_eq!(&args[5..7], &["--reopen", "--installed-receipt"]);
+            assert_eq!(args[8], app.digest());
+            let [binder, data, proof] = [2, 3, 7].map(|i| args[i].parse::<i32>().unwrap());
+            assert!(binder != data && binder != proof && data != proof);
+            let (client, _peer) = UnixStream::pair()?;
+            assert!(launch.installd(store, client).is_err());
+            drop(command);
+            assert!(launch.receipt.register(&lease.root).is_err());
+            drop(display);
+            Ok(())
+        })?;
+        for revoke in [false, true] {
+            visual_request::with_installed_code(|store, lease, code| {
+                let owner = [7; 16];
+                private_files::publish(&lease.root, b"identity", &owner, false)?;
+                let launch = DirectLaunch::new(prepare(original)?, code, lease, owner, [17, 18])?;
+                let (launch, display) = launch.reserve()?;
+                assert_eq!(display.view().configuration(), Some(original));
+                let publication = display.windows.as_ref().unwrap();
+                assert_eq!(publication.app, app);
+                if revoke {
+                    display.revocation().revoke();
+                }
+                let data = store.join("data").metadata()?;
+                let mut sender = launch.receipt.issue()?;
+                sender.write_all(b"ICE1")?;
+                sender.write_all(&data.dev().to_le_bytes())?;
+                sender.write_all(&data.ino().to_le_bytes())?;
+                drop(sender);
+                let mut prepared = false;
+                // Only the installed code exists. No CE/DE directories,
+                // projection files or channels may be created by this attempt.
+                let paths = include_str!(
+                    "../../../../tests/differential/activity-system-server-classpath.lock"
+                );
+                let manifest = paths
+                    .lines()
+                    .filter_map(|row| row.split_whitespace().nth(1))
+                    .map(|path| {
+                        format!(
+                            "file {path} {} 1000 1000 0644\nfs {path} 1\n",
+                            "0".repeat(64)
+                        )
+                    })
+                    .collect::<String>();
+                let projection = app_snapshot::Projection::freeze(&manifest)?;
+                let logs = store.join("absent");
+                let expected = if revoke {
+                    io::ErrorKind::NotConnected
+                } else {
+                    io::ErrorKind::UnexpectedEof
+                };
+                let (activity, mut broker) = UnixStream::pair()?;
+                broker.shutdown(std::net::Shutdown::Write)?;
+                broker.set_read_timeout(Some(Duration::from_secs(2)))?;
+                let outcome = launch.start(
+                    store,
+                    &logs,
+                    &projection,
+                    || {
+                        prepared = true;
+                        Ok((activity, UnixStream::pair()?.0, sleeper(11).spawn()?.child))
+                    },
+                    false,
+                    || panic!("premature endpoints"),
+                );
+                assert!(matches!(outcome,Err(e) if e.kind()==expected));
+                assert_eq!(prepared, !revoke);
+                if !revoke {
+                    let mut identity = [0; 4];
+                    broker.read_exact(&mut identity)?;
+                    assert_eq!(u32::from_le_bytes(identity), std::process::id());
+                }
+                assert!(matches!(
+                    publication.plan.try_recv(),
+                    Err(std::sync::mpsc::TryRecvError::Disconnected)
+                ));
+                assert!(publication.registered.send(()).is_err());
+                assert!(!logs.exists());
+                Ok(())
+            })?;
+        }
+        let mut wrong = sleeper(17);
+        wrong.app = VisualFixture::Input.app();
+        assert!(prepare(original)?.spawn(wrong).is_err());
+        assert!(prepare(original)?.spawn(sleeper(0)).is_err());
+        let (mut worker, mut start) = initial.spawn(sleeper(17))?;
+        let pid = worker.child.0.id();
+        assert_eq!((start.pid, start.start_seq), (pid, 17));
+        let rotated = DisplayConfiguration::new(1600, 900, 240)?;
+        let mut grant = crate::display::private_display(rotated)?;
+        assert!(start.prepare_windows(app, &mut grant, false).is_err());
+        let (other, mut alternate) = prepare(rotated)?.spawn(sleeper(18))?;
+        assert_eq!(alternate.pid, other.child.0.id());
+        assert_ne!(alternate.pid, pid);
+        assert_eq!(alternate.bind.config.density_dpi, 240);
+        assert_eq!(alternate.bind.config, alternate.launch.config);
+        alternate.prepare_windows(app, &mut grant, false)?;
+        worker.child.0.kill()?;
+        worker.child.0.wait()?;
+        assert_eq!(
+            worker.require_live().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn managed_worker_reports_liveness_and_the_collected_stop_signal() -> io::Result<()> {
+        let (control, mut client) = UnixStream::pair()?;
+        client.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let managed = ManagedWorker {
+            worker: sleeper(11).spawn()?,
+            control,
+            interactive: false,
+        };
+        assert_eq!(managed.id() as u32, managed.worker.child.0.id());
+        let monitor = std::thread::spawn(move || managed.supervise());
+        client.write_all(b"PT")?;
+        let mut status = [0; 4];
+        client.read_exact(&mut status)?;
+        assert_eq!(i32::from_le_bytes(status), i32::MAX);
+        client.read_exact(&mut status)?;
+        assert_eq!(i32::from_le_bytes(status), -libc::SIGTERM);
+        monitor.join().unwrap()
+    }
+
+    #[test]
+    fn direct_worker_requires_one_release_after_supervisor_handoff() -> io::Result<()> {
+        let mut input = &[RUN_ACTIVITY, 42][..];
+        wait_for_activity(&mut input)?;
+        assert_eq!(input, &[42]);
+        assert_eq!(
+            wait_for_activity(&[][..]).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            wait_for_activity(&b"T"[..]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        for accept in [false, true] {
+            let mut command = Command::new("/bin/cat");
+            command.stdin(Stdio::piped()).stdout(Stdio::piped());
+            let mut worker = PreparedWorker {
+                command,
+                ..sleeper(11)
+            }
+            .spawn()?;
+            let result = worker.release_activity(|_| {
+                if accept {
+                    Ok(())
+                } else {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                }
+            });
+            assert_eq!(result.is_ok(), accept);
+            let mut output = Vec::new();
+            worker
+                .child
+                .0
+                .stdout
+                .take()
+                .unwrap()
+                .read_to_end(&mut output)?;
+            assert!(worker.child.0.wait()?.success());
+            assert_eq!(output, if accept { vec![RUN_ACTIVITY] } else { vec![] });
+            assert!(
+                worker
+                    .release_activity(|_| panic!("duplicate handoff"))
+                    .is_err()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn storage_children_must_be_live_until_their_own_stop() -> io::Result<()> {
+        let mut installer = sleeper(11).spawn()?.child;
+        let mut storage = sleeper(12).spawn()?.child;
+        installer.stop("installd")?;
+        assert_eq!(
+            installer.stop("installd").unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        assert!(storage.0.try_wait()?.is_none());
+        storage.0.kill()?;
+        storage.0.wait()?;
+        assert_eq!(
+            storage.stop("vold").unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn failed_activity_opening_reaps_the_worker_without_announcing_it() -> io::Result<()> {
+        use io::ErrorKind::{NotConnected, PermissionDenied, UnexpectedEof};
+        let timeout = Duration::from_secs(2);
+        let app = VisualFixture::Counter.app();
+        for (wrong_pid, seq, dead, expected) in [
+            (true, 11, false, PermissionDenied),
+            (false, 12, false, PermissionDenied),
+            (false, 11, true, NotConnected),
+            (false, 11, false, UnexpectedEof),
+        ] {
+            let mut worker = sleeper(11).spawn()?;
+            let pid = worker.child.0.id();
+            let queue = crate::platforms::fd_events::ReadQueue::new()?;
+            assert!(
+                process::watch_child(
+                    &queue,
+                    &mut worker.child.0,
+                    std::time::Instant::now(),
+                    timeout
+                )?
+                .is_none()
+            );
+            if dead {
+                worker.child.0.kill()?;
+                worker.child.0.wait()?;
+            }
+            let mut start = crate::android::activity::authority::captured_start();
+            start.pid = pid + u32::from(wrong_pid);
+            start.start_seq = seq;
+            start.bind.services.clear();
+            let mut display =
+                crate::display::private_display(DisplayConfiguration::new(1080, 2400, 420)?)?;
+            start.prepare_windows(app, &mut display, false)?;
+            let (channel, mut peer) = UnixStream::pair()?;
+            peer.shutdown(std::net::Shutdown::Write)?;
+            peer.set_read_timeout(Some(timeout))?;
+            let error = worker
+                .serve(
+                    start,
+                    app,
+                    || VisualHost::prepare(app, channel, UnixStream::pair()?.0),
+                    timeout,
+                    timeout,
+                    |_, _, _| panic!("not ready"),
+                )
+                .unwrap_err();
+            assert_eq!(error.kind(), expected, "{error:?}");
+            if expected == UnexpectedEof {
+                let mut identity = [0; 4];
+                std::io::Read::read_exact(&mut peer, &mut identity)?;
+                assert_eq!(u32::from_le_bytes(identity), std::process::id());
+            } else {
+                assert_eq!(std::io::Read::read(&mut peer, &mut [0])?, 0);
+            }
+            assert!(display.windows.take().unwrap().registered.send(()).is_err());
+            assert_eq!(queue.wait(1, Some(timeout))?[0].exit_pid, Some(pid));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_matching_destroyed_activity_can_stop_its_live_worker() -> io::Result<()> {
+        use crate::android::activity::authority::captured_drain;
+        let mut worker = sleeper(12).spawn()?;
+        let pid = worker.child.0.id();
+        assert_eq!(
+            worker
+                .stop_after_drain(captured_drain(pid))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        worker.sequence = 11;
+        assert_eq!(
+            worker
+                .stop_after_drain(captured_drain(pid + 1))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(worker.child.0.try_wait()?.is_none());
+        worker.stop_after_drain(captured_drain(pid))?;
+        assert_eq!(
+            worker.child.0.try_wait()?.unwrap().signal(),
+            Some(libc::SIGTERM)
+        );
+        assert!(worker.stop_after_drain(captured_drain(pid)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn grants_deny_other_environments_and_write_only_app_data() -> io::Result<()> {
+        let mut id = [0; 8];
+        process::entropy(&mut id)?;
+        let root = std::env::temp_dir()
+            .canonicalize()?
+            .join(format!("aether-grants-{:016x}", u64::from_le_bytes(id)));
+        let logs = root.join("target/differential/activity-0123.scratch/session");
+        let store = root.join("target/differential/installed-dev.aether.probes.counter/volume");
+        fs::create_dir_all(&logs)?;
+        fs::create_dir_all(&store)?;
+        let text = profile(&root, &logs, &store, "dev.aether.probes.counter")?
+            .text()
+            .to_owned();
+        fs::remove_dir_all(&root)?;
+        let target = root.join("target");
+        let differential = target.join("differential");
+        let line = |rule: &str, filter: &str, path: &Path| {
+            format!("({rule} ({filter} \"{}\"))", path.display())
+        };
+        let order = |a: &str, b: &str| text.find(a).unwrap() < text.find(b).unwrap();
+        let read_target = line("allow file-read*", "subpath", &target);
+        let deny = line(
+            "deny file-read* file-write*",
+            "prefix",
+            &differential.join("installed-"),
+        );
+        let own_data = line(
+            "allow file-read* file-write*",
+            "subpath",
+            &store.join("data/data/dev.aether.probes.counter"),
+        );
+        // Later SBPL rules win: the denial follows the broad read and the
+        // app's own grants follow the denial.
+        assert!(order(&read_target, &deny) && order(&deny, &own_data));
+        for denied in ["activity-", "installed-"] {
+            assert!(text.contains(&line(
+                "deny file-read* file-write*",
+                "prefix",
+                &differential.join(denied)
+            )));
+        }
+        for denied in ["suites", "external"] {
+            assert!(text.contains(&line(
+                "deny file-read* file-write*",
+                "subpath",
+                &differential.join(denied)
+            )));
+        }
+        assert!(text.contains(&line("allow file-read*", "subpath", &logs)));
+        let writes: Vec<_> = text
+            .lines()
+            .filter(|l| l.contains("file-write*") && l.starts_with("(allow"))
+            .collect();
+        // The app's two private directories and its anonymous backings.
+        assert_eq!(writes.len(), 3, "{writes:#?}");
+        assert!(
+            writes
+                .iter()
+                .any(|l| l.contains("/data/user_de/0/dev.aether.probes.counter\""))
+        );
+        assert!(
+            writes
+                .iter()
+                .any(|l| l.contains("(prefix") && l.contains("/aether-vm.\""))
+        );
+        assert!(text.contains("(allow file-read* file-write-data (literal \"/dev/null\"))"));
+        assert!(!text.contains(&store.join("data/system").display().to_string()));
+        Ok(())
     }
 }

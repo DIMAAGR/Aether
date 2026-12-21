@@ -8,6 +8,7 @@ use std::{
 
 const MAX_BYTES: usize = 32768; // ZygoteCommandBuffer
 const ABI: &[u8] = b"arm64-v8a"; // The only ABI admitted by the ARM64 worker.
+const INSTRUCTION_SET: &str = "--instruction-set=arm64";
 
 fn command(input: &mut impl BufRead) -> io::Result<Option<Vec<String>>> {
     let mut input = input.take(MAX_BYTES as u64);
@@ -35,11 +36,18 @@ fn command(input: &mut impl BufRead) -> io::Result<Option<Vec<String>>> {
 
 // Fixed launch profiles. No wrapper, custom class, child zygote,
 // additional groups, debugging flags or host path can be requested.
+//
+// The runtime flags and seinfo are what r1 ProcessList asks with the
+// platform compat config the image ships (AET-170): GWP-ASan at
+// `GWP_ASAN_LEVEL_LOTTERY` for a system app and `GWP_ASAN_LEVEL_DEFAULT` for
+// a user app, since the `GWP_ASAN` change is disabled, and the app's own
+// target SDK in the seinfo, since `SELINUX_LATEST_CHANGES` is too. Without
+// the config, every disabled change applied: `ALWAYS` and 10000.
 const SYSTEM_UI: &[&str] = &[
     "--runtime-args",
     "--setuid=1000",
     "--setgid=1000",
-    "--runtime-flags=21039104",
+    "--runtime-flags=18941952",
     "--mount-external-installer",
     "--target-sdk-version=35",
     "--setgroups=1000,9997,1079,1077",
@@ -54,12 +62,12 @@ const PROBE: &[&str] = &[
     "--runtime-args",
     "--setuid=10009",
     "--setgid=10009",
-    "--runtime-flags=21047296",
+    "--runtime-flags=23144448",
     "--mount-external-default",
     "--target-sdk-version=35",
     "--setgroups=50009,20009,9997",
     "--nice-name=dev.aether.activityprobe",
-    "--seinfo=default:targetSdkVersion=10000:complete",
+    "--seinfo=default:targetSdkVersion=35:complete",
     "--app-data-dir=/data/user/0/dev.aether.activityprobe",
     "--package-name=dev.aether.activityprobe",
     "--is-top-app",
@@ -69,12 +77,12 @@ const HOME: &[&str] = &[
     "--runtime-args",
     "--setuid=10010",
     "--setgid=10010",
-    "--runtime-flags=21047296",
+    "--runtime-flags=23144448",
     "--mount-external-default",
     "--target-sdk-version=35",
     "--setgroups=50010,20010,9997",
     "--nice-name=dev.aether.home",
-    "--seinfo=default:targetSdkVersion=10000:complete",
+    "--seinfo=default:targetSdkVersion=35:complete",
     "--app-data-dir=/data/user/0/dev.aether.home",
     "--package-name=dev.aether.home",
     "--is-top-app",
@@ -84,21 +92,40 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
     let [head @ .., map, bind, class, seq] = args else {
         return None;
     };
+    // Android 15 ProcessList passes --instruction-set only for an app with a
+    // primary ABI, that is, with native code. It follows --seinfo. The only
+    // ABI this worker announces is arm64-v8a, so arm64 is the only value.
+    let native = head.len() == PROBE.len() + 1 && head[9] == INSTRUCTION_SET;
+    let head = &if native {
+        [&head[..9], &head[10..]].concat()
+    } else {
+        head.to_vec()
+    }[..];
     // The full package tuple must match. Only the supervisor with the
     // corresponding pinned APK may consume the distinct visual launch tag.
-    let visual = super::visual_fixture::VisualFixture::ALL
-        .into_iter()
-        .find(|app| {
-            head.len() == PROBE.len()
-                && head.iter().zip(PROBE).all(|(given, expected)| {
-                    if let Some(prefix) = expected.strip_suffix("dev.aether.activityprobe") {
-                        given.strip_prefix(prefix) == Some(app.package())
-                    } else {
-                        given == expected
-                    }
-                })
-        });
+    let visual = super::admission::AdmittedApp::all().find(|app| {
+        head.len() == PROBE.len()
+            && head.iter().zip(PROBE).all(|(given, expected)| {
+                if let Some(prefix) = expected.strip_suffix("dev.aether.activityprobe") {
+                    given.strip_prefix(prefix) == Some(app.package())
+                } else if expected.starts_with("--target-sdk-version=") {
+                    // ProcessList passes the manifest's targetSdkVersion, the
+                    // one the reviewed row pins (35 for the SDK fixtures).
+                    *given == format!("--target-sdk-version={}", app.target_sdk())
+                } else if expected.starts_with("--seinfo=") {
+                    // SELinuxMMAC writes the same target SDK into the seinfo.
+                    *given
+                        == format!(
+                            "--seinfo=default:targetSdkVersion={}:complete",
+                            app.target_sdk()
+                        )
+                } else {
+                    given == expected
+                }
+            })
+    });
     if (head != PROBE && head != HOME && visual.is_none())
+        || native && visual.is_none()
         || bind != "--bind-mount-data-dirs"
         || class != "android.app.ActivityThread"
     {
@@ -129,6 +156,38 @@ fn probe(args: &[String]) -> Option<[u64; 4]> {
         0,
         visual.map_or(u64::from(head == HOME), |app| app.tag()),
     ])
+}
+
+/// Changes a platform compat config can disable: the image declares 272.
+const MAX_DISABLED_CHANGES: usize = 512;
+
+/// The start request without r1 `--disabled-compat-changes`, which
+/// ZygoteProcess passes just before the class once the image's compat config
+/// disables a change for the app (AET-170). Only its form is checked: change
+/// ids in increasing order, as `CompatConfig.getDisabledChanges` sorts them.
+/// The list grants nothing; the app installs it from `bindApplication`.
+fn without_disabled_changes(args: &[String]) -> Option<Vec<String>> {
+    const PREFIX: &str = "--disabled-compat-changes=";
+    let Some(at) = args.len().checked_sub(3) else {
+        return Some(args.to_vec());
+    };
+    let Some(list) = args[at].strip_prefix(PREFIX) else {
+        return (!args.iter().any(|arg| arg.starts_with(PREFIX))).then(|| args.to_vec());
+    };
+    let mut last = 0u64;
+    let mut count = 0;
+    for id in list.split(',') {
+        let value = id.parse::<u64>().ok()?;
+        if value <= last || id != value.to_string() {
+            return None;
+        }
+        last = value;
+        count += 1;
+    }
+    if count > MAX_DISABLED_CHANGES || args[..at].iter().any(|arg| arg.starts_with(PREFIX)) {
+        return None;
+    }
+    Some([&args[..at], &args[at + 1..]].concat())
 }
 
 fn system_ui(args: &[String]) -> Option<[u64; 4]> {
@@ -201,10 +260,16 @@ fn serve(mut socket: &UnixStream, mut control: UnixStream) -> io::Result<()> {
                 socket.write_all(&(-1i32).to_be_bytes())?;
             }
             [first, ..] if first == "--runtime-args" => {
-                let pid = if let Some(request) = system_ui(&args).or_else(|| probe(&args)) {
+                let admitted = without_disabled_changes(&args);
+                let pid = if let Some(request) = admitted
+                    .as_deref()
+                    .and_then(|args| system_ui(args).or_else(|| probe(args)))
+                {
                     let pid = exchange(&mut control, request)?;
                     if pid <= 0 { -1 } else { pid }
                 } else {
+                    // Diagnostics only: the tuple an unadmitted start carried.
+                    eprintln!("zygote: refused {}", args.join(" "));
                     -1
                 };
                 socket.write_all(&pid.to_be_bytes())?;
@@ -364,6 +429,46 @@ mod admission {
     }
 
     #[test]
+    fn disabled_compat_changes_come_sorted_just_before_the_class() {
+        let mut args = request();
+        let class = args.len() - 2;
+        args.insert(
+            class,
+            "--disabled-compat-changes=132649864,135634846".into(),
+        );
+        assert_eq!(
+            without_disabled_changes(&args).and_then(|args| system_ui(&args)),
+            Some([6, 44, 47, 60])
+        );
+        for list in [
+            "",
+            "2,1",
+            "1,1",
+            "01",
+            "1,,2",
+            "-1",
+            "x",
+            "18446744073709551616",
+        ] {
+            let mut bad = request();
+            bad.insert(class, format!("--disabled-compat-changes={list}"));
+            assert!(without_disabled_changes(&bad).is_none(), "{list:?}");
+        }
+        let too_many = (1..=MAX_DISABLED_CHANGES as u64 + 1)
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut bad = request();
+        bad.insert(class, format!("--disabled-compat-changes={too_many}"));
+        assert!(without_disabled_changes(&bad).is_none());
+        // Anywhere else it is refused.
+        let mut early = request();
+        early.insert(3, "--disabled-compat-changes=1".into());
+        assert!(without_disabled_changes(&early).is_none());
+        assert_eq!(without_disabled_changes(&request()), Some(request()));
+    }
+
+    #[test]
     fn probe_has_no_system_identity_or_alternate_entry_point() {
         let mut args: Vec<_> = PROBE.iter().map(|v| v.to_string()).collect();
         args.extend(
@@ -376,21 +481,63 @@ mod admission {
             .map(String::from),
         );
         assert_eq!(probe(&args), Some([11, 42, 0, 0]));
-        for (i, app) in crate::android::visual_fixture::VisualFixture::ALL
-            .into_iter()
-            .enumerate()
-        {
+        // The Activity Probe itself keeps the exact reference tuple.
+        let later: Vec<_> = args
+            .iter()
+            .map(|v| v.replace("--target-sdk-version=35", "--target-sdk-version=36"))
+            .collect();
+        assert_eq!(probe(&later), None);
+        for (i, app) in crate::android::admission::AdmittedApp::all().enumerate() {
             let visual: Vec<_> = args
                 .iter()
                 .map(|v| v.replace("dev.aether.activityprobe", app.package()))
                 .collect();
+            let visual: Vec<_> = visual
+                .iter()
+                .map(|v| {
+                    v.replace(
+                        "--target-sdk-version=35",
+                        &format!("--target-sdk-version={}", app.target_sdk()),
+                    )
+                    .replace(
+                        "targetSdkVersion=35:",
+                        &format!("targetSdkVersion={}:", app.target_sdk()),
+                    )
+                })
+                .collect();
             assert_eq!(probe(&visual), Some([11, 42, 0, i as u64 + 2]));
+            // Only the row's own target SDK keeps the admitted app's tag.
+            for target in ["35", "36", "1", "036", "x", "0"] {
+                let accepted = target == app.target_sdk().to_string();
+                let pinned = format!("--target-sdk-version={}", app.target_sdk());
+                let later: Vec<_> = visual
+                    .iter()
+                    .map(|v| v.replace(&pinned, &format!("--target-sdk-version={target}")))
+                    .collect();
+                assert_eq!(probe(&later).is_some(), accepted, "{target}");
+            }
+            let mut native = visual.clone();
+            native.insert(9, INSTRUCTION_SET.into());
+            assert_eq!(probe(&native), Some([11, 42, 0, i as u64 + 2]));
+            for other in ["--instruction-set=x86_64", "--instruction-set=arm"] {
+                native[9] = other.into();
+                assert!(probe(&native).is_none());
+            }
+            let mut moved = visual.clone();
+            moved.insert(10, INSTRUCTION_SET.into());
+            assert!(probe(&moved).is_none());
             for j in [7, 9, 10, 12] {
                 let mut mixed = visual.clone();
                 mixed[j].clone_from(&args[j]);
                 assert!(probe(&mixed).is_none());
             }
         }
+        let mut native = args.clone();
+        native.insert(9, INSTRUCTION_SET.into());
+        assert!(
+            probe(&native).is_none(),
+            "the SDK-less probes have no native code"
+        );
         assert!(system_ui(&args).is_none());
         assert!(probe(&request()).is_none());
         for (index, replacement) in [

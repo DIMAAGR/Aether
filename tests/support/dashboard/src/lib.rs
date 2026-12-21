@@ -1,4 +1,5 @@
 //! Offline report for completed M06 journals. No worker or APK is launched.
+pub mod evidence;
 mod launch;
 pub use launch::launch_sample;
 mod workers;

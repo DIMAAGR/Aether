@@ -33,6 +33,16 @@ HERE = Path(__file__).resolve().parents[2] / "tests/differential"
 ROOT = HERE.parents[1]
 
 
+def check_volume_lease(store, lease):
+    fd, dev, ino = lease
+    root = store.lstat()
+    data = (store / "data").lstat()
+    if (os.get_inheritable(fd) or not stat.S_ISDIR(root.st_mode)
+            or not os.path.samestat(os.fstat(fd), root)
+            or not stat.S_ISDIR(data.st_mode) or (data.st_dev, data.st_ino) != (dev, ino)):
+        raise RuntimeError("hosted volume changed")
+
+
 def lab_script(path):
     if not LAB:
         raise RuntimeError("laboratory script unavailable in hosted session")
@@ -288,11 +298,21 @@ class VisualRequest:
             raise RuntimeError("invalid Core session")
         channel.sendall(self.generation + digest.encode("ascii") + bytes([interactive]))
         selector = channel.recv(1)
-        if len(selector) != 1 or selector[0] not in (range(9, 13) if interactive else range(5, 9)):
+        if len(selector) != 1 or selector[0] != (9 if interactive else 5):
             raise RuntimeError("Core refused visual request")
         self.selector = selector
         self.digest = digest
         self.dispatch = Future()
+
+    def register_installd(self, worker):
+        # ICE1 and APP1 travel directly from installd to the Core.
+        self.channel.settimeout(15)
+        try:
+            self.channel.sendall(self.generation + b"I")
+            if self.channel.recv(1) != b"I" or worker.poll() is not None:
+                raise RuntimeError("unverified installd registration or CE volume")
+        finally:
+            self.channel.settimeout(5)
 
     def couple(self, digest):
         # Called once by the private shell supervisor. A failed dispatch
@@ -389,7 +409,7 @@ def supervise_setup(control, user, logs, boot_notice):
 
 
 def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, artifacts, profile,
-                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage, core, setup, receipt=None):
+                 session, role_env, launched, app_peer, app_started, digest, allocator_peer, allocator, boot_notice, mode, storage, core, setup, installd_owner=None):
     # One process grant per profile. Neither paths nor executable arguments are
     # supplied by the guest. Closing the session reaps even a blocked VM.
     with ExitStack() as running:
@@ -442,8 +462,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                 continue
             seq, *inodes = struct.unpack("<4Q", frame)
             visual = VISUAL_FILES.get(digest)
-            tag = {"hello.apk": 2, "counter.apk": 3, "input.apk": 4, "layout.apk": 5}
-            app = inodes[1:] == [0, tag[visual] if visual else 0]
+            # Zygote's storage tag: 2 plus the fixture's row in signed.lock.
+            app = inodes[1:] == [0, 2 + list(VISUAL_FILES).index(digest) if visual else 0]
             own = inodes[1:] == [0, 1]
             if not app and (mode == "direct" or own != (mode in ("transient", "window"))):
                 control.sendall(struct.pack("<i", -1))
@@ -466,7 +486,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                         or inode_identity(device) != identity
                         or inodes[0] != directory.lstat().st_ino
                         or inode_identity(directory) != identity
-                        or (not receipt.consume(package, uid, directory, device) if receipt is not None
+                        or (installd_owner.poll() is not None if installd_owner is not None
                             else activity_uid((logs / "installd.stderr").read_text(), 3, package) != str(uid))):
                     control.sendall(struct.pack("<i", -1))
                     continue
@@ -493,7 +513,8 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                                 record = core.proof(seq, inodes[2], apk.lstat().st_ino,
                                                     inodes[0], device.lstat().st_ino) + record
                             channel.sendall(record)
-                            if channel.recv(1) != bytes([1]):
+                            if (channel.recv(1) != bytes([1])
+                                    or (installd_owner is not None and installd_owner.poll() is not None)):
                                 raise RuntimeError("environment grant denied")
                             activation_event(logs, "environment.admitted")
                     activation_event(logs, "storage.admitted")
@@ -711,7 +732,8 @@ class HostedWorker:
         self.query(b"T", 13)
 
     def signal_step(self, action):
-        self.control.settimeout(95 if action == b"V" else 5)
+        # S waits in the Core for the framework's own shutdown (AET-157).
+        self.control.settimeout(95 if action == b"V" else 35 if action == b"S" else 5)
         self.control.sendall(action)
         if self.control.recv(1) != b"+":
             raise RuntimeError("worker refused signal")
@@ -1666,53 +1688,6 @@ def start_vold(driver, logs, stack, peers, inventory, admission, media=None):
 INSTALLD_ROLES = ("installd", "shell", "shell", "system_server", "system_server")
 
 
-class InstallReceipt:
-    """One installed launch per private socket, under the environment lock."""
-    def __init__(self, stack, volume, package):
-        self.channel, self.sender = [stack.enter_context(end) for end in socket.socketpair()]
-        self.package = package
-        self.volume = volume
-        self.worker = None
-        self.used = False
-
-    def read(self, size, timeout):
-        deadline = time.monotonic() + timeout
-        data = bytearray()
-        while len(data) < size:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("incomplete installd receipt")
-            self.channel.settimeout(remaining)
-            part = self.channel.recv(size - len(data))
-            if not part:
-                break
-            data.extend(part)
-        return data
-
-    def registered(self, worker):
-        self.sender.close()
-        info = self.volume.lstat()
-        self.identity = (info.st_dev, info.st_ino)
-        if (self.read(20, 12) != struct.pack("<4sQQ", b"ICE1", *self.identity)
-                or worker.poll() is not None):
-            raise RuntimeError("unverified installd registration or CE volume")
-        self.worker = worker
-
-    def consume(self, package, uid, directory, device):
-        if self.used or self.worker is None:
-            return False
-        self.used = True
-        with self.channel:
-            expected = struct.pack("<4siiQQ", b"APP1", uid, 35,
-                                   directory.lstat().st_ino, device.lstat().st_ino) + package.encode()
-            # createAppData precedes spawn. Require a single record followed by EOF.
-            record = self.read(len(expected) + 1, 1)
-            info = self.volume.lstat()
-            return (record == expected and package == self.package
-                    and (info.st_dev, info.st_ino) == self.identity
-                    and self.worker.poll() is None)
-
-
 def package_cache_decision(channel, logs):
     decision = channel.recv(2, socket.MSG_WAITALL)
     if len(decision) != 2 or decision[0] > 4 or decision[1] > 2:
@@ -1724,7 +1699,7 @@ def package_cache_decision(channel, logs):
     return status == 2
 
 
-def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receipt=None, provision=False):
+def start_installd(driver, logs, stack, peers, volume=None, reopen=False, visual_request=None, provision=False):
     if hashlib.sha256(SEAPP_CONTEXTS.read_bytes()).hexdigest() != SEAPP_CONTEXTS_DIGEST:
         raise RuntimeError("seapp_contexts differs from the reference image")
     owner, *observers = peers
@@ -1741,9 +1716,6 @@ def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receip
         if volume and reopen and name == "installd":
             args.append("--reopen")
         descriptors = [fd]
-        if receipt is not None and name == "installd":
-            descriptors.append(receipt.sender.fileno())
-            args.extend(["--receipt", str(descriptors[-1]), receipt.package])
         worker = stack.enter_context(process(args, descriptors, logs, name))
         channel.close()
         return worker
@@ -1767,16 +1739,16 @@ def start_installd(driver, logs, stack, peers, volume=None, reopen=False, receip
     if LAB:
         service = launch(owner, "installd")
     elif provision:
-        if not reopen or receipt is not None:
+        if not reopen or visual_request is not None:
             raise RuntimeError("invalid setup volume")
         owner.settimeout(5)
         owner.sendall(b"I")
         unchanged = package_cache_decision(owner, logs)
         service = stack.enter_context(hosted_worker(owner, logs, "installd"))
     else:
-        service = activate_owned(stack, logs, "installd", owner, b"I", receipt.sender if receipt else None)
-    if receipt is not None:
-        receipt.registered(service)
+        service = activate_owned(stack, logs, "installd", owner, b"I")
+    if visual_request is not None:
+        visual_request.register_installd(service)
     else:
         await_line(service, logs / "installd.stdout", "installd: registered")
     if LAB:
@@ -1895,6 +1867,52 @@ def drain_packages(server, logs):
     activation_event(logs, "package.drained")
 
 
+SHUTDOWN_DEADLINE = 30
+
+
+def verify_drained(system):
+    """An interrupted JournaledFile or AtomicFile write leaves its .tmp or .new."""
+    found = []
+    for directory, subdirectories, files in os.walk(system):
+        if len(Path(directory).relative_to(system).parts) >= 3:
+            subdirectories.clear()
+        found += [Path(directory, name) for name in files if name.endswith((".tmp", ".new"))]
+    if found:
+        raise RuntimeError(f"drenagem incompleta: {len(found)} escrita(s) interrompida(s), "
+                           f"primeira {found[0].relative_to(system)}")
+
+
+def request_shutdown(server, logs):
+    """Gate OUT of the session (AET-157). The original PowerManagerService
+    runs ShutdownThread to its last write, sys.powerctl. Neither that value
+    nor the return of shutdown proves the drain: it is checked separately.
+    The Rust owner does both for its SystemServer; the LAB process here."""
+    activation_event(logs, "session.shutdown.requested", server)
+    if isinstance(server, HostedWorker):
+        server.signal_step(b"S")
+    else:
+        server.stdin.write(b"S")
+        server.stdin.flush()
+        await_line(server, logs / "managed.stdout", "headless: shutdown requested", 10, suffix=True)
+        area = logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+        deadline = time.monotonic() + SHUTDOWN_DEADLINE
+        while True:
+            if server.poll() is not None:
+                raise RuntimeError("SystemServer exited before sys.powerctl")
+            data = area.read_bytes() if area.exists() else b""
+            try:
+                value = property_value(data, b"sys.powerctl") if b"sys.powerctl\0" in data else b""
+            except AssertionError:
+                value = b""  # being written
+            if value:
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError("drenagem expirada")
+            time.sleep(0.02)
+        verify_drained(logs / "session/data/system")
+    activation_event(logs, "session.drain.completed", server)
+
+
 def await_user_commit(user_store, previous, logs, timeout=5, *, packages=False):
     # UserManagerService.onUserLoggedIn schedules a deferred write. Observe
     # the directory, because each commit atomically replaces anchor/head.
@@ -1944,7 +1962,7 @@ def check_sealed_records(snapshot, user_store, records):
 
 def activity_uid(service, flags, package="dev.aether.activityprobe"):
     created = re.findall(rf'CreateArgs \{{ uuid: None, package: "{re.escape(package)}", user: 0, '
-                 rf'flags: {flags}, app: (\d+), .*?target_sdk: 35 .*?status: Ok\(\(\)\)', service)
+                 rf'flags: {flags}, app: (\d+), .*?target_sdk: \d+ .*?status: Ok\(\(\)\)', service)
     if len(set(created)) != 1 or not 10000 <= int(created[0]) <= 19999:
         raise RuntimeError("missing or conflicting Activity Probe identity")
     return created[0]
@@ -1968,26 +1986,29 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
             ("com.android.permissioncontroller", "user_de", "platform:privapp"),
             ("com.android.safetycenter.resources", "user_de", "default:privapp"),
             ("com.android.sdksandbox", "user", "sdk_sandbox")):
-        expected[package] = (f"/data/{parent}/0/{package}", f"{seinfo}:targetSdkVersion=10000:partition=system")
+        # The image's packages target 35. Before the compat config was
+        # published (AET-170), SELINUX_LATEST_CHANGES made every seinfo 10000.
+        expected[package] = (f"/data/{parent}/0/{package}", f"{seinfo}:targetSdkVersion=35:partition=system")
     if system_providers:
         for package in PROVIDER_PACKAGES:
             expected[package] = (f"/data/user_de/0/{package}", "platform:privapp:targetSdkVersion=35:partition=system")
     if tethering:
         expected["com.android.connectivity.resources"] = (
-            "/data/user_de/0/com.android.connectivity.resources", "default:privapp:targetSdkVersion=10000:partition=system")
+            "/data/user_de/0/com.android.connectivity.resources", "default:privapp:targetSdkVersion=35:partition=system")
     if module_metadata:
         expected[MODULE["PACKAGE"]] = ("/data/user/0/" + MODULE["PACKAGE"],
-                                       "default:targetSdkVersion=10000:partition=product")
+                                       "default:targetSdkVersion=35:partition=product")
     if fused_location:
         expected[FUSED["PACKAGE"]] = ("/data/user_de/0/" + FUSED["PACKAGE"],
                                       "platform:privapp:targetSdkVersion=35:partition=system")
     probe = installed_package(activity)
     reopened_probe = bool(activity and (len(activity) == 3 or HOME_PROFILE))
     if activity:
-        expected[probe] = ("/data/user/0/" + probe, "default:targetSdkVersion=10000")
+        target = VISUAL_ROWS[activity[1]][6] if activity[1] in VISUAL_ROWS else "35"
+        expected[probe] = ("/data/user/0/" + probe, f"default:targetSdkVersion={target}")
         apps[probe] = activity_uid(service, 3 if reopened_probe else 1, probe)
     if HOME_PROFILE:
-        expected[HOME] = ("/data/user/0/" + HOME, "default:targetSdkVersion=10000")
+        expected[HOME] = ("/data/user/0/" + HOME, "default:targetSdkVersion=35")
         apps[HOME] = activity_uid(service, 3 if len(activity) == 3 else 1, HOME)
         if apps[HOME] != "10010" or apps[probe] != "10009":
             raise RuntimeError("unexpected HOME or Activity identity")
@@ -1998,7 +2019,8 @@ def check_package_settings(logs, snapshot, user_store, transcript, system_provid
         # The target SDK is checked independently via installd CreateArgs.
         if package in listed:
             raise RuntimeError(f"duplicate packages.list entry: {package}")
-        if activity and package in (probe, HOME) and extra != ["none", "0", "1", "1", "@null"]:
+        version = VISUAL_ROWS[activity[1]][4] if activity and package == probe and activity[1] in VISUAL_ROWS else "1"
+        if activity and package in (probe, HOME) and extra != ["none", "0", version, "1", "@null"]:
             raise RuntimeError("unexpected Activity Probe groups, profile flags, version or installer")
         if module_metadata and package == MODULE["PACKAGE"] and extra[2:3] != ["35"]:
             raise RuntimeError("unexpected ModuleMetadata version")
@@ -2145,6 +2167,16 @@ def check_installd_boot(logs, transcript, dead, system_providers, provider_ran, 
         if parent == "user_de/0" and provider_ran:
             # The provider ran, and keeps its database with what does not wait for the user.
             expected["com.android.providers.settings"] = children | {"databases"}
+        if activity and probe in expected and probe in found and not installing:
+            # The admitted app may create its own entries (getFilesDir and the
+            # like). They must carry its uid and level, never another one.
+            app = int(probe_uid)
+            label = f"u:object_r:app_data_file:s0:c{(app - 10000) % 256},c{256 + (app - 10000) // 256},c512,c768"
+            for name in found[probe] - expected[probe]:
+                owner = inode_identity(data / parent / probe / name).split(b" ")
+                if owner[0] != str(app).encode() or owner[-1] != label.encode():
+                    raise RuntimeError(f"{parent}/{probe}/{name}: not created by the app")
+            found[probe] &= expected[probe]
         if found != expected:
             raise RuntimeError(f"unexpected app data under {parent}: {found}")
     apps = dict(re.findall(r'CreateArgs \{ uuid: None, package: "([^"]+)", user: 0, flags: 3, app: (\d+),', service))
@@ -2380,12 +2412,64 @@ def verify_home(directory):
 
 
 VISUAL_ROOT = ROOT / "tests/fixtures/visual-probes"
-VISUAL_FILES = dict(line.split() for line in (VISUAL_ROOT / "signed.lock").read_text().splitlines())
+ADMITTED = ROOT / "src/subsystems/android/admitted-apps.lock"
+
+
+def admitted_rows():
+    """The Core's admission registry (admission.rs), in the same order: the
+    signed SDK fixtures, then the reviewed third-party rows. Each row is
+    digest, file, signer, package, versionCode, launcher and targetSdkVersion;
+    the fixtures have no seventh column and target the platform, 35."""
+    pins = [row.split(" ") for row in (VISUAL_ROOT / "verified.lock").read_text().splitlines()]
+    rows = {}
+    for digest, file in map(str.split, (VISUAL_ROOT / "signed.lock").read_text().splitlines()):
+        row, = [pin for pin in pins if pin[:2] == [digest, file]]
+        rows[digest] = row + ["35"]
+    for line in ADMITTED.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        row = line.split(" ")
+        if (len(row) != 7 or row[0] in rows or row[3].startswith("dev.aether.")
+                or not re.fullmatch(r"[1-9][0-9]{0,4}", row[6]) or int(row[6]) > 10000):
+            raise RuntimeError("admitted-apps.lock row")
+        rows[row[0]] = row
+    return rows
+
+
+VISUAL_ROWS = admitted_rows()
+VISUAL_FILES = {digest: row[1] for digest, row in VISUAL_ROWS.items()}
+# Only the SDK fixtures are rebuilt from source. A third-party row is pinned
+# by digest and signer alone.
+FIXTURE_FILES = dict(map(str.split, (VISUAL_ROOT / "signed.lock").read_text().splitlines()))
+
+
+# One Core catalog record per adapter process. Outside LAB, preparation and
+# launch take the package name from it. Installation and LAB keep deriving the
+# fixture name. The fixture table remains a consistency oracle in read_catalog.
+CORE_CATALOG = {}
+
+
+def pin_catalog(digest, package):
+    if CORE_CATALOG or LAB or digest not in VISUAL_FILES:
+        raise RuntimeError("catalog record already pinned or not admitted")
+    CORE_CATALOG.update(digest=digest, package=package)
+
+
+def short_component(package, name):
+    """ComponentName.flattenToShortString: a class inside the package keeps
+    only the leading dot, as the installer client prints it."""
+    if name.startswith(package + ".") and len(name) > len(package) + 1:
+        return f"{package}/{name[len(package):]}"
+    return f"{package}/{name}"
 
 
 def installed_package(activity):
-    name = VISUAL_FILES.get(activity[1]) if activity else None
-    return "dev.aether.probes." + Path(name).stem if name else "dev.aether.activityprobe"
+    if CORE_CATALOG:
+        if not activity or activity[1] != CORE_CATALOG["digest"]:
+            raise RuntimeError("package outside the pinned Core catalog record")
+        return CORE_CATALOG["package"]
+    row = VISUAL_ROWS.get(activity[1]) if activity else None
+    return row[3] if row else "dev.aether.activityprobe"
 
 
 def read_catalog(channel, digest):
@@ -2400,12 +2484,26 @@ def read_catalog(channel, digest):
     if len(data) != size:
         raise ValueError("short catalog record")
     code, signer, pkg, target = data.decode("ascii").split(" ")
-    pins = (VISUAL_ROOT / "verified.lock").read_text().splitlines()
-    if (code != digest or digest not in VISUAL_FILES or pkg != installed_package((None, digest))
-            or pins.count(f"{digest} {VISUAL_FILES[digest]} {signer} {pkg} 1 {target}") != 1
-            or not re.fullmatch(r"dev\.aether\.visualprobes\.[A-Za-z]+Activity", target)):
+    row = VISUAL_ROWS.get(digest)
+    # Oracle only: the admission registry must agree before the record is pinned.
+    if (code != digest or row is None or CORE_CATALOG
+            or [signer, pkg, target] != [row[2], row[3], row[5]]
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)+", target)):
         raise ValueError("catalog identity mismatch")
-    return signer, target
+    return signer, target, pkg
+
+
+def catalog_reader(args, core_visual):
+    """Which source names the fixture: a Core record on stdin, the admission
+    channel, or the independent LAB and Activity Probe verification."""
+    visual = args.install_activity[1] in VISUAL_FILES
+    if LAB or not visual:
+        return "verify"
+    hosted_install = (not args.launch_activity and not args.prepare_user and not args.reopen_users
+                      and args.launch_mode == "hosted")
+    if hosted_install or args.prepare_user:
+        return "prepared"
+    return "admission" if core_visual else "verify"
 
 
 def prepared_catalog(channel, digest):
@@ -2415,11 +2513,25 @@ def prepared_catalog(channel, digest):
     return record
 
 
+def visual_identity(digest, component):
+    """HeadlessServer's package and launcher frames (Java writeUTF). Outside
+    LAB both come from the pinned Core record; LAB reads the same pin file."""
+    package = installed_package((None, digest))
+    if component is None and LAB:
+        row = VISUAL_ROWS.get(digest)
+        component = row[5] if row and row[3] == package else None
+    if (component is None or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+", package)
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_$]*)+", component)
+            or max(len(package), len(component)) > 255):
+        raise ValueError("visual identity outside the pinned record")
+    return b"".join(len(name).to_bytes(2, "big") + name.encode("ascii") for name in (package, component))
+
+
 def verify_activity(directory, digest):
+    if digest in VISUAL_FILES and digest not in FIXTURE_FILES:
+        return verify_admitted(directory / VISUAL_FILES[digest], digest)
     if digest in VISUAL_FILES:
         name = VISUAL_FILES[digest]
-        if name not in ("hello.apk", "counter.apk", "input.apk", "layout.apk"):
-            raise ValueError("unknown visual fixture")
         original = name.removesuffix(".apk") + "-unsigned.apk"
         pins = {file: sha for sha, file in map(str.split, (VISUAL_ROOT / "sha256.lock").read_text().splitlines())}
         return verify_fixture(directory / name, digest, VISUAL_ROOT / "build" / original, pins[original],
@@ -2431,11 +2543,7 @@ def verify_activity(directory, digest):
                           {"META-INF/ACTIVITY.EC", "META-INF/ACTIVITY.SF"})
 
 
-def verify_fixture(apk, digest, base, expected, signatures):
-    if hashlib.sha256(apk.read_bytes()).hexdigest() != digest:
-        raise ValueError("unexpected signed APK")
-    if hashlib.sha256(base.read_bytes()).hexdigest() != expected:
-        raise ValueError("unexpected Activity fixture")
+def certificate(apk):
     sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
     output = subprocess.check_output([sdk / "build-tools/36.1.0/apksigner", "verify",
                                       "--min-sdk-version", "35", "--print-certs", apk], text=True)
@@ -2443,6 +2551,25 @@ def verify_fixture(apk, digest, base, expected, signatures):
                if row.startswith("Signer #") and " certificate SHA-256 digest: " in row]
     if len(signer) != 64 or any(c not in "0123456789abcdef" for c in signer):
         raise ValueError("invalid certificate digest")
+    return signer
+
+
+def verify_admitted(apk, digest):
+    """A reviewed third-party row: the exact APK and its pinned signer."""
+    if hashlib.sha256(apk.read_bytes()).hexdigest() != digest:
+        raise ValueError("unexpected admitted APK")
+    signer = certificate(apk)
+    if signer != VISUAL_ROWS[digest][2]:
+        raise ValueError("admitted APK signer differs")
+    return signer
+
+
+def verify_fixture(apk, digest, base, expected, signatures):
+    if hashlib.sha256(apk.read_bytes()).hexdigest() != digest:
+        raise ValueError("unexpected signed APK")
+    if hashlib.sha256(base.read_bytes()).hexdigest() != expected:
+        raise ValueError("unexpected Activity fixture")
+    signer = certificate(apk)
     with zipfile.ZipFile(base) as original, zipfile.ZipFile(apk) as signed:
         entries = set(original.namelist()) | signatures | {"META-INF/MANIFEST.MF"}
         if (len(signed.namelist()) != len(entries) or set(signed.namelist()) != entries
@@ -2471,6 +2598,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
         events = resources.enter_context(closing(select.kqueue()))
         stalled = None
         if host_input is not None:
+            display_width, display_height, _ = visual_display()
             if LAB:
                 server_sink = owners[2].stdin.fileno()
             else:
@@ -2549,7 +2677,7 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                         sink = worker_sink
                     else:
                         sink = server_sink
-                        if (action > 5 and action != 9) or x >= 1080 or y >= 2400:
+                        if (action > 5 and action != 9) or x >= display_width or y >= display_height:
                             raise RuntimeError("invalid visual input")
                     if close_requested or pid != owners[0].pid:
                         raise RuntimeError("invalid visual input")
@@ -2591,9 +2719,8 @@ def supervise_preview(view, owners, storage, pixels, timeout=20, layer=None, hos
                     view.stdin.close()  # closing removes this write filter
 
 
-def present_visual(endpoint, app, logs, binary, storage, broker, server, title, hold, host_input, core):
+def present_visual(endpoint, app, logs, binary, storage, broker, server, title, hold, host_input, core, package):
     fd = endpoint.fileno()
-    package = "dev.aether.probes." + title.lower()
 
     core.lifecycle(b"A", app, logs)
 
@@ -2621,15 +2748,26 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
         evidence = logs / "clicks"
         evidence.mkdir(mode=0o700)
         args.append(str(evidence))
+    script = None if LAB else os.environ.get("AETHER_TEST_APP_SCRIPT")
+    if script is not None:
+        if not logs.is_absolute() or not Path(script).is_absolute():
+            raise RuntimeError("unexpected app script scope")
+        evidence = logs / "script"
+        evidence.mkdir(mode=0o700)
+        args += [script, str(evidence)]
     if os.environ.get("AETHER_LAB_PAIR") in {"A", "B"}:
         args.append(os.environ["AETHER_LAB_PAIR"])
     with process(args, [fd], logs, "preview") as view:
         endpoint.close()
-        supervise_preview(view, (app, broker, server), storage, b"", timeout=hold + 25 if hold else None, host_input=host_input, before_close=observe_close)
+        supervise_preview(view, (app, broker, server), storage, b"", timeout=(10 if hold == -1 else hold) + 25 if hold else None, host_input=host_input, before_close=observe_close)
     output = (logs / "preview.stdout").read_text()
     frames = [int(n) for n in re.findall(r"^presented=(\d+) ", output, re.M)]
     if not frames or frames != sorted(set(frames)) or not output.endswith("revoked\n"):
         raise RuntimeError("no ordered presentation from native window")
+    if script is not None:
+        failure = re.findall(r"^script failure=(.+)$", output, re.M)
+        if failure or not re.search(r"^script complete steps=\d+ ", output, re.M):
+            raise RuntimeError(f"app script failed: {failure[0] if failure else 'incomplete'}")
     if app.poll() is not None or select.select([storage], [], [], 0)[0]:
         raise RuntimeError("session retired before Activity finish")
     await_line(server, logs / "managed.stdout", f"visual: finish accepted pid={app.pid}", 5, suffix=True)
@@ -2647,6 +2785,47 @@ def present_visual(endpoint, app, logs, binary, storage, broker, server, title, 
     print(f"{title} presented {len(frames)} Android frames", flush=True)
 
 
+def visual_display():
+    """Read the same product profile compiled into the Rust compositor."""
+    return parse_visual_display((ROOT / "src/core/app/display.profile").read_bytes())
+
+
+def parse_visual_display(profile):
+    fields = profile.split()
+    if len(fields) != 3 or not all(field.isdigit() for field in fields):
+        raise ValueError("invalid visual display profile")
+    width, height, density = map(int, fields)
+    if not (1 <= width <= 16384 and 1 <= height <= 16384 and 1 <= density <= 1280):
+        raise ValueError("invalid visual display dimensions")
+    return width, height, density
+
+
+def snapshot_geometry(segment_bytes, width=None, height=None):
+    """Resolve a unique (width, height, stride) for a whole RGBX snapshot.
+
+    r1 CompatModePackages.getScalingFactor offers 0.9 down to 0.3; the app's
+    extent is the display divided by the factor, rounded half up, with the
+    stride aligned to four pixels.
+    """
+    if width is None or height is None:
+        default_width, default_height, _ = visual_display()
+        if width is None:
+            width = default_width
+        if height is None:
+            height = default_height
+    if width <= 0 or height <= 0:
+        return None
+    geometry = None
+    for factor in (1, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3):
+        w, h = int(width / factor + 0.5), int(height / factor + 0.5)
+        stride = (w + 3) & ~3
+        if ((stride * h * 4 + 16383) & ~16383) == segment_bytes:
+            if geometry is not None:
+                return None
+            geometry = w, h, stride
+    return geometry
+
+
 def preview_visual(endpoint, app, logs, binary, storage, broker, server, title):
     # The broker holds the original pending buffer until retirement. No path
     # or write handle enters AppKit. This is a snapshot, never a present fence.
@@ -2658,22 +2837,26 @@ def preview_visual(endpoint, app, logs, binary, storage, broker, server, title):
         if marker != b"\x01" or flags or len(fds) != 1:
             raise RuntimeError("missing visual frame grant")
         fd = fds[0]
-        expected = 1200 * 2667 * 4
         meta = os.fstat(fd)
+        # The grant states no extent. It is the display at one of the r1
+        # compatibility scales (AET-170), recognized by the segment size.
+        geometry = snapshot_geometry(meta.st_size)
         if (endpoint.recv(4, socket.MSG_WAITALL) != struct.pack("<I", app.pid)
                 or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY
-                or stat.S_IFMT(meta.st_mode) or meta.st_nlink or meta.st_size != (expected + 16383) // 16384 * 16384):
+                or stat.S_IFMT(meta.st_mode) or meta.st_nlink or geometry is None):
             raise RuntimeError("invalid visual frame grant")
+        width, height, stride = geometry
+        expected = stride * height * 4
         with mmap.mmap(fd, expected, access=mmap.ACCESS_READ) as mapping:
             pixels = mapping[:]
     if len(pixels) != expected or app.poll() is not None:
         raise RuntimeError("incomplete or retired visual frame")
     print("Visual RGBX SHA256", hashlib.sha256(pixels).hexdigest(), flush=True)
     activation_event(logs, "visual.snapshot.authorized", app)
-    with process([binary, title], [], logs, "preview") as view:
+    with process([binary, title, str(width), str(height), str(stride)], [], logs, "preview") as view:
         supervise_preview(view, (app, broker, server), storage, pixels, layer=endpoint)
     if app.poll() is not None or not re.fullmatch(
-            r"window=[1-9][0-9]* source=APK RGBX=1200x2667\nrevoked\n",
+            rf"window=[1-9][0-9]* source=APK RGBX={width}x{height}\nrevoked\n",
             (logs / "preview.stdout").read_text()):
         raise RuntimeError("Visual preview did not complete")
 
@@ -2947,11 +3130,11 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
             activation_event(logs, "direct.request")
             request = 3 if os.getenv("AETHER_TEST_LATE_RESET") == "1" else 1
             if visual and not setup:
-                server.stdin.write(core.selector)
+                server.stdin.write(core.selector + visual_identity(inputs[1], core.component))
+            elif visual:
+                # Provisioning has no visual grant and cannot launch an app.
+                server.stdin.write(bytes([5]) + visual_identity(inputs[1], None))
             else:
-                if visual:
-                    # Provisioning has no visual grant and cannot launch an app.
-                    request = {"hello.apk": 5, "counter.apk": 6, "input.apk": 7, "layout.apk": 8}[visual]
                 server.stdin.write(bytes([request]))
             server.stdin.flush()
             if visual:
@@ -2968,9 +3151,9 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
                 wake_client(None)
                 if not setup:
                     pkg = installed_package(inputs)
-                    target = core.component or ("dev.aether.visualprobes." + Path(visual).stem.capitalize() + "Activity")
+                    target = core.component or VISUAL_ROWS[inputs[1]][5]
                     await_line(client, logs / "installer.stdout",
-                               f"PackageManager resolved {pkg}/{target} uid=10009", suffix=True)
+                               f"PackageManager resolved {short_component(pkg, target)} uid=10009", suffix=True)
                     if client.poll() is not None:
                         raise RuntimeError("visual client exited before dispatch")
                     core.couple(inputs[1])
@@ -2986,7 +3169,7 @@ def complete_installer(client, logs, inputs, mode, boot_notice, server, setup, i
     marker = ("direct: provisioned user without application launch" if setup else
               "PackageInstaller committed " + HOME if mode == "install-home" else
               "no-home: user locked and component unavailable" if mode == "no-home" else
-              f"ActivityManager accepted {installed_package(inputs)}/dev.aether.visualprobes.{Path(visual).stem.capitalize()}Activity" if launch and visual else
+              f"ActivityManager accepted {short_component(installed_package(inputs), VISUAL_ROWS[inputs[1]][5])}" if launch and visual else
               "ActivityManager accepted dev.aether.activityprobe/.ProbeActivity" if launch else
               "PackageInstaller committed " + installed_package(inputs))
     if mode == "transient" and "transient: user locked and component unavailable" in (logs / "installer.stdout").read_text().splitlines():
@@ -3086,7 +3269,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if companions:
             # Each new boot owns its volatile areas. PowerManagerService and
             # PackageWatchdog derive values from UserManager and uptime.
-            for context in ("retaildemo_prop", "crashrecovery_prop"):
+            # powerctl_prop holds init's power command, the session's Gate OUT.
+            for context in ("retaildemo_prop", "crashrecovery_prop", "powerctl_prop"):
                 mutable.append(context)
                 with (areas / f"u:object_r:{context}:s0").open("xb") as area:
                     area.write(empty_area)
@@ -3507,19 +3691,22 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         volume = None
         framework_unchanged = False
         if user_store:
-            user_store = user_store.resolve()
-            if not reopen_users:
-                user_store.mkdir(mode=0o700)
-                for sub in ("anchor", "objects"):
-                    (user_store / sub).mkdir(mode=0o700)
-            if persistent_data:
-                # Also serialize installd, which starts before IntegrityEnvironment opens.
-                lock = os.open(user_store, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-                stack.callback(os.close, lock)
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                volume = user_store / "data"
+            if LAB:
+                user_store = user_store.resolve()
                 if not reopen_users:
-                    volume.mkdir(mode=0o700)
+                    user_store.mkdir(mode=0o700)
+                    for sub in ("anchor", "objects"):
+                        (user_store / sub).mkdir(mode=0o700)
+            else:
+                check_volume_lease(user_store, VOLUME_LEASE)
+            if persistent_data:
+                volume = user_store / "data"
+                if LAB:
+                    lock = os.open(user_store, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    stack.callback(os.close, lock)
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if not reopen_users:
+                        volume.mkdir(mode=0o700)
                 if not stat.S_ISDIR(volume.lstat().st_mode) or stat.S_IMODE(volume.lstat().st_mode) != 0o700:
                     raise RuntimeError("invalid persistent installd volume")
                 if visual_launch and direct and reopen_users and aosp_profile and system_providers:
@@ -3549,14 +3736,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     previous = secure.read_bytes()
                     if not previous.startswith(b"ABX\x00") or b"android_id" not in previous:
                         raise RuntimeError("missing original secure settings")
-        receipt = None
+        receipt_request = None
         if visual_launch and not LAB:
             if not (direct and reopen_users and aosp_profile and volume and vold):
                 raise RuntimeError("installed visual launch requires private storage admission")
-            receipt = InstallReceipt(stack, volume, installed_package(install_activity))
+            receipt_request = core
         if aosp_profile:
             installd, observe_installd, setup_unchanged = start_installd(
-                driver, logs, stack, [managed_peers.pop() for _ in owners(INSTALLD_ROLES)][::-1], volume, reopen_users, receipt, provision)
+                driver, logs, stack, [managed_peers.pop() for _ in owners(INSTALLD_ROLES)][::-1], volume, reopen_users, receipt_request, provision)
             if provision:
                 framework_unchanged = setup_unchanged
         storage = admission = None
@@ -3567,7 +3754,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         if vold:
             inventory = directory_boot(snapshot, volume, bool(install_activity)) if LAB else []
             if install_activity and len(install_activity) == 3:
-                if receipt is None and "installd: internal CE layout verified for user 0" not in (
+                if receipt_request is None and "installd: internal CE layout verified for user 0" not in (
                         logs / "installd.stdout").read_text().splitlines():
                     raise RuntimeError("launch requires a provisioned CE layout")
                 inventory.append("verified-ce")
@@ -3602,7 +3789,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                              window_manager_profile, snapshot,
                                              {k: env[k] for k in ("AETHER_TEST_ROLE_APEX",
                                                                   "AETHER_TEST_TETHERING_APEX") if k in env}, launched,
-                                             app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage, core, setup, receipt)
+                                             app_peer, app_started, install_activity[1], allocator_peer, allocator, boot_notice, launch_mode, storage, core, setup,
+                                             installd if receipt_request is not None else None)
                 def stop_ui():
                     try:
                         ui_requests.shutdown(socket.SHUT_RDWR)
@@ -3912,7 +4100,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 activity_shutdown_control(logs, probe, app_started, control_case)
                             elif visual_launch:
                                 app = app_started.result(timeout=15)
-                                title = Path(VISUAL_FILES[install_activity[1]]).stem.capitalize()
+                                # The presenter keys instrument behaviour on the fixture
+                                # names. A third party shows its package unaltered.
+                                title = (Path(VISUAL_FILES[install_activity[1]]).stem.capitalize()
+                                         if install_activity[1] in FIXTURE_FILES
+                                         else installed_package(install_activity))
                                 wait = time.monotonic()
                                 if LAB:
                                     elapsed = window_build.result()
@@ -3922,7 +4114,8 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                                 else:
                                     try:
                                         present_visual(receiver, app, logs, binary, storage, broker, probe,
-                                                       title, visual_window, host_input, core)
+                                                       title, visual_window, host_input, core,
+                                                       installed_package(install_activity))
                                         core.lifecycle(b"D", app, logs)
                                     except (RuntimeError, BrokenPipeError) as error:
                                         if app.poll() is None:
@@ -4032,6 +4225,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 if LAB:
                     expected = health_answers()
                     check_health(observe_health("active", "system_server", expected), expected)
+                drained = False
                 if launching_activity:
                     # destroy finishes an Activity, not a cached Android process.
                     # Require all seven callbacks or a separate negative control.
@@ -4041,6 +4235,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     elif not observe_locked:
                         if direct and package_storage and (visual_launch or (setup and install_activity[1] in VISUAL_FILES)):
                             drain_packages(probe, logs)
+                            drained = True
                         await_user_commit(user_store, boot_notice.result(timeout=1), logs,
                                           packages=package_storage)
                         # Darwin discards proc_pid_rusage counters once a child exits.
@@ -4085,6 +4280,11 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     # SystemServer withdrawal may itself terminate the app.
                     # Snapshot loss before revocation, then check -15 normally.
                     visual_lost = visual_launch and app_started.result().poll() is not None
+                    # Only the private HeadlessServer controller takes S. The Rust
+                    # owner accepts it after the package drain (Step::Drained).
+                    if (direct and not (control_case or late_reset or setup or observe_locked or transient_locked)
+                            and (LAB or drained)):
+                        request_shutdown(probe, logs)
                     activation_event(logs, "session.stop.requested", probe)
                     probe.terminate()
                     check_status(probe, -15, "session SystemServer")
@@ -4706,7 +4906,7 @@ def parse_profile():
         parser.error("setup requires a dedicated direct session")
     if args.visual_window is not None and not (
             args.core_admission and args.launch_activity
-            and args.launch_activity[1] in VISUAL_FILES and 0 <= args.visual_window <= 300):
+            and args.launch_activity[1] in VISUAL_FILES and (0 <= args.visual_window <= 300 or (not LAB and args.visual_window == -1))):
         parser.error("a native window requires an admitted visual fixture")
     if args.core_admission:
         if not args.launch_activity or args.launch_mode != "direct":
@@ -4771,16 +4971,20 @@ def parse_profile():
                        and not os.getenv("AETHER_TEST_ACTIVITY_SHUTDOWN") and not os.getenv("AETHER_TEST_LATE_RESET"))
             if HOME_PROFILE or not (fresh or args.prepare_user or opening):
                 parser.error("visual profile requires isolated installation or user preparation")
-        if not LAB and args.prepare_user and args.install_activity[1] in VISUAL_FILES:
-            # The writer closed before spawn. A setup record has no generation,
-            # request channel or launch grant. PackageInstaller and LAB still
-            # verify the original certificate and unsigned payload independently.
+        reader = catalog_reader(args, core_visual)
+        if reader == "prepared":
+            # The writer closed before spawn. A setup or installation record has
+            # no generation, request channel or launch grant. The Core pinned the
+            # digest and manifest. PackageInstaller verifies the signature at
+            # commit and LAB still runs verify_activity independently.
             with socket.socket(fileno=os.dup(0)) as prepared:
                 with open(os.devnull, "rb") as empty:
                     os.dup2(empty.fileno(), 0)
-                certificate, args.catalog_component = prepared_catalog(prepared, args.install_activity[1])
-        elif core_visual:
-            certificate, args.catalog_component = read_catalog(args.core_admission, args.install_activity[1])
+                certificate, args.catalog_component, package = prepared_catalog(prepared, args.install_activity[1])
+            pin_catalog(args.install_activity[1], package)
+        elif reader == "admission":
+            certificate, args.catalog_component, package = read_catalog(args.core_admission, args.install_activity[1])
+            pin_catalog(args.install_activity[1], package)
         else:
             certificate = verify_activity(Path(args.install_activity[0]), args.install_activity[1])
         if args.launch_activity:

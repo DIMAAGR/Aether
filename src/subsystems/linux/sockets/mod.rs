@@ -24,6 +24,7 @@ const IPPROTO_ICMPV6: u64 = 58;
 const AF_NETLINK: u64 = 16;
 const NETLINK_ROUTE: u64 = 0;
 const NETLINK_INET_DIAG: u64 = 4;
+const NETLINK_KOBJECT_UEVENT: u64 = 15;
 const SOCK_STREAM: u64 = 1;
 const SOCK_DGRAM: u64 = 2;
 const SOCK_NONBLOCK: u64 = 0o4000;
@@ -518,13 +519,42 @@ pub(crate) fn ip_available() -> bool {
     admitted_family(AF_INET) || admitted_family(AF_INET6)
 }
 
+// The first app uid, Process.FIRST_APPLICATION_UID.
+const FIRST_APPLICATION_UID: u32 = 10000;
+
+fn app_without_inet() -> bool {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    files.guest_uid() % 100_000 >= FIRST_APPLICATION_UID
+}
+
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [family, kind, protocol, ..] = args;
+    const AF_KEY: u64 = 15;
+    const PF_KEY_V2: u64 = 2;
+    if (family, kind, protocol) == (AF_KEY, SOCK_RAW | SOCK_CLOEXEC, PF_KEY_V2) {
+        return Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open_stats_barrier());
+    }
     // SkDestroyListener and the NSD address monitor use different Linux
     // multicast groups. Neither has a subscription in this profile. Darwin
     // routing events would expose addresses outside the session.
+    // libhardware_legacy/uevent.c uses a plain datagram. The separate
+    // libcutils subscription (CLOEXEC, kernel-assigned port) stays absent.
+    if (family, kind, protocol) == (AF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT) {
+        return Ok(FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open_uevent()
+            .map(i64::from)
+            .unwrap_or_else(|errno| errno));
+    }
     if family == AF_NETLINK
-        && matches!(protocol, NETLINK_INET_DIAG | NETLINK_ROUTE)
+        && matches!(
+            protocol,
+            NETLINK_INET_DIAG | NETLINK_ROUTE | NETLINK_KOBJECT_UEVENT
+        )
         && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_DGRAM
     {
         return Ok(-EAFNOSUPPORT);
@@ -538,6 +568,12 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
         && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_RAW
     {
         return Ok(-EAFNOSUPPORT);
+    }
+    // Android's paranoid networking: inet_create refuses an app process
+    // without the inet group (AID_INET 3003). The session grants that group
+    // to no app, so no app reaches a host socket this way.
+    if matches!(family, 2 | AF_INET6) && !admitted_family(family) && app_without_inet() {
+        return Ok(-EACCES);
     }
     if !admitted_family(family) {
         return Err(Pending("família de socket fora do perfil"));
@@ -593,8 +629,43 @@ fn with_unix_name(
     operation(endpoint)
 }
 
+fn bind_uevent(bound: &std::sync::atomic::AtomicBool, address: [u8; 12]) -> i64 {
+    let [family, port, groups] =
+        [0, 4, 8].map(|i| u32::from_le_bytes(address[i..i + 4].try_into().unwrap()));
+    if family != AF_NETLINK as u32
+        || port != crate::platforms::process::pid() as u32
+        || groups != u32::MAX
+    {
+        return -EINVAL;
+    }
+    if bound.swap(true, Relaxed) {
+        -EINVAL
+    } else {
+        0
+    }
+}
+
 pub(super) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, ..] = args;
+    let observer = FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .uevent(fd as i32)
+        .cloned();
+    if let Some(bound) = observer {
+        let mut bytes = [0; 12];
+        if len != bytes.len() as u64 {
+            return Ok(-EINVAL);
+        }
+        if !read_guest(
+            &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
+            address as usize,
+            &mut bytes,
+        )? {
+            return Ok(-EFAULT);
+        }
+        return Ok(bind_uevent(&bound, bytes));
+    }
     with_unix_name(address, len, |name| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let Some(socket) = files.unconnected_unix(fd as i32) else {
@@ -896,6 +967,18 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn set_option(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, level, option, value, length, ..] = args;
+    const SO_RCVBUFFORCE: u64 = 33;
+    if level == SOL_SOCKET
+        && option == SO_RCVBUFFORCE
+        && FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .uevent(fd as i32)
+            .is_some()
+    {
+        // No CAP_NET_ADMIN. r1 attempts this optimization before bind.
+        return Ok(-1); // EPERM
+    }
     let Some((socket, _)) = packets::find(fd as i32) else {
         return match endpoint(fd as i32) {
             Err(errno) => Ok(errno),
@@ -939,6 +1022,38 @@ mod tests {
         assert!(create([16, SOCK_STREAM, 0, 0, 0, 0]).is_err());
         assert!(create([16, 0x902, 0, 0, 0, 0]).is_err());
         assert!(!ip_available());
+    }
+
+    #[test]
+    fn the_device_observer_can_only_bind_its_own_port_once() {
+        let mut address = [0u8; 12];
+        address[..4].copy_from_slice(&(AF_NETLINK as u32).to_le_bytes());
+        address[4..8].copy_from_slice(&crate::platforms::process::pid().to_le_bytes());
+        address[8..].fill(255);
+        let bound = std::sync::atomic::AtomicBool::new(false);
+        for index in [0, 2, 4, 8] {
+            let mut wrong = address;
+            wrong[index] ^= 1;
+            assert_eq!(bind_uevent(&bound, wrong), -EINVAL);
+            assert!(!bound.load(Relaxed));
+        }
+        assert_eq!(bind_uevent(&bound, address), 0);
+        assert_eq!(bind_uevent(&bound, address), -EINVAL);
+        assert!(
+            fd_events::poll(&[], Some(std::time::Duration::from_millis(1)))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn uevent_observer_has_no_kernel_device_events() {
+        // uevent_open_socket: SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT.
+        assert_eq!(create([16, 0x80002, 15, 0, 0, 0]), Ok(-EAFNOSUPPORT));
+        assert_eq!(create([16, SOCK_DGRAM, 15, 0, 0, 0]), Ok(-EAFNOSUPPORT));
+        // Only datagram sockets of the listed protocols; others stay pending.
+        assert!(create([16, SOCK_STREAM, 15, 0, 0, 0]).is_err());
+        assert!(create([16, 0x802, 16, 0, 0, 0]).is_err());
     }
 
     #[test]

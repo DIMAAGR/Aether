@@ -164,10 +164,46 @@ pub(in crate::subsystems::linux) fn tgkill(args: [u64; 6]) -> Result<i64, Pendin
     }
     let host = if signal == 0 {
         0
+    } else if let Some(host) = host_signal(signal as usize) {
+        host
+    } else if signal >= 32 {
+        // A real-time signal Darwin cannot carry, such as libunwindstack's
+        // thread unwind (33) under ART's SIGQUIT dump. Linux refuses one
+        // when the RT queue is full (RLIMIT_SIGPENDING), and the callers
+        // already take that path: the unwinder records the thread as not
+        // unwound and ART keeps dumping the Java stacks.
+        return Ok(-11); // EAGAIN
     } else {
-        host_signal(signal as usize).ok_or(Pending("tgkill: sinal sem equivalente Darwin"))?
+        return Err(Pending("tgkill: sinal sem equivalente Darwin"));
     };
     crate::subsystems::linux::threads::signal(tid, host)
+}
+
+/// kill(2) of an app process. Linux refuses a signal to a process of
+/// another uid without CAP_KILL, which no app holds. The session hides
+/// whether such a process exists. Signal 0 to itself only probes.
+pub(in crate::subsystems::linux) fn kill(args: [u64; 6], app: bool) -> Result<i64, Pending> {
+    let [pid, signal, ..] = args;
+    let pid = pid as i32;
+    if signal > 64 {
+        return Ok(-22);
+    }
+    if pid == crate::platforms::process::pid() && signal == 0 {
+        return Ok(0);
+    }
+    if app && pid > 0 && pid != crate::platforms::process::pid() {
+        return Ok(-1); // EPERM
+    }
+    // SystemServer and the other workers: every process is its own worker,
+    // and the supervisor owns its lifetime. No worker holds CAP_KILL over
+    // another, so a signal to another process or process group fails like
+    // Linux without the capability. ProcessList's killProcessGroup after an
+    // app died reaches here through libprocessgroup, which logs and returns.
+    let own = crate::platforms::process::pid();
+    if !app && pid != 0 && pid != -1 && pid != own && pid != -own {
+        return Ok(-1); // EPERM
+    }
+    Err(Pending("kill fora do perfil"))
 }
 
 pub(in crate::subsystems::linux) fn sigtimedwait(args: [u64; 6]) -> Result<i64, Pending> {
@@ -207,4 +243,46 @@ pub(in crate::subsystems::linux) fn sigtimedwait(args: [u64; 6]) -> Result<i64, 
     (1..=31)
         .find(|n| host_signal(*n as usize) == Some(got))
         .ok_or(Pending("sinal recebido sem número Linux"))
+}
+
+#[cfg(test)]
+mod kill_tests {
+    use super::{kill, tgkill};
+
+    #[test]
+    fn a_real_time_signal_without_darwin_equivalent_is_refused_like_a_full_queue() {
+        let own = u64::try_from(crate::platforms::process::pid()).unwrap();
+        assert_eq!(tgkill([own, 1, 33, 0, 0, 0]), Ok(-11));
+        assert_eq!(tgkill([own, 1, 64, 0, 0, 0]), Ok(-11));
+        assert_eq!(tgkill([own, 1, 65, 0, 0, 0]), Ok(-22));
+        assert_eq!(tgkill([own + 1, 1, 33, 0, 0, 0]), Ok(-3));
+    }
+
+    #[test]
+    fn an_app_probes_itself_and_cannot_signal_another_process() {
+        let own = u64::try_from(crate::platforms::process::pid()).unwrap();
+        assert_eq!(kill([own, 0, 0, 0, 0, 0], true), Ok(0));
+        assert_eq!(kill([own + 1, 0, 0, 0, 0, 0], true), Ok(-1));
+        assert_eq!(kill([1, 9, 0, 0, 0, 0], true), Ok(-1));
+        assert_eq!(kill([1, 65, 0, 0, 0, 0], true), Ok(-22));
+        // Process groups, own signals and system processes stay outside the profile.
+        assert!(kill([0, 9, 0, 0, 0, 0], true).is_err());
+        assert!(kill([own, 9, 0, 0, 0, 0], true).is_err());
+    }
+
+    #[test]
+    fn a_worker_cannot_signal_another_worker_or_its_group() {
+        let own = crate::platforms::process::pid();
+        let raw = |pid: i32| u64::from(pid as u32);
+        // ProcessList.killProcessGroup of a dead app: kill(-pid, SIGKILL).
+        assert_eq!(kill([raw(-73655), 9, 0, 0, 0, 0], false), Ok(-1));
+        assert_eq!(kill([raw(own + 1), 9, 0, 0, 0, 0], false), Ok(-1));
+        assert_eq!(kill([1, 0, 0, 0, 0, 0], false), Ok(-1));
+        // Its own process, its own group, every process and group 0 stay outside.
+        assert_eq!(kill([raw(own), 0, 0, 0, 0, 0], false), Ok(0));
+        assert!(kill([raw(own), 9, 0, 0, 0, 0], false).is_err());
+        assert!(kill([raw(-own), 9, 0, 0, 0, 0], false).is_err());
+        assert!(kill([raw(-1), 9, 0, 0, 0, 0], false).is_err());
+        assert!(kill([0, 9, 0, 0, 0, 0], false).is_err());
+    }
 }

@@ -6,12 +6,43 @@ import re
 import sys
 
 
+# The display of the session and the r1 CompatModePackages factors: an app's
+# whole extent is the display at 1 or divided by one of them (AET-170).
+DISPLAY = (1080, 2400)
+FACTORS = (1, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3)
+# A frame without a canvas line has the presenter's default extent, as the
+# compositor's PRESENTER_DEFAULT.
+PRESENTER_DEFAULT = "1200x2667"
+
+
+def whole_extent(size):
+    """True for the display seen at an r1 compatibility scale (1200x2667 at 0.9)."""
+    w, h = map(int, size.split("x"))
+    return any((w, h) == (int(DISPLAY[0] / f + 0.5), int(DISPLAY[1] / f + 0.5)) for f in FACTORS)
+
+
+def layout_sequence(resizes):
+    """The Layout fixture ends square, landscape and portrait at the app's whole width.
+
+    The presenter fits each window inside the whole extent and rounds to ten
+    pixels, so the numbers follow the scale: 1200x1200, 1200x750, 1200x2667
+    at 0.9. The portrait is the whole extent itself.
+    """
+    sizes = [tuple(map(int, s.split("x"))) for s, _ in resizes[-3:]]
+    if len(sizes) != 3 or not whole_extent(resizes[-1][0]):
+        return False
+    (w1, h1), (w2, h2), (w3, _) = sizes
+    return w1 == h1 == w2 == w3 and 240 <= h2 < w2
+
+
 def correlate(lines, trace, package, pid):
     queued, visible, confirmed, buffers = [], [], [], set()
     popups, owners, draws, auxiliary = set(), set(), set(), {}
     panel_serials, panel_previous = [], {}
     dimensions, groups, transitions = {}, {}, []
-    current_size = "1200x2667"
+    superseders, dropped, early, released = {}, 0, 0, False
+    # The first canvas is the app's whole extent; later ones are resizes.
+    current_size = whole = None
     layer = previous = None
     for line in lines:
         if not line.startswith("surfaceflinger: "):
@@ -38,8 +69,33 @@ def correlate(lines, trace, package, pid):
             if key in dimensions:
                 raise ValueError("duplicate canvas")
             dimensions[key] = m[4]
+        elif m := re.fullmatch(r"surfaceflinger: dropped layer=(\d+) frame=(\d+) buffer=(\d+) superseded=(\d+)", line):
+            # Android 15 Layer::setBuffer: only a frame behind the offered
+            # front can be replaced, and only by the very next queued frame.
+            current, frame, buffer, newer = map(int, m.groups())
+            history = auxiliary.get(current) if current in popups else (queued if current == layer else None)
+            front = 0 if current in popups else len(confirmed)
+            if (history is None or (frame, buffer) not in history or newer <= frame
+                    or superseders.get(current, newer) != newer
+                    or history.index((frame, buffer)) <= front
+                    or (current == layer and history.index((frame, buffer)) < len(visible))):
+                raise ValueError("invalid superseded frame")
+            history.remove((frame, buffer))
+            superseders[current] = newer
+            dropped += 1
+        elif m := re.fullmatch(r"surfaceflinger: released layer=(\d+) frame=(\d+) buffer=(\d+) latched=(\d+)", line):
+            # Android 15 Layer::releasePendingBuffer: the displayed buffer is
+            # returned once, in the turn that latches its offered successor.
+            current, frame, buffer, latched = map(int, m.groups())
+            if (current != layer or released or previous != (buffer, frame)
+                    or len(visible) != len(confirmed) + 1 or visible[-1] != latched):
+                raise ValueError("invalid early release")
+            released = True
+            early += 1
         elif m := re.fullmatch(r"surfaceflinger: queued layer=(\d+) number=(\d+) id=(\d+)", line):
             current, frame, buffer = map(int, m.groups())
+            if superseders.pop(current, frame) != frame:
+                raise ValueError("superseded by a different frame")
             if current in popups:
                 history = auxiliary.setdefault(current, [])
                 if (not current or current == layer or current not in draws or buffer >> 32 != pid
@@ -54,14 +110,15 @@ def correlate(lines, trace, package, pid):
             layer = current
             queued.append((frame, buffer))
             buffers.add(buffer)
-            size = dimensions.get((current, frame, buffer), "1200x2667")
+            size = dimensions.get((current, frame, buffer), whole or PRESENTER_DEFAULT)
+            if whole is None:
+                if not whole_extent(size):
+                    raise ValueError("first frame is not a whole extent")
+                whole = size
             group = groups.setdefault(size, set())
             if any(buffer in ids for other, ids in groups.items() if other != size):
                 raise ValueError("buffer changed dimensions")
             group.add(buffer)
-            if size != current_size:
-                transitions.append((size, str(frame)))
-                current_size = size
             if len(group) > 3 or len(queued) - len(confirmed) > 3:
                 raise ValueError("queue limit")
         elif m := re.fullmatch(r"surfaceflinger: panel presented layer=(\d+) frame=(\d+) buffer=(\d+) previous=(.+) serial=(\d+)", line):
@@ -87,6 +144,15 @@ def correlate(lines, trace, package, pid):
                 raise ValueError("presentation or release mismatch")
             confirmed.append(frame)
             previous = (buffer, frame)
+            released = False
+            size = dimensions.get((current, frame, buffer), whole)
+            if current_size is None:
+                current_size = size
+            if size != current_size:
+                transitions.append((size, str(frame)))
+                current_size = size
+    if superseders:
+        raise ValueError("superseding frame never queued")
     receipts = [int(n) for n in re.findall(r"^presented=(\d+) time=[.\d]+$", trace, re.M)]
     if not receipts or receipts != confirmed or visible != confirmed or len(queued) != len(confirmed):
         raise ValueError("unmatched queue, offer or Metal receipt")
@@ -99,7 +165,8 @@ def correlate(lines, trace, package, pid):
             or any(s > len(poses) or not 0 < poses[s-1][1] <= 1 for s in panel_serials)):
         raise ValueError("missing panel receipt")
     return dict(resizes=transitions, panel_frames=len(panel_serials), panel_updates=len(poses), auxiliary_queued_unpresented=sum(map(len, auxiliary.values())),
-                layer=layer, buffers=len(buffers), frames=len(confirmed), previous=len(confirmed)-1)
+                layer=layer, buffers=len(buffers), frames=len(confirmed), previous=len(confirmed)-1,
+                dropped=dropped, released=early)
 
 
 def audit(log, name, pid):

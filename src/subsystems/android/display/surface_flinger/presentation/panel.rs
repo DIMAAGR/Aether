@@ -1,40 +1,119 @@
-//! One non-focusable selection panel on the existing private presenter.
+//! One selection panel or one local modal surface on the private presenter.
 //! Never advance an Android buffer on a geometry-only receipt.
 use super::*;
 
 pub(super) const TAG: i64 = 1 << 62;
+const MODAL_BIT: i64 = 1 << 61;
 type Geometry = (scene::LayerId, [f32; 4]);
+
+pub(super) struct Overlay {
+    pub geometry: Option<Geometry>,
+    pub bounds: [i32; 2],
+    pub modal: Option<(scene::LayerId, f32)>,
+}
+
+impl Overlay {
+    pub fn dialog(
+        base: &scene::InputWindow,
+        window: &scene::InputWindow,
+        dialog: scene::Dialog,
+        factor: f32,
+    ) -> Self {
+        let [x, y] = dialog.origin;
+        Self {
+            geometry: Some((
+                window.layer,
+                [x as f32 / factor, y as f32 / factor, 1., window.alpha],
+            )),
+            bounds: window
+                .sink
+                .endpoint
+                .channel()
+                .expect("validated dialog channel")
+                .extent,
+            modal: Some((base.layer, dialog.dim)),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(in crate::subsystems::android::display::surface_flinger) struct Panel {
     serial: i64,
     active: Option<Geometry>,
-    flight: Option<Option<scene::LayerId>>,
+    flight: Option<(i64, Option<scene::LayerId>)>,
+    // The base supplying the actual composition, until its removal receipt.
+    modal_base: Option<scene::LayerId>,
+    displayed_dialog: Option<scene::LayerId>,
 }
 
 impl Panel {
+    pub(in crate::subsystems::android::display::surface_flinger) fn holds_dialog(
+        &self,
+        id: scene::LayerId,
+    ) -> bool {
+        self.displayed_dialog == Some(id)
+            || self
+                .flight
+                .is_some_and(|(wire, change)| wire & MODAL_BIT != 0 && change == Some(id))
+    }
+
+    pub(in crate::subsystems::android::display::surface_flinger) fn idle_for_switch(&self) -> bool {
+        self.modal_base.is_none() && !self.busy() && self.displayed_dialog.is_none()
+    }
+
+    pub(in crate::subsystems::android::display::surface_flinger) fn uses_base(
+        &self,
+        base: scene::LayerId,
+    ) -> bool {
+        self.modal_base == Some(base)
+    }
+
+    pub(super) fn modal(&self) -> bool {
+        self.modal_base.is_some() && self.active.is_some()
+    }
+
+    pub(super) fn accepts_input(&self, target: Option<scene::LayerId>) -> bool {
+        if !self.modal() {
+            return target.is_none() && !self.flight.is_some_and(|(wire, _)| wire & MODAL_BIT != 0);
+        }
+        target.is_some() && self.active.map(|g| g.0) == target && self.displayed_dialog == target
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.flight.is_some()
+    }
+
+    fn take_receipt(&mut self, receipt: i64) -> io::Result<Option<scene::LayerId>> {
+        let (_, change) = self
+            .flight
+            .filter(|(wire, _)| *wire == receipt)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        if receipt & MODAL_BIT != 0 {
+            self.displayed_dialog = change;
+            if change.is_none() {
+                self.modal_base = None;
+            }
+        }
+        self.flight = None;
+        Ok(change)
     }
 
     pub(super) fn confirm(
         &mut self,
         receipt: i64,
         queues: &mut BTreeMap<scene::LayerId, Queue>,
-        binder: &HostService,
-    ) -> io::Result<()> {
-        if receipt != TAG + self.serial {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let change = self.flight.take().ok_or(io::ErrorKind::InvalidData)?;
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<Option<scene::LayerId>> {
+        let displayed = self.displayed_dialog;
+        let change = self.take_receipt(receipt)?;
         if let Some(id) = change {
             // A producer can die between submit and display. Never call
             // back into a retired generation.
             if let Some(q) = queues.get_mut(&id) {
                 let latch = q.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
                 let (frame, _) = q.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
-                if let Some(parcel) = stats(id, &frame, q.previous, latch, false) {
-                    binder.notify_parcel(frame.listener, 1, parcel)?;
+                if let Some(parcel) = stats(id, &frame, q.previous, true, latch, false) {
+                    send(frame.listener, 1, parcel)?;
                 }
                 eprintln!(
                     "surfaceflinger: panel presented layer={} frame={} buffer={} previous={:?} serial={}",
@@ -48,19 +127,47 @@ impl Panel {
                 q.previous = Some((frame.buffer, frame.number));
             }
         }
-        Ok(())
+        Ok(displayed.filter(|_| receipt & MODAL_BIT != 0 && change.is_none()))
     }
 
     pub(super) fn update(
         &mut self,
-        mut geometry: Option<Geometry>,
+        Overlay {
+            mut geometry,
+            bounds: full,
+            modal,
+        }: Overlay,
         producer: u32,
         queues: &mut BTreeMap<scene::LayerId, Queue>,
         endpoint: &mut UnixStream,
-        binder: &HostService,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
         idle: bool,
     ) -> io::Result<bool> {
         geometry = geometry.filter(|(id, _)| queues.contains_key(id));
+        if self.busy() || self.serial >= MODAL_BIT - 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut base_file = None;
+        let mut base_frame = 0;
+        let mut dim = 0.;
+        if let Some((base, darkness)) = modal {
+            if self.modal_base.is_some_and(|old| old != base) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            if self.active.is_some() && self.active.map(|g| g.0) != geometry.map(|g| g.0) {
+                // Remove the preceding generation before mapping its replacement.
+                geometry = None;
+            }
+            if geometry.is_none() && !self.modal() {
+                return Ok(false);
+            }
+            let q = queues.get(&base).ok_or(io::ErrorKind::NotFound)?;
+            let opening = geometry.is_some() && !self.modal();
+            (base_frame, base_file) = q.modal_base(producer, opening)?;
+            if geometry.is_some() {
+                dim = darkness;
+            }
+        }
         let next = geometry.and_then(|(id, _)| queues.get_mut(&id).map(|q| (id, q)));
         let mut dims = [0i32; 2];
         let mut submitted = None;
@@ -69,10 +176,13 @@ impl Panel {
         {
             let (w, h) = (f.width, f.height);
             if f.buffer >> 32 != u64::from(producer)
+                || (modal.is_some()
+                    && ([w, h] != full
+                        || i64::from(f.stride) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES))
                 || f.format != 1
                 || f.dataspace != 0
-                || !(1..=1200).contains(&w)
-                || !(1..=2667).contains(&h)
+                || !(1..=full[0]).contains(&w)
+                || !(1..=full[1]).contains(&h)
                 || f.stride != (w + 3) & !3
                 || f.crop != [0; 4]
                 || f.destination != [0, 0, w, h]
@@ -81,15 +191,24 @@ impl Panel {
                 eprintln!("surfaceflinger: rejected panel {f:?}");
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+            if let Some(base) = base_file {
+                unix_rights::send_modal_files(endpoint.as_fd(), file, &base)?;
+            } else {
+                unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+            }
             dims = [w, h];
             let latch = now()?;
             q.in_flight = Some(latch);
-            if let Some(parcel) = stats(id, f, q.previous, latch, true) {
-                binder.notify_parcel(f.listener, 1, parcel)?;
+            if let Some(parcel) = stats(id, f, q.previous, true, latch, true) {
+                send(f.listener, 1, parcel)?;
             }
             submitted = Some(id);
         } else {
+            // A modal pose is conveyed with its own frame. Only removal
+            // can redraw the base without a fresh modal buffer.
+            if modal.is_some() && geometry.is_some() {
+                return Ok(false);
+            }
             if geometry.map(|g| g.0) != self.active.map(|g| g.0) {
                 geometry = None;
             }
@@ -100,15 +219,255 @@ impl Panel {
         }
         self.serial += 1;
         endpoint.write_all(&producer.to_le_bytes())?;
-        endpoint.write_all(&(TAG + self.serial).to_le_bytes())?;
+        let wire = TAG | self.serial | if modal.is_some() { MODAL_BIT } else { 0 };
+        endpoint.write_all(&wire.to_le_bytes())?;
         for n in dims {
             endpoint.write_all(&n.to_le_bytes())?;
         }
         for value in geometry.map_or([0.; 4], |g| g.1) {
             endpoint.write_all(&value.to_le_bytes())?;
         }
+        if modal.is_some() {
+            endpoint.write_all(&base_frame.to_le_bytes())?;
+            endpoint.write_all(&dim.to_le_bytes())?;
+            endpoint.write_all(&0u32.to_le_bytes())?;
+        }
+        if let Some((base, _)) = modal
+            && self.modal() != geometry.is_some()
+        {
+            let q = queues.get_mut(&base).ok_or(io::ErrorKind::NotFound)?;
+            q.gesture = None;
+            if let Keys::Local(held) = &mut q.keys {
+                held.clear();
+            }
+        }
+        if let Some((base, _)) = modal {
+            self.modal_base = Some(base);
+        }
         self.active = geometry;
-        self.flight = Some(submitted);
+        self.flight = Some((wire, submitted));
         Ok(true)
+    }
+}
+
+impl Queue {
+    pub(super) fn modal_base(
+        &self,
+        producer: u32,
+        opening: bool,
+    ) -> io::Result<(u32, Option<Arc<File>>)> {
+        let (buffer, _) = self.previous.ok_or(io::ErrorKind::InvalidData)?;
+        if self.released || self.in_flight.is_some() || buffer >> 32 != u64::from(producer) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let number = self.serial;
+        if number == 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let file = if opening {
+            let entry = self
+                .cache
+                .get(&buffer)
+                .filter(|c| c.size == self.displayed)
+                .ok_or(io::ErrorKind::NotFound)?;
+            Some(Arc::clone(&entry.file))
+        } else {
+            None
+        };
+        Ok((number, file))
+    }
+}
+
+#[test]
+fn modal_receipts_require_the_exact_family_and_sequence_once() {
+    let wire = TAG | MODAL_BIT | 3;
+    let mut panel = Panel {
+        flight: Some((wire, None)),
+        ..Default::default()
+    };
+    for wrong in [TAG | 3, wire - 1, wire + 1] {
+        assert!(panel.take_receipt(wrong).is_err());
+        assert!(panel.busy());
+    }
+    assert_eq!(panel.take_receipt(wire).unwrap(), None);
+    assert!(!panel.busy());
+    assert!(panel.take_receipt(wire).is_err());
+}
+
+#[test]
+fn modal_input_waits_for_opening_and_removal_but_not_repaints() {
+    let id = scene::LayerId::from_binder((1 << 32) + 2).unwrap();
+    let base = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+    let wire = TAG | MODAL_BIT | 1;
+    let mut p = Panel {
+        active: Some((id, [0., 0., 1., 1.])),
+        modal_base: Some(base),
+        flight: Some((wire, Some(id))),
+        ..Default::default()
+    };
+    assert!(!p.accepts_input(Some(id)));
+    assert!(!p.accepts_input(None));
+    assert!(p.holds_dialog(id));
+    p.take_receipt(wire).unwrap();
+    assert!(p.accepts_input(Some(id)));
+    p.flight = Some((wire + 1, Some(id)));
+    assert!(p.accepts_input(Some(id)));
+    p.take_receipt(wire + 1).unwrap();
+    p.flight = Some((wire + 2, None));
+    p.active = None;
+    assert!(!p.accepts_input(None));
+    assert!(p.holds_dialog(id));
+    assert!(p.uses_base(base));
+    p.take_receipt(wire + 2).unwrap();
+    assert!(!p.holds_dialog(id));
+    assert!(!p.uses_base(base));
+    assert!(p.accepts_input(None));
+    assert!(!p.accepts_input(Some(id)));
+}
+
+#[test]
+fn retired_modal_and_queued_buffers_drain_before_the_next_base() {
+    use super::tests::{UID, frame};
+
+    let base = scene::LayerId::from_binder((1 << 32) + 2).unwrap();
+    let dialog = scene::LayerId::from_binder((1 << 32) + 4).unwrap();
+    let next = scene::LayerId::from_binder((1 << 32) + 6).unwrap();
+    let pid = 84u32;
+    let buffer = |n| (u64::from(pid) << 32) | n;
+    let file = File::open("/dev/null").unwrap();
+    for in_flight in [true, false] {
+        let mut base_queue = Queue::new(&frame(buffer(1), 37), true, UID);
+        base_queue.previous = Some((buffer(1), 37));
+        base_queue.serial = 37;
+        base_queue.held = Some(Arc::new(file.try_clone().unwrap()));
+        base_queue.withdraw();
+        let rgba = |n| Frame {
+            format: 1,
+            ..frame(buffer(n), n as i64)
+        };
+        let mut popup = Queue::new(&rgba(5), true, UID);
+        popup.previous = Some((buffer(5), 5));
+        popup.held = Some(Arc::new(file.try_clone().unwrap()));
+        if in_flight {
+            popup
+                .enqueue_charged(
+                    rgba(6),
+                    Some(&file),
+                    Some(Arc::new(file.try_clone().unwrap())),
+                )
+                .unwrap();
+            popup.in_flight = Some(12);
+        }
+        popup.enqueue(rgba(7), Some(&file)).unwrap();
+        let wire = TAG | MODAL_BIT | 6;
+        let mut panel = Panel {
+            serial: 6,
+            active: Some((dialog, [0., 0., 1., 1.])),
+            flight: in_flight.then_some((wire, Some(dialog))),
+            modal_base: Some(base),
+            displayed_dialog: Some(dialog),
+        };
+        let mut queues = BTreeMap::from([(base, base_queue), (dialog, popup)]);
+        assert!(!panel.idle_for_switch());
+        assert!(panel.uses_base(base));
+        assert!(!panel.uses_base(next));
+        assert!(panel.holds_dialog(dialog));
+
+        // An eviction of the removed layer can release only its cache
+        // reference. The queued reader and the previous held credit remain.
+        let popup = queues.get_mut(&dialog).unwrap();
+        let reader = Arc::downgrade(&popup.frames.back().unwrap().1);
+        assert!(!popup.evict(UID + 1, 12, buffer(7)));
+        assert!(!popup.evict(UID, 13, buffer(7)));
+        assert!(!popup.evict(UID, 12, (u64::from(pid + 1) << 32) | 7));
+        assert!(popup.evict(UID, 12, buffer(7)));
+        assert!(!popup.evict(UID, 12, buffer(7)));
+        assert!(reader.upgrade().is_some());
+
+        let (mut socket, mut peer) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let mut sent = Vec::new();
+        let mut drain = |queues: &mut BTreeMap<_, _>, panel: &mut Panel| {
+            super::drain_offer(
+                base,
+                queues,
+                panel,
+                &mut socket,
+                |listener, code, parcel| {
+                    sent.push((listener, code, parcel));
+                    Ok(())
+                },
+            )
+        };
+        if in_flight {
+            assert!(matches!(
+                drain(&mut queues, &mut panel).unwrap(),
+                super::DrainProgress::Waiting
+            ));
+            peer.write_all(&(wire + 1).to_le_bytes()).unwrap();
+            assert!(drain(&mut queues, &mut panel).is_err());
+            assert!(panel.busy());
+            peer.write_all(&wire.to_le_bytes()).unwrap();
+            assert!(matches!(
+                drain(&mut queues, &mut panel).unwrap(),
+                super::DrainProgress::Confirmed(None)
+            ));
+            assert_eq!(queues[&dialog].previous, Some((buffer(6), 6)));
+        }
+        assert!(matches!(
+            drain(&mut queues, &mut panel).unwrap(),
+            super::DrainProgress::Waiting
+        ));
+        assert!(panel.holds_dialog(dialog) && panel.uses_base(base));
+        assert!(queues[&base].held.is_some());
+        assert!(queues[&dialog].held.is_some());
+        assert_eq!(queues[&dialog].frames.len(), 1);
+        let mut removal = [0u8; 49];
+        peer.read_exact(&mut removal).unwrap();
+        assert_eq!(removal[0], 2); // no new file or Android buffer
+        assert_eq!(u32::from_le_bytes(removal[1..5].try_into().unwrap()), pid);
+        assert_eq!(
+            i64::from_le_bytes(removal[5..13].try_into().unwrap()),
+            wire + 1
+        );
+        assert_eq!(u32::from_le_bytes(removal[33..37].try_into().unwrap()), 0);
+        assert_eq!(u32::from_le_bytes(removal[37..41].try_into().unwrap()), 37);
+
+        peer.write_all(&wire.to_le_bytes()).unwrap();
+        assert!(drain(&mut queues, &mut panel).is_err());
+        assert!(panel.holds_dialog(dialog));
+        peer.write_all(&(wire + 1).to_le_bytes()).unwrap();
+        assert!(
+            matches!(drain(&mut queues, &mut panel).unwrap(), super::DrainProgress::Confirmed(Some(id)) if id == dialog)
+        );
+        assert!(panel.idle_for_switch());
+        assert!(!panel.holds_dialog(dialog));
+        let popup = queues.get_mut(&dialog).unwrap();
+        popup.withdraw();
+        let mut released = Vec::new();
+        popup
+            .release_hidden(dialog, |listener, code, parcel| {
+                released.push((listener, code, parcel));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(released[0].1, 2); // last frame seen by Metal
+        assert_eq!(released[1].2.bytes, release(&rgba(7)).bytes);
+        assert_eq!(released[2].1, 1); // callback without latch
+        assert_eq!(released.len(), 3);
+        assert!(reader.upgrade().is_none());
+        assert!(popup.held.is_none());
+        assert!(queues[&base].held.is_some());
+        assert!(matches!(
+            drain(&mut queues, &mut panel).unwrap(),
+            super::DrainProgress::Complete
+        ));
+        assert!(queues[&base].held.is_none());
+        assert!(queues[&base].released);
+        assert_eq!(next_serial(37, 1).unwrap(), 38);
+        assert_eq!(
+            sent.last().unwrap().2.bytes,
+            release(&frame(buffer(1), 37)).bytes
+        );
     }
 }

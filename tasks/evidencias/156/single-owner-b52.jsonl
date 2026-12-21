@@ -1,0 +1,28 @@
+{"library": "target/android-runtime/libaether_runtime_server.so", "role": "system_server", "sample": [], "unresolved": 0}
+{"library": "target/android-runtime/libaether_runtime_queue.so", "role": "system_server", "sample": [], "unresolved": 0}
+{"library": "target/android-runtime/libaether_runtime_assets.so", "role": "system_server", "sample": [], "unresolved": 0}
+{"library": "target/differential/framework-probe/libaether_system_server_process_cpuset.so", "role": "system_server", "sample": [], "unresolved": 0}
+{"library": "target/differential/framework-probe/libaether_alarm_session.so", "role": "system_server", "sample": [], "unresolved": 0}
+{"library": "target/m05-window-manager/layer-profile/libandroid_servers-audio-policy-canonical.so", "role": "system_server", "sample": [], "unresolved": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_server.so", "owners": {}, "role": "system_server", "weak_shared": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_queue.so", "owners": {}, "role": "system_server", "weak_shared": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_assets.so", "owners": {}, "role": "system_server", "weak_shared": 0}
+{"duplicated": 0, "exported": 17, "library": "target/differential/framework-probe/libaether_system_server_process_cpuset.so", "owners": {}, "role": "system_server", "weak_shared": 0}
+{"duplicated": 0, "exported": 7, "library": "target/differential/framework-probe/libaether_alarm_session.so", "owners": {}, "role": "system_server", "weak_shared": 0}
+{"duplicated": 0, "exported": 688, "library": "target/m05-window-manager/layer-profile/libandroid_servers-audio-policy-canonical.so", "owners": {}, "role": "system_server", "weak_shared": 79}
+{"library": "target/android-runtime/libaether_runtime_activity.so", "role": "app", "sample": [], "unresolved": 0}
+{"library": "target/android-runtime/libaether_runtime_queue.so", "role": "app", "sample": [], "unresolved": 0}
+{"library": "target/android-runtime/libaether_runtime_assets.so", "role": "app", "sample": [], "unresolved": 0}
+{"library": "target/android-runtime/libaether_runtime_classloader.so", "role": "app", "sample": [], "unresolved": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_activity.so", "owners": {}, "role": "app", "weak_shared": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_queue.so", "owners": {}, "role": "app", "weak_shared": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_assets.so", "owners": {}, "role": "app", "weak_shared": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_classloader.so", "owners": {}, "role": "app", "weak_shared": 0}
+{"library": "target/android-runtime/libaether_runtime_visual.so", "role": "visual_app", "sample": [], "unresolved": 0}
+{"library": "target/android-runtime/libaether_runtime_assets.so", "role": "visual_app", "sample": [], "unresolved": 0}
+{"library": "target/android-runtime/libaether_runtime_classloader.so", "role": "visual_app", "sample": [], "unresolved": 0}
+{"library": "target/differential/framework-probe/libaether_framework_process.so", "role": "visual_app", "sample": [], "unresolved": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_visual.so", "owners": {}, "role": "visual_app", "weak_shared": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_assets.so", "owners": {}, "role": "visual_app", "weak_shared": 0}
+{"duplicated": 0, "exported": 0, "library": "target/android-runtime/libaether_runtime_classloader.so", "owners": {}, "role": "visual_app", "weak_shared": 0}
+{"duplicated": 0, "exported": 17, "library": "target/differential/framework-probe/libaether_framework_process.so", "owners": {}, "role": "visual_app", "weak_shared": 0}
