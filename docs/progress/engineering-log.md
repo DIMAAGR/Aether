@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Identify the two original connectivity modules and their shared identity (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Recovered both signed connectivity modules from the locked reference image and verified their shared UID, process, protected service actions and digests. Managed reference binding still needs an authorized module profile.
+
 ### AET-062 · Authenticated APK preflight (20/12/2026)
 
 [Implementation](../../tasks/evidencias/062/preflight-c.md) and [admission plan](../../tasks/evidencias/062/admissao-generica.md). The CLI preflight authenticates the same bounded bytes used by the inventory, and independently evaluates the existing visual profile and reviewed registry. The five new local tests passed in 221533.ukc8EPIx (795 tests, 25 ignored), CLI tests in 221645.0Es0ES77 and Clippy in both release profiles in 221645.d36MBfuD and 221656.6BtQlAHE. The external APK preflight battery remains pending. Generic installation and execution grants require subsequent recortes.

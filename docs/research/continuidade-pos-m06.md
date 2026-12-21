@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.8b · Identidade dos módulos NetworkStack e Tethering**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). C. G11.8b identifica a fonte dos módulos, sem novo principal nem projeção. G12.4bi permanece prioritária.
+
 20/12 · [AET-062 preflight](../../tasks/evidencias/062/preflight-c.md) implementado em C. --preflight autentica e inspeciona APKs do perfil estático, indica registro revisado e motivos de recusa. Pós-M06 preserva a admissão por identidade compilada para install/run até integração da instalação autenticada e identidade da sessão. Lote agrupado local passou. Prova estática da CLI no próximo build. Principal continua AET-169; G12.4bi corrigir corrida do popup.
 
 20/12 · **G11.10a · Biblioteca original para a referência gerenciada**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Etapa C. Próxima coleta gerenciada deve comprovar SoundPool. Sem alteração na autoridade QuickCore.
