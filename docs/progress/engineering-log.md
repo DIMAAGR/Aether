@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-145 · Counter Q per-frame transport replay (21/12/2026)
+
+[Transport evidence](../../tasks/evidencias/145/counter-q-transporte.md): 559 frames tied to the same Activity PID, layer, generation and three admitted buffer handles; 558 broker acknowledgements and one final host presentation after revocation, without broker ack. Five controls and pinned-batch replay passed (`025016.gTBtLdR0`, `025016.NZraUYKu`). Three allocations occupy 31,104,000 logical bytes; no copy or GPU memory estimate.
+
 ### AET-146 · Benchmark process incarnation (21/12/2026)
 
 [Sampling identity](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem): 4 startup and 2 session-usage controls passed, Clippy both features passed. Idle measurement now requires the start timestamp obtained from the unreaped Activity child and rechecks the process incarnation across the Darwin sampling calls. No graphical benchmark or overhead inference.

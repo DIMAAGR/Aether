@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-145 S4, Counter Q transporte offline**. [Evidência](../../tasks/evidencias/145/counter-q-transporte.md), lote fixado `20261221-055016-3c1d56e59e`, 5/5 controles e replay 1/1 `025016.NZraUYKu`, 559 quadros, 558 broker ack, final 559 host após revoke sem ack, 3 alocações. Cópias/VRAM e demais variantes pendentes.
+
 21/12 · **AET-146 identidade da amostra C**. [Resultado](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem), 4/4 startup `024601.pEOdbN35`, 2/2 session_usage `024620.SODpCIFw`, Clippy dois perfis. PID/start do Child e revalidação da amostra Darwin. G e outros campos abertos.
 
 21/12 · **AET-169 R3 UiMode/Search**. [Wire](../../tasks/evidencias/169/uimode-g10.md#r3--planejamento-de-captura-de-leituras-2112) 1/1 API35, cinco Parcels efetivos e codec 1/1 `024420.8Ibx6woC`. Mesma UID da fixture, sem alteração de ART, AVD encerrado. Callback objeto/admissão pendentes. AppSearch direct `023951.f7y7fIix` sem EBADF, reabertura ainda dirty/URI .b inválido, contrato de persistência e lifecycle na AET-157/062.
