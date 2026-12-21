@@ -103,7 +103,11 @@ pub(super) fn parse(bytes: &[u8]) -> AxmlResult<Vec<Event>> {
 }
 
 /// Lê e confere um `ResChunk_header` em `at`, contido em `[at, limit)`.
-fn chunk_header(bytes: &[u8], at: usize, limit: usize) -> AxmlResult<(u16, usize, usize)> {
+pub(super) fn chunk_header(
+    bytes: &[u8],
+    at: usize,
+    limit: usize,
+) -> AxmlResult<(u16, usize, usize)> {
     if at + CHUNK_HEADER > limit {
         return Err(format!("chunk em {at:#x} truncado"));
     }
@@ -180,7 +184,7 @@ fn element(
     Ok(Event::Start { name, attributes })
 }
 
-struct StringPool<'a> {
+pub(super) struct StringPool<'a> {
     chunk: &'a [u8],
     count: usize,
     offsets_at: usize,
@@ -189,7 +193,7 @@ struct StringPool<'a> {
 }
 
 impl<'a> StringPool<'a> {
-    fn parse(chunk: &'a [u8], header: usize) -> AxmlResult<Self> {
+    pub(super) fn parse(chunk: &'a [u8], header: usize) -> AxmlResult<Self> {
         if header < 28 {
             return Err("pool de strings com cabeçalho curto".into());
         }
@@ -213,7 +217,7 @@ impl<'a> StringPool<'a> {
         })
     }
 
-    fn get(&self, index: u32) -> AxmlResult<String> {
+    pub(super) fn get(&self, index: u32) -> AxmlResult<String> {
         let index = index as usize;
         if index >= self.count {
             return Err(format!("string {index} fora do pool de {}", self.count));

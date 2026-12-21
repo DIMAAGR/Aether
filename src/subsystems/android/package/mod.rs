@@ -26,6 +26,8 @@ pub(crate) const DEVICE_SDK: i32 = 35;
 
 pub(crate) mod app_info;
 pub(crate) mod authority;
+#[cfg(any(feature = "keystore", test))]
+pub(crate) mod locale_config;
 mod manifest;
 #[cfg(all(test, feature = "keystore"))]
 pub(crate) use manifest::review_product_apk;
