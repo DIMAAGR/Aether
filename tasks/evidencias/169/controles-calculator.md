@@ -1,0 +1,25 @@
+# AET-169 · G12.4 · Controles internos da Calculator
+
+Coleta dirigida em C. No build counter-audit 97 do Mac ARM64, Calculator 1.4.0, usar uma sessão QuickCore por botão, sem links, compartilhamento, compras ou alteração de preferências. O executor exige 60 s ociosos e confere a tela completa antes do toque. Referências RGBA calculadas com o digest de app_script.swift nos snapshots Metal de 6ec0abcbdc (110552.1kAqfsAR após erro de inicialização do leitor Swift em 110537.y559550m).
+
+Plano. Em cada controle confirmar toque entregue, quadro novo e retirada ordenada. Inspecionar separadamente o destino em relação à ação e a primeira falha Java/Binder. Uma captura concluída não aprova a função do destino. A volta preservando o cálculo ainda exige teste após admitir a nova profundidade.
+
+O [instrumento](calculator_controls.py) gera e arquiva o roteiro a partir do controle existente. Usa o mesmo executor de sessões com rotação de lotes. Com o build de auditoria em target/audit-169/release/aether e o desktop ocioso, via evidence-run com umask restaurada, começar por `python3 -B tasks/evidencias/169/calculator_controls.py length appearance faq`. Cada item recebe uma abertura isolada. Após investigar a causa comum, expandir para `area volume mass temperature time speed pressure energy widget language licenses`. Não há botão de compra, compartilhamento ou link externo na lista.
+
+Critérios de captura. O teste substitui o recorte do título por um único match sobre todos os pixels da tela laboratorial antes de tocar o botão. O executor só prossegue quando o recibo da tela correta coincide. Exige o passo e a coordenada exatos do toque, snapshot de um quadro posterior, hash da captura e encerramento com revogação. O diagnóstico de sucesso visual e funcional exige inspeção separada. Não usar o status de captura como aceite da Calculator.
+
+Controles offline em 21/12/2026. `python3 -B -m unittest discover -s tasks/evidencias/169 -p calculator_controls_test.py` via evidence-run, máscara original restaurada, 2/2 em 110732.xUhWqU5s e 110747.UMCOORF9 após incluir os nove tipos de conversão. Cobrem referências de entrada para 14 botões, desvio da coordenada, repetição de quadro, captura adulterada e falta de revogação.
+
+## Primeira coleta de falhas
+
+21/12, lote 20261221-140846-5e7548834a, evidence-run 110846.dXE2a4ew, umask restaurada, saída 1. Foram reprovados os três casos após completar a espera de ociosidade. Todos apresentaram a tela inteira esperada, entregaram o toque e ficaram no mesmo quadro até a captura seguinte.
+
+| Tela | Botão | Passo | Quadro | Primeira falha compartilhada |
+|---|---|---:|---:|---|
+| Unit converter | Length | 12 | 16 | startActivity recusado |
+| Settings | Customize appearance | 16 | 68 | startActivity recusado |
+| About | Frequently asked questions | 16 | 62 | startActivity recusado |
+
+Em todos os casos, activity-authority nó 2 código 1 UID 10009 retornou exceção -7 por `no available private Activity slot`. A pilha inclui IActivityTaskManager.java:2069, Instrumentation.java:2000 e Activity.java:5874. Exceção fatal java.lang.UnsupportedOperationException na thread principal, embrulhada por InvocationTargetException em Length. A falha da apresentação em Length ocorre depois. Não houve dependência de Toast demonstrada nestes três casos. O motivo de recusa precede a resolução do pedido, portanto ainda não prova qual componente seria selecionado.
+
+Repetir os três após corrigir o contrato comum de navegação, inspecionar o novo destino, verificar duas voltas e a expressão 7+8 antes de avaliar 15. Restam onze botões sem execução. Preservar o controle de componente, chamador, token, usuário, afinidade e a retirada da tela no topo.
