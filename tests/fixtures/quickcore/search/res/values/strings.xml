@@ -1,0 +1,4 @@
+<resources>
+    <string name="probe_label">Aether Search Probe</string>
+    <string name="probe_hint">Own search metadata</string>
+</resources>

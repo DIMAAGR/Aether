@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Search G10.3b](../../tasks/evidencias/169/search-g10.md), fixture própria assinada e alinhada, build host 231721.B2w4vLLO e 8 controles offline (231905.flgOOeUN). AVD de referência aguarda janela exclusiva após prova CLI e resize; não publicar fachada por análise estática. [Frentes](frentes-pos-m06.md) atualizadas.
+
 20/12 · **AET-062 3B/3C**. Provas CLI build92 9/9, regressão instalação 7/7, matriz atualizada. [Contratos de vínculo](../../tasks/evidencias/062/contratos-vinculo-c.md) em C, diagnóstico launcher/provider/SDK e comparação das definições/grants entre registro próprio de instalação e QuickCore atual. Unitários/Clippy aprovados. Prova CLI build93 pendente, depois catálogo Notes/OpenCalc inativo. [3D](../../tasks/evidencias/062/prova-instalada-plano.md) plano de identidade possuída sob lease, sem admissão.
 
 20/12 · **G11.10c** [identidade lógica AudioFlinger](../../tasks/evidencias/153/identidade-logica.md) C implementada e seis controles aprovados. Reusar referência gerenciada para confirmar operações 35/36/37, sem criar rota ou mixer e sem publicar media.extractor pela dependência estática. MIDI estático sem consumidor comprovado.

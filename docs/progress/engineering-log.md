@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Prepared SearchManager reference fixture (20/12/2026)
+
+[Fixture and plan](../../tasks/evidencias/169/search-g10.md). Own signed APK built on host (231721.B2w4vLLO), eight offline checks 231905.flgOOeUN, authenticated manifest/XML and 16 KiB alignment verified (232123.VMx28RNj, 232123.t3Vuisq6, 232123.TaHRkm76). Exact prepared artifact can be rerun on the reference AVD. No installation, dispatch or new service offer on Aether.
+
 ### AET-062 · Stopped-package identity and binding contract controls (20/12/2026)
 
 [Identity verification](../../tasks/evidencias/062/identidade-instalacao-c.md). Build 92 passed 9/9 directed CLI controls (231422.Tysbl36n) and installation regression 7/7 (231458.d0Hrujvk). [Binding contract diagnostic](../../tasks/evidencias/062/contratos-vinculo-c.md) prepares launcher, provider, compatibility and a comparison of the permission registries, without publishing capabilities or executing the APK. Included in the 827/25 unit test lot and both Clippy profiles; directed CLI control pending build 93.
