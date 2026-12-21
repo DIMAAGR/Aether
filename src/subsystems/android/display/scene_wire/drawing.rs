@@ -192,7 +192,6 @@ fn frame_rects(r: &mut Reader<'_>) -> io::Result<([i32; 4], [i32; 4])> {
     let crop = rect(r)?;
     let destination = rect(r)?;
     r.take(8)?;
-    expect(r, 1)?;
     Ok((crop, destination))
 }
 
@@ -283,6 +282,7 @@ pub(in crate::subsystems::android::display) fn parse(
         return Err(invalid());
     }
     let (crop, destination) = frame_rects(r)?;
+    expect(r, 1)?; // hasBufferData
     expect(r, 1)?; // BufferData
     expect(r, 7)?;
     let allocation = if let Some(size) = size {
@@ -426,7 +426,10 @@ mod tests {
         w.i32(1).i32(0);
         w.bytes.extend([0; 24 + 4 + 108]);
         let dest = w.bytes.len();
-        w.i32(0).i32(0).i32(480).i32(320).i64(0).i32(1).i32(0);
+        w.i32(0).i32(0).i32(480).i32(320).i64(0);
+        // LayerState.cpp:186. No Parcelable presence word follows false.
+        let has_buffer = w.bytes.len();
+        w.i32(0);
         w.i32(1).i32(16).i64(0).i32(0).i32(1).null_binder();
         w.bytes.extend([0; 16]);
         w.i32(0).i32(0x20).handle(&mut objects, 4);
@@ -447,7 +450,12 @@ mod tests {
         for n in 0..w.bytes.len() {
             assert!(parse(&w.bytes[..n]).is_err());
         }
-        for offset in [80, flags, flags + 4, dest, dest + 8] {
+        let mut extra = w.bytes.clone();
+        extra.splice(has_buffer..has_buffer, 1i32.to_le_bytes());
+        let mut shifted = objects.clone();
+        shifted[1] += 4;
+        assert!(control(&mut Reader::with_objects(&extra, &shifted)).is_err());
+        for offset in [80, flags, flags + 4, dest, dest + 8, has_buffer] {
             let mut invalid = w.bytes.clone();
             invalid[offset..offset + 4].copy_from_slice(&(-1i32).to_le_bytes());
             assert!(parse(&invalid).is_err());

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bb · Destino inicial sem BufferData**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). G12.4bb confirmou a configuração da fila. Separar opacidade, ON_COMPLETE sem camada e expulsão ao retirar a superfície. Continuam pendentes o erro de prioridade e D.
+
 20/12 · **G12.4ba · Transação síncrona sem alterações**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Identificar as transações na próxima coleta do retorno. Confirmar a ordem dos quadros e o pacote opcional sem alterar os bloqueios de escalonamento.
 
 20/12 · **G12.4az · Ordem de apresentação pedida pelo produtor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Confirmar recepção de BLAST e consulta opcional antes de atribuir efeitos à mudança. Repetir os dois roteiros separados em D com tela livre e desbloqueada.

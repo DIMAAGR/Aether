@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Decode absent BufferData before the next parcelable (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). A real producer omitted BufferData and its presence word. The corrected parser accepted all five initial BLAST requests across two separate captures. The Calculator menu matched the previous image and the expression matched on return. The sessions failed the priority check.
+
 ### AET-169 · Separate empty synchronous submissions from layer and callback requests (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Only an admitted window session may submit a neutral, empty synchronous transaction. Animation, callbacks and layer mutations retain separate diagnostics. 784 tests passed, 21 ignored. Clippy passed.
