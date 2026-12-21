@@ -24,7 +24,7 @@ def check_profile(path, name, profile):
 
 
 def collect(path, mode, capture_scene=False):
-    own_home = mode == "window"
+    own_home = mode in ("window", "transient")
     store, client = (HOME / "volume", HOME / "client") if own_home else (WORK / "m05-close-b", APK)
     if not (store / "data").is_dir() or not (client / "activity-probe.apk").is_file():
         raise Blocked("missing prepared own fixture volume")
@@ -46,17 +46,20 @@ def collect(path, mode, capture_scene=False):
     if custody(store) != before:
         raise ValueError("fixture volume custody changed")
     logs = path / "logs"
-    check_profile(logs, "activity-probe", "probe-app")
+    locked_transient = mode == "transient" and not (logs / "activity-probe.stdout").exists()
+    if not locked_transient:
+        check_profile(logs, "activity-probe", "probe-app")
     if own_home:
         check_profile(logs, "home-probe", "home-app")
     elif mode == "event":
         check_profile(logs, "android-ui", "system-ui")
-    CHECK(logs / "activation.jsonl", "normal", True, "original" if mode == "event" else mode)
+    CHECK(logs / "activation.jsonl", "transient" if locked_transient else "normal", True,
+          "original" if mode == "event" else mode)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", action="append", choices=("direct", "event", "window"))
+    parser.add_argument("--case", action="append", choices=("direct", "event", "window", "transient"))
     parser.add_argument("--capture-scene", action="store_true", help="pin original managed scene transactions")
     args = parser.parse_args()
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))

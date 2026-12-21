@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Historical workers and locked HOME (21/12/2026)
+
+[Historical ART specialization](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab). Direct and event approved after G11.16f (`021132.sf5oZPVM`), including android:ui with clean shutdown. Window failed on IVold onUserStarted without authenticated media. Independent locked-user HOME transient approved (`021552.RtyeDgZm`, 53.697 s), target 35 and disabled change 166236554 before ActivityThread, original shutdown oracle passed.
+
 ### AET-153 · Offline packet decoder and reset (21/12/2026)
 
 [AudioConverter](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112). Seven of seven Ogg inputs decoded and reset deterministically (`020715.K6Mztq7g`). All 163 packets were consumed on each pass, PCM in the aligned common interval differed from FFmpeg by at most one LSB, and the remaining tail frames match the native packet table remainder. No sound device or Android decoder was acquired.

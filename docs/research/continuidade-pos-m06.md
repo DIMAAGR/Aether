@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-170 passo 6, direct/event e HOME transient aprovados**. [Evidência](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab), `021132.sf5oZPVM` 2/3 e `021552.RtyeDgZm` 1/1 transient. Window ainda depende de IVold onUserStarted com media autenticado, recusa preservada. Tela bloqueada adia os roteiros visuais.
+
 21/12 · **AET-153 decoder por pacotes offline 7/7**. [AudioConverter](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112), lote `20261221-050715-34da677a0e`, `020715.K6Mztq7g`, 163/163 pacotes em cada pass, reset idêntico, PCM alinhado com FFmpeg até 1 LSB. Excesso final por amostra igual ao remainder. Próxima fronteira IMediaExtractor/IMediaSource, MediaCodec e ResourceManager; M5 segue dependente de decisão do mantenedor.
 
 21/12 · **G11.13o/p e G11.16e em C**. [Evidências](../../tasks/evidencias/169/hibrido-g11.md#g1113o--schematypemapper-temporário-2112). Headless `015000.jWawurhN` direct reaprovado, schema.pb/mapper real materializados, novo EBADF DocumentIdMapper. 13/13 index `020002.w5bP5btL`, 146/6 display `015838.5uLs2CBD`, dois Parcels HOME 25/21 no replay `015853.E6M2Eeio`. Retirada config157 vinculada ao canal anterior, sem input. Nova referência conjunta headless após build. AET-153 R1/2 extractor completo, AET170 direct verificado e event/window pendentes.
