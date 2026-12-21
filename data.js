@@ -1131,7 +1131,7 @@ window.AETHER_DATA = {
         [
           "AET-172",
           "Local navigation and session lifecycle",
-          "Planned",
+          "In progress",
           175,
           "172-navegacao-local.md"
         ],
@@ -1229,7 +1229,7 @@ window.AETHER_DATA = {
         [
           "AET-076",
           "Run an installed application from its container",
-          "Planned",
+          "In progress",
           79,
           "076-execucao-instalada.md"
         ],
