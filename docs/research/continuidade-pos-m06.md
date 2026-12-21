@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-146 consumidor repeat**. [Resultado](../../tasks/evidencias/146/memoria-build90.md#recorte-c--consumo-da-nova-observação-em-repeat-2112) 7/8 CLI/Python, Clippy ambos. Par host validado, cobertura independente e deltas host-global. G pendente. Próximo recorte AET-062 falha após commit da primeira utilização com Child próprio.
+
 21/12 · **AET-170 1b(b) Tethering XML**. [Evidência](../../tasks/evidencias/170/tethering-compat.md) APEX 437dbb6e… 18 vs17 arquivos, APK byte-idêntico. Checker 7 negativas, model 1/2/1, Clippy ambos, release. LAB primeira tentativa recusou pinos duplicados, corrigida leitura do lock no Python e worker; direct `044823.Agti93fE` 1/1 lote fixado `20261221-074823-f16776a72d`, 289→296 mudanças, target35 dez pedidos 69 IDs, 42 recolhidos. Target36 visual pendente, G11 falhas de rede preservadas. Próximo recorte independente após balanço de continuidade.
 
 21/12 · **AET-153 MediaCodec SDK**. [Evidência](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) `043758.Opa4o09q` 1/1 sete arquivos, lote fixado `20261221-073758-5d22a7df33`, PID2514, 163 pacotes e 129326 frames, EOS/flush hash idêntico em dois lotes. Max1 LSB em intervalos comuns, Android 0/128 frames além do FFmpeg. Parser/replay `043903`. AVD stop `043812`; liberação apenas de 4 caches incrementais antigos para reserva. M5/integração pendentes. Próxima investigação independente AET-170 1b tethering XML e cadeia derivada, sem alterar permissões.

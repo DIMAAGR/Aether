@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-146 · Host observation validation in benchmark repetition (21/12/2026)
+
+[CLI consumer](../../tasks/evidencias/146/memoria-build90.md#recorte-c--consumo-da-nova-observação-em-repeat-2112) 7 Rust and 8 Python tests, both Clippy profiles. Repetition now rejects malformed host records, summarises observed byte endpoints and paired cumulative page deltas with independent coverage. Legacy output and missing observations remain valid; G still pending.
+
 ### AET-170 · Original Tethering compatibility XML (21/12/2026)
 
 [APEX composition and reference](../../tasks/evidencias/170/tethering-compat.md) includes the pinned XML with unchanged signed resource APK. Container/AVB and seven negative controls passed. Model tests 1/2/1 and both Clippy profiles passed, release rebuilt. Initial LAB refused stale duplicated pins, fixed by reading the canonical lock. Directed historical session `044823.Agti93fE` 1/1, 289 to 296 registered changes and ten target35 requests with the same 69-ID digest. Target36 local model passed; visual capture pending. Other managed networking failures preserved.

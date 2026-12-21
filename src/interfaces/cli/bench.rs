@@ -261,6 +261,114 @@ fn fd_result(stdout: &[u8]) -> Option<[Option<i64>; 5]> {
     .then_some(data)
 }
 
+/// A missing observation is distinct from a malformed machine record.
+fn host_result(stdout: &[u8]) -> Option<[Option<[i64; 9]>; 2]> {
+    let output = std::str::from_utf8(stdout).ok()?;
+    let mut lines = output.lines().filter(|line| line.starts_with("bench host"));
+    let Some(before) = lines.next() else {
+        return Some([None, None]);
+    };
+    let after = lines.next()?;
+    let mut tail = output.lines().rev();
+    let last_record = tail.nth(4)?;
+    let (after_tail, before_tail) = if last_record.starts_with("bench fds ") {
+        (tail.next()?, tail.next()?)
+    } else {
+        (last_record, tail.next()?)
+    };
+    if lines.next().is_some() || after_tail != after || before_tail != before {
+        return None;
+    }
+    let parse = |line: &str, phase: &str| {
+        let record = line.strip_prefix(phase)?;
+        if record == "na" {
+            return Some(None);
+        }
+        let mut fields = record.split(' ');
+        let mut values = [0; 9];
+        for value in &mut values {
+            let field = fields.next()?;
+            if !field.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            *value = field.parse::<i64>().ok()?;
+        }
+        (fields.next().is_none()
+            && values[0] > 0
+            && values[1] <= values[0]
+            && values[2] <= values[0])
+            .then_some(Some(values))
+    };
+    let before = parse(before, "bench host before ")?;
+    let after = parse(after, "bench host after ")?;
+    if let (Some(before), Some(after)) = (before, after)
+        && (before[0] != after[0] || before[5..].iter().zip(&after[5..]).any(|(b, a)| b > a))
+    {
+        return None;
+    }
+    Some([before, after])
+}
+
+#[derive(Default)]
+struct HostSeries {
+    bytes: [[Vec<i64>; 5]; 2],
+    page_deltas: [Vec<i64>; 4],
+}
+
+impl HostSeries {
+    fn add(&mut self, observations: [Option<[i64; 9]>; 2]) {
+        for (columns, observation) in self.bytes.iter_mut().zip(observations) {
+            if let Some(values) = observation {
+                for (column, value) in columns.iter_mut().zip(values[..5].iter().copied()) {
+                    column.push(value);
+                }
+            }
+        }
+        if let [Some(before), Some(after)] = observations {
+            for (i, column) in self.page_deltas.iter_mut().enumerate() {
+                column.push(after[i + 5] - before[i + 5]);
+            }
+        }
+    }
+
+    fn print(self, n: u16) {
+        for (phase, columns) in ["antes", "depois"].into_iter().zip(self.bytes) {
+            for (label, values) in [
+                "total",
+                "livre não especulativa",
+                "compressor físico",
+                "equivalente lógico no compressor",
+                "swap usado",
+            ]
+            .into_iter()
+            .zip(columns)
+            {
+                let count = values.len();
+                if let Some([min, mean, median, p95, max]) = summary(values, MIB) {
+                    println!(
+                        "host global {phase} · {label} (MiB, {count}/{n}) · mínimo {min:.2} · média {mean:.2} · mediana {median:.2} · p95 {p95:.2} · máximo {max:.2}"
+                    );
+                } else {
+                    println!("host global {phase} · {label} · n/d");
+                }
+            }
+        }
+        for (label, values) in ["compressions", "decompressions", "swapins", "swapouts"]
+            .into_iter()
+            .zip(self.page_deltas)
+        {
+            let count = values.len();
+            if let Some([min, mean, median, p95, max]) = summary(values, 1.) {
+                println!(
+                    "host global Δ {label} (páginas, {count}/{n}) · mínimo {min:.2} · média {mean:.2} · mediana {median:.2} · p95 {p95:.2} · máximo {max:.2}"
+                );
+            } else {
+                println!("host global Δ {label} · n/d");
+            }
+        }
+    }
+}
+
 pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
     let index = args
         .iter()
@@ -276,6 +384,7 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
     let mut phases: [Vec<i64>; PHASES.len()] = Default::default();
     let mut memory: [Vec<i64>; 9] = Default::default();
     let mut fds: [Vec<i64>; 5] = Default::default();
+    let mut host = HostSeries::default();
     for i in 1..=n {
         println!("execução {i}/{n}");
         io::stdout().flush()?;
@@ -286,7 +395,9 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
             && let Some(intervals) = phase_result(&output.stdout, a)
             && let Some(values) = memory_result(&output.stdout)
             && let Some(fd_values) = fd_result(&output.stdout)
+            && let Some(observations) = host_result(&output.stdout)
         {
+            host.add(observations);
             for (column, value) in fds.iter_mut().zip(fd_values) {
                 if let Some(n) = value {
                     column.push(n);
@@ -364,6 +475,7 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
             println!("{label} · n/d");
         }
     }
+    host.print(n);
     Ok(complete)
 }
 
@@ -505,6 +617,47 @@ mod tests {
             "bench host before 8192 200 120 260 98 12 8 0 2"
         );
         assert_eq!(host_record("after", None), "bench host after na");
+    }
+
+    #[test]
+    fn host_series_requires_ordered_endpoints_and_tracks_pair_coverage() {
+        let first = "bench host before 8192 200 120 260 98 12 8 0 2";
+        let second = "bench host after 8192 180 100 180 112 15 11 0 3";
+        let parse = |records: &str| {
+            host_result(
+                format!("{records}\nbench fds 12 6 7 8 8\nphases\ncounts\nmemory\ntiming\n")
+                    .as_bytes(),
+            )
+        };
+        assert_eq!(parse("old output"), Some([None, None]));
+        let full = parse(&format!("{first}\n{second}")).unwrap();
+        assert_eq!(full[0].unwrap(), [8192, 200, 120, 260, 98, 12, 8, 0, 2]);
+        assert_eq!(full[1].unwrap(), [8192, 180, 100, 180, 112, 15, 11, 0, 3]);
+        let partial = parse(&format!("bench host before na\n{second}")).unwrap();
+        assert_eq!(partial[0], None);
+        assert_eq!(
+            parse("bench host before na\nbench host after na"),
+            Some([None, None])
+        );
+        for invalid in [
+            first.to_owned(),
+            format!("{second}\n{first}"),
+            format!("{first}\n{first}\n{second}"),
+            format!("{first}\n{}", second.replace("8192", "8193")),
+            format!("{first}\n{}", second.replace("180 100", "9000 100")),
+            format!("{first}\n{}", second.replace("15 11", "10 11")),
+            format!("{first}\n{}", second.replace("0 3", "0")),
+            format!("{first}\n{}", second.replace("112", "9223372036854775808")),
+        ] {
+            assert!(parse(&invalid).is_none());
+        }
+        let mut series = HostSeries::default();
+        series.add(full);
+        series.add(partial);
+        series.add([None, None]);
+        assert_eq!(series.bytes[0][1], [200]);
+        assert_eq!(series.bytes[1][1], [180, 180]);
+        assert_eq!(series.page_deltas, [vec![3], vec![3], vec![0], vec![1]]);
     }
 
     #[test]
