@@ -23,7 +23,7 @@ Base `363b4089` (build 88), `quickcore/aet-169`, alteração local em 20/12/2026
 
 A execução agrupada Rust da etapa C seguiu com a AET-169, árvore de trabalho sobre `363b4089`. Em Darwin 27.0 ARM64, Rust 1.100.1 (20ddd0171), JDK 25 e SDK Build Tools 36.1.0, o registro bruto local `run-20261220-221533.ukc8EPIx` (evidence-run) contém os cinco testes novos e o controle histórico de catálogo aprovados. Resultado da biblioteca agrupada: 795 aprovados, zero falhas, 25 ignorados, exit 0. Os ignorados não entram no aceite.
 
-## Prova estática CLI preparada
+## Prova estática CLI executada
 
 `preflight_cases.py` usa o executor de lotes existente, grupo `aet-169`, com stdout, stderr e exit de cada subcomando. APKs do cache são conferidos por digest antes e depois. O material alterado é uma cópia privada da fixture Counter dentro do lote. Nenhum comando instala ou executa APK.
 
@@ -33,8 +33,32 @@ A execução agrupada Rust da etapa C seguiu com a AET-169, árvore de trabalho 
 | Notes e OpenCalc | Preflight 0, registro pendente e `--check` 3 |
 | Counter e OpenCalc sob nome arbitrário .bin | Mesma resposta e códigos de seus originais |
 | Music da imagem | Preflight 3, assinatura verificada, perfil incompatível e `--check` 3 |
-| Counter unsigned e cópia com alteração no bloco de assinatura | Preflight 3 sem publicar signatário |
+| Counter unsigned e cópia com alteração dos bytes autenticados | Preflight 3 sem publicar signatário |
 | SDK indisponível | Preflight 4, `--check` 0 |
 | Symlink, diretório e arquivo acima de 16 MiB | Ambos os comandos retornam 3 |
 
-A matriz de instalação, identidade de sessão e confinamento integrado permanece pendente.
+Build 89, revisão `718c0fce`, SHA-256 da CLI `0c491205672fc51c7a0806ef739afc44e55d2dcc9b4126956bbf3c3f68e3fa5f`. A implementação da AET-062 está em `7b34ee0c`. Foram usados os artefatos de origem fixados no instrumento, JDK 25 e apksig do SDK 36.1.0. Reprodução desde a raiz do checkout, restaurando a máscara original no filho do evidence-run para preservar a transparência do wrapper:
+
+```sh
+aet062_mask=$(umask)
+~/.local/share/aether-context-tools/bin/evidence-run /bin/sh -c 'umask "$1"; shift; exec "$@"' sh "$aet062_mask" python3 -B tasks/evidencias/062/preflight_cases.py target/release/aether
+```
+
+O primeiro lote `20261221-012214-9678820bee` (evidence-run `run-20261220-222214.WG9kLLaP`, exit 1) aprovou 10/11, com as respostas completas em `target/differential/suites/aet-169/<lote>/<caso>/`.
+
+| Caso | Preflight observado | Check observado |
+|---|---|---|
+| Counter e cópia .bin | 0, v3, registro reconhecido | 0 |
+| Calculator | 0, v2, registro reconhecido | 0 |
+| Notes | 0, v2, registro pendente | 3 |
+| OpenCalc e cópia .bin | 0, v3, registro pendente | 3 |
+| Music | 3, v3, registro pendente, namespace da plataforma | 3 |
+| Counter unsigned | 3, assinatura não verificada, sem signatário | Não chamado |
+| SDK indisponível | 4 | 0 |
+| Symlink, diretório, arquivo acima de 16 MiB | 3 em cada | 3 em cada |
+
+O caso originalmente chamado `aet062-altered` recebeu 3, mas falhou na asserção criptográfica: a mudança escolhida dentro do bloco de assinatura resultou em outro SHA-256 do arquivo com o mesmo signatário verificado pelo apksig. O perfil recusou o namespace reservado fora do registro. Preservada a saída original. O caso não era uma prova válida de alteração de bytes autenticados.
+
+O controle substituto altera metadado ZIP autenticado de uma cópia do próprio Counter, preservando o conteúdo de todas as entradas e seus CRCs. O lote seletivo `20261221-012257-2698c049f4` (evidence-run `run-20261220-222257.XUyLWtFd`, exit 0) aprovou 1/1. Preflight 3, sem signatário, diagnóstico `V3_SIG_APK_DIGEST_DID_NOT_VERIFY`; check 3, sem linha revisada. Nenhuma mudança na implementação entre os dois lotes. Reproduzir apenas esse controle com o argumento `--only authenticated-content-altered`.
+
+Os dez casos aprovados no primeiro lote e o controle corrigido fornecem evidência das condições estáticas do recorte 1. A identificação externa pendente permanece distinta da admissão operacional. A matriz de instalação, identidade de sessão e confinamento integrado permanece pendente na AET-062. A regressão integral e M00 entram no encerramento do lote conforme ADR 075/085.

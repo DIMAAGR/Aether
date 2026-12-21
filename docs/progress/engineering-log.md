@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-062 · Static CLI admission controls on build 89 (20/12/2026)
+
+[Results](../../tasks/evidencias/062/preflight-c.md). Counter and Calculator matched the reviewed registry. Signed Notes and OpenCalc passed static preflight with an admission pending result; their install --check was refused. The eleven-case batch initially passed ten; the chosen modification in the signing block did not invalidate the signature and was rejected by the registry/profile. A corrected control changed signed ZIP metadata on the owned fixture and demonstrated signature rejection in a selective repeat. No app was installed or executed.
+
 ### AET-169 · Experimental build 89 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.12 build 89. Build 89 includes authenticated static preflight, AppOps discovery, SoundPool provision for the canonical managed role and sequential-visit tests. The popup retirement race in the Calculator remains under repair. Full functional acceptance is pending.

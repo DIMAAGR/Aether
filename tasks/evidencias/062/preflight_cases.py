@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import uuid
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tests/support"))
@@ -89,14 +90,19 @@ def unsigned(path, cli):
     pinned(UNSIGNED)
 
 
-def altered(path, cli):
+def authenticated_content_altered(path, cli):
     pinned(COUNTER)
     path.mkdir()
     data = bytearray(COUNTER.read_bytes())
-    # Change only the copied fixture's signing block. ZIP entries are intact.
-    data[data.index(b"APK Sig Block 42") - 24] ^= 1
-    apk = path / "assinatura-alterada.apk"
+    # A deterministic ZIP metadata change in the original authenticated bytes.
+    # The files and their ZIP CRCs remain intact.
+    with ZipFile(COUNTER) as archive:
+        first = archive.infolist()[0]
+    data[first.header_offset + 10] ^= 1
+    apk = path / "conteudo-autenticado-alterado.apk"
     apk.write_bytes(data)
+    with ZipFile(apk) as archive:
+        assert archive.testzip() is None
     text, err = attempt(path / "preflight", cli, "--preflight", apk, 3)
     assert "signer=" not in text and ("assinatura" in err or "APK inválido" in err)
     attempt(path / "check", cli, "--check", apk, 3)
@@ -143,10 +149,14 @@ def main():
         [case("opencalc-renamed", "APK externo sob nome arbitrário", lambda path: renamed(path, cli, directory / (prefix + "opencalc"), OPENCALC, OPEN_SIGNER, False), ("opencalc",))],
         [case("platform", "Pacote da plataforma fora do perfil", lambda path: authenticated(path, cli, MUSIC, MUSIC_SIGNER, False, expected=3))],
         [case("unsigned", "Fixture unsigned", lambda path: unsigned(path, cli))],
-        [case("altered", "Cópia da assinatura alterada", lambda path: altered(path, cli))],
+        [case("authenticated-content-altered", "Cópia dos bytes autenticados alterada", lambda path: authenticated_content_altered(path, cli))],
         [case("missing-sdk", "Ferramenta indisponível", lambda path: missing_sdk(path, cli))],
         [case("file-types", "Arquivos recusados", lambda path: disallowed_files(path, cli), expects=("operação fora do perfil",))],
     ]
+    if sys.argv[2:] == ["--only", "authenticated-content-altered"]:
+        plan = [cohort for cohort in plan if cohort[0].name == prefix + "authenticated-content-altered"]
+    elif sys.argv[2:]:
+        raise SystemExit("preflight_cases.py <aether> [--only authenticated-content-altered]")
     return run(plan, directory, workers=1)
 
 

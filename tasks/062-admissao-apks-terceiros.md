@@ -19,4 +19,6 @@ Avaliar a abertura do recorte público depois de demonstrar isolamento efetivo n
 
 A implementação por perfil e identidade acompanha o Pós-M06. Começar pelo preflight autenticado sobre os mesmos bytes, preservando a admissão operacional atual. Seguem instalação persistente, identidade por sessão e validação integrada do confinamento e dos contratos. [Investigação, plano, dependências e matriz](evidencias/062/admissao-generica.md).
 
+**Etapa C, build 89.** O recorte de preflight autenticado está implementado e verificado localmente. `aether install --preflight <apk>` apresenta o perfil visual estático e o reconhecimento pelo registro. Notes e OpenCalc receberam perfil compatível com registro pendente, inclusive OpenCalc sob nome arbitrário. `install --check` manteve a recusa de ambos. A validação Rust agrupada e os controles de CLI estão registrados na [evidência do recorte](evidencias/062/preflight-c.md). Os critérios oficiais permanecem abertos para a instalação persistente, identidade por sessão e validação integrada D/F.
+
 [Referência de escopo](../docs/foundation/estrategia.md#sequência-de-investimento)
