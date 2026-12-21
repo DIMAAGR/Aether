@@ -1,14 +1,14 @@
 # Auditoria transversal de M07 a M16
 
-**21/12/2026 · proposta para revisão.** A [seleção de referência](../../../../docs/roadmap/coortes-pos-m06.md) permanece intacta. Os números são as posições do documento. Examinei os 100 APKs fixados e 51 alternativas sem instalar nem executar os aplicativos. [Matriz por candidato](matriz-resumo.tsv) · [Rotas dos 100 originais, uma por linha](rotas.txt) · [Propostas](propostas.tsv).
+**21/12/2026 · dez substituições aprovadas e incorporadas.** A [seleção vigente](../../../../docs/roadmap/coortes-pos-m06.md) corresponde ao cenário ampliado. A numeração e os deltas originais usam a [base histórica](base.tsv) da revisão 6c488e91. Os [controles retirados](../../../../docs/roadmap/controles-regressao-coortes.md) não ocupam vagas. Examinei os 100 APKs fixados e 51 alternativas sem instalar nem executar os aplicativos. [Matriz por candidato](matriz-resumo.tsv) · [Rotas dos 100 originais, uma por linha](rotas.txt) · [Propostas](propostas.tsv).
 
-## Decisão recomendada
+## Fundamentação da decisão
 
 Priorizar cinco substituições e adiantar o Notes. O primeiro cenário acrescenta **67 pares de interface e método Binder** e preserva os 608 originais. Entre os APKs com preflight positivo, o ganho é de 82 pares porque parte dos contratos só aparecia em APKs recusados. O cenário ampliado diversifica os testes e retira outros três bloqueios. Não há ganho adicional na união Binder total.
 
 | Cenário de 100 APKs | Preflight positivo | Operações mapeadas | Operações entre positivos | Sinais de capacidade e biblioteca |
 |---|---:|---:|---:|---:|
-| Atual | 69 | 608 | 534 | 128 |
+| Base anterior | 69 | 608 | 534 | 128 |
 | Cinco trocas e antecipação do Notes | 71 | 675 | 616 | 129 |
 | Dez trocas e antecipação do Notes | 74 | 675 | 618 | 130 |
 
@@ -26,7 +26,7 @@ Os 128 sinais originais continuam representados no cenário ampliado. Isso não 
 
 O maior volume de novos pares veio do Gadgetbridge. A maior oportunidade imediata de reutilização é **entrada de texto**. Há sinais de cliente IME em 97 dos 100 APKs e de BLE em oito. Provar primeiro o cliente e a autorização por janela. Introduzir o provedor só depois de demonstrar foco, edição e descarte corretos.
 
-## Segunda rodada opcional
+## Segunda rodada aprovada
 
 | Vaga | Troca | O que justificar antes de trocar |
 |---|---|---|
@@ -42,7 +42,7 @@ F-Droid Nearby e GPS Cockpit acrescentam, juntos, dois pares ao subconjunto posi
 
 Δ conta pares ausentes de todos os marcos anteriores, incluindo APKs recusados. A antecipação de um contrato pode reduzir o Δ posterior. A matriz também calcula a novidade por APK e somente entre positivos.
 
-| Marco | OK atual → ampliado | Δ atual → ampliado | Ordem de investigação |
+| Marco | OK anterior → aprovado | Δ anterior → aprovado | Ordem de investigação |
 |---|---:|---:|---|
 | M07 | 10 → 10 | 142 → 135 | Calculator, Notes, Unitto, depois Converter NOW para engine Flutter e McSweepy para toque e superfície. |
 | M08 | 7 → 8 | 127 → 133 | Fossify Music introduz 69 pares. Vinyl acrescenta 34. Separar foco, sessão, gravação, síntese e MIDI. |
@@ -92,6 +92,8 @@ bash "$AUD/scan.sh" "$JARS"/framework*.jar "$JARS/telephony-common.jar" "$JARS/u
 python3 "$AUD/summarize.py"
 python3 "$AUD/preflight.py" "$CLI"
 python3 "$AUD/report.py"
+python3 "$AUD/verify.py"
+node "$AUD/validate.js"
 ~~~
 
-A pasta entrega contém o painel HTML, matriz CSV, tabela inversa por operação e ZIP com um JSON por APK. A seleção, o catálogo, os marcos e os critérios de aceite permanecem inalterados.
+A pasta entrega contém a seleção aprovada em selecao-aprovada.csv, o painel HTML, matriz CSV, tabela inversa por operação e ZIP com um JSON por APK. A seleção, o catálogo, os marcos e os critérios de aceite permanecem inalterados.

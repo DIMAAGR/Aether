@@ -400,7 +400,14 @@ for test in (pilot, proposal):
         len(union(ok(test))),
         len(union(test, "signals")),
     )
+# Use the approved operation scripts in the live view, keeping the historical ones intact.
+approved_routes = {}
+for line in (root.parents[3] / "docs/roadmap/coortes-pos-m06.md").read_text().splitlines():
+    if re.match(r"^\| \d+ \|", line):
+        columns = line.split("|")
+        approved_routes[int(columns[1])] = columns[-2].strip()
 bundle = {
+    "approved": approved_routes,
     "rows": list(data.values()),
     "changes": switch,
     "scenario": sim,

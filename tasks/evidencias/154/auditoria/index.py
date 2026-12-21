@@ -1,6 +1,6 @@
+import csv
 import hashlib
 import json
-import re
 import zipfile
 from pathlib import Path
 
@@ -10,24 +10,12 @@ assert (
 )
 j = json.loads(zipfile.ZipFile("index.jar").read("index-v1.json"))
 apps = {a["packageName"]: a for a in j["apps"]}
-rows = []
-for l in (
-    (Path(__file__).resolve().parents[4] / "docs/roadmap/coortes-pos-m06.md")
-    .read_text()
-    .splitlines()
-):
-    if not re.match(r"^\| \d+", l):
-        continue
-    _, n, title, pkg, v, abi, route, _ = l.split("|")
-    rows.append(
-        (
-            int(n),
-            title.split("[")[1].split("]")[0],
-            pkg.strip(" `"),
-            int(v.split("(")[-1].split(")")[0]),
-            route.strip(),
-        )
-    )
+# Reproduce the audited portfolio even after the approved replacements.
+with Path(__file__).with_name("base.tsv").open() as source:
+    rows = [
+        (int(n), title, pkg, int(version), route)
+        for n, title, pkg, version, route in list(csv.reader(source, delimiter="\t"))[1:]
+    ]
 assert len(rows) == 100
 alternatives = {
     103: "org.fossify.keyboard",

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md). Dez trocas aprovadas e aplicadas às [coortes](../roadmap/coortes-pos-m06.md). Notes é o cliente de edição do M07 e AnySoftKeyboard entra no M10. Manter os [controles](../roadmap/controles-regressao-coortes.md) separados. As métricas do build 106 são estáticas. A seleção não concede autorização nem aceite funcional.
+
 Build 106 · [AET-077](../../tasks/077-tipos-e-instalador-macos.md) antecipou a abertura de APK no Aether Installer independente. Associação confirmada. Restam arraste manual e validação do fluxo completo. A associação .aet permanece no M09.
 
 Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Investigar encerramento do apresentador com quadros pendentes em activity-53421747f514e682e479b824f451f90d (41 apresentados, três em fila, EOF). Conferir também a precedência do inventário antigo sobre .aet em list apps e validar ações do painel Aether Crash. Launchers assinados do Notes e Calculator atualizados sem substituir dados. M00 reservada ao encerramento.

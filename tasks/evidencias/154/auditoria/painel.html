@@ -11,7 +11,7 @@
 <h3>APKs com preflight positivo por marco</h3><div id="axis" class="axis"></div>
 <div class="row"><input id="query" placeholder="Buscar app, pacote, biblioteca, API ou Binder…" aria-label="Buscar">
 <select id="stage" aria-label="Marco"><option value="">Todos os marcos</option></select>
-<select id="filter" aria-label="Filtro"><option value="">Todos os resultados</option><option value="ok">Preflight OK</option><option value="bad">Com restrições</option><option value="zero">Sem novas operações</option><option value="changes">Vagas em discussão</option><option value="unique">Operação exclusiva</option></select>
+<select id="filter" aria-label="Filtro"><option value="">Todos os resultados</option><option value="ok">Preflight OK</option><option value="bad">Com restrições</option><option value="zero">Sem novas operações</option><option value="changes">Vagas alteradas</option><option value="unique">Operação exclusiva</option></select>
 <select id="order" aria-label="Ordem"><option value="n">Ordem do plano</option><option value="new">Maior ganho Binder</option><option value="ready">Maior ganho elegível</option><option value="sim">Maior sobreposição</option></select></div>
 <div class="muted foot" id="status"></div><div class="box"><table><thead><tr><th>Vaga</th><th>Aplicativo</th><th>Preflight</th><th>Binder</th><th>Δ Binder</th><th>Δ elegível</th><th>Mais próximo</th><th>ELF ARM64</th></tr></thead><tbody id="rows"></tbody></table></div>
 <details><summary>Critérios e limites</summary><p>Uma operação é o par interface e método Binder, sem distinguir sobrecargas. A cadeia parte de um invoke DEX e alcança um método de proxy com IBinder.transact na referência Android, em até três arestas. Pode vir de uma dependência, caminho opcional ou código nunca executado. JNI, reflexão e chamadas indiretas podem escapar.</p><p>Δ Binder conta operações ausentes das vagas anteriores. Δ elegível só considera os APKs que passaram no preflight. Na reserva, o comparador é o conjunto original completo. Similaridade usa interseção dividida pela união. Filtros e ordenação não alteram as bases de comparação.</p><p>O preflight não instala, não abre e não atesta equivalência. A cadeia não implica que um serviço deva ser inicializado. As referências a bibliotecas vêm de nomes de classes e arquivos. A ausência de marca pode resultar de ofuscação.</p></details>
@@ -21,22 +21,22 @@
 const model=/*DADOS*/;
 const el=id=>document.getElementById(id),escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),esc=escapeHTML;
 const by=Object.fromEntries(model.rows.map(x=>[x.n,x])),original=model.rows.filter(x=>x.n<=100),merge=a=>new Set(a.flatMap(x=>x.ops)),pass=a=>a.filter(x=>x.passed),union=merge(original),passUnion=merge(pass(original));
-const labels=['Seleção atual','5 trocas prioritárias','10 trocas em análise','51 alternativas'];
+const labels=['Base anterior','5 trocas prioritárias','Seleção aprovada','51 alternativas'];
 let mode=0,active=[];
 function compare(a,b){let n=a.ops.filter(s=>b.ops.includes(s)).length;return n/(a.ops.length+b.ops.length-n)}
 function choose(m){
  mode=m;let prior=new Set,approved=new Set;
  active=(mode===3?model.rows.slice(100):original).map((x,j)=>{
  let c=model.changes[x.n],swap=!!c&&(m===2||(m===1&&model.main.includes(x.n))),a=swap?by[c[0]]:x;
- let r={...a,pos:x.n,stage:x.stage,swap};
+ let r={...a,pos:x.n,stage:x.stage,swap};if(m===2)r.route=model.approved[x.n];
  r.new=r.ops.filter(o=>!(m===3?union:prior).has(o));r.ready=r.passed?r.ops.filter(o=>!(m===3?passUnion:approved).has(o)):[];
  r.ops.forEach(o=>{prior.add(o);if(r.passed)approved.add(o)});return r
  });
  if(m!==3){let count={};active.forEach(a=>a.ops.forEach(o=>count[o]=(count[o]||0)+1));active.forEach((a,i)=>{a.unique=a.ops.filter(o=>count[o]===1);let top=-1;a.near=null;for(let j=0;j<i;j++){let b=active[j],k=compare(a,b);if(k>top){top=k;a.near=b.n}}a.sim=Math.max(0,Math.round(top*1000)/10)})}
  el('tabs').innerHTML=labels.map((s,i)=>'<button class="'+(i===m?'active':'')+'" onclick="choose('+i+')">'+s+'</button>').join('');
  let k=pass(active),t=merge(active).size,u=merge(k).size;
- el('cards').innerHTML=[['APKs analisados',active.length,m===3?'fora da seleção':'10 por marco'],['Preflight positivo',k.length,(active.length-k.length)+' com restrições'],['Operações Binder',t,m===3?'união da reserva':(t-608)+' adicionais vs. atual'],['Binder com preflight OK',u,m===3?'união entre elegíveis':(u-534)+' adicionais vs. atual']].map(([l,n,f])=>'<div class="card"><small>'+l+'</small><b>'+n+'</b><span>'+f+'</span></div>').join('');
- el('note').textContent=['37 APKs não acrescentam operações Binder na ordem atual. Podem continuar valiosos para testar UI, bibliotecas nativas ou o ciclo de vida.','Notes avança para o M07. Entram AnySoftKeyboard, KeePassDX, Screenshot Tile, Gadgetbridge e Fossify Phone. As 608 operações originais permanecem no conjunto.','Mais cinco mudanças diversificam os roteiros. As vagas modificadas têm uma linha verde. Abra uma delas para ver o custo da troca.','Os ganhos são individuais em relação aos 100 originais. Não some os valores sem descontar sobreposições.'][m];
+ el('cards').innerHTML=[['APKs analisados',active.length,m===3?'fora da seleção':'10 por marco'],['Preflight positivo',k.length,(active.length-k.length)+' com restrições'],['Operações Binder',t,m===3?'união da reserva':(t-608)+' adicionais vs. base'],['Binder com preflight OK',u,m===3?'união entre elegíveis':(u-534)+' adicionais vs. base']].map(([l,n,f])=>'<div class="card"><small>'+l+'</small><b>'+n+'</b><span>'+f+'</span></div>').join('');
+ el('note').textContent=['37 APKs não acrescentam operações Binder na ordem anterior. Podem continuar valiosos para testar UI, bibliotecas nativas ou o ciclo de vida.','Notes avança para o M07. Entram AnySoftKeyboard, KeePassDX, Screenshot Tile, Gadgetbridge e Fossify Phone. As 608 operações originais permanecem no conjunto.','Mais cinco mudanças diversificam os roteiros. As vagas modificadas têm uma linha verde. Abra uma delas para ver o custo da troca.','Os ganhos são individuais em relação aos 100 originais. Não some os valores sem descontar sobreposições.'][m];
  el('axis').parentElement.querySelector('h3').hidden=m===3;el('stage').disabled=m===3;
  el('axis').innerHTML=m===3?'':Array.from({length:10},(_,i)=>{let s=original[i*10].stage,n=k.filter(x=>x.stage===s).length;return '<button onclick="el(\'stage\').value=\''+s+'\';render()">'+s+'<b>'+n+'/10</b><span style="--v:'+10*n+'%"></span></button>'}).join('');
  el('stage').value='';el('filter').value='';el('query').value='';render()
@@ -58,5 +58,5 @@ function showApp(pos){
 }
 for(let i=0;i<10;i++){let s=original[i*10].stage;el('stage').add(new Option(s,s))}
 for(let id of ['query','stage','filter','order'])el(id).oninput=render;
-choose(0)
+choose(2)
 </script></html>

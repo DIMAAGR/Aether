@@ -3,6 +3,10 @@
 **Estado:** aberta (18/12/2026). O catálogo recebe evidências desde M07.
 **Dependências:** [AET-062](062-admissao-apks-terceiros.md) (admissão), [AET-118](evidencias/118/README.md) (baterias), [AET-149](149-confinamento-hospedado.md) (worker confinado), [AET-152](152-latencia-de-interacao.md) (latência), [AET-153](153-mediaplayer-system-server.md) (multimídia).
 
+## Seleção vigente em 21/12/2026
+
+A [coorte oficial](../docs/roadmap/coortes-pos-m06.md) incorpora as dez substituições da [auditoria](evidencias/154/auditoria/README.md). O Notes passa a M07 e o provedor IME entra em M10. Os [dez controles históricos](../docs/roadmap/controles-regressao-coortes.md) permanecem disponíveis para regressões seletivas. As vagas não concedem admissão nem alteram classificações funcionais.
+
 ## Pedido do mantenedor (18/12/2026)
 
 - Iniciar uma frente paralela de expansão da compatibilidade com aplicativos reais, sem interromper as otimizações estruturais. As duas frentes avançam juntas.

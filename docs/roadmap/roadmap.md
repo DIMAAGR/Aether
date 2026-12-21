@@ -41,7 +41,7 @@ O [quadro de tarefas](../../tasks/README.md) detalha as entregas, os critérios 
 
 [Campanha de decoração headless](../../tasks/evidencias/130-wallpaper.md) · AET-130 mede a espera de 30 s no produto assinado sem WallpaperManagerService. Preservar a independência da HOME e a prontidão por consumidor no M06. Medir separadamente as esperas de teste, SystemServer, desenho, autorização do usuário e ART do aplicativo.
 
-O [plano de coortes](coortes-pos-m06.md) lista cem candidatos. A [decomposição da AET-169](decomposicao-169.md) identifica os responsáveis por contrato. Cada marco mede custo, preservação dos fluxos anteriores e impacto no portal.
+O [plano de coortes](coortes-pos-m06.md) lista cem candidatos após as dez trocas aprovadas, com [controles de regressão separados](controles-regressao-coortes.md). A [decomposição da AET-169](decomposicao-169.md) identifica os responsáveis por contrato. Cada marco mede custo, preservação dos fluxos anteriores e impacto no portal.
 
 Após M06, AET-116 retoma a trilha do ART e do runner com AET-096 e 097 conforme a atribuição da AET-043. AET-095 permanece concluída. AET-098 a AET-102 permanecem condicionais. As baselines, a M00 e os testes de regressão pertinentes continuam em uso. O ADR 014 e o backend Mach permanecem vigentes, com MAP_JIT experimental e desativado por padrão. A proposta para o backend de memória fica registrada para a retomada da investigação. [Trilha de desempenho](../../tasks/README.md#desempenho-do-runner-e-do-art) · [Proposta futura](../engineering/backend-memoria-convidada.md#proposta-de-tarefa-para-o-backend-de-memória)
 

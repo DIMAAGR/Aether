@@ -1,0 +1,101 @@
+n	name	package	versionCode	route
+1	Fossify Calculator Beta	org.fossify.math	10	Digitar 7+8, visitar Settings e About, voltar, obter 15 e conferir recusa segura do link
+2	CalcYou	net.youapps.calcyou	11	Editar uma expressão e corrigir um dígito
+3	Calculator++	org.solovyev.android.calculator	161	Comparar expressão com parênteses e histórico
+4	Unitto — calculator and unit converter	com.sadellie.unitto	76	Alternar calculadora e conversor sem perder a entrada
+5	Converter NOW: Unit Converter	com.ferrarid.converterpro	56	Converter uma distância e inverter unidades
+6	Unit Converter Ultimate	com.physphil.android.unitconverterultimate	50703	Comparar duas escalas de temperatura
+7	Fossify Clock Beta	org.fossify.clock	10	Criar um temporizador curto, pausar e cancelar
+8	Clock You	com.bnyro.clock	26	Comparar cronômetro antes e depois de minimizar
+9	Currencies: Exchange Rate Calculator	de.salomax.currencies	12300	Consultar taxa com cache e rede indisponível
+10	Flutter McSweepy	de.justquitstudios.fluttermcsweepy	4	Abrir uma rodada e verificar toque e redimensionamento
+11	Fossify Music Player	org.fossify.musicplayer	19	Listar pasta de teste, tocar faixa, buscar e conferir título
+12	Vanilla Music	ch.blinkenlights.android.vanilla	13200	Navegar na biblioteca e avançar uma faixa
+13	Auxio	org.oxycblt.auxio	75	Comparar ordenação de álbuns e retomada
+14	Booming Music	com.mardous.booming	1420300	Exercitar fila, repetição e perda de foco
+15	Phonograph Plus	player.phonograph.plus	1121	Conferir arte do álbum e transporte na notificação
+16	Vinyl Music Player	com.poupa.vinylmusicplayer	202	Alterar a ordem da fila e conferir a próxima faixa
+17	Fossify Voice Recorder Beta	org.fossify.voicerecorder	22	Gravar sinal sintético e reproduzir o arquivo
+18	Timidity AE	com.xperia64.timidityae	96	Reproduzir MIDI conhecido com banco de instrumentos de teste
+19	Transistor - Simple Radio App	org.y20k.transistor	118	Sintonizar fluxo local e simular interrupção
+20	AntennaPod - Podcast Player	de.danoeh.antennapod	3130095	Baixar episódio de feed controlado, pausar e retomar offline
+21	Fossify File Manager	org.fossify.filemanager	17	Copiar e renomear arquivos em pasta descartável
+22	Amaze File Manager	com.amaze.filemanager	127	Selecionar pasta, listar e conferir tamanho
+23	Material Files	me.zhanghai.android.files	40	Abrir documento concedido por outro aplicativo
+24	Fossify Documents Beta	org.fossify.documents	30	Comparar texto, CSV e Markdown sem rede
+25	DiskUsage	com.google.android.diskusage	5001	Medir árvore de arquivos conhecida
+26	MJ PDF	com.gitlab.mudlej.MjPdfReader	6202	Pesquisar texto em PDF e alternar página
+27	MuPDF viewer	com.artifex.mupdf.viewer.app	270	Ampliar página com imagens e mudar orientação
+28	KOReader	org.koreader.launcher.fdroid	119462	Retomar leitura de EPUB no capítulo anterior
+29	Librera Reader	com.foobnix.pro.pdf.reader	7907	Alternar livros e conferir marcadores
+30	Chaka Book Reader	net.timelegend.chaka.viewer.app	1754	Abrir PDF extenso e conferir última página
+31	Fossify Notes Beta	org.fossify.notes	13	Editar nota multilinha, desfazer e reabrir
+32	Fossify Calendar	org.fossify.calendar	25	Criar recorrência em fuso controlado
+33	Fossify Contacts	org.fossify.contacts	13	Importar vCard de teste e conferir campos
+34	Markor	net.gsantner.markor	164	Editar Markdown com acentos e alternar prévia
+35	Notally · Minimalist Notes	com.omgodse.notally	57	Criar lista, reordenar e conferir após reinício
+36	Tasks.org: Open-source To-Do Lists & Reminders	org.tasks	151414	Programar e cancelar lembrete de teste
+37	Loop Habit Tracker	org.isoron.uhabits	20302	Comparar registro diário na virada da data
+38	AnkiDroid: Flashcards	com.ichi2.anki	225033003	Importar baralho de laboratório e revisar um cartão
+39	Saber	com.adilhanney.saber	1370102	Desenhar, desfazer traço e reabrir a página
+40	Xournal++	online.xournal.mobile	27	Abrir caderno de teste e comparar traços após zoom
+41	F-Droid	org.fdroid.fdroid	2001001	Abrir catálogo e solicitar instalação de APK próprio
+42	F-Droid Basic	org.fdroid.basic	2001001	Repetir seleção com cliente alternativo
+43	Droid-ify	com.looker.droidify	780	Conferir atualização disponível e cancelamento
+44	Feeder	com.nononsenseapps.feeder	4191	Importar RSS local e abrir item em cache
+45	Read You	me.ash.reader	47	Comparar leitura e atualização de feed Atom
+46	Translate You	com.bnyro.translate	57	Traduzir texto sintético com provedor controlado
+47	LocalSend	org.localsend.localsend_app	663	Descobrir par de teste e recusar recebimento
+48	KDE Connect	org.kde.kdeconnect_tp	13706	Parear dispositivo de laboratório e desfazer vínculo
+49	Syncthing-Fork	com.github.catfriend1.syncthingfork	2020002	Sincronizar pasta descartável e interromper sessão
+50	DAVx⁵	at.bitfire.davdroid	405230001	Sincronizar agenda sintética com servidor de teste
+51	VLC	org.videolan.vlc	13070206	Reproduzir vídeo local com legenda e buscar trecho
+52	mpv-android	is.xyz.mpv	48	Comparar sincronia e alternância de escala
+53	Fossify Gallery	org.fossify.gallery	50	Abrir grade de miniaturas e ampliar foto
+54	Fossify Paint Beta	org.fossify.paint	7	Desenhar e exportar uma imagem
+55	Tux Paint	org.tuxpaint	9350	Comparar pincel e desfazer ação
+56	Aves Libre	deckers.thibault.aves.libre	18802	Percorrer coleção local e conferir metadados
+57	Unciv	com.unciv.app	1292	Executar turno e salvar partida local
+58	SuperTuxKart	org.supertuxkart.stk	312	Iniciar corrida offline e medir fluidez
+59	Mindustry	io.anuke.mindustry	1116	Ampliar mapa local e suspender sessão
+60	Shattered Pixel Dungeon	com.shatteredpixel.shatteredpixeldungeon	932	Retomar partida salva e conferir entrada
+61	Open Camera	net.sourceforge.opencamera	97	Conferir enquadramento e foto de alvo de laboratório
+62	Fossify Camera Beta	org.fossify.camera	11	Alternar prévia e captura
+63	Barcode Scanner	com.atharok.barcodescanner	53	Decodificar código local sem abrir seu destino
+64	QR Scanner (PFA)	com.secuso.privacyFriendlyCodeScanner	102	Conferir classificação de QR textual
+65	OpenCamera Sensors	com.opencamera_sensors.app	81	Correlacionar quadros e amostras de movimento
+66	phyphox	de.rwth_aachen.phyphox	1030003	Executar experimento com série conhecida
+67	Compass	com.bobek.compass	38	Verificar comportamento sem magnetômetro
+68	Sensors Sandbox	com.mustafaali.sensorssandbox	8	Comparar inventário e inscrição em sensor
+69	Sensor Spot	com.github.umercodez.sensorspot	28	Encaminhar dados sintéticos a broker MQTT isolado
+70	Tuner	org.billthefarmer.tuner	158	Medir frequência de tom de teste
+71	Organic Maps・Offline Map & GPS	app.organicmaps	26120205	Abrir mapa offline e calcular rota curta
+72	OsmAnd~	net.osmand.plus	550403	Comparar rota alternativa em mapa local
+73	StreetComplete	de.westnordost.streetcomplete	6501	Abrir tarefa de edição sem enviá-la
+74	Vespucci - an OSM Editor	de.blau.android	3601	Visualizar objeto de mapa e cancelar edição
+75	OpenTracks (Non-reproducible)	de.dennisguse.opentracks	6792	Gravar percurso sintético e comparar distância
+76	OwnTracks	org.owntracks.android	420600069	Conferir intervalo de localização em servidor isolado
+77	RunnerUp	org.runnerup.free	23000372	Pausar treino e conferir tempo ativo
+78	Trackbook - Movement Recorder	org.y20k.trackbook	62	Exportar trilha simulada para arquivo
+79	Transportr - Public Transit	de.grobox.liberario	131	Consultar conexão de transporte com dados de teste
+80	Offi	de.schildbach.oeffi	140012	Comparar paradas e horário em fuso local
+81	Telegram X FOSS	org.thunderdog.challegram	1800202	Testar navegação em conversa de laboratório
+82	SimpleX Chat	chat.simplex.app	408	Abrir conversa e recuperar estado após reinício
+83	K-9 Mail	com.fsck.k9	39049	Pesquisar caixa IMAP de testes offline
+84	Thunderbird: Free Your Inbox	net.thunderbird.android	36	Editar rascunho e conferir sincronização
+85	FairEmail	eu.faircode.email	2344	Anexar documento de laboratório e descartar rascunho
+86	Cheogram	com.cheogram.android	4206604	Reabrir sessão XMPP de teste
+87	Conversations	eu.siacs.conversations	4218804	Conferir notificação em conversa local
+88	Element Classic	im.vector.app	40106622	Retomar sala Matrix após queda da conexão
+89	FluffyChat Matrix Messenger	chat.fluffy.fluffychat	3580	Comparar sincronização e retorno à sala em Flutter
+90	Fossify Messages	org.fossify.messages	27	Abrir conversa sintética e verificar ausência de telefonia
+91	Fennec F-Droid	org.mozilla.fennec_fdroid	1620020	Navegar por páginas de teste e restaurar abas
+92	DuckDuckGo Privacy Browser	com.duckduckgo.mobile.android	53060000	Conferir redirecionamento e limpeza do estado local
+93	FOSS Browser	de.baumann.browser	162	Abrir HTML de teste e conferir histórico
+94	Privacy Browser	com.stoutner.privacybrowser.standard	81	Comparar permissões por origem controlada
+95	Wikipedia	org.wikipedia	50625	Abrir artigo e navegar por referências
+96	Nextcloud	com.nextcloud.client	350010190	Visualizar documento em servidor de teste
+97	NewPipe	org.schabi.newpipe	1017	Navegar em conteúdo autorizado e alternar reprodução
+98	Jellyfin	org.jellyfin.mobile	2070399	Reproduzir biblioteca local via servidor de teste
+99	Tusky	com.keylesspalace.tusky	145	Abrir publicação de instância de laboratório e seguir link
+100	Joplin	net.cozic.joplin	2097823	Alternar edição e prévia de nota com anexo
