@@ -124,7 +124,7 @@ mod tests {
             started: 0.,
             ended: None,
             code: None,
-            last: Default::default(),
+            last: None,
         };
         let mut s = Session {
             id: "a".into(),

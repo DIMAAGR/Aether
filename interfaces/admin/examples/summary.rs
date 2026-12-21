@@ -59,8 +59,8 @@ fn main() -> std::io::Result<()> {
             s.events.len(),
             s.workers.len(),
             s.duration,
-            s.totals().cpu_ms,
-            format::bytes(s.totals().footprint)
+            s.totals().map_or(0., |t| t.cpu_ms),
+            format::bytes(s.totals().map_or(0, |t| t.footprint))
         );
     }
     took("sessions", t);

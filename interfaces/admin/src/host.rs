@@ -137,6 +137,111 @@ pub fn threads(pid: i32) -> Vec<Thread> {
         .collect()
 }
 
+/// A process of the same user.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub pid: i32,
+    pub parent: i32,
+    /// Darwin start time, comparable with [`Usage::start`].
+    pub start: u64,
+    /// Seconds since the epoch.
+    pub at: u64,
+    /// First 16 bytes of the executable name.
+    pub command: String,
+}
+
+/// Processes of the current user. Others are skipped, not reported as absent.
+pub fn processes() -> Vec<Entry> {
+    // SAFETY: a null buffer asks only for the size the list would need.
+    let n = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    let mut pids = vec![0i32; n.max(0) as usize + 64];
+    // SAFETY: the buffer is writable for the size passed to the kernel.
+    let n = unsafe {
+        libc::proc_listallpids(
+            pids.as_mut_ptr().cast(),
+            (pids.len() * size_of::<i32>()) as i32,
+        )
+    };
+    pids.truncate(n.max(0) as usize);
+    // SAFETY: getuid has no precondition and cannot fail.
+    let own = unsafe { libc::getuid() };
+    pids.into_iter()
+        .filter(|p| *p > 0)
+        .filter_map(|pid| {
+            let b: libc::proc_bsdinfo = info(pid, libc::PROC_PIDTBSDINFO, 0)?;
+            if b.pbi_uid != own {
+                return None;
+            }
+            let command: Vec<u8> = b
+                .pbi_comm
+                .iter()
+                .take_while(|c| **c != 0)
+                .map(|c| *c as u8)
+                .collect();
+            Some(Entry {
+                pid,
+                parent: b.pbi_ppid as i32,
+                start: rusage(pid)?.ri_proc_start_abstime,
+                at: b.pbi_start_tvsec,
+                command: crate::journal::clean(&String::from_utf8_lossy(&command)),
+            })
+        })
+        .collect()
+}
+
+/// Arguments of a process of the same user, without its environment.
+pub fn arguments(pid: i32) -> Option<Vec<String>> {
+    let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size = 0usize;
+    let mut read = |buffer: *mut libc::c_void, size: &mut usize| {
+        // SAFETY: `name` holds three integers and `buffer` is null or writable
+        // for `size` bytes, as the callers below guarantee.
+        unsafe {
+            libc::sysctl(
+                name.as_mut_ptr(),
+                name.len() as u32,
+                buffer,
+                size,
+                std::ptr::null_mut(),
+                0,
+            ) == 0
+        }
+    };
+    if !read(std::ptr::null_mut(), &mut size) || size < 4 || size > 1 << 21 {
+        return None;
+    }
+    let mut data = vec![0u8; size];
+    if !read(data.as_mut_ptr().cast(), &mut size) {
+        return None;
+    }
+    data.truncate(size);
+    let count = i32::from_ne_bytes(data.get(..4)?.try_into().ok()?).clamp(0, 256) as usize;
+    // The executable path, its padding, then `count` arguments.
+    let rest = &data[4..];
+    let path = rest.iter().position(|b| *b == 0)?;
+    let first = path + rest[path..].iter().position(|b| *b != 0)?;
+    Some(
+        rest[first..]
+            .split(|b| *b == 0)
+            .take(count)
+            .map(|a| String::from_utf8_lossy(a).into_owned())
+            .collect(),
+    )
+}
+
+/// A Darwin start time in nanoseconds of the uptime clock, the one the
+/// journals use.
+pub fn nanoseconds(start: u64) -> u64 {
+    let (n, d) = timebase();
+    (u128::from(start) * u128::from(n) / u128::from(d)) as u64
+}
+
+/// Start time of a process, raw and in nanoseconds.
+pub fn started_ns(pid: i32) -> Option<(u64, u64)> {
+    let start = rusage(pid)?.ri_proc_start_abstime;
+    Some((start, nanoseconds(start)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

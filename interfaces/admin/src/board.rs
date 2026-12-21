@@ -238,26 +238,211 @@ impl Board {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Progress {
+    Done,
+    /// Marked `[~]` or annotated `*(parcial: …)*`, with what is missing.
+    Partial,
+    Pending,
+}
+
+/// What finishing an item proves. Implemented, validated and accepted are
+/// three different claims, and one never stands for another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Claim {
+    Implementation,
+    Validation,
+    Acceptance,
+}
+impl Claim {
+    pub const ALL: [Self; 3] = [Self::Implementation, Self::Validation, Self::Acceptance];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Implementation => "Implementation",
+            Self::Validation => "Validation",
+            Self::Acceptance => "Acceptance",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub progress: Progress,
+    pub claim: Claim,
+    /// `G12.4` when the text starts with an identifier.
+    pub key: String,
+    pub text: String,
+    /// What the file says is missing from a partial item.
+    pub missing: String,
+    pub depth: usize,
+    /// Heading the item is under.
+    pub section: String,
+    pub line: usize,
+    /// Whether other items are nested under it.
+    pub parent: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Detail {
-    pub criteria: Vec<(bool, String)>,
+    pub items: Vec<Item>,
     pub links: Vec<(String, PathBuf)>,
 }
 
-/// Checkboxes and local links of a canonical task file.
-pub fn detail(file: &Path) -> Detail {
-    let text = read(file);
-    let mut d = Detail::default();
-    for l in text.lines().map(str::trim_start) {
-        let item = l
-            .strip_prefix("- [x] ")
-            .or_else(|| l.strip_prefix("- [X] "))
-            .map(|t| (true, t))
-            .or_else(|| l.strip_prefix("- [ ] ").map(|t| (false, t)));
-        if let Some((done, t)) = item {
-            d.criteria.push((done, plain(t)));
+/// Counts of the items without children, so a group never counts twice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub done: usize,
+    pub partial: usize,
+    pub pending: usize,
+}
+impl Tally {
+    pub fn total(&self) -> usize {
+        self.done + self.partial + self.pending
+    }
+    fn add(&mut self, p: Progress) {
+        match p {
+            Progress::Done => self.done += 1,
+            Progress::Partial => self.partial += 1,
+            Progress::Pending => self.pending += 1,
         }
     }
+}
+impl Detail {
+    pub fn tally(&self, claim: Option<Claim>) -> Tally {
+        let mut t = Tally::default();
+        for i in self.items.iter().filter(|i| !i.parent) {
+            if claim.is_none_or(|c| c == i.claim) {
+                t.add(i.progress);
+            }
+        }
+        t
+    }
+}
+
+/// The section decides first, then the words of the item. Everything else is
+/// implementation, which is the weakest of the three claims.
+fn claim(section: &str, text: &str) -> Claim {
+    let section = section.to_lowercase();
+    if ["aceite", "critérios", "saída", "encerramento"]
+        .iter()
+        .any(|w| section.contains(w))
+    {
+        return Claim::Acceptance;
+    }
+    let lower = text.to_lowercase();
+    let head: String = lower.chars().take(90).collect();
+    if section.contains("valida")
+        || section.contains("prova")
+        || [
+            "valida",
+            "medi",
+            "medir",
+            "comparar",
+            "prova ",
+            "regressão",
+            "lote ",
+            "matriz de valid",
+        ]
+        .iter()
+        .any(|w| head.split(['*', ' ', '.']).any(|p| p == w.trim()) || head.starts_with(w))
+        || head.contains("validaç")
+        || head.contains("mediç")
+        || head.contains("benchmark")
+    {
+        Claim::Validation
+    } else if head.contains("aceite") {
+        Claim::Acceptance
+    } else {
+        Claim::Implementation
+    }
+}
+
+/// `*(parcial: text)*` at the start of an item. The text can have its own
+/// parentheses and links.
+fn partial(text: &str) -> Option<(String, String)> {
+    let at = text.find("*(parcial")?;
+    let rest = &text[at + "*(parcial".len()..];
+    let end = rest.find(")*")?;
+    let missing = plain(rest[..end].trim_start_matches(':').trim());
+    Some((
+        missing,
+        format!("{}{}", &text[..at], rest[end + 2..].trim_start()),
+    ))
+}
+
+/// Identifier such as `S1`, `G12.4bk` or `A0`, when followed by a dot.
+fn key(text: &str) -> Option<(&str, &str)> {
+    let (word, rest) = text.split_once(' ')?;
+    let word = word.trim_end_matches(['.', ':']);
+    let mut c = word.chars();
+    let valid = c.next().is_some_and(|c| c.is_ascii_uppercase())
+        && c.next().is_some_and(|c| c.is_ascii_digit())
+        && word.len() <= 12
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '.');
+    valid.then_some((word, rest))
+}
+
+pub fn items(text: &str) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::new();
+    let mut section = String::new();
+    // Indentation of the open parents.
+    let mut open: Vec<usize> = Vec::new();
+    for (n, l) in text.lines().enumerate() {
+        if l.starts_with('#') {
+            section = plain(l.trim_start_matches('#').trim());
+            open.clear();
+            continue;
+        }
+        let body = l.trim_start();
+        let indent = l.len() - body.len();
+        let Some((mark, body)) = body
+            .strip_prefix("- [")
+            .and_then(|b| b.split_once("] "))
+            .filter(|(m, _)| matches!(*m, " " | "x" | "X" | "~"))
+        else {
+            continue;
+        };
+        open.retain(|i| *i < indent);
+        let depth = open.len();
+        open.push(indent);
+        if depth > 0
+            && let Some(p) = out.iter_mut().rfind(|p| p.depth + 1 == depth)
+        {
+            p.parent = true;
+        }
+        let note = partial(body);
+        let (missing, body) = match &note {
+            Some((m, b)) => (m.clone(), b.as_str()),
+            None => (String::new(), body),
+        };
+        let body = plain(body);
+        let (key, text) = key(&body).map_or(("", body.as_str()), |(k, t)| (k, t));
+        out.push(Item {
+            progress: match mark {
+                "x" | "X" => Progress::Done,
+                " " if note.is_none() => Progress::Pending,
+                _ => Progress::Partial,
+            },
+            claim: claim(&section, text),
+            key: key.into(),
+            text: text.into(),
+            missing,
+            depth,
+            section: section.clone(),
+            line: n + 1,
+            parent: false,
+        });
+    }
+    out
+}
+
+/// Subtasks and local links of a canonical task file.
+pub fn detail(file: &Path) -> Detail {
+    let text = read(file);
+    let mut d = Detail {
+        items: items(&text),
+        links: vec![],
+    };
     let dir = file.parent().unwrap_or(Path::new(""));
     let mut seen = HashSet::new();
     for part in text.split("](").skip(1) {
@@ -277,6 +462,21 @@ pub fn detail(file: &Path) -> Detail {
         }
     }
     d
+}
+
+/// Subtask counts of every task file, by task.
+pub fn tallies(board: &Board) -> HashMap<String, Detail> {
+    board
+        .tasks
+        .iter()
+        .map(|t| {
+            let d = Detail {
+                items: items(&read(&t.file)),
+                links: vec![],
+            };
+            (t.id.clone(), d)
+        })
+        .collect()
 }
 
 /// Resolves `..` textually, and never above the workspace.
@@ -434,6 +634,43 @@ mod tests {
         assert_eq!(b.unblocks("AET-133"), ["AET-118"]);
         assert_eq!(b.progress(b.current().unwrap()), (1, 2));
         assert_eq!(b.task("AET-133").unwrap().file, Path::new("tasks/133.md"));
+    }
+    #[test]
+    fn subtasks_keep_hierarchy_partial_state_and_claim() {
+        let d = Detail {
+            items: items(
+                "## Subtarefas\n- [ ] A0. *(parcial: falta a medida, ver [x](y.md))* **Baseline** do build\n- [x] G5. Parcelables:\n  - [x] Bundle\n  - [ ] Validação do Bundle em lote\n- [~] G6. Meio\n## Critérios de aceite\n- [ ] Aberta pelo Finder.\n",
+            ),
+            links: vec![],
+        };
+        let i = &d.items;
+        assert_eq!(
+            (i[0].key.as_str(), i[0].progress),
+            ("A0", Progress::Partial)
+        );
+        assert_eq!(
+            (i[0].missing.as_str(), i[0].text.as_str()),
+            ("falta a medida, ver x", "Baseline do build")
+        );
+        assert_eq!(
+            (i[1].parent, i[2].depth, i[3].claim),
+            (true, 1, Claim::Validation)
+        );
+        assert_eq!(
+            (i[4].progress, i[5].claim),
+            (Progress::Partial, Claim::Acceptance)
+        );
+        // The group G5 is not counted next to its own items.
+        assert_eq!(
+            d.tally(None),
+            Tally {
+                done: 1,
+                partial: 2,
+                pending: 2
+            }
+        );
+        assert_eq!(d.tally(Some(Claim::Acceptance)).total(), 1);
+        assert!(items("no boxes\n- [link](a)\n").is_empty());
     }
     #[test]
     fn markdown_is_reduced_to_words() {

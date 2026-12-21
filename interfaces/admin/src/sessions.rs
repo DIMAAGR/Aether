@@ -6,6 +6,7 @@
 use crate::{
     format, host,
     journal::{ROOT, clean, id},
+    runs::{self, Run},
     workspace::unix,
 };
 use serde_json::Value;
@@ -54,11 +55,43 @@ pub struct Worker {
     pub started: f64,
     pub ended: Option<f64>,
     pub code: Option<i64>,
-    pub last: Sample,
+    /// The runtime samples workers in some regimes only.
+    pub last: Option<Sample>,
 }
 
 /// Worker that hosts the Activity of an app.
 pub const APP: &str = "activity-probe";
+
+/// Who answers the Android services of a session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Regime {
+    /// What `aether run` uses without `--regime`.
+    #[default]
+    SystemServer,
+    Hybrid,
+    QuickCore,
+}
+impl Regime {
+    pub const ALL: [Self; 3] = [Self::SystemServer, Self::Hybrid, Self::QuickCore];
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.name() == name)
+    }
+    /// Value of `--regime`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::SystemServer => "systemserver",
+            Self::Hybrid => "hybrid",
+            Self::QuickCore => "quickcore",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::SystemServer => "SystemServer",
+            Self::Hybrid => "Hybrid",
+            Self::QuickCore => "QuickCore",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -82,6 +115,12 @@ pub struct Session {
     pub workers: Vec<Worker>,
     pub state: State,
     pub duration: f64,
+    /// Absent in records older than the choice of a regime.
+    pub regime: Option<Regime>,
+    /// Uptime clock at the first event, the zero of every `ms`.
+    pub origin_ns: u64,
+    /// What the supervisor recorded when the session did not end in order.
+    pub failure: Option<String>,
 }
 
 fn number(v: &Value, key: &str) -> u64 {
@@ -116,18 +155,22 @@ pub fn worker_step(event: &str) -> Option<(&str, &str)> {
     event.strip_prefix("worker.")?.split_once('.')
 }
 
+fn event(line: &str) -> Option<(Value, String, u64)> {
+    let v = serde_json::from_str::<Value>(line).ok()?;
+    let (name, at) = (clean(v["event"].as_str()?), v["monotonic_ns"].as_u64()?);
+    Some((v, name, at))
+}
+
 pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
     let mut origin = None;
     let mut events = Vec::new();
     let mut workers: Vec<Worker> = Vec::new();
+    // Regimes that supervise only the Activity process name it differently.
+    let bare = !text.contains("\"worker.");
     for line in text.lines().take(MAX_EVENTS) {
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
+        let Some((v, name, at)) = event(line) else {
             continue;
         };
-        let (Some(name), Some(at)) = (v["event"].as_str(), v["monotonic_ns"].as_u64()) else {
-            continue;
-        };
-        let name = clean(name);
         let base = *origin.get_or_insert(at);
         let ms = at.saturating_sub(base) as f64 / 1e6;
         let pid = v["pid"].as_i64().map(|p| p as i32);
@@ -144,9 +187,28 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
                     started: ms,
                     ended: None,
                     code: None,
-                    last: Sample::default(),
+                    last: None,
                 });
             } else if step.ends_with("reaped")
+                && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
+            {
+                w.ended = Some(ms);
+                w.code = code;
+            }
+        }
+        if let (true, Some(pid)) = (bare, pid) {
+            if name == "activity.spawn" {
+                workers.push(Worker {
+                    name: APP.into(),
+                    pid,
+                    // The journal has no start time. See `Session::load`.
+                    start: 0,
+                    started: ms,
+                    ended: None,
+                    code: None,
+                    last: None,
+                });
+            } else if name == "activity.reaped"
                 && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
             {
                 w.ended = Some(ms);
@@ -156,7 +218,7 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
         if let (Some(pid), Some(s)) = (pid, &taken)
             && let Some(w) = workers.iter_mut().rfind(|w| w.pid == pid)
         {
-            w.last = s.clone();
+            w.last = Some(s.clone());
         }
         events.push(Event {
             name,
@@ -177,12 +239,16 @@ impl Session {
             return None;
         }
         let text = fs::read_to_string(&journal).ok()?;
-        let (events, workers) = parse(&text);
+        let (events, mut workers) = parse(&text);
+        let origin_ns = text.lines().find_map(event).map_or(0, |(_, _, at)| at);
+        for w in workers.iter_mut().filter(|w| w.start == 0) {
+            w.start = started(w.pid, origin_ns, w.started);
+        }
         let last = events.last()?;
         let duration = last.ms;
         let ended = events
             .iter()
-            .any(|e| e.name == "session.readiness.withdrawn")
+            .any(|e| e.name == "session.readiness.withdrawn" || e.name == "session.core.collected")
             || (!workers.is_empty() && workers.iter().all(|w| w.ended.is_some()));
         let stopping = events.iter().any(|e| e.name == "session.stop.requested");
         let state = if ended {
@@ -190,7 +256,7 @@ impl Session {
         } else if workers
             .iter()
             .any(|w| w.ended.is_none() && host::alive(w.pid, w.start))
-            || (workers.is_empty() && meta.modified().ok().is_some_and(recent))
+            || (workers.is_empty() && open(dir) && meta.modified().ok().is_some_and(recent))
         {
             if stopping {
                 State::Closing
@@ -211,7 +277,33 @@ impl Session {
             workers,
             state,
             duration,
+            regime: regime(dir),
+            origin_ns,
+            failure: failure(dir),
         })
+    }
+    /// Adds the processes of the run that owns this session. A journal of the
+    /// core-only regimes names one process, and the run has all of them.
+    pub fn adopt(&mut self, run: &crate::runs::Run) {
+        for p in &run.processes {
+            let own = |w: &Worker| w.pid == p.pid && (w.start == p.start || w.start == 0);
+            if !self.workers.iter().any(own) {
+                self.workers.push(Worker {
+                    name: p.name.clone(),
+                    pid: p.pid,
+                    start: p.start,
+                    started: (host::nanoseconds(p.start) as f64 - self.origin_ns as f64).max(0.)
+                        / 1e6,
+                    ended: None,
+                    code: None,
+                    last: None,
+                });
+            }
+        }
+        self.regime.get_or_insert(run.regime);
+        if self.package.is_empty() && run.target.contains('.') && !run.target.ends_with(".apk") {
+            self.package = run.target.clone();
+        }
     }
     pub fn at(&self, name: &str) -> Option<f64> {
         self.events.iter().find(|e| e.name == name).map(|e| e.ms)
@@ -236,9 +328,11 @@ impl Session {
         self.workers.iter().filter(|w| w.ended.is_none())
     }
     /// Sum of the last sample of each worker. Samples are not simultaneous.
-    pub fn totals(&self) -> Sample {
+    /// Nothing when the runtime sampled no worker, which is not zero.
+    pub fn totals(&self) -> Option<Sample> {
+        self.workers.iter().find_map(|w| w.last.as_ref())?;
         let mut t = Sample::default();
-        for s in self.workers.iter().map(|w| &w.last) {
+        for s in self.workers.iter().filter_map(|w| w.last.as_ref()) {
             t.cpu_ms += s.cpu_ms;
             t.footprint += s.footprint;
             t.resident += s.resident;
@@ -252,7 +346,7 @@ impl Session {
             t.disk_read += s.disk_read;
             t.disk_write += s.disk_write;
         }
-        t
+        Some(t)
     }
     /// Preparation sessions run the system without an application.
     pub fn app(&self) -> String {
@@ -264,6 +358,50 @@ impl Session {
             app_name(&self.package)
         }
     }
+}
+
+/// Start time of the process a journal spawned at `ms`, or zero when the PID
+/// is gone or belongs to another process.
+fn started(pid: i32, origin_ns: u64, ms: f64) -> u64 {
+    let spawn = origin_ns as f64 + ms * 1e6;
+    host::started_ns(pid)
+        .filter(|(_, ns)| (*ns as f64 - spawn).abs() < 2e9)
+        .map_or(0, |(start, _)| start)
+}
+
+/// Only a scratch directory can belong to a session in progress. The runtime
+/// renames it when it keeps the record and removes it otherwise.
+fn open(dir: &Path) -> bool {
+    dir.iter()
+        .any(|p| p.to_str().is_some_and(|p| p.ends_with(".scratch")))
+}
+
+fn small(path: &Path, limit: u64) -> Option<String> {
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(limit)
+        .read_to_end(&mut text)
+        .ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
+fn regime(dir: &Path) -> Option<Regime> {
+    let v: Value = serde_json::from_str(&small(&dir.join("regime.json"), 1 << 18)?).ok()?;
+    Regime::parse(v["regime"].as_str()?)
+}
+
+fn failure(dir: &Path) -> Option<String> {
+    let text = small(&dir.join("supervision.stderr"), 4096)?;
+    let line = text.lines().find(|l| !l.trim().is_empty())?;
+    Some(
+        clean(line)
+            .replace("domínio: ", "domain: ")
+            .replace("apresentador: ", "presenter: "),
+    )
 }
 
 fn recent(t: std::time::SystemTime) -> bool {
@@ -324,6 +462,7 @@ fn package(dir: &Path, workers: &[Worker]) -> String {
             let text = fs::read_to_string(dir.join("lmkd.stderr")).ok()?;
             registered(&text, w.pid)
         })
+        .or_else(|| role(&small(&dir.join("authority.stderr"), 1 << 20)?))
         .unwrap_or_default()
 }
 
@@ -335,6 +474,15 @@ fn registered(text: &str, pid: i32) -> Option<String> {
         let name = rest.split_once(&end)?.0;
         name.contains('.').then(|| clean(name))
     })
+}
+
+/// The broker names a client of its own with a role and an app with its package.
+fn role(text: &str) -> Option<String> {
+    text.lines()
+        .filter(|l| l.starts_with("binder-interest ") || l.starts_with("binder-first "))
+        .filter_map(|l| l.split_once(" role=")?.1.split(' ').next())
+        .find(|r| r.contains('.'))
+        .map(clean)
 }
 
 fn subdirs(dir: &Path) -> Vec<PathBuf> {
@@ -397,6 +545,8 @@ pub fn opening() -> Vec<PathBuf> {
 pub struct Sessions {
     cache: HashMap<PathBuf, (u64, Session)>,
     pub items: Vec<Session>,
+    /// Runs in progress, with or without a session that can be read.
+    pub runs: Vec<Run>,
 }
 
 impl Sessions {
@@ -404,6 +554,7 @@ impl Sessions {
     pub fn refresh(&mut self, limit: usize) -> bool {
         let mut items = Vec::new();
         let mut seen = HashMap::new();
+        let runs = runs::list();
         for dir in discover(true).into_iter().take(limit) {
             let len = dir.join(JOURNAL).metadata().map_or(0, |m| m.len());
             let cached = self
@@ -415,15 +566,46 @@ impl Sessions {
                 continue;
             };
             seen.insert(dir, (len, s.clone()));
-            items.push(s);
+            items.extend(owned(s, &runs));
         }
         self.cache = seen;
-        let changed = items != self.items;
+        let changed = items != self.items || runs != self.runs;
         self.items = items;
+        self.runs = runs;
         changed
+    }
+    /// Runs that no readable session describes: just started, private or
+    /// waiting for the first event.
+    pub fn unread(&self) -> impl Iterator<Item = &Run> {
+        self.runs
+            .iter()
+            .filter(|r| !self.live().any(|s| s.workers.iter().any(|w| r.owns(w))))
+    }
+    /// Run that owns a live session.
+    pub fn run(&self, s: &Session) -> Option<&Run> {
+        self.runs
+            .iter()
+            .find(|r| s.is_live() && s.workers.iter().any(|w| r.owns(w)))
     }
     pub fn live(&self) -> impl Iterator<Item = &Session> {
         self.items.iter().filter(|s| s.is_live())
+    }
+}
+
+/// A live session with the processes of its run. A private run also writes its
+/// journal while it lasts, and that record is not shown.
+fn owned(mut s: Session, runs: &[Run]) -> Option<Session> {
+    if !s.is_live() || !open(&s.path) {
+        return Some(s);
+    }
+    match runs.iter().find(|r| s.workers.iter().any(|w| r.owns(w))) {
+        Some(r) if r.private => None,
+        Some(r) => {
+            s.adopt(r);
+            Some(s)
+        }
+        // Before its first process nothing tells which run it belongs to.
+        None => (!runs.iter().any(|r| r.private)).then_some(s),
     }
 }
 
@@ -729,7 +911,88 @@ bad
         let w = &workers[0];
         assert_eq!((w.name.as_str(), w.pid, w.start), ("vold", 7, 99));
         assert_eq!((w.started, w.ended, w.code), (2., Some(5.), Some(-15)));
-        assert!((w.last.cpu_ms - 0.001).abs() < 1e-9);
+        assert!((w.last.as_ref().unwrap().cpu_ms - 0.001).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_core_only_journal_still_has_its_app() {
+        let text = r#"{"event":"activity.spawn","monotonic_ns":75403494862041,"pid":17664}
+{"event":"activity.reaped","monotonic_ns":75403994862041,"pid":17664}
+{"event":"session.core.collected","monotonic_ns":75404494862041}"#;
+        let (_, w) = parse(text);
+        assert_eq!(
+            (w.len(), w[0].name.as_str(), w[0].ended),
+            (1, APP, Some(500.))
+        );
+        let s = Session {
+            workers: w,
+            ..Default::default()
+        };
+        assert_eq!(s.totals(), None, "no sample is not zero");
+        // A journal with supervised workers names the Activity by itself.
+        let (_, w) = parse(&format!("{JOURNAL}{text}"));
+        assert!(w.iter().all(|w| w.name == "vold"));
+    }
+
+    #[test]
+    fn only_the_spawned_process_counts_as_alive() {
+        let pid = std::process::id() as i32;
+        let (start, ns) = host::started_ns(pid).unwrap();
+        assert_eq!(started(pid, ns, 1.), start);
+        assert_eq!(started(pid, ns + 60_000_000_000, 0.), 0);
+        assert_eq!(started(-1, ns, 0.), 0);
+    }
+
+    fn live(path: &str, pid: i32) -> Session {
+        Session {
+            path: path.into(),
+            state: State::Live,
+            workers: vec![Worker {
+                name: APP.into(),
+                pid,
+                start: 5,
+                started: 0.,
+                ended: None,
+                code: None,
+                last: None,
+            }],
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn a_private_run_hides_the_record_it_is_writing() {
+        let process = |name: &str, pid| crate::runs::Process {
+            name: name.into(),
+            pid,
+            start: 5,
+        };
+        let run = |private| Run {
+            pid: 8,
+            start: 5,
+            at: 0,
+            target: "org.a.calc".into(),
+            regime: Regime::QuickCore,
+            bench: false,
+            private,
+            processes: vec![process("aether", 8), process(APP, 9)],
+        };
+        let path = "target/differential/activity-a.scratch/session";
+        assert_eq!(owned(live(path, 9), &[run(true)]), None);
+        assert_eq!(owned(live(path, 77), &[run(true)]), None, "not known yet");
+        assert!(owned(live("target/differential/activity-a", 77), &[run(true)]).is_some());
+        let s = owned(live(path, 9), &[run(false)]).unwrap();
+        assert_eq!(s.workers.len(), 2);
+        assert_eq!(
+            (s.package.as_str(), s.regime),
+            ("org.a.calc", Some(Regime::QuickCore))
+        );
+    }
+
+    #[test]
+    fn the_broker_names_the_app_with_its_package() {
+        let text = "binder-interest us=1 pid=2 role=quickcore_activity name=vold code=2\nbinder-first us=1 pid=3 role=org.fossify.math name=activity code=25\n";
+        assert_eq!(role(text).as_deref(), Some("org.fossify.math"));
+        assert_eq!(role("binder-offer us=1 pid=2 name=a.b\n"), None);
     }
 
     #[test]

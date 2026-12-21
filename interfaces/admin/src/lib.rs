@@ -8,8 +8,11 @@
 //! process. An interface selects it once with [`workspace::enter`].
 
 pub mod actions;
+pub mod bench;
 pub mod board;
+pub mod builds;
 pub mod catalog;
+pub mod faults;
 pub mod format;
 pub mod gates;
 pub mod history;
@@ -18,10 +21,13 @@ pub mod journal;
 pub mod library;
 pub mod meter;
 pub mod records;
+pub mod runs;
 pub mod series;
+pub mod services;
 pub mod sessions;
 pub mod timeline;
 pub mod watch;
+pub mod windows;
 pub mod workspace;
 
 #[path = "../../../src/release.rs"]
