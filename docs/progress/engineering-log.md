@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Android SearchManager fixture and pure owner model (20/12/2026)
+
+[Search contract and evidence](../../tasks/evidencias/169/search-g10.md). Initial AVD disappeared after boot; no fixture installed. Recovery start→probe→stop succeeded (233920.enicVlaT, 233938.Nzy257GD, 233950.ucG8JY8i), one case approved, own fixture withdrawn, reference stopped. Nine local controls for exact metadata, own-component retrieval and identity, positive and negative states, combined 840/26 and both Clippy profiles passed. No service publication or acquisition inferred. The manifest edits are shared with the immediately preceding optional-library commit; this commit completes that verified tree.
+
 ### AET-062 · Optional Java library absence proof (20/12/2026)
 
 [Plan and controls](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md). Build93 CLI binding fixture 8/8 (233554.D5oyeXiI); Notes authenticated and installed stopped, launcher singleTask remains outside the binding profile. OpenCalc preflight passed and installation was refused by manifest library declarations (233606.hGCc45mK, 4/8 including dependent cases blocked). Model now distinguishes optional absent libraries through the pinned product inventory, without granting a classloader or execution. Combined 840/26 and Clippy both profiles passed; directed build94 and Android reference checks pending.
