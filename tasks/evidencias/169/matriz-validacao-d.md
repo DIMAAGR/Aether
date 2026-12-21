@@ -98,3 +98,5 @@ Usar o digest realmente fixado antes de cada nova coleta se o binário mudar. O 
 ### Recoleta dirigida e controles de modal gerenciado (21/12)
 
 [G11.13m/n e G11.16c/d](hibrido-g11.md#g1113n--metadata-do-embedding-index-2112). Referência `20261221-040902-8c55890ecc` FAILED, segundo toque ANR, imagem repetida, retirada passiva recusada. Testes locais após correção de retirada e cache RGBA: display 145/5, replay de retirada 3/3, oráculo menu 1/1, executor 16/16, index 11/11. A recaptura `20261221-042454-66abc30dc0` ficou BLOCKED por tela bloqueada, com avanço do mapper qualificado até embedding metadata. Não preencher D/F/G com esses resultados; nova coleta depende da janela.
+
+**21/12, controle do build sem audit.** O build release `keystore` do worker diferencial revelou chamada `counter_load` fora de seu `cfg` (`013759.X8dwpAVT`). A chamada agora é compilada apenas com counter-audit. Novo build release `013816.2nbvvxu5` exit 0; o primeiro caso histórico da AET-170 passou, mantendo separado o instrumento audit.

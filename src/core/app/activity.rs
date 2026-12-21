@@ -565,6 +565,7 @@ fn session(
                 if std::env::var("AETHER_COUNTER_TEXT").as_deref() == Ok("1") {
                     command.env("AETHER_TEST_COUNTER_TEXT", "1");
                 }
+                #[cfg(feature = "counter-audit")]
                 counter_load(&mut command)?;
             }
         }

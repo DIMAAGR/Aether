@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · UiModeManager listener reference (21/12/2026)
+
+[R2](../../tasks/evidencias/169/uimode-g10.md#r2--resultado-no-android-de-referência-2112). The dedicated Android API 35 AVD passed the listener cycle (`014250.vxc2gzto`), four offline report controls passed. The active listener received one callback and the removed listener received zero. Repeating the setting within 90 ms caused no callback, restoration to the absent setting and a different process were confirmed. The AVD was stopped. The result is reference SDK behavior. The historical worker build also exposed an audit-only call in the keystore profile (`013759.X8dwpAVT`); the corrected release differential build passed (`013816.2nbvvxu5`).
+
 ### AET-062 · Consistent installed package metadata (21/12/2026)
 
 [3E.2](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote). 82 package controls passed, four ignored (`013056.JkMUXmGe`); audit Clippy and binary build passed. The stopped-installation CLI regression passed eight of eight (`013152.M3ZAx3dn`), preserving the two catalog launcher refusals and optional library fixture. Binary and logs are pinned in `20261221-043153-2e852d6148`.

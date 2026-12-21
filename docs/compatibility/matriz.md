@@ -300,6 +300,8 @@
 
 [AET-169 · G10.3](../../tasks/evidencias/169/operacoes-g10.md) · Etapa C, Android 15 r1, macOS ARM64. Vínculo local com Build.UNKNOWN desde P ou em app instantâneo. Recusa do legado sem autoridade e de Intent fora do perfil de concessões. Captura e testes unitários, sem prova integrada ou diferencial.
 
+[AET-169 · UiMode R1/R2](../../tasks/evidencias/169/uimode-g10.md) · Android 15 API 35 de 16 KiB, Instrumentation própria sem janela. Configuração 0x11, modo normal/claro e contraste 0. Mudança de contraste para 0,5 entregou exatamente uma callback ao listener registrado, zero ao removido, repetição silenciosa, restauração e reabertura confirmadas. Evidência do SDK de referência, bytes Binder e Aether pendentes.
+
 [AET-170 · API oculta](../../tasks/evidencias/170/api-oculta.md) · Android 15 ARM64 de 16 KiB e macOS ARM64, mesmo DEX e mesmo ART 0004. Acesso por reflexão às listas `unsupported`, `max-target-o`, `max-target-q` e `blocked`: quatro combinações de política e target iguais. `target-36` com divergência conhecida do laboratório. App em sessão pendente.
 
 [AET-170 · geometria](../../tasks/evidencias/170/geometria.md) · Etapa C, macOS ARM64. Preview avulso com stride alinhado, controles locais de Canvas em 1080×2400 e 1200×2667. A comparação com Android, os recibos nas duas escalas e a validação do OCR permanecem pendentes.

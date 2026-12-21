@@ -38,6 +38,21 @@ class UiModeReport(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(bad)
 
+    def test_exact_listener_cycle(self):
+        report = sample(secondCallbacks="1", finalContrastBits="1056964608").replace(
+            "|finalUid=10022\n", "|finalUid=10022|targetBits=1056964608|callbackBits=1056964608\n")
+        ready = "INSTRUMENTATION_STATUS: contrastStage=ready\n"
+        changed = "INSTRUMENTATION_STATUS: contrastStage=changed\n"
+        report = ready + changed + report
+        self.assertEqual(validate(report, cycle=True)["secondCallbacks"], 1)
+        for bad in (report.replace("firstCallbacks=0", "firstCallbacks=1"),
+                    report.replace("secondCallbacks=1", "secondCallbacks=2"),
+                    report.replace("callbackBits=1056964608", "callbackBits=0"),
+                    report.replace("finalContrastBits=1056964608", "finalContrastBits=0"),
+                    report.replace(ready, ""), report.replace(changed, changed + changed)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate(bad, cycle=True)
+
 
 if __name__ == "__main__":
     unittest.main()
