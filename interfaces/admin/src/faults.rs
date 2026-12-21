@@ -134,11 +134,35 @@ fn exception(text: &str) -> String {
     }
 }
 
-/// `policy av: source target class requested=… allowed=…`
+/// `policy av: source target class requested=… allowed=…`, masks in hex.
+/// The policy process writes every decision, so most lines are grants. A
+/// request for all bits only asks what is allowed and refuses nothing.
 fn denial(line: &str) -> Option<String> {
-    let rest = line.split_once("policy av: ")?.1;
-    let w: Vec<_> = rest.split_ascii_whitespace().collect();
-    (w.len() >= 3).then(|| clean(&w[..4.min(w.len())].join(" ")))
+    let w: Vec<_> = line
+        .split_once("policy av: ")?
+        .1
+        .split_ascii_whitespace()
+        .collect();
+    let [source, target, class, requested, allowed, ..] = w[..] else {
+        return None;
+    };
+    let mask = |text: &str, key: &str| {
+        let text = text.strip_prefix(key)?.trim_start_matches("0x");
+        u32::from_str_radix(text, 16).ok()
+    };
+    let requested = mask(requested, "requested=")?;
+    let refused = requested & !mask(allowed, "allowed=")?;
+    if refused == 0 || requested == u32::MAX {
+        return None;
+    }
+    // `u:r:vold:s0` and `u:object_r:vold_service:s0` are known by the type.
+    let kind = |context: &str| clean(context.split(':').nth(2).unwrap_or(context));
+    Some(format!(
+        "{} to {}, class {}, bits {refused:x} refused",
+        kind(source),
+        kind(target),
+        clean(class)
+    ))
 }
 
 /// Failures of one log, each signature once with its repetitions.
@@ -226,7 +250,12 @@ fn keep(mut f: Fault, out: &mut Vec<Fault>) {
     if !f.thread.is_empty() && f.category.contains("Java") {
         key = format!("{} · {key}", signature(&f.thread));
     }
-    f.signature = signature(&key);
+    // The class and the bits are what tells two denials apart.
+    f.signature = if f.kind == Kind::Policy {
+        key
+    } else {
+        signature(&key)
+    };
     if let Some(same) = out
         .iter_mut()
         .find(|o| o.kind == f.kind && o.signature == f.signature && o.worker == f.worker)
@@ -441,7 +470,7 @@ mod tests {
     fn repetitions_are_counted_and_never_listed_twice() {
         let f = all(
             "policy",
-            "policy av: u:r:app u:r:vold file requested=0x2 allowed=0x0\npolicy av: u:r:app u:r:vold file requested=0x2 allowed=0x0\npolicy av: u:r:app u:r:vold dir requested=0x2 allowed=0x0\n",
+            "policy av: u:r:app:s0:c9,c256 u:object_r:vold_service:s0 100 requested=2 allowed=0\npolicy av: u:r:app:s0 u:object_r:vold_service:s0 100 requested=2 allowed=0\npolicy av: u:r:app:s0 u:object_r:vold_service:s0 8 requested=6 allowed=2\npolicy av: u:r:vold:s0 u:object_r:vold_service:s0 100 requested=1 allowed=3\npolicy av: u:r:installd:s0 u:object_r:app_data_file:s0 8 requested=ffffffff allowed=3f1421ff\n",
         );
         assert_eq!(f.iter().map(|f| f.times).collect::<Vec<_>>(), [2, 1]);
         let g = all(

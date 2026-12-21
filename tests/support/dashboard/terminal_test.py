@@ -57,6 +57,10 @@ def session(batch, mode, apk=None):
             return [inspect(apk) for _ in range(10)]
         os.write(master, b"2")
         screen(master, b"Tests")
+        os.write(master, b"6g")
+        screen(master, b"falhas por causa")
+        os.write(master, b"g7")
+        screen(master, b"Runtime")
         os.write(master, b"?")
         screen(master, b"Ctrl+P")
         os.write(master, b"\033")

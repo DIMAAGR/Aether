@@ -4,13 +4,16 @@ use crate::{
     sources::*,
 };
 use aether_admin::{
-    board::Board,
+    bench,
+    board::{self, Board, Detail, Tally},
     catalog::{self, App},
+    faults::Faults,
     format,
     history::{self, History as Past},
     meter::Meter,
     records::{self, Record},
     series::{self, Series},
+    services::Services,
     sessions::{self, Frames, Sessions},
     workspace::{self, Commit},
 };
@@ -50,6 +53,14 @@ pub enum Source {
     Sessions,
     Commits,
     Records,
+    /// Services each listed session published and used.
+    Services,
+    /// Failures of the listed sessions, by cause.
+    Faults,
+    /// Launches measured by the CLI.
+    Bench,
+    /// Subtasks of every task on the board.
+    Subtasks,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,7 +94,13 @@ pub struct State {
     pub frames: HashMap<String, Frames>,
     pub meter: Meter,
     pub commits: Vec<Commit>,
+    /// Tasks the last commits name, with their subtasks.
+    pub recent: Vec<(String, Tally)>,
     pub records: Vec<Record>,
+    pub services: HashMap<String, Services>,
+    pub faults: Faults,
+    pub launches: Vec<bench::Group>,
+    pub subtasks: HashMap<String, Detail>,
     pub perf: Vec<Row>,
     pub agents: VecDeque<Value>,
     pub updates: Tail,
@@ -190,11 +207,12 @@ impl State {
             OVERVIEW => &[Sessions, Board, Series, Past, Commits],
             TESTS => &[Index],
             APPS => &[Index, Past, Sessions, Catalog],
-            PERFORMANCE => &[Index, Series],
-            TASKS_TAB => &[Board],
+            PERFORMANCE => &[Index, Series, Bench],
+            TASKS_TAB => &[Board, Subtasks],
+            LOGS if self.causes() => &[Sessions, Faults],
             LOGS if self.log.as_os_str().is_empty() => &[Sessions, Records],
             LOGS => &[],
-            _ => &[Sessions],
+            _ => &[Sessions, Services],
         }
     }
     /// Loads what the tab is missing and lets go of what it does not read.
@@ -246,8 +264,15 @@ impl State {
                 self.frames = Default::default();
                 self.meter = Default::default()
             }
-            Source::Commits => self.commits = vec![],
+            Source::Commits => {
+                self.commits = vec![];
+                self.recent = vec![]
+            }
             Source::Records => self.records = vec![],
+            Source::Services => self.services = Default::default(),
+            Source::Faults => self.faults = Default::default(),
+            Source::Bench => self.launches = vec![],
+            Source::Subtasks => self.subtasks = Default::default(),
         }
     }
     fn load(&mut self, source: Source) {
@@ -270,7 +295,19 @@ impl State {
             Source::Sessions => {
                 self.load_sessions();
             }
-            Source::Commits => self.commits = workspace::commits(8),
+            Source::Commits => {
+                self.commits = workspace::commits(8);
+                self.recent.clear();
+                for c in &self.commits {
+                    let id = c.subject.split(':').next().unwrap_or("");
+                    if let Some(t) = self.board.task(id)
+                        && !self.recent.iter().any(|(known, _)| known == id)
+                    {
+                        let tally = board::detail(&t.file).tally(None);
+                        self.recent.push((id.into(), tally));
+                    }
+                }
+            }
             Source::Records => {
                 // Public sessions first. Executor sessions fill the gap.
                 let picked: Vec<_> = self.sessions.items.iter().take(2).collect();
@@ -282,7 +319,26 @@ impl State {
                 agents.refresh();
                 self.records = records::collect(&picked, &names, &agents.items)
             }
+            Source::Services => self.load_services(),
+            Source::Faults => {
+                self.faults.refresh(&self.sessions.items);
+            }
+            Source::Bench => self.launches = bench::groups(&bench::reports()),
+            Source::Subtasks => self.subtasks = board::tallies(&self.board),
         }
+    }
+    /// An ended session never publishes again, so it is read once.
+    fn load_services(&mut self) {
+        let mut old = std::mem::take(&mut self.services);
+        for s in &self.sessions.items {
+            let known = old.remove(&s.id).filter(|_| !s.is_live());
+            self.services
+                .insert(s.id.clone(), known.unwrap_or_else(|| Services::read(s)));
+        }
+    }
+    /// Logs shows the failures by cause instead of the lines.
+    pub fn causes(&self) -> bool {
+        self.log.as_os_str().is_empty() && self.groups[LOGS] % 2 == 1
     }
     fn load_sessions(&mut self) -> bool {
         let before: Vec<_> = self.sessions.live().map(|s| s.id.clone()).collect();
@@ -292,8 +348,11 @@ impl State {
             if s.is_live() || !self.frames.contains_key(&s.id) {
                 self.frames.insert(s.id.clone(), Frames::read(s));
             }
-            if self.known.insert(s.id.clone()) && i > 0 && !s.is_live() {
-                self.closed.insert(format!("{CLOSED}s:{}", s.id));
+            if self.known.insert(s.id.clone()) {
+                if i > 0 && !s.is_live() {
+                    self.closed.insert(format!("{CLOSED}s:{}", s.id));
+                }
+                self.closed.insert(format!("{CLOSED}b:{}", s.id));
             }
         }
         self.frames
@@ -390,7 +449,20 @@ impl State {
         }
         if self.held.contains(&Source::Board) && Board::stamp() != self.board_time {
             self.load(Source::Board);
+            if self.held.contains(&Source::Subtasks) {
+                self.load(Source::Subtasks)
+            }
             changed = true
+        }
+        if self.held.contains(&Source::Subtasks)
+            && self.tab == TASKS_TAB
+            && let Some(r) = self.rows().get(self.pos).filter(|r| !r.group)
+        {
+            let new = board::detail(&r.file);
+            if self.subtasks.get(&r.key) != Some(&new) {
+                self.subtasks.insert(r.key.clone(), new);
+                changed = true
+            }
         }
         if self.held.contains(&Source::Sessions) {
             let moved = self.load_sessions();
@@ -398,6 +470,17 @@ impl State {
             if moved && self.held.contains(&Source::Catalog) {
                 self.load(Source::Catalog)
             }
+            if self.held.contains(&Source::Services) {
+                self.load(Source::Services)
+            }
+            if self.held.contains(&Source::Faults) {
+                changed |= self.faults.refresh(&self.sessions.items)
+            }
+        }
+        if self.held.contains(&Source::Bench) {
+            let new = bench::groups(&bench::reports());
+            changed |= new != self.launches;
+            self.launches = new
         }
         if self.held.contains(&Source::Records) {
             let last = self.records.last().cloned();
@@ -452,6 +535,9 @@ impl State {
         if matches!(self.tab, OVERVIEW | TASKS_TAB | LOGS) {
             all.extend(["target/dashboard".into(), PathBuf::from(TASKS)]);
         }
+        if self.held.contains(&Source::Bench) {
+            all.extend(["target/dashboard", bench::STORE].map(PathBuf::from));
+        }
         if self.held.contains(&Source::Board) {
             all.extend(["tasks", "tasks/README.md", "MARCOS.md"].map(PathBuf::from));
             if let Some(r) = self.rows().get(self.pos).filter(|_| self.tab == TASKS_TAB) {
@@ -486,7 +572,8 @@ impl State {
     }
     /// Period of the timer. None when only files can change the screen.
     pub fn period(&self) -> Option<Duration> {
-        let live = self.sessions.live().next().is_some();
+        // A private run leaves nothing to watch, so its end is only sampled.
+        let live = self.sessions.live().next().is_some() || self.sessions.unread().next().is_some();
         if self.run.clock.is_some() || live && matches!(self.tab, OVERVIEW | RUNTIME) {
             Some(Duration::from_secs(1))
         } else if live {
@@ -781,8 +868,16 @@ impl State {
             return &["ALL"];
         }
         match self.tab {
-            APPS => &["ALL", "INSTALADOS", "PRÓPRIOS", "EXTERNOS"],
-            PERFORMANCE => &["ALL", "MACRO", "MESO", "MICRO", "PERFIL", "DIFERENCIAL"],
+            APPS => &["ALL", "INSTALADOS", "PENDENTES", "PRÓPRIOS", "EXTERNOS"],
+            PERFORMANCE => &[
+                "ALL",
+                "LANÇAMENTOS",
+                "MACRO",
+                "MESO",
+                "MICRO",
+                "PERFIL",
+                "DIFERENCIAL",
+            ],
             TASKS_TAB => &[
                 "ALL",
                 "Em andamento",
@@ -791,6 +886,7 @@ impl State {
                 "Condicional",
                 "Concluída",
             ],
+            LOGS if self.causes() => &["ALL", "ERROR", "WARN"],
             LOGS => &[
                 "ALL", "ERROR", "WARN", "INFO", "executor", "runtime", "app", "admin",
             ],
@@ -806,7 +902,8 @@ impl State {
     pub fn current(&self, rows: &[Row]) -> Option<Row> {
         let row = rows.get(self.pos)?.clone();
         Some(
-            if self.tab == LOGS && self.log.as_os_str().is_empty() && !self.picker {
+            if self.tab == LOGS && self.log.as_os_str().is_empty() && !self.picker && !self.causes()
+            {
                 rows::record(self, row)
             } else {
                 row
@@ -822,11 +919,12 @@ impl State {
                 TESTS => return self.tree(),
                 APPS => rows::apps(self),
                 PERFORMANCE => {
-                    let mut all = vec![];
+                    let filtering = self.filter != 0 || !self.query.is_empty();
+                    let shut = |k: &str| !filtering && self.closed.contains(k);
+                    let mut all = rows::launches::rows(&self.launches, &shut);
                     if !self.perf.is_empty() {
                         let key = format!("{CLOSED}p:CASOS");
-                        let shut =
-                            self.filter == 0 && self.query.is_empty() && self.closed.contains(&key);
+                        let shut = shut(&key);
                         all.push(Row {
                             group: true,
                             key,
@@ -843,10 +941,7 @@ impl State {
                             }))
                         }
                     }
-                    let filtering = self.filter != 0 || !self.query.is_empty();
-                    all.extend(measurements(&self.series, &|k| {
-                        !filtering && self.closed.contains(k)
-                    }));
+                    all.extend(measurements(&self.series, &shut));
                     all
                 }
                 TASKS_TAB => {
@@ -856,6 +951,12 @@ impl State {
                         .filter(|r| self.matches(r))
                         .cloned()
                         .map(|mut r| {
+                            if let Some(d) = self.subtasks.get(&r.key) {
+                                let t = d.tally(None);
+                                if t.total() > 0 {
+                                    r.state += &format!("  {}/{}", t.done, t.total());
+                                }
+                            }
                             let own = self.agents.iter().rev().filter(|v| v["task"] == r.key);
                             for (i, v) in own.take(12).enumerate() {
                                 if i == 0 {
@@ -867,6 +968,12 @@ impl State {
                         })
                         .collect();
                     return rows::grouped_tasks(self, list);
+                }
+                LOGS if self.causes() => {
+                    let filtering = self.filter != 0 || !self.query.is_empty();
+                    rows::faults::rows(&self.faults.groups, &|k| {
+                        !filtering && self.closed.contains(k)
+                    })
                 }
                 LOGS if self.log.as_os_str().is_empty() => rows::records(self),
                 LOGS => self.logs.iter().cloned().collect(),

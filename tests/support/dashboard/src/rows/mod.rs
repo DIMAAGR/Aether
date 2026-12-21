@@ -1,5 +1,8 @@
 //! Rows of each tab. Every one comes from a record the repository or the
 //! runtime published. Nothing here reads files or starts work.
+pub mod faults;
+pub mod launches;
+pub mod services;
 use crate::{
     sources::{Row, Visual, agent, ago, presence},
     state::{Grouping, State},
@@ -12,7 +15,8 @@ use aether_admin::{
     gates::{self, Gate, State as Hold, Step},
     history::{self, History},
     meter::Live,
-    sessions::{Session, State as Life},
+    runs::Run,
+    sessions::{self, Regime, Session, State as Life},
     timeline,
 };
 use ratatui::style::Color;
@@ -37,6 +41,7 @@ fn heading(key: String, depth: usize, name: &str, closed: bool, state: String) -
 
 pub fn life(s: &Session) -> &'static str {
     match s.state {
+        Life::Ended if s.failure.is_some() => "falhou",
         Life::Live => "ativa",
         Life::Closing => "encerrando",
         Life::Ended => "encerrada",
@@ -92,7 +97,7 @@ pub fn phase(p: Phase) -> &'static str {
 pub fn runtime(s: &State) -> Vec<Row> {
     let filtering = s.filter != 0 || !s.query.is_empty();
     let shut = |k: &str| !filtering && s.closed.contains(k);
-    let mut rows = vec![];
+    let mut rows: Vec<Row> = s.sessions.unread().map(unread).collect();
     for x in &s.sessions.items {
         let key = format!("{CLOSED}s:{}", x.id);
         let closed = shut(&key);
@@ -132,14 +137,62 @@ pub fn runtime(s: &State) -> Vec<Row> {
         if !closed {
             rows.extend(processes(x, live));
         }
+        if let Some(all) = s.services.get(&x.id) {
+            rows.extend(services::rows(x, all, &shut));
+        }
     }
     rows
+}
+/// A run whose journal cannot be read, or not yet. Only what the host shows.
+fn unread(r: &Run) -> Row {
+    let mut detail = format!(
+        "{}\n\nPID  {}\nRegime pedido  {}\nIniciado  {}\nProcessos  {}\n",
+        if r.private {
+            "Iniciado com --no-evidence. A sessão é privada: nem o app nem o diário aparecem aqui."
+        } else {
+            "O diário ainda não tem o primeiro evento."
+        },
+        r.pid,
+        r.regime.title(),
+        ago(r.at),
+        r.processes.len(),
+    );
+    for p in &r.processes {
+        detail += &format!("{}  PID {}\n", p.name, p.pid);
+    }
+    Row {
+        key: format!("{CLOSED}r:{}", r.pid),
+        tags: vec!["ATIVAS"],
+        ..Row::new(
+            if r.private {
+                format!("● Sessão privada · {}", r.regime.title())
+            } else {
+                format!("● Abrindo {} · {}", r.title(), r.regime.title())
+            },
+            "ativa",
+            detail,
+        )
+    }
 }
 fn session(s: &State, x: &Session, live: Option<&Live>, key: &str, closed: bool) -> Row {
     let frames = s.frames.get(&x.id);
     let stages = timeline::stages(x, frames.and_then(|f| f.first_frame_ms));
-    let total = x.totals();
-    let mut detail = format!("Sessão  {}\nPacote  {}\n", x.id, dash(&x.package));
+    let mut detail = format!(
+        "Sessão  {}\nPacote  {}\nRegime  {}\n",
+        x.id,
+        dash(&x.package),
+        x.regime.map_or("não registrado", Regime::title)
+    );
+    if let Some(why) = &x.failure {
+        detail += &format!(
+            "× {}\n",
+            if why == sessions::COLLECTED {
+                "O Core recolheu a sessão depois da falha de um worker ou de uma verificação."
+            } else {
+                why
+            }
+        );
+    }
     detail += &format!(
         "Origem  {}\nDuração  {}\n",
         if x.origin.is_empty() {
@@ -160,15 +213,19 @@ fn session(s: &State, x: &Session, live: Option<&Live>, key: &str, closed: bool)
                 format::bytes(l.io as u64)
             )
         }
-        None => {
-            detail += &format!(
-                "CPU acumulada  {}\nMemória somada  {}\nChamadas Mach  {}\nChamadas Unix  {}\n",
-                format::millis(total.cpu_ms),
-                format::bytes(total.footprint),
-                count(total.mach_calls),
-                count(total.unix_calls)
-            )
-        }
+        None => match x.totals() {
+            // This regime publishes no worker samples. That is not zero.
+            None => detail += "CPU e memória  não amostradas neste regime (AET-165)\n",
+            Some(total) => {
+                detail += &format!(
+                    "CPU acumulada  {}\nMemória somada  {}\nChamadas Mach  {}\nChamadas Unix  {}\n",
+                    format::millis(total.cpu_ms),
+                    format::bytes(total.footprint),
+                    count(total.mach_calls),
+                    count(total.unix_calls)
+                )
+            }
+        },
     }
     if !stages.is_empty() {
         let framed = stages.iter().any(|s| s.name == "First frame");
@@ -213,7 +270,17 @@ fn session(s: &State, x: &Session, live: Option<&Live>, key: &str, closed: bool)
         } else {
             String::new()
         },
-        ..Row::new(format!("{} {}", arrow(closed), name(x)), life(x), detail)
+        ..Row::new(
+            format!(
+                "{} {}{}",
+                arrow(closed),
+                name(x),
+                x.regime
+                    .map_or(String::new(), |r| format!(" · {}", r.title()))
+            ),
+            life(x),
+            detail,
+        )
     }
 }
 /// Names the shared model keeps in English.
@@ -261,7 +328,13 @@ fn scope(name: &str) -> &str {
     }
 }
 fn limit(a: &App) -> &'static str {
-    if a.own {
+    if a.pending {
+        "Instalado e preservado. O perfil atual ainda não o admite (AET-062)."
+    } else if a.limitation.starts_with("The installation") {
+        "A instalação não terminou. Instale de novo."
+    } else if a.limitation.starts_with("Admitted") {
+        "Admitido pelo perfil atual. Nenhum cenário do plano de testes o comprova ainda."
+    } else if a.own {
         "Áudio só em saída lógica. Persistência e rotação ainda sem caso."
     } else if !a.inspected {
         "Ausente da imagem Android fixada."
@@ -363,7 +436,9 @@ fn why(g: &Gate, x: &Session) -> String {
 }
 fn processes(x: &Session, live: Option<&Live>) -> Vec<Row> {
     let live = live.map_or(&[][..], |l| &l.processes);
-    let mut list: Vec<(String, i32, f64, u64, u32, String)> = live
+    // Memory and threads exist only when something sampled the process.
+    type Sampled = Option<(u64, u32)>;
+    let mut list: Vec<(String, i32, Sampled, String)> = live
         .iter()
         .map(|p| {
             let detail = format!(
@@ -378,14 +453,8 @@ fn processes(x: &Session, live: Option<&Live>) -> Vec<Row> {
                 format::bytes(p.usage.disk_read),
                 format::bytes(p.usage.disk_write),
             );
-            (
-                p.name.clone(),
-                p.pid,
-                f64::from(p.cpu.unwrap_or(0.)),
-                p.usage.footprint,
-                p.usage.threads,
-                detail,
-            )
+            let size = Some((p.usage.footprint, p.usage.threads));
+            (p.name.clone(), p.pid, size, detail)
         })
         .collect();
     if list.is_empty() {
@@ -393,41 +462,56 @@ fn processes(x: &Session, live: Option<&Live>) -> Vec<Row> {
             .workers
             .iter()
             .map(|w| {
-                let s = &w.last;
-                let detail = format!(
-                    "PID  {}\nInício  {}\nFim  {}\nCódigo de saída  {}\nCPU acumulada  {}\nMemória na última amostra  {}\nThreads  {}\nChamadas Mach  {}\nChamadas Unix  {}\nTrocas de contexto  {}\nDisco lido  {}\nDisco escrito  {}\n",
+                let mut detail = format!(
+                    "PID  {}\nInício  {}\nFim  {}\nCódigo de saída  {}\n",
                     w.pid,
                     format::millis(w.started),
                     w.ended.map_or("sem registro".into(), format::millis),
                     w.code.map_or("—".into(), |c| c.to_string()),
-                    format::millis(s.cpu_ms),
-                    format::bytes(s.footprint),
-                    s.threads,
-                    count(s.mach_calls),
-                    count(s.unix_calls),
-                    count(s.switches),
-                    format::bytes(s.disk_read),
-                    format::bytes(s.disk_write),
                 );
-                (w.name.clone(), w.pid, s.cpu_ms, s.footprint, s.threads, detail)
+                detail += &match &w.last {
+                    Some(s) => format!(
+                        "CPU acumulada  {}\nMemória na última amostra  {}\nThreads  {}\nChamadas Mach  {}\nChamadas Unix  {}\nTrocas de contexto  {}\nDisco lido  {}\nDisco escrito  {}\n",
+                        format::millis(s.cpu_ms),
+                        format::bytes(s.footprint),
+                        s.threads,
+                        count(s.mach_calls),
+                        count(s.unix_calls),
+                        count(s.switches),
+                        format::bytes(s.disk_read),
+                        format::bytes(s.disk_write),
+                    ),
+                    None => "Amostras  nenhuma neste regime (AET-165)\n".into(),
+                };
+                let size = w.last.as_ref().map(|s| (s.footprint, s.threads));
+                (w.name.clone(), w.pid, size, detail)
             })
             .collect();
-        list.sort_by_key(|p| std::cmp::Reverse(p.3));
+        list.sort_by_key(|p| std::cmp::Reverse(p.2));
     }
-    let top = list.iter().map(|p| p.3).max().unwrap_or(1).max(1) as f64;
-    list.iter()
-        .map(|(name, pid, _, memory, threads, detail)| Row {
+    let top = list
+        .iter()
+        .filter_map(|p| Some(p.2?.0))
+        .max()
+        .unwrap_or(1)
+        .max(1) as f64;
+    list.into_iter()
+        .map(|(name, pid, size, detail)| Row {
             key: format!("{CLOSED}{}:{pid}", x.id),
             file: x.path.join(format!("{name}.stderr")),
-            visual: Visual::Bars(vec![(
-                "memória".into(),
-                *memory as f64 / top,
-                format::bytes(*memory),
-                CYAN,
-            )]),
+            visual: size.map_or(Visual::None, |(memory, _)| {
+                Visual::Bars(vec![(
+                    "memória".into(),
+                    memory as f64 / top,
+                    format::bytes(memory),
+                    CYAN,
+                )])
+            }),
             ..Row::new(
                 format!("    {name}"),
-                format!("{} · {threads} thr", format::bytes(*memory)),
+                size.map_or("sem amostra".into(), |(memory, threads)| {
+                    format!("{} · {threads} thr", format::bytes(memory))
+                }),
                 detail,
             )
         })
@@ -450,10 +534,11 @@ pub fn apps(s: &State) -> Vec<Row> {
         }
         let closed = !filtering && s.closed.contains(&key);
         let installed = list.iter().filter(|a| a.installation.is_some()).count();
-        let state = if own {
-            format!("{installed} de {} instaladas", list.len())
-        } else {
-            list.len().to_string()
+        let waiting = list.iter().filter(|a| a.pending).count();
+        let state = match (own, waiting) {
+            (true, _) => format!("{installed} de {} instaladas", list.len()),
+            (_, 0) => format!("{installed} de {} instalados", list.len()),
+            (_, n) => format!("{installed} instalados · {n} pendentes"),
         };
         rows.push(heading(key, 0, name, closed, state));
         if !closed {
@@ -482,9 +567,11 @@ fn app(s: &State, a: &App) -> Row {
     let last = a.last(&s.sessions.items);
     detail += &format!(
         "Instalação  {}\nÚltima sessão  {}\n",
-        a.installation
-            .as_ref()
-            .map_or("não instalada".into(), |i| ago(i.at)),
+        match &a.installation {
+            Some(i) => ago(i.at),
+            None if a.pending => "instalada, admissão pendente".into(),
+            None => "não instalada".into(),
+        },
         last.map_or("—".into(), |x| format!(
             "{} · {}",
             life(x),
@@ -524,6 +611,8 @@ fn app(s: &State, a: &App) -> Row {
             if a.own { "PRÓPRIOS" } else { "EXTERNOS" },
             if a.installation.is_some() {
                 "INSTALADOS"
+            } else if a.pending {
+                "PENDENTES"
             } else {
                 "SEM INSTALAÇÃO"
             },
@@ -833,7 +922,31 @@ pub fn overview(s: &State) -> Vec<Row> {
         row.title = format!("● {}", name(x));
         items.push(row);
     }
-    for v in s.latest().into_iter().take(4) {
+    for (id, t) in s.recent.iter().take(4) {
+        let Some(task) = s.board.task(id) else {
+            continue;
+        };
+        items.push(Row {
+            key: id.clone(),
+            file: task.file.clone(),
+            visual: Visual::Progress(t.done, t.total()),
+            ..Row::new(
+                format!("{id}  {}", task.title),
+                format!("{}/{}", t.done, t.total()),
+                format!(
+                    "{}\n\nConcluídas  {}\nParciais  {}\nAbertas  {}\n\nCitada nos últimos commits. A aba 5 mostra as subtarefas.",
+                    phase(task.stage),
+                    t.done,
+                    t.partial,
+                    t.pending
+                ),
+            )
+        });
+    }
+    // What an agent said days ago is not news. Tasks keeps it.
+    let day = crate::sources::now().saturating_sub(86_400);
+    let recent = |v: &&serde_json::Value| v["at"].as_u64().unwrap_or(0) >= day;
+    for v in s.latest().into_iter().filter(recent).take(4) {
         let field = |k| crate::journal::field(v, k);
         let what = [field("message"), field("stage"), field("event")]
             .into_iter()

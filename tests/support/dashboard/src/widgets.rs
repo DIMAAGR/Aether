@@ -94,7 +94,7 @@ pub fn prose(title: &str, state: &str, detail: &str) -> Vec<Line<'static>> {
     let mark = |l: &str| match l.chars().next() {
         Some('✓') => Some(GREEN),
         Some('×') => Some(RED),
-        Some('⚠') => Some(GOLD),
+        Some('⚠' | '◐') => Some(GOLD),
         Some('○') => Some(DIM),
         _ => None,
     };

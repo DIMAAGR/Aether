@@ -13,11 +13,12 @@ pub const GREEN: Color = Color::Rgb(52, 211, 153);
 pub const RED: Color = Color::Rgb(244, 96, 122);
 pub const GOLD: Color = Color::Rgb(245, 181, 74);
 pub fn status(s: &str) -> Color {
-    match s {
-        "APPROVED" | "Concluída" | "ativa" | "adquirido" | "demo funcional" => GREEN,
+    // A task shows its subtasks after its state.
+    match s.split("  ").next().unwrap_or(s) {
+        "APPROVED" | "Concluída" | "ativa" | "adquirido" | "demo funcional" | "usado" => GREEN,
         "FAILED" | "ERROR" | "falhou" | "interrompida" | "sem liberação" => RED,
         "BLOCKED" | "WARN" | "Bloqueada" | "encerrando" | "retido" | "drenando" | "parcial"
-        | "bloqueado" => GOLD,
+        | "bloqueado" | "não oferecido" => GOLD,
         "RUNNING" | "recente" | "Em andamento" | "preparando" | "instala" | "abre" => CYAN,
         "Planejada" => PURPLE,
         "PENDING" | "" | "—" | "INFO" | "Condicional" | "encerrada" | "liberado"

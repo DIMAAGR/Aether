@@ -142,12 +142,18 @@ fn discovers_nested_runs_without_following_symlinks() {
 
 #[test]
 fn task_progress_keeps_pending_checks_distinct_from_completion() {
-    let text = "Entrega\n- [x] buffer\n- [ ] retirada\n- outra nota\n- [X] foco";
+    let read = |text: &str| {
+        sources::checklist(&aether_admin::board::Detail {
+            items: aether_admin::board::items(text),
+            ..Default::default()
+        })
+    };
+    let text = "Entrega\n- [x] buffer\n- [ ] retirada\n- outra nota\n- [X] foco\n- [~] S4. *(parcial: falta medir)* entrada\n## Critérios de aceite\n- [ ] janela fecha";
     assert_eq!(
-        sources::checklist(text),
-        "Critérios  2/3\n✓ buffer\n○ retirada\n✓ foco\n\n"
+        read(text),
+        "Implementação  2/4 · 1 parcial\nAceite  0/1\n\nAbertas\n○ retirada\n◐ S4 entrada\n⚠ Falta  falta medir\n○ janela fecha\n\nConcluídas\n✓ buffer\n✓ foco\n\n"
     );
-    assert!(sources::checklist("Sem lista").is_empty());
+    assert!(read("Sem lista").is_empty());
 }
 
 #[test]
@@ -478,4 +484,148 @@ fn files_under_watch_follow_the_tab() {
     assert!(s.watched().contains(&"target/x.log".into()));
     s.select(state::APPS);
     assert!(!s.watched().contains(&"target/x.log".into()));
+}
+
+#[test]
+fn a_regime_without_samples_is_not_shown_as_zero() {
+    use aether_admin::sessions::{Regime, State::Ended};
+    let mut s = State::default();
+    s.select(state::RUNTIME);
+    let mut x = session("aaaa1111", Ended);
+    x.regime = Some(Regime::QuickCore);
+    x.workers.iter_mut().for_each(|w| w.last = None);
+    x.failure = Some("falha fatal no processo hospedado".into());
+    s.sessions.items = vec![x];
+    let rows = s.rows();
+    assert!(rows[0].title.ends_with("QuickCore") && rows[0].state == "falhou");
+    assert!(rows[0].detail.contains("× falha fatal") && rows[0].detail.contains("não amostradas"));
+    assert!(rows.iter().any(|r| r.state == "sem amostra"));
+    assert!(!rows.iter().any(|r| r.state.starts_with("0 ")));
+    assert!(screen(&mut s, 160, 40).contains("Sem amostras"));
+}
+
+#[test]
+fn a_private_run_shows_only_what_the_host_shows() {
+    let mut s = State::default();
+    s.select(state::RUNTIME);
+    s.sessions.runs = vec![aether_admin::runs::Run {
+        pid: 41,
+        start: 1,
+        at: 0,
+        target: String::new(),
+        regime: aether_admin::sessions::Regime::QuickCore,
+        bench: false,
+        private: true,
+        processes: vec![],
+    }];
+    let rows = s.rows();
+    assert!(rows[0].title.contains("Sessão privada"));
+    assert!(rows[0].file.as_os_str().is_empty() && rows[0].app.is_empty());
+    assert_eq!(s.period(), Some(Duration::from_secs(1)));
+}
+
+#[test]
+fn services_count_what_was_used_and_group_the_rest() {
+    use aether_admin::{services::Services, sessions::State::Ended};
+    let mut s = State::default();
+    s.select(state::RUNTIME);
+    s.sessions.items = vec![session("aaaa1111", Ended)];
+    s.services.insert(
+        "aaaa1111".into(),
+        Services::parse(
+            "binder-offer us=10 pid=1 name=activity\nbinder-offer us=11 pid=1 name=clipboard\nbinder-interest us=21 pid=7 role=org.a name=power code=1\nbinder-first us=40 pid=7 role=org.a name=activity code=25 since_offer_us=30\n",
+        ),
+    );
+    let rows = s.rows();
+    let at = rows
+        .iter()
+        .position(|r| r.title.contains("Serviços Binder"))
+        .unwrap();
+    assert_eq!(rows[at].state, "1 usados de 2");
+    let states: Vec<_> = rows[at + 1..].iter().map(|r| r.state.as_str()).collect();
+    assert_eq!(states, ["usado", "não oferecido"]);
+    assert!(rows[at + 1].detail.contains("Códigos  25"));
+}
+
+#[test]
+fn failures_group_by_cause_and_open_their_log() {
+    use aether_admin::{
+        faults::{Fault, Kind, group},
+        sessions::State::Ended,
+    };
+    let fault = Fault {
+        kind: Kind::Fatal,
+        category: "Uncaught Java exception",
+        signature: "main · IllegalStateException: x".into(),
+        text: "IllegalStateException: x".into(),
+        causes: vec!["IOException: y".into()],
+        frames: vec![],
+        thread: "main".into(),
+        worker: "activity-probe".into(),
+        file: "target/none.stderr".into(),
+        line: 3,
+        times: 2,
+    };
+    let (a, b) = (session("aaaa1111", Ended), session("bbbb2222", Ended));
+    let one = [fault];
+    let mut s = State::default();
+    s.select(state::LOGS);
+    press(&mut s, KeyCode::Char('g'));
+    assert!(s.causes() && screen(&mut s, 146, 30).contains("Nenhuma falha"));
+    s.faults.groups = group([(&a, &one[..]), (&b, &one[..])].into_iter());
+    let rows = s.rows();
+    assert_eq!((rows.len(), rows[1].state.as_str()), (2, "2 sessões"));
+    assert!(rows[1].detail.contains("Ocorrências  4") && rows[1].detail.contains("× IOException"));
+    press(&mut s, KeyCode::Down);
+    press(&mut s, KeyCode::Char('l'));
+    assert_eq!(s.log, Path::new("target/none.stderr"));
+    press(&mut s, KeyCode::Esc);
+    assert!(s.causes() && s.tab == state::LOGS);
+    press(&mut s, KeyCode::Char('g'));
+    assert!(!s.causes());
+}
+
+#[test]
+fn launches_keep_refused_samples_outside_the_statistics() {
+    use aether_admin::{
+        bench::{Report, Sample, groups},
+        sessions::Regime,
+    };
+    let sample = |ns: u64| Sample {
+        regime: Some(Regime::QuickCore),
+        version: "0.10.16 (build 93)".into(),
+        pressure: "Normal".into(),
+        power: "AC Power".into(),
+        result: Ok(aether_admin::bench::Launch {
+            startup_ns: ns * 9,
+            shutdown_ns: 1,
+            phases_ns: [ns; 9],
+            memory: Default::default(),
+            processes: vec![],
+        }),
+    };
+    let refused = Sample {
+        result: Err("janela tocada".into()),
+        ..sample(1)
+    };
+    let mut s = State::default();
+    s.select(state::PERFORMANCE);
+    s.launches = groups(&[Report {
+        file: "x".into(),
+        at: 1,
+        app: "org.a.math".into(),
+        regime: Some(Regime::QuickCore),
+        samples: vec![sample(1_000_000), refused, sample(3_000_000)],
+    }]);
+    let rows = s.rows();
+    assert_eq!(rows[1].title.trim(), "Math · QuickCore · build 93");
+    assert_eq!(rows[1].state, "18.0 ms · n 2");
+    assert!(rows[1].detail.contains("× 1×  janela tocada"));
+    assert!(rows[1].detail.contains("não reportado abaixo de 100"));
+    for (w, h) in [(200, 50), (146, 36), (100, 24), (60, 12), (40, 8)] {
+        for pos in 0..rows.len() {
+            s.pos = pos;
+            screen(&mut s, w, h);
+        }
+    }
 }

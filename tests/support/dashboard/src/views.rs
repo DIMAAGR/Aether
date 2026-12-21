@@ -50,7 +50,7 @@ pub fn draw(f: &mut Frame, s: &mut State) {
     {
         s.pos = index;
     }
-    if s.follow && s.tab == LOGS && !s.picker {
+    if s.follow && s.tab == LOGS && !s.picker && !s.causes() {
         s.pos = rows.len().saturating_sub(1)
     }
     s.pos = s.pos.min(rows.len().saturating_sub(1));
@@ -145,6 +145,9 @@ fn empty(s: &State) -> &'static str {
     match s.tab {
         _ if s.picker => "Nenhum lote local. Rode aether test",
         TASKS_TAB => "tasks/README.md não foi lido nesta pasta",
+        LOGS if s.causes() && s.filter == 0 && s.query.is_empty() => {
+            "Nenhuma falha nos registros das últimas sessões"
+        }
         RUNTIME => "Nenhuma sessão registrada. Abra um app com aether run",
         _ if s.filter != 0 || !s.query.is_empty() => "Nada corresponde ao filtro. Esc limpa",
         _ => "h  selecionar campanha",
@@ -324,10 +327,16 @@ fn runtime_card(s: &State) -> Vec<Line<'static>> {
         }
         return lines;
     }
-    let mut lines = vec![Line::from(vec![
-        "○ ".fg(FAINT),
-        "Nenhuma sessão ativa".fg(TEXT),
-    ])];
+    let mut lines = vec![match s.sessions.unread().next() {
+        Some(r) if r.private => {
+            Line::from(vec!["● ".fg(GREEN), "Sessão privada ativa".fg(TEXT).bold()])
+        }
+        Some(r) => Line::from(vec![
+            "● ".fg(GREEN),
+            format!("Abrindo {}", r.title()).fg(TEXT).bold(),
+        ]),
+        None => Line::from(vec!["○ ".fg(FAINT), "Nenhuma sessão ativa".fg(TEXT)]),
+    }];
     if let Some(x) = s.sessions.items.first() {
         lines.push(Line::from(
             format!("Última {} · {}", rows::name(x), ago(x.started)).fg(DIM),
@@ -400,6 +409,9 @@ fn list(f: &mut Frame, s: &mut State, area: Rect, rows: &[Row]) {
     if s.filter != 0 {
         note += &format!(" · {}", s.filter_name())
     }
+    if s.causes() && s.tab == LOGS && !s.picker {
+        note += " · falhas por causa";
+    }
     if matches!(s.tab, TESTS | TASKS_TAB) && !s.picker {
         note += match s.grouping() {
             Grouping::Owner => "",
@@ -448,11 +460,10 @@ fn details(f: &mut Frame, s: &mut State, area: Rect, r: &Row) {
     if !s.details.items.is_empty() {
         return s.details.draw(f, a, r, s.focus == 1);
     }
-    let checks = if s.tab == TASKS_TAB && !s.picker && !r.group {
-        crate::sources::checklist(&crate::journal::read(&r.file))
-    } else {
-        String::new()
-    };
+    let subtasks = (s.tab == TASKS_TAB && !s.picker)
+        .then(|| s.subtasks.get(&r.key))
+        .flatten();
+    let checks = subtasks.map_or(String::new(), crate::sources::checklist);
     let wide = match (&r.visual, checks.is_empty()) {
         (v, true) => height(v),
         _ => 2,
@@ -471,12 +482,9 @@ fn details(f: &mut Frame, s: &mut State, area: Rect, r: &Row) {
     ])
     .areas(a);
     if top > 0 {
-        if checks.is_empty() {
-            visual(f, shape, &r.visual);
-        } else {
-            let done = checks.matches("\n✓").count();
-            let total = done + checks.matches("\n○").count();
-            visual(f, shape, &Visual::Progress(done, total));
+        match subtasks.map(|d| d.tally(None)).filter(|t| t.total() > 0) {
+            Some(t) => visual(f, shape, &Visual::Progress(t.done, t.total())),
+            None => visual(f, shape, &r.visual),
         }
     }
     let file = r.file.display().to_string();
@@ -585,7 +593,10 @@ fn summary(all: &[Row], width: usize) -> Vec<Line<'static>> {
     let total = all.len().max(1) as f64;
     let mut lines = vec![];
     for (name, color) in [("ERROR", RED), ("WARN", GOLD), ("INFO", CYAN)] {
-        let n = all.iter().filter(|r| r.state == name).count();
+        let n = all
+            .iter()
+            .filter(|r| !r.group && (r.state == name || r.tags.contains(&name)))
+            .count();
         lines.extend(meter(name, n.to_string(), n as f64 / total, color, width));
     }
     lines.push(Line::default());
@@ -618,9 +629,19 @@ fn resources(s: &State, r: &Row, width: usize) -> Vec<Line<'static>> {
         None => x
             .workers
             .iter()
-            .map(|w| (w.name.clone(), w.last.footprint, w.last.cpu_ms))
+            .filter_map(|w| {
+                let s = w.last.as_ref()?;
+                Some((w.name.clone(), s.footprint, s.cpu_ms))
+            })
             .collect(),
     };
+    if all.is_empty() {
+        return vec![
+            Line::from("Sem amostras".fg(TEXT)),
+            Line::from("Este regime ainda não as publica".fg(DIM)),
+            Line::from("Isso não significa consumo zero".fg(DIM)),
+        ];
+    }
     let mut lines = vec![Line::from(
         if live.is_some() {
             "agora"
@@ -694,11 +715,17 @@ fn footer(f: &mut Frame, s: &State, area: Rect, r: &Row) {
             if matches!(s.tab, OVERVIEW..=APPS) && !r.group && crate::journal::id(&r.key) {
                 keys.extend([("r", "repetir"), ("l", "log")]);
             }
-            if s.tab == LOGS {
+            if s.tab == LOGS && !s.causes() {
                 keys.push(("espaço", if s.follow { "pausar" } else { "FOLLOW" }));
             }
             if matches!(s.tab, TESTS | TASKS_TAB) {
                 keys.push(("g", "agrupar"));
+            }
+            if s.tab == LOGS {
+                keys.push(("g", if s.causes() { "registros" } else { "falhas" }));
+                if s.causes() && !r.group {
+                    keys.push(("l", "log"));
+                }
             }
             keys.extend([("f", "filtrar"), ("/", "buscar"), ("h", "lotes")]);
         }

@@ -103,6 +103,9 @@ pub enum State {
     Interrupted,
 }
 
+/// Failure of a session whose journal proves one without naming it.
+pub const COLLECTED: &str = "The Core collected this session after a worker or a check failed.";
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Session {
     pub id: String,
@@ -272,10 +275,7 @@ impl Session {
         let refused = seen("session.core.collected")
             && !seen("session.readiness.withdrawn")
             && events.iter().any(|e| e.name.starts_with("worker."));
-        let failure = failure(dir).or_else(|| {
-            refused
-                .then(|| "The Core collected this session after a worker or a check failed.".into())
-        });
+        let failure = failure(dir).or_else(|| refused.then(|| COLLECTED.into()));
         let (id, origin) = identity(dir)?;
         Some(Self {
             id,

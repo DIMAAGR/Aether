@@ -23,7 +23,8 @@ Não há pausa nem encerramento daqui. Feche a janela do app.
 
 Arquivos
 o  editor · c  código do caso · y  copiar linha · p  copiar caminho
-L  registros reunidos · Espaço nos logs  acompanhar ou pausar";
+L  registros reunidos · Espaço nos logs  acompanhar ou pausar
+g nos logs  falhas por causa · l  registro da falha";
 pub fn handle(s: &mut State, e: Event) -> bool {
     let k = match e {
         Event::Mouse(m) if !s.inline => match m.kind {
@@ -159,6 +160,9 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             } else if s.picker {
                 s.picker = false;
                 s.pos = 0
+            } else if s.tab == LOGS && !s.log.as_os_str().is_empty() && s.groups[LOGS] == 1 {
+                // The log was opened from a failure, so Esc returns to it.
+                s.set_log(PathBuf::new())
             } else if s.tab == LOGS && !s.log.as_os_str().is_empty() {
                 s.select(1)
             } else {
@@ -230,14 +234,19 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             s.pos = 0
         }
         Char('g') if !s.picker => {
-            s.groups[s.tab] = (s.groups[s.tab] + 1) % 3;
+            if s.tab == LOGS {
+                s.set_log(PathBuf::new());
+            }
+            let ways = if s.tab == LOGS { 2 } else { 3 };
+            s.groups[s.tab] = (s.groups[s.tab] + 1) % ways;
+            s.filter = if s.tab == LOGS { 0 } else { s.filter };
             s.pos = 0
         }
         Char('x') if !r.app.is_empty() => {
             let name = aether_admin::sessions::app_name(&r.app);
             confirm(s, Launch { app: r.app, name })
         }
-        Char(' ') if s.tab == LOGS => s.follow = !s.follow,
+        Char(' ') if s.tab == LOGS && !s.causes() => s.follow = !s.follow,
         Enter | Char('b') => {
             s.focus = 1;
             s.scroll = 0
@@ -251,6 +260,7 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             s.pos = 0
         }
         Char('L') => {
+            s.groups[LOGS] = 0;
             s.select(LOGS);
             s.set_log(PathBuf::new())
         }
@@ -258,7 +268,9 @@ pub fn handle(s: &mut State, e: Event) -> bool {
             if !r.file.as_os_str().is_empty()
                 && !r.group
                 && !s.picker
-                && (id(&r.key) && s.tab <= APPS || s.tab == RUNTIME) =>
+                && (id(&r.key) && s.tab <= APPS
+                    || s.tab == RUNTIME
+                    || s.tab == LOGS && s.causes()) =>
         {
             let mut p = r.file;
             if k != Char('l') {
@@ -352,6 +364,11 @@ fn choose(s: &mut State, k: KeyCode) -> bool {
             s.palette = None;
             match action {
                 Action::Tab(i) => s.select(i),
+                Action::Causes => {
+                    s.groups[LOGS] = 1;
+                    s.select(LOGS);
+                    s.set_log(PathBuf::new())
+                }
                 Action::Key(c) => {
                     return handle(s, Event::Key(KeyEvent::new(Char(c), KeyModifiers::NONE)));
                 }

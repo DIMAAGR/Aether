@@ -1,5 +1,6 @@
 use crate::{journal::*, rows::CLOSED};
 use aether_admin::{
+    board::{Claim, Detail, Progress},
     format,
     series::{self, Series},
     timeline::Stage,
@@ -117,32 +118,58 @@ pub fn metadata() -> String {
         std::env::consts::ARCH
     )
 }
-pub fn checklist(text: &str) -> String {
-    let mut lines = Vec::new();
-    let mut done = 0;
-    for line in text.lines() {
-        let line = line.trim_start();
-        let (mark, item) = if let Some(item) = line
-            .strip_prefix("- [x] ")
-            .or_else(|| line.strip_prefix("- [X] "))
-        {
-            done += 1;
-            ("✓", item)
-        } else if let Some(item) = line.strip_prefix("- [ ] ") {
-            ("○", item)
-        } else {
+/// Subtasks of a task. What was built, what was measured and what was accepted
+/// are counted apart, and a partial item never counts as finished.
+pub fn checklist(d: &Detail) -> String {
+    let mut text = String::new();
+    for claim in Claim::ALL {
+        let t = d.tally(Some(claim));
+        if t.total() == 0 {
             continue;
+        }
+        let name = match claim {
+            Claim::Implementation => "Implementação",
+            Claim::Validation => "Validação",
+            Claim::Acceptance => "Aceite",
         };
-        lines.push(format!("{mark} {}", clean(item)));
+        text += &format!("{name}  {}/{}", t.done, t.total());
+        text += &match t.partial {
+            0 => "\n".into(),
+            1 => " · 1 parcial\n".into(),
+            n => format!(" · {n} parciais\n"),
+        };
     }
-    if lines.is_empty() {
-        return String::new();
+    for (title, open) in [("Abertas", true), ("Concluídas", false)] {
+        let own: Vec<_> = d
+            .items
+            .iter()
+            .filter(|i| !i.parent && (i.progress != Progress::Done) == open)
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
+        text += &format!("\n{title}\n");
+        for i in own {
+            let mark = match i.progress {
+                Progress::Done => "✓",
+                Progress::Partial => "◐",
+                Progress::Pending => "○",
+            };
+            let key = if i.key.is_empty() {
+                String::new()
+            } else {
+                format!("{} ", i.key)
+            };
+            text += &format!("{mark} {key}{}\n", i.text);
+            if !i.missing.is_empty() {
+                text += &format!("⚠ Falta  {}\n", i.missing);
+            }
+        }
     }
-    format!(
-        "Critérios  {done}/{}\n{}\n\n",
-        lines.len(),
-        lines.join("\n")
-    )
+    if !text.is_empty() {
+        text += "\n";
+    }
+    text
 }
 
 /// Publications older than five minutes say nothing about the present.

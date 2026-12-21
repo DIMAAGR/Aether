@@ -5,6 +5,8 @@ use aether_admin::{board::Stage, history};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Tab(usize),
+    /// Failures of the last sessions, in Logs.
+    Causes,
     Key(char),
     Open(Launch),
     Session(String),
@@ -51,6 +53,7 @@ impl Palette {
         for (i, t) in TABS.iter().enumerate() {
             add((*t).into(), &format!("aba {}", i + 1), Action::Tab(i));
         }
+        add("Falhas por causa".into(), "logs", Action::Causes);
         let recent = std::collections::HashMap::new();
         for a in aether_admin::catalog::load(&recent)
             .iter()
