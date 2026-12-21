@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-157 E4](../../tasks/evidencias/157/power-denial.md#e4--drenagem-com-contador-binder-e-estado-do-app-planejamento-2112). Owned warm historical session 1/1, pinned 20261221-092006-ef3c6accff, eight SDK observations, seven lifecycle events, final notice and independent file inventory, 42 workers collected, fatal0, authority exit0. Complete session Binder report: 1508 calls, 198 keys, 100 app-to-system and 7 application-thread callbacks. Counter and batch controls passed. Visual integration and M00 pending.
+
 - 2026-12-21 · [AET-157 E6](../../tasks/evidencias/157/power-denial.md#e6--interrupção-viva-e-reabertura-planejamento-2112). Owned historical SystemServer interruption during original AppOps shutdown and reopening the same volume passed 1/1, pinned lot 20261221-091205-a70e6c9076. 42 workers collected in each case; expected managed SIGKILL, no power publication in the negative case, eight SDK observations and clean drain in the reopen. The first negative lot failed independently on LMKD reconnect and remains preserved. Shutdown parser 6/6, activity parser 5/5, both Clippy profiles passed. Integrated visual and M00 pending.
 
 ### AET-157 · Live Shell denial of session power command (21/12/2026)

@@ -1,0 +1,87 @@
+"""AET-157 E4, directed warm reopen of an explicitly owned R6b volume."""
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import secrets
+import sys
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tasks/evidencias/169"))
+from services_activity import (BOUNDARY, CHECK, DENIAL_QUERIES, FLAGS, HERE, INSTALLER_PIN, WORK,
+                               batch, command, custody, group, report, require,
+                               suite_store, verify_clean_shutdown)
+from binder_count import read
+
+sys.path.insert(0, str(ROOT / "tools"))
+from android_session.session import verify_drained
+
+SOURCE = WORK / "suites/aet-169/20261221-090948-abc82c2103"
+STORE = WORK / "aet169-denials-interrupt-volume-20261221-090615-e8cb76405d"
+CLIENT = WORK / "aet169-denials-own-client"
+PIN = "0c4a65d140cf2585a36caca3b09bae9f7140320bf35dec71a66a4814cbb0c9a0"
+APP = "dev.aether.activityprobe"
+SYSTEM = "system_server"
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify(path):
+    logs = path / "logs"
+    CHECK(logs / "activation.jsonl", "normal", True, "direct")
+    events = [json.loads(line) for line in (logs / "activation.jsonl").read_text().splitlines()]
+    pid, = [e["pid"] for e in events if e["event"] == "worker.activity-probe.started"]
+    report((logs / "activity-probe.stderr").read_text(), pid, DENIAL_QUERIES)
+    verify_clean_shutdown(logs, events)
+    require(not batch.fatal(path), "fatal log during positive drain")
+    workers = group(events)
+    require(len(workers) == 42 and all(w["samples"][-1]["event"].endswith(".already_exited.reaped")
+                                    for w in workers.values()), "incomplete worker inventory")
+    statuses = Counter(w["samples"][-1].get("returncode") for w in workers.values())
+    require(statuses == {0: 25, 1: 5, -15: 12}, "unexpected cleanup status")
+    authority, = [w for w in workers.values() if w["name"] == "authority"]
+    require(authority["samples"][-1]["returncode"] == 0, "authority failed")
+    system = logs / "session/data/system"
+    require(system.is_dir() and not system.is_symlink(), "missing collected system state")
+    verify_drained(system)
+    calls, absent = read(logs)
+    pairs = Counter()
+    for (sender, target, interface, _code, _oneway), n in calls.items():
+        pairs[sender, target] += n
+    callbacks = sum(n for (sender, target, interface, _code, _oneway), n in calls.items()
+                    if (sender, target, interface) == (SYSTEM, APP, "android.app.IApplicationThread"))
+    require(pairs[APP, SYSTEM] > 0 and pairs[SYSTEM, APP] > 0 and callbacks > 0, "missing app Binder activity")
+    summary = dict(pid=pid, workers=len(workers), statuses=statuses, keys=len(calls),
+                   calls=sum(calls.values()), absent_keys=len(absent), absent=sum(absent.values()),
+                   app_to_system=pairs[APP, SYSTEM], system_to_app=pairs[SYSTEM, APP],
+                   application_thread_callbacks=callbacks)
+    print(json.dumps(summary, sort_keys=True), flush=True)
+    return summary
+
+
+def collect(path):
+    (path.parent / ".keep").write_text("AET-157 E4 drain with complete Binder count\n")
+    source = json.loads((SOURCE / "results.jsonl").read_text())
+    require(source["status"] == "APPROVED" and source["name"] == "interrupt-reopen", "missing own positive source")
+    require((SOURCE / ".keep").is_file() and STORE.is_dir() and not STORE.is_symlink(), "missing owned warm fixture")
+    require(digest(CLIENT / "activity-probe.apk") == PIN
+            and digest(CLIENT / "classes.dex") == INSTALLER_PIN, "owned fixture pin mismatch")
+    initial = custody(STORE)
+    head = digest(STORE / "anchor/head")
+    args = [sys.executable, HERE / "binder-domain.py", *(ROOT / "src/core/app/activity.args").read_text().split(),
+            "--logs", path / "logs", "--reopen-users", "--keystore", "reopen", "--user-store", STORE,
+            "--window-manager-boundary", BOUNDARY,
+            "--launch-mode", "direct", "--launch-activity", CLIENT, PIN]
+    command(path, args, FLAGS + ("FIRST_USE", "BINDER_COUNT"))
+    require(custody(STORE) == initial, "volume custody changed")
+    (path / "recovery-input.json").write_text(json.dumps(dict(source=SOURCE.name, custody_equal=True,
+          input_head_sha256=head, output_head_sha256=digest(STORE / "anchor/head")), indent=2) + "\n")
+    (path / "summary.json").write_text(json.dumps(verify(path), indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
+    case = batch.Case("drain-count", "AET-157", "Own warm SDK state and complete Binder count", collect)
+    sys.exit(batch.run([[case]], directory, workers=1))
