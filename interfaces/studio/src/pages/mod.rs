@@ -1,7 +1,7 @@
 mod applications;
 mod benchmarks;
 mod compatibility;
-mod diagnostics;
+pub mod diagnostics;
 mod documentation;
 mod environments;
 mod graphics;

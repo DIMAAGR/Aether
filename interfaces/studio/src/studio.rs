@@ -589,6 +589,16 @@ impl Studio {
         cx.notify();
     }
 
+    /// Opens the plan of a measurement. Nothing runs before it is confirmed.
+    pub fn plan_launch(&mut self, cx: &mut Context<Self>) {
+        self.view.plan = Some(Plan {
+            app: self.view.bench_app.clone().unwrap_or_default(),
+            regimes: vec![aether_admin::sessions::Regime::QuickCore],
+            samples: 5,
+        });
+        cx.notify();
+    }
+
     /// Runs the regimes one after the other, so they never compete for the Mac.
     /// Closing Studio lets the current one finish and starts no other.
     pub fn measure(&mut self, plan: Plan, cx: &mut Context<Self>) {

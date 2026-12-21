@@ -196,26 +196,27 @@ impl Studio {
             })
             .child(grow())
             .child(
-                button("bench-import", "Import log…", Look::Plain)
-                    .tooltip(tip("Copies the terminal output of aether run --bench"))
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.import_bench(import.clone(), cx)),
-                    ),
-            )
-            .child(
-                button("bench-measure", "Measure launch…", Look::Primary).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.view.plan = match this.view.plan.take() {
-                            Some(_) => None,
-                            None => Some(Plan {
-                                app: this.view.bench_app.clone().unwrap_or_default(),
-                                regimes: vec![Regime::QuickCore],
-                                samples: 5,
+                row()
+                    .flex_none()
+                    .gap(px(8.))
+                    .child(
+                        button("bench-import", "Import log…", Look::Plain)
+                            .tooltip(tip("Copies the terminal output of aether run --bench"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.import_bench(import.clone(), cx)
+                            })),
+                    )
+                    .child(
+                        button("bench-measure", "Measure launch…", Look::Primary).on_click(
+                            cx.listener(|this, _, _, cx| match this.view.plan {
+                                Some(_) => {
+                                    this.view.plan = None;
+                                    cx.notify();
+                                }
+                                None => this.plan_launch(cx),
                             }),
-                        };
-                        cx.notify();
-                    },
-                )),
+                        ),
+                    ),
             );
         let body_ = if groups.is_empty() {
             empty(
@@ -390,7 +391,7 @@ impl Studio {
                 && w[0].1.key.version == w[1].1.key.version
         });
         let compare = col()
-            .child(super::overview::heading("CLI to Metal", "newest samples of each regime"))
+            .child(super::overview::heading("CLI to Metal", "newest samples of each regime · P99 from 100 samples"))
             .when(!same, |d| {
                 d.child(notice("These groups differ in build, power or memory pressure. The difference between them is not only the regime.").py(px(6.)))
             })
@@ -433,7 +434,8 @@ impl Studio {
                                 .child(
                                     row()
                                         .flex_wrap()
-                                        .gap(px(16.))
+                                        .gap_x(px(16.))
+                                        .gap_y(px(2.))
                                         .font_family(MONO)
                                         .text_size(px(11.))
                                         .text_color(t().muted)
@@ -441,7 +443,7 @@ impl Studio {
                                         .child(format!("min {}", ms(s.min)))
                                         .child(format!("mean {}", ms(s.mean)))
                                         .child(format!("P95 {}", ms(s.p95)))
-                                        .child(s.p99.map_or("P99 needs 100 samples".into(), |v| format!("P99 {}", ms(v))))
+                                        .children(s.p99.map(|v| format!("P99 {}", ms(v))))
                                         .child(format!("max {}", ms(s.max)))
                                         .when(g.rejected() > 0, |d| {
                                             d.child(div().text_color(t().red).child(format!("{} invalid", g.rejected())))

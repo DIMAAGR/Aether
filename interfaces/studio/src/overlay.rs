@@ -142,7 +142,32 @@ impl Studio {
                 }),
             );
         }
+        if developer {
+            add(
+                "stopwatch",
+                "Measure a launch…".into(),
+                "aether run --bench".into(),
+                Rc::new(|s, _, cx| {
+                    s.overlay = None;
+                    s.view.lab = false;
+                    s.plan_launch(cx);
+                    s.go(Page::Benchmarks, cx);
+                }),
+            );
+        }
         if developer && !words.is_empty() {
+            for g in self.data.faults.iter() {
+                let cause = g.signature.clone();
+                add(
+                    "triangle-exclamation",
+                    crate::pages::diagnostics::title(g).to_string(),
+                    format!("{} · {}", g.category, g.apps().join(", ")),
+                    Rc::new(move |s, _, cx| {
+                        s.view.fault = Some(cause.clone());
+                        s.go(Page::Diagnostics, cx);
+                    }),
+                );
+            }
             for task in self.data.board.tasks.iter() {
                 let id = task.id.clone();
                 add(

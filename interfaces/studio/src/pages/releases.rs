@@ -16,6 +16,16 @@ impl Studio {
         if list.is_empty() {
             return body("Builds appear once git can read the root manifest.");
         }
+        // Empty columns look like a broken chart, so the zero is written out.
+        if list.iter().all(|b| b.closed == 0) {
+            return body(format!(
+                "No subtask was closed in {}.",
+                match list.as_slice() {
+                    [one] => format!("build {}", one.number),
+                    all => format!("builds {} to {}", all[0].number, all[all.len() - 1].number),
+                }
+            ));
+        }
         let last = list.len() - 1;
         columns(
             id,

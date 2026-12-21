@@ -486,26 +486,35 @@ pub fn line(points: Vec<f32>, marks: Vec<(f32, SharedString)>, color: Hsla, heig
         .fold(0f32, f32::max)
         .max(0.001)
         * 1.08;
-    let labels: Vec<_> = marks
-        .iter()
-        .map(|(v, text)| {
-            div()
-                .absolute()
-                .right(px(8.))
-                .top(px((height * (1. - v / top) - 14.).max(0.)))
-                .font_family(MONO)
-                .px(px(2.))
-                .bg(t().bg)
-                .text_size(px(9.))
-                .line_height(px(12.))
-                .text_color(t().sub)
-                .child(text.clone())
-        })
-        .collect();
+    // Named above the plot, where a label can never cover the curve.
+    let labels = (!marks.is_empty()).then(|| {
+        row()
+            .absolute()
+            .right_0()
+            .top(px(-16.))
+            .gap(px(12.))
+            .font_family(MONO)
+            .text_size(px(10.))
+            .line_height(px(12.))
+            .text_color(t().sub)
+            .children(marks.iter().map(|(_, text)| {
+                row()
+                    .gap(px(5.))
+                    .child(
+                        div()
+                            .w(px(12.))
+                            .border_t_1()
+                            .border_dashed()
+                            .border_color(t().sub),
+                    )
+                    .child(text.clone())
+            }))
+    });
     div()
         .relative()
         .w_full()
         .h(px(height))
+        .when(labels.is_some(), |d| d.mt(px(16.)))
         .child(
             canvas(
                 |_, _, _| (),

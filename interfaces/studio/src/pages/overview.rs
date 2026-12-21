@@ -455,9 +455,12 @@ impl Studio {
             .child(
                 row()
                     .child(
-                        heading("Failures", &format!("last {n} sessions"))
-                            .flex_1()
-                            .min_w_0(),
+                        heading(
+                            "Failures",
+                            &format!("last {}", super::diagnostics::plural(n, "session")),
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(self.to("diagnostics", "Diagnostics", Page::Diagnostics, cx)),
             )
