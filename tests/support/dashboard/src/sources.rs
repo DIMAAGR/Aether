@@ -285,36 +285,15 @@ pub fn probes(h: &History) -> Vec<Row> {
     items
 }
 
-fn metrics(label: &str, values: Vec<f64>, goal: Option<f64>) -> Row {
-    let mut sorted = values.clone();
-    sorted.sort_by(f64::total_cmp);
-    let n = sorted.len();
-    let cur = values[n - 1];
-    let base = values[0];
-    let prev = values[n.saturating_sub(2)];
-    let delta = if base > 0. {
-        format!("{:+.1}%", 100. * (base - cur) / base)
-    } else {
-        "—".into()
-    };
-    let target = goal
-        .map(|t| format!("meta {t} · distância {:+.2}", cur - t))
-        .unwrap_or_default();
-    let median = (sorted[(n - 1) / 2] + sorted[n / 2]) / 2.;
-    Row {
-        samples: values,
-        ..Row::new(
-            label,
-            format!("{cur:.2}"),
-            format!(
-                "n={n} · menor é melhor\nBase da série {base:.2}\nAnterior {prev:.2} · atual {cur:.2}\nMelhor {:.2} · p50 {median:.2} · p95 {:.2}\nGanho {:+.2} ({delta})\nΔ anterior {:+.2}\n{target}",
-                sorted[0],
-                sorted[(95 * n).div_ceil(100) - 1],
-                base - cur,
-                cur - prev
-            ),
-        )
+fn historical(label: &str, origin: &str, observations: Vec<(String, f64)>) -> Row {
+    let n = observations.len();
+    let mut detail = format!(
+        "{origin}\n{n} observações históricas · pressão/build/população sem estrato comum\n"
+    );
+    for (batch, value) in observations {
+        detail.push_str(&format!("{batch} · {value:.2}\n"));
     }
+    Row::new(label, format!("n={n}"), detail)
 }
 pub fn performance(h: &History) -> Vec<Row> {
     let mut rows = vec![];
@@ -338,35 +317,63 @@ pub fn performance(h: &History) -> Vec<Row> {
         "threads",
         "idle_wakeups",
     ] {
-        let values: Vec<_> = data.iter().filter_map(|v| v[key].as_f64()).collect();
-        if !values.is_empty() {
-            rows.push(metrics(
+        let observations: Vec<_> = data
+            .iter()
+            .enumerate()
+            .filter_map(|(index, v)| {
+                v[key]
+                    .as_f64()
+                    .filter(|n| n.is_finite() && *n >= 0.)
+                    .map(|n| (format!("registro {}", index + 1), n))
+            })
+            .collect();
+        if !observations.is_empty() {
+            rows.push(historical(
                 &format!("M05 guarded · {key}"),
-                values,
-                (key == "request_application_ms").then_some(500.),
-            ))
+                "m05-guarded.jsonl · modo direct-local",
+                observations,
+            ));
         }
     }
     let mut keys: Vec<_> = h.keys().filter(|k| visual_case(k)).collect();
     keys.sort();
     for k in keys {
+        let verified: Vec<_> = h[k]
+            .iter()
+            .rev()
+            .filter_map(|(batch, _)| {
+                aether_dashboard::evidence::observation(&Path::new(ROOT).join(batch), k).ok()
+            })
+            .collect();
         for key in [
-            "first_observed_s",
-            "sampled_cpu_ms",
-            "largest_worker_mib",
-            "drops",
+            "primeira observação",
+            "CPU observada",
+            "footprint individual máximo",
+            "descartes de drawable",
         ] {
-            let values: Vec<_> = h[k]
+            let observations: Vec<_> = verified
                 .iter()
-                .rev()
-                .filter(|(_, v)| v["status"] == "APPROVED" && v["summary"]["content"] == "verified")
-                .filter_map(|(_, v)| {
-                    let s = &v["summary"];
-                    s[key].as_f64().or_else(|| s["metrics"][key].as_f64())
+                .filter_map(|run| {
+                    let m = run.metrics.iter().find(|m| m.name == key)?;
+                    let value = m.value.as_ref()?.as_f64()?;
+                    Some((
+                        format!(
+                            "{} · {} · regime {} · {}",
+                            run.batch,
+                            run.generation,
+                            run.regime.as_deref().unwrap_or("—"),
+                            m.unit
+                        ),
+                        value,
+                    ))
                 })
                 .collect();
-            if !values.is_empty() {
-                rows.push(metrics(&format!("{k} · {key}"), values, None))
+            if !observations.is_empty() {
+                rows.push(historical(
+                    &format!("{k} · {key}"),
+                    "Evidência visual vinculada à geração",
+                    observations,
+                ));
             }
         }
     }

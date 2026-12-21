@@ -149,6 +149,40 @@ def board():
                  f' · {interval["idle_wakeups"]} idle wakeups em {interval["wall_ns"]/1e9:.3f} s', interval["cpu_ms"]/scale)
         else:
             item(role, "?", body+" · sem par de amostras no período", 0, state="gap")
+    # Append to the pinned historical pages. Hash links 1–14 stay stable.
+    revision = "c0b375dd"
+    activity = "../../src/core/app/activity/visual.rs"
+    direct = "../../src/core/app/activity/direct_domain.rs"
+    plan = "../../tasks/146-escala.md"
+    def flow(title, note, nodes):
+        page(title, note, "../../tasks/evidencias/147/plano-dashboard-pos-m06.md", "Revisão e matriz")
+        for name, kind, description, source, targets in nodes:
+            item(name, {"read": "leitura", "fact": "medição", "idea": "hipótese", "decision": "decisão", "plan": "proposta"}[kind],
+                 f"{description}\nRevisão da leitura {revision} · PID/TID/relógio conforme fonte; sem medida própria nesta revisão.\n" +
+                 "\n".join("↳ " + target for target in targets), 0, state=kind)
+            # Optional eighth field, used only by the appended pages.
+            pages[-1][-1][-1] += (source,)
+
+    flow("Fluxo atual · abertura", "Leitura de código em C e medições históricas identificadas; os regimes têm donos diferentes.", [
+        ("CLI → admissão", "read", "launch_visual_with_logs e launch · resolver pacote ou APK e reservar instalação", activity+"#L235", ["SystemServer / Hybrid", "QuickCore"]),
+        ("Serviços / subgates", "read", "direct_domain::run · composição explícita, projeção e canais; regime.json declara o regime", direct+"#L42", ["Manager", "Allocator", "Activity"]),
+        ("Startup frio · recibo", "fact", "Sessão 08fe22a14a, relógio de host e fases no diagrama CLI → Metal. População 1; não reclassificar como quente.", REPORT+"125/counter-08fe22a14a.jsonl", ["Metal"]),
+        ("Startup quente", "idea", "Validar a infraestrutura ainda viva antes de classificar uma abertura como quente.", plan, ["Consumidor novo"]),
+        ("Segundo app / concorrência", "plan", "AET-146: medir infraestrutura comum e incremento em janelas pareadas, mantendo identidades distintas.", plan, ["App A", "App B"]),
+    ])
+    flow("Fluxo atual · apresentação e saída", "Medições fixadas de gerações diferentes, e leitura dos componentes que as produzem.", [
+        ("Buffers → Metal", "read", "android_window.swift receive / draw / presented. O recibo é separado da conexão visual.", MAC+"#L529", ["Quadro", "Metal"]),
+        ("Entrada", "fact", "Sessões 35ab e a1b6: relógios host e Java separados, TID/PID e quadro nas evidências originais.", REPORT+"043/35ab/dispatch-a1b6.json", ["InputManager", "Activity", "Novo quadro"]),
+        ("Cópias e GPU", "idea", "Contagens de frames e conclusões GPU não medem bytes copiados ou ocupação GPU; exigir instrumentação do dono.", plan, ["Allocator", "Metal"]),
+        ("Processos → retirada", "fact", "Sessão 08fe22a14a: índices de spawn/reap em relógio host; ver página Processos.", REPORT+"125/workers-08fe22a14a.json", ["Preview", "Supervisor", "Retirada"]),
+        ("Recuperação", "plan", "AET-146: saída e queda isolada, último consumidor e novo IN; resultado depende da matriz.", plan, ["Revogação", "Novo IN"]),
+    ])
+    flow("Fluxo proposto · observação", "AET-146 e AET-147: decisões documentadas e propostas de leitura sob demanda, sem estimativas sem fonte.", [
+        ("Concessões por geração", "decision", "ADR 083 e AET-146: autoridades existentes para recursos, sem segunda verdade.", "../../docs/decisions/decisoes.md#adr-083--precedência-e-integração-operacional-do-qgk", ["Processos", "Memória", "GPU"]),
+        ("Leitura de memória por classe", "plan", "Footprint, RSS, páginas privadas/compartilhadas e memória gráfica com unidade, população e intervalo próprios.", plan, ["Dono de memória", "Allocator"]),
+        ("Observação do lote", "plan", "Estado terminal, caso, geração e regime explícito. Ausência permanecente; dados históricos isolados.", "../../tasks/147-painel.md", ["Dashboard", "CLI textual"]),
+        ("Comparação", "plan", "Controles frio, quente, segundo app e pressão equivalente com população e relógio definidos. D–G pendentes.", plan, ["Amostras pareadas", "Recuperação"]),
+    ])
     return pages
 
 

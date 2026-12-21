@@ -146,7 +146,7 @@ fn main() -> io::Result<()> {
         println!("Aether {} {} {}", s.meta, s.run.name, s.run.status());
         for row in s.rows() {
             println!("{}  {}  {}", row.title, row.state, row.file.display());
-            if tab == 3 && row.key == "counter-sample" {
+            if tab == 3 {
                 println!("{}", row.detail);
             }
         }

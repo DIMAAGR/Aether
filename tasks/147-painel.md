@@ -35,6 +35,7 @@ Primeira compilação dos testes recusou literal de nanossegundos fora de i32 (1
 Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados acima. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 1/4 concluídas.
 
 - [x] S1. Leitura do Counter por lote no painel e no relatório (build 18).
-- [ ] S2. Navegação de fluxos atual e proposto em counter_execution_audit.html, marcando leitura, medição, hipótese e decisão.
+- [x] S2. Navegação de fluxos atual e proposto em counter_execution_audit.html, marcando leitura, medição, hipótese e decisão. [Implementação e verificação offline](evidencias/147/plano-dashboard-pos-m06.md).
 - [ ] S3. Mapear por lote e cenário memória, workers, serviços, threads, entrada, cadência, cópias, IPC, Binder, ART, CPU, GPU e I/O.
 - [ ] S4. Fixtures com campo ausente, zero observado, lote interrompido, troca de geração e métricas parciais. Nenhuma ausência vira zero.
+  - Recorte de 20/12: leitor de evidências ligado a lote, caso, geração e PID, com dados ausentes explícitos; 31 testes do dashboard e três controles do gerador aprovados. S3/S4 permanecem abertos para os campos e lotes ainda pendentes, incluindo AET-146, comparação dos três regimes e resultados D–G.

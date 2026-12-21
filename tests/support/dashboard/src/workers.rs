@@ -31,7 +31,7 @@ pub(super) fn cpu(start: &Value, end: &Value) -> io::Result<u64> {
     u64::try_from(u128::from(ticks) * u128::from(n) / u128::from(d)).map_err(|_| BAD.into())
 }
 
-fn describe(name: &str, rows: &[&Value], origin: u64) -> io::Result<Value> {
+fn describe(name: &str, rows: &[&Value], origin: u64, extended: bool) -> io::Result<Value> {
     let first = rows[0];
     let last = rows.last().ok_or(BAD)?;
     if !last["event"]
@@ -73,7 +73,10 @@ fn describe(name: &str, rows: &[&Value], origin: u64) -> io::Result<Value> {
     {
         return Err(BAD.into());
     }
-    for field in ["footprint_bytes", "resident_bytes", "threads"] {
+    for field in ["footprint_bytes", "resident_bytes", "threads"]
+        .into_iter()
+        .chain(extended.then_some("wired_bytes"))
+    {
         if let Some(max) = samples
             .iter()
             .filter_map(|r| r.get(field))
@@ -111,10 +114,32 @@ fn describe(name: &str, rows: &[&Value], origin: u64) -> io::Result<Value> {
             out[key] = json!(value);
         }
     }
+    if extended {
+        for key in [
+            "interrupt_wakeups",
+            "pageins",
+            "mach_calls",
+            "unix_calls",
+            "switches",
+            "faults",
+        ] {
+            if let Ok(Some(value)) = delta(key) {
+                out[key] = json!(value);
+            }
+        }
+    }
     Ok(out)
 }
 
 pub(super) fn replay(events: &[Value], summary: &Value) -> io::Result<Vec<Value>> {
+    replay_fields(events, summary, false)
+}
+
+pub(super) fn replay_fields(
+    events: &[Value],
+    summary: &Value,
+    extended: bool,
+) -> io::Result<Vec<Value>> {
     let origin = marker(events, "session.prepare")?;
     let mut roles = BTreeSet::new();
     let mut workers = BTreeMap::<u64, (&str, Vec<&Value>)>::new();
@@ -156,7 +181,7 @@ pub(super) fn replay(events: &[Value], summary: &Value) -> io::Result<Vec<Value>
     }
     let mut result = workers
         .into_values()
-        .map(|(name, rows)| describe(name, &rows, origin))
+        .map(|(name, rows)| describe(name, &rows, origin, extended))
         .collect::<io::Result<Vec<_>>>()?;
     result.sort_by_key(|v| v["spawn_ns"].as_u64());
     for (key, count) in [

@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: Pós-M06 · Segunda campanha** — 7% (2 de 29 tarefas)
 
-Desenvolvimento do marco atual: 222 de 407 subtarefas marcadas (55%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 223 de 407 subtarefas marcadas (55%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ Desenvolvimento do marco atual: 222 de 407 subtarefas marcadas (55%). Uma tarefa
 
 ## Pós-M06 · Segunda campanha · 7%
 
-Subtarefas marcadas: 222 de 407 (55%).
+Subtarefas marcadas: 223 de 407 (55%).
 
 [Plano de consolidação](docs/research/consolidacao-pos-m06.md) · [Medição](tasks/043-bench-sessao.md), [coordenação](tasks/116-coordenacao-otimizacoes.md) e [auditoria de abertura](tasks/132-caminho-run.md) orientam a campanha. AET-133 fixa a referência. AET-134 a AET-147 são obrigatórias aqui. [Cache](tasks/044-ativacao-e-cache.md) e [substituições](tasks/129-substituicoes-apos-m06.md) dependem de evidência. Ampliar os apps da [AET-118](tasks/118-android-native-stabilization.md) após a otimização.
 
@@ -121,7 +121,7 @@ Subtarefas marcadas: 222 de 407 (55%).
 | [AET-144](tasks/144-compartilhamento.md) · Separar infraestrutura comum de estado privado | Em investigação · 2/6 subtarefas | [AET-136](tasks/136-workers.md) |
 | [AET-145](tasks/145-transporte.md) · Comparar transporte e apresentação de buffers | Em investigação · 3/7 subtarefas | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
 | [AET-146](tasks/146-escala.md) · Medir escala, responsividade e pressão de memória | Em investigação · 1/7 subtarefas | [AET-144](tasks/144-compartilhamento.md), [AET-145](tasks/145-transporte.md) |
-| [AET-147](tasks/147-painel.md) · Integrar evidências do Pós-M06 ao painel e à CLI | Em andamento · 1/4 subtarefas | [AET-146](tasks/146-escala.md) |
+| [AET-147](tasks/147-painel.md) · Integrar evidências do Pós-M06 ao painel e à CLI | Em andamento · 2/4 subtarefas | [AET-146](tasks/146-escala.md) |
 | [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Em andamento · 36/36 subtarefas | [AET-135](tasks/135-cliente.md) |
 | [AET-150](tasks/150-camada-linux.md) · Reduzir o custo da camada Linux no caminho do ART | Em andamento. Build 44 concluído · 7/7 subtarefas | [AET-134](tasks/134-prontidao.md), [AET-144](tasks/144-compartilhamento.md) |
 | [AET-151](tasks/151-leitura-antecipada-classpath.md) · Ler antecipadamente o classpath do ART | Encerrada sem ganho (hipótese refutada) · 5/7 subtarefas | — |

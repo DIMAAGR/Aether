@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Dashboard AET-147](../../tasks/evidencias/147/plano-dashboard-pos-m06.md). S2 verificada, S3/S4 parciais. Leitura offline e histórico preservado, 31 Rust e 3 controles do gerador. Memory prepara o envelope com métricas observáveis. Ainda incluir as fontes D–G quando houver lotes completos. AET-169 C prossegue.
+
 20/12 · [Fluidez de Activities](../../tasks/evidencias/152/atividade-fluida.md). A frente Latency registrou lacunas de timestamps de painel e correlação com o caminho direto. A medição offline de quatro logs antigos não constitui baseline funcional. Otimização posterior na AET-155, depois dos contratos de ida/volta.
 
 20/12 · [Matriz D–G](../../tasks/evidencias/169/matriz-validacao-d.md) preparada pela frente Matrix, quatro controles locais aprovados. Usar o replay após a coleta dirigida. D–G e M00 pendentes. O mantenedor relatou abertura funcional mais recente no build 90. Uma execução preservada de Settings ainda registrou ContentObserver fora da sessão; a correção G10.2g segue em C.

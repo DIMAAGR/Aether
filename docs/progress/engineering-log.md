@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-147 · Integrate offline dashboard evidence and preserve historical flows (20/12/2026)
+
+[Evidence](../../tasks/evidencias/147/plano-dashboard-pos-m06.md). All 14 historical diagram objects were preserved byte-identically and three flow pages were added. The reader links observations to case, generation and PID with explicit missing values. 31 dashboard tests, three generator tests, debug build, archived textual replay and 55×25 terminal control passed. S2 is complete; the remaining evidence sources and integrated acceptance for S3/S4 are open.
+
 ### AET-155 · Inspect Activity transition cadence (20/12/2026)
 
 [Offline investigation](../../tasks/evidencias/152/atividade-fluida.md). The preserved build 88 traces show gaps in modal presentation timing and wire serial to Android frame correlation. The identified Settings session had 47 base receipt intervals with median 15.794 ms and maximum 25.670 ms. Its later frame does not identify a successful destination. Transition benchmarks require complete functional sessions and explicit correlation.
