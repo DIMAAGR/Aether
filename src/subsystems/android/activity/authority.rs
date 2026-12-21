@@ -1276,7 +1276,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     && let Some(facades) = &mut self.facades
                 {
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
-                    return facades.answer(settings, call);
+                    return facades.answer(&self.start.bind.package_name, settings, call);
                 }
                 let local = Call {
                     node: NODE,

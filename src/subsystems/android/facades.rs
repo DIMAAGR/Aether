@@ -19,6 +19,7 @@
 //! - `audio`: r1 starts with navigation repeat disabled. UI feedback is
 //!   one-way. The visual profile has no authorized playback device (ADR 071).
 //! - `vibrator_manager`: virtual key feedback has no actuator on this profile.
+//! - `clipboard`: the session has no clipboard content or host clipboard grant.
 //! - `voice_interaction`: no voice interaction service receives activity
 //!   events.
 //!
@@ -72,6 +73,11 @@ const VIBRATOR_MANAGER_NODE: u64 = ACCESSIBILITY_NODE + 8;
 const CONTENT_NODE: u64 = ACCESSIBILITY_NODE + 7;
 const INPUT_NODE: u64 = ACCESSIBILITY_NODE + 6;
 const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
+const CLIPBOARD_NODE: u64 = ACCESSIBILITY_NODE + 9;
+const CLIPBOARD: &str = "android.content.IClipboard";
+// IClipboard.aidl, Android 15 r1.
+const GET_PRIMARY_CLIP: u32 = 4;
+const GET_PRIMARY_CLIP_DESCRIPTION: u32 = 5;
 
 // All are local objects. Publication creates neither a network nor
 // an input method. Non-default settings remove only the affected offer.
@@ -135,6 +141,7 @@ impl Profile {
             ("input", INPUT_NODE),
             ("content", CONTENT_NODE),
             ("vibrator_manager", VIBRATOR_MANAGER_NODE),
+            ("clipboard", CLIPBOARD_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -149,7 +156,8 @@ impl Profile {
             | AUDIO_NODE
             | INPUT_NODE
             | CONTENT_NODE
-            | VIBRATOR_MANAGER_NODE => true,
+            | VIBRATOR_MANAGER_NODE
+            | CLIPBOARD_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -163,6 +171,7 @@ const NUM_SOUND_EFFECTS: i32 = 16;
 
 // IAccessibilityManager.
 const ADD_CLIENT: u32 = 3;
+const GET_ENABLED_ACCESSIBILITY_SERVICE_LIST: u32 = 6;
 const GET_RECOMMENDED_TIMEOUT_MILLIS: u32 = 19;
 const GET_FOCUS_STROKE_WIDTH: u32 = 25;
 const GET_FOCUS_COLOR: u32 = 26;
@@ -283,6 +292,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         INPUT_NODE => Some(INPUT),
         CONTENT_NODE => Some(content::DESCRIPTOR),
         VIBRATOR_MANAGER_NODE => Some(VIBRATOR_MANAGER),
+        CLIPBOARD_NODE => Some(CLIPBOARD),
         _ => None,
     }
 }
@@ -455,6 +465,7 @@ impl<'a, A: App> Facades<'a, A> {
         &mut self,
         settings: Option<&SettingsAuthority>,
         call: &Call<'_>,
+        package: &str,
     ) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
@@ -465,6 +476,32 @@ impl<'a, A: App> Facades<'a, A> {
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
         reply.i32(0);
         match (call.node, call.code) {
+            (CLIPBOARD_NODE, GET_PRIMARY_CLIP | GET_PRIMARY_CLIP_DESCRIPTION) => {
+                if !call.objects.is_empty() {
+                    return Err(malformed(io::ErrorKind::InvalidData.into()));
+                }
+                let calling_package = request.nullable_string().map_err(malformed)?;
+                let attribution = request.nullable_string().map_err(malformed)?;
+                let user = request.i32().map_err(malformed)?;
+                let device = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if !crate::android::binder::FixturePrincipal::matches_visual_context(
+                    call.security_context,
+                ) || calling_package.as_deref() != Some(package)
+                    || attribution.is_some()
+                    || user != 0
+                    || device != 0
+                {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "clipboard outside session".into(),
+                    ));
+                }
+                // The r1 result is null for both an empty clipboard and a
+                // read denied by focus, device lock or AppOps. No clip is
+                // retained by this profile and no host clipboard is granted.
+                reply.i32(0);
+            }
             (CONTENT_NODE, content::REGISTER | content::UNREGISTER) => {
                 self.observer(settings, call, &mut request)?
             }
@@ -512,6 +549,20 @@ impl<'a, A: App> Facades<'a, A> {
                 }
                 // IntPair(client state, relevant event types).
                 reply.i64(0);
+            }
+            (ACCESSIBILITY_NODE, GET_ENABLED_ACCESSIBILITY_SERVICE_LIST) => {
+                let _feedback = request.i32().map_err(malformed)?;
+                let user = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if !call.objects.is_empty() {
+                    return Err(malformed(io::ErrorKind::InvalidData.into()));
+                }
+                if !matches!(user, 0 | USER_CURRENT | USER_CURRENT_OR_SELF) {
+                    return Err(unanswered("accessibility services of another user"));
+                }
+                // r1 iterates the bound services of the resolved user. This
+                // facade is offered only without configured services.
+                reply.i32(0);
             }
             (ACCESSIBILITY_NODE, GET_RECOMMENDED_TIMEOUT_MILLIS) => {
                 finish(&request)?;
@@ -578,6 +629,7 @@ impl<'a, A: App> Facades<'a, A> {
     }
     pub(crate) fn answer(
         &mut self,
+        package: &str,
         settings: Option<&SettingsAuthority>,
         call: &Call<'_>,
     ) -> Parcel {
@@ -594,7 +646,7 @@ impl<'a, A: App> Facades<'a, A> {
             INTERFACE => {
                 reply.string(descriptor(call.node).unwrap_or_default());
             }
-            _ => match self.dispatch(settings, call) {
+            _ => match self.dispatch(settings, call, package) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
                     eprintln!(
@@ -669,6 +721,7 @@ impl<'a, A: App> Facades<'a, A> {
             ACCESSIBILITY_NODE => matches!(
                 code,
                 ADD_CLIENT
+                    | GET_ENABLED_ACCESSIBILITY_SERVICE_LIST
                     | GET_RECOMMENDED_TIMEOUT_MILLIS
                     | GET_FOCUS_STROKE_WIDTH
                     | GET_FOCUS_COLOR
@@ -692,6 +745,7 @@ impl<'a, A: App> Facades<'a, A> {
             ),
             CONTENT_NODE => matches!(code, content::REGISTER | content::UNREGISTER),
             AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
+            CLIPBOARD_NODE => matches!(code, GET_PRIMARY_CLIP | GET_PRIMARY_CLIP_DESCRIPTION),
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

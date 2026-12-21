@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.2e–f · Consumidores da SettingsActivity**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). C, build 90 em preparação. Clipboard e acessibilidade agora têm contrato inicial; confirmar Settings e About com testes dirigidos.
+
 20/12 · [AET-062 C](../../tasks/evidencias/062/preflight-c.md). Build 89 provou o preflight estático de APK autenticado de terceiros, sem admissão. Dez controles no lote inicial e um após corrigir o controle de integridade, preservando a primeira saída. Próximos recortes 2/3 de instalação e identidade da sessão seguem a fila da frente Instalação. A AET-169 C continua com G12.4bi, Clipboard, acessibilidade e G9.8i.
 
 20/12 · [Build 89](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.12. Etapa C, 66/86. G12.4bi em correção, G9.8i em implementação. AET-062 prova CLI estática em andamento. Continuar fila de frentes e G11.8b em C.

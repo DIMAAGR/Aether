@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Offer a session scoped clipboard reader and the enabled accessibility list (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Implemented bounded initial clipboard read contracts and the enabled accessibility list for the SettingsActivity consumer. All 804 release unit tests and both Clippy profiles passed after the profile inventory was updated. No host pasteboard access was granted.
+
 ### AET-062 · Static CLI admission controls on build 89 (20/12/2026)
 
 [Results](../../tasks/evidencias/062/preflight-c.md). Counter and Calculator matched the reviewed registry. Signed Notes and OpenCalc passed static preflight with an admission pending result; their install --check was refused. The eleven-case batch initially passed ten; the chosen modification in the signing block did not invalidate the signature and was rejected by the registry/profile. A corrected control changed signed ZIP metadata on the owned fixture and demonstrated signature rejection in a selective repeat. No app was installed or executed.

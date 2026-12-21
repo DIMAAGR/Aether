@@ -3,6 +3,7 @@ use crate::subsystems::android::activity::tests::{CAPTURES, field, hex, masked};
 use std::cell::RefCell;
 
 const UID: u32 = 10009;
+const PACKAGE: &str = "org.fossify.math";
 const PID: u32 = 4242;
 const DENSITY_DPI: u32 = 420;
 const TYPE_BINDER: u32 = 0x7362_2a85;
@@ -170,7 +171,7 @@ fn the_captured_answers_are_reproduced() {
                 oneway += 1;
             }
             Some(expected) => {
-                let reply = facades.answer(None, &call);
+                let reply = facades.answer(PACKAGE, None, &call);
                 assert!(reply.offsets.is_empty(), "reply to {}", captured.id);
                 assert_eq!(&reply.bytes, expected, "reply to {}", captured.id);
                 answered += 1;
@@ -219,6 +220,7 @@ fn what_the_facades_cannot_answer_is_refused() {
     let mut ask = |facades: &mut Facades<'_, Recorder>, captured: &Captured, uid| {
         let parcel = received(&captured.bytes, &captured.objects, &mut handles);
         facades.answer(
+            PACKAGE,
             None,
             &call(
                 captured.node.unwrap(),
@@ -267,6 +269,7 @@ fn what_the_facades_cannot_answer_is_refused() {
     let len = rejecting.len();
     rejecting[len - 4..].copy_from_slice(&1i32.to_le_bytes());
     let reply = facades.answer(
+        PACKAGE,
         None,
         &call(
             NETWORK_MANAGEMENT_NODE,
@@ -281,6 +284,7 @@ fn what_the_facades_cannot_answer_is_refused() {
     // Another interface on a facade's node.
     let timeout = find(ACCESSIBILITY_NODE, GET_RECOMMENDED_TIMEOUT_MILLIS);
     let reply = facades.answer(
+        PACKAGE,
         None,
         &call(
             CONNECTIVITY_NODE,
@@ -292,7 +296,11 @@ fn what_the_facades_cannot_answer_is_refused() {
     );
     assert_eq!(exception(&reply), EX_SECURITY);
     // Codes outside the facades are unknown transactions.
-    let reply = facades.answer(None, &call(ACCESSIBILITY_NODE, 2, UID, &timeout.bytes, &[]));
+    let reply = facades.answer(
+        PACKAGE,
+        None,
+        &call(ACCESSIBILITY_NODE, 2, UID, &timeout.bytes, &[]),
+    );
     assert_eq!(exception(&reply), UNKNOWN_TRANSACTION);
     assert_eq!(facades.reply_flags(9, GET_FOCUS_COLOR), STATUS_CODE);
     assert_eq!(facades.reply_flags(VOICE_INTERACTION_NODE, PING), 0);
@@ -326,7 +334,7 @@ fn captured_ui_feedback_matches_the_query_and_four_oneway_requests() {
             assert_eq!(field(reply, "dir"), Some("reply"));
             assert_eq!(field(reply, "id"), field(request, "id"));
             assert!(objects(reply).is_empty());
-            let actual = owner.answer(None, &transaction);
+            let actual = owner.answer(PACKAGE, None, &transaction);
             assert_eq!(actual.bytes, hex(field(reply, "hex").unwrap()));
             assert!(actual.offsets.is_empty());
         } else {
@@ -354,13 +362,13 @@ fn ui_feedback_exposes_only_the_read_and_the_one_way_effect() {
         fn query(bytes: &[u8]) -> Call<'_> {
             call(AUDIO_NODE, 182, UID, bytes, &[])
         }
-        assert_eq!(owner.answer(None, &query(&w.bytes)).bytes, [0; 8]);
+        assert_eq!(owner.answer(PACKAGE, None, &query(&w.bytes)).bytes, [0; 8]);
         for code in [51, 52, 53, 183] {
             assert_eq!(owner.reply_flags(AUDIO_NODE, code), STATUS_CODE);
         }
         w.i32(0);
         assert_eq!(
-            exception(&owner.answer(None, &query(&w.bytes))),
+            exception(&owner.answer(PACKAGE, None, &query(&w.bytes))),
             EX_BAD_PARCELABLE
         );
         for (effect, user, ok) in [
@@ -405,18 +413,19 @@ fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
     let mut args = Writer::default();
     args.interface(INPUT);
     let query = call(INPUT_NODE, 1, UID, &args.bytes, &[]);
-    let reply = owner.answer(Some(&config), &query);
+    let reply = owner.answer(PACKAGE, Some(&config), &query);
     assert!(reply.offsets.is_empty());
     let mut reader = Reader::new(&reply.bytes);
     assert_eq!(reader.i32().unwrap(), 0);
     assert_eq!(reader.nullable_string().unwrap(), None);
     assert!(reader.is_empty());
     assert_eq!(
-        exception(&owner.answer(None, &query)),
+        exception(&owner.answer(PACKAGE, None, &query)),
         EX_UNSUPPORTED_OPERATION
     );
     assert_eq!(
         exception(&owner.answer(
+            PACKAGE,
             Some(&config),
             &Call {
                 objects: &[0],
@@ -428,7 +437,7 @@ fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
     for code in [4, 5, 11, 12] {
         assert_eq!(owner.reply_flags(INPUT_NODE, code), STATUS_CODE);
         assert_eq!(
-            exception(&owner.answer(Some(&config), &Call { code, ..query })),
+            exception(&owner.answer(PACKAGE, Some(&config), &Call { code, ..query })),
             UNKNOWN_TRANSACTION
         );
     }
@@ -436,6 +445,7 @@ fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
     other.interface(INPUT_METHOD);
     assert_eq!(
         exception(&owner.answer(
+            PACKAGE,
             Some(&config),
             &Call {
                 parcel: &other.bytes,
@@ -446,7 +456,11 @@ fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
     );
     args.i32(1);
     assert_eq!(
-        exception(&owner.answer(Some(&config), &call(INPUT_NODE, 1, UID, &args.bytes, &[]))),
+        exception(&owner.answer(
+            PACKAGE,
+            Some(&config),
+            &call(INPUT_NODE, 1, UID, &args.bytes, &[])
+        )),
         EX_BAD_PARCELABLE
     );
 }
@@ -467,7 +481,7 @@ fn input_devices_listener_is_held_once_until_death_or_drain() {
         .i32(0);
     w.handle(&mut offsets, FIRST_HANDLE);
     let register = |owner: &mut Facades<'_, Recorder>, bytes: &[u8], offsets: &[u64]| {
-        exception(&owner.answer(None, &call(INPUT_NODE, 24, UID, bytes, offsets)))
+        exception(&owner.answer(PACKAGE, None, &call(INPUT_NODE, 24, UID, bytes, offsets)))
     };
     assert_eq!(register(&mut owner, &null.bytes, &[]), EX_NULL_POINTER);
     assert_eq!(register(&mut owner, &w.bytes, &[]), EX_BAD_PARCELABLE);
@@ -535,7 +549,7 @@ fn device_config_observers_are_released_on_unregister_death_or_drain() {
             &writer.bytes,
             &offsets,
         );
-        let response = owner.answer(Some(&settings), &query);
+        let response = owner.answer(PACKAGE, Some(&settings), &query);
         assert!(response.offsets.is_empty());
         response.bytes.clone()
     };
@@ -592,7 +606,7 @@ fn config_observation_cannot_authorize_other_content_or_notify_writes() {
         let (bytes, offsets) = request(uri, user, sdk);
         let query = call(CONTENT_NODE, 2, UID, &bytes, &offsets);
         assert_eq!(
-            exception(&owner.answer(Some(&settings), &query)),
+            exception(&owner.answer(PACKAGE, Some(&settings), &query)),
             EX_SECURITY
         );
     }
@@ -608,11 +622,15 @@ fn config_observation_cannot_authorize_other_content_or_notify_writes() {
             ..query
         },
     ] {
-        assert_eq!(exception(&owner.answer(Some(&settings), &bad)), EX_SECURITY);
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, Some(&settings), &bad)),
+            EX_SECURITY
+        );
     }
-    assert_eq!(exception(&owner.answer(None, &query)), EX_SECURITY);
+    assert_eq!(exception(&owner.answer(PACKAGE, None, &query)), EX_SECURITY);
     assert_eq!(
         exception(&owner.answer(
+            PACKAGE,
             Some(&settings),
             &Call {
                 objects: &[],
@@ -625,6 +643,7 @@ fn config_observation_cannot_authorize_other_content_or_notify_writes() {
     extra.extend([0; 4]);
     assert_eq!(
         exception(&owner.answer(
+            PACKAGE,
             Some(&settings),
             &Call {
                 parcel: &extra,
@@ -644,7 +663,7 @@ fn tracker_absence_is_scoped_to_the_no_ime_profile() {
     let mut args = Writer::default();
     args.interface(INPUT_METHOD);
     let query = call(INPUT_METHOD_NODE, 36, UID, &args.bytes, &[]);
-    let reply = owner.answer(None, &query);
+    let reply = owner.answer(PACKAGE, None, &query);
     assert!(reply.offsets.is_empty());
     let mut reader = Reader::new(&reply.bytes);
     assert_eq!(reader.i32().unwrap(), 0);
@@ -652,6 +671,7 @@ fn tracker_absence_is_scoped_to_the_no_ime_profile() {
     assert!(reader.is_empty());
     assert_eq!(
         exception(&owner.answer(
+            PACKAGE,
             None,
             &Call {
                 security_context: b"",
@@ -662,6 +682,7 @@ fn tracker_absence_is_scoped_to_the_no_ime_profile() {
     );
     assert_eq!(
         exception(&owner.answer(
+            PACKAGE,
             None,
             &Call {
                 objects: &[0],
@@ -676,7 +697,11 @@ fn tracker_absence_is_scoped_to_the_no_ime_profile() {
     owner.profile.ime_selected = false;
     args.i32(1);
     assert_eq!(
-        exception(&owner.answer(None, &call(INPUT_METHOD_NODE, 36, UID, &args.bytes, &[]))),
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &call(INPUT_METHOD_NODE, 36, UID, &args.bytes, &[])
+        )),
         EX_BAD_PARCELABLE
     );
     assert!(app.sent.borrow().is_empty());
@@ -688,7 +713,11 @@ fn virtual_keyboard_is_the_only_input_device_and_preserves_key_behaviors() {
     let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
     let mut request = Writer::default();
     request.interface(INPUT);
-    let ids = owner.answer(None, &call(INPUT_NODE, 3, UID, &request.bytes, &[]));
+    let ids = owner.answer(
+        PACKAGE,
+        None,
+        &call(INPUT_NODE, 3, UID, &request.bytes, &[]),
+    );
     assert!(ids.offsets.is_empty());
     let mut r = Reader::new(&ids.bytes);
     assert_eq!(r.i32().unwrap(), 0);
@@ -698,7 +727,11 @@ fn virtual_keyboard_is_the_only_input_device_and_preserves_key_behaviors() {
     assert!(r.is_empty());
 
     request.i32(id);
-    let result = owner.answer(None, &call(INPUT_NODE, 2, UID, &request.bytes, &[]));
+    let result = owner.answer(
+        PACKAGE,
+        None,
+        &call(INPUT_NODE, 2, UID, &request.bytes, &[]),
+    );
     assert!(result.offsets.is_empty());
     let mut r = Reader::new(&result.bytes);
     fn words<const N: usize>(r: &mut Reader<'_>) -> [i32; N] {
@@ -766,10 +799,14 @@ fn querying_input_devices_cannot_acquire_a_host_device_or_change_the_set() {
     let mut args = Writer::default();
     args.interface(INPUT);
     let short = call(INPUT_NODE, 2, UID, &args.bytes, &[]);
-    assert_eq!(exception(&owner.answer(None, &short)), EX_BAD_PARCELABLE);
+    assert_eq!(
+        exception(&owner.answer(PACKAGE, None, &short)),
+        EX_BAD_PARCELABLE
+    );
     for code in [2, 3] {
         assert_eq!(
             exception(&owner.answer(
+                PACKAGE,
                 None,
                 &Call {
                     code,
@@ -781,6 +818,7 @@ fn querying_input_devices_cannot_acquire_a_host_device_or_change_the_set() {
         );
         assert_eq!(
             exception(&owner.answer(
+                PACKAGE,
                 None,
                 &Call {
                     code,
@@ -793,14 +831,14 @@ fn querying_input_devices_cannot_acquire_a_host_device_or_change_the_set() {
     }
     args.i32(0);
     let query = call(INPUT_NODE, 2, UID, &args.bytes, &[]);
-    assert_eq!(owner.answer(None, &query).bytes, [0; 8]);
+    assert_eq!(owner.answer(PACKAGE, None, &query).bytes, [0; 8]);
     assert_eq!(
-        exception(&owner.answer(None, &Call { code: 3, ..query })),
+        exception(&owner.answer(PACKAGE, None, &Call { code: 3, ..query })),
         EX_BAD_PARCELABLE
     );
     args.i32(-1);
     assert_eq!(
-        exception(&owner.answer(None, &call(INPUT_NODE, 2, UID, &args.bytes, &[]))),
+        exception(&owner.answer(PACKAGE, None, &call(INPUT_NODE, 2, UID, &args.bytes, &[]))),
         EX_BAD_PARCELABLE
     );
     assert!(app.watched.borrow().is_empty());
@@ -819,7 +857,7 @@ fn captured_virtual_keyboard_differs_only_in_its_session_generation() {
     let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
     let mut args = Writer::default();
     args.interface(INPUT).i32(-1);
-    let actual = owner.answer(None, &call(INPUT_NODE, 2, UID, &args.bytes, &[]));
+    let actual = owner.answer(PACKAGE, None, &call(INPUT_NODE, 2, UID, &args.bytes, &[]));
     assert!(actual.offsets.is_empty());
     assert_eq!(actual.bytes.len(), reference.len());
     // InputDevice.writeToParcel puts generation after KCM and id.
@@ -913,4 +951,198 @@ fn captured_virtual_key_feedback() {
         owner.oneway(&request, "org.fossify.math");
     }
     assert!(app.sent.borrow().is_empty() && app.watched.borrow().is_empty());
+}
+
+#[test]
+fn enabled_accessibility_list_respects_the_profile_and_user() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    for user in [0, USER_CURRENT, USER_CURRENT_OR_SELF, 1, -1] {
+        let mut writer = Writer::default();
+        writer.interface(ACCESSIBILITY).i32(-1).i32(user);
+        let request = call(
+            ACCESSIBILITY_NODE,
+            GET_ENABLED_ACCESSIBILITY_SERVICE_LIST,
+            UID,
+            &writer.bytes,
+            &[],
+        );
+        let result = owner.answer(PACKAGE, None, &request);
+        if matches!(user, 0 | USER_CURRENT | USER_CURRENT_OR_SELF) {
+            assert_eq!(result.bytes, [0; 8]);
+            assert!(result.offsets.is_empty());
+        } else {
+            assert_ne!(exception(&result), 0);
+        }
+        let extra_object = Call {
+            objects: &[0],
+            ..request
+        };
+        assert_ne!(exception(&owner.answer(PACKAGE, None, &extra_object)), 0);
+        writer.i32(0);
+        assert_ne!(
+            exception(&owner.answer(
+                PACKAGE,
+                None,
+                &call(
+                    ACCESSIBILITY_NODE,
+                    GET_ENABLED_ACCESSIBILITY_SERVICE_LIST,
+                    UID,
+                    &writer.bytes,
+                    &[]
+                )
+            )),
+            0
+        );
+    }
+    let custom = Profile {
+        custom_accessibility: true,
+        ..Profile::default()
+    };
+    assert!(!custom.offers().any(|(name, _)| name == "accessibility"));
+    assert_eq!(
+        Facades::new(&app, DENSITY_DPI, custom)
+            .reply_flags(ACCESSIBILITY_NODE, GET_ENABLED_ACCESSIBILITY_SERVICE_LIST),
+        STATUS_CODE
+    );
+}
+
+#[test]
+fn clipboard_reads_return_the_empty_session_without_acquiring_content() {
+    let app = Recorder::default();
+    let profile = Profile::default();
+    assert!(
+        profile
+            .offers()
+            .any(|pair| pair == ("clipboard", CLIPBOARD_NODE))
+    );
+    let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+    let mut request = Writer::default();
+    request
+        .interface(CLIPBOARD)
+        .string(PACKAGE)
+        .i32(-1)
+        .i32(0)
+        .i32(0);
+    for code in [GET_PRIMARY_CLIP, GET_PRIMARY_CLIP_DESCRIPTION] {
+        let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
+        let response = owner.answer(PACKAGE, None, &query);
+        assert_eq!(response.bytes, [0; 8]);
+        assert!(response.offsets.is_empty());
+    }
+    for code in [1, 2, 3, 6, 7, 8, 9, 10, 11, 12] {
+        assert_eq!(owner.reply_flags(CLIPBOARD_NODE, code), STATUS_CODE);
+        let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, None, &query)),
+            UNKNOWN_TRANSACTION
+        );
+    }
+    assert_eq!(owner.reply_flags(CLIPBOARD_NODE, PING), 0);
+    assert_eq!(owner.reply_flags(CLIPBOARD_NODE, INTERFACE), 0);
+    owner.release().unwrap();
+    assert!(app.watched.borrow().is_empty());
+    assert!(app.forgotten.borrow().is_empty());
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn clipboard_does_not_accept_another_identity_or_malformed_request() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    for (package, attribution, user, device) in [
+        ("org.other.app", None, 0, 0),
+        (PACKAGE, Some("ungranted"), 0, 0),
+        (PACKAGE, Some(""), 0, 0),
+        (PACKAGE, None, 1, 0),
+        (PACKAGE, None, -2, 0),
+        (PACKAGE, None, 0, 1),
+    ] {
+        let mut request = Writer::default();
+        request.interface(CLIPBOARD).string(package);
+        match attribution {
+            Some(tag) => request.string(tag),
+            None => request.i32(-1),
+        };
+        request.i32(user).i32(device);
+        for code in [GET_PRIMARY_CLIP, GET_PRIMARY_CLIP_DESCRIPTION] {
+            let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
+            assert_eq!(exception(&owner.answer(PACKAGE, None, &query)), EX_SECURITY);
+        }
+    }
+    let mut request = Writer::default();
+    request
+        .interface(CLIPBOARD)
+        .string(PACKAGE)
+        .i32(-1)
+        .i32(0)
+        .i32(0);
+    let query = call(
+        CLIPBOARD_NODE,
+        GET_PRIMARY_CLIP_DESCRIPTION,
+        UID,
+        &request.bytes,
+        &[],
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                security_context: b"",
+                ..query
+            }
+        )),
+        EX_SECURITY
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                objects: &[0],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                parcel: &request.bytes[..request.bytes.len() - 4],
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    let mut extra = request.bytes.clone();
+    extra.extend([0; 4]);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                parcel: &extra,
+                ..query
+            }
+        )),
+        EX_BAD_PARCELABLE
+    );
+    let mut wrong = Writer::default();
+    wrong.interface(ACCESSIBILITY);
+    assert_eq!(
+        exception(&owner.answer(
+            PACKAGE,
+            None,
+            &Call {
+                parcel: &wrong.bytes,
+                ..query
+            }
+        )),
+        EX_SECURITY
+    );
+    assert!(app.watched.borrow().is_empty());
+    assert!(app.sent.borrow().is_empty());
 }
