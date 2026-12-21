@@ -167,10 +167,13 @@ def check_dex(device, cases):
     return dex
 
 
-def driver(*, keystore=False, recovery_fault=False):
+def driver(*, keystore=False, recovery_fault=False, diagnostics=False):
+    features = ["recovery-fault" if recovery_fault else "keystore"] if keystore else []
+    if diagnostics:
+        features.append("runner-diagnostics")
     build = subprocess.check_output(
         ["cargo", "test", "--locked", "--no-default-features", "--release",
-         *(["--features", "recovery-fault" if recovery_fault else "keystore"] if keystore else []),
+         *(["--features", ",".join(features)] if features else []),
          "--test", "differential", "--no-run", "--message-format=json"], cwd=ROOT, text=True)
     return next(row["executable"] for row in map(json.loads, build.splitlines())
                 if row.get("executable") and row["target"]["name"] == "differential")

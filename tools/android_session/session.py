@@ -4867,6 +4867,7 @@ def parse_profile():
     modes.add_argument("--apex-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--files", action="store_true")
     modes.add_argument("--reference-properties", action="store_true")
+    modes.add_argument("--property-power-denial", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--readiness", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed-with-provider", type=Path, metavar="ANDROID_PROPERTY_AREAS")

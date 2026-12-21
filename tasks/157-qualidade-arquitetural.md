@@ -388,6 +388,7 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 - [ ] E4. Verificação independente da drenagem: inventário, app e varredura fatal. (Build 54: inventário `*.tmp`/`*.new` e varredura fatal. Faltam o estado do app e o contador Binder.)
 - [x] E5. Sessão Python: todos os modos com drenagem pedem `S` antes do Free (build 54). Os casos de reset tardio e de controle não pedem, por projeto.
 - [ ] E6. Controles negativos de autoridade, prazo e interrupção. (Build 54: controles offline de prazo, inventário e saída do servidor em `session_shutdown_test.py`, e teste unitário dos valores aceitos. Faltam `sys.powerctl` por `shell` ao vivo, SIGKILL no meio do `ShutdownThread` e a reabertura com integridade.)
+  - [Recorte E6 Shell](evidencias/157/power-denial.md) (21/12), domínio próprio de propriedades com manager original, prova wire 1/1, status0x24, área própria byte-idêntica, manager e autoridade recolhidos. ELF diagnóstico separado, original fixado. Interrupção de ShutdownThread pendente.
 - [ ] E7. Matriz da fase 4 e retirada da drenagem `P` por reflexão.
 - [ ] E8. Retirada do grupo do app pelo supervisor (`kill(-pid)` hoje negado entre workers).
 - [x] Achado de 19/12: [visual-protocol.sh](../tests/differential/visual-protocol.sh) quebrou desde 2ee5d5c9 (AET-149), com `NoSuchMethodException: HeadlessServer.visualInput(int)`. O método perdeu o argumento quando o pacote passou a vir do catálogo, e o teste não acompanhou. O teste não está em nenhuma bateria. Atualizar o teste para o protocolo atual, sem enfraquecer os casos.

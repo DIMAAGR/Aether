@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-157 · Live Shell denial of session power command (21/12/2026)
+
+[Owned property domain](../../tasks/evidencias/157/power-denial.md) `060106.2RYcga4Q` 1/1, Shell status0x24, private 128 KiB area byte-identical, original manager remained alive until planned retirement, broker exit0. Separate diagnostic ELF and unchanged original probe pin after preliminary digest rejection; both Clippy profiles and shutdown parser passed. ShutdownThread interruption/reopen pending.
+
 ### AET-125 / AET-149 · Authenticated interrupted package restrictions and cold cache recovery (21/12/2026)
 
 [Recovery](../../tasks/evidencias/149/recuperacao-pm.md) `054643.vnz8CxRm` own historical 1/1 after verified backup-only staging; original PM read backup, SDK eight and seven lifecycle events, protected pairs committed, 42 reaped/fatal0. Original cache-only cold recovery route passes package-cache 8 plus store 6, exact archived Counter read-only `055447.B6jgUgdO` 1/1 authenticated, ABX/codePath match, framework cache cold, unchanged head; same archive rejected without original opening code. Clippy both, release `055457.73DgalBn`. Installed visual run and M00 pending.

@@ -4149,6 +4149,21 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 &[][..],
             )
         }
+        "session-power-denial" if cfg!(feature = "runner-diagnostics") && args.len() == 1 => {
+            let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
+                .ok_or("snapshot de propriedades ausente")?;
+            publish_binder_session_snapshot(&std::path::PathBuf::from(snapshot))?;
+            aether::linux::attach_session_property_client_fixture(inherited_policy_stream(
+                &args[0],
+            )?)?;
+            const ENTRY: &str = "/data/local/tmp/aether-diff/session-power-denial-probe";
+            (
+                ENTRY,
+                artifacts.join("aet-030/session-power-denial-probe"),
+                &[ENTRY, "power-denied"][..],
+                &[][..],
+            )
+        }
         "session-properties" if args.len() == 2 => {
             let snapshot = std::env::var_os("AETHER_TEST_SESSION_PROPERTIES")
                 .ok_or("snapshot de propriedades ausente")?;

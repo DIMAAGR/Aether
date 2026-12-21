@@ -18,6 +18,8 @@ use std::{io, io::Write};
 const SYSTEM_SERVER_LAUNCHER: &str =
     "e709300bd0af3d93074689ae9fea698c6551c25ba259fc9f1a73a6ba7e48ffd2";
 const FRAMEWORK_LAUNCHER: &str = "2a0d11e2a546f457c66d673c0236bf2c09b93c6a0286506d8ea9b3c3f38f07ec";
+const SESSION_POWER_DENIAL: &str =
+    "d1890ac537fa00a55d23983635db00d84b9db7973e530dfd0f54bf5f2f6a8ffc";
 
 /// Mede apenas as imagens próprias da prova e o bootstrap upstream identificado.
 /// O resolvedor recebe o caminho PT_INTERP no ambiente Android.
@@ -184,7 +186,11 @@ unsafe fn probe_impl(
         .then(|| crate::shared::algorithms::digest::sha256_hex(bytes));
     if identity.as_deref().is_some_and(|hash| {
         if cfg!(feature = "runner-diagnostics")
-            && hash == "a2f58c77b331264ffcba74c33f01182f0f6a689252708ac5c5009f14c8f34de9"
+            && matches!(
+                hash,
+                "a2f58c77b331264ffcba74c33f01182f0f6a689252708ac5c5009f14c8f34de9"
+                    | SESSION_POWER_DENIAL
+            )
         {
             return false;
         }
