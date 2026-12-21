@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Respect initial BLAST backpressure on local window surfaces (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The initial BLAST request now preserves frame order on authorized local layers with automatic timestamps. 783 tests passed, 21 ignored and Clippy passed. The Calculator captures predate this change.
+
 ### AET-169 · Prove absent APKs from the sealed single-app inventory (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/pacotes-g6.md). The optional package query now requires a complete single-app inventory to report absence. 780 unit tests passed, 21 ignored. The image review and two Calculator table checks passed separately, as did Clippy. Actual request flags remain to be verified.

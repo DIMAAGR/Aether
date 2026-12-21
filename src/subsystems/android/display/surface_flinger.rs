@@ -679,6 +679,9 @@ impl SurfaceFlinger<'_> {
             dropped
         } else {
             let mut queue = Queue::new(&frame, self.managed.is_some());
+            if let Some(size) = self.windows.scene().blast_destination(id) {
+                queue.enable_backpressure(&frame, size)?;
+            }
             let dropped = queue.enqueue_charged(frame, reader, credit)?;
             self.binder
                 .watch(queue.listener, PRODUCER_DEATH | id.sequence() as u64)?;
@@ -722,7 +725,28 @@ impl SurfaceFlinger<'_> {
         {
             let mut r = Reader::with_objects(call.parcel, call.objects);
             r.interface(LEGACY).map_err(|_| -1)?;
-            let (listener, buffer) = scene_wire::drawing::eviction(&mut r).map_err(|_| -1)?;
+            use scene_wire::drawing::Control;
+            let (listener, buffer) = match scene_wire::drawing::control(&mut r).map_err(|err| {
+                eprintln!(
+                    "surfaceflinger: rejected producer control at {} {err:?}",
+                    r.position()
+                );
+                -1
+            })? {
+                Control::Evict(listener, buffer) => (listener, buffer),
+                Control::Configure(id, size) => {
+                    if self.pending.contains_key(&id)
+                        || !self.windows.configure_blast(id, call.uid, size)
+                    {
+                        return Err(-1);
+                    }
+                    eprintln!(
+                        "surfaceflinger: BLAST layer={} destination={size:?} backpressure=true",
+                        id.sequence()
+                    );
+                    return Ok(());
+                }
+            };
             let producer = (buffer >> 32) as u32;
             let mut owners = self.cached_layers().into_iter().flatten().filter(|&id| {
                 self.windows.scene().may_submit(id, call.uid, producer)

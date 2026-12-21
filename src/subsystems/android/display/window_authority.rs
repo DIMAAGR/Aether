@@ -66,6 +66,10 @@ impl<'a> WindowAuthority<'a> {
         self.scene.latch(id, display)
     }
 
+    pub(super) fn configure_blast(&mut self, id: scene::LayerId, uid: u32, size: [i32; 2]) -> bool {
+        !self.revoked && self.scene.configure_blast(id, uid, size)
+    }
+
     pub(super) fn scene(&self) -> &scene::Scene {
         &self.scene
     }
@@ -434,6 +438,24 @@ mod tests {
                 crop: window.container,
             }),
         }
+    }
+
+    #[test]
+    fn blast_setup_grants_no_submission_rights() {
+        let mut windows = WindowAuthority::default();
+        let app = windows
+            .open_app_window("base", 1, 10009, 84, 1., display())
+            .unwrap();
+        let id = app.surface;
+        assert!(!windows.configure_blast(app.container, 10009, [480, 320]));
+        assert!(!windows.configure_blast(id, 10010, [480, 320]));
+        assert_eq!(windows.scene().blast_destination(id), None);
+        assert!(windows.configure_blast(id, 10009, [480, 320]));
+        assert!(!windows.configure_blast(id, 10009, [481, 320]));
+        assert_eq!(windows.scene().blast_destination(id), Some([480, 320]));
+        assert!(!windows.scene().may_submit(id, 10009, 85));
+        windows.retire_producer(id);
+        assert!(!windows.configure_blast(id, 10009, [480, 320]));
     }
 
     #[test]

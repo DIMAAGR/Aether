@@ -36,27 +36,45 @@ fn rect(r: &mut Reader<'_>) -> io::Result<[i32; 4]> {
     Ok([r.i32()?, r.i32()?, r.i32()?, r.i32()?])
 }
 
-// Android 15 SurfaceComposerClient::doUncacheBufferTransaction.
-// Only a single eviction, with no display, layer, input or listener changes.
-pub(in crate::subsystems::android::display) fn eviction(
-    r: &mut Reader<'_>,
-) -> io::Result<(u32, u64)> {
+const DESTINATION: u64 = 1 << 32;
+
+#[derive(Debug, PartialEq)]
+pub(in crate::subsystems::android::display) enum Control {
+    Evict(u32, u64),
+    Configure(LayerId, [i32; 2]),
+}
+
+// r1 BLASTBufferQueue::update on a new surface. Only backpressure
+// and a full destination at the origin, with no buffer or callbacks.
+fn configure(r: &mut Reader<'_>) -> io::Result<Control> {
+    let (id, what) = layer_header(r)?;
+    if what != FLAGS | DESTINATION {
+        return Err(unsupported());
+    }
+    r.take(16)?;
+    expect(r, 0x100)?; // eEnableBackpressure
+    expect(r, 0x100)?;
+    r.take(32)?;
+    let _ = drawing_fields(r)?;
+    empty(r)?; // no listeners
+    let (_, [x, y, w, h]) = frame_rects(r)?;
+    if x != 0 || y != 0 || !(1..=16384).contains(&w) || !(1..=16384).contains(&h) {
+        return Err(invalid());
+    }
+    empty(r)?; // no BufferData
+    transaction_end(r, true)?;
+    Ok(Control::Configure(id, [w, h]))
+}
+
+pub(in crate::subsystems::android::display) fn control(r: &mut Reader<'_>) -> io::Result<Control> {
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
     }
-    // Object count alone cannot distinguish a cache token and listener
-    // from a layer and apply token. A layer is never an eviction, even
-    // if its transaction also contains an uncache command.
+    // Both operations carry two objects. Only a transaction with no
+    // layer changes can be a doUncacheBufferTransaction.
     match r.i32()? {
         0 => {}
-        1 => {
-            let (id, what) = layer_header(r)?;
-            eprintln!(
-                "surfaceflinger: refused producer layer={} changes={what:#x} outside buffer submission",
-                id.sequence()
-            );
-            return Err(unsupported());
-        }
+        1 => return configure(r),
         _ => return Err(unsupported()),
     }
     empty(r)?;
@@ -78,7 +96,77 @@ pub(in crate::subsystems::android::display) fn eviction(
     if !r.is_empty() {
         return Err(invalid());
     }
-    Ok((listener, buffer))
+    Ok(Control::Evict(listener, buffer))
+}
+
+fn drawing_fields(r: &mut Reader<'_>) -> io::Result<(i32, i32)> {
+    empty(r)?;
+    empty(r)?; // relative and parent
+    r.take(16)?;
+    empty(r)?; // color, absent input window
+    blob(r)?;
+    empty(r)?;
+    empty(r)?; // identity transform
+    let dataspace = r.i32()?;
+    blob(r)?; // HDR metadata
+    blob(r)?; // damage, consumed as a full invalidation
+    let api = r.i32()?;
+    empty(r)?; // sideband
+    r.take(72)?;
+    expect(r, 1)?;
+    empty(r)?; // no metadata mutation
+    r.take(24)?;
+    Ok((dataspace, api))
+}
+
+fn frame_rects(r: &mut Reader<'_>) -> io::Result<([i32; 4], [i32; 4])> {
+    r.take(40)?;
+    empty(r)?;
+    r.take(4)?; // no auto refresh
+    empty(r)?;
+    r.take(40)?; // no blur, unchanged stretch
+    let crop = rect(r)?;
+    let destination = rect(r)?;
+    r.take(8)?;
+    expect(r, 1)?;
+    Ok((crop, destination))
+}
+
+fn transaction_end(r: &mut Reader<'_>, setup: bool) -> io::Result<()> {
+    expect(r, 1)?;
+    if blob_with_size(r)?.len() != 12 {
+        return Err(invalid());
+    }
+    expect(r, 1)?;
+    if r.nullable_local_binder()?.is_some() {
+        return Err(unsupported());
+    }
+    r.take(16)?;
+    empty(r)?; // displays
+    let flags = r.i32()?;
+    if flags & !0x20 != 0 || setup && flags != 0x20 {
+        return Err(unsupported());
+    }
+    r.handle()?; // apply token
+    empty(r)?;
+    empty(r)?;
+    if r.i64()? < 0 {
+        return Err(invalid());
+    }
+    expect(r, 1)?; // automatic timestamp
+    empty(r)?;
+    expect(r, 1)?;
+    empty(r)?;
+    r.i64()?;
+    if setup {
+        empty(r)?;
+    } else {
+        r.list(|r| r.i64())?;
+    }
+    if !r.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 pub(in crate::subsystems::android::display) fn parse(
@@ -91,7 +179,6 @@ pub(in crate::subsystems::android::display) fn parse(
     const BUFFER: u64 = 0x200000;
     const CALLBACKS: u64 = 0x20000000;
     const BUFFER_CROP: u64 = 0x2000;
-    const DESTINATION: u64 = 1 << 32;
     const ALLOWED: u64 = BUFFER
         | CALLBACKS
         | BUFFER_CROP
@@ -107,25 +194,10 @@ pub(in crate::subsystems::android::display) fn parse(
         return Err(unsupported());
     }
     r.take(56)?; // unchanged position, z, stack, flags, matrix and crop
-    empty(r)?;
-    empty(r)?; // relative and parent
-    r.take(16)?;
-    empty(r)?; // color, absent input window
-    blob(r)?;
-    empty(r)?;
-    empty(r)?; // identity transform
-    let dataspace = r.i32()?;
-    blob(r)?; // HDR metadata
-    blob(r)?; // damage, consumed as a full invalidation
-    let api = r.i32()?;
+    let (dataspace, api) = drawing_fields(r)?;
     if what & 0x4000000 != 0 && api != 2 {
         return Err(unsupported());
     }
-    empty(r)?; // sideband
-    r.take(72)?;
-    expect(r, 1)?;
-    empty(r)?; // no metadata mutation
-    r.take(24)?;
     expect(r, 1)?;
     let listener = r.handle()?;
     let callbacks = r.list(|r| {
@@ -146,15 +218,7 @@ pub(in crate::subsystems::android::display) fn parse(
     {
         return Err(invalid());
     }
-    r.take(40)?;
-    empty(r)?;
-    r.take(4)?; // no auto refresh
-    empty(r)?;
-    r.take(40)?; // no blur, unchanged stretch
-    let crop = rect(r)?;
-    let destination = rect(r)?;
-    r.take(8)?;
-    expect(r, 1)?;
+    let (crop, destination) = frame_rects(r)?;
     expect(r, 1)?; // BufferData
     expect(r, 7)?;
     let allocation = if let Some(size) = size {
@@ -220,34 +284,7 @@ pub(in crate::subsystems::android::display) fn parse(
     r.i64()?; // no barrier
     let producer_id = r.i32()?;
     r.i64()?; // dequeue timestamp
-    expect(r, 1)?;
-    if blob_with_size(r)?.len() != 12 {
-        return Err(invalid());
-    }
-    expect(r, 1)?;
-    if r.nullable_local_binder()?.is_some() {
-        return Err(unsupported());
-    }
-    r.take(16)?;
-    empty(r)?; // displays
-    if r.i32()? & !0x20 != 0 {
-        return Err(unsupported());
-    }
-    r.handle()?; // apply token
-    empty(r)?;
-    empty(r)?;
-    if r.i64()? < 0 {
-        return Err(invalid());
-    }
-    expect(r, 1)?; // automatic timestamp
-    empty(r)?;
-    expect(r, 1)?;
-    empty(r)?;
-    r.i64()?;
-    r.list(|r| r.i64())?;
-    if !r.is_empty() {
-        return Err(invalid());
-    }
+    transaction_end(r, false)?;
     Ok(Frame {
         listener,
         callbacks,
@@ -271,6 +308,58 @@ mod tests {
     use crate::android::binder::wire::Writer;
 
     #[test]
+    fn blast_setup_requires_the_whole_transaction_and_only_backpressure() {
+        let mut w = Writer::default();
+        let id = (1i64 << 32) + 2;
+        w.i32(44);
+        w.bytes.resize(44, 0);
+        w.i32(1)
+            .i32(0x7362_2a85)
+            .i32(0)
+            .i64(id)
+            .i64(id)
+            .i32(12)
+            .i32(2)
+            .i64((FLAGS | DESTINATION) as i64);
+        let mut objects = vec![48];
+        w.bytes.extend([0; 16]);
+        let flags = w.bytes.len();
+        w.i32(0x100).i32(0x100);
+        w.bytes.extend([0; 32 + 132]);
+        w.i32(1).i32(0);
+        w.bytes.extend([0; 24 + 4 + 108]);
+        let dest = w.bytes.len();
+        w.i32(0).i32(0).i32(480).i32(320).i64(0).i32(1).i32(0);
+        w.i32(1).i32(16).i64(0).i32(0).i32(1).null_binder();
+        w.bytes.extend([0; 16]);
+        w.i32(0).i32(0x20).handle(&mut objects, 4);
+        w.i32(0)
+            .i32(0)
+            .i64(30)
+            .i32(1)
+            .i32(0)
+            .i32(1)
+            .i32(0)
+            .i64(45)
+            .i32(0);
+        let parse = |bytes: &[u8]| control(&mut Reader::with_objects(bytes, &objects));
+        assert_eq!(
+            parse(&w.bytes).unwrap(),
+            Control::Configure(LayerId::from_binder(id as u64).unwrap(), [480, 320])
+        );
+        for n in 0..w.bytes.len() {
+            assert!(parse(&w.bytes[..n]).is_err());
+        }
+        for offset in [80, flags, flags + 4, dest, dest + 8] {
+            let mut invalid = w.bytes.clone();
+            invalid[offset..offset + 4].copy_from_slice(&(-1i32).to_le_bytes());
+            assert!(parse(&invalid).is_err());
+        }
+        w.i32(0);
+        assert!(parse(&w.bytes).is_err());
+    }
+
+    #[test]
     fn two_objects_do_not_imply_a_cache_eviction() {
         let mut w = Writer::default();
         let mut offsets = Vec::new();
@@ -285,8 +374,8 @@ mod tests {
             .handle(&mut offsets, 7);
         w.i64(93).i32(0).i32(0).i64(45).i32(0);
         let parse =
-            |bytes: &[u8], objects: &[u64]| eviction(&mut Reader::with_objects(bytes, objects));
-        assert_eq!(parse(&w.bytes, &offsets).unwrap(), (7, 93));
+            |bytes: &[u8], objects: &[u64]| control(&mut Reader::with_objects(bytes, objects));
+        assert_eq!(parse(&w.bytes, &offsets).unwrap(), Control::Evict(7, 93));
         for n in 0..w.bytes.len() {
             assert!(parse(&w.bytes[..n], &offsets).is_err());
         }

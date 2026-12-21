@@ -100,6 +100,7 @@ pub(super) struct Queue {
     cache: BTreeMap<u64, Cached>,
     producer: i32,
     frames: VecDeque<(Frame, Arc<File>)>,
+    backpressure: bool,
     previous: Option<(u64, i64)>,
     // The previous buffer went back to its producer when its successor was
     // latched. It stays the displayed frame for statistics and ordering.
@@ -222,6 +223,7 @@ impl Queue {
             cache: BTreeMap::new(),
             producer: frame.producer_id,
             frames: VecDeque::new(),
+            backpressure: false,
             previous: None,
             released: false,
             in_flight: None,
@@ -238,6 +240,18 @@ impl Queue {
             closing: false,
             finish_sent: false,
         }
+    }
+
+    pub(super) fn enable_backpressure(
+        &mut self,
+        frame: &Frame,
+        [w, h]: [i32; 2],
+    ) -> io::Result<()> {
+        if self.full != [w, h] || frame.destination != [0, 0, w, h] {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.backpressure = true;
+        Ok(())
     }
 
     pub(super) fn check(&self, frame: &Frame) -> io::Result<()> {
@@ -290,6 +304,11 @@ impl Queue {
     /// callbacks complete with the frame that is latched in its place. The
     /// front frame may already be offered to Metal, so it is never replaced.
     fn supersede(&mut self, frame: &mut Frame) -> Vec<Frame> {
+        // r1 SurfaceFlinger keeps auto-timestamped transactions in
+        // order when BLAST has requested backpressure on this layer.
+        if self.backpressure {
+            return Vec::new();
+        }
         let merged = self
             .frames
             .iter()
@@ -1333,6 +1352,36 @@ mod tests {
                 .enqueue(frame(7, 3), None)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn blast_preserves_order_and_credit_until_the_receipt() {
+        let file = File::open("/dev/null").unwrap();
+        let first = frame(1, 1);
+        let mut q = Queue::new(&first, true);
+        assert!(
+            q.enable_backpressure(&first, [first.width + 1, first.height])
+                .is_err()
+        );
+        assert!(!q.backpressure);
+        q.enable_backpressure(&first, [first.width, first.height])
+            .unwrap();
+        for n in 1..=3 {
+            assert!(
+                q.enqueue(frame(n, n as i64), Some(&file))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert_eq!(
+            q.check(&frame(4, 4)).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(q.charges.len(), 3);
+        for (i, (f, _)) in q.frames.iter().enumerate() {
+            assert_eq!(f.number, i as i64 + 1);
+            assert_eq!(f.callbacks, [(f.number, 0)]);
+        }
     }
 
     #[test]

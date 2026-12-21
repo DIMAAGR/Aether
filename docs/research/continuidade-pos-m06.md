@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4az · Ordem de apresentação pedida pelo produtor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Confirmar recepção de BLAST e consulta opcional antes de atribuir efeitos à mudança. Repetir os dois roteiros separados em D com tela livre e desbloqueada.
+
 20/12 · **G6.7aa · Consulta opcional de pacote**. [Evidência](../../tasks/evidencias/169/pacotes-g6.md). A consulta de pacote é independente do menu e da troca de Activity. Verificar flags em D. Investigar a combinação de flags e destino do BLAST antes do primeiro buffer.
 
 20/12 · [Build 86](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.9. Etapa C, 66/86. Investigar a consulta de pacote da Calculator e os serviços por operação. Menu e troca de Activity seguem separados para D.

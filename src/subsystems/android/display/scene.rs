@@ -172,6 +172,7 @@ struct Layer {
     flags: u32,
     handle_alive: bool,
     producer_retired: bool,
+    blast_destination: Option<[i32; 2]>,
     placement: Placement,
 }
 
@@ -327,6 +328,30 @@ impl Scene {
         }
     }
 
+    // A one-way Binder transaction has no caller PID. The live layer
+    // handle and UID authorize setup only. Submission still needs the
+    // allocator-backed producer PID and a matching first destination.
+    pub(super) fn configure_blast(&mut self, id: LayerId, uid: u32, size: [i32; 2]) -> bool {
+        let Some(layer) = self.layers.get_mut(&id) else {
+            return false;
+        };
+        if layer.owner != super::window_authority::AUTHORITY
+            || !layer.handle_alive
+            || layer.producer_retired
+            || layer.flags & TYPE_MASK != BUFFER_STATE
+            || layer.metadata.get(&1).map(Vec::as_slice) != Some(&uid.to_le_bytes())
+            || layer.blast_destination.is_some_and(|old| old != size)
+        {
+            return false;
+        }
+        layer.blast_destination = Some(size);
+        true
+    }
+
+    pub(super) fn blast_destination(&self, id: LayerId) -> Option<[i32; 2]> {
+        self.layers.get(&id)?.blast_destination
+    }
+
     pub(super) fn may_submit(&self, id: LayerId, uid: u32, pid: u32) -> bool {
         self.producer_layer(id, uid, pid)
             .is_some_and(|layer| !layer.producer_retired)
@@ -383,6 +408,7 @@ impl Scene {
                 flags,
                 handle_alive: true,
                 producer_retired: false,
+                blast_destination: None,
                 placement: Placement {
                     priority: -1,
                     category: (0, false),
