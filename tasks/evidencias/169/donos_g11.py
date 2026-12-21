@@ -171,6 +171,8 @@ def check_bench(session, plan, cli_pid, app_pid, build):
             required.add("vibrator_manager")
         if build >= 90:
             required.add("clipboard")
+        if build >= 98:
+            required.add("notification")
         declared = set(plan["facade_offers"])
         if (not required <= declared <= required | optional
                 or len(declared) != len(plan["facade_offers"])):

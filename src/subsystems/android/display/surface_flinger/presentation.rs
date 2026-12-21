@@ -636,6 +636,23 @@ fn stats(
     Some(Parcel::new(w.bytes, offsets))
 }
 
+// CPU Canvas RGBA is premultiplied. Over the hosted display's black
+// wallpaper the output RGB is exactly the stored RGB. This does not apply
+// to translucent windows over another app or to modal surfaces.
+fn base_format(format: i32, flags: Option<i32>) -> bool {
+    const FLAG_SHOW_WALLPAPER: i32 = 0x0010_0000;
+    format == 2 || (format == 1 && flags.is_some_and(|v| v & FLAG_SHOW_WALLPAPER != 0))
+}
+
+#[test]
+fn rgba_base_requires_the_wallpaper_contract() {
+    assert!(base_format(2, None));
+    assert!(!base_format(1, None));
+    assert!(!base_format(1, Some(0)));
+    assert!(!base_format(3, Some(0x0010_0000)));
+    assert!(base_format(1, Some(0x0010_0100)));
+}
+
 impl SurfaceFlinger<'_> {
     fn release_retired_dialog(&mut self, id: scene::LayerId) -> io::Result<()> {
         if self.windows.scene().owner(id).is_none() {
@@ -983,7 +1000,15 @@ impl SurfaceFlinger<'_> {
             || !(1..=i32::from(u16::MAX)).contains(&frame.height)
             || frame.buffer >> 32 != u64::from(producer)
             || (size != queue.displayed && Some(size) != queue.requested)
-            || frame.format != 2
+            || !base_format(
+                frame.format,
+                window
+                    .sink
+                    .endpoint
+                    .channel()
+                    .filter(|c| !c.panel && c.dialog.is_none() && c.managed_popup.is_none())
+                    .map(|c| c.flags),
+            )
             || frame.stride != (frame.width + 3) & !3
             || frame.dataspace != 0
             || frame.crop != [0; 4]

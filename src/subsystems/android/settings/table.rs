@@ -182,7 +182,7 @@ fn settings_only_remove_incompatible_facades() {
             .collect::<Vec<_>>()
     };
     let all = names(&empty, &empty, false);
-    assert_eq!(all.len(), 10);
+    assert_eq!(all.len(), 11);
     let proxy = store(&[("global_http_proxy_host", Some("local"))]);
     let custom = store(&[
         ("accessibility_interactive_ui_timeout_ms", Some("100")),
@@ -199,7 +199,8 @@ fn settings_only_remove_incompatible_facades() {
             "input",
             "content",
             "vibrator_manager",
-            "clipboard"
+            "clipboard",
+            "notification"
         ]
     );
     assert_eq!(
@@ -211,7 +212,8 @@ fn settings_only_remove_incompatible_facades() {
             "input",
             "content",
             "vibrator_manager",
-            "clipboard"
+            "clipboard",
+            "notification"
         ]
     );
 }

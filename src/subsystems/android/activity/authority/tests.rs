@@ -192,6 +192,7 @@ fn start(conversation: &[Captured]) -> Start {
         packages: Some(crate::android::package::authority::captured_packages()),
         permissions,
         display: None,
+        actions: None,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -2464,4 +2465,57 @@ fn a_visit_waits_for_stop_and_resumes_the_live_instance_without_relaunching_it()
         assert!(matches!(owner.handoff, handoff::Handoff::Initial));
         assert_eq!(owner.state, State::Resumed);
     }
+}
+
+#[test]
+fn web_view_requires_the_active_token_and_never_pushes_a_private_activity() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    owner.window_drawn = true;
+    let package = owner.start.bind.package_name.clone();
+    let token = handoff::NEXT;
+    owner.handoff = handoff::Handoff::Visiting {
+        parent: ACTIVITY_TOKEN,
+        child: token,
+        launch: Box::new(owner.start.launch.clone()),
+        phase: handoff::Visit::Stopped,
+    };
+    let mut send = |caller, target, flags, appended| {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.handle(&mut offsets, THREAD);
+        w.string(&package).i32(-1).i32(1);
+        w.string8(Some("android.intent.action.VIEW"));
+        w.i32(1);
+        w.string8(Some("https://example.org/path"));
+        w.i32(-1).i32(-1).i32(flags).i32(0).i32(-1).i32(-1);
+        w.i32(0).i32(0).i32(0).i32(0).i32(-2).i32(-1).i32(0);
+        w.i32(-1);
+        push_binder(&mut w, &mut offsets, target);
+        w.i32(-1).i32(-1).i32(0).i32(0).i32(0);
+        if appended {
+            w.i32(1);
+        }
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: caller,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &offsets,
+        };
+        owner.start_activity(&call, &mut Reader::with_objects(call.parcel, call.objects))
+    };
+    assert!(send(PID + 1, token, 0, false).is_err());
+    assert!(send(PID, ACTIVITY_TOKEN, 0, false).is_err());
+    assert!(send(PID, token, 1, false).is_err());
+    assert!(send(PID, token, 0, true).is_err());
+    assert_eq!(send(PID, token, 0, false).ok(), Some(-91));
+    assert_eq!(send(PID, token, 0x1000_0000, false).ok(), Some(-91));
+    assert_eq!(owner.handoff.node(), token);
+    assert_eq!(owner.state, State::Resumed);
+    assert!(recorder.sent.borrow().is_empty());
 }

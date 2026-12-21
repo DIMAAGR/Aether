@@ -182,6 +182,18 @@ class OwnerTests(unittest.TestCase):
                 log.write_text(altered)
                 with self.assertRaisesRegex(ValueError, "clipboard"):
                     check_bench(session, clipboard_plan, 8, 9, 90)
+            text_plan = dict(clipboard_plan, facade_offers=clipboard_plan["facade_offers"] + ["notification"])
+            text_offer = "binder-offer us=1 pid=8 name=notification\n"
+            before = records + new_offer + clipboard_offer
+            log.write_text(before + text_offer)
+            check_bench(session, text_plan, 8, 9, 98)
+            for old, version in ((clipboard_plan, 98), (text_plan, 97)):
+                with self.assertRaisesRegex(ValueError, "unexpected direct facade profile"):
+                    check_bench(session, old, 8, 9, version)
+            for altered in (before, before + text_offer.replace("pid=8", "pid=7")):
+                log.write_text(altered)
+                with self.assertRaisesRegex(ValueError, "notification"):
+                    check_bench(session, text_plan, 8, 9, 98)
             log.write_text(records)
             for name in ("tethering", "reboot_readiness", "netstats"):
                 offer = f"binder-offer us=1 pid=8 name={name}\n"

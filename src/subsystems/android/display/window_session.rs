@@ -77,8 +77,8 @@ const VISIBLE: i32 = 0;
 // hardware accelerated window.
 const TRANSLUCENT: i32 = -3;
 const PER_USER_RANGE: u32 = 100_000;
-/// One base per Activity, with at most one retained caller per process.
-const MAX_WINDOWS: usize = 8;
+/// Global session budget for foreground, retained bases and dialogs.
+pub(crate) const MAX_WINDOWS: usize = 8;
 
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
@@ -428,7 +428,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
         Ok(())
     }
 
-    /// One retained caller. No channel or layer is rebound to a new token.
+    /// Base windows are appended in launch order and removed without swapping.
+    /// Never rebind a channel or a layer to another token.
     pub(super) fn switch_activity(
         &mut self,
         previous: u32,
@@ -448,22 +449,25 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let mut owned = self
             .windows
             .iter_mut()
+            .rev()
             .filter(|w| (w.pid, w.uid) == (process.pid, process.uid));
-        let first = owned.next().ok_or(ResourceBusy)?;
-        let (source, target) = if returning {
-            let top = owned.next().ok_or(ResourceBusy)?;
-            if first.background != Some(next)
-                || first.session != top.session
-                || first.connection.broken()
+        let source = owned.next().ok_or(ResourceBusy)?;
+        let target = if returning {
+            let parent = owned.next().ok_or(ResourceBusy)?;
+            if parent.background != Some(next)
+                || parent.session != source.session
+                || parent.connection.broken()
+                || parent.dialog.is_some()
             {
                 return Err(PermissionDenied.into());
             }
-            (top, Some(first))
+            Some(parent)
         } else {
-            (first, None)
+            None
         };
         let layer = source.app.surface;
-        if owned.next().is_some()
+        if owned
+            .any(|w| w.background.is_none() || w.dialog.is_some() || w.session != source.session)
             || source.background.is_some()
             || !source.shown
             || source.dialog.is_some()

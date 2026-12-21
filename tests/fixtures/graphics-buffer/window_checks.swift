@@ -51,6 +51,18 @@ struct WindowChecks {
 
     @MainActor
     static func main() throws {
+        for scheme in ["https", "http"] {
+            let text = scheme + "://example.org/path?a=b#part"
+            precondition(WebHandoff.destination(text)?.absoluteString == text)
+        }
+        for text in ["file:///tmp", "data:text/plain,test", "custom://example.org",
+                     "https://user:password@example.org", "https://example.org:443",
+                     "https://example.org%40other.org", "https://bad host.org",
+                     "http://localhost", "http://127.0.0.1", "http://[::1]",
+                     "https://example.local", "https://example.org" + String(repeating: "a", count: 4096)] {
+            precondition(WebHandoff.destination(text) == nil)
+        }
+
         if CommandLine.arguments.dropFirst().first == "--composition" {
             try composition()
             return

@@ -18,6 +18,7 @@ pub(crate) mod window_manager;
 pub(crate) mod window_parcels;
 mod window_session;
 pub(crate) use surface_flinger::serve;
+pub(crate) use window_session::MAX_WINDOWS;
 
 use std::{
     fs::File,

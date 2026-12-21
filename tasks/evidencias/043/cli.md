@@ -1,5 +1,9 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 98
+
+21/12/2026 · 0.12.0+98, MINOR. CLI e dashboard. QuickCore ganha navegação aninhada, avisos nativos e ações web sob gesto. Medição inalterada.
+
 ## Build 97
 
 21/12/2026 · 0.11.1+97, PATCH. CLI e dashboard. [G11.18](../169/hibrido-g11.md#g1118--descritores-do-worker-art-sob-launchd-2112) ajusta o limite local de descritores nos processos ART e observa a morte do servidor durante a espera das ofertas. Sem alteração no formato de medição.

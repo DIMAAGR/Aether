@@ -17,6 +17,7 @@ fn title(app: AdmittedApp) -> String {
 
 fn command(
     frames: UnixStream,
+    actions: std::os::unix::net::UnixDatagram,
     pid: u32,
     app: AdmittedApp,
     hold: Window<'_>,
@@ -53,6 +54,8 @@ fn command(
     let mut cmd = Command::new(binary);
     cmd.env_clear().stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut cmd, frames);
+    let actions_fd = process::inherit_private_fd(&mut cmd, actions.into());
+    cmd.env("AETHER_WINDOW_ACTIONS_FD", actions_fd.to_string());
     cmd.arg(pid.to_string())
         .arg(title(app))
         .arg(hold.argument());
@@ -165,7 +168,7 @@ fn observe(
 }
 
 pub(in super::super::super) fn show(
-    launch: app_worker::DirectLaunch<'_>,
+    mut launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
     hold: Window<'_>,
 ) -> io::Result<()> {
@@ -174,6 +177,8 @@ pub(in super::super::super) fn show(
     let timeout = session.drain_timeout;
     #[cfg(feature = "counter-audit")]
     let evidence = session.trace.then_some(logs);
+    let (actions, window_actions) = crate::platforms::window_actions::WindowActions::pair()?;
+    launch.actions = Some(actions);
     let (frames, endpoint) = UnixStream::pair()?;
     let (events, control) = UnixStream::pair()?;
     std::thread::scope(|scope| {
@@ -187,6 +192,7 @@ pub(in super::super::super) fn show(
                     let mut view = app_worker::start_service(
                         command(
                             frames,
+                            window_actions,
                             pid,
                             app,
                             hold,

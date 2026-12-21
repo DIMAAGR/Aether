@@ -1325,3 +1325,206 @@ fn android_reference_ui_mode_callback_matches_translated_wire_codec() {
     // callback descriptor and float have exactly the same wire layout.
     assert_eq!(&encoded.bytes[8..], &callback[8..]);
 }
+
+fn enqueue(
+    package: &str,
+    token: u32,
+    callback: Option<u32>,
+    duration: i32,
+    display: i32,
+) -> Parcel {
+    let mut w = Writer::default();
+    let mut offsets = vec![];
+    w.interface(toast::DESCRIPTOR).string(package);
+    w.handle(&mut offsets, token);
+    w.i32(1)
+        .i32(1)
+        .string8(Some("Ação"))
+        .i32(duration)
+        .i32(1)
+        .i32(display);
+    match callback {
+        Some(h) => w.handle(&mut offsets, h),
+        None => w.null_binder(),
+    }
+    Parcel::new(w.bytes, offsets)
+}
+
+fn toast_call(data: &Parcel) -> Call<'_> {
+    call(
+        NOTIFICATION_NODE,
+        toast::ENQUEUE,
+        UID,
+        &data.bytes,
+        &data.offsets,
+    )
+}
+
+#[test]
+fn toast_callbacks_follow_receipts_and_expire_without_polling() {
+    use std::time::{Duration, Instant};
+    for (duration, delay) in [(0, 2000), (1, 3500)] {
+        let app = Recorder::default();
+        let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+        let data = enqueue(PACKAGE, 31, Some(32), duration, 0);
+        let before = Instant::now();
+        let reply = owner.answer_with_toast(PACKAGE, None, &toast_call(&data), |action| {
+            assert!(matches!(action, ToastAction::Show("Ação", long) if long == (duration == 1)));
+            Ok(true)
+        });
+        assert_eq!(reply.bytes, [0, 0, 0, 0, 1, 0, 0, 0]);
+        let after = Instant::now();
+        let expiry = owner
+            .toast_deadline(before, || unreachable!())
+            .unwrap()
+            .unwrap();
+        assert!(expiry >= before + Duration::from_millis(delay));
+        assert!(expiry <= after + Duration::from_millis(delay));
+        assert_eq!(*app.watched.borrow(), [31, 32]);
+        assert_eq!(app.sent.borrow().len(), 1);
+        assert!(app.forgotten.borrow().is_empty());
+        assert_eq!(
+            owner
+                .answer_with_toast(PACKAGE, None, &toast_call(&data), |_| unreachable!())
+                .bytes,
+            [0; 8]
+        );
+        assert!(owner.toast_deadline(expiry, || Ok(true)).unwrap().is_none());
+        assert!(
+            owner
+                .toast_deadline(expiry, || unreachable!())
+                .unwrap()
+                .is_none()
+        );
+        let mut callback = Writer::default();
+        callback.interface("android.app.ITransientNotificationCallback");
+        let sent = app.sent.borrow();
+        assert_eq!(sent.len(), 2);
+        for (index, (handle, code, parcel)) in sent.iter().enumerate() {
+            assert_eq!((*handle, *code), (32, index as u32 + 1));
+            assert_eq!(parcel.bytes, callback.bytes);
+            assert!(parcel.offsets.is_empty());
+        }
+        owner.release().unwrap();
+        assert_eq!(*app.forgotten.borrow(), [(31, false), (32, false)]);
+    }
+}
+
+#[test]
+fn refused_or_dead_toast_never_reports_a_false_receipt() {
+    for refused in [true, false] {
+        let app = Recorder::default();
+        let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+        let data = enqueue(PACKAGE, 31, Some(32), 0, 0);
+        let reply = owner.answer_with_toast(PACKAGE, None, &toast_call(&data), |_| Ok(!refused));
+        if refused {
+            assert_eq!(reply.bytes, [0; 8]);
+            assert!(app.sent.borrow().is_empty());
+            assert_eq!(*app.forgotten.borrow(), [(31, false), (32, false)]);
+        } else {
+            owner.died(32);
+            assert!(
+                owner
+                    .toast_deadline(std::time::Instant::now(), || Ok(true))
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(app.sent.borrow().len(), 1);
+            assert_eq!(*app.forgotten.borrow(), [(32, true), (31, false)]);
+        }
+        owner.release().unwrap();
+        assert_eq!(app.forgotten.borrow().len(), 2);
+    }
+}
+
+#[test]
+fn toast_cancel_requires_the_active_token() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let data = enqueue(PACKAGE, 31, None, 0, 0);
+    let reply = owner.answer_with_toast(PACKAGE, None, &toast_call(&data), |_| Ok(true));
+    assert_eq!(reply.bytes, [0, 0, 0, 0, 1, 0, 0, 0]);
+    let mut count = 0;
+    for (token, expected) in [(30, 0), (31, 1), (31, 1)] {
+        let mut w = Writer::default();
+        let mut offsets = vec![];
+        w.interface(toast::DESCRIPTOR).string(PACKAGE);
+        w.handle(&mut offsets, token);
+        let query = call(NOTIFICATION_NODE, toast::CANCEL, UID, &w.bytes, &offsets);
+        let reply = owner.answer_with_toast(PACKAGE, None, &query, |action| {
+            assert!(matches!(action, ToastAction::Hide));
+            count += 1;
+            Ok(true)
+        });
+        assert_eq!(reply.bytes, [0; 4]);
+        assert_eq!(count, expected);
+    }
+    assert_eq!(*app.forgotten.borrow(), [(31, false)]);
+    assert!(app.sent.borrow().is_empty());
+}
+
+#[test]
+fn malformed_toasts_and_other_session_identities_never_reach_the_window() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut trailing = enqueue(PACKAGE, 31, None, 0, 0);
+    trailing.bytes.push(0);
+    let mut forwarded = enqueue(PACKAGE, 31, Some(32), 0, 0);
+    forwarded.offsets.pop();
+    let mut extra = enqueue(PACKAGE, 31, Some(32), 0, 0);
+    extra.offsets.push(0);
+    for bad in [
+        trailing,
+        forwarded,
+        extra,
+        enqueue(PACKAGE, 0, None, 0, 0),
+        enqueue(PACKAGE, 31, Some(31), 0, 0),
+        enqueue(PACKAGE, 31, None, 2, 0),
+    ] {
+        let reply = owner.answer_with_toast(PACKAGE, None, &toast_call(&bad), |_| unreachable!());
+        assert_eq!(exception(&reply), EX_BAD_PARCELABLE);
+    }
+    let target = enqueue(PACKAGE, 31, None, 0, 1);
+    assert_eq!(
+        owner
+            .answer_with_toast(PACKAGE, None, &toast_call(&target), |_| unreachable!())
+            .bytes,
+        [0; 8]
+    );
+    let foreign = enqueue("another.app", 31, None, 0, 0);
+    for query in [
+        toast_call(&foreign),
+        Call {
+            security_context: b"",
+            ..toast_call(&target)
+        },
+    ] {
+        let reply = owner.answer_with_toast(PACKAGE, None, &query, |_| unreachable!());
+        assert_eq!(exception(&reply), EX_SECURITY);
+    }
+    assert!(app.watched.borrow().is_empty());
+    assert_eq!(owner.reply_flags(NOTIFICATION_NODE, 4), STATUS_CODE);
+}
+
+#[test]
+fn toast_releases_the_two_exported_objects_on_drain_or_lost_receipt() {
+    for drain in [true, false] {
+        let app = Recorder::default();
+        let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+        let data = enqueue(PACKAGE, 31, Some(32), 0, 0);
+        let reply = owner.answer_with_toast(PACKAGE, None, &toast_call(&data), |_| Ok(true));
+        assert_eq!(reply.bytes, [0, 0, 0, 0, 1, 0, 0, 0]);
+        if !drain {
+            let expiry = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            assert!(
+                owner
+                    .toast_deadline(expiry, || Ok(false))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        owner.release().unwrap();
+        assert_eq!(app.sent.borrow().len(), 1);
+        assert_eq!(*app.forgotten.borrow(), [(31, false), (32, false)]);
+    }
+}

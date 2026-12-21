@@ -4,6 +4,7 @@ use crate::android::package::parcel_info::{ActivityInfo, ComponentInfo};
 
 use crate::android::package::manifest::EXPORTED;
 const PARENT_ACTIVITY: AndroidAttr = attr("parentActivityName", 0x0101_03a7);
+const SCREEN_ORIENTATION: AndroidAttr = attr("screenOrientation", 0x0101_001e);
 const CONFIG_CHANGES: AndroidAttr = attr("configChanges", 0x0101_001f);
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
 
@@ -148,6 +149,8 @@ fn project(
                     LABEL,
                     CONFIG_CHANGES,
                     PARENT_ACTIVITY,
+                    THEME,
+                    SCREEN_ORIENTATION,
                 ],
             )?;
             if entry.is_alias
@@ -161,6 +164,10 @@ fn project(
         Some(class) if class != name => (class, None, 0, element.bool(false, EXPORTED)?, element),
         _ => (name, target_activity, icon, true, element),
     };
+    let screen_orientation = element.int(-1, SCREEN_ORIENTATION)?;
+    if !(-1..=14).contains(&screen_orientation) {
+        return Err(invalid("screenOrientation"));
+    }
     let document_launch_mode = element.int(0, DOCUMENT_MODE)?;
     if !(0..=3).contains(&document_launch_mode) {
         return Err(invalid("documentLaunchMode"));
@@ -212,7 +219,7 @@ fn project(
         task_affinity: app.task_affinity.clone(),
         flags,
         private_flags: 1 << 1, // PRIVATE_FLAG_HOME_TRANSITION_SOUND
-        screen_orientation: -1,
+        screen_orientation,
         parent_activity_name: class_name(&manifest.package, element.string(PARENT_ACTIVITY)?),
         config_changes: element.int(0, CONFIG_CHANGES)? | 1 | 2, // CONFIG_MCC | CONFIG_MNC
         ui_options: app.ui_options,

@@ -30,26 +30,36 @@ use std::{
 fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::io::Result<bool> {
     use crate::platforms::fd_events::{Interest, poll};
     use std::io::ErrorKind;
-    let (fd, disconnect, extra, deadline) = match host {
-        HostEvent::Readable(fd) => (fd, false, [None; 4], None),
-        HostEvent::Disconnect(fd) => (fd, true, [None; 4], None),
-        HostEvent::DisconnectUntil(fd, limit) => (fd, true, [None; 4], Some(limit)),
+    const SLOTS: usize = 1 + crate::android::display::MAX_WINDOWS;
+    let mut extra = [None; SLOTS];
+    let (fd, disconnect, deadline) = match host {
+        HostEvent::Readable(fd) => (fd, false, None),
+        HostEvent::Disconnect(fd) => (fd, true, None),
+        HostEvent::DisconnectUntil(fd, limit) => (fd, true, Some(limit)),
         HostEvent::Display {
             display,
             preview,
-            input: [base, second, third],
+            input,
             deadline,
-        } => (display, true, [preview, base, second, third], deadline),
+        } => {
+            extra[0] = preview;
+            extra[1..].copy_from_slice(&input);
+            (display, true, deadline)
+        }
         HostEvent::Activity {
             display,
             finish,
             storage,
             deadline,
-        } => (display, true, [Some(finish), storage, None, None], deadline),
+        } => {
+            extra[0] = Some(finish);
+            extra[1] = storage;
+            (display, true, deadline)
+        }
     };
-    // Only live endpoints enter poll. Activity storage retains slot 3,
-    // so revocation keeps priority over concurrent finish and Binder.
-    let mut fds = [signal, fd, fd, fd, fd, fd];
+    // Only live endpoints enter poll. Activity storage retains slot 3.
+    let mut fds = [fd; SLOTS + 2];
+    fds[0] = signal;
     let mut count = 2;
     for descriptor in extra.into_iter().flatten() {
         fds[count] = descriptor;
@@ -124,7 +134,11 @@ fn native_event_and_broker_close_remain_observable_together() {
                 HostEvent::Display {
                     display: display.as_fd(),
                     preview,
-                    input: [Some(response.as_fd()), None, None],
+                    input: std::array::from_fn(|i| if i == 0 {
+                        Some(response.as_fd())
+                    } else {
+                        None
+                    }),
                     deadline: None
                 }
             )
@@ -143,7 +157,12 @@ fn native_event_and_broker_close_remain_observable_together() {
                     HostEvent::Display {
                         display: display.as_fd(),
                         preview,
-                        input: [base, None, Some(response.as_fd())],
+                        input: std::array::from_fn(|i| match i {
+                            0 => base,
+                            n if n + 1 == crate::android::display::MAX_WINDOWS =>
+                                Some(response.as_fd()),
+                            _ => None,
+                        }),
                         deadline: None
                     }
                 )
@@ -157,7 +176,7 @@ fn native_event_and_broker_close_remain_observable_together() {
             HostEvent::Display {
                 display: display.as_fd(),
                 preview: None,
-                input: [Some(quiet.as_fd()), None, None],
+                input: std::array::from_fn(|i| if i == 0 { Some(quiet.as_fd()) } else { None }),
                 deadline: None
             }
         )
@@ -998,8 +1017,10 @@ impl Authority {
             ACTIVITY_MANAGER_NODE, PUBLISH_CONTENT_PROVIDERS,
         };
         if matches!(target.principal, FixturePrincipal::HostedActivity(_))
-            && node.binder == ACTIVITY_MANAGER_NODE
-            && code == PUBLISH_CONTENT_PROVIDERS
+            // Notification tokens and callbacks must originate at the
+            // calling endpoint, before transfer turns both into handles.
+            && ((node.binder == ACTIVITY_MANAGER_NODE && code == PUBLISH_CONTENT_PROVIDERS)
+                || node.binder == crate::android::facades::NOTIFICATION_NODE)
             && !parcel.exports_only_local_binders()
         {
             return Err(ErrorKind::PermissionDenied.into());

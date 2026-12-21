@@ -1021,6 +1021,12 @@ mod tests {
                 foreign.uid += 1;
                 assert!(owner.own_activity(&foreign, class).is_err());
             }
+            let widget = owner
+                .own_activity(app, "org.fossify.math.activities.WidgetConfigureActivity")
+                .unwrap();
+            assert_eq!(widget.theme, 0x7f120221);
+            assert_eq!(widget.screen_orientation, 1);
+            assert!(widget.component.exported);
             let launcher = owner.packages[0]
                 .manifest
                 .launcher_activity

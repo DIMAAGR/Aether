@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **C, build 98**. [G12.4bn](../../tasks/evidencias/169/vinculo-g12.md). Doze voltas duplas com 15, widget aberto, aviso nativo e resolução do GitHub no Mac. Falta entrega externa manual, Idioma por aplicativo, controles internos e equivalência. Ligar o parser de localeConfig à autoridade e repetir Clippy com keystore. Preservar o bloqueio de abertura externa na automação.
+
 21/12 · **G12.4 e G10.3**. [Navegação 3/3 e GitHub 0/2](../../tasks/evidencias/169/vinculo-g12.md#g124--calculator-navegação-e-github-2112). Confirmados VIEW com StringUri recusado por vaga privada e NPE em Toast.show. Próximos contratos independentes são resolução de abertura externa sob autorização e INotificationManager.enqueueTextToast sob demanda. Não confundir o binário de auditoria com o release 97. [Prompt portátil](prompt-continuacao.md).
 
 21/12 · **AET-169 C, após o bench**. [Resultado](../../tasks/evidencias/043/cli.md#comparação-intercalada-da-calculator-no-quickcore). Dez aberturas válidas, +7,4% na mediana sob Warning, repetir sob Normal. Diagnósticos de URI e callbacks testados localmente após o release 97. Próxima coleta com build de auditoria atualizado, sem concorrer com digitação. Separar consulta de resolução, startActivity e ação interna ao clicar GitHub. Em S registrar campo de completion que recusou a transação. [Prompt portátil](prompt-continuacao.md).

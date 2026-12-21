@@ -1,5 +1,5 @@
 //! An initial, finishing handoff or a private, same-process visit
-//! with one retained caller. No Activity token is recycled.
+//! with a bounded stack of stopped callers. No Activity token is recycled.
 use super::*;
 
 pub(super) const NEXT: u64 = MOUNT_NODE + 1;
@@ -64,12 +64,17 @@ fn denied() -> Refusal {
     Refusal::Exception(EX_SECURITY, "invalid Activity handoff".into())
 }
 
+enum Destination {
+    Private(Box<LaunchActivity>),
+    Web(String),
+}
+
 impl<A: App> ActivityAuthority<'_, A> {
     pub(super) fn start_activity(
         &mut self,
         call: &Call<'_>,
         request: &mut Reader<'_>,
-    ) -> Result<(), Refusal> {
+    ) -> Result<i32, Refusal> {
         if !self.session_client(call)
             || !FixturePrincipal::matches_visual_context(call.security_context)
         {
@@ -78,47 +83,71 @@ impl<A: App> ActivityAuthority<'_, A> {
         if self.state != State::Resumed {
             return Err(out_of_order(self.state));
         }
+        const START_ABORTED: i32 = 102;
         if self.window_drawn {
-            if self.start.packages.is_none()
-                || !matches!(self.handoff, Handoff::Initial | Handoff::Complete)
-            {
-                // Classify a refused request without retaining its data or
-                // changing the reply, lifecycle or authorization decision.
-                #[cfg(feature = "counter-audit")]
-                if self.launch_caller(request).is_ok()
-                    && let Ok(Some(action)) = request.string8()
-                    && action == "android.intent.action.VIEW"
-                    && let Ok(tag @ 1..=3) = request.i32()
-                {
-                    eprintln!("activity-authority: refused ACTION_VIEW uri_tag={tag}");
-                }
-                return Err(unanswered("no available private Activity slot"));
+            if !matches!(
+                self.handoff,
+                Handoff::Initial
+                    | Handoff::Complete
+                    | Handoff::Visiting {
+                        phase: Visit::Stopped,
+                        ..
+                    }
+            ) {
+                return Err(unanswered("Activity transition in progress"));
             }
-            let launch = self.private_launch(call, request)?;
+        } else if !matches!(self.handoff, Handoff::Initial) {
+            return Err(unanswered("initial Activity handoff already consumed"));
+        }
+        let launch = match self.destination(call, request)? {
+            Destination::Private(launch) => launch,
+            Destination::Web(url) => {
+                const START_INTENT_NOT_RESOLVED: i32 = -91;
+                let Some(actions) = &self.start.actions else {
+                    return Ok(START_INTENT_NOT_RESOLVED);
+                };
+                // No pause, push, or token allocation for a host handoff.
+                return Ok(match actions.open_web(&url) {
+                    Ok(true) => 0,
+                    Ok(false) => START_ABORTED,
+                    Err(_) => START_INTENT_NOT_RESOLVED,
+                });
+            }
+        };
+        if self.window_drawn {
+            if self.start.packages.is_none() {
+                return Err(unanswered("no private Activity catalog"));
+            }
+            // Each ancestor retains a base window, as do the current
+            // Activity and its immediate parent. Never pause past the budget.
+            if matches!(self.handoff, Handoff::Visiting { .. })
+                && self.ancestors.len() + 2 >= crate::android::display::MAX_WINDOWS
+            {
+                return Ok(START_ABORTED);
+            }
             let parent = self.handoff.node();
             let child = self.next_token;
             if child > FIRST_FACADE_NODE - 4 {
                 return Err(unanswered("Activity tokens exhausted"));
             }
             self.pause(false)?;
+            if let Handoff::Visiting { parent, launch, .. } = std::mem::take(&mut self.handoff) {
+                self.ancestors.push((parent, launch));
+            }
             self.next_token += 4;
             self.handoff = Handoff::Pushing {
                 parent,
                 child,
                 launch,
             };
-            return Ok(());
+            return Ok(0);
         }
-        if !matches!(self.handoff, Handoff::Initial) {
-            return Err(unanswered("initial Activity handoff already consumed"));
-        }
-        let launch = self.private_launch(call, request)?;
         self.pause(false)?;
         self.handoff = Handoff::Requested {
             launch,
             finishing: false,
         };
-        Ok(())
+        Ok(0)
     }
 
     fn launch_caller(&self, request: &mut Reader<'_>) -> Result<u64, Refusal> {
@@ -136,32 +165,46 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     // Resolve the private component against the live caller. No lifecycle
     // or window state changes until the transition itself is admitted.
+    #[cfg(test)]
     pub(super) fn private_launch(
         &self,
         call: &Call<'_>,
         request: &mut Reader<'_>,
     ) -> Result<Box<LaunchActivity>, Refusal> {
+        match self.destination(call, request)? {
+            Destination::Private(launch) => Ok(launch),
+            Destination::Web(_) => Err(denied()),
+        }
+    }
+
+    fn destination(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<Destination, Refusal> {
         let caller = self.launch_caller(request)?;
         let bind = &self.start.bind;
-        let mut intent = if self.window_drawn {
-            Intent::read_private(request)
+        let (mut intent, data) = if self.window_drawn {
+            Intent::read_activity(request).map_err(malformed)?
         } else {
-            Intent::read(request)
+            (Intent::read(request).map_err(malformed)?, None)
+        };
+        #[cfg(feature = "counter-audit")]
+        if data.is_some() {
+            eprintln!(
+                "activity-authority: VIEW flags={:#x} extended={} type={} id={} package={} component={} categories={} user={} objects={}",
+                intent.flags,
+                intent.extended_flags,
+                intent.mime_type.is_some(),
+                intent.identifier.is_some(),
+                intent.package.is_some(),
+                intent.component.is_some(),
+                intent.categories.len(),
+                intent.content_user_hint,
+                call.objects.len()
+            );
         }
-        .map_err(malformed)?;
-        let extras = intent.extras.take();
-        let (package, class) = intent.component.take().ok_or_else(denied)?;
-        let first = &self.start.launch;
-        if package != bind.package_name
-            || first.info.component.item.name.as_ref() == Some(&class)
-            || first.info.target_activity.as_ref() == Some(&class)
-            || intent
-                != (Intent {
-                    content_user_hint: -2,
-                    ..Default::default()
-                })
-            || request.nullable_string().map_err(malformed)?.is_some()
-        {
+        if request.nullable_string().map_err(malformed)?.is_some() {
             return Err(denied());
         }
         let result_to = request.position();
@@ -176,6 +219,36 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(denied());
         }
         finish(request)?;
+        if let Some(url) = data {
+            // FLAG_ACTIVITY_NEW_TASK is valid on an external VIEW. It
+            // never changes the hosted task or grants access to URI data.
+            const NEW_TASK: i32 = 0x1000_0000;
+            intent.flags &= !NEW_TASK;
+            if intent
+                != (Intent {
+                    action: Some("android.intent.action.VIEW".into()),
+                    content_user_hint: -2,
+                    ..Default::default()
+                })
+            {
+                return Err(denied());
+            }
+            return Ok(Destination::Web(url));
+        }
+        let extras = intent.extras.take();
+        let (package, class) = intent.component.take().ok_or_else(denied)?;
+        let first = &self.start.launch;
+        if package != bind.package_name
+            || first.info.component.item.name.as_ref() == Some(&class)
+            || first.info.target_activity.as_ref() == Some(&class)
+            || intent
+                != (Intent {
+                    content_user_hint: -2,
+                    ..Default::default()
+                })
+        {
+            return Err(denied());
+        }
         let packages = self.start.packages.as_ref().ok_or_else(denied)?;
         let mut info = if self.window_drawn {
             packages.own_activity(&bind.info, &class)
@@ -205,7 +278,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 return Err(unanswered("private Activity launch exceeds Binder limit"));
             }
         }
-        Ok(launch)
+        Ok(Destination::Private(launch))
     }
 
     pub(super) fn finish_activity(
@@ -413,6 +486,18 @@ impl<A: App> ActivityAuthority<'_, A> {
         true
     }
 
+    fn restore_caller(&mut self, child: u64) {
+        self.handoff = match self.ancestors.pop() {
+            Some((parent, launch)) => Handoff::Visiting {
+                parent,
+                child,
+                launch,
+                phase: Visit::Stopped,
+            },
+            None => root(child),
+        };
+    }
+
     pub(super) fn destroyed(&mut self, call: &Call<'_>, request: &mut Reader<'_>) -> bool {
         if call.objects != [request.position()] {
             return false;
@@ -430,14 +515,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         } = self.handoff
             && node == child
         {
-            self.handoff = root(parent);
+            self.restore_caller(parent);
             return true;
         }
         if let Handoff::Visiting { parent, child, .. } = self.handoff
             && node == child
             && self.state == State::Destroying
         {
-            self.handoff = root(parent);
+            self.restore_caller(parent);
             return self
                 .schedule(&[Item::Destroy {
                     token: Token::Node(parent),

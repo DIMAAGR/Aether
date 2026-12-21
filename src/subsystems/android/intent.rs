@@ -44,24 +44,57 @@ impl Intent {
         Ok(intent)
     }
 
-    /// The caller must enforce same-process delivery and reject any extra
-    /// Binder objects in the enclosing transaction.
+    #[cfg(test)]
     pub(crate) fn read_private(reader: &mut Reader<'_>) -> io::Result<Self> {
         let mut intent = Self::read_fields(reader)?;
         intent.extras = bundle::PrivateExtras::read(reader)?;
-        none(reader, 0)?; // originalIntent
+        none(reader, 0)?;
         Ok(intent)
+    }
+
+    /// Only the Activity authority may distinguish external VIEW requests
+    /// from same-process delivery. Never relay a data URI as an empty intent.
+    pub(crate) fn read_activity(reader: &mut Reader<'_>) -> io::Result<(Self, Option<String>)> {
+        let action = reader.string8()?;
+        let tag = reader.i32()?;
+        #[cfg(feature = "counter-audit")]
+        if tag != 0 {
+            let operation = match action.as_deref() {
+                Some("android.intent.action.VIEW") => "view",
+                Some("android.settings.APP_LOCALE_SETTINGS") => "app locale",
+                Some("android.settings.APPLICATION_DETAILS_SETTINGS") => "app details",
+                _ => "other",
+            };
+            eprintln!("intent: action={operation} URI tag={tag}");
+        }
+        let data = match tag {
+            0 => None,
+            1 | 3 if action.as_deref() == Some("android.intent.action.VIEW") => {
+                let value = reader.string8()?.ok_or_else(unsupported)?;
+                if value.len() > 4095 {
+                    return Err(unsupported());
+                }
+                Some(value)
+            }
+            _ => return Err(unsupported()),
+        };
+        let mut intent = Self::read_tail(reader, action)?;
+        if data.is_some() {
+            none(reader, -1)?; // no extras, grants or nested parcelables
+        } else {
+            intent.extras = bundle::PrivateExtras::read(reader)?;
+        }
+        none(reader, 0)?;
+        Ok((intent, data))
     }
 
     fn read_fields(reader: &mut Reader<'_>) -> io::Result<Self> {
         let action = reader.string8()?;
-        if reader.i32()? != 0 {
-            // Only classify the request. Never log a guest URI or its contents.
-            if action.as_deref() == Some("android.intent.action.VIEW") {
-                eprintln!("intent: unsupported ACTION_VIEW with non-null URI tag");
-            }
-            return Err(unsupported());
-        }
+        none(reader, 0)?;
+        Self::read_tail(reader, action)
+    }
+
+    fn read_tail(reader: &mut Reader<'_>, action: Option<String>) -> io::Result<Self> {
         let mime_type = reader.string8()?;
         let identifier = reader.string8()?;
         let flags = reader.i32()?;

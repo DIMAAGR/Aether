@@ -20,6 +20,7 @@
 //!   one-way. The visual profile has no authorized playback device (ADR 071).
 //! - `vibrator_manager`: virtual key feedback has no actuator on this profile.
 //! - `clipboard`: the session has no clipboard content or host clipboard grant.
+//! - `notification`: display or cancel a foreground text toast.
 //! - `voice_interaction`: no voice interaction service receives activity
 //!   events.
 //!
@@ -35,6 +36,8 @@
 )]
 mod content;
 mod keyboard;
+mod toast;
+pub(crate) use toast::ToastAction;
 mod virtual_keys;
 use super::{
     activity::authority::App,
@@ -73,6 +76,7 @@ const VIBRATOR_MANAGER_NODE: u64 = ACCESSIBILITY_NODE + 8;
 const CONTENT_NODE: u64 = ACCESSIBILITY_NODE + 7;
 const INPUT_NODE: u64 = ACCESSIBILITY_NODE + 6;
 const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
+pub(crate) const NOTIFICATION_NODE: u64 = ACCESSIBILITY_NODE + 10;
 const CLIPBOARD_NODE: u64 = ACCESSIBILITY_NODE + 9;
 const CLIPBOARD: &str = "android.content.IClipboard";
 // IClipboard.aidl, Android 15 r1.
@@ -142,6 +146,7 @@ impl Profile {
             ("content", CONTENT_NODE),
             ("vibrator_manager", VIBRATOR_MANAGER_NODE),
             ("clipboard", CLIPBOARD_NODE),
+            ("notification", NOTIFICATION_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -157,7 +162,8 @@ impl Profile {
             | INPUT_NODE
             | CONTENT_NODE
             | VIBRATOR_MANAGER_NODE
-            | CLIPBOARD_NODE => true,
+            | CLIPBOARD_NODE
+            | NOTIFICATION_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -238,6 +244,7 @@ pub(crate) struct Facades<'a, A: App> {
     // r1 keeps one listener per calling PID. This authority admits a single
     // process, with no hotplug in the visual profile.
     device_listener: Option<u32>,
+    toast: Option<toast::Visible>,
     observers: std::collections::BTreeSet<u32>,
 }
 
@@ -293,6 +300,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         CONTENT_NODE => Some(content::DESCRIPTOR),
         VIBRATOR_MANAGER_NODE => Some(VIBRATOR_MANAGER),
         CLIPBOARD_NODE => Some(CLIPBOARD),
+        NOTIFICATION_NODE => Some(toast::DESCRIPTOR),
         _ => None,
     }
 }
@@ -321,6 +329,7 @@ impl<'a, A: App> Facades<'a, A> {
             density_dpi,
             clients: Vec::new(),
             device_listener: None,
+            toast: None,
             observers: Default::default(),
         }
     }
@@ -330,6 +339,9 @@ impl<'a, A: App> Facades<'a, A> {
             Some(handle) => self.app.forget(handle, false),
             None => Ok(()),
         };
+        if let Some(toast) = self.toast.take() {
+            result = result.and(toast.release(self.app));
+        }
         for handle in std::mem::take(&mut self.observers) {
             result = result.and(self.app.forget(handle, false));
         }
@@ -466,6 +478,7 @@ impl<'a, A: App> Facades<'a, A> {
         settings: Option<&SettingsAuthority>,
         call: &Call<'_>,
         package: &str,
+        present: impl FnOnce(ToastAction<'_>) -> io::Result<bool>,
     ) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
@@ -476,6 +489,9 @@ impl<'a, A: App> Facades<'a, A> {
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
         reply.i32(0);
         match (call.node, call.code) {
+            (NOTIFICATION_NODE, _) => {
+                self.text_toast(call, package, &mut request, &mut reply, present)?
+            }
             (CLIPBOARD_NODE, GET_PRIMARY_CLIP | GET_PRIMARY_CLIP_DESCRIPTION) => {
                 if !call.objects.is_empty() {
                     return Err(malformed(io::ErrorKind::InvalidData.into()));
@@ -627,11 +643,22 @@ impl<'a, A: App> Facades<'a, A> {
         }
         Ok(Parcel::new(reply.bytes, Vec::new()))
     }
+    #[cfg(test)]
     pub(crate) fn answer(
         &mut self,
         package: &str,
         settings: Option<&SettingsAuthority>,
         call: &Call<'_>,
+    ) -> Parcel {
+        self.answer_with_toast(package, settings, call, |_| Ok(false))
+    }
+
+    pub(crate) fn answer_with_toast(
+        &mut self,
+        package: &str,
+        settings: Option<&SettingsAuthority>,
+        call: &Call<'_>,
+        present: impl FnOnce(ToastAction<'_>) -> io::Result<bool>,
     ) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(
@@ -646,7 +673,7 @@ impl<'a, A: App> Facades<'a, A> {
             INTERFACE => {
                 reply.string(descriptor(call.node).unwrap_or_default());
             }
-            _ => match self.dispatch(settings, call, package) {
+            _ => match self.dispatch(settings, call, package, present) {
                 Ok(parcel) => return parcel,
                 Err(Refusal::Exception(exception, reason)) => {
                     eprintln!(
@@ -690,6 +717,9 @@ impl<'a, A: App> Facades<'a, A> {
     }
 
     pub(crate) fn died(&mut self, cookie: u64) {
+        if let Some(toast) = &mut self.toast {
+            toast.died(self.app, cookie);
+        }
         if let Ok(handle) = u32::try_from(cookie)
             && self.observers.remove(&handle)
         {
@@ -745,6 +775,7 @@ impl<'a, A: App> Facades<'a, A> {
             ),
             CONTENT_NODE => matches!(code, content::REGISTER | content::UNREGISTER),
             AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
+            NOTIFICATION_NODE => matches!(code, toast::ENQUEUE | toast::CANCEL),
             CLIPBOARD_NODE => matches!(code, GET_PRIMARY_CLIP | GET_PRIMARY_CLIP_DESCRIPTION),
             _ => false,
         };

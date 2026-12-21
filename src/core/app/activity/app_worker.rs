@@ -434,6 +434,7 @@ impl Worker {
 /// One installed opening. The lease outlives worker admission. The
 /// supervisor supplies the endpoints only after installd has attested data.
 pub(super) struct DirectLaunch<'a> {
+    pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
     initial: InitialActivity,
     code: visual_request::InstalledCode,
@@ -455,6 +456,7 @@ impl<'a> DirectLaunch<'a> {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(Self {
+            actions: None,
             record: None,
             initial,
             code,
@@ -637,6 +639,7 @@ impl ReservedLaunch<'_> {
         let (worker, mut start) = launch.initial.spawn_observed(command, launch.record)?;
         // The hosted product currently has no animation disable policy.
         // Running reaps the child if the compositor disappeared meanwhile.
+        start.actions = launch.actions;
         start.bind_windows(windows, false)?;
         Ok(RunningActivity {
             worker,

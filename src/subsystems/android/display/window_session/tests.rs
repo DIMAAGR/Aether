@@ -1339,7 +1339,7 @@ fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
         }
         let original = bench.sessions.windows[0].app.surface;
         assert!(switch(&mut bench, 18, 19, true).is_err());
-        assert!(switch(&mut bench, 18, 19, false).is_err());
+        assert!(switch(&mut bench, 18, 17, false).is_err());
         if let Some(handle) = dead {
             bench.sessions.died(handle, &mut bench.windows);
             assert!(bench.sessions.windows.is_empty());
@@ -1453,4 +1453,53 @@ fn calculator_paused_base_releases_keep_screen_on_without_regaining_focus() {
             .iter()
             .all(|w| w.hidden && !b.windows.permits_input(w))
     );
+}
+
+#[test]
+fn three_presented_bases_return_only_to_the_immediate_caller() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    bench.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    bench.sessions.admit(process).unwrap();
+    let switch = |b: &mut Bench<'_>, from, to, back| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            back,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    let mut channels = Vec::new();
+    for (handle, client) in [(17, WINDOW), (18, WINDOW + 1), (19, WINDOW + 2)] {
+        let msg = |id| translate(line(id, "request"), Some(handle), |_| client);
+        let add = bench.call(ADD_TO_DISPLAY_AS_USER, &msg("54"));
+        assert_eq!(exception(&add), 0);
+        channels.push(add);
+        assert_eq!(exception(&bench.call(RELAYOUT, &msg("61"))), 0);
+        assert_eq!(bench.call(FINISH_DRAWING, &msg("64")).drawn, Some(PID));
+        let layer = bench.sessions.windows.last().unwrap().app.surface;
+        bench.windows.latch(layer, display()).unwrap();
+        if handle < 19 {
+            switch(&mut bench, handle, handle + 1, false).unwrap();
+        }
+    }
+    assert!(switch(&mut bench, 19, 17, true).is_err());
+    assert!(switch(&mut bench, 19, 18, false).is_err());
+    switch(&mut bench, 19, 18, true).unwrap();
+    assert_eq!(
+        bench.sessions.processes[0].activity_token,
+        Binder::Handle(18)
+    );
+    assert_eq!(bench.sessions.windows[0].background, Some(17));
+    assert_eq!(bench.sessions.windows[1].background, None);
+    assert_eq!(bench.sessions.windows[2].background, Some(19));
+    bench.sessions.revoke_all(&mut bench.windows);
+    assert_eq!(app.forgotten.borrow().len(), 6);
 }

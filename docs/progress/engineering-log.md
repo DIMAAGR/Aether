@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Calculator nested navigation and host actions (21/12/2026)
+
+[Build 98](../../tasks/evidencias/169/vinculo-g12.md) (0.12.0) CLI and dashboard built (112218.TUxSxTRV, 112245.KY1dIrZ4). Directed Rust tests passed 144 with four ignored (112250.hMzOKHyM). Default Clippy passed (111616.00zvdPTH). Keystore Clippy still found an unwired locale parser (112303.MaugdIzN). All twelve nested round trips preserved 15. Widget reached its destination. GitHub resolved to a host browser with delivery deliberately blocked in automation. Language selection pending. No differential acceptance.
+
 ### AET-169 Calculator navigation and external VIEW (21/12/2026)
 
 [Navigation evidence](../../tasks/evidencias/169/vinculo-g12.md#g124--calculator-navegação-e-github-2112). All three QuickCore round trips passed with the calculation intact (105806.0mItk78i). Two separate GitHub taps failed (105905.SPpHyTcM and 110030.EW58wlyh). The audit build observed VIEW with a StringUri before the private Activity slot rejection. A missing notification service then caused an uncaught exception in Toast.show. Formatting 110049.lEIvHk4A, Activity authority tests 110050.R691vdlX (30 passed, four ignored), audit Clippy 110058.jT7MOXuh. No browser handoff or Perfect acceptance.

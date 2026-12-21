@@ -428,7 +428,7 @@ impl Service for SurfaceFlinger<'_> {
             }
             _ => None,
         };
-        let mut input = [None; 3];
+        let mut input = [None; super::MAX_WINDOWS];
         if let Some(WindowSlot::Ready(manager)) = &mut self.managed {
             let now = std::time::Instant::now();
             for (index, connection) in manager.shown_connections().enumerate() {

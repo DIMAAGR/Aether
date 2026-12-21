@@ -25,3 +25,4 @@ pub(crate) mod trace;
 pub(crate) mod unix_rights;
 pub(crate) mod unix_stream;
 pub(crate) mod wait_address;
+pub(crate) mod window_actions;

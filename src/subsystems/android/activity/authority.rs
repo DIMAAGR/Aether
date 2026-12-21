@@ -213,6 +213,7 @@ impl VisualHost {
 
 /// The process the composition asked the zygote for, and what it will run.
 pub(crate) struct Start {
+    pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(crate) profile: Option<facades::Profile>,
     pub(crate) packages: Option<crate::android::package::authority::PackageAuthority>,
     pub(crate) uid: u32,
@@ -330,6 +331,7 @@ impl Start {
             packages: None,
             font_map: None,
             display: None,
+            actions: None,
             compositor_registered: None,
             settings: Some(settings),
             permissions,
@@ -602,6 +604,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     state: State,
     thread: Option<u32>,
     handoff: handoff::Handoff,
+    ancestors: Vec<(u64, Box<LaunchActivity>)>,
     next_token: u64,
     window_drawn: bool,
     // Only the attached process can acquire this noReleaseNeeded holder.
@@ -677,6 +680,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             state: State::Starting,
             thread: None,
             handoff: Default::default(),
+            ancestors: Vec::new(),
             next_token: handoff::NEXT + 4,
             window_drawn: false,
             settings_issued: false,
@@ -1136,8 +1140,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 request
                     .interface(ACTIVITY_TASK_MANAGER)
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
-                self.start_activity(call, &mut request)?;
-                reply.i32(0);
+                reply.i32(self.start_activity(call, &mut request)?);
             }
             (ACTIVITY_TASK_MANAGER_NODE, GET_ACTIVITY_CLIENT_CONTROLLER) => {
                 request
@@ -1217,10 +1220,20 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 Err(error) => return Err(error),
             }
         }
+        let mut deadline = self.drain.as_ref().and_then(|drain| drain.deadline);
+        if let Some(facades) = &mut self.facades
+            && let Some(expiry) =
+                facades.toast_deadline(Instant::now(), || match &self.start.actions {
+                    Some(actions) => actions.hide_toast(),
+                    None => Ok(false),
+                })?
+        {
+            deadline = Some(deadline.map_or(expiry, |limit| limit.min(expiry)));
+        }
         Ok(self
             .drain
             .as_ref()
-            .map(|drain| match (&self.start.display, drain.deadline) {
+            .map(|drain| match (&self.start.display, deadline) {
                 (Some((_, disconnect)), deadline) => HostEvent::Activity {
                     display: disconnect.as_fd(),
                     finish: drain.reader.as_fd(),
@@ -1276,7 +1289,20 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     && let Some(facades) = &mut self.facades
                 {
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
-                    return facades.answer(&self.start.bind.package_name, settings, call);
+                    return facades.answer_with_toast(
+                        &self.start.bind.package_name,
+                        settings,
+                        call,
+                        |action| match (&self.start.actions, action) {
+                            (Some(actions), facades::ToastAction::Show(text, long))
+                                if self.state == State::Resumed =>
+                            {
+                                actions.toast(text, long)
+                            }
+                            (Some(actions), facades::ToastAction::Hide) => actions.hide_toast(),
+                            _ => Ok(false),
+                        },
+                    );
                 }
                 let local = Call {
                     node: NODE,

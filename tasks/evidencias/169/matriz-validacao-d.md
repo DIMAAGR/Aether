@@ -1,5 +1,7 @@
 # AET-169 · Matriz de preparação D–G
 
+K6 · [G12.4bn](vinculo-g12.md). Exigir retorno duplo com 15, widget, idioma por pacote e link externo. Separar resolução sem efeito na automação de abertura manual. Negativos incluem gesto reutilizado, esquema indevido, pacote alheio e canal revogado.
+
 20/12/2026 · C, `quickcore/aet-169` (`ce9fb9c2` durante a inspeção, árvore em alteração coordenada). Build 89 disponível, 90 em preparação. A matriz é planejamento, nenhum caso D–G iniciado. Referências: [tarefas](../../169-quickcore-autoridade.md), [B7](../../../docs/architecture/quickcore.md#12-validação-e-desempenho-b7), [ADR 075, 084 e 085](../../../docs/decisions/decisoes.md), [cobertura C](cobertura-c.md). O resultado local de 804 unitários, 25 ignorados, em `223147.wcR58aro` inclui G9.8i e não satisfaz os critérios integrados.
 
 ## Preparação e dependências

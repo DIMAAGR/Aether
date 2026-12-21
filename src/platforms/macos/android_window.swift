@@ -5,6 +5,31 @@ import Metal
 import QuartzCore
 
 
+// Only absolute web addresses with an unambiguous DNS authority may leave
+// the hosted session. Never pass guest strings to a command interpreter.
+enum WebHandoff {
+    static func destination(_ text: String) -> URL? {
+        guard text.utf8.count <= 4095,
+              text.utf8.allSatisfy({ (33...126).contains($0) && $0 != 92 }),
+              let parts = URLComponents(string: text),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              let host = parts.host, host.count <= 253,
+              text.lowercased().hasPrefix(scheme + "://"),
+              text.dropFirst(scheme.count + 3).prefix(while: { !"/?#".contains($0) }) == host,
+              let url = parts.url, url.host == host else { return nil }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count > 1, let suffix = labels.last,
+              suffix.count >= 2, suffix.allSatisfy({ $0.isLetter }),
+              !["local", "localhost", "internal"].contains(suffix.lowercased()),
+              labels.allSatisfy({ label in
+                  (1...63).contains(label.count) && label.first != "-" && label.last != "-" &&
+                      label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+              }) else { return nil }
+        return url
+    }
+}
+
 // AppKit delivers points. Map the presented aspect-fit rectangle to the
 // display's Q16 coordinates independently of backing pixel density.
 struct PresentationArea {
@@ -113,6 +138,14 @@ private final class AndroidContent: NSView {
     #if AETHER_COUNTER_CLICKS
     private var gesture = 0
     #endif
+    private var releasedAt: CFTimeInterval?
+
+    func consumeClick() -> Bool {
+        defer { releasedAt = nil }
+        guard let releasedAt else { return false }
+        return CACurrentMediaTime() - releasedAt <= 1
+    }
+
     private var dragging = false
     private var position: UInt64 = 0
 
@@ -120,6 +153,7 @@ private final class AndroidContent: NSView {
         guard accepts(event) else { return }
 
         guard !dragging, let area = viewport, area.rect.contains(convert(event.locationInWindow, from: nil)) else { return }
+        releasedAt = nil
         dragging = true
         emit(0, event)
     }
@@ -130,9 +164,14 @@ private final class AndroidContent: NSView {
     override func mouseUp(with event: NSEvent) {
         guard accepts(event) else { return }
 
-        if dragging { emit(1, event); dragging = false }
+        if dragging {
+            releasedAt = CACurrentMediaTime()
+            emit(1, event)
+            dragging = false
+        }
     }
     func cancel() {
+        releasedAt = nil
         for bits in keys.values { deliver?((5 << 32) | bits) }
         keys.removeAll()
         if dragging { deliver?((3 << 32) | position); dragging = false }
@@ -336,6 +375,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         if ProcessInfo.processInfo.environment["AETHER_TEST_PREPARE_HIDDEN"] == "1",
            !owner.prepareHidden() { owner.finish(false); return }
         #endif
+        owner.observeActions()
         owner.observe()
         withExtendedLifetime(owner) { app.run() }
     }
@@ -345,6 +385,81 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         guard prepareWindow(), let window, !window.isVisible, !window.isKeyWindow else { return false }
         print("window_hidden_ms=\((CACurrentMediaTime() - begin) * 1000)")
         return true
+    }
+
+    // This descriptor is inherited only by the verified AppKit adapter.
+    // A datagram is one complete request, never a stream of guest parcels.
+    private var actionSource: DispatchSourceRead?
+    private var toast: NSTextField?
+
+    private func observeActions() {
+        guard let argument = ProcessInfo.processInfo.environment["AETHER_WINDOW_ACTIONS_FD"],
+              let fd = Int32(argument), fd > 2 else { return }
+        guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 else { Darwin.close(fd); return }
+        let input = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+        input.setCancelHandler { Darwin.close(fd) }
+        input.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.ending else { return }
+                var bytes = [UInt8](repeating: 0, count: 4097)
+                let size = recv(fd, &bytes, bytes.count, MSG_DONTWAIT)
+                if size < 0 && (errno == EAGAIN || errno == EINTR) { return }
+                guard (1...4096).contains(size),
+                      let text = String(bytes: bytes[1..<size], encoding: .utf8) else {
+                    self.actionSource?.cancel()
+                    return
+                }
+                var receipt: UInt8 = self.performAction(bytes[0], text) ? 1 : 0
+                if send(fd, &receipt, 1, MSG_DONTWAIT) != 1 { self.actionSource?.cancel() }
+            }
+        }
+        actionSource = input
+        input.resume()
+    }
+
+    private func performAction(_ kind: UInt8, _ text: String) -> Bool {
+        if kind == 4 && text.isEmpty {
+            guard let toast else { return false }
+            toast.removeFromSuperview()
+            self.toast = nil
+            print("toast hidden")
+            return true
+        }
+        guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
+              NSApp.isActive, window.occlusionState.contains(.visible),
+              let view = window.contentView as? AndroidContent else { return false }
+        switch kind {
+        case 1:
+            guard view.consumeClick(), let url = WebHandoff.destination(text) else { return false }
+            #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+            guard NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return false }
+            print("web handoff resolved, automation denied")
+            return false
+            #else
+            return NSWorkspace.shared.open(url)
+            #endif
+        case 2, 3:
+            guard toast == nil else { return false }
+            let label = NSTextField(wrappingLabelWithString: text)
+            label.maximumNumberOfLines = 2
+            label.lineBreakMode = .byTruncatingTail
+            label.textColor = .white
+            label.drawsBackground = true
+            label.backgroundColor = .black.withAlphaComponent(0.86)
+            label.alignment = .center
+            label.isSelectable = false
+            label.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                label.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -32),
+                label.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, multiplier: 0.9)
+            ])
+            toast = label
+            print("toast shown")
+            return true
+        default: return false
+        }
     }
 
     private func observe() {
@@ -366,7 +481,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    // Android CPU Canvas supplies RGBX. Do not treat padding as alpha.
+    // RGBX padding is not alpha. For an admitted premultiplied RGBA base
+    // over black wallpaper the exact same RGB samples are the final color.
     // Read the producer's shared allocation directly, with no image
     // provider, CPU pixel conversion, or intermediate texture.
     static let presentationKernel = """
@@ -879,6 +995,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
         retryLink?.invalidate()
         retryLink = nil
         source?.cancel()
+        actionSource?.cancel()
         if let view = window?.contentView as? AndroidContent {
             view.deliver = nil
             view.presentedSize = nil
