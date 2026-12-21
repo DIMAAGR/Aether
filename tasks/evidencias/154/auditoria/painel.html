@@ -1,0 +1,62 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aether • Auditoria de compatibilidade</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#152b37;font:15px/1.48 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}main{max-width:1330px;margin:auto;padding:28px 4%}h1{font-size:clamp(25px,4vw,43px);line-height:1.12;letter-spacing:-.04em;margin:10px 0}h2{letter-spacing:-.02em;line-height:1.2}h3{font-size:16px;margin:22px 0 6px}p{max-width:92ch}small,.muted{color:#506570;font-size:13px}strong{font-weight:650}header{display:flex;align-items:center;justify-content:space-between;gap:10px}header b{color:#006959;letter-spacing:.12em;font-size:12px}button,select,input{font:inherit;font-size:14px;color:inherit;background:white;border:1px solid #cbd6da;border-radius:8px;padding:9px 12px;min-width:0}button,select,summary{cursor:pointer}button:hover,button.active{background:#123f42;color:white;border-color:#123f42}nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:20px 0 12px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.card,.box,details{background:white;border-radius:12px;border:1px solid #dce3e7}.card{padding:14px 18px}.card b{display:block;font-size:32px;letter-spacing:-.03em}.card span{color:#006959;font-size:13px}input{flex:1;min-width:200px}.box{overflow:auto;max-height:66vh}table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{padding:11px 13px;border-bottom:1px solid #e5eaed}th{position:sticky;top:0;background:#eaf0f2;z-index:1;font-size:12px;color:#324e5c}tbody tr:hover{background:#f0faf7}td:first-child{color:#516773}.link{border:none;color:#005f63;background:transparent;font-weight:600;text-align:left;white-space:normal;max-width:330px;padding:3px 4px}td small{display:block;font-size:11px;padding-left:4px}.ok,.bad{border-radius:6px;font-size:12px;padding:4px 7px;color:#006654;background:#e4f5ef}.bad{color:#873300;background:#fff0d9}.pill{display:inline-block;margin:2px;padding:3px 7px;background:#eef2f5;border-radius:5px;font-size:13px}details{padding:12px 15px;margin:12px 0}summary{font-weight:600}dialog{width:min(820px,96vw);max-height:90vh;border:none;border-radius:15px;padding:23px;color:inherit;overflow-wrap:anywhere}dialog::backdrop{background:#10243280}dialog header{position:sticky;background:white;top:-23px;padding:10px 0;z-index:2}dialog p{margin:6px 0}code{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}dialog a{color:#006959}.axis{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}.axis button{padding:8px 4px;font-size:12px}.axis b{display:block;font-size:18px}.axis button span{display:block;height:5px;border-radius:4px;background:linear-gradient(to right,#16ac91 var(--v),#d6dfe4 var(--v));margin-top:4px}.changed{border-left:3px solid #169a82}.foot{padding:12px 0}.tip{padding:12px 16px;border-left:3px solid #169a82;background:#e4f4ef;margin-top:14px}@media(max-width:740px){main{padding:15px}.cards{grid-template-columns:1fr 1fr}.axis{grid-template-columns:repeat(5,1fr)}.card{padding:10px}.card b{font-size:25px}header small{font-size:11px}}
+</style>
+<main>
+<header><b>AETHER　/　ENGENHARIA</b><small>M07 – M16　•　Build 106　•　21 dez 2026</small></header>
+<h1>Cobertura das coortes</h1>
+<p>Compare os 100 APKs do plano e 51 alternativas. O cenário muda apenas nesta página. Selecione um aplicativo para examinar o código identificado, os serviços possíveis e o resultado do preflight.</p>
+<nav id="tabs"></nav><div class="cards" id="cards"></div><div id="note" class="tip"></div>
+<h3>APKs com preflight positivo por marco</h3><div id="axis" class="axis"></div>
+<div class="row"><input id="query" placeholder="Buscar app, pacote, biblioteca, API ou Binder…" aria-label="Buscar">
+<select id="stage" aria-label="Marco"><option value="">Todos os marcos</option></select>
+<select id="filter" aria-label="Filtro"><option value="">Todos os resultados</option><option value="ok">Preflight OK</option><option value="bad">Com restrições</option><option value="zero">Sem novas operações</option><option value="changes">Vagas em discussão</option><option value="unique">Operação exclusiva</option></select>
+<select id="order" aria-label="Ordem"><option value="n">Ordem do plano</option><option value="new">Maior ganho Binder</option><option value="ready">Maior ganho elegível</option><option value="sim">Maior sobreposição</option></select></div>
+<div class="muted foot" id="status"></div><div class="box"><table><thead><tr><th>Vaga</th><th>Aplicativo</th><th>Preflight</th><th>Binder</th><th>Δ Binder</th><th>Δ elegível</th><th>Mais próximo</th><th>ELF ARM64</th></tr></thead><tbody id="rows"></tbody></table></div>
+<details><summary>Critérios e limites</summary><p>Uma operação é o par interface e método Binder, sem distinguir sobrecargas. A cadeia parte de um invoke DEX e alcança um método de proxy com IBinder.transact na referência Android, em até três arestas. Pode vir de uma dependência, caminho opcional ou código nunca executado. JNI, reflexão e chamadas indiretas podem escapar.</p><p>Δ Binder conta operações ausentes das vagas anteriores. Δ elegível só considera os APKs que passaram no preflight. Na reserva, o comparador é o conjunto original completo. Similaridade usa interseção dividida pela união. Filtros e ordenação não alteram as bases de comparação.</p><p>O preflight não instala, não abre e não atesta equivalência. A cadeia não implica que um serviço deva ser inicializado. As referências a bibliotecas vêm de nomes de classes e arquivos. A ausência de marca pode resultar de ofuscação.</p></details>
+<div class="muted foot">Fonte local · índice F-Droid de 20/12/2026, DEX, ELF e CLI. Nenhuma requisição de rede é feita ao abrir esta página.</div></main>
+<dialog id="panel"><header><b id="identity"></b><button onclick="el('panel').close()">Fechar ✕</button></header><section id="body"></section></dialog>
+<script>
+const model=/*DADOS*/;
+const el=id=>document.getElementById(id),escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),esc=escapeHTML;
+const by=Object.fromEntries(model.rows.map(x=>[x.n,x])),original=model.rows.filter(x=>x.n<=100),merge=a=>new Set(a.flatMap(x=>x.ops)),pass=a=>a.filter(x=>x.passed),union=merge(original),passUnion=merge(pass(original));
+const labels=['Seleção atual','5 trocas prioritárias','10 trocas em análise','51 alternativas'];
+let mode=0,active=[];
+function compare(a,b){let n=a.ops.filter(s=>b.ops.includes(s)).length;return n/(a.ops.length+b.ops.length-n)}
+function choose(m){
+ mode=m;let prior=new Set,approved=new Set;
+ active=(mode===3?model.rows.slice(100):original).map((x,j)=>{
+ let c=model.changes[x.n],swap=!!c&&(m===2||(m===1&&model.main.includes(x.n))),a=swap?by[c[0]]:x;
+ let r={...a,pos:x.n,stage:x.stage,swap};
+ r.new=r.ops.filter(o=>!(m===3?union:prior).has(o));r.ready=r.passed?r.ops.filter(o=>!(m===3?passUnion:approved).has(o)):[];
+ r.ops.forEach(o=>{prior.add(o);if(r.passed)approved.add(o)});return r
+ });
+ if(m!==3){let count={};active.forEach(a=>a.ops.forEach(o=>count[o]=(count[o]||0)+1));active.forEach((a,i)=>{a.unique=a.ops.filter(o=>count[o]===1);let top=-1;a.near=null;for(let j=0;j<i;j++){let b=active[j],k=compare(a,b);if(k>top){top=k;a.near=b.n}}a.sim=Math.max(0,Math.round(top*1000)/10)})}
+ el('tabs').innerHTML=labels.map((s,i)=>'<button class="'+(i===m?'active':'')+'" onclick="choose('+i+')">'+s+'</button>').join('');
+ let k=pass(active),t=merge(active).size,u=merge(k).size;
+ el('cards').innerHTML=[['APKs analisados',active.length,m===3?'fora da seleção':'10 por marco'],['Preflight positivo',k.length,(active.length-k.length)+' com restrições'],['Operações Binder',t,m===3?'união da reserva':(t-608)+' adicionais vs. atual'],['Binder com preflight OK',u,m===3?'união entre elegíveis':(u-534)+' adicionais vs. atual']].map(([l,n,f])=>'<div class="card"><small>'+l+'</small><b>'+n+'</b><span>'+f+'</span></div>').join('');
+ el('note').textContent=['37 APKs não acrescentam operações Binder na ordem atual. Podem continuar valiosos para testar UI, bibliotecas nativas ou o ciclo de vida.','Notes avança para o M07. Entram AnySoftKeyboard, KeePassDX, Screenshot Tile, Gadgetbridge e Fossify Phone. As 608 operações originais permanecem no conjunto.','Mais cinco mudanças diversificam os roteiros. As vagas modificadas têm uma linha verde. Abra uma delas para ver o custo da troca.','Os ganhos são individuais em relação aos 100 originais. Não some os valores sem descontar sobreposições.'][m];
+ el('axis').parentElement.querySelector('h3').hidden=m===3;el('stage').disabled=m===3;
+ el('axis').innerHTML=m===3?'':Array.from({length:10},(_,i)=>{let s=original[i*10].stage,n=k.filter(x=>x.stage===s).length;return '<button onclick="el(\'stage\').value=\''+s+'\';render()">'+s+'<b>'+n+'/10</b><span style="--v:'+10*n+'%"></span></button>'}).join('');
+ el('stage').value='';el('filter').value='';el('query').value='';render()
+}
+const badge=r=>'<span class="'+(r.passed?'ok':'bad')+'">'+esc(r.gate)+'</span>';
+function render(){
+ const term=el('query').value.toLowerCase().trim(),s=el('stage').value,f=el('filter').value,o=el('order').value;
+ let list=active.filter(r=>(!s||s===r.stage)&&(!term||[r.id,r.name,r.gate,r.route,...r.libs,...r.elf,...r.deps,...r.ops,...r.owners,...Object.keys(r.api),...Object.values(r.api)].join(' ').toLowerCase().includes(term))&&(!f||({ok:r.passed,bad:!r.passed,zero:!r.new.length,changes:mode===3?Object.values(model.changes).some(v=>v[0]===r.n):!!model.changes[r.pos],unique:r.unique.length>0})[f]));
+ if(o!=='n')list.sort((a,b)=>o==='sim'?b.sim-a.sim:b[o].length-a[o].length);
+ el('status').textContent=list.length+' resultados · '+merge(list).size+' operações no filtro · Δ calculado na ordem de referência';
+ el('rows').innerHTML=list.map(r=>'<tr class="'+(r.swap?'changed':'')+'"><td>'+r.stage+' · '+r.pos+'</td><td><button class="link" onclick="showApp('+r.pos+')">'+esc(r.name)+'</button><small>'+esc(r.swap?'no lugar de '+by[r.pos].name:r.id)+'</small></td><td>'+badge(r)+'</td><td>'+r.ops.length+'</td><td><strong>+'+r.new.length+'</strong></td><td>'+(r.passed?'+'+r.ready.length:'—')+'</td><td title="'+esc(r.near?by[r.near].name:'')+'">'+(r.near?r.sim+'% · '+esc(by[r.near].name.slice(0,17)):'—')+'</td><td>'+r.elf.length+(r.risk.length?' ⚠':'')+'</td></tr>').join('')
+}
+function showApp(pos){
+ const r=active.find(x=>x.pos===pos),c=model.changes[pos];
+ const pills=a=>a.map(t=>'<span class="pill">'+esc(t)+'</span>').join(' ')||'—',block=(t,a)=>'<details><summary>'+esc(t)+' ('+a.length+')</summary><code>'+esc(a.join('\n')||'—')+'</code></details>';
+ el('identity').textContent=r.stage+' · '+pos+' / '+r.name;
+ el('body').innerHTML='<h2>'+esc(r.name)+'</h2><p><a target="_blank" rel="noopener" href="https://f-droid.org/packages/'+encodeURIComponent(r.id)+'/">'+esc(r.id)+'</a> · '+esc(r.version)+' ('+r.vc+') · '+r.size+' MB · SDK '+esc(r.sdk)+'</p>'+badge(r)+'<p>'+esc(r.passed?'Análise estática positiva. Execução não aferida.':r.details)+'</p>'+(c?'<div class="tip"><strong>'+esc(by[pos].name)+' → '+esc(by[c[0]].name)+'</strong><br>'+esc(c[1])+'</div>':'')+'<p>'+esc(r.route)+'</p><p>'+esc(r.note)+'</p><h3>Bibliotecas e frameworks</h3>'+pills(r.libs)+'<h3>Serviços e componentes candidatos</h3>'+pills(r.owners)+block('Capacidades e chamadas DEX de exemplo',Object.entries(r.api).map(([a,b])=>a+' → '+b))+block('Operações novas',r.new)+block('Novas entre elegíveis',r.ready)+block('Interfaces Binder',r.iface)+block('Rotas estáticas até o proxy Binder',r.ops.map(o=>r.chains[o]))+block('Bibliotecas ARM64',r.elf)+block('Dependências DT_NEEDED',r.deps)+block('Alinhamento em risco',r.risk)+block('Ações no manifesto',r.intent)+block('Permissões do índice',r.perm)+'<small>SHA-256 · '+esc(r.sha)+'</small>';
+ el('panel').showModal();el('panel').scrollTop=0
+}
+for(let i=0;i<10;i++){let s=original[i*10].stage;el('stage').add(new Option(s,s))}
+for(let id of ['query','stage','filter','order'])el(id).oninput=render;
+choose(0)
+</script></html>

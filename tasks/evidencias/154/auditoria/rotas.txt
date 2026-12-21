@@ -1,0 +1,100 @@
+Expressão e volta entre Activities. Referência da campanha. Preservar 15 ao voltar do menu.
+Edição em Compose. Conferir seleção, recomposição e exclusão sem recriar o documento.
+Histórico de expressões e precedência. Comparar o estado depois de recriar a tela.
+Estado entre ferramentas e teclado numérico. Conferir conversão e retorno à expressão.
+Flutter, canal de texto e primeira superfície. Comparar a inversão com erro de arredondamento limitado.
+Conversão offline simples. Controle barato de unidades, com pouca novidade de roteiro após 4 e 5.
+Temporizador e alarme cancelável. Separar contagem visível de entrega após suspensão.
+Cronômetro pelo relógio monotônico. Minimizar sem criar alarme para manter a contagem.
+Cache sem conectividade. Estado vazio e valor antigo devem ser distinguíveis.
+Flutter com desenho e toque. Redimensionar sem duplicar ações nem confundir o teste com IME.
+Biblioteca de mídia e foco. Reproduzir arquivo concedido e liberar a saída no abandono.
+Player de controle. Trocar a faixa por comando externo e conferir a posição.
+Indexação por álbum e leitura nativa de tags. Conferir ordem de faixas e metadados incompletos.
+Fila e repetição com perda de foco. Observar processo auxiliar antes de atribuir falha ao áudio.
+Arte e transporte na notificação. Reaplicar o roteiro no 11 caso saia da coorte.
+Fila reordenável e sessão de mídia. Distinguir item corrente de próximo item.
+Captura de microfone, codificação e reprodução. Negar permissão no meio da gravação.
+Síntese MIDI nativa. Não equivale a enumerar portas do serviço MIDI. Preservar como controle de ELF.
+Streaming e interrupção. Distinguir perda da rede, pausa e retomada do buffer.
+Feed local, transferência e reprodução em segundo plano. Cancelar sem deixar job órfão.
+Cópia e renomeação. Restringir o acesso à pasta temporária concedida.
+Listagem alternativa. Medir processo auxiliar e cancelar enumeração longa.
+Documento via URI e chamadas nativas. Revogar leitura sem abrir o caminho físico.
+Detecção de formato e Markdown offline. Conferir texto com acentos e codificação.
+Cálculo de tamanho com scanner nativo. Comparar com árvore conhecida e links recusados.
+PDF com busca e seleção. Conferir acentos e cache de páginas rasterizadas.
+MuPDF, zoom e rotação. Verificar mosaicos e descarte de páginas.
+EPUB com LuaJIT e componentes nativos. Conferir índice e retomada mesmo sem rede.
+Leitor multiformato. Exercitar troca de livro, marcador e decodificação alternativa.
+Segundo MuPDF. Manter PDF longo e última página como regressão do 27.
+IME multiline, edição, SQLite e retorno. Bom detector precoce de falhas de ciclo e configuração.
+Calendário, recorrência e fuso. Verificar mudança de horário e permissão negada.
+Contatos, vCard e lote de alterações. Rejeitar importação incompleta sem duplicar registros.
+IME, prévia Markdown e URI. Seleção e cursor devem sobreviver à troca.
+Lista local e persistência leve. Preservar teste de arraste em outro editor.
+Tarefas e lembretes. Cancelar alarme, trabalho e notificação após excluir item.
+Hábitos e calendário. Virada do dia com relógio controlado sem dupla contagem.
+Pacote de estudo, banco nativo e prévia HTML. Conferir transação ao importar.
+Flutter com caneta. Pressão e desfazer devem sobreviver à reabertura.
+Caderno Flutter. Comparar escala e reabertura de traços. Exige rever o ELF primeiro.
+Catálogo e sessão de instalação. Cancelar antes do commit e validar proprietário da sessão.
+Cliente irmão do 41. Usar como diferencial barato da política de instalação.
+Catálogo independente e cancelamento. Separar transporte da transação PackageInstaller.
+Feed RSS, cache e conteúdo remoto. Retomar leitura sem nova requisição.
+Atom, persistência e atualização. Exercitar conflito entre leitura e sincronização.
+Tradução e cancelamento. Separar OCR local da disponibilidade do provedor externo.
+Flutter e descoberta na LAN. Recusar transferência antes de gravar qualquer byte.
+Pareamento e capacidades remotas. Revogar uma sessão e confirmar remoção dos canais.
+Sincronização de pasta com componente nativo. Cancelar transferência e conferir arquivos parciais.
+Contas, agenda e sincronização DAV. Preservar isolamento entre duas contas sintéticas.
+Vídeo, trilha de legenda e busca. Referência de superfície e de áudio sincronizado.
+Backend mpv e FFmpeg. Comparar PTS, escala e sincronização sem exigir a mesma implementação do VLC.
+Grade de mídia, cache e miniaturas. Invalidar item removido durante zoom.
+Desenho e exportação. Conferir composição, canal alfa e destino concedido.
+SDL com extensa cadeia de bibliotecas. Valor como negativo de empacotamento e alinhamento.
+Galeria Flutter e metadados. Comparar canais, texturas e rotação EXIF.
+libGDX, pausa e restauração. Turno salvo deve reaparecer após recriação da superfície.
+SDL e renderização 3D. Medir só depois de demonstrar viabilidade de carregamento.
+Motor Arc, gesto e suspensão. Conferir transformação do ponto de toque após zoom.
+libGDX de controle. Persistência de partida e ponto de entrada após pausa.
+Câmera, exposição e captura. Distinguir sessão de prévia, JPEG e permissão de gravação.
+CameraX e ciclo de vida. Alternar frente e fundo durante abertura, garantindo liberação.
+QR com CameraX. Decodificar URL sem abrir navegador sem gesto.
+QR com pipeline alternativo. Comparar classificação de texto e tempo de liberação da câmera.
+Câmera e movimento sincronizados. Conferir relação entre os relógios de quadro e de amostra.
+Sensores e processamento de sinal. Medir taxa entregue, lotes e descarte após pausa.
+Bússola e sensor ausente. Recusa explícita em vez de valor inventado.
+Inventário de sensores em cliente legado. Preservar o teste de alvo antigo separadamente.
+Amostras e publicação MQTT. Limitar fila quando o broker ficar indisponível.
+Entrada de áudio e frequência. Usar tom conhecido e medir erro de afinação.
+Mapas offline e rota local. Distinguir armazenamento, desenho e localização.
+Motor de mapas com Qt nativo. Repetir rota com camada alternativa.
+MapLibre e edição. Cancelar alteração sem transmissão nem perda do mapa.
+Editor de objetos OSM. Conferir seleção e reversão offline.
+Localização durante exercício. Conferir distância e notificação após apagar a tela.
+Posição e rede em intervalos. Revogar localização entre envios ao servidor de teste.
+Treino, pausa e retomada. Separar tempo ativo de tempo transcorrido.
+Trilha e GPX. Exportar para URI concedida e revogar acesso em seguida.
+Transporte público com camada nativa de mapa. Reaplicar consulta no 80 se substituído.
+Horários de transporte e fuso. Usar resposta controlada e comparar parada de destino.
+Chat e mídia nativa. Não confundir inicialização de bibliotecas com acesso ao servidor.
+Chat local e persistência nativa. Conferir retomada e estado de mensagens sintéticas.
+IMAP e busca offline. Referência para rascunho, anexo e reconexão.
+Mesmo repositório do 83. Conservar o rascunho como diferencial fora das dez vagas.
+Outro cliente de correio. Revogar URI de anexo durante edição.
+XMPP com extensões. Confirmar retomada e comportamento sem conta de telefonia.
+XMPP de controle. Comparar notificação e reconexão com o 86 sem duplicar o roteiro básico.
+Matrix com componentes React Native. Separar reconexão do chat e módulo de chamada.
+Matrix em Flutter. Comparar retomada com o 88 por protocolo, não por kit gráfico.
+SMS com papel ausente. Sem mensagens reais. Confirmar recusa sem assumir papel padrão.
+GeckoView e abas. Separar arranque multiprocesso de carregamento da página local.
+Web e política de dados. Conferir redirecionamento e limpeza seletiva.
+WebView com histórico. Preservar HTML local e volta como controle no 94.
+WebView e autorização por origem. Negar câmera para uma origem sem contaminar a outra.
+Artigos, referências e links. Validar destino externo após gesto explícito.
+Conta, provedor de documentos e sincronização. Encerrar sessão e invalidar URI.
+Extração e reprodução. Restringir o teste a conteúdo autorizado e fonte controlada.
+Cliente de mídia em servidor local. Verificar sessão, faixa e retomada de vídeo.
+Cliente social e anexos. Preservar rascunho após cancelamento e retomada.
+React Native, editor e anexos. Exercitar ponte de texto, prévia e URI no fechamento.

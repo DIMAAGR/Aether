@@ -1,0 +1,11 @@
+6	31	Adiantar o Notes para testar IME, edição e restauração já no M07. Manter conversão de temperatura no 4. A vaga 31 recebe o provedor de teclado no M10.
+15	199	Exercitar síntese de fala, foco, cancelamento e serviço ausente. Preservar capa e transporte na notificação no 11. Não substitui o MIDI do 18.
+30	193	Observar o outro lado de VIEW, SEND e GET_CONTENT com URI sintética e revogação. Preservar PDF longo no 27. Não definir o receptor como padrão.
+31	181	Após o cliente Notes, exercitar o provedor IME em sessão isolada, composição, alternância e descarte. Não trocar o teclado do host.
+35	172	Com dados descartáveis, solicitar preenchimento, recusar e encerrar. Transferir reordenação de lista ao 36. Adiar passkeys e qualquer integração com contas reais.
+42	187	Trocar o segundo cliente do mesmo repositório pela descoberta e recusa de troca entre pares locais. Manter o 41 como referência e usar o 43 para iniciar enquanto o multiprocesso está bloqueado.
+55	186	Cobrir consentimento, revogação e descarte de uma superfície de teste. Negar captura fora da sessão. Preservar pincel no 54, manter SDL como risco explícito no 58.
+68	173	Cobrir BLE e callbacks com periférico simulado. Primeiro negar varredura e revogar. Manter inventário e ausência de sensor nos 66 e 67. Guardar o 68 como controle v1.
+79	195	Testar callbacks GNSS e localização indisponível sem exigir mapa remoto. Preservar horário e mudança de fuso no 80. A consulta ao provedor específico do 79 fica fora da prova.
+84	117	Manter rascunho IMAP no 83 e testar papel de discador ausente, chamadas simuladas e desconexão. Nunca discar de verdade ou trocar o padrão do host.
+93	175	Usar um diagnóstico específico de WebView para separar falha do motor e falha do navegador. Manter histórico e origem no 94. Comparar com GeckoView no 91 quando liberado.

@@ -1,0 +1,67 @@
+Iniciar Activity	ActivityTaskManager	[.]startActivit(y|ies)
+Voltar e finalizar	ActivityClient	[.](finishAfterTransition|finishAffinity|onBackPressed|finishActivity|finishAndRemoveTask)
+Janelas e layout	WindowManager	WindowManager[.](addView|removeView|updateViewLayout|getCurrentWindowMetrics)
+Tela e densidade	DisplayManager	(DisplayManager|Display)[.](getDisplay|getRealMetrics|getMetrics|registerDisplayListener)
+IME cliente	InputMethodManager	InputMethodManager[.](showSoftInput|hideSoftInputFromWindow|restartInput|updateSelection)
+IME provedor	InputMethodService	(inputmethodservice[.]InputMethodService|InputMethodService[$])
+Entrada física	InputManager	(InputManager|InputDevice)[.](getInputDevice|getDevice|registerInputDeviceListener)
+Texto e seleção	Editor / InputConnection	(InputConnection|Editable|Selection)[.](commitText|setSelection|setComposingText|replace|deleteSurroundingText)
+Área de transferência	Clipboard	ClipboardManager[.](getPrimaryClip|setPrimaryClip|clearPrimaryClip)
+Acessibilidade cliente	AccessibilityManager	AccessibilityManager[.](isEnabled|addAccessibilityStateChangeListener|sendAccessibilityEvent)
+Serviço de acessibilidade	AccessibilityService	accessibilityservice[.]AccessibilityService[.]
+Preenchimento	AutofillManager	AutofillManager[.](requestAutofill|commit|notify|isEnabled|isAutofillSupported)
+Provedor de credenciais	CredentialManager / AutofillService	(service[.]credentials|service[.]autofill|CredentialManager[.])
+Biometria	Biometric / Fingerprint	(BiometricManager|BiometricPrompt|FingerprintManager)[.](authenticate|canAuthenticate|isHardwareDetected)
+Pacotes e intents	PackageManager	PackageManager[.](getPackageInfo|resolveActivity|queryIntentActivities|getApplicationInfo)
+Instalação por sessão	PackageInstaller	PackageInstaller[.](createSession|openSession|abandonSession)
+Permissões	PermissionManager	[.](requestPermissions|shouldShowRequestPermissionRationale|checkSelfPermission)
+Provedores CRUD	ContentResolver	ContentResolver[.](query|insert|update|delete|applyBatch)
+URI persistente	UriGrants / ContentResolver	ContentResolver[.](takePersistableUriPermission|releasePersistableUriPermission|getPersistedUriPermissions)
+Acesso a documentos	DocumentsProvider / SAF	DocumentsContract[.](createDocument|renameDocument|deleteDocument|buildDocumentUri|buildChildDocumentsUri|copyDocument)
+Fluxo de arquivo	ContentResolver	ContentResolver[.](openInputStream|openOutputStream|openFileDescriptor|openAssetFileDescriptor)
+Volumes	StorageManager	(StorageManager|StorageVolume)[.]
+SQLite local	SQLite / sem IPC obrigatório	database[.]sqlite[.]SQLite(Database|Statement|OpenHelper)[.]
+Preferências	SharedPreferences / local	[.]getSharedPreferences|SharedPreferences[$]Editor[.]
+Impressão cliente	PrintManager	PrintManager[.]print
+Serviço de impressão	PrintService	printservice[.](PrintJob|PrinterDiscoverySession|PrintDocument)[.]
+Contas	AccountManager	AccountManager[.](getAccounts|addAccount|removeAccount|getAuthToken)
+Sincronização	ContentService	ContentResolver[.](requestSync|cancelSync|addPeriodicSync|setSyncAutomatically)
+Alarme	AlarmManager	AlarmManager[.](set|cancel|canScheduleExactAlarms)
+Trabalho agendado	JobScheduler	JobScheduler[.](schedule|cancel|enqueue|getAllPendingJobs)
+Notificação	NotificationManager	NotificationManager[.](notify|cancel|createNotificationChannel)
+Widgets	AppWidgetService	AppWidgetManager[.](updateAppWidget|requestPinAppWidget|getAppWidgetIds)
+Execução visível	ActivityManager	[.](startForeground|stopForeground)
+Vínculo de serviço	ActivityManager	[.](bindService|unbindService)
+Bloqueio de suspensão	PowerManager	PowerManager[$]WakeLock[.](acquire|release)
+Vibração	VibratorManager	(Vibrator|VibratorManager)[.]vibrate
+Biblioteca de mídia	MediaStore	(MediaStore[$]|MediaScannerConnection[.]scanFile)
+Foco de áudio	AudioService	AudioManager[.](requestAudioFocus|abandonAudioFocus)
+Saída PCM	AudioFlinger / áudio nativo	AudioTrack[.](write|play|stop)
+Entrada PCM	AudioRecord / áudio nativo	AudioRecord[.](read|startRecording)
+Gravação	MediaRecorder	MediaRecorder[.](start|setAudioSource|setVideoSource)
+Player da plataforma	MediaPlayer	MediaPlayer[.](start|prepare|setDataSource)
+Sessão de mídia	MediaSession	media[.]session[.](MediaSession|MediaController)[.]
+Codec e extrator	MediaCodec / MediaExtractor	(MediaCodec|MediaExtractor)[.](configure|create|readSampleData|queueInputBuffer|selectTrack)
+MIDI	MidiManager	media[.]midi[.](MidiManager|MidiDevice|MidiInputPort)[.]
+Síntese de fala	TextToSpeech	TextToSpeech[.](speak|synthesizeToFile|setLanguage)
+Rede e callbacks	ConnectivityManager	ConnectivityManager[.](getActiveNetwork|getNetworkCapabilities|register|requestNetwork)
+Sockets	Libcore / rede	java[.]net[.](Socket|ServerSocket|DatagramSocket|MulticastSocket)[.]
+TLS	JSSE / Conscrypt	javax[.]net[.]ssl[.]
+Wi-Fi	WifiManager	WifiManager[.](getConnectionInfo|startScan|getScanResults|createMulticastLock)
+Descoberta LAN	NsdManager	NsdManager[.](discoverServices|registerService|resolveService)
+Bluetooth LE	BluetoothGatt	(BluetoothGatt|BluetoothLeScanner|BluetoothLeAdvertiser)[.](connect|read|write|start|discover|setCharacteristic)
+NFC	NfcAdapter	(NfcAdapter|Ndef|IsoDep)[.](enable|connect|transceive|getDefaultAdapter|getNdefMessage)
+USB	UsbManager	UsbManager[.](getDeviceList|openDevice|requestPermission)
+Surface e textura	Surface / BufferQueue	(SurfaceTexture|SurfaceHolder|TextureView)[.](set|updateTexImage|getSurface|lockCanvas)
+OpenGL	OpenGL ES / EGL	android[.]opengl[.](GLES|EGL)
+Projeção de tela	MediaProjection	MediaProjection(Manager)?[.](createScreenCaptureIntent|getMediaProjection|createVirtualDisplay)
+Câmera legada	CameraService	hardware[.]Camera[.](open|startPreview|takePicture)
+Camera2	CameraService	camera2[.](CameraManager|CameraDevice|CameraCaptureSession)[.](openCamera|getCameraIdList|create|capture|setRepeating)
+Sensores	SensorManager	SensorManager[.](registerListener|getSensorList|getDefaultSensor)
+Localização	LocationManager	LocationManager[.](requestLocationUpdates|getLastKnownLocation|getCurrentLocation|removeUpdates)
+GNSS	LocationManager	LocationManager[.](registerGnss|addGpsStatusListener|getGnss)
+Geocodificação	Geocoder	Geocoder[.]getFrom
+Telefone	Telecom / InCall	telecom[.](TelecomManager|Call|InCallService)[.]
+SMS	SmsManager	(SmsManager|SmsMessage)[.](send|createFromPdu|divideMessage)
+WebView	WebViewProvider	WebView[.](loadUrl|loadData|evaluateJavascript|addJavascriptInterface|setWebViewClient)
+Cookies web	CookieManager	webkit[.]CookieManager[.](getCookie|setCookie|remove|flush)
