@@ -47,4 +47,4 @@ Branch fundida com `quickcore/aet-169` no build 92. O modelo lia só o diário d
 - **Gates retidos depois do fim.** `session.core.collected` prova a liberação e agora encerra o estado.
 - **Sessões vivas.** O runtime escreve em `activity-<id>.scratch/session` e renomeia no fim. As duas formas são lidas como a mesma sessão.
 
-Validação em 21/12/2026, depois da fusão com o build 94: 67 testes, Clippy sem avisos e formatação. M00 pendente do encerramento.
+Validação em 21/12/2026, depois da fusão com o build 95: 69 testes, Clippy sem avisos e formatação. M00 pendente do encerramento.

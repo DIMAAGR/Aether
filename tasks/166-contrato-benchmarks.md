@@ -1,6 +1,6 @@
 # AET-166 — Executar uma série de benchmark pela CLI
 
-**Planejada** · Interfaces administrativas · Relacionada às [AET-043](043-bench-sessao.md) e [AET-146](146-escala.md)
+**Em andamento** · Interfaces administrativas · Relacionada às [AET-043](043-bench-sessao.md) e [AET-146](146-escala.md)
 
 ## Necessidade
 

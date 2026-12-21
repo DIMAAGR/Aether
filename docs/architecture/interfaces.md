@@ -49,6 +49,7 @@ As dependências apontam das interfaces para `interfaces/admin`. O runtime não 
 As regras do [QGK](qgk.md) valem para a própria interface. Cada página ou aba declara suas fontes. Abrir a página adquire, sair libera os registros grandes, os timers e as filas do kernel.
 
 - Arquivos acordam a interface por kqueue. Em repouso não há timer, exceto na página Settings do Studio, que mede o próprio processo a cada 2 s, e na Overview da TUI, que lê o host a cada 15 s.
+- O timer relê apenas o que nenhum arquivo anuncia: fim de processo, uso e logs de sessão viva. Procurar sessões novas, consultar a CLI e reler o quadro dependem de aviso de arquivo.
 - O uso de CPU e memória dos workers é amostrado a cada 1 s, somente com sessão viva e página que o mostra. Nas demais, uma verificação a cada 5 s percebe workers que morreram sem escrever no diário. Janela escondida pausa a coleta.
 - Threads são listadas apenas para o processo expandido.
 - Logs leem o último 1 MiB de cada arquivo e mantêm o número correto da linha.

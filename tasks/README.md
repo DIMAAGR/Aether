@@ -323,7 +323,7 @@ Trilha independente dos marcos. Não atrasa nem bloqueia o Pós-M06. CLI, TUI e 
 | AET-163 | [Contrato administrativo de instalações](163-contrato-instalacoes.md) | Planejada | AET-074 |
 | AET-164 | [Contrato administrativo de sessões](164-contrato-sessoes.md) | Planejada | AET-046, AET-148 |
 | AET-165 | [Contrato de inspeção de gates](165-contrato-gates.md) | Planejada | AET-125 |
-| AET-166 | [Executar uma série de benchmark pela CLI](166-contrato-benchmarks.md) | Planejada | AET-043, AET-146 |
+| AET-166 | [Executar uma série de benchmark pela CLI](166-contrato-benchmarks.md) | Em andamento | AET-043, AET-146 |
 | AET-167 | [Distribuir o Aether Studio.app](167-distribuicao-studio.md) | Planejada | AET-161 |
 
 ## Expansão de plataforma e experiência desktop

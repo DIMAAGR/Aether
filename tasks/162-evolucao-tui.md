@@ -27,5 +27,6 @@ Teclas 1 a 7 trocam de aba. Ctrl+P abre a paleta. g muda o agrupamento em Tests 
 
 - Performance mostra as aberturas medidas por regime, com amostras recusadas fora da estatística. Runtime mostra serviços usados, não usados e procurados sem oferta. Tasks separa Implementação, Validação e Aceite e marca o que falta em cada subtarefa parcial.
 - Em Logs, `g` agrupa as falhas por causa, `l` abre o log de origem e Esc volta.
-- 16 + 26 testes e Clippy sem avisos depois da fusão com o build 94. O ensaio em PTY passou nos modos normal, compacto e inline, no encerramento do terminal e na atualização ao vivo. `terminal_test.py --cli` escolhe o painel do worktree, porque `aether dashboard` abre o do checkout que compilou a CLI.
+- Runtime mostra também o heap e as coletas que o ART registrou por processo. `--run` aceita o código do lote ou o nome inteiro da pasta.
+- 16 + 27 testes e Clippy sem avisos depois da fusão com o build 95. O ensaio em PTY passou nos modos normal, compacto e inline, no encerramento do terminal e na atualização ao vivo. `terminal_test.py --cli` escolhe o painel do worktree, porque `aether dashboard` abre o do checkout que compilou a CLI.
 - M00 pendente do encerramento.

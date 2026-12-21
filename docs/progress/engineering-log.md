@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-160 to AET-162 · Administrative interfaces, second stage (21/12/2026)
+
+[Studio result](../../tasks/161-aether-studio.md#resultado-de-21122026), [shared model](../../tasks/160-modelo-administrativo.md), [dashboard](../../tasks/162-evolucao-tui.md). Studio gains launch benchmarks per regime, Graphics, Diagnostics and a service view in the QGK Inspector. Both interfaces read the three regimes, Binder services, grouped failures, ART heaps and partial subtasks. False policy denials and the installed count were corrected. After merging build 95: Studio 24/24, model 69/69, dashboard 16 + 27, Clippy clean and the PTY rehearsal passed. At rest most Studio pages use up to 0.044% CPU and 28 to 36 MB. A Settings regression to 1.5% was found and corrected, with four repetitions between 0.14% and 0.44%. M00, integrated regression, a real launch from the interfaces and consumption with a live session are pending.
+
 ### AET-169 · UiMode SDK reference (21/12/2026)
 
 [Dedicated reference](../../tasks/evidencias/169/uimode-g10.md) 1/1 passed on API 35 with an own-package SDK probe: normal profile, explicit light night setting, contrast 0, two local listeners registered and removed without events during the static observation. APK removed and AVD shut down. Three report-parser controls passed. Hosted Binder capture and dynamic contrast remain pending.

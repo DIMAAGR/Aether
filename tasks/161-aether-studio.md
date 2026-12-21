@@ -46,14 +46,39 @@
 
 Pedido do mantenedor: ferramenta de engenharia para uso diário. Escopo por página, sobre o modelo da [AET-160](160-modelo-administrativo.md).
 
-- [ ] S1. Captura e regressão visual fora da tela, com o renderizador Metal real (`src/capture.rs`). Não abre janela nem pede permissão.
-- [ ] S2. Contraste, hierarquia e densidade. Texto secundário com contraste mínimo de 4,5:1 nos dois temas.
-- [ ] S3. Gráficos com leitura do ponto sob o cursor.
-- [ ] S4. Overview com estado atual, progresso por subtarefa, testes por build e última falha.
-- [ ] S5. Runtime com árvore de processos dos três regimes.
-- [ ] S6. Launch Bench: comparação entre regimes, fases, histórico e amostras inválidas.
-- [ ] S7. Graphics: janelas, camadas, quadros e recusas.
-- [ ] S8. QGK Inspector com serviços publicados e usados.
-- [ ] S9. Diagnostics: falhas por causa, app e build, comparação entre sessões e relatório.
-- [ ] S10. Builds: evolução por build.
-- [ ] S11. Consumo em repouso medido de novo e comparado com a [primeira medição](#consumo).
+- [x] S1. Captura e regressão visual fora da tela, com o renderizador Metal real (`src/capture.rs`). Não abre janela nem pede permissão.
+- [x] S2. Contraste, hierarquia e densidade. Texto secundário com contraste mínimo de 4,5:1 nos dois temas.
+- [x] S3. Gráficos com leitura do ponto sob o cursor.
+- [x] S4. Overview com estado atual, progresso por subtarefa, testes por build e última falha.
+- [x] S5. Runtime com árvore de processos dos três regimes.
+- [x] S6. Launch Bench: comparação entre regimes, fases, histórico e amostras inválidas.
+- [x] S7. Graphics: janelas, camadas, quadros e recusas.
+- [x] S8. QGK Inspector com serviços publicados e usados.
+- [x] S9. Diagnostics: falhas por causa, app e build, comparação entre sessões e relatório.
+- [x] S10. Builds: evolução por build.
+- [x] S11. Consumo em repouso medido de novo e comparado com a [primeira medição](#consumo).
+
+### Resultado de 21/12/2026
+
+Quando o `aether` do checkout não conhece `list apps`, Applications, Overview e a aba Apps da TUI avisam que o estado de instalação vem só dos arquivos. Isso ocorreu na prática com uma CLI compilada sem a feature `keystore`.
+
+Dezessete páginas: Graphics e Diagnostics são novas, e Benchmarks passou a medir aberturas. [Capturas](evidencias/161/etapa2) feitas com o renderizador Metal, fora da tela, sobre o checkout principal. A de Benchmarks usa amostras sintéticas de um diretório temporário, porque nenhuma abertura foi medida neste checkout.
+
+| Verificação | Resultado |
+| --- | --- |
+| Testes do Studio sem tela | 24 de 24 |
+| Testes do modelo e da TUI | 69 e 16 + 27 |
+| Clippy e formatação dos três crates | sem avisos |
+| Contraste | texto com 4,5:1 e marcas de regime com 3:1 nos dois temas, em teste |
+| Terminal real (PTY) | normal, compacto, inline, encerramento e atualização ao vivo |
+
+#### Consumo em repouso
+
+[Medições](evidencias/161/consumo-etapa2.jsonl) por página, uma por processo, janela de 10 a 12 s no Studio e de 60 s na TUI. Havia compilação e testes de outro agente no Mac, com carga de 5 a 10.
+
+- **Studio.** Quinze das dezessete páginas ficaram entre 0,007% e 0,044% de CPU, com 28 a 36 MB. Tasks marcou 0,28% com entrada da pessoa no Mac e 0,03% nas duas repetições sem entrada.
+- **Settings.** Havia uma regressão desta etapa: 0,9% a 1,5%, contra 0,16% a 0,24% na [primeira medição](#consumo). O timer de 2 s refazia a busca de sessões em todos os lotes, com 9,1 ms por leitura. Agora o timer relê só o que ele pode descobrir, em 0,43 ms, e quatro repetições ficaram entre 0,14% e 0,44%, duas delas gravadas no arquivo de medições. O mesmo corte vale para o ciclo de 1 s com sessão viva.
+- **Applications.** A consulta à CLI, com cerca de 60 ms, deixou de se repetir a cada escrita do diário.
+- **TUI.** 0,003% a 0,31% de CPU, com 6 a 13 MB. O despertar por segundo vem da vigia do terminal, incluída de propósito no build 62 para não deixar o painel órfão.
+
+Consumo com sessão viva não foi medido nesta etapa.
