@@ -320,24 +320,6 @@ fn system_row(
     Ok(Some(row))
 }
 
-// Ordered by package name. The image review checks this projection against
-// every pinned APK. A different installation remains usable without it.
-pub(crate) const SYSTEM_PACKAGE_NAMES: &[&str] = &[
-    "android",
-    "android.ext.services",
-    "android.ext.shared",
-    "com.android.adservices.api",
-    "com.android.connectivity.resources",
-    "com.android.location.fused",
-    "com.android.modulemetadata",
-    "com.android.packageinstaller",
-    "com.android.permissioncontroller",
-    "com.android.providers.settings",
-    "com.android.safetycenter.resources",
-    "com.android.sdksandbox",
-    "com.android.shell",
-];
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LaunchState {
     pub(crate) single_app_image: bool,
@@ -384,7 +366,9 @@ pub(crate) fn package_state(
         .keys()
         .copied()
         .filter(|name| *name != package.as_bytes())
-        .eq(SYSTEM_PACKAGE_NAMES.iter().map(|name| name.as_bytes()));
+        .eq(super::authority::SYSTEM_PACKAGE_NAMES
+            .iter()
+            .map(|name| name.as_bytes()));
     let users = records_with_flat_entry(
         restrictions,
         b"pkg",

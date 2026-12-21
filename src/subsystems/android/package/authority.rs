@@ -63,6 +63,24 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 /// `Process.FIRST_APPLICATION_UID`.
 const FIRST_APPLICATION_UID: u32 = 10000;
 
+// Ordered by package name. The image review checks this projection against
+// every pinned APK. A different installation remains usable without it.
+pub(crate) const SYSTEM_PACKAGE_NAMES: &[&str] = &[
+    "android",
+    "android.ext.services",
+    "android.ext.shared",
+    "com.android.adservices.api",
+    "com.android.connectivity.resources",
+    "com.android.location.fused",
+    "com.android.modulemetadata",
+    "com.android.packageinstaller",
+    "com.android.permissioncontroller",
+    "com.android.providers.settings",
+    "com.android.safetycenter.resources",
+    "com.android.sdksandbox",
+    "com.android.shell",
+];
+
 /// A package this authority installed for user 0.
 pub(crate) struct Installed {
     pub(crate) manifest: Manifest,
@@ -169,7 +187,7 @@ impl PackageAuthority {
             && flags & !app_info::ANSWERED_FLAGS == 0
             && flags & 0x2000 == 0 // MATCH_UNINSTALLED_PACKAGES needs historical state
             && super::manifest::is_package_name(&name)
-            && !super::settings::SYSTEM_PACKAGE_NAMES.contains(&name.as_str())
+            && !SYSTEM_PACKAGE_NAMES.contains(&name.as_str())
             && (self.system)().is_some()
         {
             return Ok(parcel_info::package_reply(None));
@@ -697,7 +715,7 @@ mod tests {
         refused(query(&mut service, UID, absent, 0x2000, 0));
         refused(query(&mut service, UID, absent, -1, 0));
         refused(query(&mut service, UID, "dev..test", 0, 0));
-        for name in super::super::settings::SYSTEM_PACKAGE_NAMES {
+        for name in SYSTEM_PACKAGE_NAMES {
             refused(query(&mut service, UID, name, 0, 0));
         }
         service.system = || None;

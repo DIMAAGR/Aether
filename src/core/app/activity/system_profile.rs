@@ -534,7 +534,7 @@ mod tests {
         })?;
         assert!(
             names.iter().map(String::as_str).eq(
-                crate::android::package::settings::SYSTEM_PACKAGE_NAMES
+                crate::android::package::authority::SYSTEM_PACKAGE_NAMES
                     .iter()
                     .copied()
             )

@@ -299,6 +299,47 @@ fn what_the_facades_cannot_answer_is_refused() {
 }
 
 #[test]
+#[ignore = "requires G10.2d Calculator Binder capture 82a10749"]
+fn captured_ui_feedback_matches_the_query_and_four_oneway_requests() {
+    let reference =
+        std::fs::read_to_string(std::env::var_os("AETHER_AUDIO_REFERENCE").unwrap()).unwrap();
+    assert_eq!(
+        crate::shared::algorithms::digest::sha256_hex(reference.as_bytes()),
+        "14885f98bebd5bf6b3a1e1046b20619e4f2ea22ef8dc67c644e6c7472d080a33"
+    );
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut lines = reference.lines();
+    for code in [182, 51, 51, 51, 51] {
+        let request = lines.next().unwrap();
+        assert_eq!(field(request, "dir"), Some("request"));
+        assert_eq!(field(request, "interface"), Some(AUDIO));
+        assert_eq!(
+            field(request, "code").unwrap().parse::<u32>().unwrap(),
+            code
+        );
+        assert!(objects(request).is_empty());
+        let bytes = hex(field(request, "hex").unwrap());
+        let mut transaction = call(AUDIO_NODE, code, UID, &bytes, &[]);
+        if code == NAVIGATION_REPEAT_ENABLED {
+            let reply = lines.next().unwrap();
+            assert_eq!(field(reply, "dir"), Some("reply"));
+            assert_eq!(field(reply, "id"), field(request, "id"));
+            assert!(objects(reply).is_empty());
+            let actual = owner.answer(None, &transaction);
+            assert_eq!(actual.bytes, hex(field(reply, "hex").unwrap()));
+            assert!(actual.offsets.is_empty());
+        } else {
+            transaction.pid = 0;
+            assert!(owner.sound_effect(&transaction).is_ok());
+            owner.oneway(&transaction);
+        }
+    }
+    assert!(lines.next().is_none());
+    assert!(app.sent.borrow().is_empty() && app.watched.borrow().is_empty());
+}
+
+#[test]
 fn ui_feedback_exposes_only_the_read_and_the_one_way_effect() {
     let app = Recorder::default();
     for sound_effects in [true, false] {

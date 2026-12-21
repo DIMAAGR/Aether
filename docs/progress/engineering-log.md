@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Replay Calculator audio requests and keep the package inventory independent of keystore (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Calculator sent one audio query and four one-way click effects. Offline replay matched the captured response. The managed reference failed on the priority exception and missing libsoundpool.so. The package inventory now compiles without keystore.
+
 ### AET-169 · Release remaining panel allocations after closing the preview (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). All six allocations were released in the menu capture. No layer transaction was rejected. The menu matched its prior image and a separate return capture preserved the expression pixel for pixel. Priority still failed both sessions. 35 compositor tests passed and Clippy passed.

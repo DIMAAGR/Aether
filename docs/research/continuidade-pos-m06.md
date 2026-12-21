@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.2d · Contrato de áudio dos toques**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Referência 82a10749 fixada. Prosseguir com namespace_mapper na G11.13. Áudio efetivo ainda depende da cadeia AET-153.
+
 20/12 · **G12.4be · Últimas referências do painel**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Menu be7a04ff e retorno c2aa0b13 sem recusas gráficas. Continuar G10.2 e manter avaliação final e tratamento da falha fatal para a matriz.
 
 20/12 · **G12.4bd · Listener sem superfície**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Sem recusas de camada no retorno. Separar devolução tardia de buffer e abertura de fila na remoção do menu.
