@@ -115,6 +115,8 @@ Bateria estática (`tasks/evidencias/118/external_battery.sh`), sem executar có
 
 ## Reavaliação pela AET-169 (19/12/2026)
 
+20/12 · [Plano progressivo de operações](evidencias/154/plano-catalogo.md), seis controles comuns de admissão e 19 operações por aplicativo. [Procedência](evidencias/154/origens-catalogo.md), reconferência dos cinco APKs com o índice F-Droid fixado, Calculator 1.4.0 idêntica ao artefato publicado. O AOSP Music android-9.0.0_r1 possui launcher navegável e target 24, fora da admissão atual. Android 10–15 r1 permanece referência por intenção. Dependências e critérios D/F preservados. Abertura dos novos apps continua dependente da AET-062. Nenhuma classificação funcional nova.
+
 20/12 · O mantenedor pediu ampliar a cobertura enquanto evolui o QuickCore. Os cinco APKs da nova análise estão inventariados com identidade, certificado, manifesto, contratos potenciais, bibliotecas e recusas esperadas. A seleção progressiva inclui cliente F-Droid e Fossify Music Player. Em D e F, separar os critérios de abertura, navegação, persistência, reprodução e ações restritas. A admissão segue o ADR 079. [Evidência](evidencias/154/catalogo.md).
 
 Continua na produção atual. Os apps do catálogo são o conjunto de aceitação das etapas D e F da AET-169, e cada app novo acrescenta seus contratos estáticos à tabela A6. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

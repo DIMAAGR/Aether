@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [G10.3b por consumidor](../../tasks/evidencias/169/consumidores-g10.md). C, nove APKs, 101 contratos, 210 operações/APK, 61 consultas; sem despacho observado na baseline b55 dos seis candidatos sob demanda. Próximo recorte UiMode em investigação dirigida. [AET-154](../../tasks/evidencias/154/plano-catalogo.md) plano de recortes, precedência e oráculos; AET-062 autenticação e instalação inativa validadas em sete casos do build 91, resta identidade e admissão.
+
 20/12 · [Build 91](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.14. Etapa C, 66/86. Os quatro roteiros de navegação e os sete controles de instalação inativa foram coletados. Nenhuma admissão de execução nova e nenhuma amostra G válida. Prosseguir G10/G11 e identidade AET-062.
 
 20/12 · **G12.4bk · Quatro controles dirigidos build 91**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Build 91, destinos e cálculo preservados nos quatro roteiros; a exceção de prioridade continua a reprovar todos pelo ADR084. Referências dos títulos restritas ao laboratório, replay offline verificado. AET-155 mantém a otimização de transições para depois da correção contratual.

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Consumer-level service inventory and catalog plan (20/12/2026)
+
+[Service inventory](../../tasks/evidencias/169/consumidores-g10.md), 9 APKs, 15 DEX files, 101 contracts, 210 operation/APK combinations and 61 static lookups. Five extraction controls passed (225344.kiZSSRJJ); full extraction 225349.kk1TBERk and r1 sources 225404.u6wc9gpa / 225444.2DKGYVhf succeeded. No new dispatch inferred from a static invoke. [Catalog plan](../../tasks/evidencias/154/plano-catalogo.md) and [provenance](../../tasks/evidencias/154/origens-catalogo.md), F-Droid artifact recheck 225225.fvjkDatw and AOSP Music investigation 225153.URIIlvrJ / 225249.kiE4BjQh succeeded. The old launchable reference remains outside the current admission profile. Functional coverage is pending D/F.
+
 ### AET-169 · Experimental build 91 (20/12/2026)
 
 [CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.14 build 91. Build 91 contains the scoped animation-scale observer, the first fatal log diagnostic for invalid benchmarks, and authenticated inactive installation of ordinary APKs. 810 unit tests passed, 25 ignored; the selected APK manifest control, Clippy, CLI, dashboard and counter audit passed. The AET-062 installation fixture passed seven directed controls in 225559.3wSgVxLK. The directed navigation controls remain failed under ADR 084, recorded separately.
