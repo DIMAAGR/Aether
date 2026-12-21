@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · SDK denial reference for permissioned services (21/12/2026)
+
+[R6](../../tasks/evidencias/169/consumidores-g10.md#r6--fronteiras-de-consultas-sem-permissão-locationdropboxusagestats-planejamento-2112) `053343.CbBDeAQT` 1/1 Android API35. Own target35, five permissions denied, usage app-op default3 before/after, Location/DropBox SecurityException and UsageStats empty in both rounds, own PID logs fatal0, removal confirmed and AVD stopped. Parser and Java compile exit0. Historical/QuickCore and catalog consumers pending.
+
 ### AET-146 / AET-147 · Attributed process energy at transition pairs (21/12/2026)
 
 [Darwin V6 evidence](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin) `052456.SEWyp57W` own child idle0 and busy116732298 nJ, ABI464/offset336. Optional V6 for supervised transition samples (V2 fallback); Rust3, Python5+21, dashboard22+15 (3 ignored), Clippy all three profiles, release. R5 `052847.0GRyYMLI` 1/1, SDK five and wire ten, 42 reaped/fatal0; replay `053047.IpdymBps` 65 observations, nine paired workers, 29717586267 nJ attributed in their intervals. Legacy R5 has nine pairs but zero energy pairs. G/visual pending.

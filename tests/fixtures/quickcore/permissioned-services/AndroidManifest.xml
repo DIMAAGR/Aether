@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.probes.permissionedservices">
+    <application android:allowBackup="false" android:label="Aether Permissioned Services Probe" />
+    <instrumentation android:name=".PermissionedServicesProbe"
+        android:targetPackage="dev.aether.probes.permissionedservices" />
+</manifest>
