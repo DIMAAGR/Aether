@@ -61,6 +61,7 @@ A classificação final usa a escala do README: Perfect, Usable, Partial, Boots,
 | 18 | VLC | org.videolan.vlc | F-Droid 3.7.2 (e748c3e0…) | sim | Inspeção estática de 16/12 |
 | 19 | NewPipe | org.schabi.newpipe | F-Droid 0.29.3 (57622843…) | sim | Inspeção estática de 16/12 |
 | 20 | Mindustry | (a confirmar) | F-Droid | não | Não testado (motor de jogo) |
+| 21 | F-Droid | org.fdroid.fdroid | F-Droid 2.0.3 (dac55a0d…) | sim | [Inspeção estática de 20/12](evidencias/154/catalogo.md), alvo 37, admissão e execução pendentes |
 
 Os digests vêm do [inventário de 16/12](evidencias/118/inventory.json). Uma versão mais nova exige conferir de novo a assinatura e o digest.
 
@@ -109,9 +110,11 @@ Bateria estática (`tasks/evidencias/118/external_battery.sh`), sem executar có
 - [ ] Fossify Calculator: recuperação do `packages.xml` (matriz da AET-125).
 - [ ] Fossify Calculator: bateria funcional completa e classificação.
 - [x] Procedência dos APKs de multimídia (18/12): Fossify Music Player da F-Droid conferido. O arquivo da Uptodown foi descartado, e a variante do AOSP Music fica em aberto.
-- [ ] Análise prévia de Fossify Notes, AOSP Music e OpenCalc.
+- [x] [Análise prévia](evidencias/154/catalogo.md) de Fossify Notes, Music.apk do Android 15 e OpenCalc. O stub é referência por intenção VIEW; a variante navegável permanece a decidir.
 - [ ] Fixture mínima de `MediaPlayer` e leitura do AOSP para a AET-153.
 
 ## Reavaliação pela AET-169 (19/12/2026)
+
+20/12 · O mantenedor pediu ampliar a cobertura enquanto evolui o QuickCore. Os cinco APKs da nova análise estão inventariados com identidade, certificado, manifesto, contratos potenciais, bibliotecas e recusas esperadas. A seleção progressiva inclui cliente F-Droid e Fossify Music Player. Em D e F, separar os critérios de abertura, navegação, persistência, reprodução e ações restritas. A admissão segue o ADR 079. [Evidência](evidencias/154/catalogo.md).
 
 Continua na produção atual. Os apps do catálogo são o conjunto de aceitação das etapas D e F da AET-169, e cada app novo acrescenta seus contratos estáticos à tabela A6. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).

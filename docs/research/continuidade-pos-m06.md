@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [AET-154](../../tasks/evidencias/154/catalogo.md), 3/8. Cinco APKs inspecionados, A6 ampliada para nove, 54 nomes citados. Preservada B2 histórica. O cliente F-Droid tem target 37; Music.apk da referência é stub com AudioPreview; Fossify Music Player usa Media3 e AudioTrack. Admitir e validar progressivamente por operação após os controles de confinamento, com prioridade para Calculator.
+
 20/12 · [Sonda de mídia](../../tasks/evidencias/153/leitura_host.md). O próprio host leu Vorbis nos insumos de M4. MIDI medido por eventos. M5 pendente de decisão e medidas de saída. Distinguir consumidores de Media3 e do MediaPlayer no catálogo. AET-169 C, Settings e About prioritários.
 
 20/12 · [AET-153 M4](../../tasks/evidencias/153/amostras.md) 4/14. Sete arquivos reproduzíveis sem AMR-NB. Sem aceite do player. M5 continua com o mantenedor. Retomar na AET-169 C, G7.5 por operação, comparar consultas de AppOps da Calculator com o despacho efetivo.

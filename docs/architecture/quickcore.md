@@ -376,7 +376,7 @@ Reavaliação diante desta arquitetura. O ADR 085 suspende a otimização exclus
 | [AET-148](../../tasks/148-sessao-rust.md) · sessão Rust | 36/36 | Concluída. É a base da composição onde entra o `enum Regime` (G2). |
 | [AET-149](../../tasks/149-confinamento-hospedado.md) · confinamento | 58/68 | Continua. Os workers das autoridades novas recebem o mesmo confinamento e concessões nomeadas. Os processos de app não mudam. |
 | [AET-153](../../tasks/153-mediaplayer-system-server.md) · MediaPlayer | 4/14 | Multimídia na autoridade nativa definitiva (ADR 085). Os passos que só corrigem o caminho do SystemServer ficam restritos ao necessário para a referência. A lacuna de volume (A5) vai para a etapa E. |
-| [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · catálogo | 2/8 | Continua na produção atual. Os apps do catálogo são o conjunto de aceitação da D e da F, e cada app novo acrescenta seus contratos estáticos à A6. |
+| [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · catálogo | 3/8 | Continua na produção atual. Os apps do catálogo são o conjunto de aceitação da D e da F, e cada app novo acrescenta seus contratos estáticos à A6. |
 | [AET-156](../../tasks/156-binder-jni-canonico.md) · JNI canônico | 10/20 | Continua no processo do app, que não muda. Os itens só do system_server perdem prioridade. O Parcel canônico é pré-requisito de G3 e G5. |
 | [AET-157](../../tasks/157-qualidade-arquitetural.md) · qualidade | 9/25 | Os critérios do QGK valem para as autoridades novas. O encerramento ordenado do SystemServer vira referência e passa ao QuickCore no G9. |
 | AET-165 · Inspector (Studio) | branch do Studio, somente leitura | Consome Inspect e o manifesto do regime. Nada muda na linha principal. |

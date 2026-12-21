@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-154 · Expand the static APK and service inventory (20/12/2026)
+
+[Evidence](../../tasks/evidencias/154/catalogo.md). Five authenticated inputs were inspected. The nine-column APK inventory cites 54 distinct services alongside the preserved historical matrix. Three local controls passed and regeneration was byte-identical. Functional admission and execution are pending.
+
 ### AET-153 · Offline playback inputs on macOS (20/12/2026)
 
 [Host probe](../../tasks/evidencias/153/leitura_host.md). Six native decodes of 96,000 frames each, 24 seeks and a four-note MIDI sequence passed along with four negative controls. No audio device or Android process was started. Architecture and output latency remain open.
