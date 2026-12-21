@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.2g · Observer de duração de animação**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). C. Build 91 em preparação. Testar novamente as telas com apresentação e retorno; recorte G12.4bl informa falha fatal com categoria.
+
 20/12 · [Dashboard AET-147](../../tasks/evidencias/147/plano-dashboard-pos-m06.md). S2 verificada, S3/S4 parciais. Leitura offline e histórico preservado, 31 Rust e 3 controles do gerador. Memory prepara o envelope com métricas observáveis. Ainda incluir as fontes D–G quando houver lotes completos. AET-169 C prossegue.
 
 20/12 · [Fluidez de Activities](../../tasks/evidencias/152/atividade-fluida.md). A frente Latency registrou lacunas de timestamps de painel e correlação com o caminho direto. A medição offline de quatro logs antigos não constitui baseline funcional. Otimização posterior na AET-155, depois dos contratos de ida/volta.

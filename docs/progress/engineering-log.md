@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Authorize the modeled animation scale observer in the immutable settings session (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). Added the exact public animation-scale observer after the manual SettingsActivity run identified its URI. The settings owner verifies modeled read access and fresh-session default behavior. All 809 grouped unit tests and both Clippy profiles passed.
+
 ### AET-147 · Integrate offline dashboard evidence and preserve historical flows (20/12/2026)
 
 [Evidence](../../tasks/evidencias/147/plano-dashboard-pos-m06.md). All 14 historical diagram objects were preserved byte-identically and three flow pages were added. The reader links observations to case, generation and PID with explicit missing values. 31 dashboard tests, three generator tests, debug build, archived textual replay and 55×25 terminal control passed. S2 is complete; the remaining evidence sources and integrated acceptance for S3/S4 are open.

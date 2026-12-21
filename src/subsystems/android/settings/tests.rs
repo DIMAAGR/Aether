@@ -166,6 +166,14 @@ fn fresh_user_binds_defaults_and_refuses_unknown_global_values() {
         status(&get(&mut owner, UID, "unmodelled", false)),
         DB_UNSUPPORTED_OPERATION
     );
+    assert!(owner.can_observe_global(UID, "animator_duration_scale"));
+    assert!(!owner.can_observe_global(UID, "unmodelled"));
+    assert!(owner.global.get("animator_duration_scale").is_none());
+    assert_eq!(owner.animator_duration_scale().unwrap(), 1.0);
+    assert_eq!(
+        status(&get(&mut owner, UID, "animator_duration_scale", false)),
+        0
+    );
     let binding = owner
         .binding_settings(
             &Store::fresh_secure(),

@@ -1,4 +1,4 @@
-//! IContentService r1, only DeviceConfig observers in a read-only session.
+//! IContentService r1, observers of modeled immutable settings.
 //! DeviceConfig multiplexes listeners in-process. The sole provider cannot
 //! change beneath this session, so only Binder lifetime needs to be retained.
 use super::*;
@@ -21,9 +21,8 @@ impl<A: App> Facades<'_, A> {
         {
             return Err(denied());
         }
-        let caller = settings
-            .and_then(|s| (s.callers)(call.uid))
-            .ok_or_else(denied)?;
+        let settings = settings.ok_or_else(denied)?;
+        let caller = (settings.callers)(call.uid).ok_or_else(denied)?;
         let register = call.code == REGISTER;
         if register {
             // AIDL typed object, then android.net.Uri.HierarchicalUri (3)
@@ -37,14 +36,20 @@ impl<A: App> Facades<'_, A> {
                 return Err(denied());
             }
             let uri = request.string8().map_err(malformed)?.ok_or_else(missing)?;
-            if !uri
-                .strip_prefix("content://settings/config/")
-                .is_some_and(crate::android::settings::public_namespace)
-            {
-                return Err(denied());
-            }
-            if !matches!(request.i32().map_err(malformed)?, 0 | 1) {
+            let descendants = request.i32().map_err(malformed)?;
+            if !matches!(descendants, 0 | 1) {
                 return Err(malformed(io::ErrorKind::InvalidData.into()));
+            }
+            let config = uri
+                .strip_prefix("content://settings/config/")
+                .is_some_and(crate::android::settings::public_namespace);
+            // Compose's animation duration flow observes one public global
+            // key directly, then reads the same immutable provider table.
+            let duration = uri == "content://settings/global/animator_duration_scale"
+                && descendants == 0
+                && settings.can_observe_global(call.uid, "animator_duration_scale");
+            if !(config || duration) {
+                return Err(denied());
             }
         }
         let offset = request.position();

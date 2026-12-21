@@ -138,6 +138,9 @@ impl Store {
                 ("render_shadows_in_compositor", None),
                 ("force_resizable_activities", None),
                 ("show_angle_in_use_dialog_box", None),
+                // The fresh table has no explicit value yet. Both the
+                // framework and the window owner use the default scale.
+                ("animator_duration_scale", None),
             ])
         }
     }

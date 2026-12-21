@@ -1146,3 +1146,78 @@ fn clipboard_does_not_accept_another_identity_or_malformed_request() {
     assert!(app.watched.borrow().is_empty());
     assert!(app.sent.borrow().is_empty());
 }
+
+#[test]
+fn only_the_modeled_animation_scale_can_be_observed_in_global_settings() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    fn request(uri: &str, descendants: bool, user: i32, sdk: i32) -> (Vec<u8>, Vec<u64>) {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.interface(content::DESCRIPTOR)
+            .i32(1)
+            .i32(3)
+            .string8(Some(uri))
+            .i32(i32::from(descendants));
+        w.handle(&mut offsets, FIRST_HANDLE);
+        w.i32(user).i32(sdk);
+        (w.bytes, offsets)
+    }
+    let key_uri = "content://settings/global/animator_duration_scale";
+    for (uri, descendants, user, sdk) in [
+        ("content://settings/global", false, 0, 35),
+        (
+            "content://settings/global/animator_duration_scale/other",
+            false,
+            0,
+            35,
+        ),
+        (
+            "content://settings/global/animator_duration_scale?other=1",
+            false,
+            0,
+            35,
+        ),
+        (
+            "content://settings/global/window_animation_scale",
+            false,
+            0,
+            35,
+        ),
+        (key_uri, true, 0, 35),
+        (key_uri, false, 1, 35),
+        (key_uri, false, 0, 24),
+    ] {
+        let (bytes, offsets) = request(uri, descendants, user, sdk);
+        assert_eq!(
+            exception(&owner.answer(
+                PACKAGE,
+                Some(&settings),
+                &call(CONTENT_NODE, content::REGISTER, UID, &bytes, &offsets)
+            )),
+            EX_SECURITY
+        );
+    }
+    let (bytes, offsets) = request(key_uri, false, 0, 35);
+    let query = call(CONTENT_NODE, content::REGISTER, UID, &bytes, &offsets);
+    for bad in [
+        Call {
+            uid: UID + 1,
+            ..query
+        },
+        Call {
+            security_context: b"",
+            ..query
+        },
+    ] {
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, Some(&settings), &bad)),
+            EX_SECURITY
+        );
+    }
+    assert_eq!(owner.answer(PACKAGE, Some(&settings), &query).bytes, [0; 4]);
+    assert_eq!(*app.watched.borrow(), [FIRST_HANDLE]);
+    owner.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(FIRST_HANDLE, false)]);
+}

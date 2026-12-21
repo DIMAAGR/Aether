@@ -171,6 +171,12 @@ impl SettingsAuthority {
         ))
     }
 
+    /// Observation can cover only a key already modeled and readable in
+    /// this immutable session. This grants no mutation or notification.
+    pub(crate) fn can_observe_global(&self, uid: u32, name: &str) -> bool {
+        self.global.covers(name) && self.enforce_readable(uid, name).is_ok()
+    }
+
     /// `enforceSettingReadable` for the global table.
     fn enforce_readable(&self, uid: u32, name: &str) -> Result<(), Refusal> {
         if uid % PER_USER_RANGE < FIRST_APPLICATION_UID {

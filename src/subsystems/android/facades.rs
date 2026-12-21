@@ -13,7 +13,7 @@
 //!   null proxy.
 //! - `network_management`: an app may restate its own default cleartext
 //!   policy, which changes nothing.
-//! - `content`: observers of public, immutable DeviceConfig namespaces.
+//! - `content`: observers of public immutable DeviceConfig and modeled settings.
 //! - `input`: VelocityTracker consults the session's native boot strategy.
 //!   The session exposes only its virtual keyboard. Injection stays unavailable.
 //! - `audio`: r1 starts with navigation repeat disabled. UI feedback is
