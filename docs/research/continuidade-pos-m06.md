@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **G10.2 verificada, releitura fatal de 19/12** [evidência](../../tasks/evidencias/169/operacoes-g10.md#verificação-da-descoberta-com-roteiro-21122026). A recontagem do lote b195eeb885 é idêntica. Entre as 12 fachadas, a calculadora com roteiro só chama audio 182 e 51. As 17 sessões citadas nos registros de 19/12 têm 7 ou 8 exceções não capturadas: AET-171 passo 3 reaberto e registros da AET-170 corrigidos. G10.2 segue aberta, à espera de um app que chame as outras 11.
+
 21/12 · **G11.13i** [nova referência](../../tasks/evidencias/169/hibrido-g11.md) 000218.zBTBTkkd. Build94 mapeia lite.lexicon.deleted, depois mmap de header do lite.hb recusado, SIGSEGV do PID38101, installer DeadObject; G11.16a ainda bloqueada antes da Activity. Plano de duas vistas (header24/dados offset PAGE) e limite raiz r1. Próximo recorte local. AET062 prova biblioteca opcional: fixture positiva e negativos seletivos, OpenCalc instalado inativo, launcher recusa. Agente executa referência Android própria.
 
 21/12 · [G9.8 observação positiva](../../tasks/evidencias/169/encerramento-g9.md). Benchmark build92 e cinco navegações build93 coletados, exit0, revogação; o supervisor exige também o recibo de vsync. Controles completos de morte e negativo continuam D/F.
@@ -647,7 +649,7 @@ AET-170 em `b9f4fc45` e `30632fe8`. Parâmetros de largura e altura preservados 
 
 - **Feito:**
   - AET-171: as instalações voltam a abrir depois da reinicialização, que renumerou o volume.
-  - AET-170 4a: os perfis do zygote, o `packages.list` e o `session.py` seguem a configuração de compatibilidade, e o zygote aceita o `--disabled-compat-changes`. Calculadora e Counter abriram em 1080×2400, sem logs fatais (lote `20261219-215927-discover-g10`, fixado).
+  - AET-170 4a: os perfis do zygote, o `packages.list` e o `session.py` seguem a configuração de compatibilidade, e o zygote aceita o `--disabled-compat-changes`. Calculadora e Counter abriram em 1080×2400 (lote `20261219-215927-discover-g10`, fixado). [Releitura de 21/12](../../tasks/evidencias/169/operacoes-g10.md#verificação-da-descoberta-com-roteiro-21122026): 8 e 7 exceções não capturadas, sem aprovação pelo ADR 084.
   - G10.2, descoberta: na abertura, a calculadora não chama nenhuma das 12 fachadas. A contagem está em `tasks/evidencias/169/binder-count-discover-g10.tsv`.
 - **Pendente:**
   - G10.2: uma sessão com interação, pelo build `counter-audit` e o roteiro da calculadora, para achar chamadas às fachadas.

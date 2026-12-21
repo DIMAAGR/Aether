@@ -1337,13 +1337,13 @@ On branch `quickcore/aet-169`. [AET-170](../../tasks/170-configuracao-de-compati
 
 - **APEX compat configs (step 1b).** r1's `CompatConfig` also reads `etc/compatconfig` from each active APEX. The pinned image has 9 such XMLs across 6 APEXes. The Aether session activates 5 APEXes, and its system_server found only permission's XML. A model built from the published XMLs reproduces the 67 disabled ids observed in a zygote request. Without ART's and tethering's XMLs, `ALLOW_TEST_API_ACCESS` and, for target 35, `NETWORK_BLOCKED_WITHOUT_INTERNET_PERMISSION` stayed enabled for every app. ART's XML is now pinned from the APEX payload and published with r1's owners. In a session, system_server reads it and registers 289 changes instead of 273. Tethering's XML needs a lab rebuild of its container.
 - **ART specialization (step 6, investigation only).** By r1 code reading, `RuntimeInit.applicationInit` gives ART the app's target SDK and its disabled changes. The runtime flags also select hidden-API policy 2 for user apps. The Aether worker starts `dalvikvm64` with fixed options, so ART runs with target `kUnset` and policy `kDisabled`. Google's published Android 15 flags list shows that the probe's own post-start reflection is `unsupported`, so the policy can be enabled after the probe's single `blocked` write.
-- **ART specialization, first slice.** The probe turned out to be on the boot class path already, in the platform domain. An admitted user app now starts with `-Xhidden-api-policy:enabled`, and the probe sets the target SDK and ART's disabled changes before `ActivityThread.main`. The values come from the admitted row and the pinned ART config. The calculator reports `target=36 disabled=[166236554]` and runs its own code with no hidden-API access and no fatal log. Windowed scripts and a positive control are pending, because the screen was locked.
+- **ART specialization, first slice.** The probe turned out to be on the boot class path already, in the platform domain. An admitted user app now starts with `-Xhidden-api-policy:enabled`, and the probe sets the target SDK and ART's disabled changes before `ActivityThread.main`. The values come from the admitted row and the pinned ART config. The calculator reports `target=36 disabled=[166236554]` and runs its own code with no hidden-API access. (Corrected on 21 Dec: the scan had missed uncaught Java exceptions, 8 in this session, so it is not an approved case. [Reread](../../tasks/evidencias/169/operacoes-g10.md#verificação-da-descoberta-com-roteiro-21122026)) Windowed scripts and a positive control are pending, because the screen was locked.
 
 ### AET-149 and AET-170 · Binder domain teardown order, and the calculator battery at scale 1.0 (19/12/2026)
 
 On branch `quickcore/aet-169`. [AET-149](../../tasks/149-confinamento-hospedado.md#recolhimento-do-domínio-binder-19122026) · [AET-170](../../tasks/170-configuracao-de-compatibilidade.md)
 
-- **Calculator scripts at 1080×2400.** The input and reopen scripts and their three controls had coordinates and digests for the 0.9 drawable. With new measurements, input passes 10/10 (15 on the display) and reopen 9/9 (72). Each control is refused for its declared reason. No fatal logs in the positive sessions.
+- **Calculator scripts at 1080×2400.** The input and reopen scripts and their three controls had coordinates and digests for the 0.9 drawable. With new measurements, input passes 10/10 (15 on the display) and reopen 9/9 (72). Each control is refused for its declared reason. The positive sessions are not approved cases. (Corrected on 21 Dec: the scan had missed uncaught Java exceptions, 8 per session. [Reread](../../tasks/evidencias/169/operacoes-g10.md#verificação-da-descoberta-com-roteiro-21122026))
 - **apexd abort on teardown.** The fatal-log scan of the controls found `SIGABRT thread=apex-service` after libbinder's `getAndExecuteCommand … error -5`. It predates this batch: 13 of 233 sessions since 10/12, all on the failure path, where the Core collects the guards. `Broker` dropped the context authority, which stands in for the kernel driver, before its services. The apexd thread then read EIO and aborted. `Broker` now reaps its services first. A kqueue test sees the two hangups in kernel order and fails 10/10 without the fix. With the fixed binary, 4 failure-path sessions had no abort, against 5 of 6 before. The orderly path still needs one session with the screen unlocked.
 - **Lib:** 566 passed, 5 ignored, in two full runs. One earlier run hit the known `exclusive_volume_preserves_independent_data_writer` WouldBlock flake (output preserved; still under observation). Clippy clean with and without keystore.
 
@@ -1357,7 +1357,7 @@ On branch `quickcore/aet-169`.
 | Check | Result |
 | --- | --- |
 | `aether resolve` Counter and calculator | answers again, no reinstall |
-| Sessions, batch `20261219-215927-discover-g10` | calculator and Counter: exit 0, 10 frames, `RGBX=1080x2400`, no fatal logs |
+| Sessions, batch `20261219-215927-discover-g10` | calculator and Counter: exit 0, 10 frames, `RGBX=1080x2400`; 8 and 7 uncaught Java exceptions, found on 21 Dec, so not approved |
 | `cargo test --release --features keystore --lib` | 565 passed, 5 ignored; `catalog_signed_install_reopen_and_retirement` (ignored by default) passes |
 | Clippy `-D warnings`, with and without `keystore` | clean |
 
@@ -1388,7 +1388,7 @@ On branch `quickcore/aet-169`. The session had no `/system/etc/compatconfig`, an
 
 ### AET-169 · QuickCore activity authority and facades, stage C (19/12/2026)
 
-On branch `quickcore/aet-169`, a new reference capture of the Counter (session `20261219-160644-capture-g9`, exit 0, no fatal logs, 82 requests and 61 replies) gave the parcels of the activity lifecycle and of the services the app calls while it starts. Checked with unit tests only, as stage C allows. Nothing is composed into a session yet (G12). [Task](../../tasks/169-quickcore-autoridade.md#etapa-c--implementação-integral-em-lote-branch-dedicado)
+On branch `quickcore/aet-169`, a new reference capture of the Counter (session `20261219-160644-capture-g9`, exit 0, 7 uncaught Java exceptions found on 21 Dec, 82 requests and 61 replies) gave the parcels of the activity lifecycle and of the services the app calls while it starts. Checked with unit tests only, as stage C allows. Nothing is composed into a session yet (G12). [Task](../../tasks/169-quickcore-autoridade.md#etapa-c--implementação-integral-em-lote-branch-dedicado)
 
 | Part | What it answers or writes | Unit evidence |
 | --- | --- | --- |

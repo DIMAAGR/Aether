@@ -302,3 +302,32 @@ Rustfmt 222514.va664j3o. No lote 223045.P5xTmqDZ, 803 passaram e o teste de perf
 Permitir apenas a URI exata do global animator_duration_scale sem descendentes, usuário 0, targetSdk e SID do vínculo, Binder observer válido e dono de Settings confirmar cobertura e legibilidade. Reusar watch/forget já existentes, tabela de sessão imutável, sem callbacks de mutação, acesso a outras URIs ou escrita. No perfil fresco modelar a ausência explícita para que getFloat do convidado use 1.0, assim como o dono da janela. Valores persistidos continuam vindos da tabela.
 
 223947.SKL2Vuhu rustfmt; 224214.CSUsuwQ7 lote inicial aprovado (807/25); 224557.fpYbiFuM aprovou 809/25 com recortes agrupados, incluindo only_the_modeled_animation_scale_can_be_observed_in_global_settings e fresh_user_binds_defaults_and_refuses_unknown_global_values. Clippy 224629.gXeMgWLM e 224635.7lxDdpUm. Prova dirigida 224112.VC1GsSx1 (About) saiu 3 por ocupação da sessão gráfica, sem execução. Aceite integrado permanece D.
+
+## Verificação da descoberta com roteiro (21/12/2026)
+
+Releitura offline, sem sessão nova. Lote `20261221-003000-b195eeb885`, sessão 82a10749, SystemServer explícito, `binder_count.py` com `r1-transactions.tsv`. Saída 0 e tabela idêntica, byte a byte, à do lote. Cópia versionada: [binder-count-script-g10.tsv](binder-count-script-g10.tsv).
+
+| Fachada do G10.2 | Chamadas da calculadora com toques |
+| --- | --- |
+| `audio` | 182 `areNavigationRepeatSoundEffectsEnabled` 1 vez, síncrona; 51 `playSoundEffect` 4 vezes, oneway |
+| `clipboard`, `font`, `location`, `notification`, `power`, `dropbox`, `serial`, `uimode`, `search`, `slice`, `usagestats` | nenhuma |
+
+Em relação à abertura sem toque de 19/12 ([contagem](binder-count-discover-g10.tsv)), aparecem também `IInputManager` 1, tratado no G10.3z, e `IVibratorManagerService` 9, quatro vezes, tratado no G10.3aj. Nenhuma operação aparece só na abertura.
+
+O lote está reprovado por exceções não capturadas (ADR 084). Serve para descobrir chamadas. Não aprova o caso nem demonstra som. É um único app e uma única sessão: a ausência das 11 fachadas não vale para outros apps, e a SettingsActivity da própria calculadora já consulta `clipboard` (G10.2f).
+
+### Releitura fatal das sessões de 19/12
+
+Os registros de 19/12 diziam "sem logs fatais" com base em uma busca que não incluía exceções não capturadas. Apliquei os padrões de `batch.FATAL` às 17 sessões dos lotes citados.
+
+| Lote | Sessões | Exceções não capturadas por sessão | Abort do apexd |
+| --- | --- | --- | --- |
+| `20261219-160644-capture-g9` (Counter) | 1 | 7 | 0 |
+| `20261219-215927-discover-g10` | calculadora 1, Counter 1 | 8 e 7 | 0 |
+| `20261219-220302-calculator-snapshot` | 6 | 8 | 3 |
+| `20261219-220756-calculator-controls` | 3 | 8 | 2 |
+| `20261219-225815-broker-reap` | 4 | 8 | 0 |
+| `20261219-231045-apex-compatconfig` | 1 | 8 | 0 |
+| `20261219-231814-art-specialization` | 1 | 8 | 0 |
+
+Sete vêm do system_server, com as mesmas threads em todas: `BatteryStats_wakeupReason`, `Thread-4`, `AS.SfxWorker`, `UEventObserver`, `MobileDataStatsHandler` e duas do `pool-28`. A oitava é do processo da calculadora, `queued-work-looper`, por `SecurityException` ao definir a prioridade. Nenhuma dessas sessões conta como aprovada. Permanecem as medidas de geometria, digests, contagem Binder e parcels, e o resultado do abort do apexd da AET-149 (0 de 4 com a correção).
