@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G10.3ak implementada em C**. [Prova e revisão](../../tasks/evidencias/169/prioridade-thread.md). Backend nativo 2/2, registro 2/2, lote 817/25, Clippy ambos, controle AET030 duas sessões aprovado. Build92 em preparação. Tela ocupada bloqueia apenas diagnóstico antes/depois; binário auditado build91 preservado para coleta dirigida. Nenhuma atribuição retroativa das cinco amostras e nenhum aceite D–G.
+
 20/12 · **Áudio G11.10b** [evidência](../../tasks/evidencias/153/referencia-soundpool.md). Seis efeitos reais autenticados (38.850 bytes) e seis decodificações offline, CAS idempotente e negativos; MediaExtractor/MediaCodec e IDs 35/36/37 em investigação, sem projeção no runtime. [UiMode](../../tasks/evidencias/169/uimode-g10.md) plano por consumidor e autorização do callback. Services prepara coleta própria Search da QueueActivity de Fossify Music.
 
 20/12 · [G11.13g e G11.10b](../../tasks/evidencias/169/hibrido-g11.md). Referência explícita build 91 comprova carregamento SoundPool e avanço AppSearch ao lite lexicon; falha em assets e mapa, NetworkStack/Tethering e android.anim. Áudio separadamente; próxima implementação do mapa depende da conclusão do recorte de prioridade. Preservar falha do caso.

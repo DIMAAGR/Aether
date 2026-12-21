@@ -24,3 +24,19 @@ A faixa experimental cobre os dois valores observados; demais pedidos seguem rec
 ## Estado
 
 Planejamento autorizado, implementação experimental pendente. Primeira tentativa de diagnóstico do build 91 (230426.T9lf34cK) bloqueada pela tela ocupada, exit 3 sem iniciar sessão.
+
+## Experimento e revisão técnica anterior à entrega
+
+A estrutura Linux Attached passou a possuir a requisição não copiável, enquanto Scheduling conserva nice/grupo do SystemServer. O domínio Binder autenticado de sessão visual é a condição de aquisição; o TID deve ser zero ou o TID chamador vivo. O backend usa pthread_set_qos_class_self_np apenas na própria pthread, exige DEFAULT/relativo zero, confere o snapshot integral e restaura a condição anterior em erro. O getpriority de concessão ativa confirma o perfil antes de publicar 22. Revogação explícita e Drop retiram o pedido; falha irreversível encerra o worker. O clone transporta somente a exigência de DEFAULT independente, verificada antes da publicação do novo TID. Nenhuma propagação de nice pelo Scheduling. A negativa de grupos/cpuset e o caminho anterior do shell e SystemServer permanecem. A diferença de herança de nice da pthread r1 continua registrada.
+
+Revisão: o único handle do host é o pthread da entrada viva, confrontado com o pthread atual; nenhum identificador nativo vem do convidado. Mutex existente serializa a alteração. Classe, relativo, precedência, disco e latência são lidos depois da operação, o processo é observado nos controles. RESTORE em caso de readback divergente faz nova leitura integral; a falha de rollback não é tratada como sucesso. O valor −2/0 é o recorte observado, todos os outros pedidos explícitos seguem a recusa. A regra de autorização por domínio não depende do pacote ou do nome da thread.
+
+| Controle | Evidence-run | Resultado |
+|---|---|---|
+| Backend nativo: aquisição, recusa em peer, restauração e readback divergente | 230638.Jh6AUKlA | 2/2 |
+| Registro Linux: domínio ausente/shell, faixa, TID alheio/retirado, grupo/cpuset, filho independente e revogação em Drop | 230937.w1YSqqyZ | 2/2, filtro total 4/4 |
+| Unitários C combinados com AET-062 3A/3B | 231028.GUkzdHdC | 817 passaram, 25 ignorados |
+| Clippy com e sem keystore | 231031.UbUlzZD3 / 231042.wsLmKU0G | zero ambos |
+| Fixture existente AET-030, duas sessões sobrepostas | 231126.hmK0N3D8, lote 20261221-021126-f3f58b7854 | APPROVED, shell unprivileged thread unchanged nas duas, 54 perfis e 24 divergências esperadas por sessão |
+
+A revisão técnica e negativos locais permitem disponibilizar o recorte C experimental nos três regimes que usam as mesmas threads de aplicativo. A prova da aplicação real e equivalência física permanecem pendentes. Para a comparação dirigida, cópia imutável do executável auditado build91 em target/differential/references/pos-m06/priority-build91/aether, SHA256 989d542185cc3a8890a0010018d13d28db41b03aa2f002ebf5b2010c05e766dd. Tela ocupada em 230426 e verificações até 23h11; coletar --bench -l antes/depois quando o host ficar ocioso. Não executar séries G até a etapa prevista. O ADR084 permanece exigido.

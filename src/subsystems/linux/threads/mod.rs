@@ -10,7 +10,10 @@ pub(super) use futex::futex;
 use futex::wake;
 
 use super::{Pending, SPACE};
-use crate::platforms::{process, thread_policy::DiskRequest};
+use crate::platforms::{
+    process,
+    thread_policy::{DiskRequest, OwnQos},
+};
 use std::{
     cell::Cell,
     collections::BTreeMap,
@@ -36,6 +39,7 @@ struct Attached {
     key: usize,
     scheduling: scheduling::Scheduling,
     disk: Arc<DiskRequest>,
+    own_qos: Option<OwnQos>,
 }
 
 struct Threads {
@@ -58,7 +62,11 @@ pub(super) fn cpu_ticks(tid: i32) -> Option<(u64, u64, u8)> {
     // SAFETY: the registry keeps the thread alive under the lock.
     let (user, system, running) = unsafe { process::thread_cpu(entry.key) }.ok()?;
     let ticks = |time: std::time::Duration| (time.as_millis() / 10) as u64;
-    Some((ticks(user), ticks(system), if running { b'R' } else { b'S' }))
+    Some((
+        ticks(user),
+        ticks(system),
+        if running { b'R' } else { b'S' },
+    ))
 }
 
 pub(super) fn attached_count() -> usize {
@@ -114,6 +122,9 @@ impl Drop for Attachment {
         let thread = THREAD.take().expect("thread anexada");
         super::binder::detach(i64::from(thread.tid));
         let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = threads.attached.get_mut(&thread.tid) {
+            scheduling::retire(entry);
+        }
         if self.stack.is_some() || threads.attached.len() > 1 {
             let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(stack) = &self.stack {
@@ -160,9 +171,10 @@ fn attach(
     clear_child_tid: usize,
     stack: Option<Range<usize>>,
     scheduling: scheduling::Scheduling,
+    independent_default: bool,
 ) -> Result<Attachment, i64> {
     let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(error) = scheduling::inherit(scheduling) {
+    if let Err(error) = scheduling::inherit(scheduling, independent_default) {
         if let Some(stack) = &stack {
             SPACE
                 .lock()
@@ -179,6 +191,7 @@ fn attach(
             key: process::thread_key(),
             scheduling,
             disk,
+            own_qos: None,
         },
     );
     ATTACHED.store(threads.attached.len(), Ordering::Relaxed);
@@ -200,7 +213,7 @@ pub fn run<T>(f: impl FnOnce() -> T) -> Result<T, Pending> {
     } else {
         allocate_tid()?
     };
-    let _attachment = attach(tid, 0, None, scheduling::Scheduling::default())
+    let _attachment = attach(tid, 0, None, scheduling::Scheduling::default(), false)
         .map_err(|_| Pending("thread inicial sem política nativa"))?;
     Ok(f())
 }

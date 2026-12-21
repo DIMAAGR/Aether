@@ -30,13 +30,14 @@ pub(in crate::subsystems::linux) fn clone_bionic(
         .unwrap_or_else(|e| e.into_inner())
         .pin_thread_mapping(sp, tls, parent_tid, child_tid)?;
     let child_pin = pin.clone();
-    let scheduling = super::scheduling::current();
+    let (scheduling, independent_default) = super::scheduling::current();
     let mask = signals::inherited_mask();
     let name = runtime::name();
     let (start, ready) = std::sync::mpsc::channel();
     let (registered, observe) = std::sync::mpsc::channel();
     let task = std::thread::Builder::new().spawn(move || {
-        let _attachment = match attach(new_tid, 0, Some(child_pin), scheduling) {
+        let _attachment = match attach(new_tid, 0, Some(child_pin), scheduling, independent_default)
+        {
             Ok(attachment) => attachment,
             Err(error) => {
                 let _ = registered.send(Err(error));

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Scoped self-thread QoS under reviewed ADR 021 (20/12/2026)
+
+[Implementation, review and evidence](../../tasks/evidencias/169/prioridade-thread.md). Native controls 2/2, Linux registry authorization and lifecycle controls 2/2, combined 817 unit tests with 25 ignored, Clippy both profiles passed. Existing AET-030 scheduler fixture 231126.hmK0N3D8 passed two overlapping sessions, both shell denials, 54 profiles and 24 expected divergences per session. Own thread only, reversible DEFAULT/USER_INITIATED, live record ownership, no copied grant or changes to process nice. Directed application benchmark awaits idle GUI. No physical equivalence or integrated acceptance claimed.
+
 ### AET-153 · Authenticated SoundPool inputs and independent service contracts (20/12/2026)
 
 [SoundPool inputs](../../tasks/evidencias/153/referencia-soundpool.md), source and AudioToolbox decoding 230412.f1u4ATuF, CAS publication 230658.Ga9jnJQa, idempotence and rejection controls 230735.mldIrv9y (exit 0). Six pinned input assets, 38,850 compressed bytes and 74,140 decoded PCM16 bytes. Assets remain outside the guest projection until the extractor/codec path is verified. [UiMode](../../tasks/evidencias/169/uimode-g10.md), sources 230136.rEupDQFu and 230334.v4W6S9o0, Player manifest 230322.Wug5xws1. Candidate operations and negatives prepared; no new service offered.

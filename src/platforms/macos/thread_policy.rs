@@ -15,6 +15,7 @@ unsafe extern "C" {
         class: *mut u32,
         relative: *mut i32,
     ) -> i32;
+    fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,6 +75,93 @@ struct Native {
     latency: i32,
     qos: u32,
     relative: i32,
+}
+
+const QOS_DEFAULT: u32 = 0x15; // sys/qos.h
+const QOS_USER_INITIATED: u32 = 0x19;
+
+/// A reversible request for the current pthread. The live guest thread
+/// registry owns this value and releases it on that same pthread.
+pub(crate) struct OwnQos {
+    key: usize,
+    original: Native,
+}
+
+impl OwnQos {
+    pub(crate) fn acquire() -> Result<Self, Error> {
+        let key = process::thread_key();
+        let original = default_qos()?;
+        let grant = Self { key, original };
+        request_qos(original, grant.requested())?;
+        Ok(grant)
+    }
+
+    /// Check a child created while its parent held the request. The child
+    /// must have its own default class before starting any guest code.
+    pub(crate) fn require_independent_default() -> Result<(), Error> {
+        default_qos().map(|_| ())
+    }
+
+    pub(crate) fn confirm(&self) -> Result<(), Error> {
+        if self.key != process::thread_key() {
+            return Err(Error::Denied);
+        }
+        // SAFETY: the stored handle has been checked against the caller.
+        if unsafe { snapshot(self.key) }.is_ok_and(|state| state == self.requested()) {
+            Ok(())
+        } else {
+            Err(Error::Rollback)
+        }
+    }
+
+    pub(crate) fn revoke(&self) -> Result<(), Error> {
+        self.confirm()?;
+        request_qos(self.requested(), self.original)
+    }
+
+    fn requested(&self) -> Native {
+        Native {
+            qos: QOS_USER_INITIATED,
+            ..self.original
+        }
+    }
+}
+
+fn default_qos() -> Result<Native, Error> {
+    // SAFETY: the current pthread is live throughout this call.
+    let state = unsafe { snapshot(process::thread_key()) }?;
+    if state.qos != QOS_DEFAULT || state.relative != 0 {
+        return Err(Error::Denied);
+    }
+    Ok(state)
+}
+
+/// Compare the whole native record, including the policies this capability
+/// does not modify. Restore the previous request if Darwin refuses or the
+/// readback does not match. An incomplete restoration is fatal to the worker.
+fn request_qos(before: Native, after: Native) -> Result<(), Error> {
+    let key = process::thread_key();
+    // SAFETY: the public pthread call only affects the calling pthread. All
+    // arguments are passed by value, and class/relative come from the record.
+    let status = unsafe { pthread_set_qos_class_self_np(after.qos, after.relative) };
+    // SAFETY: this thread remains alive through the readback and rollback.
+    let observed = unsafe { snapshot(key) };
+    if status == 0 && observed.as_ref().is_ok_and(|state| *state == after) {
+        return Ok(());
+    }
+    if !observed.is_ok_and(|state| state == before) {
+        // SAFETY: only the caller's original class and relative priority are
+        // restored. No Mach precedence, disk, latency or process operation.
+        let restored = unsafe { pthread_set_qos_class_self_np(before.qos, before.relative) };
+        // SAFETY: the calling pthread remains live during this final check.
+        if restored != 0 || !unsafe { snapshot(key) }.is_ok_and(|state| state == before) {
+            return Err(Error::Rollback);
+        }
+    }
+    Err(match status {
+        libc::EACCES | libc::EPERM => Error::Denied,
+        _ => Error::Unavailable,
+    })
 }
 
 fn mach(status: i32) -> Result<(), Error> {
@@ -382,6 +470,59 @@ mod tests {
         eprintln!("self qos before={before:?} applied={applied:?} restored={restored:?}");
         assert_eq!((applied.qos, applied.relative), (USER_INITIATED, 0));
         assert_eq!(restored, before);
+    }
+
+    #[test]
+    fn own_qos_is_reversible_and_cannot_be_used_on_a_peer() {
+        let witness = own();
+        let nice = process::process_nice().unwrap();
+        std::thread::spawn(move || {
+            let before = own();
+            assert_eq!((before.qos, before.relative), (QOS_DEFAULT, 0));
+            let grant = OwnQos::acquire().unwrap();
+            assert_eq!(own(), grant.requested());
+            assert!(matches!(OwnQos::acquire(), Err(Error::Denied)));
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        let peer = own();
+                        assert_eq!(peer, before);
+                        assert!(matches!(grant.confirm(), Err(Error::Denied)));
+                        assert!(matches!(grant.revoke(), Err(Error::Denied)));
+                        assert_eq!(own(), peer);
+                    })
+                    .join()
+                    .unwrap();
+            });
+            grant.confirm().unwrap();
+            grant.revoke().unwrap();
+            assert_eq!(own(), before);
+            assert_eq!(process::process_nice().unwrap(), nice);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(own(), witness);
+    }
+
+    #[test]
+    fn own_qos_restores_the_previous_request_on_readback_mismatch() {
+        std::thread::spawn(|| {
+            let before = own();
+            // A different latency would contradict the unchanged-policy
+            // invariant even when the requested class was installed.
+            let impossible = Native {
+                qos: QOS_USER_INITIATED,
+                latency: before.latency ^ 1,
+                ..before
+            };
+            assert!(matches!(
+                request_qos(before, impossible),
+                Err(Error::Unavailable)
+            ));
+            assert_eq!(own(), before);
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]
