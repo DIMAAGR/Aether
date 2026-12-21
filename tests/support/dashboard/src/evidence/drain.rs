@@ -19,7 +19,7 @@ fn binder_metrics(summary: &Value, case: &str) -> io::Result<Vec<Metric>> {
         .map(|value| value.as_u64().ok_or(BAD))
         .transpose()?;
     let expected_pairs = match case {
-        "drain-count" => None,
+        "drain-count" | "jni-inventory" | "jni-startreg" => None,
         "denials-wire" => Some(6),
         "appops-wire" => Some(8),
         _ => return Err(BAD.into()),
@@ -200,12 +200,21 @@ pub(super) fn observation(
     summary: &Value,
 ) -> io::Result<Observation> {
     let dir = batch.join(case);
-    let component = if case == "drain-count" {
-        "AET-157"
-    } else {
-        "AET-169"
+    let component = match case {
+        "drain-count" => "AET-157",
+        "denials-wire" | "appops-wire" => "AET-169",
+        "jni-inventory" | "jni-startreg" => "AET-156",
+        _ => return Err(BAD.into()),
     };
-    if exit != 0
+    // A previous startReg case passed before an independent legacy resource case failed.
+    // Show that individual observation with the original nonzero batch exit.
+    let partial_jni = case == "jni-startreg"
+        && exit == 1
+        && events.iter().any(|r| {
+            r["name"].as_str().is_some_and(|name| name != case)
+                && matches!(r["status"].as_str(), Some("FAILED" | "BLOCKED"))
+        });
+    if (exit != 0 && !partial_jni)
         || text(&dir.join("exit.txt"))?.trim() != "0"
         || !events
             .iter()
@@ -237,6 +246,9 @@ pub(super) fn observation(
     let trace = journal(&dir.join("logs/activation.jsonl"))?;
     let (mut metrics, workers, start) = trace_metrics(&trace, summary)?;
     metrics.extend(binder_metrics(summary, case)?);
+    if matches!(case, "jni-inventory" | "jni-startreg") {
+        metrics.extend(super::jni::metrics(batch, case, summary)?);
+    }
     Ok(Observation {
         schema: SCHEMA,
         batch: id.to_owned(),

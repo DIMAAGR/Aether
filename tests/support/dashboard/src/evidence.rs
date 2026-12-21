@@ -2,6 +2,7 @@
 use super::*;
 mod benchmark;
 mod drain;
+mod jni;
 use serde_json::Number;
 
 pub const SCHEMA: u32 = 1;
@@ -66,6 +67,12 @@ pub const CASES: &[(&str, &str, &str)] = &[
     (
         "appops-wire",
         "ActivityProbe · G7.5b AppOps",
+        "summary.json",
+    ),
+    ("jni-inventory", "AET-156 · inventário JNI", "summary.json"),
+    (
+        "jni-startreg",
+        "AET-156 · registro canônico",
         "summary.json",
     ),
 ];
@@ -732,7 +739,10 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
     if case == "counter-q-transport" {
         return counter_transport(&batch, id, exit, &events, &summary);
     }
-    if matches!(case, "drain-count" | "denials-wire" | "appops-wire") {
+    if matches!(
+        case,
+        "drain-count" | "denials-wire" | "appops-wire" | "jni-inventory" | "jni-startreg"
+    ) {
         return drain::observation(&batch, id, case, exit, &events, &summary);
     }
     if *filename == "summary.json" {

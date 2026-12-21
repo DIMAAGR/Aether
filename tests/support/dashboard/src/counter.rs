@@ -91,6 +91,8 @@ pub fn rows(run: &Run) -> Vec<Row> {
                 | "drain-count"
                 | "denials-wire"
                 | "appops-wire"
+                | "jni-inventory"
+                | "jni-startreg"
         ) {
             "suites/aet-169/"
         } else {
@@ -150,7 +152,13 @@ mod tests {
         run.name = "suites/aet-169/test".into();
         run.cases = vec![json!({"name":"counter-q-transport","status":"APPROVED"})];
         assert_eq!(rows(&run)[0].state, "sem encerramento");
-        for case in ["drain-count", "denials-wire", "appops-wire"] {
+        for case in [
+            "drain-count",
+            "denials-wire",
+            "appops-wire",
+            "jni-inventory",
+            "jni-startreg",
+        ] {
             run.cases = vec![json!({"name":case,"status":"APPROVED"})];
             assert_eq!(rows(&run)[0].state, "sem encerramento");
             run.name = "suites/m06/test".into();
