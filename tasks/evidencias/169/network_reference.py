@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -41,7 +42,61 @@ def unpack(archive, name, dest, digest):
     return verify(dest, digest)
 
 
-def inspect(apk, readelf=None):
+
+def dynamic_symbols(output):
+    """Candidate names from one ELF's dynamic table, preserving symbol versions."""
+    count = re.findall(r"Symbol table '\.dynsym' contains (\d+) entries:", output)
+    if len(count) != 1:
+        raise ValueError("expected one dynamic symbol table")
+    imports, exports, indices = set(), set(), []
+    for line in output.splitlines():
+        if not re.match(r"^\s*\d+:", line):
+            continue
+        fields = line.split(None, 7)
+        index = int(fields[0][:-1])
+        indices.append(index)
+        if index == 0 and len(fields) == 7:
+            continue
+        if len(fields) != 8:
+            raise ValueError("missing dynamic symbol name")
+        _, _, _, _, binding, visibility, section, raw_name = fields
+        name = raw_name.split()[0]
+        symbol, separator, version = name.partition("@")
+        if not symbol or (separator and not version.lstrip("@")):
+            raise ValueError("invalid dynamic symbol version")
+        if binding not in ("GLOBAL", "WEAK", "UNIQUE") or visibility not in ("DEFAULT", "PROTECTED"):
+            continue
+        if section == "UND":
+            imports.add((symbol, version.lstrip("@"), binding))
+        else:
+            exports.add((symbol, version.lstrip("@")))
+            if version.startswith("@"):
+                exports.add((symbol, ""))
+    if indices != list(range(int(count[0]))):
+        raise ValueError("incomplete or repeated dynamic symbol table")
+    return imports, exports
+
+
+def symbol_table(readelf, path):
+    output = subprocess.check_output([readelf, "--dyn-syms", "--wide", path], text=True)
+    print(path.name, "dynamic symbols", flush=True)
+    print(output, end="", flush=True)
+    return dynamic_symbols(output)
+
+
+def candidate_inventory(name, imports, providers):
+    missing = []
+    weak_missing = []
+    for symbol, version, binding in sorted(imports):
+        candidates = [provider for provider, exports in providers.items() if (symbol, version) in exports]
+        if not candidates:
+            (weak_missing if binding == "WEAK" else missing).append((symbol, version))
+        print(name, binding, symbol, version or "-", ",".join(candidates) or "absent", flush=True)
+    print(name, "imports", len(imports), "strong-missing", len(missing), "weak-missing", len(weak_missing), flush=True)
+    return not missing
+
+def inspect(apk, readelf=None, base_symbols=None):
+    complete = True
     output = subprocess.check_output(
         [TOOLS / "apksigner", "verify", "--min-sdk-version", "35",
          "--max-sdk-version", "35", "--print-certs", apk], text=True)
@@ -58,6 +113,7 @@ def inspect(apk, readelf=None):
         if len(libraries) != len(set(libraries)):
             raise ValueError("ambiguous native APK member")
         print(apk.name, "native members", sorted(libraries), flush=True)
+        tables = {}
         if readelf:
             for index, name in enumerate(sorted(libraries)):
                 entry = archive.getinfo(name)
@@ -71,15 +127,26 @@ def inspect(apk, readelf=None):
                     print(apk.name, name, member.stat().st_size, digest, flush=True)
                     subprocess.run([readelf, "--file-header", "--program-headers",
                                     "--dynamic", "--notes", member], check=True)
+                    if base_symbols is not None:
+                        tables[Path(name).name] = symbol_table(readelf, member)
+        if base_symbols is not None:
+            helper = "libnativehelper_compat_libc++.so"
+            for name, (imports, _) in tables.items():
+                providers = dict(base_symbols)
+                if name != helper:
+                    providers[helper] = tables[helper][1]
+                complete = candidate_inventory(name, imports, providers) and complete
+    return complete
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--include-cellbroadcast", action="store_true")
     parser.add_argument("--elf", action="store_true", help="inspect native ELF metadata")
+    parser.add_argument("--symbols", action="store_true", help="inspect direct dynamic symbol candidates")
     args = parser.parse_args()
     readelf = None
-    if args.elf:
+    if args.elf or args.symbols:
         readelf = SDK / "ndk/29.0.14033849/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
         subprocess.run([readelf, "--version"], check=True)
     lock = ROOT / "tests/differential/reference.lock"
@@ -102,8 +169,19 @@ def main():
         tether = dump(image, "/priv-app/TetheringGoogle@AE3A.240806.043/TetheringGoogle.apk",
                       work / "TetheringGoogle.apk",
                       "7e1477bcb46eb4ca4c664890f4c67f3881f4c5f81e7cd715087da39a77654221")
-        inspect(stack, readelf)
-        inspect(tether, readelf)
+        base_symbols = None
+        if args.symbols:
+            pins = {Path(guest).name: digest for digest, guest in
+                    map(str.split, (ROOT / "tests/differential/bionic.lock").read_text().splitlines())}
+            log_digest = "80ef3aaea996b8048b5436514696006e18d9e62706ff082d295a10f80e3656ae"
+            log = dump(device, "/system/lib64/liblog.so", work / "liblog.so", log_digest)
+            verify(ROOT / "target/store/sha256" / log_digest[:2] / log_digest, log_digest)
+            base_symbols = {"liblog.so": symbol_table(readelf, log)[1]}
+            for name in ("libc.so", "libm.so", "libdl.so"):
+                file = verify(ROOT / "target/differential/bionic" / name, pins[name])
+                base_symbols[name] = symbol_table(readelf, file)[1]
+        complete = inspect(stack, readelf, base_symbols)
+        complete = inspect(tether, readelf, base_symbols) and complete
         if args.include_cellbroadcast:
             cell = dump(device, "/system/apex/com.google.android.cellbroadcast.capex",
                         work / "cellbroadcast.capex",
@@ -116,7 +194,9 @@ def main():
                                 "/priv-app/GoogleCellBroadcastServiceModule@AE3A.240806.043/GoogleCellBroadcastServiceModule.apk",
                                 work / "GoogleCellBroadcastServiceModule.apk",
                                 "138d04697c89dc213a32773496e5d3a6236809bfb17aee697fe7168f7fda3a33")
-            inspect(cell_service, readelf)
+            complete = inspect(cell_service, readelf, base_symbols) and complete
+        if not complete:
+            raise ValueError("strong dynamic import has no direct candidate")
 
 
 if __name__ == "__main__":

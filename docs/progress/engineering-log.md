@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Network module dynamic symbol candidates (21/12/2026)
+
+[Offline G11.8f](../../tasks/evidencias/169/hibrido-g11.md#g118f--candidatos-de-símbolos-dinâmicos-na-projeção-android-2112-planejamento) `052115.d8rQ74NO` exit0, original image/signatures, liblog matches CAS and Bionic pins. All 152 imports across four ELF members (149 strong, three weak) have a direct candidate by name/version. Parser 2/2. Effective namespace resolution, JNI initialization and identity/host isolation are pending.
+
 ### AET-169 · Historical own SDK consumer, five read contracts (21/12/2026)
 
 [R5](../../tasks/evidencias/169/consumidores-g10.md#r5--consumidor-próprio-histórico-de-consultas-sdk-sem-janela-host-planejamento-2112) API35 reference `050025.Dd7NJU4h` and historical SystemServer `051526.imykEpjf` both 1/1, pinned same own APK, all five SDK groups and seven lifecycle events equal. Diagnostic reproduced denied generation region reply/fatal; restricted tracked DeviceConfig request classification to the two observed prefixes for ActivityProbe. Both accepted replies and 42 reaped/zero SIGKILL/fatal. Domain 1/1, settings 9/9, capture 3/3, both Clippy and release, Python 3/3, ten no-object pairs replayed. Preserved failed lots; QuickCore/catalog consumer pending.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 G11.8f símbolos**. [Resultado](../../tasks/evidencias/169/hibrido-g11.md#g118f--candidatos-de-símbolos-dinâmicos-na-projeção-android-2112-planejamento) `052115.d8rQ74NO` exit0, parser2/2, quatro tabelas JNI/helper, 149 fortes e 3 fracos com candidato. Nenhum carregamento. Próxima investigação fontes r1 JNI/build/licença e fronteira de kernel; identidade AET-149 pendente.
+
 21/12 · **AET-169 R5 aprovado (05:18)**. [Resultado](../../tasks/evidencias/169/consumidores-g10.md#r5--consumidor-próprio-histórico-de-consultas-sdk-sem-janela-host-planejamento-2112) `051526.imykEpjf` 1/1, lote fixado `20261221-081526-9e7a059f03`, PID1786, cinco grupos iguais ao AVD, id15/16 confirmados (textclassifier/ e overrides, tracker), resposta normal 332/obj196, 42 recolhidos, fatal0. Testes/Clippy/release, replay dez pares `051805.7YNc4dv4` e parser3/3. Nenhuma oferta QuickCore nova. Próxima investigação G11.8e dependências nativas e limites, frente independente; M07 e integração D–G pendentes.
 
 21/12 · **AET-169 R5 correção C (05:17)**. Captura id15 confirmou LIST_config textclassifier/ com tracker; fonte DeviceConfig r1 exige também device_config_overrides/. Implementado reconhecimento estrito dos dois para ActivityProbe histórico, preservados donos e regras FD. Testes domínio1/Settings9, Clippy ambos e release keystore `051442.rraT8Nyv`–`051507.hwYBDYh8` exit0. Novo lote `051526.imykEpjf` em andamento (provision + prepares). Checker wire dez pares sem objeto, negativos `051657.ewyOEtba` 3/3; replay do lote FAILED confirma apenas quatro grupos de wire. Aguardar resultado integral; não publicar QuickCore.
