@@ -1,6 +1,7 @@
 //! Read completed visual evidence by batch, case and generation. No live queries.
 use super::*;
 mod benchmark;
+mod drain;
 use serde_json::Number;
 
 pub const SCHEMA: u32 = 1;
@@ -56,6 +57,17 @@ pub const CASES: &[(&str, &str, &str)] = &[
         "Calculator · benchmark Q dirigido",
         "summary.json",
     ),
+    ("drain-count", "ActivityProbe · E4 drenagem", "summary.json"),
+    (
+        "denials-wire",
+        "ActivityProbe · R6c negativas",
+        "summary.json",
+    ),
+    (
+        "appops-wire",
+        "ActivityProbe · G7.5b AppOps",
+        "summary.json",
+    ),
 ];
 
 fn numeric(v: &Value) -> Option<Number> {
@@ -89,6 +101,113 @@ fn regime(path: &Path) -> Option<String> {
     matches!(name, "systemserver" | "hybrid" | "quickcore").then(|| name.to_owned())
 }
 
+fn process_metrics(workers: Option<&[Value]>, lifetime: &'static str) -> Vec<Metric> {
+    let mut result = Vec::new();
+    let mut push = |name, value, unit, source, interval, population| {
+        result.push(Metric {
+            name,
+            value,
+            unit,
+            source,
+            interval,
+            population,
+        });
+    };
+    const ACTIVATION: &str = "activation.jsonl";
+    const SAMPLES: &str = "amostras por processo";
+    const PAIRS: &str = "processos com par válido";
+    const NS: &str = "ns";
+    let count = |key: &str| {
+        workers.map(|rows| {
+            rows.iter()
+                .filter(|row| row[key].as_u64().is_some())
+                .count() as u64
+        })
+    };
+    let maximum = |key: &str| {
+        workers?
+            .iter()
+            .filter_map(|w| w[key].as_u64())
+            .max()
+            .map(Number::from)
+    };
+    let sum = |key: &str| {
+        let mut values = workers?.iter().filter_map(|w| w[key].as_u64());
+        let first = values.next()?;
+        values.try_fold(first, u64::checked_add).map(Number::from)
+    };
+    push(
+        "processos iniciados e recolhidos",
+        workers.map(|w| Number::from(w.len() as u64)),
+        "processos",
+        ACTIVATION,
+        lifetime,
+        "supervisor",
+    );
+    push(
+        "processos forçados",
+        workers.map(|w| Number::from(w.iter().filter(|r| r["forced"] == true).count() as u64)),
+        "processos",
+        ACTIVATION,
+        lifetime,
+        "supervisor",
+    );
+    push(
+        "processos com par",
+        count("wall_ns").map(Number::from),
+        "processos",
+        ACTIVATION,
+        lifetime,
+        SAMPLES,
+    );
+    for (name, key, unit) in [
+        ("footprint individual máximo", "footprint_bytes", "B"),
+        ("residente individual máximo", "resident_bytes", "B"),
+        ("threads individuais máximas", "threads", "threads"),
+        ("memória wired individual máxima", "wired_bytes", "B"),
+    ] {
+        push(name, maximum(key), unit, ACTIVATION, lifetime, SAMPLES);
+    }
+    for (name, key, unit) in [
+        ("CPU observada", "cpu_ns", NS),
+        ("despertares observados", "idle_wakeups", "eventos"),
+        ("I/O leitura observada", "disk_read", "B"),
+        ("I/O escrita observada", "disk_write", "B"),
+        ("pageins observadas", "pageins", "eventos"),
+        ("faltas de página", "faults", "eventos"),
+        ("despertares de interrupção", "interrupt_wakeups", "eventos"),
+        ("trocas de contexto", "switches", "eventos"),
+        ("chamadas Mach", "mach_calls", "eventos"),
+        ("chamadas Unix", "unix_calls", "eventos"),
+    ] {
+        push(
+            name,
+            sum(key),
+            unit,
+            ACTIVATION,
+            "primeira → última amostra por processo",
+            PAIRS,
+        );
+    }
+    push(
+        "processos com par de energia",
+        count("energy_nj").map(Number::from),
+        "processos",
+        ACTIVATION,
+        lifetime,
+        PAIRS,
+    );
+    push(
+        "energia atribuída observada",
+        sum("energy_nj"),
+        "nJ",
+        ACTIVATION,
+        "primeira → última amostra por processo",
+        PAIRS,
+    );
+    result
+}
+
 fn metrics(
     trace: &[Value],
     summary: &Value,
@@ -111,8 +230,6 @@ fn metrics(
     const SUMMARY: &str = "summary do caso";
     const PREVIEW: &str = "preview.stdout";
     const LIFETIME: &str = "vida visual";
-    const SAMPLES: &str = "amostras por processo";
-    const PAIRS: &str = "processos com par válido";
     const NS: &str = "ns";
     for (name, a, b) in [
         (
@@ -196,94 +313,16 @@ fn metrics(
         "1 fixture",
     );
 
-    let count = |key: &str| {
-        workers.map(|rows| {
-            rows.iter()
-                .filter(|row| row[key].as_u64().is_some())
-                .count() as u64
-        })
-    };
-    let maximum = |key: &str| {
-        workers?
-            .iter()
-            .filter_map(|w| w[key].as_u64())
-            .max()
-            .map(Number::from)
-    };
-    let sum = |key: &str| {
-        let mut values = workers?.iter().filter_map(|w| w[key].as_u64());
-        let first = values.next()?;
-        values.try_fold(first, u64::checked_add).map(Number::from)
-    };
-    push(
-        "processos iniciados e recolhidos",
-        workers.map(|w| Number::from(w.len() as u64)),
-        "processos",
-        ACTIVATION,
-        LIFETIME,
-        "supervisor",
-    );
-    push(
-        "processos forçados",
-        workers.map(|w| Number::from(w.iter().filter(|r| r["forced"] == true).count() as u64)),
-        "processos",
-        ACTIVATION,
-        LIFETIME,
-        "supervisor",
-    );
-    push(
-        "processos com par",
-        count("wall_ns").map(Number::from),
-        "processos",
-        ACTIVATION,
-        LIFETIME,
-        SAMPLES,
-    );
-    for (name, key, unit) in [
-        ("footprint individual máximo", "footprint_bytes", "B"),
-        ("residente individual máximo", "resident_bytes", "B"),
-        ("threads individuais máximas", "threads", "threads"),
-        ("memória wired individual máxima", "wired_bytes", "B"),
-    ] {
-        push(name, maximum(key), unit, ACTIVATION, LIFETIME, SAMPLES);
-    }
-    for (name, key, unit) in [
-        ("CPU observada", "cpu_ns", NS),
-        ("despertares observados", "idle_wakeups", "eventos"),
-        ("I/O leitura observada", "disk_read", "B"),
-        ("I/O escrita observada", "disk_write", "B"),
-        ("pageins observadas", "pageins", "eventos"),
-        ("faltas de página", "faults", "eventos"),
-        ("despertares de interrupção", "interrupt_wakeups", "eventos"),
-        ("trocas de contexto", "switches", "eventos"),
-        ("chamadas Mach", "mach_calls", "eventos"),
-        ("chamadas Unix", "unix_calls", "eventos"),
-    ] {
+    for metric in process_metrics(workers, LIFETIME) {
         push(
-            name,
-            sum(key),
-            unit,
-            ACTIVATION,
-            "primeira → última amostra por processo",
-            PAIRS,
+            metric.name,
+            metric.value,
+            metric.unit,
+            metric.source,
+            metric.interval,
+            metric.population,
         );
     }
-    push(
-        "processos com par de energia",
-        count("energy_nj").map(Number::from),
-        "processos",
-        ACTIVATION,
-        LIFETIME,
-        PAIRS,
-    );
-    push(
-        "energia atribuída observada",
-        sum("energy_nj"),
-        "nJ",
-        ACTIVATION,
-        "primeira → última amostra por processo",
-        PAIRS,
-    );
     // Counters in older summaries defaulted to zero even without sample coverage.
     // Only use preview counters with a complete, linked transcript.
     let preview = preview.filter(|s| s.ends_with("revoked\n"));
@@ -692,6 +731,9 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
     }
     if case == "counter-q-transport" {
         return counter_transport(&batch, id, exit, &events, &summary);
+    }
+    if matches!(case, "drain-count" | "denials-wire" | "appops-wire") {
+        return drain::observation(&batch, id, case, exit, &events, &summary);
     }
     if *filename == "summary.json" {
         if summary["exit"] != 0

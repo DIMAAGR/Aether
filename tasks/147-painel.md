@@ -49,3 +49,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 [Prova ABI e plano](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin): consumir `energy_nj` de transições autenticadas somente quando o V6 do Darwin respondeu; mostrar delta observado no intervalo por processo e quantidade de pares, conservar ausência em fontes V2 e zero observado. Não extrapolar consumo total.
 
 Resultado C: dashboard22+15, Clippy, replay Rust de ausência/zero/regressão/cobertura/overflow e golden legado. R5 próprio `20261221-082848-a1415fe019` 9/42 pares com energia, total observado por intervalo 29717586267 nJ; antigo 0 pares, valor ausente. A série G permanece pendente.
+
+### E4, R6c e G7.5b por lote (21/12)
+
+[Resultado](evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--sessões-próprias-e4-r6c-e-g75b-no-painel-planejamento). Três casos próprios completos, 1508/1495/1489 chamadas Binder e 219,223/260,182/213,358 ms de shutdown até drain, pares wire ausente/6/8, 42 recolhidos por caso. Parâmetros e origem por lote/trace, recursos por processo; suíte 25+15 (3 ignorados), Clippy/release/textual/PTY 55×25 exit0, Counter Q anterior preservado. S3/S4 ainda abertos às demais classes e à validação comparativa.

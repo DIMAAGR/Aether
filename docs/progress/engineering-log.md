@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-147 E4/R6c/G7.5b](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--sessões-próprias-e4-r6c-e-g75b-no-painel-planejamento). Dashboard reads three pinned historical headless lots by case and generation, complete Binder summaries 1508/1495/1489 calls, 42 workers each and drain 219.223/260.182/213.358 ms, wire absent/6/8. 25 library and 15 UI tests passed, 3 ignored, Clippy/release passed. Actual textual reads and 55×25 compact PTY passed, prior Counter Q preserved.
+
 - 2026-12-21 · [AET-157 adapter initialization inputs](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--entradas-runtime-na-inicialização-do-adaptador-planejamento-2112). Read-only Python audit of real module import observed two checkout test inputs in hosted mode and 12 in LAB, matching repeated observation. Hosted exception checks and path/write controls 2/2; runtime boot and dependency direction still open.
 
 - 2026-12-21 · [AET-169 G7.5b](../../tasks/evidencias/169/permissoes-g7.md#g75b--consulta-appops-própria-antesdepois-das-recusas-planejamento-2112). Owned historical fixture 1/1, pinned 20261221-092946-06c426b6af, two AppOps checkOperation parcels for own UID10009, op43, mode3. Six denial pairs and eight SDK results preserved, 42 workers collected, fatal0, drain, complete 1489-call report. Parser 4/4. Catalogue and URI/QuickCore offer pending.
