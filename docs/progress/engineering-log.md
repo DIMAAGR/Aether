@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Generate reproducible media inputs (20/12/2026)
+
+[Fixture checks](../../tasks/evidencias/153/amostras.md). Two byte-identical generations of six audio files and a MIDI track on macOS 27 with FFmpeg 9.1 and afconvert. Corruption controls passed. No AMR-NB encoder available. Android playback remains untested.
+
 ### AET-169 · Scope virtual key feedback to the admitted visual session (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The four captured Calculator virtual key requests passed isolated replay. The reference itself failed ADR 084. No actuator is advertised. 788 unit tests passed, 23 ignored, Clippy passed both profiles.
