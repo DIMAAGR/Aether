@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · UiMode SDK reference (21/12/2026)
+
+[Dedicated reference](../../tasks/evidencias/169/uimode-g10.md) 1/1 passed on API 35 with an own-package SDK probe: normal profile, explicit light night setting, contrast 0, two local listeners registered and removed without events during the static observation. APK removed and AVD shut down. Three report-parser controls passed. Hosted Binder capture and dynamic contrast remain pending.
+
 - **21 Dec · Build 95 AET-062.** Selective stopped-installation proof 8/8 (`001103.iZfNlMrs`), retained AETP1/AETP2 volumes, positive and refused binding, optional-library fixture, Notes/OpenCalc pending and launcher refused, unsupported `.aet` directory preserved after refusal. No app executed or volume rewritten. [Proof](../../tasks/evidencias/062/prova-instalada-plano.md#build-95--prova-cli-seletiva-3d).
 
 ### AET-169 · Experimental build 95 (21/12/2026)

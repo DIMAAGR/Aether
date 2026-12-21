@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **G10.3b UiMode R1** [referência SDK](../../tasks/evidencias/169/uimode-g10.md) 1/1 headless, configuração 0x11, tipo 1, night 1, contraste 0, listeners locais sem eventos no perfil fixo. AVD removido/encerrado; 3 controles offline. R2/bytes/demanda real pendentes. Coleta gerenciada build95 adiada 001117.lauQRS4k por tela ocupada; avançar instrumentos independentes. AET062 3D 8/8 CLI (001103.iZfNlMrs).
+
 21/12 · [Build 95](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.18. Etapa C, 66/86. G11.13i aguarda nova referência gerenciada, G11.16a permanece dependente. AET062 3D aguarda prova CLI seletiva de identidade instalada. 842 testes e Clippy aprovados.
 
 21/12 · **G11.13i implementada em C**. [Duas vistas delimitadas do hit buffer](../../tasks/evidencias/169/hibrido-g11.md). 6/6 controles locais e 842/26 no lote com AET062 3D, Clippy ambos. Próxima referência gerenciada no build95. G11.16a ainda aguardando apresentação; não inferir equivalência. AET062 referência API35 6/6 para bibliotecas opcionais, identidade parada física conferida em 3D.
