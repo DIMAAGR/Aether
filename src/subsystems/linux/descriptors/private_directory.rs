@@ -1808,12 +1808,53 @@ mod module_state_tests {
         assert_eq!(space.munmap([view as u64, PAGE, 0, 0, 0, 0]), Ok(0));
         assert_eq!(table.close(header), 0);
 
-        for name in ["main.lexicon.h", "lite.lexicon.deleted", "lite.lexicon.nn"] {
+        for name in ["main.lexicon.h", "lite.lexicon.prop.1", "lite.lexicon.nn"] {
             let fd = open(&mut table, name);
             assert_eq!(table.volume_truncate(fd, PAGE as i64), Some(0));
             assert!(table.recovery_mapping(fd).is_none());
             assert_eq!(table.close(fd), 0);
         }
+
+        let bitmap = open(&mut table, "lite.lexicon.deleted");
+        const BITMAP_START: u64 = 4096;
+        const BITMAP_LIMIT: u64 = 634880;
+        assert!(table.recovery_mapping(bitmap).is_none());
+        assert_eq!(table.volume_truncate(bitmap, BITMAP_START as i64), Some(0));
+        let bits = map(&mut space, &mut table, bitmap, BITMAP_START);
+        assert!(bits > 0);
+        assert_eq!(
+            space.msync_probe([bits as u64, BITMAP_START, 4, 0, 0, 0]),
+            Ok(0)
+        );
+        assert_eq!(
+            table.volume_truncate(bitmap, (BITMAP_LIMIT + BITMAP_START) as i64),
+            Some(-16)
+        );
+        assert_eq!(table.volume_truncate(bitmap, 0), Some(-16));
+        // IcingFlashBitmap grows the file while its previous mapping is
+        // pinned, unmaps that view, then maps the new exact size.
+        assert_eq!(table.volume_truncate(bitmap, BITMAP_LIMIT as i64), Some(0));
+        assert_eq!(
+            table.volume_truncate(bitmap, BITMAP_START as i64),
+            Some(-16)
+        );
+        assert_eq!(space.munmap([bits as u64, BITMAP_START, 0, 0, 0, 0]), Ok(0));
+        let grown = map(&mut space, &mut table, bitmap, BITMAP_LIMIT);
+        assert!(grown > 0);
+        assert_eq!(
+            space.msync_probe([grown as u64, BITMAP_LIMIT, 4, 0, 0, 0]),
+            Ok(0)
+        );
+        assert_eq!(
+            space.munmap([grown as u64, BITMAP_LIMIT, 0, 0, 0, 0]),
+            Ok(0)
+        );
+        assert_eq!(
+            table.volume_truncate(bitmap, (BITMAP_LIMIT + BITMAP_START) as i64),
+            Some(0)
+        );
+        assert!(table.recovery_mapping(bitmap).is_none());
+        assert_eq!(table.close(bitmap), 0);
 
         // The unaligned lengths come from the original r1 lite.lexicon
         // header observed on build 91, independently of the Rust formula.

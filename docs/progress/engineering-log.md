@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Mandatory lite lexicon deleted bitmap (20/12/2026)
+
+[Implementation](../../tasks/evidencias/169/hibrido-g11.md), build93 real reference identified the 4 KiB bitmap after successfully mapping header/arrays. Five focused index controls passed (234231.LoGZoJBT), including exact final growth bound, pinned shrink/overflow denial and remap. Combined 840 passed with 26 ignored, both Clippy profiles succeeded. Reference proof of continued initialization is pending.
+
 ### AET-153 · Managed audio identity capture and native packet extraction controls (20/12/2026)
 
 [Identity evidence](../../tasks/evidencias/153/identidade-logica.md), build93 capture 233930.jF4ZxJb3. Real r1 requests 35 CLIENT/SESSION and 36 acquire returned the observed IDs/refcount; no 37 dispatched, reference case still failed. [Native packet extraction](../../tasks/evidencias/153/extracao-pacotes.md), 235110.1eaeQzCC and 235126.0h707C9j exit0, 7/7 Ogg and 163/163 compressed packets, CSD0/1 match. Priming/trimming, two comments and truncated-tail divergence preserved. Bounded file reads and six negative CLI controls, no output, codec acceptance or Android publication.

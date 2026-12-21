@@ -43,6 +43,13 @@ impl TrieFile {
             max_file: requested.next_multiple_of(GROW_ELEMENTS * element_bytes),
         }
     }
+
+    fn bitmap(bits: u64) -> Self {
+        // The four u32 header words precede complete u32 bitmap words.
+        Self::Deleted {
+            max_bytes: (16 + bits.div_ceil(32) * 4).next_multiple_of(BITMAP_BLOCK),
+        }
+    }
 }
 
 fn trie_file(path: &[u8]) -> Option<TrieFile> {
@@ -52,6 +59,8 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
             b"h" => Some(TrieFile::Header),
             b"n" | b"x" => Some(TrieFile::array(LITE_NODE_BYTES, 4)),
             b"s" => Some(TrieFile::array(LITE_SUFFIX_BYTES, 1)),
+            // Value size zero, including the index at the end of a suffix.
+            b"deleted" => Some(TrieFile::bitmap(LITE_SUFFIX_BYTES + 1)),
             _ => None,
         };
     }
@@ -68,9 +77,7 @@ fn trie_file(path: &[u8]) -> Option<TrieFile> {
         b"deleted" => {
             // One bit per value (terminated suffix plus id), after four u32s.
             let bits = ARRAY_BYTES / (id_bytes + 1);
-            Some(TrieFile::Deleted {
-                max_bytes: (16 + bits.div_ceil(8)).next_multiple_of(BITMAP_BLOCK),
-            })
+            Some(TrieFile::bitmap(bits))
         }
         _ => None,
     }
@@ -131,6 +138,13 @@ impl Index {
                 if length < file.metadata().map_err(host)?.len()
                     || length > max_file
                     || length % PAGE != 0
+                {
+                    return Err(EBUSY);
+                }
+            } else if let IndexFormat::IcingBitmap { max_file } = pin.format {
+                if length < file.metadata().map_err(host)?.len()
+                    || length > max_file
+                    || length % BITMAP_BLOCK != 0
                 {
                     return Err(EBUSY);
                 }
@@ -242,6 +256,10 @@ impl Volume {
         }
         let format = if wal {
             IndexFormat::Wal
+        } else if let Some(TrieFile::Deleted { max_bytes }) = trie {
+            IndexFormat::IcingBitmap {
+                max_file: max_bytes,
+            }
         } else {
             IndexFormat::Icing
         };
