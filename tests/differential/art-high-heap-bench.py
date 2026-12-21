@@ -167,14 +167,16 @@ def check_dex(device, cases):
     return dex
 
 
-def driver(*, keystore=False, recovery_fault=False, diagnostics=False):
-    features = ["recovery-fault" if recovery_fault else "keystore"] if keystore else []
+def driver(*, recovery_fault=False, diagnostics=False):
+    # Cargo also builds the CLI here. Without this feature, the run would leave
+    # target/release/aether unable to open an installed app.
+    features = ["recovery-fault" if recovery_fault else "keystore"]
     if diagnostics:
         features.append("runner-diagnostics")
     build = subprocess.check_output(
         ["cargo", "test", "--locked", "--no-default-features", "--release",
-         *(["--features", ",".join(features)] if features else []),
-         "--test", "differential", "--no-run", "--message-format=json"], cwd=ROOT, text=True)
+         "--features", ",".join(features), "--test", "differential",
+         "--no-run", "--message-format=json"], cwd=ROOT, text=True)
     return next(row["executable"] for row in map(json.loads, build.splitlines())
                 if row.get("executable") and row["target"]["name"] == "differential")
 

@@ -531,7 +531,6 @@ def main():
                 or os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1"):
             parser.error("JNI inventory requires the own warmed denial fixture")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"](
-        keystore=bool(args.keystore),
         recovery_fault=args.prepare_user and os.getenv("AETHER_TEST_RECOVERY_FAULT") == "1",
         diagnostics=bool(args.property_power_denial) or jni_inventory
         or os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1")
