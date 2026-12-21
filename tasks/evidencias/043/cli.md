@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 89
+
+20/12/2026 · 0.10.12+89, ADR 078. AET-062 oferece `aether install --preflight APK` para autenticação e diagnóstico estático. O registro de admissão executável e a instalação atual continuam sujeitos aos critérios existentes. Inclui G7.5a, G11.10a, verificador das séries G e controle de visitas consecutivas. O novo relato de transferência com popup em uso (G12.4bi) ocorre também no código do build 88 e segue em correção; este build ainda não resolve a corrida.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 222107.VbLd4CEg (CLI), 222139.aTzuqpjw (dashboard), 222142.6fMQ0BnR e 222142.Y0eEQdPz (versões), 222142.S8AJCkhF (9 testes CLI), 222144.1KkhOaBE (counter-audit), e 221533.ukc8EPIx, 221615.3A2gRkx3, 221616.QRe1mnNJ, 221645.d36MBfuD e 221656.6BtQlAHE (lote anterior ao bump). Sem boot ou medição de desempenho.
+
 ## Build 88
 
 20/12/2026 · 0.10.11+88, ADR 078. Correção de Settings e About para visitas explícitas do próprio processo, extras opacos com limite Binder, projeção de atributos do manifesto, além de G10.3aj e G11.13f. Foram incluídos os controles locais de G12.4bg–bh. A navegação visual aguarda coleta com a tela disponível e validação D.

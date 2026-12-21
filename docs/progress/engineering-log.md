@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 89 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.12 build 89. Build 89 includes authenticated static preflight, AppOps discovery, SoundPool provision for the canonical managed role and sequential-visit tests. The popup retirement race in the Calculator remains under repair. Full functional acceptance is pending.
+
 ### AET-169 · Identify the two original connectivity modules and their shared identity (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Recovered both signed connectivity modules from the locked reference image and verified their shared UID, process, protected service actions and digests. Managed reference binding still needs an authorized module profile.

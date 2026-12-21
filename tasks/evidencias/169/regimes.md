@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 89
+
+[CLI e dashboard](../043/cli.md) em 0.10.12. AET-062 oferece `aether install --preflight APK` para autenticação e diagnóstico estático. O registro de admissão executável e a instalação atual continuam sujeitos aos critérios existentes. Inclui G7.5a, G11.10a, verificador das séries G e controle de visitas consecutivas. O novo relato de transferência com popup em uso (G12.4bi) ocorre também no código do build 88 e segue em correção; este build ainda não resolve a corrida.
+
 ## Build 88
 
 [CLI e dashboard](../043/cli.md) em 0.10.11. Correção de Settings e About para visitas explícitas do próprio processo, extras opacos com limite Binder, projeção de atributos do manifesto, além de G10.3aj e G11.13f. Foram incluídos os controles locais de G12.4bg–bh. A navegação visual aguarda coleta com a tela disponível e validação D.
