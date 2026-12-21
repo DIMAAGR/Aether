@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Read-only UiMode/Search Binder reference (21/12/2026)
+
+[Five captured Parcels](../../tasks/evidencias/169/uimode-g10.md#r3--planejamento-de-captura-de-leituras-2112) matched the SDK values and exact Rust wire codec (`024301.l2ZTnVyx`, `024420.8Ibx6woC`), app UID10207, API35 default ART policy. AVD stopped. Independent historical AppSearch reopen (`023951.f7y7fIix`) kept the mmap progress but reported dirty/invalid stored state, so persistence remains pending.
+
 ### AET-144 · Read-only VM object identity and projection inventory (21/12/2026)
 
 [Host probe](../../tasks/evidencias/144/projecao-vm.md). Four cases confirmed identical content in independent own child mappings, including survivor after first retirement. Reopening one inode yielded the same object and 512 resident/shared pages per view. The APFS clones yielded distinct object IDs despite 512 shared pages per view. 67 common declared-digest paths in the pinned Counter Q system/app projections had distinct inodes. Build and probes passed (`023813.aGOuJiwy`, `023813.EwUIiuM0`, `023813.3uhmGVX9`). No ART footprint inference or runtime change.

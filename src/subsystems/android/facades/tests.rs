@@ -1221,3 +1221,53 @@ fn only_the_modeled_animation_scale_can_be_observed_in_global_settings() {
     owner.release().unwrap();
     assert_eq!(*app.forgotten.borrow(), [(FIRST_HANDLE, false)]);
 }
+
+#[test]
+fn android_reference_ui_mode_and_search_read_parcels_match_wire_codec() {
+    let captured = include_str!("../../../../tests/fixtures/quickcore/r1-ui-search-read.tsv");
+    let package = "dev.aether.probes.parcelread";
+    let component = "dev.aether.probes.parcelread.ParcelReadProbe$PlainActivity";
+    let mut rows = captured.lines().filter(|line| !line.starts_with('#'));
+    assert_eq!(rows.next(), Some("name\tcode\trequest_hex\treply_hex"));
+    for (name, code, descriptor) in [
+        ("ui5", "5", "android.app.IUiModeManager"),
+        ("ui7", "7", "android.app.IUiModeManager"),
+        ("ui27", "27", "android.app.IUiModeManager"),
+        ("searchOwn", "1", "android.app.ISearchManager"),
+        ("searchNull", "1", "android.app.ISearchManager"),
+    ] {
+        let fields: Vec<_> = rows.next().unwrap().split('\t').collect();
+        assert_eq!(fields.len(), 4);
+        assert_eq!(&fields[..2], &[name, code]);
+        let request = hex(fields[2]);
+        let reply = hex(fields[3]);
+        let mut reader = Reader::new(&request);
+        reader.interface(descriptor).unwrap();
+        let mut writer = Writer::default();
+        writer.interface(descriptor);
+        match name {
+            "searchOwn" => {
+                assert_eq!(reader.i32().unwrap(), 1);
+                assert_eq!(reader.string().unwrap(), package);
+                assert_eq!(reader.string().unwrap(), component);
+                writer.i32(1).string(package).string(component);
+            }
+            "searchNull" => {
+                assert_eq!(reader.i32().unwrap(), 0);
+                writer.i32(0);
+            }
+            _ => (),
+        }
+        assert!(reader.is_empty());
+        assert_eq!(writer.bytes, request);
+        let mut expected = Writer::default();
+        expected.i32(0);
+        if name == "ui27" {
+            expected.f32(0.0);
+        } else {
+            expected.i32(i32::from(matches!(name, "ui5" | "ui7")));
+        }
+        assert_eq!(expected.bytes, reply);
+    }
+    assert!(rows.next().is_none());
+}

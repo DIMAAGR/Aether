@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-169 R3 UiMode/Search**. [Wire](../../tasks/evidencias/169/uimode-g10.md#r3--planejamento-de-captura-de-leituras-2112) 1/1 API35, cinco Parcels efetivos e codec 1/1 `024420.8Ibx6woC`. Mesma UID da fixture, sem alteração de ART, AVD encerrado. Callback objeto/admissão pendentes. AppSearch direct `023951.f7y7fIix` sem EBADF, reabertura ainda dirty/URI .b inválido, contrato de persistência e lifecycle na AET-157/062.
+
 21/12 · **AET-144 S3/S4, prova host**. [Evidência](../../tasks/evidencias/144/projecao-vm.md), `023813.EwUIiuM0` 4/4 e `023813.3uhmGVX9` inventário Q. Mesmo inode com obj_id comum e 512 páginas por vista, clone APFS objeto distinto, 67 caminhos públicos Q com inodes distintos (73.301.314 bytes). Próximo contrato de aquisição de objeto imutável por papel/versão/digest, controles de reposição e revogação. Sem inferência de footprint.
 
 21/12 · **AET-169 G11.13v–x**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1113w--vista-somente-leitura-do-log-2112). Direct `023156.H4sfEbkv` fixado com 18/18 index, log privado RO 628 bytes mapeado, EBADF solucionado naquele lote; recuperação/dirty de volume antigo e manutenção ainda não comprovadas. SDK CRUD/reopen `023507.1orkSFTf` lote fixado `20261221-053507-1950465db9`, 3 PIDs, 2/2/0 documentos, AVD encerrado. Continuar prova de persistência hospedada sem inferir sucesso por Activity, preparar inventário AET-144.
