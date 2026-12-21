@@ -15,19 +15,21 @@ from installation_cases import (
 from binding_cases import verify_binding
 
 ABSENT = "org.example.aet062.absent.library"
+REQUIRED_REFUSAL = f"biblioteca Java obrigatória fora do perfil: {ABSENT}"
+REQUIRED_CONTROLS = ("default", "required", "duplicate")
 DECLARATIONS = {
     "optional": (
         f'<uses-library android:name="{ABSENT}" android:required="false" />'
         f'<uses-library android:name="{ABSENT}.second" android:required="false" />',
         None,
     ),
-    "default": (f'<uses-library android:name="{ABSENT}" />', 'biblioteca Java obrigatória'),
-    "required": (f'<uses-library android:name="{ABSENT}" android:required="true" />', 'biblioteca Java obrigatória'),
+    "default": (f'<uses-library android:name="{ABSENT}" />', REQUIRED_REFUSAL),
+    "required": (f'<uses-library android:name="{ABSENT}" android:required="true" />', REQUIRED_REFUSAL),
     "present": ('<uses-library android:name="com.android.location.provider" android:required="false" />', 'sem contrato de classloader'),
     "duplicate": (
         f'<uses-library android:name="{ABSENT}" android:required="false" />'
         f'<uses-library android:name="{ABSENT}" android:required="true" />',
-        'biblioteca Java obrigatória',
+        REQUIRED_REFUSAL,
     ),
     "producer": (f'<library android:name="{ABSENT}" />', 'application property, process declaration or library'),
     "property": (
@@ -61,16 +63,33 @@ def refusal(path, cli, source, destination, message):
 
 def main():
     cli = Path(sys.argv[1]).resolve(strict=True)
-    if sys.argv[2:]:
-        raise SystemExit("library_cases.py <aether>")
+    repeat = sys.argv[2:]
+    if repeat and (len(repeat) != 2 or repeat[0] != "--repeat-required"):
+        raise SystemExit("library_cases.py <aether> [--repeat-required <aet062-library-fixture>]")
     nonce = uuid.uuid4().hex[:10]
     package_prefix = f"org.example.aet062.l{nonce}"
     directory = suite_store.destination(suite_store.ROOT, "aet-169", nonce)
     prefix = "aet062-library-"
     fixture_path = directory / (prefix + "fixture")
 
-    def case(name, contract, action, needs=()):
-        return Case(prefix + name, "AET-062", contract, action, tuple(prefix + need for need in needs))
+    def case(name, contract, action, needs=(), expects=()):
+        return Case(prefix + name, "AET-062", contract, action, tuple(prefix + need for need in needs), expects)
+
+    if repeat:
+        fixture_path = Path(repeat[1]).resolve(strict=True)
+        assert fixture_path.name == prefix + "fixture"
+        previous_nonce = fixture_path.parent.name.rsplit("-", 1)[-1]
+        assert len(previous_nonce) == 10 and all(c in "0123456789abcdef" for c in previous_nonce)
+        digests = json.loads((fixture_path / "sha256.json").read_text())
+        plan = []
+        for label in REQUIRED_CONTROLS:
+            source = fixture_path / f"{label}.apk"
+            assert sha256(source.read_bytes()).hexdigest() == digests[source.name]
+            destination = WORKSPACE / f"installed-org.example.aet062.l{previous_nonce}.{label}"
+            plan.append([case(label, f"Recusa declarativa: {label}",
+                              lambda path, s=source, d=destination: refusal(path, cli, s, d, REQUIRED_REFUSAL),
+                              expects=("operação fora do perfil",))])
+        return run(plan, directory, workers=1)
 
     plan = [[case("fixture", "Manifests próprios assinados com declarações Java", lambda path: fixtures(path, package_prefix))]]
     for label, (_, refusal_message) in DECLARATIONS.items():
@@ -84,7 +103,8 @@ def main():
                 [case("listing", "Permanece em admissão pendente", lambda path, p=package, s=source: list_pending(path, cli, p, s), ("commit",))],
             ])
         else:
-            plan.append([case(label, f"Recusa declarativa: {label}", lambda path, s=source, d=destination, m=refusal_message: refusal(path, cli, s, d, m), ("fixture",))])
+            expected = ("operação fora do perfil",) if label in REQUIRED_CONTROLS else ()
+            plan.append([case(label, f"Recusa declarativa: {label}", lambda path, s=source, d=destination, m=refusal_message: refusal(path, cli, s, d, m), ("fixture",), expected)])
     return run(plan, directory, workers=1)
 
 
