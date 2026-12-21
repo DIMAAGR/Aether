@@ -608,9 +608,10 @@ pub(super) fn check_pending_state(
     volume: &File,
     owner: [u8; 16],
     app: PackageIdentity<'_>,
-) -> io::Result<()> {
+) -> io::Result<settings::LaunchState> {
     let state = read_installed_state(volume, owner, app)?;
-    verify_stopped_installation(volume, app, &state)
+    verify_stopped_installation(volume, app, &state)?;
+    Ok(state)
 }
 
 pub(super) fn installed_state(

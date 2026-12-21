@@ -100,6 +100,44 @@ impl Lease {
         Ok(pairs)
     }
 
+    /// The authenticated native-fresh origin is distinct from a reference
+    /// Android ABX table. Refuse every competing table or recovery file;
+    /// absence alone can never choose this path.
+    pub(super) fn native_fresh_settings(
+        &self,
+        store: &Path,
+        proof: &super::visual::NativeFreshSettingsProof,
+    ) -> io::Result<SettingsTables> {
+        self.binding.checked(store)?;
+        proof.check_volume(&self.root)?;
+        let user = user_directory(&self.root)?;
+        let before = user.metadata()?;
+        key(&user)?;
+        for name in [
+            "settings_global.xml",
+            "settings_secure.xml",
+            "settings_system.xml",
+            "settings_config.xml",
+        ] {
+            for suffix in ["", ".bak", ".new", ".fallback"] {
+                match private_files::entry(&user, format!("{name}{suffix}").as_bytes()) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                    Err(e) => return Err(e),
+                    Ok(_) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::Unsupported,
+                            "origem nativa de Settings com tabela ou recuperação concorrente",
+                        ));
+                    }
+                }
+            }
+        }
+        private_files::same_version(&before, &user_directory(&self.root)?.metadata()?)?;
+        self.binding.checked(store)?;
+        proof.check_volume(&self.root)?;
+        Ok(SettingsTables::fresh())
+    }
+
     /// Only the admitted session reads this projection, before the worker
     /// starts. Refuse pending AtomicFile recovery without mutating the volume.
     pub(super) fn settings(&self) -> io::Result<SettingsTables> {

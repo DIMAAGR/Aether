@@ -235,12 +235,19 @@ fn scan<'a>(
 
 /// Reconstruct the public certificate metadata of an already bound APK.
 /// This parser alone never authenticates a signature.
-pub(crate) fn certificate_digest(apk: &[u8]) -> io::Result<String> {
+pub(crate) fn certificate_metadata(
+    apk: &[u8],
+) -> io::Result<(crate::android::package::signature::Scheme, String)> {
+    use crate::android::package::signature::Scheme;
     use crate::shared::{algorithms::digest::sha256_hex, codecs::zip::ZipArchive};
     let zip = ZipArchive::parse(apk).map_err(|_| io::ErrorKind::InvalidData)?;
-    Ok(sha256_hex(
-        signing::metadata(zip.trailing_data())?.certificate,
-    ))
+    let signing = signing::metadata(zip.trailing_data())?;
+    let scheme = match signing.scheme {
+        2 => Scheme::V2,
+        3 => Scheme::V3,
+        _ => return Err(io::ErrorKind::Unsupported.into()),
+    };
+    Ok((scheme, sha256_hex(signing.certificate)))
 }
 
 /// The native permission and seinfo profile only represents ordinary apps

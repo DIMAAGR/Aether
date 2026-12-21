@@ -1,86 +1,12 @@
 //! Android installation without a launch grant. Uses the existing private
 //! volume and committed package-state owner, then publishes a terminal receipt.
+use super::installation_identity::{InstallationIdentity, PendingApp};
 use super::*;
-use crate::android::{
-    admission::{class_name, package_name},
-    package::settings::initial::Application,
-};
+use crate::android::{admission::package_name, package::settings::initial::Application};
 use crate::core::app::admission_check;
 
 const RECEIPT: &[u8] = b"pending-install-v1";
-const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
-
-/// A committed external package, still awaiting admission to a session.
-/// Values from this list projection cannot construct an AdmittedApp.
-#[derive(Debug, PartialEq, Eq)]
-pub struct PendingApp {
-    pub package: String,
-    pub version: i64,
-    pub target_sdk: u16,
-    pub digest: String,
-    pub launcher: String,
-}
-
-impl PendingApp {
-    fn identity(&self) -> package_cache::PackageIdentity<'_> {
-        package_cache::PackageIdentity {
-            package: &self.package,
-            digest: &self.digest,
-            version: self.version,
-            target: self.target_sdk,
-            uid: 10009,
-        }
-    }
-
-    fn inventory(inventory: &crate::android::package::Inventory) -> io::Result<Self> {
-        let manifest = &inventory.manifest;
-        let app = Self {
-            package: manifest.package.clone(),
-            version: manifest.version_code.ok_or(INVALID)?,
-            target_sdk: manifest
-                .target_sdk
-                .as_ref()
-                .ok_or(INVALID)?
-                .parse()
-                .map_err(|_| INVALID)?,
-            digest: inventory.sha256.clone(),
-            launcher: catalog::visual_profile(inventory)
-                .map_err(io::Error::other)?
-                .to_owned(),
-        };
-        if !package_name(&app.package)
-            || app.package.len() > 230
-            || !class_name(&app.launcher)
-            || app.version <= 0
-            || !(28..=crate::android::admission::MAX_TARGET_SDK).contains(&app.target_sdk)
-            || admission_check::reserved_install_package(&app.package)
-        {
-            return Err(DENIED.into());
-        }
-        Ok(app)
-    }
-
-    fn filename(&self) -> String {
-        format!("{}.apk", self.package)
-    }
-
-    fn record(&self, volume: &File, owner: [u8; 16], signer: &str) -> io::Result<String> {
-        Ok(format!(
-            "AETP1 {:032x} {} {} {} {} {} {} {} {} {}\n",
-            u128::from_be_bytes(owner),
-            volume.metadata()?.ino(),
-            self.digest,
-            signer,
-            self.package,
-            self.version,
-            self.target_sdk,
-            self.launcher,
-            package_cache::SYSTEM,
-            package_cache::PRODUCT,
-        ))
-    }
-}
 
 fn read_source_copy(directory: &File, app: &PendingApp) -> io::Result<Vec<u8>> {
     let (bytes, _) =
@@ -108,24 +34,20 @@ fn reject_launcher(directory: &File) -> io::Result<()> {
     }
 }
 
+struct VerifiedInstallation {
+    identity: InstallationIdentity,
+    state: crate::android::package::settings::LaunchState,
+}
+
 fn verify_receipt(
     directory: &File,
     lease: &volume::Lease,
     package: &str,
     receipt: &[u8],
-) -> io::Result<PendingApp> {
-    let text = std::str::from_utf8(receipt).map_err(|_| INVALID)?;
-    let fields: Vec<_> = text.strip_suffix('\n').ok_or(INVALID)?.split(' ').collect();
-    let ["AETP1", _, _, _, signer, stored_package, _, _, _, _, _] = fields.as_slice() else {
-        return Err(INVALID.into());
-    };
-    if stored_package != &package
-        || signer.len() != 64
-        || !signer
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    {
-        return Err(INVALID.into());
+) -> io::Result<VerifiedInstallation> {
+    let identity = InstallationIdentity::parse(receipt)?;
+    if identity.app.package != package {
+        return Err(DENIED.into());
     }
     reject_launcher(directory)?;
     let (bytes, _) = private_files::read_object(
@@ -134,18 +56,19 @@ fn verify_receipt(
         SOURCE_LIMIT as usize,
     )?;
     let inventory = crate::android::package::inspect(&bytes).map_err(io::Error::other)?;
-    let app = PendingApp::inventory(&inventory)?;
-    let owner = identity(directory)?;
+    let app = PendingApp::from_inventory(&inventory)?;
+    let owner = super::identity(directory)?;
+    let (scheme, signer) =
+        crate::android::package::settings::initial::certificate_metadata(&bytes)?;
     if app.package != package
-        || crate::android::package::settings::initial::certificate_digest(&bytes)? != *signer
-        || identity(&lease.root)? != owner
+        || super::identity(&lease.root)? != owner
         || directory.metadata()?.dev() != lease.root.metadata()?.dev()
-        || app.record(&lease.root, owner, signer)?.as_bytes() != receipt
     {
         return Err(DENIED.into());
     }
-    package_cache::check_pending_state(&lease.root, owner, app.identity())?;
-    Ok(app)
+    identity.check_installed(&app, &lease.root, owner, scheme, &signer)?;
+    let state = package_cache::check_pending_state(&lease.root, owner, app.identity())?;
+    Ok(VerifiedInstallation { identity, state })
 }
 
 /// Read only the installed-package directories. No scan of differential
@@ -190,10 +113,80 @@ pub fn list_pending_apps() -> io::Result<Vec<PendingApp>> {
         let lease = volume::Lease::acquire(pinned, false)?;
         lease.binding.checked(&path.join("volume"))?;
         let app = verify_receipt(pinned, &lease, package, &receipt)?;
-        result.push(app);
+        result.push(app.identity.app);
     }
     result.sort_by(|a, b| a.package.cmp(&b.package));
     Ok(result)
+}
+
+/// Reauthenticate a committed, stopped package under its existing lease.
+/// Verify the immutable Settings origin and prepare the same pure Settings
+/// binding projection as QuickCore. No publication or worker follows.
+pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
+    if !package_name(package)
+        || package.len() > 230
+        || admission_check::reserved_install_package(package)
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let root = workspace()?;
+    let workspace_dir = package_cache::directory(&root)?;
+    let name = format!("installed-{package}");
+    let named = private_files::open_directory(&workspace_dir, name.as_bytes())?;
+    let dir = root.join(name);
+    let reservation = reserve(&dir)?;
+    let pinned = &reservation.0;
+    if !same_directory(&named.metadata()?, &pinned.metadata()?) {
+        return Err(DENIED.into());
+    }
+    let store = dir.join("volume");
+    let lease = volume::Lease::acquire(pinned, false)?;
+    lease.binding.checked(&store)?;
+    let (receipt, version) = private_files::read_versioned_object(pinned, RECEIPT, 1024)?;
+    let installed = verify_receipt(pinned, &lease, package, &receipt)?;
+    let bytes = read_source_copy(pinned, &installed.identity.app)?;
+    let (code, code_version) =
+        visual_request::verified_package(&lease.root, package, &installed.identity.app.digest)?;
+    let report = admission_check::preflight_bytes(&bytes)
+        .map_err(|(_, message)| io::Error::other(message))?;
+    admission_check::install_profile(&report)?;
+    let app = PendingApp::from_inventory(&report.inventory)?;
+    if app != installed.identity.app {
+        return Err(DENIED.into());
+    }
+    let origin = installed.identity.check_signature(&report.signature)?;
+    let check_current = || -> io::Result<VerifiedInstallation> {
+        let (current, observed) = private_files::read_versioned_object(pinned, RECEIPT, 1024)?;
+        private_files::same_version(&version, &observed)?;
+        if current != receipt || read_source_copy(pinned, &app)? != bytes {
+            return Err(DENIED.into());
+        }
+        let current = verify_receipt(pinned, &lease, package, &current)?;
+        if current.identity != installed.identity || current.state != installed.state {
+            return Err(DENIED.into());
+        }
+        let (_, observed) = visual_request::verified_package(&lease.root, package, &app.digest)?;
+        private_files::same_version(&code_version, &observed)?;
+        private_files::same_version(&code_version, &code.metadata()?)?;
+        let owner = identity(&lease.root)?;
+        verify_owner(&dir, pinned, &owner)?;
+        lease.binding.checked(&store)?;
+        Ok(current)
+    };
+    let current = check_current()?;
+    let tables = lease.native_fresh_settings(&store, &origin)?;
+    let info = crate::android::package::app_info::application_info(
+        &report.inventory.manifest,
+        &current.state.package,
+        0,
+        regime::uptime_millis()?,
+    )?;
+    // Exercise the existing Settings binding and coverage without starting
+    // a session, registering a URI observer, or publishing a service.
+    regime::SessionSettings::prepare(tables, &info)?;
+    check_current()?;
+    lease.native_fresh_settings(&store, &origin)?;
+    Ok(app)
 }
 
 // Retire only the private staging directory created for this call. Check
@@ -241,8 +234,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
     let report = admission_check::preflight_bytes(bytes)
         .map_err(|(_, message)| io::Error::other(message))?;
     admission_check::install_profile(&report)?;
-    let app = PendingApp::inventory(&report.inventory)?;
-    let signer = report.signature.signers.first().ok_or(INVALID)?;
+    let app = PendingApp::from_inventory(&report.inventory)?;
     // Reject representations the Settings writer cannot serialize before
     // reserving a volume (including v3.1 and rotation).
     let application = Application::authenticated(&report.inventory, bytes, &report.signature)?;
@@ -300,12 +292,13 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
         reject_launcher(pinned)?;
         private_files::publish(pinned, b"identity", &owner, false)?;
         verify_owner(&dir, pinned, &owner)?;
-        let receipt = app.record(&volume, owner, signer)?;
+        let identity = InstallationIdentity::new(app.clone(), &volume, owner, &report.signature)?;
+        let receipt = identity.record();
         private_files::publish(pinned, RECEIPT, receipt.as_bytes(), false)?;
         let (stored, _) = private_files::read_object(pinned, RECEIPT, 1024)?;
-        if stored != receipt.as_bytes()
-            || verify_receipt(pinned, &lease, &app.package, &stored)? != app
-        {
+        let reopened = verify_receipt(pinned, &lease, &app.package, &stored)?;
+        reopened.identity.check_signature(&report.signature)?;
+        if stored != receipt.as_bytes() || reopened.identity != identity {
             return Err(DENIED.into());
         }
         verify_owner(&dir, pinned, &owner)?;
@@ -392,6 +385,77 @@ mod tests {
     }
 
     #[test]
+    fn fresh_settings_origin_requires_the_exact_volume_and_no_competing_xml() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let path = std::env::temp_dir().join(format!(
+            "aether-fresh-origin-{:032x}",
+            u128::from_ne_bytes(nonce)
+        ));
+        fs::DirBuilder::new().mode(0o700).create(&path)?;
+        let result = (|| {
+            let parent = package_cache::directory(&path)?;
+            let lease = volume::Lease::acquire(&parent, true)?;
+            let store = path.join("volume");
+            let user_path = store.join("data/system/users/0");
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&user_path)?;
+            let user = user_directory(&lease.root)?;
+            private_files::publish(&lease.root, b"identity", &[3; 16], false)?;
+            let app = PendingApp {
+                package: "org.example.fresh".into(),
+                version: 1,
+                target_sdk: 35,
+                digest: "a".repeat(64),
+                launcher: "org.example.fresh.Main".into(),
+            };
+            let signature = crate::android::package::signature::VerifiedSignature {
+                scheme: crate::android::package::signature::Scheme::V3,
+                sha256: app.digest.clone(),
+                signers: vec!["b".repeat(64)],
+                lineage: vec![],
+            };
+            let proof = InstallationIdentity::new(app.clone(), &lease.root, [3; 16], &signature)?
+                .check_signature(&signature)?;
+            let wrong_owner = InstallationIdentity::new(app, &lease.root, [4; 16], &signature)?
+                .check_signature(&signature)?;
+            assert!(lease.settings().is_err());
+            lease.native_fresh_settings(&store, &proof)?;
+            assert!(lease.native_fresh_settings(&store, &wrong_owner).is_err());
+            for name in [
+                "settings_global.xml",
+                "settings_secure.xml",
+                "settings_system.xml",
+                "settings_config.xml",
+            ] {
+                for suffix in ["", ".bak", ".new", ".fallback"] {
+                    let entry = format!("{name}{suffix}");
+                    private_files::publish(&user, entry.as_bytes(), b"sentinel", false)?;
+                    assert!(lease.native_fresh_settings(&store, &proof).is_err());
+                    assert_eq!(
+                        private_files::read_object(&user, entry.as_bytes(), 32)?.0,
+                        b"sentinel"
+                    );
+                    private_files::remove(&user, entry.as_bytes())?;
+                }
+            }
+            let sentinel = path.join("sentinel");
+            fs::write(&sentinel, b"outside")?;
+            symlink(&sentinel, user_path.join("settings_global.xml"))?;
+            assert!(lease.native_fresh_settings(&store, &proof).is_err());
+            assert_eq!(fs::read(&sentinel)?, b"outside");
+            private_files::remove(&user, b"settings_global.xml")?;
+            lease.native_fresh_settings(&store, &proof)?;
+            Ok(())
+        })();
+        fs::remove_dir_all(path)?;
+        result
+    }
+
+    #[test]
     fn pending_record_never_grants_an_admitted_launch() -> io::Result<()> {
         let mut nonce = [0; 16];
         process::entropy(&mut nonce)?;
@@ -412,8 +476,14 @@ mod tests {
                 digest: "a".repeat(64),
                 launcher: "org.example.install.Main".into(),
             };
-            let signer = "b".repeat(64);
-            let record = app.record(&lease.root, [3; 16], &signer)?;
+            let signature = crate::android::package::signature::VerifiedSignature {
+                scheme: crate::android::package::signature::Scheme::V3,
+                sha256: app.digest.clone(),
+                signers: vec!["b".repeat(64)],
+                lineage: vec![],
+            };
+            let record =
+                InstallationIdentity::new(app.clone(), &lease.root, [3; 16], &signature)?.record();
             assert!(verify_receipt(dir, &lease, "org.other.install", record.as_bytes()).is_err());
             assert!(verify_receipt(dir, &lease, &app.package, record.trim().as_bytes()).is_err());
             assert!(verify_receipt(dir, &lease, &app.package, record.as_bytes()).is_err());

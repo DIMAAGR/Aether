@@ -24,6 +24,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether list apps [--json] (build keystore)
      aether resolve <nome|pacote> (build keystore)
      aether install [--check | --preflight] <caminho.apk> (build keystore)
+     aether install --verify <pacote> (build keystore)
      aether run <nome|pacote|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether dashboard [--compact|--inline] [--run <id>] [--tab <aba>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
@@ -186,7 +187,7 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
-    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check | --preflight] <caminho.apk>";
+    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check | --preflight] <caminho.apk> ou aether install --verify <pacote>";
     let result = match (action, args) {
         ("resolve", [target]) => aether::activity::resolve_visual(target).map(|component| {
             println!("{component}");
@@ -200,6 +201,12 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
         }
         ("install", [flag, apk]) if flag == "--preflight" => {
             return preflight(std::path::Path::new(apk));
+        }
+        ("install", [flag, package]) if flag == "--verify" => {
+            aether::activity::verify_pending_app(package).map(|app| {
+                println!("{} · identidade autenticada e origem de Settings conferida, admissão de execução pendente", app.package);
+                true
+            })
         }
         ("install", [apk]) => aether::activity::install_visual(std::path::Path::new(apk)),
         ("run", args) => {

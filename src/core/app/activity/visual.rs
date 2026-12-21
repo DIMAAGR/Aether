@@ -5,8 +5,11 @@ use std::os::fd::AsFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
+mod installation_identity;
 mod pending;
-pub use pending::{PendingApp, list_pending_apps};
+pub(super) use installation_identity::NativeFreshSettingsProof;
+pub use installation_identity::PendingApp;
+pub use pending::{list_pending_apps, verify_pending_app};
 
 fn named(target: &str) -> Option<AdmittedApp> {
     AdmittedApp::all()
