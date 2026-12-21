@@ -105,7 +105,7 @@ Consumo com sessão viva não foi medido nesta etapa.
 | Caso | O que aconteceu | Causa |
 | --- | --- | --- |
 | `unit` | 872 passaram e um falhou, `changed_package_set_cannot_claim_reviewed_properties` | Confirmada. `1e6d8645` trocou os hashes do Tethering em `role_apex.lock` sem atualizar o hash revisado em `system_profile.rs`. Com isso `packages()` devolve `None` também em produção. A M00 usa as features padrão e não roda esse teste |
-| `v6-input` | exceção não capturada em `AsyncTask #2` | `Process.setThreadPriority(11)` recusado com `SecurityException`. A mesma exceção aparece no lote de 19/12, que constava como aprovado |
+| `v6-input` | exceção não capturada em `AsyncTask #2` | A `AsyncTask` pede nice 10 para a própria thread e o runtime recusa com `SecurityException`. O 11 da mensagem é o TID. [Proposta ao mantenedor](evidencias/169/prioridade-thread.md#proposta-de-ampliação-nice-10-na-própria-thread-21122026). A mesma exceção aparece no lote de 19/12, que constava como aprovado |
 | `v6-pixels-input`, `v6-metrics-input` | bloqueados | dependem de `v6-input` |
 | `v6-temporary` | a instalação passou de 60 s e foi encerrada | Intermitente, causa aberta. Repetido duas vezes, passou em 81,5 s (`094555.uQd70Nd5`, com repouso do Mac no meio) e em 39,6 s (`095634.LQgaW97d`, com o repouso bloqueado) |
 
