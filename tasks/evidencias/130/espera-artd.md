@@ -55,7 +55,17 @@ Nas 15 sessões da AET-169 com rastreamento, o `artd` gasta de 25 s a 54 s de CP
 - **Causa, por código:** o linker mapeia o `.data` de cada biblioteca como arquivo privado. O futex só aceitava memória anônima e páginas do executável. Um mutex disputado ali recebia `EFAULT`, e a Bionic tentava de novo em laço, em vez de dormir. No Linux essa espera é válida.
 - **Correção:** o futex aceita página privada de arquivo que o convidado pode escrever. A vista só de leitura continua recusada. A palavra é lida pelo Mach, portanto um arquivo truncado dá `EFAULT`, e não `SIGBUS`.
 - **Teste:** `a_contended_word_in_a_library_data_page_sleeps_until_its_wake` falha antes (`-14` no lugar de `-11`) e passa depois.
-- **Hipótese:** o rastreamento não identifica qual palavra girava. Falta repetir uma sessão rastreada para confirmar que a contagem cai. No M06, sem rastreamento, essa CPU não aparecia.
+- **Confirmação em sessão rastreada (21/12/2026):** a etapa de provisionamento do `services_activity.py hosted`, sem janela, repetida na branch corrigida já com a build 97. O "antes" é o lote arquivado `aet-169/20261221-080034-1e6db2b5b3`, do mesmo caso. Evidence-run `run-20261221-110551.wXWZJrtu`, registros fixados em `suites/aet-130/20261221-140551-artd-futex`.
+
+| `artd` no provisionamento | Antes | Depois |
+|---|---|---|
+| Chamadas `futex` | 1.775.372 | 48 |
+| Retornos `EFAULT` | 1.775.327 | 0 |
+| CPU | 35,06 s | 0,28 s |
+| Vida do processo | 49,2 s | 14,8 s |
+
+- O provisionamento terminou com 0 e sem falha fatal nos logs. É uma execução de cada lado, e a queda da vida do processo também inclui a correção da espera do `artd`.
+- **Limite:** o rastreamento não identifica qual palavra girava. No M06, sem rastreamento, essa CPU não aparecia.
 
 ## Sessão real, antes e depois
 
