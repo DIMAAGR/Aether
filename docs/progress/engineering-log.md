@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-062 · Component first-use commit and handoff failure (21/12/2026)
+
+[Owned controls](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112) 3/3 and both Clippy profiles. Pre-commit rejection leaves the authenticated stopped state. A successful sealed commit followed by a genuine BrokenPipe leaves the expected active state, rejects a duplicate handoff and replay, and reopens verified replicas. Both owned children collected. Operational isolation/launch still pending.
+
 ### AET-146 · Host observation validation in benchmark repetition (21/12/2026)
 
 [CLI consumer](../../tasks/evidencias/146/memoria-build90.md#recorte-c--consumo-da-nova-observação-em-repeat-2112) 7 Rust and 8 Python tests, both Clippy profiles. Repetition now rejects malformed host records, summarises observed byte endpoints and paired cumulative page deltas with independent coverage. Legacy output and missing observations remain valid; G still pending.

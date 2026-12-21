@@ -29,4 +29,6 @@ A implementação por perfil e identidade acompanha o Pós-M06. Começar pelo pr
 
 **Recorte 3E.1:** [seleção de perfil no driver](evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver) implementada, 1/1 teste binário, Clippy e Python aprovados. A [prova da metadata 3E.2](evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote) passou 82 testes de pacote e 8/8 casos CLI de instalações paradas. Identidade operacional continua em C.
 
+**Controle de primeira utilização:** [commit e handoff](evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112), 3/3 e Clippy. Recusa pré-commit mantém stopped; falha BrokenPipe após commit preserva estado ativo íntegro e impede replay. Operação visual pendente.
+
 [Referência de escopo](../docs/foundation/estrategia.md#sequência-de-investimento)
