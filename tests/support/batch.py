@@ -124,6 +124,7 @@ FATAL = (
     ("log fatal do Android", re.compile(rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +\d+ +\d+ F ")),
     ("exceção fatal Java", re.compile(rb"FATAL EXCEPTION")),
     ("sinal fatal", re.compile(rb"Fatal signal \d+")),
+    ("ANR Android", re.compile(rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +\d+ +\d+ [IE] (?:ActivityManager|WindowManager): ANR in ")),
     # Java's default handler: the thread died. Fatal in system_server (RuntimeInit).
     ("exceção não capturada", re.compile(rb'^Exception in thread "')),
 )
@@ -212,14 +213,7 @@ def run(plan, directory, workers=4, *, numbers=None):
                 try:
                     journal.emit(name=case.name, status="RUNNING")
                     case.action(path)
-                    masked = fatal(path, case.expects)
-                    if masked:
-                        for label, source, number in masked:
-                            print(f"falha fatal: {label} em {source}:{number}", file=stream)
-                        result = "FAILED"
-                        reason = "falha fatal mascarada: " + ", ".join(sorted({m[0] for m in masked}))
-                    else:
-                        result = "APPROVED"
+                    result = "APPROVED"
                 except Blocked as error:
                     result = "BLOCKED"
                     reason = str(error) or "pré-requisito externo"
@@ -234,6 +228,21 @@ def run(plan, directory, workers=4, *, numbers=None):
                     else:
                         result = "FAILED"
                         reason = cause(path, error)
+                # ADR 084: a revoked/locked presenter can coexist with a dead
+                # guest thread. Preserve both observations, but fail positives.
+                try:
+                    masked = fatal(path, case.expects)
+                except OSError as error:
+                    traceback.print_exc(file=stream)
+                    if result != "FAILED":
+                        result = "FAILED"
+                        reason = cause(path, error)
+                else:
+                    for label, source, number in masked:
+                        print(f"falha fatal: {label} em {source}:{number}", file=stream)
+                    if masked and result != "FAILED":
+                        result = "FAILED"
+                        reason = "falha fatal mascarada: " + ", ".join(sorted({m[0] for m in masked}))
             for item in sorted(path.rglob("*.log")):
                 print(item, file=stream)
             print(result, file=stream)

@@ -1,6 +1,8 @@
 //! AppKit is the consumer of the frame grant. Lifecycle messages only
 //! come from the compositor after it has verified the drawable receipt.
 use super::*;
+#[cfg(feature = "counter-audit")]
+use std::os::unix::fs::DirBuilderExt;
 use std::{os::fd::AsFd, time::Instant};
 
 fn title(app: AdmittedApp) -> String {
@@ -21,12 +23,24 @@ fn command(
     #[cfg(feature = "counter-audit")] evidence: Option<&Path>,
 ) -> io::Result<Command> {
     #[cfg(feature = "counter-audit")]
+    let counter = evidence.filter(|logs| {
+        logs.is_absolute()
+            && counter_request(
+                app,
+                hold,
+                true,
+                std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref()),
+            )
+    });
+    #[cfg(feature = "counter-audit")]
     let script = evidence
-        .filter(|_| hold.record().is_none())
+        .filter(|_| counter.is_none() && hold.record().is_none())
         .and_then(|logs| std::env::var_os("AETHER_APP_SCRIPT").map(|path| (path, logs)))
         .filter(|(path, logs)| Path::new(path).is_absolute() && logs.is_absolute());
     #[cfg(feature = "counter-audit")]
-    let (binary, expected) = if script.is_some() {
+    let (binary, expected) = if counter.is_some() {
+        counter_asset()
+    } else if script.is_some() {
         script_asset()
     } else {
         window_asset()
@@ -42,6 +56,13 @@ fn command(
     cmd.arg(pid.to_string())
         .arg(title(app))
         .arg(hold.argument());
+    #[cfg(feature = "counter-audit")]
+    if let Some(logs) = counter {
+        counter_load(&mut cmd)?;
+        let directory = logs.join("clicks");
+        fs::DirBuilder::new().mode(0o700).create(&directory)?;
+        cmd.arg(directory);
+    }
     #[cfg(feature = "counter-audit")]
     if let Some((path, logs)) = script {
         cmd.arg(path).arg(logs);

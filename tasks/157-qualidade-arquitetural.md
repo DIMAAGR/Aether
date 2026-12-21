@@ -262,9 +262,9 @@ O resultado são 7 threads do SystemServer mortas em todo caso com SystemServer,
 
 | Teste | Garante | Estado |
 |---|---|---|
-| `single_owner.py` | Um único dono por símbolo exportado em cada papel (ADR 080) | Existe (AET-156) |
+| `single_owner.py` | Um único dono estático candidato por símbolo exportado em cada papel (ADR 080) | [Recorte AET-156](156-binder-jni-canonico.md#recorte-c-de-2112--oráculo-estático-entre-integrações-do-mesmo-papel), quatro controles ELF, duplicatas internas/nomes versionados e imports entre papéis; inventário real igual |
 | `android::runtime` (unitários) | Cada integração tem digest, caminho e linha RX/RELRO admitida | Existe (AET-156) |
-| Produção sem `tests/` | Nenhum `include_str!`, `#[path]` ou caminho de `tests/` em `src`, com lista de exceções que só diminui | A criar (Q3, AET-148) |
+| Produção sem `tests/` | Nenhum `include_str!`, `#[path]` ou caminho de `tests/` em `src`, com lista de exceções que só diminui | [Recorte C](evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção): dep-info real default 3/keystore 40 com lock e controles 2/2, revalidado após E6/E4/R6c (21/12 06:25). [Importação runtime](evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--entradas-runtime-na-inicialização-do-adaptador-planejamento-2112) hosted 2/LAB12, controles2/2; boot inteiro, direção e migração Q3 pendentes |
 | Direção das dependências | Sem import proibido entre pilares (RULES) | A criar |
 | Dois consumidores e último OUT | Por capacidade integrada: a saída de um preserva o outro e Free só ocorre depois do último | Parcial (vários donos), completar por linha da matriz |
 
@@ -385,12 +385,15 @@ Para cada pilar (`core`, `subsystems`, `interfaces`, `platforms`, `shared`) e pa
 - [x] E1. Serviço de propriedades: `sys.powerctl` do `system_server` vira aviso de uso único ao supervisor. Nega os outros papéis.
 - [ ] E2. (Implementado no build 54 com testes unitários. Falta a validação viva no Counter visual, que exige o usuário ocioso.) `managed.rs`: passo `S` com Gate OUT, pedido, espera do aviso com prazo, verificação independente e Free. Eventos por fase.
 - [x] E3. Controlador do SystemServer: os passos originais do `ShutdownThread` pelo byte de controle, sem o diálogo (desvio registrado em "Resultado do build 54"). Build 54.
-- [ ] E4. Verificação independente da drenagem: inventário, app e varredura fatal. (Build 54: inventário `*.tmp`/`*.new` e varredura fatal. Faltam o estado do app e o contador Binder.)
+- [x] E4. Verificação independente da drenagem: inventário, app e varredura fatal. [Lote próprio 21/12](evidencias/157/power-denial.md#e4--drenagem-com-contador-binder-e-estado-do-app-planejamento-2112) 1/1, oito consultas/sete eventos, 42 recolhidos/fatal0, inventário limpo, autoridade exit0, contador completo da sessão (1508 chamadas, 100 app→SystemServer e 7 callbacks). Validação visual integrada pendente.
 - [x] E5. Sessão Python: todos os modos com drenagem pedem `S` antes do Free (build 54). Os casos de reset tardio e de controle não pedem, por projeto.
-- [ ] E6. Controles negativos de autoridade, prazo e interrupção. (Build 54: controles offline de prazo, inventário e saída do servidor em `session_shutdown_test.py`, e teste unitário dos valores aceitos. Faltam `sys.powerctl` por `shell` ao vivo, SIGKILL no meio do `ShutdownThread` e a reabertura com integridade.)
+- [x] E6. Controles negativos de autoridade, prazo e interrupção. Prazo, inventário, saída e valores aceitos verificados offline; recusa Shell viva, interrupção na fase AppOps original e reabertura do mesmo volume próprio aprovadas no LAB em 21/12. [Evidência](evidencias/157/power-denial.md#e6--interrupção-viva-e-reabertura-planejamento-2112). Validação integrada visual pendente.
+  - [Recorte E6 Shell](evidencias/157/power-denial.md) (21/12), domínio próprio de propriedades com manager original, prova wire 1/1, status0x24, área própria byte-idêntica, manager e autoridade recolhidos. ELF diagnóstico separado, original fixado. Interrupção de ShutdownThread e reabertura aprovadas no lote repetido 20261221-091205-a70e6c9076; o primeiro FAILED por reconexão LMKD permanece preservado.
 - [ ] E7. Matriz da fase 4 e retirada da drenagem `P` por reflexão.
 - [ ] E8. Retirada do grupo do app pelo supervisor (`kill(-pid)` hoje negado entre workers).
-- [ ] Achado de 19/12: [visual-protocol.sh](../tests/differential/visual-protocol.sh) quebrou desde 2ee5d5c9 (AET-149), com `NoSuchMethodException: HeadlessServer.visualInput(int)`. O método perdeu o argumento quando o pacote passou a vir do catálogo, e o teste não acompanhou. O teste não está em nenhuma bateria. Atualizar o teste para o protocolo atual, sem enfraquecer os casos.
+- [x] Achado de 19/12: [visual-protocol.sh](../tests/differential/visual-protocol.sh) quebrou desde 2ee5d5c9 (AET-149), com `NoSuchMethodException: HeadlessServer.visualInput(int)`. O método perdeu o argumento quando o pacote passou a vir do catálogo, e o teste não acompanhou. O teste não está em nenhuma bateria. Atualizar o teste para o protocolo atual, sem enfraquecer os casos.
+  - Recorte independente de 21/12. `HeadlessServer.java:186–206,417–428` consome identidade de catálogo antes de `visualInput()`, lê ação (P retira) seguida de três i32 e só depois consulta o serviço. O teste exclusivamente host ainda chama assinatura anterior. Reprodução `sh tests/differential/visual-protocol.sh`, NoSuchMethodException `022509.IDC0FQIe`. Ajustar a reflexão a zero argumentos e manter P + sentinela, EOF e cinco ações truncadas. Ampliar os cortes a 0–11 bytes após ação, com P dentro de payload incompleto (60 controles); não chegar aos stubs Android. Nenhuma mudança no DEX ou no servidor. Reversão restaura apenas a fixture. Script isolado aprovado em `022529.hOrbCDeJ`, saída 0, 62 verificações de framing (P, EOF e 60 truncamentos). Efeito Android visual e E2 continuam pendentes.
+
 
 ## Reavaliação pela AET-169 (19/12/2026)
 

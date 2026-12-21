@@ -395,7 +395,18 @@ impl Service {
             Ok(Some(packet)) => packet.count,
             // Part of a packet: the rest is on the way.
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
-            Ok(None) | Err(_) => return self.drop_client(index),
+            Ok(None) => return self.drop_client(index),
+            Err(error) => {
+                #[cfg(feature = "runner-diagnostics")]
+                eprintln!(
+                    "lmkd: receive error from {pid}: kind={:?} errno={:?}",
+                    error.kind(),
+                    error.raw_os_error()
+                );
+                #[cfg(not(feature = "runner-diagnostics"))]
+                let _ = error;
+                return self.drop_client(index);
+            }
         };
         let Some(request) = Request::parse(&packet[..count]) else {
             eprintln!("lmkd: ignored {:?} from {pid}", &packet[..count]);

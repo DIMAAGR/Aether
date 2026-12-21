@@ -4,6 +4,10 @@
 
 Reutilizar session.py (activation_event), worker_inventory.py, graphics_profile.py, visual_frames.py e visual_cohort.py (exercise e pair). Separar custo de provisionamento, CLI, Core, ART, IPC, Binder, JNI, ELF, syscalls, I/O, APK, CPU, GPU e espera. Correlacionar sequência, relógio monotônico, geração, PID, TID, sessão, janela, quadro e consumidor. Descontar união de filhos na mesma thread. Não somar intervalos concorrentes. Controles com e sem coleta, sem OCR ou automação no intervalo de resposta humana.
 
+**21/12:** [revisões da memória Darwin e coleta pontual](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--revisões-e-unidades-de-memória-darwin). REV0/REV1/latest 24/38/104 palavras, page 16 KiB; compressor físico/lógico, swap e contadores host-global antes/depois de `--bench`; 3/4/6 Rust, 8/6 Python e Clippy. Reserva proposta de 2 GiB indisponível no controle, 78.036.992 B livres não especulativos. Consumo `--repeat` 7/8 testes e Clippy, pares e cobertura host-global. Escala e monitoramento contínuo G pendentes.
+
+**21/12:** [controle Darwin dos FDs](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin), cinco estados próprios. `pbi_nfiles` mede capacidade da tabela, não entradas ocupadas; LISTFDS distingue 5/8/7/8/5 e retorna prefixo se o buffer lotar. Coleta pontual implementada na árvore `--bench`, 3/4/5 testes Darwin/startup/CLI e controles Python; máxima FD e cobertura explícitas. Série G, overhead e uso pelo painel pendentes.
+
 ## Matriz comum
 
 - Frio, quente comprovado, segundo app com infraestrutura ainda válida, abertura concorrente, atividade, 30 s sem dano e recuperação. Decompor criação do processo, primeira Activity, buffer, apresentação e saída. Distinguir cache de disco de uma VM viva. Exercitar Counter + Counter e Counter + Layout em ambas as ordens, saída e queda isolada, último consumidor e novo IN.
@@ -122,6 +126,10 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
   - Recorte C de 20/12: [investigação e protocolo de memória do build 90](evidencias/146/memoria-build90.md), com controles offline 6/6, identidade temporal dos processos, limites da heurística de páginas compartilhadas, custo comum/incremental e envelope da AET-147. Execução de escala e validação das condições permanecem pendentes.
 - [ ] S3. Escala com 1 e 2 apps, depois 4 e 8 com capacidade demonstrada.
 - [ ] S4. Memória por classe, FDs, threads, faltas, energia, wakeups e trocas de contexto.
+  - [Identidade da amostra](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem) (21/12): 6/6 controles locais e Clippy, app/reuso PID ligados por start do Child. Demais campos e custo na matriz G pendentes.
+  - [Energia Darwin V6](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin): fixture própria confirmou ABI e contador atribuído crescente; transições Rust/Python, fallback e leitores implementados, real R5 9/42 pares (65 observações), replay legado sem valor. G pendente.
+  - [Debug por PID próprio](evidencias/146/memoria-build90.md#observação-do-contrato-debug-por-pid-próprio-2112): getMemoryInfo false, PSS/privateDirty não preenchidos; sem smaps detalhado próprio. AET-156 verificou preservação do retorno na troca para o original.
+  - [Cobertura de cinco workers](evidencias/146/memoria-build90.md#recorte-c-de-2112--cobertura-no-término-explícito-de-cinco-workers-planejamento) own normal 9→14 pares CPU/energia de 42, com prova separada de storaged no restore. Custos por intervalo observado e indisponibilidade preservados.
 - [ ] S5. Dez execuções intercaladas por regime comparável.
 - [ ] S6. Contabilização sob demanda de memória e GPU pelas autoridades existentes.
 - [ ] S7. Comparar com as metas da tabela, com causa e custo removível de cada desvio.

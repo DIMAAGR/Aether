@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from donos_g11 import ALTITUDE, check, check_bench, components, failures
+from donos_g11 import ABSENT_EXCEPTION, ALTITUDE, APPSEARCH_MAINTENANCE, REFERENCE_ABSENCE, check, check_bench, components, failures
 
 
 class OwnerTests(unittest.TestCase):
@@ -89,6 +89,41 @@ class OwnerTests(unittest.TestCase):
             check(self.plan, 7, self.offers, errors, [])
         with self.assertRaisesRegex(ValueError, "1 fatal"):
             check(self.plan, 7, self.offers, [], [("JNI fatal", "managed.stderr", 2)])
+
+    def test_appsearch_maintenance_failure_is_bound_to_the_managed_pid(self):
+        logs = ["12-20 01:00:00.001 7 7 I SystemServer: System now ready",
+                "12-20 01:00:00.002 6 9 E AppSearchManagerService: Unable to schedule fully persist job for 0",
+                "12-20 01:00:00.003 7 9 I AppSearchManagerService: Unable to schedule fully persist job for 0",
+                "12-20 01:00:00.004 7 9 E AppSearchManagerService: Unable to schedule fully persist job for 0"]
+        self.assertEqual(failures(logs[:3], 7), [])
+        errors = failures(logs, 7)
+        self.assertEqual(errors, [(4, 9, "AppSearch: maintenance scheduling failed")])
+        with self.assertRaisesRegex(ValueError, "1 failures"):
+            check(self.plan, 7, self.offers, errors, [])
+
+    def test_only_exact_declared_reference_component_absence_is_reconciled(self):
+        ready = "12-20 01:00:00.001 7 7 I SystemServer: System now ready"
+        marker = "12-20 01:00:00.002 7 9 E AppSearchManagerService: Unable to schedule fully persist job for 0"
+        exception = "12-20 01:00:00.002 7 9 E AppSearchManagerService: " + ABSENT_EXCEPTION
+        known = failures([ready, marker, exception], 7)
+        self.assertEqual(known, [(2, 9, REFERENCE_ABSENCE)])
+        with self.assertRaisesRegex(ValueError, "1 failures"):
+            check(self.plan, 7, self.offers, known, [])
+        self.plan["reference_absent_components"] = [APPSEARCH_MAINTENANCE]
+        check(self.plan, 7, self.offers, known, [])
+        for other in (exception.replace("7 9", "8 9"), exception.replace("7 9", "7 8"),
+                      exception.replace("AppSearchMaintenanceService}", "ForeignJobService}"),
+                      exception.replace(" E AppSearch", " I AppSearch"), "other log"):
+            unresolved = failures([ready, marker, other], 7)
+            with self.assertRaisesRegex(ValueError, "1 failures"):
+                check(self.plan, 7, self.offers, unresolved, [])
+        with self.assertRaisesRegex(ValueError, "1 failures"):
+            check(self.plan, 7, self.offers, failures([ready, marker.replace("for 0", "for 1"), exception], 7), [])
+        with self.assertRaisesRegex(ValueError, "1 fatal"):
+            check(self.plan, 7, self.offers, known, [("JNI fatal", "managed.stderr", 3)])
+        self.plan["reference_absent_components"] *= 2
+        with self.assertRaisesRegex(ValueError, "unexpected reference component absence"):
+            check(self.plan, 7, self.offers, known, [])
 
     def test_series_needs_attach_from_the_same_managed_app(self):
         for offer in self.offers:

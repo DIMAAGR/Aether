@@ -10,9 +10,24 @@ pub(super) struct Overlay {
     pub geometry: Option<Geometry>,
     pub bounds: [i32; 2],
     pub modal: Option<(scene::LayerId, f32)>,
+    pub managed_pose: bool,
 }
 
 impl Overlay {
+    pub fn pose(window: &scene::InputWindow, dialog: scene::Dialog, factor: f32) -> Geometry {
+        let [x, y, scale] = if let Some(pose) = dialog.managed_pose {
+            [
+                pose.origin[0] / factor,
+                pose.origin[1] / factor,
+                pose.scale / factor,
+            ]
+        } else {
+            let [x, y] = dialog.origin;
+            [x as f32 / factor, y as f32 / factor, 1.]
+        };
+        (window.layer, [x, y, scale, window.alpha])
+    }
+
     pub fn dialog(
         base: &scene::InputWindow,
         window: &scene::InputWindow,
@@ -20,14 +35,11 @@ impl Overlay {
         factor: f32,
         bounds: [i32; 2],
     ) -> Self {
-        let [x, y] = dialog.origin;
         Self {
-            geometry: Some((
-                window.layer,
-                [x as f32 / factor, y as f32 / factor, 1., window.alpha],
-            )),
+            geometry: Some(Self::pose(window, dialog, factor)),
             bounds,
             modal: Some((base.layer, dialog.dim)),
+            managed_pose: dialog.managed_pose.is_some(),
         }
     }
 }
@@ -39,7 +51,7 @@ pub(in crate::subsystems::android::display::surface_flinger) struct Panel {
     flight: Option<(i64, Option<scene::LayerId>)>,
     // The base supplying the actual composition, until its removal receipt.
     modal_base: Option<scene::LayerId>,
-    displayed_dialog: Option<scene::LayerId>,
+    displayed: Option<Geometry>,
 }
 
 impl Panel {
@@ -47,14 +59,14 @@ impl Panel {
         &self,
         id: scene::LayerId,
     ) -> bool {
-        self.displayed_dialog == Some(id)
+        self.displayed_modal() == Some(id)
             || self
                 .flight
                 .is_some_and(|(wire, change)| wire & MODAL_BIT != 0 && change == Some(id))
     }
 
     pub(in crate::subsystems::android::display::surface_flinger) fn idle_for_switch(&self) -> bool {
-        self.modal_base.is_none() && !self.busy() && self.displayed_dialog.is_none()
+        self.modal_base.is_none() && !self.busy() && self.displayed.is_none()
     }
 
     pub(in crate::subsystems::android::display::surface_flinger) fn uses_base(
@@ -72,11 +84,15 @@ impl Panel {
         if !self.modal() {
             return target.is_none() && !self.flight.is_some_and(|(wire, _)| wire & MODAL_BIT != 0);
         }
-        target.is_some() && self.active.map(|g| g.0) == target && self.displayed_dialog == target
+        target.is_some() && self.active.map(|g| g.0) == target && self.displayed_modal() == target
+    }
+
+    pub(super) fn accepts_managed_pose(&self, pose: Geometry) -> bool {
+        self.active == Some(pose) && self.displayed == Some(pose)
     }
 
     pub(super) fn displayed_modal(&self) -> Option<scene::LayerId> {
-        self.displayed_dialog
+        self.displayed.map(|geometry| geometry.0)
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -91,8 +107,8 @@ impl Panel {
         if receipt & MODAL_BIT != 0 {
             // A bufferless alpha update keeps the existing displayed
             // modal. Only a confirmed empty geometry withdraws it.
-            self.displayed_dialog = self.active.map(|geometry| geometry.0);
-            if self.displayed_dialog.is_none() {
+            self.displayed = self.active;
+            if self.displayed.is_none() {
                 self.modal_base = None;
             }
         }
@@ -106,7 +122,7 @@ impl Panel {
         queues: &mut BTreeMap<scene::LayerId, Queue>,
         mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
     ) -> io::Result<Option<scene::LayerId>> {
-        let displayed = self.displayed_dialog;
+        let displayed = self.displayed_modal();
         let change = self.take_receipt(receipt)?;
         if let Some(id) = change {
             // A producer can die between submit and display. Never call
@@ -129,7 +145,7 @@ impl Panel {
                 q.previous = Some((frame.buffer, frame.number));
             }
         }
-        Ok(displayed.filter(|_| receipt & MODAL_BIT != 0 && self.displayed_dialog.is_none()))
+        Ok(displayed.filter(|_| receipt & MODAL_BIT != 0 && self.displayed.is_none()))
     }
 
     pub(super) fn update(
@@ -138,6 +154,7 @@ impl Panel {
             mut geometry,
             bounds: full,
             modal,
+            managed_pose,
         }: Overlay,
         producer: u32,
         queues: &mut BTreeMap<scene::LayerId, Queue>,
@@ -206,15 +223,20 @@ impl Panel {
             }
             submitted = Some(id);
         } else {
-            // A modal pose is conveyed with its own frame. Only removal
-            // can redraw the base without a fresh modal buffer.
-            if modal.is_some() && geometry.is_some() {
+            // Only the managed animation of a displayed, retained modal
+            // may change pose without another Android buffer submission.
+            if modal.is_some()
+                && geometry.is_some()
+                && (!managed_pose
+                    || !self.modal()
+                    || self.displayed_modal() != geometry.map(|g| g.0))
+            {
                 return Ok(false);
             }
             if geometry.map(|g| g.0) != self.active.map(|g| g.0) {
                 geometry = None;
             }
-            if geometry == self.active || (!idle && geometry.is_some()) {
+            if geometry == self.active || (!idle && geometry.is_some() && !managed_pose) {
                 return Ok(false);
             }
             endpoint.write_all(&[2])?;
@@ -333,6 +355,83 @@ fn modal_input_waits_for_opening_and_removal_but_not_repaints() {
 }
 
 #[test]
+fn managed_pose_updates_without_returning_a_buffer_or_authorizing_early_input() {
+    use super::tests::{UID, frame};
+    let base = scene::LayerId::from_binder((1 << 32) + 2).unwrap();
+    let dialog = scene::LayerId::from_binder((1 << 32) + 4).unwrap();
+    let producer = 84u32;
+    let buffer = (u64::from(producer) << 32) | 1;
+    let mut main = Queue::new(&frame(buffer, 37), false, UID);
+    main.previous = Some((buffer, 37));
+    main.serial = 37;
+    let mut popup = Queue::new(&frame(buffer + 1, 5), false, UID);
+    popup.previous = Some((buffer + 1, 5));
+    let mut queues = BTreeMap::from([(base, main), (dialog, popup)]);
+    let old = (dialog, [535.65, 104., 0.93, 0.28]);
+    let new = (dialog, [518., 104., 1., 1.]);
+    let mut panel = Panel {
+        serial: 1,
+        active: Some(old),
+        modal_base: Some(base),
+        displayed: Some(old),
+        ..Default::default()
+    };
+    assert!(panel.accepts_managed_pose(old));
+    assert!(!panel.accepts_managed_pose(new));
+    let (mut endpoint, mut peer) = UnixStream::pair().unwrap();
+    let overlay = |managed_pose| Overlay {
+        geometry: Some(new),
+        bounds: [557, 336],
+        modal: Some((base, 0.)),
+        managed_pose,
+    };
+    assert!(
+        !panel
+            .update(
+                overlay(false),
+                producer,
+                &mut queues,
+                &mut endpoint,
+                |_, _, _| panic!("unexpected callback"),
+                true
+            )
+            .unwrap()
+    );
+    assert!(
+        panel
+            .update(
+                overlay(true),
+                producer,
+                &mut queues,
+                &mut endpoint,
+                |_, _, _| panic!("unexpected callback"),
+                true
+            )
+            .unwrap()
+    );
+    let mut packet = [0; 49];
+    peer.read_exact(&mut packet).unwrap();
+    assert_eq!(packet[0], 2);
+    assert_eq!(
+        u32::from_le_bytes(packet[1..5].try_into().unwrap()),
+        producer
+    );
+    assert_eq!(
+        i64::from_le_bytes(packet[5..13].try_into().unwrap()),
+        TAG | MODAL_BIT | 2
+    );
+    assert_eq!(&packet[13..21], &[0; 8]);
+    assert_eq!(f32::from_le_bytes(packet[21..25].try_into().unwrap()), 518.);
+    assert_eq!(u32::from_le_bytes(packet[37..41].try_into().unwrap()), 37);
+    assert!(!panel.accepts_managed_pose(new));
+    assert!(!panel.accepts_managed_pose(old));
+    assert_eq!(panel.take_receipt(TAG | MODAL_BIT | 2).unwrap(), None);
+    assert!(panel.accepts_managed_pose(new));
+    assert_eq!(queues[&dialog].previous, Some((buffer + 1, 5)));
+    assert!(queues[&dialog].frames.is_empty());
+}
+
+#[test]
 fn retired_modal_and_queued_buffers_drain_before_the_next_base() {
     use super::tests::{UID, frame};
 
@@ -372,7 +471,7 @@ fn retired_modal_and_queued_buffers_drain_before_the_next_base() {
             active: Some((dialog, [0., 0., 1., 1.])),
             flight: in_flight.then_some((wire, Some(dialog))),
             modal_base: Some(base),
-            displayed_dialog: Some(dialog),
+            displayed: Some((dialog, [0., 0., 1., 1.])),
         };
         let mut queues = BTreeMap::from([(base, base_queue), (dialog, popup)]);
         assert!(!panel.idle_for_switch());

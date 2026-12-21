@@ -104,6 +104,7 @@ pub(crate) fn serve(
         None
     };
     eprintln!("surfaceflinger: registered private session compositor");
+    let windows = WindowAuthority::new(preview.is_none());
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
         panel: Default::default(),
@@ -120,7 +121,7 @@ pub(crate) fn serve(
         listeners: BTreeMap::new(),
         tunnel_listeners: BTreeMap::new(),
         global_shadow: None,
-        windows: WindowAuthority::default(),
+        windows,
         pending: BTreeMap::new(),
         input_owner: None,
         input_revoked: false,
@@ -687,6 +688,15 @@ impl SurfaceFlinger<'_> {
             dropped
         } else {
             let mut queue = Queue::new(&frame, self.managed.is_some(), call.uid);
+            if frame.format == 1
+                && self.managed.is_none()
+                && self
+                    .windows
+                    .scene()
+                    .accepts_managed_popup_extent(id, [frame.width, frame.height])
+            {
+                queue.enable_managed_popup_cache();
+            }
             if let Some(size) = self.windows.scene().blast_destination(id) {
                 queue.enable_backpressure(&frame, size)?;
             }
@@ -877,6 +887,7 @@ impl SurfaceFlinger<'_> {
             &mut request,
             display,
             self.interactive_schedule,
+            self.windows.headless(),
         )
         .inspect_err(|err| {
             eprintln!(

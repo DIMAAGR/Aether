@@ -30,7 +30,7 @@ const BINDER: &str = "/system/lib64/libaether_framework_binder.so";
 const SERVER: Integration = Integration {
     guest: BINDER,
     file: "libaether_runtime_server.so",
-    sha256: "800ad25bdeefc6402733d644281d5d14d6a53ac92c3866778c8c14f6fd756c48",
+    sha256: "890d44246638875b0b0a511b102ac3d3a1a17728b9be96230a8c424757c55a6a",
 };
 const ACTIVITY: Integration = Integration {
     guest: BINDER,

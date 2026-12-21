@@ -242,6 +242,7 @@ impl Window {
                 extent,
                 panel: self.dialog.is_some(),
                 dialog: self.dialog,
+                home_application: false,
                 managed_popup: None,
                 package: self.package.clone(),
                 occlusion: 0,

@@ -51,6 +51,46 @@ pub(super) struct UnconnectedUnix {
     pub(super) shutdown: AtomicU8,
 }
 
+/// Existing read-only character devices of the guest; no host device handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CharacterDevice {
+    Entropy,
+    Null,
+}
+
+impl CharacterDevice {
+    pub(super) fn at(path: &[u8]) -> Option<Self> {
+        match path {
+            b"/dev/urandom" => Some(Self::Entropy),
+            b"/dev/null" => Some(Self::Null),
+            _ => None,
+        }
+    }
+
+    pub(super) fn metadata(self) -> [u8; 128] {
+        let minor = match self {
+            Self::Entropy => 9u64,
+            Self::Null => 3,
+        };
+        let mut stat = [0; 128];
+        // Stable guest /dev identity, separate from host devices. Linux
+        // mem character devices have major 1 and minor 9 or 3.
+        for (offset, value) in [(0, 0x12u64), (8, minor), (32, 1 << 8 | minor)] {
+            stat[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        // This profile grants reading only. In particular, publishing stat
+        // does not permit seeding or opening the host's entropy device.
+        for (offset, value) in [
+            (16, 0o20444u32),
+            (20, 1),
+            (56, super::memory::PAGE_SIZE as u32),
+        ] {
+            stat[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        stat
+    }
+}
+
 enum Content {
     SharedMemory(Arc<super::ashmem::Region>),
     Binder(
@@ -69,9 +109,7 @@ enum Content {
     SelinuxContext(Vec<u8>),
     /// attr/fscreate of the thread with this identifier.
     CreationLabel(i64),
-    Entropy,
-    /// /dev/null, opened for reading: always at end of file.
-    Null,
+    CharacterDevice(CharacterDevice),
     File(FileResource),
     Proc(super::procfs::Node, Option<Vec<u8>>),
     UnixStream(Arc<Endpoint>),
@@ -863,11 +901,7 @@ impl Descriptors {
         } else {
             path
         };
-        let device = match path {
-            b"/dev/urandom" => Some(Content::Entropy),
-            b"/dev/null" => Some(Content::Null),
-            _ => None,
-        };
+        let device = CharacterDevice::at(path).map(Content::CharacterDevice);
         self.open_inner(path, flags, device)
     }
 
@@ -1194,8 +1228,7 @@ impl Descriptors {
             | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
-            | Content::Entropy
-            | Content::Null
+            | Content::CharacterDevice(..)
             | Content::Proc(..)
             | Content::UnixStream(..)
             | Content::UnixPackets(..)
@@ -1223,6 +1256,13 @@ impl Descriptors {
         Ok(())
     }
 
+    pub(super) fn character_device(&self, number: i32) -> Option<CharacterDevice> {
+        match &self.opened.get(&number)?.content {
+            Content::CharacterDevice(device) => Some(*device),
+            _ => None,
+        }
+    }
+
     pub(super) fn proc_node(&self, number: i32) -> Option<super::procfs::Node> {
         match &self.opened.get(&number)?.content {
             Content::Proc(node, _) => Some(*node),
@@ -1239,8 +1279,7 @@ impl Descriptors {
             | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
-            | Content::Entropy
-            | Content::Null
+            | Content::CharacterDevice(..)
             | Content::File(..)
             | Content::UnixStream(..)
             | Content::UnixPackets(..)
@@ -1278,7 +1317,19 @@ impl Descriptors {
             .resource(number)
             .is_some_and(|f| f.private_mode.is_some())
         {
-            return self.recovery_mapping(number);
+            let source = self.recovery_mapping(number);
+            if source.is_none()
+                && std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some()
+                && let Some(path) = descriptor
+                    .name
+                    .strip_prefix(b"/data/system_ce/0/appsearch/icing/")
+            {
+                eprintln!(
+                    "recovery-index: mapping unavailable for {:?}",
+                    String::from_utf8_lossy(path)
+                );
+            }
+            return source;
         }
         let file = self.resolve_io(number)?;
         Some(super::memory::MappingSource::File(
@@ -1430,8 +1481,7 @@ impl Descriptors {
             | Content::NetworkConfig(..)
             | Content::SelinuxAccess(..)
             | Content::Binder(..)
-            | Content::Entropy
-            | Content::Null => {
+            | Content::CharacterDevice(..) => {
                 return Ok(Err(-25));
             } // ENOTTY
             Content::UnixStream(..)
@@ -1513,8 +1563,10 @@ impl Descriptors {
             | Content::Binder(..) => {
                 return Err(super::Pending("lseek em Binder fora do perfil"));
             }
-            Content::Entropy => return Err(super::Pending("lseek em dispositivo de entropia")),
-            Content::Null => return Ok(0),
+            Content::CharacterDevice(CharacterDevice::Entropy) => {
+                return Err(super::Pending("lseek em dispositivo de entropia"));
+            }
+            Content::CharacterDevice(CharacterDevice::Null) => return Ok(0),
             Content::UnixStream(..)
             | Content::UnixPackets(..)
             | Content::UnixListener(..)
@@ -1622,13 +1674,13 @@ impl Descriptors {
                 return Err(super::Pending("read em Binder ou epoll fora do perfil"));
             }
             Content::SharedMemory(..) => return Err(super::Pending("read em ashmem")),
-            Content::Null => return Ok(0),
-            Content::Entropy if offset.is_some() => {
+            Content::CharacterDevice(CharacterDevice::Null) => return Ok(0),
+            Content::CharacterDevice(CharacterDevice::Entropy) if offset.is_some() => {
                 return Err(super::Pending(
                     "leitura posicional em dispositivo de entropia",
                 ));
             }
-            Content::Entropy => {
+            Content::CharacterDevice(CharacterDevice::Entropy) => {
                 for chunk in bytes.chunks_mut(256) {
                     crate::platforms::process::entropy(chunk)
                         .map_err(|_| super::Pending("entropia do host indisponível"))?;
@@ -1704,6 +1756,55 @@ impl Descriptors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_character_devices_have_stable_read_only_metadata() {
+        let mut ds = Descriptors::new();
+        for (path, minor) in [
+            (b"/dev/urandom".as_slice(), 9u64),
+            (b"/dev/null".as_slice(), 3),
+        ] {
+            let device = CharacterDevice::at(path).unwrap();
+            let fd = ds.open(path, O_CLOEXEC).unwrap() as i32;
+            let metadata = device.metadata();
+            assert_eq!(metadata, ds.character_device(fd).unwrap().metadata());
+            assert_eq!(
+                u32::from_le_bytes(metadata[16..20].try_into().unwrap()),
+                0o20444
+            );
+            assert_eq!(
+                u64::from_le_bytes(metadata[32..40].try_into().unwrap()),
+                1 << 8 | minor
+            );
+            assert_eq!(u64::from_le_bytes(metadata[48..56].try_into().unwrap()), 0);
+            assert!(ds.resource(fd).is_none());
+            assert_eq!(ds.open(path, 1), Ok(-EACCES));
+            assert_eq!(ds.open(path, 2), Ok(-EACCES));
+            let path_fd = ds.open(path, O_PATH).unwrap() as i32;
+            assert_eq!(ds.character_device(path_fd), Some(device));
+            let mut first = [0u8; 40];
+            let mut second = [0u8; 40];
+            assert_eq!(ds.read(path_fd, &mut first, None, |_| true), Ok(-EBADF));
+            let expected = if device == CharacterDevice::Entropy {
+                40
+            } else {
+                0
+            };
+            assert_eq!(ds.read(fd, &mut first, None, |_| true), Ok(expected));
+            assert_eq!(ds.read(fd, &mut second, None, |_| true), Ok(expected));
+            if device == CharacterDevice::Entropy {
+                assert!(first != second);
+            }
+            assert_eq!(ds.close(fd), 0);
+            assert!(ds.character_device(fd).is_none());
+            assert_eq!(ds.close(path_fd), 0);
+        }
+        assert_ne!(
+            CharacterDevice::Entropy.metadata(),
+            CharacterDevice::Null.metadata()
+        );
+        assert!(CharacterDevice::at(b"/dev/urandom/other").is_none());
+    }
 
     #[test]
     fn stats_barrier_needs_a_claimed_config_and_a_live_owner_at_close() {

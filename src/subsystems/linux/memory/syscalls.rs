@@ -108,15 +108,24 @@ impl AddressSpace {
                     name,
                     key,
                 }) => {
-                    if flags != MAP_SHARED || prot != PROT_READ | PROT_WRITE {
+                    let read_only = pin.format == IndexFormat::IcingLog;
+                    let private = read_only
+                        || matches!(pin.format, IndexFormat::IcingArray { shared: false, .. });
+                    let expected_flags = if private { MAP_PRIVATE } else { MAP_SHARED };
+                    let expected_prot = if read_only {
+                        PROT_READ
+                    } else {
+                        PROT_READ | PROT_WRITE
+                    };
+                    if flags != expected_flags || prot != expected_prot {
                         return Ok(-EACCES);
                     }
                     let (backed, end) = match pin.format {
-                        IndexFormat::EmptyIcingHeader => {
+                        IndexFormat::IcingHeader { backed } => {
                             if offset != 0 || len != pin.end {
                                 return Ok(-EINVAL);
                             }
-                            (0, pin.end)
+                            (if backed { pin.end } else { 0 }, pin.end)
                         }
                         IndexFormat::IcingArray {
                             backed,
@@ -159,9 +168,11 @@ impl AddressSpace {
                             None,
                             len,
                             offset as i64,
-                            true,
+                            !private,
                             if pending {
                                 Protection::None
+                            } else if read_only {
+                                Protection::Read
                             } else {
                                 Protection::ReadWrite
                             },
@@ -169,12 +180,15 @@ impl AddressSpace {
                     }
                     .map_err(host)?;
                     if std::env::var_os("AETHER_TEST_ACTIVATION_TRACE").is_some() {
-                        eprintln!("recovery-index: mapped shared bytes={len}");
+                        let mode = if private { "private" } else { "shared" };
+                        eprintln!("recovery-index: mapped {mode} bytes={len}");
                     }
                     self.insert(
                         start..start + len,
                         if pending {
                             Backing::PendingIndex { backed: 0 }
+                        } else if read_only {
+                            Backing::ReadOnlyIndex
                         } else {
                             Backing::RecoveryIndex
                         },
@@ -183,7 +197,11 @@ impl AddressSpace {
                             _credit: None,
                             name,
                             offset,
-                            source: ViewSource::Index { _pin: pin, key },
+                            source: ViewSource::Index {
+                                _pin: pin,
+                                key,
+                                private_file: (private && !read_only).then_some(file),
+                            },
                         }),
                     );
                     if pending && backed > 0 {
@@ -522,6 +540,7 @@ impl AddressSpace {
                 matches!(
                     m.backing,
                     Backing::SharedReadOnlyFile
+                        | Backing::ReadOnlyIndex
                         | Backing::BinderReceiver
                         | Backing::Relro { sealed: true }
                         | Backing::SharedMemory { may_write: false }
@@ -620,13 +639,41 @@ impl AddressSpace {
         }
         self.check_unpinned(&range)?;
         let pages = self.image_pages(&range);
+        let mut private_index = None;
         if pages.is_empty() {
             match self.outside(&range)? {
                 Outside::Unmapped => return Ok(-ENOMEM),
                 Outside::Host => return Err(Pending("madvise fora do espaço do convidado")),
                 Outside::Nothing => {}
             }
-            if self.owned.iter().any(|m| {
+            if let Some(mapping) = self
+                .owned
+                .iter()
+                .find(|m| m.range.start <= start && end <= m.range.end)
+                && let Some(FileView {
+                    source:
+                        ViewSource::Index {
+                            _pin: pin,
+                            private_file: Some(file),
+                            ..
+                        },
+                    offset,
+                    ..
+                }) = &mapping.file
+            {
+                let backed = match mapping.backing {
+                    Backing::PendingIndex { backed } => backed,
+                    Backing::RecoveryIndex => pin.end,
+                    _ => return Ok(-EINVAL),
+                };
+                if offset
+                    .checked_add((end - mapping.range.start) as u64)
+                    .is_none_or(|limit| limit > backed)
+                {
+                    return Ok(-EINVAL);
+                }
+                private_index = Some((file, offset + (start - mapping.range.start) as u64));
+            } else if self.owned.iter().any(|m| {
                 m.range.start < end && start < m.range.end && m.backing != Backing::Anonymous
             }) {
                 return Err(Pending("MADV_DONTNEED em arquivo fora do perfil"));
@@ -672,9 +719,27 @@ impl AddressSpace {
             return Err(Pending("página ausente durante MADV_DONTNEED"));
         }
         for (run, protection) in runs {
-            // SAFETY: MAP_FIXED substitui apenas páginas anônimas do convidado.
-            // O intervalo e as permissões são os mesmos, e os dados ficam zerados.
-            unsafe { anonymous::map(Some(run.start), run.len(), protection) }.map_err(host)?;
+            if let Some((file, offset)) = private_index {
+                // SAFETY: SPACE holds the private fragment, the inode is
+                // pinned against shrinking, and the complete range and
+                // page protections were checked above. Re-read the file
+                // instead of preserving dirty copy-on-write pages.
+                unsafe {
+                    file::map(
+                        file.as_fd(),
+                        Some(run.start),
+                        run.len(),
+                        (offset + (run.start - start) as u64) as i64,
+                        false,
+                        protection,
+                    )
+                }
+                .map_err(host)?;
+            } else {
+                // SAFETY: MAP_FIXED substitui apenas páginas anônimas do convidado.
+                // O intervalo e as permissões são os mesmos, e os dados ficam zerados.
+                unsafe { anonymous::map(Some(run.start), run.len(), protection) }.map_err(host)?;
+            }
         }
         Ok(0)
     }
@@ -689,7 +754,7 @@ impl AddressSpace {
                 continue;
             };
             let Some(FileView {
-                source: ViewSource::Index { key, _pin: pin },
+                source: ViewSource::Index { key, _pin: pin, .. },
                 offset,
                 ..
             }) = &mapping.file
@@ -741,11 +806,11 @@ impl AddressSpace {
         for mapping in &mut self.owned {
             if matches!(mapping.backing, Backing::PendingIndex { .. })
                 && let Some(FileView {
-                    source: ViewSource::Index { key, _pin: pin },
+                    source: ViewSource::Index { key, _pin: pin, .. },
                     ..
                 }) = &mapping.file
                 && *key == inode
-                && pin.format == IndexFormat::EmptyIcingHeader
+                && pin.format == (IndexFormat::IcingHeader { backed: false })
             {
                 // SAFETY: SPACE excludes unmap and replacement. FILES confirmed
                 // the pinned inode grew, and truncation remains excluded until
@@ -786,7 +851,12 @@ impl AddressSpace {
                 return Ok(-ENOMEM);
             };
             if let Some(FileView {
-                source: ViewSource::Index { _pin: pin, .. },
+                source:
+                    ViewSource::Index {
+                        _pin: pin,
+                        private_file: None,
+                        ..
+                    },
                 offset,
                 ..
             }) = &mapping.file

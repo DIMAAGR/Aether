@@ -1,0 +1,44 @@
+profile	path	owner	reason
+default	tests/fixtures/quickcore/r1-settings-global.tsv	subsystems/android/settings/table.rs	R1 global setting defaults
+default	tests/fixtures/visual-probes/signed.lock	subsystems/android/admission.rs	Pinned signed own APKs
+default	tests/fixtures/visual-probes/verified.lock	subsystems/android/admission.rs	Pinned verified own APKs
+keystore	tests/differential/activity-alarm-native.lock	tests/differential/m03.rs	Pinned reference input for activity-alarm-native
+keystore	tests/differential/activity-alarm-session.lock	tests/differential/m03.rs	Pinned reference input for activity-alarm-session
+keystore	tests/differential/activity-connectivity-fs.txt	tests/differential/m03.rs	Pinned reference input for activity-connectivity-fs
+keystore	tests/differential/activity-connectivity-native.lock	core/app/activity/app_snapshot.rs; tests/differential/m03.rs	Connectivity native closure
+keystore	tests/differential/activity-hint-manager-native.lock	tests/differential/m03.rs	Pinned reference input for activity-hint-manager-native
+keystore	tests/differential/activity-hwui.lock	tests/differential/hwui_catalog.rs	HWUI closure lock
+keystore	tests/differential/activity-icu-zoneinfo.lock	tests/differential/m03.rs	Pinned reference input for activity-icu-zoneinfo
+keystore	tests/differential/activity-istats-native.lock	tests/differential/m03.rs	Pinned reference input for activity-istats-native
+keystore	tests/differential/activity-mainline.lock	tests/differential/m03.rs	Pinned reference input for activity-mainline
+keystore	tests/differential/activity-memory-pressure-native.lock	tests/differential/m03.rs	Pinned reference input for activity-memory-pressure-native
+keystore	tests/differential/activity-memtrack-native.lock	tests/differential/m03.rs	Pinned reference input for activity-memtrack-native
+keystore	tests/differential/activity-package-settings-native.lock	tests/differential/m03.rs	Pinned reference input for activity-package-settings-native
+keystore	tests/differential/activity-power-init-native.lock	tests/differential/m03.rs	Pinned reference input for activity-power-init-native
+keystore	tests/differential/activity-runtime-native.lock	tests/differential/m03.rs	Pinned reference input for activity-runtime-native
+keystore	tests/differential/activity-system-server-classpath.lock	core/app/activity/app_snapshot.rs; tests/differential/m03.rs	SystemServer classpath lock
+keystore	tests/differential/activity-system-server-native.lock	tests/differential/m03.rs	Pinned reference input for activity-system-server-native
+keystore	tests/differential/activity-vibrator-native.lock	tests/differential/m03.rs	Pinned reference input for activity-vibrator-native
+keystore	tests/differential/appsearch-fs.txt	tests/differential/m03.rs	Pinned reference input for appsearch-fs
+keystore	tests/differential/appsearch-native.lock	tests/differential/m03.rs	Pinned reference input for appsearch-native
+keystore	tests/differential/audio-policy-canonical-jni.lock	tests/differential/m03.rs	Pinned reference input for audio-policy-canonical-jni
+keystore	tests/differential/bionic-resources.txt	tests/differential/bionic_resources.rs	Resource projection closure
+keystore	tests/differential/bionic_resources.rs	src/hosted.rs	Legacy resource projection implementation
+keystore	tests/differential/eventhub-native.lock	tests/differential/m03.rs	Pinned reference input for eventhub-native
+keystore	tests/differential/font-assets.lock	tests/differential/m03.rs	Pinned reference input for font-assets
+keystore	tests/differential/hwui_catalog.rs	tests/differential/m03.rs	HWUI closure implementation
+keystore	tests/differential/keyboard-assets.lock	tests/differential/m03.rs	Pinned reference input for keyboard-assets
+keystore	tests/differential/m03.rs	src/hosted.rs	Legacy worker entry implementations
+keystore	tests/differential/media-jni.lock	tests/differential/m03.rs	Pinned reference input for media-jni
+keystore	tests/differential/visual-jni.lock	tests/differential/m03.rs	Pinned reference input for visual-jni
+keystore	tests/differential/window-manager-files.lock	tests/differential/hwui_catalog.rs; tests/differential/m03.rs	Window manager file closure
+keystore	tests/fixtures/graphics-buffer/manifest.xml	core/app/activity/boot_files.rs	Graphics device manifest
+keystore	tests/fixtures/health/device-manifest.xml	core/app/activity/boot_files.rs	Health device manifest
+keystore	tests/fixtures/quickcore/r1-settings-global.tsv	subsystems/android/settings/table.rs	R1 global setting defaults
+keystore	tests/fixtures/system-server/altitude-framework-manifest.xml	core/app/activity/boot_files.rs	R1 altitude framework manifest
+keystore	tests/fixtures/system-server/android.system.keystore2-service.xml	core/app/activity/boot_files.rs	R1 keystore framework manifest
+keystore	tests/fixtures/system-server/data-system-statfs.android15	core/app/activity/boot_files.rs; src/hosted.rs	Reference storage geometry
+keystore	tests/fixtures/system-server/intent-firewall.xml	core/app/activity/boot_files.rs; tests/differential/m03.rs	Reference own fixture firewall
+keystore	tests/fixtures/system-server/istats-framework-manifest.xml	core/app/activity/boot_files.rs	R1 IStats framework manifest
+keystore	tests/fixtures/visual-probes/signed.lock	subsystems/android/admission.rs	Pinned signed own APKs
+keystore	tests/fixtures/visual-probes/verified.lock	subsystems/android/admission.rs	Pinned verified own APKs

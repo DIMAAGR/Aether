@@ -11,8 +11,10 @@ inputs=target/differential/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
 visual=
+canonical_launcher=
 case "$mode" in
     binder-visual-worker) visual=worker; mode=binder-activity ;;
+    system-server-canonical) canonical_launcher=1; mode=system-server ;;
 esac
 case "$mode" in alarm|queue|assets|binder|binder-system-server|binder-thread-pool|binder-activity|asset-manager|process|system-server|system-server-cpuset) ;; *) exit 2 ;; esac
 
@@ -132,7 +134,7 @@ if [ "$mode" = assets ] || [ "$mode" = asset-manager ]; then
             "$upstream/android_util_XmlBlock.cpp" > "$work/xml_block.cpp"
         cp "$upstream/com_android_internal_content_om_OverlayConfig.cpp" "$work/overlay_config.cpp"
         binder_library="$work/libaether_framework_binder.so"
-        test "$(shasum -a 256 "$binder_library" | cut -d ' ' -f 1)" = 60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510
+        test "$(shasum -a 256 "$binder_library" | cut -d ' ' -f 1)" = 2979bdd6be2e83eb875f89d5fa632d7019e6c093b2d6a06f3b441ea50ab1259a
         tracing_library="$asset_libs/libtracing_perfetto.so"
         test "$(shasum -a 256 "$tracing_library" | cut -d ' ' -f 1)" = b24d5fe54078538018c4e455b6fd37f458b6805090173bc4b16bfa7900e3d7f1
         library=libaether_framework_asset_manager.so
@@ -313,6 +315,12 @@ else
     set -- "$work/message_queue.cpp" tests/fixtures/framework-probe/register_queue.cpp
 fi
 
+if [ "$mode" = binder ]; then
+    # The generated source name is used by the guest's native diagnostic
+    # strings. Preserve the original stable name across private scratch builds.
+    set -- "$@" "-ffile-prefix-map=$generated=$work"
+fi
+
 "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIC -shared \
     -ffixed-x18 -fno-rtti -fno-exceptions -nostdlib++ -D__ANDROID_VNDK__ \
     -I"$work/platform-libcxx" -I"$upstream" -I"$upstream/include" \
@@ -366,12 +374,30 @@ extern "C" bool aether_capture_launch_arguments(int, char* const[]);\
   }\
 ' \
         "$art/dalvikvm/dalvikvm.cc" > "$work/activity_launch.cpp"
+    launcher_source="$work/activity_launch.cpp"
+    if [ -n "$canonical_launcher" ]; then
+        launcher=aether-system-server-launch-canonical
+        launcher_source="$work/activity_launch_canonical.cpp"
+        sed \
+            -e '/^namespace art {/i\
+#include "canonical_launch.h"\
+' \
+            -e '/^  if (!aether_register_process(env)) {/i\
+  if (!aetherLoadCanonicalRuntime(env, argc - arg_idx, &argv[arg_idx])) {\
+    env->ExceptionDescribe();\
+    vm->DestroyJavaVM();\
+    return EXIT_FAILURE;\
+  }\
+' \
+            "$work/activity_launch.cpp" > "$launcher_source"
+    fi
     "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIE -pie \
         -ffixed-x18 -fno-rtti -fno-exceptions -nostdlib++ -DNDEBUG \
         -I"$work/platform-libcxx" -I"$base/art" -I"$nativehelper/include" \
+        -Isrc/subsystems/android/runtime/native \
         -I"$nativehelper/include_platform" -I"$nativehelper/header_only_include" \
         -Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1 \
-        "$work/activity_launch.cpp" "$work/$library" \
+        "$launcher_source" "$work/$library" \
         "$inputs/system/lib64/libc++.so" "$inputs/apex/com.android.art/lib64/libnativehelper.so" \
         -o "$work/$launcher"
     shasum -a 256 "$work/$launcher"

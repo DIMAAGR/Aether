@@ -120,6 +120,7 @@ bool register_audio_capabilities(JNIEnv* env) {
     if (AndroidRuntimeGetJavaVM() != vm || runtimeEnv() != env) return false;
 
     const JNINativeMethod process[] = {
+#ifndef AETHER_CANONICAL_RUNTIME
         {"readProcLines", "(Ljava/lang/String;[Ljava/lang/String;[J)V",
          reinterpret_cast<void*>(android_os_Process_readProcLines)},
         {"readProcFile", "(Ljava/lang/String;[I[Ljava/lang/String;[J[F)Z",
@@ -128,6 +129,7 @@ bool register_audio_capabilities(JNIEnv* env) {
         {"getPids", "(Ljava/lang/String;[I)[I", reinterpret_cast<void*>(android_os_Process_getPids)},
         {"getPidsForCommands", "([Ljava/lang/String;)[I",
          reinterpret_cast<void*>(android_os_Process_getPidsForCommands)},
+#endif
         {"getFreeMemory", "()J", reinterpret_cast<void*>(android_os_Process_getFreeMemory)},
         {"getTotalMemory", "()J", reinterpret_cast<void*>(totalMemory)},
     };
@@ -145,8 +147,11 @@ bool register_audio_capabilities(JNIEnv* env) {
 
     using Register = int (*)(JNIEnv*);
     const Register methods[] = {
+#ifndef AETHER_CANONICAL_RUNTIME
         android::register_com_android_internal_os_KernelCpuBpfTracking,
+#endif
         registerPullers,
+#ifndef AETHER_CANONICAL_RUNTIME
         android::register_android_app_admin_SecurityLog,
         android::register_android_util_jar_StrictJarFile,
         android::register_android_os_HidlSupport,
@@ -162,6 +167,7 @@ bool register_audio_capabilities(JNIEnv* env) {
         register_android_media_AudioVolumeGroups,
         register_android_graphics_classes,
         register_android_graphics_GraphicsStatsService,
+#endif
     };
     for (auto method : methods) {
         if (method(env) != 0 || env->ExceptionCheck()) return false;

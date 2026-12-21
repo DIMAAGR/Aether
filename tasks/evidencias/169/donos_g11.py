@@ -13,6 +13,11 @@ from matriz_b2 import read
 from ofertas_g10 import resolve
 
 ALTITUDE = "android.frameworks.location.altitude.IAltitudeService/default"
+APPSEARCH_MAINTENANCE = "android/com.android.server.appsearch.AppSearchMaintenanceService"
+MAINTENANCE_FAILURE = "AppSearch: maintenance scheduling failed"
+REFERENCE_ABSENCE = "AppSearch: maintenance component absent as on reference"
+ABSENT_EXCEPTION = ("java.lang.IllegalArgumentException: Tried to schedule job for non-existent component: "
+                    f"ComponentInfo{{{APPSEARCH_MAINTENANCE}}}")
 
 # Principal Binder names in the G11.1 subset. The component IDs come from B2.
 NAMES = ("activity", "activity_task", "display", "package", "user", "window", "input",
@@ -47,16 +52,31 @@ SERVER = re.compile(r"^\S+ \S+ +(\d+) +(\d+) ([A-Z]) (SystemServer|AppSearchMana
 def failures(lines, managed):
     seen = False
     result = []
+    pending = None
     for number, line in enumerate(lines, 1):
         match = SERVER.fullmatch(line.rstrip("\n"))
+        if pending is not None:
+            previous, tid = pending
+            same = (match and int(match[1]) == managed and int(match[2]) == tid
+                    and match[3] == "E" and match[4] == "AppSearchManagerService" and match[5] == ABSENT_EXCEPTION)
+            result.append((previous, tid, REFERENCE_ABSENCE if same else MAINTENANCE_FAILURE))
+            pending = None
         if not match or int(match[1]) != managed:
             continue
         if match[4] == "SystemServer":
             seen = True
             if match[5].startswith(("BOOT FAILURE", "Failure starting ")):
                 result.append((number, int(match[2]), match[5]))
-        elif match[3] == "E" and match[5].startswith("Unable to prune packages for "):
-            result.append((number, int(match[2]), "AppSearch: package pruning failed"))
+        elif match[3] == "E":
+            if match[5].startswith("Unable to prune packages for "):
+                result.append((number, int(match[2]), "AppSearch: package pruning failed"))
+            elif match[5].startswith("Unable to schedule fully persist job for "):
+                if match[5] == "Unable to schedule fully persist job for 0":
+                    pending = (number, int(match[2]))
+                else:
+                    result.append((number, int(match[2]), MAINTENANCE_FAILURE))
+    if pending is not None:
+        result.append((*pending, MAINTENANCE_FAILURE))
     if not seen:
         raise ValueError("missing SystemServer log for the managed PID")
     return result
@@ -108,8 +128,12 @@ def check(plan, managed, offers, errors, fatals):
         if owners != ([managed] if component in active else []):
             raise ValueError(f"{name}: inconsistent offer PIDs {owners}")
 
-    if errors or fatals:
-        raise ValueError(f"managed startup reported {len(errors)} failures, {len(fatals)} fatal log entries")
+    absent_components = plan.get("reference_absent_components", [])
+    if absent_components not in ([], [APPSEARCH_MAINTENANCE]):
+        raise ValueError("unexpected reference component absence")
+    unresolved = [row for row in errors if not (absent_components and row[2] == REFERENCE_ABSENCE)]
+    if unresolved or fatals:
+        raise ValueError(f"managed startup reported {len(unresolved)} failures, {len(fatals)} fatal log entries")
 
 
 def check_bench(session, plan, cli_pid, app_pid, build):
@@ -125,7 +149,7 @@ def check_bench(session, plan, cli_pid, app_pid, build):
     else:
         owner = cli_pid
         if (plan["default_owner"] != "quickcore" or plan["planned_default_owner"]
-                or plan["transferred"] or (session / "managed.stderr").exists()):
+                or plan["transferred"] or plan.get("reference_absent_components") or (session / "managed.stderr").exists()):
             raise ValueError("unexpected managed evidence in QuickCore")
         events = [json.loads(line) for line in (session / "activation.jsonl").read_text().splitlines()]
         stages = ["activity.spawn", "activity.reaped", "session.core.collected"]

@@ -1,7 +1,10 @@
 //! Logical scene subset of the Android 15 r1 native ISurfaceComposer transaction.
 //! The AOSP client writes every layer-state field, even if its bit is clear.
 pub(super) mod drawing;
-use super::scene::{Channel, Endpoint, InputSink, InputWindow, LayerId, ManagedPopup, Update};
+use super::scene::{
+    Channel, Endpoint, InputSink, InputWindow, LayerId, ManagedPopup, Update,
+    historical_probe_window, home_window,
+};
 use super::window_focus::Focus;
 use crate::subsystems::android::binder::wire::{Reader, Writer};
 use std::io::{self, ErrorKind};
@@ -118,7 +121,11 @@ fn no_binder(r: &mut Reader<'_>) -> io::Result<()> {
     Ok(())
 }
 
-fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Result<InputSink> {
+fn input_sink(
+    r: &mut Reader<'_>,
+    screen: super::DisplayConfiguration,
+    headless: bool,
+) -> io::Result<InputSink> {
     if r.i32()? != 1 {
         return Err(unsupported());
     }
@@ -152,21 +159,27 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
         && matches!(occlusion, 0 | 1)
         && extent.is_some_and(|[w, h]| (0..=w.min(h) / 2).contains(&inset))
         && crate::android::admission::AdmittedApp::all().any(|app| app.package() == package);
+    let home_application =
+        kind == 2 && home_window(uid as u32, &package, flags) && occlusion == 0 && config == 0;
+    let historical_window = headless
+        && historical_probe_window(uid as u32, &package, flags)
+        && inset == 0
+        && scale == 1.
+        && name.ends_with(" dev.aether.activityprobe/dev.aether.activityprobe.ProbeActivity");
+    let historical_probe = historical_window && kind == 1 && config == 0 && occlusion == 1;
     if let Some(channel) = channel {
         if name.is_empty()
             || name.len() > 512
             || !panel
                 && !managed_popup
-                && !matches!(
-                    (uid, package.as_str(), flags as u32, occlusion),
-                    (1000, "android", 0x1810120, 0) | (10010, "dev.aether.home", 0x80810120, 0)
-                )
+                && !historical_probe
+                && !(home_window(uid as u32, &package, flags) && occlusion == 0)
                 && !(uid == 10009
                     && visual_flags(flags)
                     && matches!(occlusion, 0 | 1)
                     && crate::android::admission::AdmittedApp::all()
                         .any(|app| app.package() == package))
-            || (!panel && !managed_popup && kind != 1)
+            || (!panel && !managed_popup && !home_application && kind != 1)
             || timeout != 5_000_000_000
             || (!managed_popup && inset != 0)
             || extent.is_none()
@@ -200,7 +213,9 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
             region.i32()?,
             region.i32()?,
         ];
-        let valid_region = if managed_popup {
+        let valid_region = if historical_probe {
+            bounds == [1, 0, 0, width, height]
+        } else if managed_popup {
             let [count, left, top, right, bottom] = bounds;
             count == 1
                 && (-width..=width).contains(&left)
@@ -255,6 +270,7 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
                 },
                 panel: panel || managed_popup,
                 dialog: None,
+                home_application,
                 managed_popup: managed_popup.then_some(ManagedPopup {
                     inset,
                     region: [bounds[1], bounds[2], bounds[3], bounds[4]],
@@ -270,19 +286,30 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
     // WindowState type APPLICATION without an input channel. The app token
     // is a lifetime reference only. It cannot receive focus or touch events.
     const PREVENT_SPLITTING: i32 = 16;
-    if kind == 2
-        && config == (SINK_CONFIG | NOT_TOUCHABLE | PREVENT_SPLITTING)
+    let passive_modal = flags as u32 == MANAGED_MODAL_FLAGS
+        && extent.is_some_and(|[w, h]| (0..=w.min(h) / 2).contains(&inset))
+        && crate::android::admission::AdmittedApp::all().any(|app| app.package() == package);
+    let passive_config = SINK_CONFIG | NOT_TOUCHABLE | PREVENT_SPLITTING;
+    let passive_home = config == (passive_config | PAUSE_DISPATCHING)
+        && home_window(uid as u32, &package, flags)
+        && inset == 0
+        && occlusion == 1;
+    let passive_historical = historical_window && config == passive_config && occlusion == 0;
+    let passive_app = config == passive_config
         && uid == 10009
+        && (passive_modal
+            || (inset == 0
+                && ((package == "dev.aether.probes.input" && flags == 0x41800208)
+                    || (package == "dev.aether.activityprobe" && flags == 0)
+                    || (visual_flags(flags)
+                        && crate::android::admission::AdmittedApp::all()
+                            .any(|app| app.package() == package)))));
+    if kind == 2
         && pid != 0
-        && ((package == "dev.aether.probes.input" && flags == 0x41800208)
-            || (package == "dev.aether.activityprobe" && flags == 0)
-            || (visual_flags(flags)
-                && crate::android::admission::AdmittedApp::all()
-                    .any(|app| app.package() == package)))
+        && (passive_home || passive_app || passive_historical)
         && !name.is_empty()
         && name.len() <= 512
         && timeout == 0
-        && inset == 0
         && scale == 1.
         && matches!(occlusion, 0 | 1)
         && display == 0
@@ -323,6 +350,7 @@ fn input_sink(r: &mut Reader<'_>, screen: super::DisplayConfiguration) -> io::Re
                 handles: [token, window.unwrap_or_default()],
                 application,
                 occlusion,
+                modal_inset: passive_modal.then_some(inset),
             },
         });
     }
@@ -396,7 +424,7 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
         })
         .i32(if managed.is_some() {
             1002
-        } else if channel.is_some_and(|c| c.dialog.is_some()) {
+        } else if channel.is_some_and(|c| c.dialog.is_some() || c.home_application) {
             2
         } else if channel.is_some_and(|c| c.panel) {
             1002
@@ -408,34 +436,37 @@ pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &Inpu
             INPUT_CONSUMER
         });
     let mut translation = [0.; 2];
+    let mut input_inverse = window.inverse_scale;
     if let Some((c, popup)) = managed {
         // The attached modal's buffer dimensions are committed by the
         // presenter, and the scene resolves the content frame and input origin.
-        for edge in c
-            .managed_frame(window.inverse_scale, c.extent)
-            .unwrap_or([0; 4])
-        {
+        for edge in c.managed_frame(c.extent).unwrap_or([0; 4]) {
             w.i32(edge);
         }
         w.i32(c.extent[0]).i32(c.extent[1]).i32(popup.inset);
-        if let Some(dialog) = c.dialog {
-            translation = dialog
-                .frame_origin
-                .map(|edge| -(edge as f32) * window.inverse_scale);
+        if let Some(pose) = c.dialog.and_then(|dialog| dialog.managed_pose) {
+            input_inverse = 1. / pose.scale;
+            translation = pose
+                .content_origin(popup.inset)
+                .map(|edge| -edge * input_inverse);
         }
     } else {
         // The established primary/selection contract: inherited bounds and
         // identity translation for the unbuffered projection.
-        w.i64(0).i64(0).i32(-1).i32(-1).i32(0);
+        let inset = match &sink.endpoint {
+            Endpoint::Passive { modal_inset, .. } => modal_inset.unwrap_or(0),
+            _ => 0,
+        };
+        w.i64(0).i64(0).i32(-1).i32(-1).i32(inset);
     }
     for value in [
         sink.scale,
         window.alpha,
-        window.inverse_scale,
+        input_inverse,
         0.,
         translation[0],
         0.,
-        window.inverse_scale,
+        input_inverse,
         translation[1],
     ] {
         w.i32(value.to_bits() as i32);
@@ -603,6 +634,7 @@ fn layer(
     r: &mut Reader<'_>,
     group: &mut Option<Completion>,
     display: super::DisplayConfiguration,
+    headless: bool,
 ) -> io::Result<(LayerId, Update)> {
     let (id, what) = layer_header(r)?;
     if what & !CHANGES != 0 || what & (Z | RELATIVE_Z) == Z | RELATIVE_Z {
@@ -632,7 +664,7 @@ fn layer(
     r.take(12)?; // RGB, unused when eColorChanged is unset
     let alpha = float(r)?;
     let sink = if what & INPUT != 0 {
-        Some(input_sink(r, display)?)
+        Some(input_sink(r, display, headless)?)
     } else {
         empty(r)?;
         None
@@ -693,6 +725,7 @@ fn layer(
         id,
         Update {
             sink,
+            coalesced_historical_retirement: false,
             category,
             selection_strategy,
             priority: (what & FRAME_RATE_PRIORITY != 0).then_some(priority),
@@ -827,12 +860,13 @@ pub(super) fn transaction(
     r: &mut Reader<'_>,
     display: super::DisplayConfiguration,
     interactive: bool,
+    headless: bool,
 ) -> io::Result<Transaction> {
     if blob_with_size(r)?.len() != 40 {
         return Err(invalid());
     }
     let mut completion = None;
-    let layers = r.list(|r| layer(r, &mut completion, display))?;
+    let layers = r.list(|r| layer(r, &mut completion, display, headless))?;
     match r.i32()? {
         0 => {}
         1 => display_state(r, display)?,
@@ -876,6 +910,857 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires the retained build 95 managed popup capture"]
+    fn managed_animation_replays_the_captured_leash_transaction() {
+        use super::super::scene::{BUFFER_STATE, CONTAINER, Creation, Error, HIDDEN, Scene};
+        let path = std::env::var_os("AETHER_MANAGED_ANIMATION_REFERENCE").expect("managed capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        // The first object of captures 10 and 12 maps handle 0x43
+        // to Task layer 46. The same handle is the crop in 43 and 50.
+        let id = |sequence: i32| LayerId::from_binder((1 << 32) + sequence as u64).unwrap();
+        let decode = |capture: u32, objects: &[(usize, u64, bool)]| {
+            let prefix = format!("binder-capture id={capture} dir=request ");
+            let line = text.lines().find(|line| line.starts_with(&prefix)).unwrap();
+            let (fields, hex) = line.split_once(" hex=").unwrap();
+            let offsets: Vec<u64> = fields
+                .rsplit_once(" objects=")
+                .unwrap()
+                .1
+                .split(',')
+                .map(|offset| offset.parse().unwrap())
+                .collect();
+            assert_eq!(
+                offsets,
+                objects.iter().map(|o| o.0 as u64).collect::<Vec<_>>()
+            );
+            let mut data: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            for &(offset, value, local) in objects {
+                let mut writer = Writer::default();
+                if local {
+                    let node = (1 << 32) + value;
+                    writer
+                        .i32(0x7362_2a85)
+                        .i32(0)
+                        .i64(node as i64)
+                        .i64(node as i64)
+                        .i32(12);
+                } else {
+                    writer.handle(&mut Vec::new(), value as u32);
+                }
+                data[offset..offset + 28].copy_from_slice(&writer.bytes);
+            }
+            let mut reader = Reader::with_objects(&data, &offsets);
+            reader.interface("android.ui.ISurfaceComposer").unwrap();
+            transaction(&mut reader, screen(), true, false).unwrap()
+        };
+        let opening = [
+            (120, 52, true),
+            (632, 53, true),
+            (756, 11, false),
+            (988, 12, false),
+            (1200, 46, true),
+            (1228, 13, false),
+            (1676, 49, true),
+            (2196, 14, false),
+            (2236, 11, false),
+        ];
+        let animation = [
+            (120, 49, true),
+            (632, 54, true),
+            (1144, 52, true),
+            (1248, 1, true),
+            (1276, 54, true),
+            (1924, 53, true),
+            (2048, 11, false),
+            (2280, 12, false),
+            (2492, 46, true),
+            (2520, 13, false),
+            (2976, 14, false),
+        ];
+        let tx = decode(50, &animation);
+        assert_eq!(
+            tx.layers
+                .iter()
+                .map(|(id, _)| id.sequence())
+                .collect::<Vec<_>>(),
+            [49, 54, 52, 53]
+        );
+        let leash = &tx.layers[1].1;
+        assert_eq!(leash.position, Some([543.75, 104.]));
+        assert_eq!(leash.matrix, Some([0.9, 0., 0., 0.9]));
+        assert_eq!(leash.hidden, Some(false));
+        assert_eq!(tx.layers[2].1.parent, Some(Some(id(54))));
+        let update = decode(55, &[(120, 54, true), (640, 14, false)]);
+        assert_eq!(update.layers[0].1.position, Some([535.65283, 104.]));
+
+        let mut scene = Scene::default();
+        for n in 1..=54 {
+            let parent = match n {
+                46 => Some(id(41)),
+                47 | 48 => Some(id(46)),
+                49 => Some(id(48)),
+                50 | 51 | 52 | 54 => Some(id(49)),
+                53 => Some(id(52)),
+                _ => None,
+            };
+            let (flags, metadata) = match n {
+                50 | 53 => (
+                    BUFFER_STATE | HIDDEN,
+                    std::collections::BTreeMap::from([
+                        (1, 10009u32.to_le_bytes().to_vec()),
+                        (6, 53507u32.to_le_bytes().to_vec()),
+                    ]),
+                ),
+                46 => (0x24004, std::collections::BTreeMap::from([(3, vec![0; 4])])),
+                54 => (0x24004, Default::default()),
+                _ => (CONTAINER | HIDDEN, Default::default()),
+            };
+            assert_eq!(
+                scene
+                    .create(
+                        1,
+                        Creation {
+                            name: format!("captured layer {n}"),
+                            flags,
+                            parent,
+                            metadata
+                        }
+                    )
+                    .unwrap(),
+                id(n)
+            );
+        }
+        let base = InputSink {
+            uid: 10009,
+            pid: 53507,
+            name: "base".into(),
+            config: 0,
+            scale: 1.,
+            endpoint: Endpoint::Channel(Channel {
+                flags: 0x81810120u32 as i32,
+                extent: [1080, 2400],
+                panel: false,
+                dialog: None,
+                home_application: false,
+                managed_popup: None,
+                package: "org.fossify.math".into(),
+                occlusion: 0,
+                handles: [7, 12, 8],
+                application: "app".into(),
+                crop: id(46),
+            }),
+        };
+        scene
+            .apply(
+                1,
+                vec![
+                    (
+                        id(41),
+                        Update {
+                            layer_stack: Some(0),
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(46),
+                        Update {
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(48),
+                        Update {
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(49),
+                        Update {
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(50),
+                        Update {
+                            sink: Some(base),
+                            hidden: Some(false),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                screen(),
+            )
+            .unwrap();
+        scene.latch(id(50), screen()).unwrap();
+        scene
+            .apply(1, decode(43, &opening).layers, screen())
+            .unwrap();
+        assert_eq!(
+            scene.apply(
+                0,
+                decode(49, &[(120, 41, true), (640, 14, false)]).layers,
+                screen()
+            ),
+            Err(Error::Owner)
+        );
+        scene
+            .apply(
+                1,
+                decode(49, &[(120, 41, true), (640, 14, false)]).layers,
+                screen(),
+            )
+            .unwrap();
+        let mut foreign = decode(50, &animation);
+        foreign.layers[1].1.matrix = Some([0.8, 0., 0., 0.8]);
+        assert_eq!(
+            scene.apply(1, foreign.layers, screen()),
+            Err(Error::Unsupported)
+        );
+        let mut clipped = decode(50, &animation);
+        clipped.layers[1].1.crop = Some([0, 0, 100, 100]);
+        assert_eq!(
+            scene.apply(1, clipped.layers, screen()),
+            Err(Error::Unsupported)
+        );
+        let mut foreign = decode(50, &animation);
+        foreign.layers[1].1.parent = Some(Some(id(46)));
+        assert_eq!(scene.apply(1, foreign.layers, screen()), Err(Error::Owner));
+        // The real 43/50/52/55 sequence preserves the base's compatibility
+        // scale, while the effect layer contributes the animated transform.
+        scene.apply(1, tx.layers, screen()).unwrap();
+        for capture in [52, 55] {
+            scene
+                .apply(
+                    1,
+                    decode(capture, &[(120, 54, true), (640, 14, false)]).layers,
+                    screen(),
+                )
+                .unwrap();
+        }
+        let base = scene.windows.iter().find(|w| w.layer == id(50)).unwrap();
+        let (popup, dialog) = scene.dialog(base).unwrap();
+        assert_eq!(popup.inverse_scale, 1.);
+        assert_eq!(dialog.managed_pose.unwrap().origin, [535.65283, 104.]);
+        assert_eq!(dialog.managed_pose.unwrap().leash, Some(id(54)));
+        assert_eq!(dialog.managed_pose.unwrap().scale, 0.93144524);
+        assert_eq!(popup.region, [0; 4]);
+        scene
+            .latch_managed_popup(id(53), [557, 336], screen())
+            .unwrap();
+        let popup = scene.windows.iter().find(|w| w.layer == id(53)).unwrap();
+        let channel = popup.sink.endpoint.channel().unwrap();
+        assert_eq!(
+            channel.managed_frame(channel.extent),
+            Some([555, 124, 1035, 397])
+        );
+        for capture in [58, 60, 82] {
+            scene
+                .apply(
+                    1,
+                    decode(capture, &[(120, 54, true), (640, 14, false)]).layers,
+                    screen(),
+                )
+                .unwrap();
+        }
+        let popup = scene.windows.iter().find(|w| w.layer == id(53)).unwrap();
+        let channel = popup.sink.endpoint.channel().unwrap();
+        assert_eq!(
+            channel.managed_frame(channel.extent),
+            Some([539, 125, 1054, 419])
+        );
+        // At animation end WMS restores its window container, not a new
+        // owner or input channel. This synthetic return keeps the guard.
+        scene
+            .apply(
+                1,
+                vec![
+                    (
+                        id(52),
+                        Update {
+                            parent: Some(Some(id(49))),
+                            position: Some([518., 104.]),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id(54),
+                        Update {
+                            parent: Some(None),
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                screen(),
+            )
+            .unwrap();
+        assert_eq!(
+            scene.apply(
+                1,
+                vec![(
+                    id(52),
+                    Update {
+                        position: Some([519., 104.]),
+                        ..Default::default()
+                    }
+                )],
+                screen()
+            ),
+            Err(Error::Unsupported)
+        );
+
+        let previous = scene
+            .windows
+            .iter()
+            .find(|w| w.layer == id(53))
+            .unwrap()
+            .sink
+            .clone();
+        let channel = previous.endpoint.channel().unwrap();
+        let passive = InputSink {
+            config: 29,
+            endpoint: Endpoint::Passive {
+                package: channel.package.clone(),
+                flags: channel.flags,
+                handles: [channel.handles[1], channel.handles[2]],
+                application: channel.application.clone(),
+                occlusion: channel.occlusion,
+                modal_inset: Some(channel.managed_popup.unwrap().inset),
+            },
+            ..previous.clone()
+        };
+        let mut foreign = passive.clone();
+        let Endpoint::Passive { handles, .. } = &mut foreign.endpoint else {
+            unreachable!()
+        };
+        handles[0] += 1;
+        let retire = |sink| {
+            (
+                id(53),
+                Update {
+                    sink: Some(sink),
+                    ..Default::default()
+                },
+            )
+        };
+        assert_eq!(
+            scene.apply(1, vec![retire(foreign)], screen()),
+            Err(Error::Owner)
+        );
+        let new_layer = scene
+            .create(
+                1,
+                Creation {
+                    name: "foreign modal".into(),
+                    flags: BUFFER_STATE | HIDDEN,
+                    parent: Some(id(52)),
+                    metadata: std::collections::BTreeMap::from([
+                        (1, 10009u32.to_le_bytes().to_vec()),
+                        (6, 53507u32.to_le_bytes().to_vec()),
+                    ]),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            scene.apply(
+                1,
+                vec![(
+                    new_layer,
+                    Update {
+                        sink: Some(passive.clone()),
+                        ..Default::default()
+                    }
+                )],
+                screen()
+            ),
+            Err(Error::Owner)
+        );
+        scene
+            .apply(1, vec![retire(passive.clone())], screen())
+            .unwrap();
+        scene.apply(1, vec![retire(passive)], screen()).unwrap();
+        let popup = scene.windows.iter().find(|w| w.layer == id(53)).unwrap();
+        assert!(popup.sink.endpoint.channel().is_none());
+        assert_eq!(popup.region, [0; 4]);
+        let base = scene.windows.iter().find(|w| w.layer == id(50)).unwrap();
+        assert!(scene.dialog(base).is_none());
+    }
+
+    #[test]
+    #[ignore = "requires the retained managed popup retirement capture"]
+    fn managed_retired_popup_wire_matches_the_actual_reference() {
+        let path =
+            std::env::var_os("AETHER_MANAGED_POPUP_RETIREMENT_REFERENCE").expect("managed capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("binder-capture id=155 dir=request "))
+            .unwrap();
+        let hex = line.split_once(" hex=").unwrap().1;
+        let data: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        // The retired popup's WindowInfo has no channel and only these
+        // two life references, translated by the receiving binder broker.
+        let mut wire = data[1872..2408].to_vec();
+        let offsets = [236, 476];
+        for (offset, handle) in [(236, 12), (476, 13)] {
+            let mut writer = Writer::default();
+            writer.handle(&mut Vec::new(), handle);
+            wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+        }
+        let mut reader = Reader::with_objects(&wire, &offsets);
+        let sink = input_sink(&mut reader, screen(), false).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!((sink.uid, sink.pid, sink.config), (10009, 63847, 29));
+        assert!(
+            matches!(sink.endpoint, Endpoint::Passive { flags, modal_inset: Some(21), handles: [12,13], .. }
+            if flags as u32 == MANAGED_MODAL_FLAGS)
+        );
+        for (offset, value) in [(136, 541i32), (428, 1)] {
+            let mut invalid = wire.clone();
+            invalid[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&invalid, &offsets),
+                    screen(),
+                    false
+                )
+                .is_err()
+            );
+        }
+        let window = InputWindow {
+            layer: LayerId::from_binder((1 << 32) + 53).unwrap(),
+            inverse_scale: 1.,
+            sink,
+            can_occlude: false,
+            hidden: false,
+            alpha: 0.,
+            region: [0; 4],
+        };
+        let mut writer = Writer::default();
+        let mut objects = Vec::new();
+        write_window(&mut writer, &mut objects, &window);
+        let projected = input_sink(
+            &mut Reader::with_objects(&writer.bytes, &objects),
+            screen(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(projected, window.sink);
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical HOME scene capture"]
+    fn historical_home_retirement_matches_the_actual_reference() {
+        let path = std::env::var_os("AETHER_HISTORICAL_HOME_REFERENCE").expect("HOME capture lot");
+        for (case, id, start, end, uid, pid, flags, offsets, config_offset) in [
+            (
+                "event",
+                25,
+                240,
+                856,
+                1000,
+                69735,
+                0x1810120,
+                [288u64, 556],
+                276,
+            ),
+            (
+                "window",
+                21,
+                752,
+                1336,
+                10010,
+                69814,
+                0x80810120,
+                [296, 524],
+                284,
+            ),
+        ] {
+            let text = std::fs::read_to_string(
+                std::path::Path::new(&path)
+                    .join(case)
+                    .join("logs/authority.stderr"),
+            )
+            .unwrap();
+            let prefix = format!("binder-capture id={id} dir=request ");
+            let line = text.lines().find(|line| line.starts_with(&prefix)).unwrap();
+            let hex = line.split_once(" hex=").unwrap().1;
+            let mut wire: Vec<u8> = (start * 2..end * 2)
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            // These two real object slots carry the lifetime references.
+            for (offset, handle) in offsets.into_iter().zip([12, 13]) {
+                let mut writer = Writer::default();
+                writer.handle(&mut Vec::new(), handle);
+                let offset = offset as usize;
+                wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+            }
+            let mut reader = Reader::with_objects(&wire, &offsets);
+            let sink = input_sink(&mut reader, screen(), false).unwrap();
+            assert!(reader.is_empty());
+            assert_eq!((sink.uid, sink.pid, sink.config), (uid, pid, 157));
+            assert!(
+                matches!(sink.endpoint, Endpoint::Passive { flags: observed, occlusion: 1, modal_inset: None, handles: [12,13], .. } if observed as u32 == flags)
+            );
+            let mut invalid = wire.clone();
+            invalid[config_offset..config_offset + 4].copy_from_slice(&29i32.to_le_bytes());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&invalid, &offsets),
+                    screen(),
+                    false
+                )
+                .is_err()
+            );
+            let window = InputWindow {
+                layer: LayerId::from_binder((1 << 32) + 50).unwrap(),
+                inverse_scale: 1.,
+                sink,
+                can_occlude: false,
+                hidden: false,
+                alpha: 0.,
+                region: [0; 4],
+            };
+            let mut writer = Writer::default();
+            let mut objects = Vec::new();
+            write_window(&mut writer, &mut objects, &window);
+            let projected = input_sink(
+                &mut Reader::with_objects(&writer.bytes, &objects),
+                screen(),
+                false,
+            )
+            .unwrap();
+            assert_eq!(projected, window.sink);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical AppSearch Activity scene capture"]
+    fn historical_probe_channel_matches_the_actual_headless_reference() {
+        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_REFERENCE").expect("Activity capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("binder-capture id=16 dir=request "))
+            .unwrap();
+        let hex = line.split_once(" hex=").unwrap().1;
+        let mut wire: Vec<u8> = (240 * 2..876 * 2)
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let offsets = [4u64, 340, 548, 576];
+        let crop = LayerId::from_binder((1 << 32) + 67).unwrap();
+        for (index, offset) in offsets.into_iter().enumerate() {
+            let mut writer = Writer::default();
+            if index == 2 {
+                writer
+                    .i32(0x7362_2a85)
+                    .i32(0)
+                    .i64(crop.binder() as i64)
+                    .i64(crop.binder() as i64)
+                    .i32(12);
+            } else {
+                writer.handle(&mut Vec::new(), [14, 12, 0, 13][index]);
+            }
+            let offset = offset as usize;
+            wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+        }
+        let mut reader = Reader::with_objects(&wire, &offsets);
+        let sink = input_sink(&mut reader, screen(), true).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!((sink.uid, sink.pid, sink.config), (10009, 82671, 0));
+        let channel = sink.endpoint.channel().unwrap();
+        assert_eq!(channel.package, "dev.aether.activityprobe");
+        assert_eq!(
+            (
+                channel.flags as u32,
+                channel.handles,
+                channel.extent,
+                channel.crop
+            ),
+            (0x81810120, [14, 12, 13], [1080, 2400], crop)
+        );
+        assert!(input_sink(&mut Reader::with_objects(&wire, &offsets), screen(), false).is_err());
+        for (offset, invalid) in [
+            (192usize, 0x818101a0u32),
+            (268, 10010),
+            (264, 0),
+            (536, 540),
+        ] {
+            let mut other = wire.clone();
+            other[offset..offset + 4].copy_from_slice(&invalid.to_le_bytes());
+            assert!(
+                input_sink(&mut Reader::with_objects(&other, &offsets), screen(), true).is_err()
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical AppSearch Activity retirement capture"]
+    fn historical_probe_retirement_matches_the_actual_headless_reference() {
+        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_RETIREMENT_REFERENCE")
+            .expect("Activity capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("binder-capture id=19 dir=request "))
+            .unwrap();
+        let hex = line.split_once(" hex=").unwrap().1;
+        let mut wire: Vec<u8> = (240 * 2..876 * 2)
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let offsets = [340u64, 576];
+        for (offset, handle) in offsets.into_iter().zip([12, 13]) {
+            let mut writer = Writer::default();
+            writer.handle(&mut Vec::new(), handle);
+            let offset = offset as usize;
+            wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+        }
+        let mut reader = Reader::with_objects(&wire, &offsets);
+        let sink = input_sink(&mut reader, screen(), true).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!((sink.uid, sink.pid, sink.config), (10009, 83829, 29));
+        assert!(
+            matches!(&sink.endpoint, Endpoint::Passive { package, flags, occlusion: 0, handles: [12,13], modal_inset: None, .. } if package == "dev.aether.activityprobe" && *flags as u32 == 0x81810120)
+        );
+        assert!(input_sink(&mut Reader::with_objects(&wire, &offsets), screen(), false).is_err());
+        for (offset, invalid) in [
+            (192usize, 0x818101a0u32),
+            (268, 10010),
+            (264, 0),
+            (328, 157),
+            (260, 1),
+        ] {
+            let mut other = wire.clone();
+            other[offset..offset + 4].copy_from_slice(&invalid.to_le_bytes());
+            assert!(
+                input_sink(&mut Reader::with_objects(&other, &offsets), screen(), true).is_err()
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical AppSearch coalesced retirement capture"]
+    fn historical_probe_coalesced_retirement_matches_the_actual_headless_reference() {
+        use super::super::window_focus::WindowFocus;
+        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_COALESCED_REFERENCE")
+            .expect("Activity capture");
+        let text = std::fs::read_to_string(path).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("binder-capture id=20 dir=request "))
+            .unwrap();
+        let hex = line.split_once(" hex=").unwrap().1;
+        let slice = |start: usize, end: usize| {
+            (start * 2..end * 2)
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let mut wire = slice(240, 876);
+        let offsets = [340u64, 576];
+        for (offset, handle) in offsets.into_iter().zip([12, 13]) {
+            let mut writer = Writer::default();
+            writer.handle(&mut Vec::new(), handle);
+            let offset = offset as usize;
+            wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+        }
+        let mut reader = Reader::with_objects(&wire, &offsets);
+        let sink = input_sink(&mut reader, screen(), true).unwrap();
+        assert!(reader.is_empty());
+        assert_eq!((sink.uid, sink.pid, sink.config), (10009, 86401, 29));
+        let mut focus_wire = slice(2372, 2572);
+        let mut writer = Writer::default();
+        writer.handle(&mut Vec::new(), 14);
+        focus_wire[12..40].copy_from_slice(&writer.bytes);
+        let mut reader = Reader::with_objects(&focus_wire, &[12]);
+        let mut request = focus_request(&mut reader).unwrap().unwrap();
+        assert!(reader.is_empty());
+        assert_eq!(request.name, sink.name);
+        let layer = LayerId::from_binder((1 << 32) + 87).unwrap();
+        let update = || {
+            (
+                layer,
+                Update {
+                    sink: Some(sink.clone()),
+                    ..Default::default()
+                },
+            )
+        };
+        let authority = WindowFocus::default();
+        let mut changes = vec![update()];
+        assert!(!authority.mark_coalesced_historical_retirement(
+            &request,
+            &mut changes,
+            &[],
+            false
+        ));
+        assert!(!authority.mark_coalesced_historical_retirement(
+            &request,
+            &mut [update(), update()],
+            &[],
+            true
+        ));
+        let name = request.name.clone();
+        request.name.push('x');
+        assert!(!authority.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        request.name = name;
+        request.token = Some(12);
+        assert!(!authority.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        request.token = None;
+        assert!(!authority.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        request.token = Some(14);
+        let pending = authority
+            .stage(
+                Focus {
+                    token: None,
+                    name: String::new(),
+                    timestamp: 1,
+                },
+                &[],
+                &[],
+                true,
+            )
+            .unwrap();
+        assert!(!pending.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        let window = InputWindow {
+            layer,
+            sink: sink.clone(),
+            inverse_scale: 1.,
+            can_occlude: false,
+            hidden: false,
+            alpha: 0.,
+            region: [0; 4],
+        };
+        assert!(!authority.mark_coalesced_historical_retirement(
+            &request,
+            &mut changes,
+            &[window],
+            true
+        ));
+        assert!(!changes[0].1.coalesced_historical_retirement);
+        assert!(authority.mark_coalesced_historical_retirement(&request, &mut changes, &[], true));
+        assert!(changes[0].1.coalesced_historical_retirement);
+    }
+
+    #[test]
+    #[ignore = "requires the retained historical HOME reactivation capture"]
+    fn historical_home_application_matches_the_actual_reference() {
+        let path = std::env::var_os("AETHER_HISTORICAL_HOME_APPLICATION_REFERENCE")
+            .expect("HOME capture lot");
+        for (case, id, start, end, uid, pid, flags, offsets, config_offset) in [
+            (
+                "event",
+                34,
+                1432,
+                2048,
+                1000,
+                71782,
+                0x1810120,
+                [4u64, 288, 528, 556],
+                276,
+            ),
+            (
+                "window",
+                29,
+                2460,
+                3044,
+                10010,
+                71864,
+                0x80810120,
+                [4, 296, 496, 524],
+                284,
+            ),
+        ] {
+            let text = std::fs::read_to_string(
+                std::path::Path::new(&path)
+                    .join(case)
+                    .join("logs/authority.stderr"),
+            )
+            .unwrap();
+            let prefix = format!("binder-capture id={id} dir=request ");
+            let line = text.lines().find(|line| line.starts_with(&prefix)).unwrap();
+            let hex = line.split_once(" hex=").unwrap().1;
+            let mut wire: Vec<u8> = (start * 2..end * 2)
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            let crop = LayerId::from_binder((1 << 32) + 49).unwrap();
+            for (index, offset) in offsets.into_iter().enumerate() {
+                let mut writer = Writer::default();
+                if index == 2 {
+                    writer
+                        .i32(0x7362_2a85)
+                        .i32(0)
+                        .i64(crop.binder() as i64)
+                        .i64(crop.binder() as i64)
+                        .i32(12);
+                } else {
+                    writer.handle(&mut Vec::new(), [14, 12, 0, 13][index]);
+                }
+                let offset = offset as usize;
+                wire[offset..offset + 28].copy_from_slice(&writer.bytes);
+            }
+            let mut reader = Reader::with_objects(&wire, &offsets);
+            let sink = input_sink(&mut reader, screen(), false).unwrap();
+            assert!(reader.is_empty());
+            assert_eq!((sink.uid, sink.pid, sink.config), (uid, pid, 0));
+            let channel = sink.endpoint.channel().unwrap();
+            assert!(channel.home_application && !channel.panel);
+            assert_eq!(
+                (
+                    channel.flags as u32,
+                    channel.handles,
+                    channel.extent,
+                    channel.crop
+                ),
+                (flags, [14, 12, 13], [1080, 2400], crop)
+            );
+            let mut invalid = wire.clone();
+            invalid[config_offset..config_offset + 4].copy_from_slice(&128i32.to_le_bytes());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&invalid, &offsets),
+                    screen(),
+                    false
+                )
+                .is_err()
+            );
+            let window = InputWindow {
+                layer: LayerId::from_binder((1 << 32) + 50).unwrap(),
+                inverse_scale: 1.,
+                sink,
+                can_occlude: false,
+                hidden: false,
+                alpha: 1.,
+                region: [0, 0, 1080, 2400],
+            };
+            let mut writer = Writer::default();
+            let mut objects = Vec::new();
+            write_window(&mut writer, &mut objects, &window);
+            let mut projected = Reader::with_objects(&writer.bytes, &objects);
+            assert_eq!(projected.i32().unwrap(), 1);
+            assert_eq!(projected.handle().unwrap(), 14);
+            assert_eq!(projected.i64().unwrap(), 5_000_000_000);
+            projected.i32().unwrap();
+            assert_eq!(projected.string().unwrap(), window.sink.name);
+            assert_eq!(projected.i32().unwrap() as u32, flags);
+            assert_eq!(projected.i32().unwrap(), 2);
+        }
+    }
+
+    #[test]
     #[ignore = "requires the retained build 93 managed WindowInfo capture"]
     fn managed_popup_wire_matches_the_actual_reference() {
         let path = std::env::var_os("AETHER_MANAGED_POPUP_REFERENCE").expect("managed capture");
@@ -904,7 +1789,7 @@ mod tests {
         crop.i32(0x7362_2a85).i32(0).i64(node).i64(node).i32(12);
         wire[444..472].copy_from_slice(&crop.bytes);
         let mut r = Reader::with_objects(&wire, &objects);
-        let mut sink = input_sink(&mut r, screen()).unwrap();
+        let mut sink = input_sink(&mut r, screen(), false).unwrap();
         assert!(r.is_empty());
         assert_eq!(
             (sink.uid, sink.pid, sink.config),
@@ -925,15 +1810,34 @@ mod tests {
         for (at, value) in [(100, 0x41860230i32), (132, 1081), (432, 2000)] {
             let mut rejected = wire.clone();
             rejected[at..at + 4].copy_from_slice(&value.to_le_bytes());
-            assert!(input_sink(&mut Reader::with_objects(&rejected, &objects), screen()).is_err());
+            assert!(
+                input_sink(
+                    &mut Reader::with_objects(&rejected, &objects),
+                    screen(),
+                    false
+                )
+                .is_err()
+            );
         }
-        assert!(input_sink(&mut Reader::with_objects(&wire, &[4, 232, 472]), screen()).is_err());
+        assert!(
+            input_sink(
+                &mut Reader::with_objects(&wire, &[4, 232, 472]),
+                screen(),
+                false
+            )
+            .is_err()
+        );
 
         channel.dialog = Some(super::super::scene::Dialog {
             base: LayerId::from_binder((1 << 32) + 4).unwrap(),
             origin: [518, 104],
             frame_origin: [539, 125],
             dim: 0.,
+            managed_pose: Some(super::super::scene::ManagedPose {
+                origin: [518., 104.],
+                scale: 1.,
+                leash: None,
+            }),
         });
         channel.extent = [557, 336];
         let window = InputWindow {
@@ -1019,6 +1923,7 @@ mod tests {
                     flags: 0,
                     handles: [14, 0],
                     application: "app".into(),
+                    modal_inset: None,
                 },
                 name: "probe".into(),
                 pid: 84,
@@ -1035,17 +1940,18 @@ mod tests {
         write_window(&mut w, &mut offsets, &window);
         assert_eq!(offsets.len(), 1);
         let mut r = Reader::with_objects(&w.bytes, &offsets);
-        let sink = input_sink(&mut r, screen()).unwrap();
+        let sink = input_sink(&mut r, screen(), false).unwrap();
         assert_eq!(sink, window.sink);
         assert_eq!(sink.endpoint.handles(), &[14]);
         assert!(sink.endpoint.channel().is_none());
         assert!(r.is_empty());
-        assert!(input_sink(&mut Reader::new(&w.bytes), screen()).is_err());
+        assert!(input_sink(&mut Reader::new(&w.bytes), screen(), false).is_err());
         for end in 0..w.bytes.len() {
             assert!(
                 input_sink(
                     &mut Reader::with_objects(&w.bytes[..end], &offsets),
-                    screen()
+                    screen(),
+                    false
                 )
                 .is_err()
             );
@@ -1077,13 +1983,13 @@ mod tests {
         };
         write_window(&mut w, &mut Vec::new(), &window);
         let mut r = Reader::new(&w.bytes);
-        assert_eq!(input_sink(&mut r, screen()).unwrap(), window.sink);
+        assert_eq!(input_sink(&mut r, screen(), false).unwrap(), window.sink);
         assert!(r.is_empty());
         for end in 0..w.bytes.len() {
-            assert!(input_sink(&mut Reader::new(&w.bytes[..end]), screen()).is_err());
+            assert!(input_sink(&mut Reader::new(&w.bytes[..end]), screen(), false).is_err());
         }
         w.bytes[12] = 1;
-        assert!(input_sink(&mut Reader::new(&w.bytes), screen()).is_err());
+        assert!(input_sink(&mut Reader::new(&w.bytes), screen(), false).is_err());
     }
 
     #[test]

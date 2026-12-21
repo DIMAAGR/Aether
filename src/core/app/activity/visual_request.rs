@@ -28,6 +28,7 @@ impl Decisions {
         volume: &File,
         owner: [u8; 16],
         logs: &Path,
+        recovery_code: Option<&InstalledCode>,
     ) -> io::Result<[u8; 2]> {
         if self.cache.get().is_some() || identity(volume)? != owner {
             return Err(DENIED.into());
@@ -41,7 +42,7 @@ impl Decisions {
                 .ok_or(DENIED)?;
             let cold = self.trace
                 && std::env::var_os("AETHER_COUNTER_COLD_SCAN").as_deref() == Some("1".as_ref());
-            pending.prepare(volume, owner, logs, cold)
+            pending.prepare(volume, owner, logs, cold, recovery_code)
         })?;
         self.cache.set(result[1] != 0).map_err(|_| DENIED)?;
         Ok(result)
@@ -468,7 +469,7 @@ impl VisualRequest {
             // or time values from it. This receipt never authorizes a launch.
             self.check_dispatch(&receipt, b'C')?;
             verify_owner(root, volume, owner)?;
-            let decision = decisions.cache_decision(volume, *owner, logs)?;
+            let decision = decisions.cache_decision(volume, *owner, logs, Some(&self.code))?;
             channel.write_all(&decision)?;
             channel.read_exact(&mut receipt)?;
             self.check_dispatch(&receipt, b'I')?;

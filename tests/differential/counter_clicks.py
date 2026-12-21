@@ -30,7 +30,9 @@ def calibration(trace):
 
     Absent in older evidence, which always used two clicks."""
     lines = [s for s in trace.splitlines() if s.startswith("clock ")]
+    schedules = [s for s in trace.splitlines() if s.startswith("counter delays_ms=")]
     require(len(lines) <= 1, "repeated clock calibration")
+    require(len(schedules) <= 1 and (not schedules or bool(lines)), "invalid delay schedule record")
     if not lines:
         return dict(target=2)
     c = numbers(lines[0], "mach_ns monotonic_ns spread_ns target gap_low_ms gap_high_ms")
@@ -39,6 +41,14 @@ def calibration(trace):
     # Guest CLOCK_MONOTONIC = Mach uptime + offset. A closing pair, when
     # present, lets the reader interpolate the drift between the two.
     result = dict(c, offset_ns=c["monotonic_ns"] - c["mach_ns"])
+    if schedules:
+        schedule = schedules[0].removeprefix("counter delays_ms=")
+        require(re.fullmatch(r"[0-9]+(?:,[0-9]+)*", schedule), "invalid delay schedule")
+        delays = list(map(int, schedule.split(",")))
+        require(len(delays) == c["target"]
+                and all(c["gap_low_ms"] <= delay <= c["gap_high_ms"] for delay in delays),
+                "invalid delay schedule bounds")
+        result["delays_ms"] = delays
     ends = [s for s in trace.splitlines() if s.startswith("clock_end ")]
     require(len(ends) <= 1, "repeated closing calibration")
     if ends:

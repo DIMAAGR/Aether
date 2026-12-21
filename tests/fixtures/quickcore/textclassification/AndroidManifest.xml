@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.probes.textclassification">
+    <application android:allowBackup="false" android:label="Aether TextClassification Probe" />
+    <instrumentation android:name=".TextClassificationProbe"
+        android:targetPackage="dev.aether.probes.textclassification" />
+</manifest>

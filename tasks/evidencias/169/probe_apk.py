@@ -58,7 +58,7 @@ def build(run, tmp, source, probe, add_library):
     return apk
 
 
-def instrument(path, source, package, probe, validate, add_library=None, prepared=None):
+def instrument(path, source, package, probe, validate, add_library=None, prepared=None, exercise=None):
     path.mkdir(mode=0o700)
     def run(label, *command, env=None):
         with (path / (label + ".stdout")).open("xb") as out, (path / (label + ".stderr")).open("xb") as err:
@@ -97,7 +97,11 @@ def instrument(path, source, package, probe, validate, add_library=None, prepare
         if "Success" not in run("install", *adb, "install", "--no-streaming", apk).splitlines():
             raise RuntimeError("installation not confirmed")
         try:
-            validate(run("probe", *adb, "shell", "am", "instrument", "-w", package + "/." + probe))
+            component = package + "/." + probe
+            if exercise is None:
+                validate(run("probe", *adb, "shell", "am", "instrument", "-w", component))
+            else:
+                exercise(path, run, adb, component)
         finally:
             if "Success" not in run("remove", *adb, "uninstall", package).splitlines():
                 raise RuntimeError("removal not confirmed")

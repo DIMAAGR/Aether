@@ -103,7 +103,14 @@ impl AddressSpace {
                     }
                     ViewSource::Index { key, .. } => *key,
                 };
-                Map::new(&f.name, f.offset, dev, ino, shared)
+                let private_index = matches!(
+                    f.source,
+                    ViewSource::Index {
+                        private_file: Some(_),
+                        ..
+                    }
+                );
+                Map::new(&f.name, f.offset, dev, ino, shared && !private_index)
             } else {
                 Map::new(b"", 0, 0, 0, shared)
             };

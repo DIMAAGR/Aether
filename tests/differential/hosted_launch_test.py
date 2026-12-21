@@ -1,5 +1,7 @@
 """Offline checks on the public run profile. No Android process is needed."""
 import contextlib
+import ctypes
+import json
 import os
 from pathlib import Path
 from queue import Queue
@@ -8,12 +10,51 @@ import socket
 import struct
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 HOST = ROOT / "tools/android_session"
 
 
 class Launch(unittest.TestCase):
+    def test_optional_energy_in_owned_transition_samples(self):
+        event = runpy.run_path(str(HOST / "session.py"))["activation_event"]
+        for results, exited, expected_flavors, expected in (
+                ([0], False, [6], {"energy_nj": 0, "start_ticks": 99}),
+                ([-1, 0], False, [6, 2], {"start_ticks": 99}),
+                ([-1, -1], False, [6, 2], {"errno": 22}),
+                ([0], True, [6], {"unavailable": "exited during sample"})):
+            calls = []
+            returns = iter(results)
+            host = Mock()
+
+            def timebase(out):
+                out._obj[:] = (125, 3)
+                return 0
+
+            def usage(pid, flavor, out):
+                self.assertEqual(pid, 123)
+                calls.append(flavor)
+                value = next(returns)
+                if value:
+                    ctypes.set_errno(22)
+                else:
+                    out._obj[10] = 99
+                return value
+
+            host.mach_timebase_info.side_effect = timebase
+            host.proc_pid_rusage.side_effect = usage
+            host.proc_pidinfo.return_value = 0
+            child = Mock(pid=123)
+            child.poll.side_effect = [None, 0 if exited else None]
+            with tempfile.TemporaryDirectory() as directory, patch.object(ctypes, "CDLL", return_value=host), \
+                    patch.dict(os.environ, AETHER_TEST_ACTIVATION_TRACE="1"):
+                event(Path(directory), "worker.fixture.started", child)
+                row = json.loads((Path(directory) / "activation.jsonl").read_text())
+            self.assertEqual(calls, expected_flavors)
+            for key in ("energy_nj", "start_ticks", "errno", "unavailable"):
+                self.assertEqual(row.get(key), expected.get(key))
+
     def test_volume_lease_rejects_changed_identity_and_inheritance(self):
         check = runpy.run_path(str(HOST / "session.py"), init_globals={"HOSTED": ("worker", "window")})["check_volume_lease"]
         with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as stack:

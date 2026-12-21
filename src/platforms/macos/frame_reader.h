@@ -135,7 +135,8 @@ static inline int aether_packet(int channel, uint32_t producer, int64_t *number,
                 memcpy((uint8_t *)panel + offsetof(AetherPanel, base_frame), modal, sizeof(modal));
                 if (!panel->base_frame || panel->reserved || !(panel->dim >= 0 && panel->dim <= 1))
                     goto fail;
-                if (marker == 2 && (panel->alpha != 0 || panel->dim != 0)) goto fail;
+                if (marker == 2 && (!(panel->alpha >= 0 && panel->alpha <= 1) ||
+                    (panel->alpha == 0 && panel->dim != 0))) goto fail;
                 if (marker != 2 && !(panel->alpha > 0 && panel->alpha <= 1)) goto fail;
             }
             int w = panel->width, h = panel->height;

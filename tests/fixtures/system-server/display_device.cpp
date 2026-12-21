@@ -218,7 +218,7 @@ static jboolean hdrOutputConversionSupport(JNIEnv*, jclass) {
 #endif
 
 bool register_display_device(JNIEnv* env) {
-#ifdef AETHER_COMPOSITOR_TOKEN
+#if defined(AETHER_COMPOSITOR_TOKEN) && !defined(AETHER_CANONICAL_RUNTIME)
     if (register_android_hardware_OverlayProperties(env) != 0 || env->ExceptionCheck()) return false;
 #endif
     const JNINativeMethod control[] = {

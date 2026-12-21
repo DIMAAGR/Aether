@@ -26,6 +26,9 @@ pub(super) struct AppWindow {
 
 #[derive(Default)]
 pub(super) struct WindowAuthority<'a> {
+    // Fixed by the compositor at admission. Losing a visual preview does not
+    // turn that session into the historical headless reference profile.
+    headless: bool,
     focus: WindowFocus,
     scene: scene::Scene,
     // The transport allocates monotonically increasing nodes for this display.
@@ -37,6 +40,17 @@ pub(super) struct WindowAuthority<'a> {
 }
 
 impl<'a> WindowAuthority<'a> {
+    pub(super) fn new(headless: bool) -> Self {
+        Self {
+            headless,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn headless(&self) -> bool {
+        self.headless
+    }
+
     pub(super) fn connect(&mut self, node: u64, pid: u32, uid: u32) -> bool {
         if self.revoked || pid == 0 || node <= self.last_client || self.clients.len() >= 32 {
             return false;
@@ -183,13 +197,22 @@ impl<'a> WindowAuthority<'a> {
         binder: &'a HostService,
         pid: u32,
         display: DisplayConfiguration,
-        layers: Vec<(scene::LayerId, scene::Update)>,
+        mut layers: Vec<(scene::LayerId, scene::Update)>,
         focus: Option<Focus>,
         listening: bool,
     ) -> Result<(), i32> {
         if self.revoked {
             return Err(-2);
         }
+        let focus = focus.filter(|request| {
+            !(listening
+                && self.focus.mark_coalesced_historical_retirement(
+                    request,
+                    &mut layers,
+                    &self.scene.windows,
+                    self.headless,
+                ))
+        });
         let staged_focus = focus
             .map(|request| {
                 self.focus
@@ -445,6 +468,7 @@ mod tests {
                 extent: [1080, 2400],
                 panel: false,
                 dialog: None,
+                home_application: false,
                 managed_popup: None,
                 occlusion: 0,
                 package: "dev.aether.probes.counter".into(),
@@ -495,6 +519,7 @@ mod tests {
                     origin: [5, 7],
                     frame_origin: [0; 2],
                     dim: 0.4,
+                    managed_pose: None,
                 });
             }
             sink

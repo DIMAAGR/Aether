@@ -20,7 +20,7 @@ use super::{
     Manifest,
     app_info::{self, PackageState},
     parcel_info,
-    system_config::SystemFeatures,
+    system_config::{AbsentOptionalLibraries, SystemFeatures},
 };
 use crate::subsystems::android::binder::{
     Parcel, STATUS_CODE,
@@ -86,6 +86,40 @@ pub(crate) const SYSTEM_PACKAGE_NAMES: &[&str] = &[
 pub(crate) struct Installed {
     pub(crate) manifest: Manifest,
     pub(crate) state: PackageState,
+    pub(crate) libraries: Option<AbsentOptionalLibraries>,
+}
+
+impl Installed {
+    pub(crate) fn application_info(
+        &self,
+        flags: i64,
+        now: i64,
+    ) -> io::Result<parcel_info::ApplicationInfo> {
+        app_info::application_info_with_libraries(
+            &self.manifest,
+            &self.state,
+            flags,
+            now,
+            self.libraries.as_ref(),
+        )
+    }
+
+    pub(crate) fn package_info(
+        &self,
+        flags: i64,
+        now: i64,
+    ) -> io::Result<parcel_info::PackageInfo> {
+        match self.libraries.as_ref() {
+            Some(proof) => app_info::package_info_with_libraries(
+                &self.manifest,
+                &self.state,
+                flags,
+                now,
+                Some(proof),
+            ),
+            None => app_info::package_info(&self.manifest, &self.state, flags, now),
+        }
+    }
 }
 
 /// What the composition gives the authority.
@@ -266,8 +300,7 @@ impl PackageAuthority {
         let refused = |error: io::Error| unanswered(error.to_string());
         let now = (self.uptime_millis)().map_err(refused)?;
         if call.code == GET_PACKAGE_INFO {
-            let info = app_info::package_info(&package.manifest, &package.state, flags, now)
-                .map_err(refused)?;
+            let info = package.package_info(flags, now).map_err(refused)?;
             return Ok(parcel_info::package_reply(Some(&info)));
         }
         let app_flags = if call.code == GET_PROVIDER_INFO {
@@ -275,8 +308,7 @@ impl PackageAuthority {
         } else {
             flags
         };
-        let info = app_info::application_info(&package.manifest, &package.state, app_flags, now)
-            .map_err(refused)?;
+        let info = package.application_info(app_flags, now).map_err(refused)?;
         let Some(class) = class else {
             return Ok(parcel_info::application_reply(Some(&info)));
         };
@@ -575,6 +607,7 @@ mod tests {
             single_app_image: false,
             packages: vec![Installed {
                 manifest,
+                libraries: None,
                 state: PackageState {
                     code_path: app_info::code_path("dev.aether.probes.counter", &first, &second),
                     app_id: UID as i32,
@@ -672,6 +705,78 @@ mod tests {
             .collect();
         // G5 excludes notifyDexLoad (oneway). G10 counts component lookups without payloads.
         assert_eq!(answered, expected);
+    }
+
+    #[test]
+    fn optional_library_proof_reaches_only_owned_package_metadata() -> io::Result<()> {
+        use super::super::axml::{Attribute, Value};
+        let mut owner = captured_packages();
+        let record = &mut owner.packages[0];
+        let baseline = record.application_info(0, 0)?;
+        let package = record.manifest.package.clone();
+        let library = |name: &str| {
+            vec![
+                Attribute {
+                    namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                    name: "name".into(),
+                    resource_id: Some(0x0101_0003),
+                    value: Value::Str(name.into()),
+                },
+                Attribute {
+                    namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                    name: "required".into(),
+                    resource_id: Some(0x0101_028e),
+                    value: Value::Bool(false),
+                },
+            ]
+        };
+        record.manifest.declared.requested_java_libraries = vec![library("example.absent")];
+        let request = |name: &str, flags| {
+            let mut writer = Writer::default();
+            writer.interface(DESCRIPTOR).string(name).i64(flags).i32(0);
+            writer.bytes
+        };
+        let own = request(&package, 0);
+        for code in [GET_APPLICATION_INFO, GET_PACKAGE_INFO] {
+            assert_eq!(
+                exception(&owner.answer(&call(code, UID, &own)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+
+        let record = &mut owner.packages[0];
+        record.libraries = Some(
+            system_config::Collector::new(false)
+                .resolve_absent_optional_libraries(&record.manifest, &[])?,
+        );
+        let reply = owner.answer(&call(GET_APPLICATION_INFO, UID, &own));
+        let application = parcel_info::read_application_reply(&reply.bytes)?.unwrap();
+        assert_eq!(application, baseline);
+        assert!(application.shared_library_files.is_none());
+        let reply = owner.answer(&call(GET_PACKAGE_INFO, UID, &own));
+        let metadata = parcel_info::read_package_reply(&reply.bytes)?.unwrap();
+        assert_eq!(metadata.application_info, Some(application));
+        for code in [GET_APPLICATION_INFO, GET_PACKAGE_INFO] {
+            for (uid, bytes) in [
+                (UID + 1, own.clone()),
+                (UID, request("com.android.settings", 0)),
+                (UID, request(&package, 1)),
+            ] {
+                assert_eq!(
+                    exception(&owner.answer(&call(code, uid, &bytes)).bytes),
+                    EX_UNSUPPORTED_OPERATION
+                );
+            }
+        }
+        owner.packages[0].manifest.declared.requested_java_libraries =
+            vec![library("example.different")];
+        for code in [GET_APPLICATION_INFO, GET_PACKAGE_INFO] {
+            assert_eq!(
+                exception(&owner.answer(&call(code, UID, &own)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        Ok(())
     }
 
     #[test]

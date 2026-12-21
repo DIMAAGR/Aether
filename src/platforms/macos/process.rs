@@ -546,16 +546,17 @@ pub(crate) struct ChildUsage {
     pub(crate) timebase: [u32; 2],
     pub(crate) usage: libc::rusage_info_v2,
     pub(crate) task: Option<libc::proc_taskinfo>,
+    pub(crate) energy_nj: Option<u64>,
 }
 
 #[cfg(feature = "keystore")]
-pub(crate) fn child_usage(child: &mut Child) -> io::Result<ChildUsage> {
+pub(crate) fn child_usage(child: &mut Child, include_energy: bool) -> io::Result<ChildUsage> {
     // This supervisor is the only reaper. An unreaped child retains its PID
     // throughout these synchronous Darwin calls, including a concurrent exit.
     if child.try_wait()?.is_some() {
         return Err(io::Error::from_raw_os_error(libc::ESRCH));
     }
-    let sample = usage_for(child.id() as libc::pid_t)?;
+    let sample = usage_for(child.id() as libc::pid_t, include_energy)?;
     if child.try_wait()?.is_some() {
         return Err(io::Error::from_raw_os_error(libc::ESRCH));
     }
@@ -564,19 +565,64 @@ pub(crate) fn child_usage(child: &mut Child) -> io::Result<ChildUsage> {
 
 #[cfg(feature = "keystore")]
 pub(crate) fn current_usage() -> io::Result<ChildUsage> {
-    usage_for(std::process::id() as libc::pid_t)
+    usage_for(std::process::id() as libc::pid_t, false)
 }
 
 #[cfg(feature = "keystore")]
-fn usage_for(pid: libc::pid_t) -> io::Result<ChildUsage> {
-    let timebase = mach_scale()?;
+fn rusage_for(pid: libc::pid_t) -> io::Result<libc::rusage_info_v2> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
-    let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
-    let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
     // SAFETY: V2 writes a rusage_info_v2, not a pointer to another allocation.
     if unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, usage.as_mut_ptr().cast()) } != 0 {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: proc_pid_rusage returned success for this V2 buffer.
+    Ok(unsafe { usage.assume_init() })
+}
+
+// Darwin sys/resource.h rusage_info_v6, checked against energy_probe.c.
+// Only the stable V2 prefix and ri_energy_nj are consumed.
+#[cfg(feature = "keystore")]
+#[repr(C)]
+struct RusageV6 {
+    prefix: libc::rusage_info_v2,
+    before_energy: [u64; 22],
+    energy_nj: u64,
+    after_energy: [u64; 15],
+}
+
+#[cfg(feature = "keystore")]
+const _: () = {
+    assert!(size_of::<RusageV6>() == 464);
+    assert!(std::mem::offset_of!(RusageV6, energy_nj) == 336);
+};
+
+#[cfg(feature = "keystore")]
+fn rusage_with_energy(pid: libc::pid_t) -> Option<RusageV6> {
+    const RUSAGE_INFO_V6: libc::c_int = 6;
+    let mut usage = std::mem::MaybeUninit::<RusageV6>::zeroed();
+    // SAFETY: the buffer matches the SDK V6 ABI and is writable. The prefix
+    // and energy field are initialized only after a successful call.
+    if unsafe { libc::proc_pid_rusage(pid, RUSAGE_INFO_V6, usage.as_mut_ptr().cast()) } != 0 {
+        return None;
+    }
+    // SAFETY: success filled the integer-only V6 record, initially zeroed.
+    Some(unsafe { usage.assume_init() })
+}
+
+#[cfg(feature = "keystore")]
+fn usage_for(pid: libc::pid_t, include_energy: bool) -> io::Result<ChildUsage> {
+    let timebase = mach_scale()?;
+    let extended = if include_energy {
+        rusage_with_energy(pid)
+    } else {
+        None
+    };
+    let (usage, energy_nj) = match extended {
+        Some(v6) => (v6.prefix, Some(v6.energy_nj)),
+        None => (rusage_for(pid)?, None),
+    };
+    let mut task = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
+    let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
     // SAFETY: the exact byte count is checked before reading task information.
     let valid = unsafe {
         libc::proc_pidinfo(
@@ -589,8 +635,8 @@ fn usage_for(pid: libc::pid_t) -> io::Result<ChildUsage> {
     } == size;
     Ok(ChildUsage {
         timebase,
-        // SAFETY: proc_pid_rusage returned success for this V2 buffer.
-        usage: unsafe { usage.assume_init() },
+        usage,
+        energy_nj,
         // SAFETY: valid requires exactly one complete proc_taskinfo.
         task: valid.then(|| unsafe { task.assume_init() }),
     })

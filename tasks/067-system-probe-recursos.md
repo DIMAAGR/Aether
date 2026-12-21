@@ -33,3 +33,7 @@ A prova de entropia compara a consulta R_OK a /dev/urandom, caminho ausente, mod
 ## Validação de encerramento
 
 `resource_descriptor_lookup` compara `O_PATH`, metadados por nome e por descritor, `readlinkat` e truncamento. A abertura e a resolução de descritores são independentes do mapeamento. `resource_concurrent` confirma o cursor inicial e a leitura subsequente em dois descritores abertos simultaneamente para o mesmo arquivo, assim como a ordem e a passagem de tempo em duas consultas ao relógio monotônico. `entry_bionic` usa os arquivos exportados para chegar ao retorno 40. A compatibilidade cobre snapshots de propriedades. Alterações assíncronas via serviço de propriedades e acesso geral ao filesystem pertencem a outros perfis. [Diferencial M02](../tests/differential/resultados/m02-bootstrap-android15-16k.json)
+
+## Complemento G11.17 (21/12)
+
+[AET-169](evidencias/169/hibrido-g11.md#g1117--reconectores-e-metadados-dos-dispositivos-virtuais-2112-investigação-e-plano): fstat/fstatat do urandom/null virtuais localmente comprovados, EntropyMixer histórico atualiza semente no boot/shutdown sem erro de leitura, escrita negada preservada. Caso `resource_entropy_device` preparado e executado localmente, runner Android compilado; referência ainda não executada, roteiro `resource_entropy` anterior intacto.

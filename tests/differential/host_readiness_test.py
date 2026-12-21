@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+import xml.etree.ElementTree as ET
 
 domain = runpy.run_path(str(Path(__file__).with_name("binder-domain.py")))
 read = domain["inode_identity"]
@@ -19,6 +20,26 @@ wait = domain["await_line"]
 
 
 class Readiness(unittest.TestCase):
+    def test_framework_vintf_matches_managed_reference_without_extending_old_profiles(self):
+        payload = domain["framework_vintf_payload"]
+        hosted = runpy.run_path(str(domain["ROOT"] / "tools/android_session/session.py"),
+                                init_globals={"HOSTED": ("worker", "window")})["framework_vintf_payload"]
+        def declarations(data):
+            manifest = ET.fromstring(data)
+            self.assertEqual(manifest.attrib["type"], "framework")
+            names = [(hal.findtext("name"), hal.findtext("version")) for hal in manifest.findall("hal")]
+            self.assertEqual(len(names), len(set(names)))
+            return names
+        stats = [("android.frameworks.stats", "2")]
+        keys = stats + [("android.system.keystore2", "4")]
+        self.assertEqual(declarations(payload(None, False)), stats)
+        self.assertEqual(declarations(payload(None, True)), stats)
+        self.assertEqual(declarations(payload("reopen", False)), keys)
+        self.assertEqual(declarations(hosted("reopen", True)), keys)
+        expected = keys + [("android.frameworks.location.altitude", "2")]
+        self.assertEqual(declarations(payload("reopen", True)), expected)
+        self.assertEqual(declarations(payload("create", True)), expected)
+
     def test_visual_install_profile(self):
         select = domain["hosted_visual_install"]
         for digest in domain["VISUAL_FILES"]:

@@ -18,6 +18,9 @@ use std::{
     time::Duration,
 };
 
+const APPSEARCH_MAINTENANCE: &str =
+    "android/com.android.server.appsearch.AppSearchMaintenanceService";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Regime {
     /// The original SystemServer answers every name it publishes today.
@@ -98,6 +101,7 @@ impl Regime {
         let mut unavailable = Vec::new();
         let mut eliminated = Vec::new();
         let mut reasons = Vec::new();
+        let mut reference_absent = Vec::new();
         // These are product choices shared with the reference, not new
         // transfers. Runtime publication is measured separately by the broker.
         if let Some(app) = visual.filter(|_| self.uses_system_server()) {
@@ -112,6 +116,9 @@ impl Regime {
                 "com.android.server.timedetector.TimeDetectorService",
                 "com.android.server.timezonedetector.TimeZoneDetectorService",
             ]);
+            // The pinned Android 15 image also lacks this periodic job
+            // component. The AppSearch service itself remains active.
+            reference_absent.push(APPSEARCH_MAINTENANCE);
             eliminated.push(NETWORK_TIME);
             reasons.push(format!(r#""{NETWORK_TIME}":"macos_clock_discipline""#));
             unavailable.push(CAMERA);
@@ -129,12 +136,13 @@ impl Regime {
             String::new()
         };
         format!(
-            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[],\"eliminated\":[{}],\"unavailable\":[{}],\"partial\":[{partial}],\"facade_offers\":[{}],\"planned_default_owner\":[{}],\"reasons\":{{{}}},\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
+            "{{\"regime\":\"{}\",\"default_owner\":\"{owner}\",\"transferred\":[],\"eliminated\":[{}],\"unavailable\":[{}],\"partial\":[{partial}],\"facade_offers\":[{}],\"planned_default_owner\":[{}],\"reference_absent_components\":[{}],\"reasons\":{{{}}},\"matrix\":\"tasks/evidencias/169/matriz-b2.tsv\"}}\n",
             self.name(),
             list(&eliminated),
             list(&unavailable),
             list(offers),
             list(&active),
+            list(&reference_absent),
             reasons.join(",")
         )
     }
@@ -314,6 +322,7 @@ pub(super) fn quickcore(
             packages: vec![package::authority::Installed {
                 manifest: apk.manifest,
                 state,
+                libraries: None,
             }],
             features: package::authority::FeatureTable::new(Box::new(move || {
                 system_profile::features(rules, low_ram)
@@ -558,6 +567,15 @@ mod tests {
             assert!(entries("eliminated").contains("network_time_update_service"));
             assert!(entries("unavailable").contains("CameraServiceProxy"));
             assert!(entries("transferred").is_empty());
+            assert_eq!(
+                entries("reference_absent_components"),
+                format!("\"{APPSEARCH_MAINTENANCE}\"")
+            );
+            assert!(
+                !Regime::QuickCore
+                    .visual_manifest(app)
+                    .contains(APPSEARCH_MAINTENANCE)
+            );
             let omitted = entries("unavailable").contains("TextClassificationManagerService");
             if app.fixture() == Some(VisualFixture::Counter) {
                 assert!(omitted);
@@ -570,6 +588,11 @@ mod tests {
             !Regime::SystemServer
                 .manifest()
                 .contains("TextClassificationManagerService")
+        );
+        assert!(
+            !Regime::SystemServer
+                .manifest()
+                .contains(APPSEARCH_MAINTENANCE)
         );
     }
 

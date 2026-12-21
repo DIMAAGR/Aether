@@ -189,11 +189,16 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                     }
                 }
             }
-            ("abre" | "abre_path" | "abre_rx" | "fora", [buffer]) => {
+            (
+                "abre" | "abre_path" | "abre_rx" | "fora" | "abre_urandom" | "abre_null",
+                [buffer],
+            ) => {
                 let path: &[u8] = match *op {
                     "abre" => b"/fixture/roteiro\0",
                     "abre_path" => b"/proc/self/exe\0",
                     "abre_rx" => b"/fixture/native-probe.so\0",
+                    "abre_urandom" => b"/dev/urandom\0",
+                    "abre_null" => b"/dev/null\0",
                     _ => b"/fora-do-perfil\0",
                 };
                 // SAFETY: o roteiro fornece um buffer anônimo RW, exclusivo,
@@ -261,18 +266,33 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                     format!("link {}", outcome(result))
                 }
             }
-            ("stat_path", [address, name]) => {
+            ("readlink_urandom" | "readlink_null", [name, dst, limit]) => {
+                let path: &[u8] = if *op == "readlink_urandom" {
+                    b"/dev/urandom\0"
+                } else {
+                    b"/dev/null\0"
+                };
+                // SAFETY: o roteiro dispõe de buffers RW distintos para caminho e destino.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(path.as_ptr(), *name as *mut u8, path.len())
+                };
+                let result = linux::syscall(78, [(-100i64) as u64, *name, *dst, *limit, 0, 0])?;
+                last = result.min(0);
+                format!("{op} {}", outcome(result))
+            }
+            ("stat_path" | "stat_urandom" | "stat_null", [address, name]) => {
+                let path: &[u8] = match *op {
+                    "stat_urandom" => b"/dev/urandom\0",
+                    "stat_null" => b"/dev/null\0",
+                    _ => b"/proc/self/exe\0",
+                };
                 // SAFETY: o buffer da fixture aceita este caminho e seu NUL.
                 unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        c"/proc/self/exe".as_ptr().cast::<u8>(),
-                        *name as *mut u8,
-                        15,
-                    )
+                    std::ptr::copy_nonoverlapping(path.as_ptr(), *name as *mut u8, path.len())
                 };
                 let result = linux::syscall(79, [(-100i64) as u64, *name, *address, 0, 0, 0])?;
                 last = result.min(0);
-                format!("stat_path {}", outcome(result))
+                format!("{op} {}", outcome(result))
             }
             ("stat", [_, address]) => {
                 let result = linux::syscall(80, regs)?;

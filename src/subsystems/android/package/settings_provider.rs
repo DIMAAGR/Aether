@@ -130,7 +130,10 @@ mod tests {
         assert!(settings_provider(&apk, &sha256_hex(&apk), 0).is_err());
         let mut m = super::super::super::inspection_for_tests::counter();
         m.shared_user_id = Some("android.uid.system".into());
-        assert_eq!(parse(&m).err().unwrap().kind(), ErrorKind::Unsupported);
+        assert_eq!(
+            parse_with_libraries(&m, None).err().unwrap().kind(),
+            ErrorKind::Unsupported
+        );
         assert_eq!(
             derive(&m, &[], 0).unwrap_err().kind(),
             ErrorKind::InvalidData

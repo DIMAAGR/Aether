@@ -96,6 +96,53 @@ fn matches(sink: &InputSink, token: u32) -> bool {
 }
 
 impl WindowFocus {
+    // WMS can coalesce a short historical Activity's first window update
+    // with its channel disposal. The remaining focus request has no channel
+    // to grant. This exact headless form carries lifetime metadata only.
+    pub(super) fn mark_coalesced_historical_retirement(
+        &self,
+        request: &Focus,
+        layers: &mut [(LayerId, Update)],
+        windows: &[InputWindow],
+        headless: bool,
+    ) -> bool {
+        let Some(token) = request.token else {
+            return false;
+        };
+        if !headless
+            || token == 0
+            || self.pending.is_some()
+            || self.active.is_some()
+            || windows.iter().any(|window| matches(&window.sink, token))
+            || layers.iter().any(|(_, update)| {
+                update
+                    .sink
+                    .as_ref()
+                    .is_some_and(|sink| matches(sink, token))
+            })
+        {
+            return false;
+        }
+        let mut candidates = layers.iter().enumerate().filter(|(_, (_, update))| {
+            update.sink.as_ref().is_some_and(|sink| {
+                sink.historical_probe_passive()
+                    && sink.name == request.name
+                    && !sink.endpoint.handles().contains(&token)
+            })
+        });
+        let Some((index, (layer, _))) = candidates.next() else {
+            return false;
+        };
+        if candidates.next().is_some()
+            || windows.iter().any(|window| window.layer == *layer)
+            || layers.iter().filter(|(id, _)| id == layer).count() != 1
+        {
+            return false;
+        }
+        layers[index].1.coalesced_historical_retirement = true;
+        true
+    }
+
     // Construct a candidate without changing the current display. The caller
     // installs it only after Scene::apply validates ownership and ancestry.
     pub(super) fn stage(
@@ -313,6 +360,7 @@ mod tests {
                     extent: [1200, 2667],
                     panel: false,
                     dialog: None,
+                    home_application: false,
                     managed_popup: None,
                     occlusion: 0,
                     package: "android".into(),
@@ -414,6 +462,11 @@ mod tests {
             origin: [0; 2],
             frame_origin: [21; 2],
             dim: 0.,
+            managed_pose: Some(super::super::scene::ManagedPose {
+                origin: [0.; 2],
+                scale: 1.,
+                leash: None,
+            }),
         });
         focus.reconcile(&[modal.clone(), base.clone()]);
         assert!(focus.deliver(|| true, |_| Ok(())).unwrap());
@@ -441,6 +494,7 @@ mod tests {
             origin: [0; 2],
             frame_origin: [0; 2],
             dim: 0.5,
+            managed_pose: None,
         });
         let scene = [child, base];
         let mut focus = WindowFocus::default();

@@ -945,23 +945,37 @@ mod tests {
             project(density, &bind.info, &changes)?.application_density,
             density
         );
-        assert_eq!(changes.disabled.len(), 68);
-        assert_eq!(changes.loggable.len(), 44);
+        assert_eq!(changes.disabled.len(), 69);
+        assert_eq!(changes.loggable.len(), 46);
         assert_eq!(
             digest(&changes.disabled),
-            "97d936cd3cce5279adf599a57eb1388f58c9db352ec649058e68bc1f53c0a9d9"
+            "8679bd425e501571f33c36556d1367abc2df794088017be4f9ad884f535421dc"
         );
         assert_eq!(
             digest(&changes.loggable),
-            "3253d086f0d3051c82e0e28e98da57eedaf2dd30826d7261dcc57af55b480beb"
+            "b704d767861db08753a190002bddae67f3850ba4f710e002b73e0fe09efeae64"
         );
-        // Historical zygote request before the ART XML was published.
+        // Preserve both historical intervals: before Tethering, then ART.
         let mut original = changes.disabled.clone();
+        original.remove(original.binary_search(&333_340_911).unwrap());
+        assert_eq!(
+            digest(&original),
+            "97d936cd3cce5279adf599a57eb1388f58c9db352ec649058e68bc1f53c0a9d9"
+        );
         original.remove(original.binary_search(&166_236_554).unwrap());
         assert_eq!(
             digest(&original),
             "c5383001f5251532220b34a5e5b15b4304db605203a33fa41deb6cb14702dcbd"
         );
+        let mut loggable = changes.loggable.clone();
+        for id in [74_210_811, 319_212_206] {
+            loggable.remove(loggable.binary_search(&id).unwrap());
+        }
+        assert_eq!(
+            digest(&loggable),
+            "3253d086f0d3051c82e0e28e98da57eedaf2dd30826d7261dcc57af55b480beb"
+        );
+        // Android 15 caps enablement at DEVICE_SDK=35 even for target 36.
         let newer = compat_changes(36)?;
         assert_eq!(newer.disabled, changes.disabled);
         assert!(newer.loggable.is_empty());

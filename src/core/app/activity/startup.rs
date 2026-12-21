@@ -2,7 +2,7 @@
 //! Metal presentedTime. The phase names describe observable boundaries.
 mod memory;
 use super::*;
-use crate::platforms::memory_pressure::PressureLevel;
+use crate::platforms::memory_pressure::{HostMemory, PressureLevel};
 use memory::Observer;
 pub use memory::{Memory, PERIOD_MS, Snapshot};
 use std::sync::OnceLock;
@@ -36,7 +36,7 @@ impl<'a> Window<'a> {
 #[derive(Default, PartialEq)]
 pub(super) struct Record {
     services: OnceLock<i64>,
-    process: OnceLock<(i64, i64, u32)>,
+    process: OnceLock<(i64, i64, u32, u64)>,
     frames: OnceLock<[i64; 6]>,
     idle: OnceLock<Result<memory::Idle, String>>,
 }
@@ -51,9 +51,16 @@ impl Record {
     pub(super) fn services(&self) -> io::Result<()> {
         self.services.set(uptime_ns()?).map_err(|_| invalid())
     }
-    pub(super) fn spawned(&self, start: i64, pid: u32) -> io::Result<()> {
+    pub(super) fn spawned(&self, start: i64, child: &mut std::process::Child) -> io::Result<()> {
+        let after = uptime_ns()?;
+        let identity = process::child_usage(child, false)?
+            .usage
+            .ri_proc_start_abstime;
+        if identity == 0 {
+            return Err(invalid());
+        }
         self.process
-            .set((start, uptime_ns()?, pid))
+            .set((start, after, child.id(), identity))
             .map_err(|_| invalid())
     }
     pub(super) fn collect(&self, logs: &Path, broker: &str) -> io::Result<()> {
@@ -71,8 +78,9 @@ impl Record {
         end: i64,
         pressure: String,
         observer: Observer,
+        host_memory: [Option<HostMemoryObservation>; 2],
     ) -> io::Result<Sample> {
-        let (before, after, pid) = *self.process.get().ok_or_else(invalid)?;
+        let (before, after, pid, identity) = *self.process.get().ok_or_else(invalid)?;
         let services = *self.services.get().ok_or_else(invalid)?;
         let [attach, bind, bound, schedule, received, presented] =
             *self.frames.get().ok_or_else(invalid)?;
@@ -91,9 +99,10 @@ impl Record {
             return Err(invalid());
         }
         let shutdown = end - idle.end;
-        let memory = observer.finish(idle, presented, pid)?;
+        let memory = observer.finish(idle, presented, pid, identity)?;
         Ok(Sample {
             memory,
+            host_memory,
             pressure,
             pid,
             startup_ns: presented - start,
@@ -194,6 +203,38 @@ pub struct Sample {
     pub intervals_ns: [i64; 10],
     pub pressure: String,
     pub memory: Memory,
+    /// Point observations before opening and after withdrawal; host-wide.
+    pub host_memory: [Option<HostMemoryObservation>; 2],
+}
+
+/// Sizes in bytes and cumulative page counters since host boot.
+pub struct HostMemoryObservation {
+    pub total: u64,
+    pub free_non_speculative: u64,
+    pub compressor: u64,
+    pub uncompressed_in_compressor: u64,
+    pub swap_used: u64,
+    pub compressions: u64,
+    pub decompressions: u64,
+    pub swapins: u64,
+    pub swapouts: u64,
+}
+
+impl HostMemoryObservation {
+    fn current() -> Option<Self> {
+        let memory = HostMemory::current().ok()?;
+        Some(Self {
+            total: memory.total,
+            free_non_speculative: memory.free.checked_sub(memory.speculative)?,
+            compressor: memory.compressor,
+            uncompressed_in_compressor: memory.uncompressed_in_compressor,
+            swap_used: memory.swap_used,
+            compressions: memory.compressions,
+            decompressions: memory.decompressions,
+            swapins: memory.swapins,
+            swapouts: memory.swapouts,
+        })
+    }
 }
 
 /// Called before argument decoding. Keep unrelated commands independent of
@@ -207,9 +248,11 @@ pub fn measure(start: i64, target: &str, logs: LaunchLogs, regime: Regime) -> io
     let pressure = PressureLevel::current()
         .map(|p| format!("{p:?}"))
         .unwrap_or_else(|_| "n/d".into());
+    let before = HostMemoryObservation::current();
     let (observer, end) =
         Observer::launch(|| visual::launch(target, Window::Measure(&record), logs, regime))?;
-    record.finish(start, end, pressure, observer)
+    let after = HostMemoryObservation::current();
+    record.finish(start, end, pressure, observer, [before, after])
 }
 
 /// Sample after retirement so launching pmset cannot enter the timed path.
@@ -252,7 +295,7 @@ mod tests {
         assert!(parse(7, &broker.replace("bind 60", "bind 71"), preview).is_err());
         let record = Record::default();
         record.services.set(20).unwrap();
-        record.process.set((30, 40, 7)).unwrap();
+        record.process.set((30, 40, 7, 1)).unwrap();
         record
             .frames
             .set(parse(7, broker, preview).unwrap())
@@ -260,7 +303,7 @@ mod tests {
         let (observer, idle) = memory::fixture(7);
         assert!(record.idle.set(Ok(idle)).is_ok());
         let s = record
-            .finish(10, 10_000_000_250, String::new(), observer)
+            .finish(10, 10_000_000_250, String::new(), observer, [None, None])
             .unwrap();
         assert_eq!(s.memory.idle_ns, 10_000_000_000);
         assert_eq!(s.memory.inspection_ns, 50);

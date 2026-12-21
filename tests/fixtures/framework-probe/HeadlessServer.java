@@ -368,7 +368,32 @@ public final class HeadlessServer extends android.content.BroadcastReceiver {
         return false;
     }
 
+    // Only the owned JNI inventory run enables this read-only observation.
+    private static void observeOwnDebugMemory() throws Exception {
+        int pid = android.os.Process.myPid();
+        Method mem = android.os.Debug.class.getMethod("getMemInfo", long[].class);
+        long[] values = new long[26]; // Debug.MEMINFO_COUNT in Android 15 r1
+        mem.invoke(null, (Object) values);
+        if (values[0] <= 0) throw new AssertionError("Debug.MEMINFO_TOTAL missing");
+        boolean shortRejected = false;
+        try {
+            mem.invoke(null, (Object) new long[25]);
+        } catch (java.lang.reflect.InvocationTargetException error) {
+            Throwable cause = error.getCause();
+            shortRejected = cause instanceof RuntimeException
+                    && "outLen < MEMINFO_COUNT".equals(cause.getMessage());
+        }
+        if (!shortRejected) throw new AssertionError("Debug.getMemInfo accepted short array");
+        android.os.Debug.MemoryInfo info = new android.os.Debug.MemoryInfo();
+        Method own = android.os.Debug.class.getMethod("getMemoryInfo", int.class, android.os.Debug.MemoryInfo.class);
+        boolean read = (boolean) own.invoke(null, pid, info);
+        System.out.println("headless: debug-memory pid=" + pid + " count=" + values.length
+                + " total_kb=" + values[0] + " short_rejected=true own_ok=" + read
+                + " pss_kb=" + info.getTotalPss() + " private_dirty_kb=" + info.getTotalPrivateDirty());
+    }
+
     private static void requestShutdown() throws Exception {
+        if (Boolean.getBoolean("aether.own.debug.memory")) observeOwnDebugMemory();
         System.out.println("headless: shutdown requested");
         Class<?> thread = Class.forName("android.app.ActivityThread");
         Object current = thread.getMethod("currentActivityThread").invoke(null);

@@ -314,6 +314,91 @@ enum Phase<'a> {
 }
 
 #[cfg(feature = "counter-audit")]
+fn counter_asset() -> (&'static Path, &'static [u8]) {
+    (
+        Path::new(concat!(env!("OUT_DIR"), "/counter-clicks")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/counter-clicks")).as_slice(),
+    )
+}
+
+#[cfg(feature = "counter-audit")]
+fn counter_request(app: AdmittedApp, hold: Window<'_>, full_logs: bool, requested: bool) -> bool {
+    full_logs && app == VisualFixture::Counter.app() && hold == Window::Interactive(25) && requested
+}
+
+#[cfg(feature = "counter-audit")]
+fn counter_schedule(value: &str, target: u16, low: u16, high: u16) -> io::Result<String> {
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid Counter delay schedule",
+        )
+    };
+    let delays = value
+        .split(',')
+        .map(|delay| delay.parse::<u16>().map_err(|_| invalid()))
+        .collect::<io::Result<Vec<_>>>()?;
+    if delays.len() != usize::from(target)
+        || delays.iter().any(|delay| !(low..=high).contains(delay))
+    {
+        return Err(invalid());
+    }
+    Ok(delays
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(","))
+}
+
+#[cfg(feature = "counter-audit")]
+fn counter_load(command: &mut Command) -> io::Result<()> {
+    let flag = |name: &str| std::env::var(name).as_deref() == Ok("1");
+    let target = std::env::var("AETHER_COUNTER_TARGET")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|n| (2..=200).contains(n));
+    let gap = std::env::var("AETHER_COUNTER_GAP_MS")
+        .ok()
+        .and_then(|value| {
+            let (low, high) = value.split_once(',')?;
+            let (low, high) = (low.parse::<u16>().ok()?, high.parse::<u16>().ok()?);
+            (low <= high && high <= 2000).then_some((low, high))
+        });
+    let settle = flag("AETHER_COUNTER_SETTLE");
+    if settle {
+        command.env("AETHER_TEST_COUNTER_SETTLE", "1");
+    }
+    if flag("AETHER_COUNTER_PREPARE") {
+        command.env("AETHER_TEST_PREPARE_HIDDEN", "1");
+    }
+    if flag("AETHER_COUNTER_DISPLAY_SYNC") {
+        command.env("AETHER_TEST_DISPLAY_SYNC", "1");
+    }
+    if let Some(target) = target {
+        command.env("AETHER_TEST_COUNTER_TARGET", target.to_string());
+    }
+    if let Some((low, high)) = gap {
+        command.env("AETHER_TEST_COUNTER_GAP_MS", format!("{low},{high}"));
+    }
+    if let Some(schedule) = std::env::var_os("AETHER_COUNTER_DELAYS_MS") {
+        let invalid = || {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid Counter delay schedule",
+            )
+        };
+        let target = target.ok_or_else(invalid)?;
+        let (low, high) = gap.ok_or_else(invalid)?;
+        if settle {
+            return Err(invalid());
+        }
+        let schedule = counter_schedule(schedule.to_str().ok_or_else(invalid)?, target, low, high)?;
+        command.env("AETHER_TEST_COUNTER_DELAYS_MS", schedule);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "counter-audit")]
 fn script_asset() -> (&'static Path, &'static [u8]) {
     (
         Path::new(concat!(env!("OUT_DIR"), "/app-script")),
@@ -362,16 +447,13 @@ fn session(
     }
     let mut command = Command::new("python3");
     #[cfg(feature = "counter-audit")]
-    let audit = logging == LaunchLogs::Full
-        && digest == VisualFixture::Counter.app().digest()
-        && matches!(
-            phase,
-            Phase::Preview(
-                Some(Window::Interactive(25)),
-                Some(Launch { marks: Some(_), .. })
-            )
-        )
-        && std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref());
+    let audit = matches!(
+        phase,
+        Phase::Preview(Some(hold), Some(Launch { marks: Some(_), .. }))
+            if AdmittedApp::from_digest(digest).is_some_and(|app| counter_request(
+                app, hold, logging == LaunchLogs::Full,
+                std::env::var_os("AETHER_COUNTER_CLICKS").as_deref() == Some("1".as_ref())))
+    );
     #[cfg(not(feature = "counter-audit"))]
     let audit = false;
     // Build 42: a scripted functional battery for any admitted app. Only the
@@ -393,10 +475,7 @@ fn session(
         let asset = window_asset();
         #[cfg(feature = "counter-audit")]
         let asset = if audit {
-            (
-                Path::new(concat!(env!("OUT_DIR"), "/counter-clicks")),
-                include_bytes!(concat!(env!("OUT_DIR"), "/counter-clicks")).as_slice(),
-            )
+            counter_asset()
         } else if script.is_some() {
             script_asset()
         } else {
@@ -483,33 +562,11 @@ fn session(
             }
             if audit {
                 command.env("AETHER_TEST_COUNTER_CLICKS", "1");
-                for key in ["COUNTER_SETTLE", "COUNTER_TEXT"] {
-                    if std::env::var(format!("AETHER_{key}")).as_deref() == Ok("1") {
-                        command.env(format!("AETHER_TEST_{key}"), "1");
-                    }
+                if std::env::var("AETHER_COUNTER_TEXT").as_deref() == Ok("1") {
+                    command.env("AETHER_TEST_COUNTER_TEXT", "1");
                 }
-                if std::env::var("AETHER_COUNTER_PREPARE").as_deref() == Ok("1") {
-                    command.env("AETHER_TEST_PREPARE_HIDDEN", "1");
-                }
-                // AET-152 statistical load: a click count and a random gap
-                // range in ms. Only well-formed values reach the presenter.
-                if let Ok(value) = std::env::var("AETHER_COUNTER_TARGET")
-                    && value.parse::<u16>().is_ok_and(|n| (2..=200).contains(&n))
-                {
-                    command.env("AETHER_TEST_COUNTER_TARGET", value);
-                }
-                if let Ok(value) = std::env::var("AETHER_COUNTER_GAP_MS")
-                    && let Some((low, high)) = value.split_once(',')
-                    && let (Ok(low), Ok(high)) = (low.parse::<u16>(), high.parse::<u16>())
-                    && low <= high
-                    && high <= 2000
-                {
-                    command.env("AETHER_TEST_COUNTER_GAP_MS", format!("{low},{high}"));
-                }
-                // AET-152 control: the layer's vsync back on in a window.
-                if std::env::var("AETHER_COUNTER_DISPLAY_SYNC").as_deref() == Ok("1") {
-                    command.env("AETHER_TEST_DISPLAY_SYNC", "1");
-                }
+                #[cfg(feature = "counter-audit")]
+                counter_load(&mut command)?;
             }
         }
     } else {
@@ -856,5 +913,45 @@ mod tests {
         private_files::publish(&File::open(&store)?, b"identity", &owner, false)?;
         check(&owner, false)?;
         fs::remove_dir_all(base)
+    }
+
+    #[cfg(feature = "counter-audit")]
+    #[test]
+    fn counter_load_is_restricted_and_accepts_only_a_complete_delay_schedule() {
+        let counter = VisualFixture::Counter.app();
+        let hold = Window::Interactive(25);
+        assert!(counter_request(counter, hold, true, true));
+        assert!(!counter_request(counter, hold, true, false));
+        assert!(!counter_request(counter, hold, false, true));
+        assert!(!counter_request(
+            counter,
+            Window::Interactive(24),
+            true,
+            true
+        ));
+        assert!(!counter_request(
+            counter,
+            Window::Measure(&Record::default()),
+            true,
+            true
+        ));
+        assert!(!counter_request(
+            VisualFixture::Hello.app(),
+            hold,
+            true,
+            true
+        ));
+        assert_eq!(counter_schedule("0,400,12", 3, 0, 400).unwrap(), "0,400,12");
+        for malformed in [
+            "0,400",
+            "0,400,12,0",
+            "0,401,12",
+            "0,-1,12",
+            "0,,12",
+            "0,12,",
+            "0,1.5,12",
+        ] {
+            assert!(counter_schedule(malformed, 3, 0, 400).is_err());
+        }
     }
 }

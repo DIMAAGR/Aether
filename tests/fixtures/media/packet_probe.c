@@ -123,14 +123,148 @@ static void print_packet(AudioFileID audio, SInt64 index, Packet packet, const c
     putchar('\n');
 }
 
+typedef struct {
+    AudioFileID audio;
+    uint8_t *buffer;
+    UInt32 capacity;
+    UInt32 channels;
+    UInt64 count;
+    UInt64 next;
+    AudioStreamPacketDescription description;
+} ConverterInput;
+
+static OSStatus converter_packet(AudioConverterRef converter, UInt32 *packets,
+                                 AudioBufferList *data,
+                                 AudioStreamPacketDescription **description,
+                                 void *context) {
+    (void)converter;
+    ConverterInput *input = context;
+    if (*packets == 0 || input->next == input->count) {
+        *packets = 0;
+        data->mNumberBuffers = 1;
+        data->mBuffers[0].mDataByteSize = 0;
+        data->mBuffers[0].mData = NULL;
+        return noErr;
+    }
+    Packet packet = read_packet(input->audio, (SInt64)input->next, input->buffer, input->capacity);
+    if (!usable(packet, input->capacity)) {
+        *packets = 0;
+        return kAudioConverterErr_InvalidInputSize;
+    }
+    input->next++;
+    input->description = packet.description;
+    input->description.mStartOffset = 0;
+    *packets = 1;
+    data->mNumberBuffers = 1;
+    data->mBuffers[0].mNumberChannels = input->channels;
+    data->mBuffers[0].mDataByteSize = packet.description.mDataByteSize;
+    data->mBuffers[0].mData = input->buffer + packet.description.mStartOffset;
+    if (description) *description = &input->description;
+    return noErr;
+}
+
+typedef struct {
+    UInt64 frames;
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+} DecodeResult;
+
+static bool decode_stream(AudioConverterRef converter, ConverterInput *input,
+                          FILE *output, DecodeResult *result) {
+    enum { chunk = 1024, max_frames = 1 << 20 };
+    int16_t pcm[chunk * 2];
+    UInt32 bytes_per_frame = input->channels * sizeof(int16_t);
+    CC_SHA256_CTX hash;
+    CC_SHA256_Init(&hash);
+    input->next = 0;
+    result->frames = 0;
+    for (UInt32 call = 0; call < MAX_PACKETS + max_frames / chunk; call++) {
+        UInt32 frames = chunk;
+        AudioBufferList list = {1, {{input->channels, chunk * bytes_per_frame, pcm}}};
+        OSStatus status = AudioConverterFillComplexBuffer(converter, converter_packet, input,
+                                                           &frames, &list, NULL);
+        if (status != noErr) {
+            printf("decoder_fill_status=%d packets=%llu frames=%llu\n", (int)status,
+                   (unsigned long long)input->next, (unsigned long long)result->frames);
+            return false;
+        }
+        if (frames > chunk || list.mBuffers[0].mDataByteSize != frames * bytes_per_frame ||
+            result->frames + frames > max_frames) return false;
+        if (frames == 0) {
+            CC_SHA256_Final(result->digest, &hash);
+            return input->next == input->count && result->frames != 0;
+        }
+        UInt32 bytes = frames * bytes_per_frame;
+        CC_SHA256_Update(&hash, pcm, bytes);
+        if (output && fwrite(pcm, 1, bytes, output) != bytes) return false;
+        result->frames += frames;
+    }
+    return false;
+}
+
+static bool decode_packets(AudioStreamBasicDescription format, ConverterInput *input,
+                           const uint8_t *cookie, UInt32 cookie_size, const char *destination) {
+    // AudioFile reports 'vorb'; this SDK has no named public Vorbis constant.
+    if (format.mFormatID != 0x766f7262 || !cookie || !cookie_size ||
+        format.mChannelsPerFrame < 1 || format.mChannelsPerFrame > 2) return false;
+    UInt32 frame_bytes = format.mChannelsPerFrame * sizeof(int16_t);
+    AudioStreamBasicDescription pcm = {
+        .mSampleRate = format.mSampleRate, .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+        .mBytesPerPacket = frame_bytes, .mFramesPerPacket = 1, .mBytesPerFrame = frame_bytes,
+        .mChannelsPerFrame = format.mChannelsPerFrame, .mBitsPerChannel = 16,
+    };
+    AudioConverterRef converter = NULL;
+    FILE *output = NULL;
+    bool ok = false;
+    OSStatus status = AudioConverterNew(&format, &pcm, &converter);
+    printf("decoder_create_status=%d\n", (int)status);
+    if (status != noErr || !converter) goto done;
+    status = AudioConverterSetProperty(converter, kAudioConverterDecompressionMagicCookie,
+                                       cookie_size, cookie);
+    printf("decoder_cookie_status=%d\n", (int)status);
+    if (status != noErr) goto done;
+    AudioConverterPrimeInfo prime = {0};
+    UInt32 size = sizeof(prime);
+    status = AudioConverterGetProperty(converter, kAudioConverterPrimeInfo, &size, &prime);
+    printf("decoder_prime_status=%d leading=%u trailing=%u\n", (int)status,
+           (unsigned)prime.leadingFrames, (unsigned)prime.trailingFrames);
+    int fd = open(destination, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) goto done;
+    output = fdopen(fd, "wb");
+    if (!output) { close(fd); goto done; }
+    DecodeResult first, second;
+    if (!decode_stream(converter, input, output, &first)) goto done;
+    printf("decoder_frames=%llu packets=%llu sha256=", (unsigned long long)first.frames,
+           (unsigned long long)input->next);
+    print_hex(first.digest, sizeof(first.digest));
+    putchar('\n');
+    status = AudioConverterReset(converter);
+    printf("decoder_reset_status=%d\n", (int)status);
+    if (status != noErr || !decode_stream(converter, input, NULL, &second)) goto done;
+    printf("decoder_reset_frames=%llu packets=%llu sha256=", (unsigned long long)second.frames,
+           (unsigned long long)input->next);
+    print_hex(second.digest, sizeof(second.digest));
+    putchar('\n');
+    ok = first.frames == second.frames && !memcmp(first.digest, second.digest, sizeof(first.digest));
+done:
+    if (output && fclose(output)) ok = false;
+    if (converter) {
+        status = AudioConverterDispose(converter);
+        printf("decoder_dispose_status=%d\n", (int)status);
+        if (status != noErr) ok = false;
+    }
+    return ok;
+}
+
 int main(int argc, char **argv) {
     int result = 1;
     AudioFileID audio = NULL;
     uint8_t *buffer = NULL;
     uint8_t *cookie = NULL;
+    UInt32 cookie_size = 0;
     int64_t hint = 0;
     BoundedFile source = {.fd = -1};
-    if (argc != 5 || !parse_nonnegative(argv[2], &source.origin) ||
+    if ((argc != 5 && argc != 6) || !parse_nonnegative(argv[2], &source.origin) ||
         !parse_nonnegative(argv[3], &source.length) ||
         !parse_nonnegative(argv[4], &hint) || hint > UINT32_MAX) {
         fprintf(stderr, "invalid arguments\n");
@@ -177,6 +311,7 @@ int main(int argc, char **argv) {
         if (status == noErr && size <= cookie_capacity) print_hex(cookie, size);
         putchar('\n');
         if (size > cookie_capacity) goto cleanup;
+        if (status == noErr) cookie_size = size;
     }
     UInt64 count = 0;
     size = sizeof(count);
@@ -215,6 +350,11 @@ int main(int argc, char **argv) {
     printf("eof_status=%d packets=%u bytes=%u\n", (int)end.status,
            (unsigned)end.packets, (unsigned)end.bytes);
     if (end.packets != 0) goto cleanup;
+    if (argc == 6) {
+        ConverterInput input = {.audio = audio, .buffer = buffer, .capacity = capacity,
+            .channels = format.mChannelsPerFrame, .count = count};
+        if (!decode_packets(format, &input, cookie, cookie_size, argv[5])) goto cleanup;
+    }
     result = 0;
 cleanup:
     if (audio) {

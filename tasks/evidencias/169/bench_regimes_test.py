@@ -23,11 +23,50 @@ class Regimes(unittest.TestCase):
         self.assertEqual(sample["shutdown_ns"], 110)
         self.assertIsNone(sample["shared_bytes"])
         self.assertEqual(sample["max_threads"], 9)
+        self.assertIsNone(sample["max_fds"])
         for wrong in (text.replace("quickcore", "hybrid"), text.replace("Normal", "n/d"),
                       text.replace("600", "400"), text.replace("4 9", "4 7"),
                       text + "failed", text + text, text.split("bench memory")[0]):
             with self.assertRaises(ValueError):
                 bench.parse(wrong, "quickcore")
+
+    def test_fd_coverage_and_legacy_output(self):
+        text = output("quickcore")
+        def parse(record):
+            return bench.parse(text.replace("bench phases_ns", record + "\nbench phases_ns"), "quickcore")[1]
+        sample = parse("bench fds 12 6 na 7 8")
+        self.assertEqual((sample["max_fds"], sample["peak_fds"], sample["idle_fds"],
+                          sample["complete_fd_samples"], sample["total_fd_samples"]), (12, 6, None, 7, 8))
+        self.assertEqual(parse("bench fds 0 0 0 8 8")["max_fds"], 0)
+        self.assertIsNone(parse("bench fds na na na 0 8")["max_fds"])
+        for bad in ("na na na 1 8", "0 0 0 0 8", "12 13 na 7 8", "12 6 na 8 8",
+                    "12 6 7 9 8", "na na na 0 0", "-1 0 0 1 8", "12 6 7 1 8\nbench fds 12 6 7 1 8"):
+            with self.assertRaises(ValueError):
+                parse("bench fds " + bad)
+
+    def test_host_observations_are_paired_and_optional(self):
+        text = output("quickcore")
+        _, legacy, _ = bench.parse(text, "quickcore")
+        self.assertTrue(all(legacy[key] is None for key in bench.HOST_COLUMNS))
+        before = "bench host before 8192 200 120 260 98 12 8 0 2"
+        after = "bench host after 8192 180 100 180 112 15 11 0 3"
+        def parse(pair):
+            extra = pair + "\nbench fds 12 6 7 8 8\nbench phases_ns"
+            return bench.parse(text.replace("bench phases_ns", extra), "quickcore")[1]
+        sample = parse(before + "\n" + after)
+        self.assertEqual(sample["host_before_free_non_speculative_bytes"], 200)
+        self.assertEqual(sample["host_after_swap_used_bytes"], 112)
+        self.assertEqual(sample["host_before_swapins_pages"], 0)
+        self.assertIsNone(parse("bench host before na\n" + after)["host_before_total_bytes"])
+        self.assertIsNone(parse(before + "\nbench host after na")["host_after_total_bytes"])
+        for bad in (before, after + "\n" + before, before + "\n" + before + "\n" + after,
+                    before + "\n" + after.replace("8192", "8193"),
+                    before + "\n" + after.replace("180 100", "9999 100"),
+                    before + "\n" + after.replace("15 11", "10 11"),
+                    before + "\n" + after.replace("0 3", "0"),
+                    before + "\n" + after.replace("112", "9223372036854775808")):
+            with self.assertRaises(ValueError):
+                parse(bad)
 
     def test_startup_intervals(self):
         text = output("hybrid")

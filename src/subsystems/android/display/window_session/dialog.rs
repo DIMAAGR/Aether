@@ -206,6 +206,7 @@ impl Geometry {
             origin: self.surface_origin,
             frame_origin: [self.frame.left, self.frame.top],
             dim: self.dim,
+            managed_pose: None,
         }
     }
 }

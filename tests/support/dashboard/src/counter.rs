@@ -20,8 +20,8 @@ fn ms(v: &Value) -> String {
 }
 
 fn render(label: &str, data: &Observation) -> Vec<Row> {
-    let context = format!(
-        "{} · {}\nGeração {}\nRegime {} · lote exit {}\nContrato v{} · build/pressão não confirmados · n=1 rota",
+    let mut context = format!(
+        "{} · {}\nGeração {}\nRegime {} · lote exit {}\nContrato v{}",
         data.batch,
         data.case,
         data.generation,
@@ -29,6 +29,17 @@ fn render(label: &str, data: &Observation) -> Vec<Row> {
         data.batch_exit,
         data.schema
     );
+    if let Some(benchmark) = &data.benchmark {
+        context.push_str(&format!(
+            " · n=1 rota\n{} · pressão inicial {} · energia final {} · lote fonte exit {}",
+            benchmark.version, benchmark.pressure, benchmark.power, benchmark.source_exit
+        ));
+    } else {
+        context.push_str(" · build/pressão não confirmados · n=1 rota");
+    }
+    if let Some(origin) = &data.origin_batch {
+        context.push_str(&format!("\nLote fonte {origin}"));
+    }
     let mut rows = Vec::new();
     for metric in &data.metrics {
         let value = metric
@@ -71,10 +82,25 @@ fn render(label: &str, data: &Observation) -> Vec<Row> {
 
 pub fn rows(run: &Run) -> Vec<Row> {
     let mut rows = Vec::new();
-    if !run.name.starts_with("suites/m06/") {
-        return rows;
-    }
     for &(case, label, _) in CASES {
+        let suite = if matches!(
+            case,
+            "counter-q"
+                | "counter-q-transport"
+                | "priority-bench-replay"
+                | "drain-count"
+                | "denials-wire"
+                | "appops-wire"
+                | "jni-inventory"
+                | "jni-startreg"
+        ) {
+            "suites/aet-169/"
+        } else {
+            "suites/m06/"
+        };
+        if !run.name.starts_with(suite) {
+            continue;
+        }
         let Some(row) = run.cases.iter().find(|r| r["name"] == case) else {
             continue;
         };
@@ -117,5 +143,27 @@ mod tests {
         assert_eq!(rows(&run)[0].state, "sem encerramento");
         run.name = "suites/m05/test".into();
         assert!(rows(&run).is_empty());
+        run.name = "suites/aet-169/test".into();
+        assert!(rows(&run).is_empty());
+        run.cases = vec![json!({"name":"counter-q","status":"APPROVED"})];
+        assert_eq!(rows(&run)[0].state, "sem encerramento");
+        run.name = "suites/m06/test".into();
+        assert!(rows(&run).is_empty());
+        run.name = "suites/aet-169/test".into();
+        run.cases = vec![json!({"name":"counter-q-transport","status":"APPROVED"})];
+        assert_eq!(rows(&run)[0].state, "sem encerramento");
+        for case in [
+            "drain-count",
+            "denials-wire",
+            "appops-wire",
+            "jni-inventory",
+            "jni-startreg",
+        ] {
+            run.cases = vec![json!({"name":case,"status":"APPROVED"})];
+            assert_eq!(rows(&run)[0].state, "sem encerramento");
+            run.name = "suites/m06/test".into();
+            assert!(rows(&run).is_empty());
+            run.name = "suites/aet-169/test".into();
+        }
     }
 }

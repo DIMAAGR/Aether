@@ -113,31 +113,35 @@ def activation_event(logs, event, child=None):
         if not counters and child.poll() is not None:
             entry.update(unavailable="exited", returncode=child.returncode)
     if child is not None and counters:
-        # Darwin sys/resource.h, RUSAGE_INFO_V2. Record the raw Mach counters
-        # and timebase. Only sample supervised, unreaped children at transitions.
+        # Darwin sys/resource.h: V6 (464 bytes) preserves the V2 prefix.
+        # Energy is optional and sampled only at owned-child transitions.
         host = ctypes.CDLL(None, use_errno=True)
         scale = (ctypes.c_uint32 * 2)()
-        usage = (ctypes.c_uint64 * 20)()
+        usage = (ctypes.c_uint64 * 58)()
         if child.poll() is not None:
             entry["unavailable"] = "exited"
             entry["returncode"] = child.returncode
         elif host.mach_timebase_info(ctypes.byref(scale)):
             entry["unavailable"] = "timebase"
-        elif host.proc_pid_rusage(child.pid, 2, ctypes.byref(usage)):
-            entry["errno"] = ctypes.get_errno()
-        elif child.poll() is not None:
-            entry["unavailable"] = "exited during sample"
         else:
-            entry["timebase"] = list(scale)
-            entry.update(zip(("user_ticks", "system_ticks", "idle_wakeups", "interrupt_wakeups",
-                              "pageins", "wired_bytes", "resident_bytes", "footprint_bytes",
-                              "start_ticks"), usage[2:11], strict=True))
-            entry.update(disk_read=usage[18], disk_write=usage[19])
-            # sys/proc_info.h: PROC_PIDTASKINFO, 6 uint64_t plus 12 int32_t.
-            info = (ctypes.c_int32 * 24)()
-            if host.proc_pidinfo(child.pid, 4, 0, ctypes.byref(info), ctypes.sizeof(info)) == ctypes.sizeof(info):
-                entry.update(mach_calls=info[18], unix_calls=info[19],
-                             switches=info[20], threads=info[21], running=info[22])
+            has_energy = host.proc_pid_rusage(child.pid, 6, ctypes.byref(usage)) == 0
+            if not has_energy and host.proc_pid_rusage(child.pid, 2, ctypes.byref(usage)):
+                entry["errno"] = ctypes.get_errno()
+            elif child.poll() is not None:
+                entry["unavailable"] = "exited during sample"
+            else:
+                entry["timebase"] = list(scale)
+                entry.update(zip(("user_ticks", "system_ticks", "idle_wakeups", "interrupt_wakeups",
+                                  "pageins", "wired_bytes", "resident_bytes", "footprint_bytes",
+                                  "start_ticks"), usage[2:11], strict=True))
+                entry.update(disk_read=usage[18], disk_write=usage[19])
+                if has_energy:
+                    entry["energy_nj"] = usage[42]  # ri_energy_nj at byte 336
+                # sys/proc_info.h: PROC_PIDTASKINFO, 6 uint64_t plus 12 int32_t.
+                info = (ctypes.c_int32 * 24)()
+                if host.proc_pidinfo(child.pid, 4, 0, ctypes.byref(info), ctypes.sizeof(info)) == ctypes.sizeof(info):
+                    entry.update(mach_calls=info[18], unix_calls=info[19],
+                                 switches=info[20], threads=info[21], running=info[22])
     entry["sample_end_ns"] = time.monotonic_ns()
     # The supervisor and the UI launch thread share the log. One append per event.
     with (logs / "activation.jsonl").open("ab", buffering=0) as stream:
@@ -604,11 +608,24 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                     handles.append(client.fileno())
                     env["AETHER_TEST_EGL_FD"] = str(client.fileno())
                     env.update(AETHER_TEST_PROBE_DEVICE_DATA=str(device),
-                               AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq), AETHER_TEST_INSTALLED_HASH=HOME_HASH if own else digest,
+                               AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq),
                                AETHER_TEST_INSTALLED_PATH="/" + str(apk.relative_to(user)))
                     if own:
                         env["AETHER_TEST_HOME_SEQUENCE"] = env.pop("AETHER_TEST_PROBE_SEQUENCE")
+                        env["AETHER_TEST_INSTALLED_HASH"] = HOME_HASH
                         del env["AETHER_TEST_PROBE_DATA"]
+                    elif visual:
+                        env["AETHER_TEST_INSTALLED_HASH"] = digest
+                    else:
+                        # verify_activity checked the historical fixture payload
+                        # and certificate; it has no admitted visual catalog row.
+                        env["AETHER_TEST_ACTIVITY_PROBE_INSTALLED_HASH"] = digest
+                        if LAB and os.getenv("AETHER_TEST_OWN_JNI_INVENTORY") == "1":
+                            pins = dict((name, sha) for sha, name in map(str.split,
+                                        (ROOT / "tests/fixtures/activity-probe-denials/sha256.lock").read_text().splitlines()))
+                            if digest != pins["signed"]:
+                                raise RuntimeError("JNI inventory requires the own denial APK")
+                            env["AETHER_TEST_OWN_JNI_INVENTORY"] = "1"
                 else:
                     env["AETHER_TEST_SYSTEM_UI_SEQUENCE"] = str(seq)
                 env.update(role_env)
@@ -930,8 +947,6 @@ ART_APEX = ("com.android.art", "352090000", "/system/apex/com.android.art.apex")
 ROLE_APEX = ("com.android.permission", "com.android.extservices", "com.android.adservices")
 TETHERING = "com.android.tethering"
 # Bind extracted metadata (including labels and statfs) to the verified M05 projection.
-TETHERING_RECORD = "0b834bb60f1fb81547c5bad01ac6e0376b077adc187adb2be8e38bf380b1e892"
-TETHERING_ENTRIES = "9aed7bd835316735ee38842c6bf4aa385f77322f0234e5a734fcd902c3cfad86"
 ROLE_APEX_LABEL = "u:object_r:system_file:s0"
 
 
@@ -1032,9 +1047,15 @@ def stage_role_apex(logs, snapshot, projections, framework=None):
         except projection["Refused"] as error:
             raise RuntimeError(f"role APEX projection refused: {error}") from None
         if module == TETHERING:
+            # LAB and the Rust worker consume the same pinned projection.
+            lock = ROOT / "src/core/app/activity/role_apex.lock"
+            pin, = [row.split() for row in lock.read_text().splitlines() if row.startswith(TETHERING + " ")]
+            _, root, record_digest, entries_digest, container_digest, _ = pin
             metadata = (directory / "record.json").read_bytes()
-            if (json.loads(metadata) != record or hashlib.sha256(metadata).hexdigest() != TETHERING_RECORD
-                    or hashlib.sha256(entries).hexdigest() != TETHERING_ENTRIES):
+            if (directory.name != root or record["hashtree_root"] != root
+                    or record["container_sha256"] != container_digest or json.loads(metadata) != record
+                    or hashlib.sha256(metadata).hexdigest() != record_digest
+                    or hashlib.sha256(entries).hexdigest() != entries_digest):
                 raise RuntimeError("tethering projection changed")
         verified.append((target, record))
         for line in entries.decode().splitlines():
@@ -1114,6 +1135,18 @@ def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=Fals
     if fused_location:
         staged.update(FUSED["LIBRARIES"])
         staged[FUSED["DEST"]] = FUSED["SIGNED"]
+    # AET-170: use the very same pinned platform and ART XMLs as the Core.
+    # The historical LAB did not publish them, so CompatConfig enabled
+    # changes that the reference product disables.
+    art_compat = {}
+    compat_lock = ROOT / "src/core/app/activity/compat_config.lock"
+    for row in compat_lock.read_text().splitlines():
+        relative, digest = row.split()
+        if (not re.fullmatch(r"(?:system/etc|apex/com\.android\.art/etc)/compatconfig/[\w.-]+\.xml", relative, re.ASCII)
+                or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or relative in staged or relative in packages or relative in art_compat):
+            raise RuntimeError("invalid pinned compatibility configuration")
+        (art_compat if relative.startswith("apex/") else staged)[relative] = digest
     packages = packages | staged
     # The alternate signed product supplies only framework resources and
     # the matching MAC policy. All installed packages retain the original pins.
@@ -1142,6 +1175,16 @@ def stage_aosp_profile(snapshot, profile, system_providers, module_metadata=Fals
             if (len(parent.parts) > 1 or parent == Path("product")) and row not in lines:
                 lines += [row, f"fs /{parent} {system_fs}"]
         lines += [f"file /{relative} {digest} 0 0 0644", f"fs /{relative} {system_fs}"]
+    if art_compat:
+        [art_fs] = [row.split()[2] for row in manifest if row.startswith("fs /apex/com.android.art/lib64/libart.so ")]
+        art_etc = "/apex/com.android.art/etc"
+        if any(row.split()[1].startswith(art_etc) for row in manifest if len(row.split()) > 1):
+            raise RuntimeError("ART compatibility configuration already published")
+        for directory in (art_etc, art_etc + "/compatconfig"):
+            lines += [f"dir {directory} 0 2000 0755", f"fs {directory} {art_fs}"]
+        for relative, digest in art_compat.items():
+            ARTIFACTS["Store"]().materialize(digest, snapshot / relative)
+            lines += [f"file /{relative} {digest} 1000 1000 0644", f"fs /{relative} {art_fs}"]
     with (snapshot / "manifest.txt").open("a") as manifest:
         manifest.write("".join(f"{line}\n" for line in lines))
     # init, apexd and vold prepare these before SystemServer starts. The session
@@ -1234,6 +1277,7 @@ def start_keystore(driver, logs, stack, peer, root, mode):
     await_line(service, logs / "keystore.stdout", "keystore: registered")
 
     def shutdown():
+        activation_event(logs, "keystore.before_stop", service)
         service.terminate()
         check_status(service, -15, "keystore at shutdown")
     return shutdown
@@ -1292,6 +1336,7 @@ def start_gatekeeper(driver, logs, stack, peers, volume):
         observe(system, "system_server", "gatekeeper-active", "found")
 
     def shutdown():
+        activation_event(logs, "gatekeeper.before_stop", service)
         service.terminate()
         check_status(service, -15, "gatekeeper at shutdown")
         if LAB:
@@ -1882,29 +1927,50 @@ def verify_drained(system):
                            f"primeira {found[0].relative_to(system)}")
 
 
-def request_shutdown(server, logs):
+
+def power_notice(area):
+    data = area.read_bytes() if area.exists() else b""
+    try:
+        return property_value(data, b"sys.powerctl") if b"sys.powerctl\0" in data else b""
+    except AssertionError:
+        return b""  # being written
+
+
+def request_shutdown(server, logs, interrupt=False):
     """Gate OUT of the session (AET-157). The original PowerManagerService
     runs ShutdownThread to its last write, sys.powerctl. Neither that value
     nor the return of shutdown proves the drain: it is checked separately.
     The Rust owner does both for its SystemServer; the LAB process here."""
     activation_event(logs, "session.shutdown.requested", server)
     if isinstance(server, HostedWorker):
+        if interrupt:
+            raise RuntimeError("shutdown interruption outside own LAB")
         server.signal_step(b"S")
     else:
+        area = logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+        initial_power = area.read_bytes() if interrupt else None
+        if interrupt and b"sys.powerctl\0" in initial_power:
+            raise RuntimeError("power command already present before interruption")
         server.stdin.write(b"S")
         server.stdin.flush()
         await_line(server, logs / "managed.stdout", "headless: shutdown requested", 10, suffix=True)
-        area = logs / "session/dev/__properties__/u:object_r:powerctl_prop:s0"
+        if interrupt:
+            await_line(server, logs / "managed.stderr", "Writing app ops before shutdown...", 10)
+            if server.poll() is not None or power_notice(area):
+                raise RuntimeError("shutdown interruption reached too late")
+            activation_event(logs, "control.shutdown.interrupt.requested", server)
+            server.kill()
+            check_status(server, -9, "owned SystemServer shutdown interruption")
+            # After the process ends there can be no pending publication from it.
+            if area.read_bytes() != initial_power:
+                raise RuntimeError("power area changed during interruption")
+            activation_event(logs, "control.shutdown.interrupted", server)
+            return
         deadline = time.monotonic() + SHUTDOWN_DEADLINE
         while True:
             if server.poll() is not None:
                 raise RuntimeError("SystemServer exited before sys.powerctl")
-            data = area.read_bytes() if area.exists() else b""
-            try:
-                value = property_value(data, b"sys.powerctl") if b"sys.powerctl\0" in data else b""
-            except AssertionError:
-                value = b""  # being written
-            if value:
+            if power_notice(area):
                 break
             if time.monotonic() > deadline:
                 raise RuntimeError("drenagem expirada")
@@ -2537,6 +2603,19 @@ def verify_activity(directory, digest):
         return verify_fixture(directory / name, digest, VISUAL_ROOT / "build" / original, pins[original],
                               {"META-INF/VISUAL-P.EC", "META-INF/VISUAL-P.SF"})
     apk = directory / "activity-probe.apk"
+    if LAB:
+        # AET-169: independent own historical SDK consumers. Keep exact,
+        # separate unsigned, signed and signer pins for the LAB only.
+        for name in ("activity-probe-appsearch", "activity-probe-services", "activity-probe-denials"):
+            variant = ROOT / "tests/fixtures" / name
+            pins = {key: value for value, key in
+                    map(str.split, (variant / "sha256.lock").read_text().splitlines())}
+            if digest == pins["signed"]:
+                signer = verify_fixture(apk, digest, variant / "build/activity-probe-unsigned.apk",
+                                        pins["unsigned"], {"META-INF/ACTIVITY.EC", "META-INF/ACTIVITY.SF"})
+                if signer != pins["signer"]:
+                    raise ValueError("unexpected historical fixture signer")
+                return signer
     base = ROOT / "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk"
     return verify_fixture(apk, digest, base,
                           "cb669a1bbbe7d8b9d90abe5591e6dc56d387cf95c09b7081e7c65fda44c871d3",
@@ -3183,6 +3262,26 @@ def hosted_visual_install(request, mode, reopen, lab):
                 and len(request) == 2 and request[1] in VISUAL_FILES)
 
 
+def framework_vintf_payload(keystore, companions):
+    directory = ROOT / "tests/fixtures/system-server"
+    payload = (directory / "istats-framework-manifest.xml").read_bytes()
+    if not keystore:
+        return payload
+    # Same selected framework declarations as the managed Rust composition.
+    fragments = [("android.system.keystore2-service.xml",
+                  "d6b3ec8fd3bff9f57fb0c845843b0bab6221368b9e9819f1cabdb45c56064be9")]
+    if LAB and companions:
+        fragments.append(("altitude-framework-manifest.xml",
+                          "dbe3c2cbe695388b40c268b6d046a0e8efbb1a69642a06d3351db466c2d83c0b"))
+    manifest = ET.fromstring(payload)
+    for name, digest in fragments:
+        fragment = (directory / name).read_bytes()
+        if hashlib.sha256(fragment).hexdigest() != digest:
+            raise RuntimeError(f"unexpected VINTF declaration: {name}")
+        manifest.extend(ET.fromstring(fragment).findall("hal"))
+    return ET.tostring(manifest, encoding="utf-8", xml_declaration=True)
+
+
 def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, failure=None,
                        framework=None, framework_mode="activity-thread", property_service=False,
                        property_store=None, native_system_server=None, expected_timeout=None,
@@ -3281,18 +3380,9 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 manifest.write("dir /data/system 1000 1000\n")
         if native_system_server in ("istats", "memtrack", "meminfo", "memory-pressure", "incremental", "suspend-blocker", "power-init", "power-bootstrap", "private-display", "display-color", "display-events", "display-device", "display-xml", "user-verity", "package-signature", "package-abi"):
             guest = "/system/etc/vintf/manifest.xml"
-            source = ROOT / "tests/fixtures/system-server/istats-framework-manifest.xml"
             target = snapshot / guest[1:]
             target.parent.mkdir(parents=True, exist_ok=True)
-            payload = source.read_bytes()
-            if keystore:
-                # system/security/keystore2, android-15.0.0_r1, Apache 2.0.
-                fragment = source.with_name("android.system.keystore2-service.xml").read_bytes()
-                if hashlib.sha256(fragment).hexdigest() != "d6b3ec8fd3bff9f57fb0c845843b0bab6221368b9e9819f1cabdb45c56064be9":
-                    raise RuntimeError("unexpected keystore2 VINTF declaration")
-                vintf_manifest = ET.fromstring(payload)
-                vintf_manifest.extend(ET.fromstring(fragment).findall("hal"))
-                payload = ET.tostring(vintf_manifest, encoding="utf-8", xml_declaration=True)
+            payload = framework_vintf_payload(keystore, companions)
             target.write_bytes(payload)
             with (snapshot / "manifest.txt").open("a") as manifest:
                 manifest.write(f"file {guest} {hashlib.sha256(payload).hexdigest()}\n")
@@ -3363,6 +3453,15 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
         raise RuntimeError("recovery requires interrupted first install")
     late_reset = os.getenv("AETHER_TEST_LATE_RESET") == "1"
     restore = os.getenv("AETHER_TEST_RESTORE_RESET") == "1"
+    shutdown_interrupt = LAB and os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1"
+    if shutdown_interrupt:
+        pins = {name: digest for digest, name in map(str.split,
+                (ROOT / "tests/fixtures/activity-probe-denials/sha256.lock").read_text().splitlines())}
+        if (not launching_activity or not direct or not reopen_users or setup or control_case or late_reset
+                or not user_store or not user_store.name.startswith("aet169-denials-interrupt-volume-")
+                or user_store.resolve().parent != (ROOT / "target/differential").resolve()
+                or install_activity[1] != pins["signed"]):
+            raise RuntimeError("shutdown interruption requires a new own denials control")
     if restore and (not late_reset or not reopen_users or setup):
         raise ValueError("restoration requires a late reset on a reopened session")
     if late_reset and (not direct or control_case or not user_store or not user_store.name.startswith("m05-close-")):
@@ -4284,10 +4383,14 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     # owner accepts it after the package drain (Step::Drained).
                     if (direct and not (control_case or late_reset or setup or observe_locked or transient_locked)
                             and (LAB or drained)):
-                        request_shutdown(probe, logs)
+                        request_shutdown(probe, logs, shutdown_interrupt)
                     activation_event(logs, "session.stop.requested", probe)
-                    probe.terminate()
-                    check_status(probe, -15, "session SystemServer")
+                    if shutdown_interrupt:
+                        check_status(probe, -9, "session SystemServer interrupted")
+                        contract_errors.append(RuntimeError("shutdown interruption control is never a valid session"))
+                    else:
+                        probe.terminate()
+                        check_status(probe, -15, "session SystemServer")
                     children = []
                     if not (observe_locked or transient_locked or setup):
                         if visual_lost:
@@ -4726,6 +4829,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                     if any(event not in history for event in required):
                         contract_errors.append(RuntimeError("incomplete IVold maintenance"))
                 if restore:
+                    activation_event(logs, "storaged.before_stop", history_service)
                     history_service.terminate()
                     check_status(history_service, -15, "storaged at shutdown")
                     usage = (logs / "storaged.stderr").read_text()
@@ -4735,11 +4839,13 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                             or history.count("vold: added user 0 serial=0") != 2
                             or history.count("vold: application storage retired") != 1):
                         contract_errors.append(RuntimeError("invalid storage replay"))
+                activation_event(logs, "vold.before_stop", volume_service)
                 volume_service.terminate()
                 check_status(volume_service, -15, "vold at session shutdown")
                 if LAB:
                     observe_vold("revoked", "system_server", 62, "None")
             if not installd_death:
+                activation_event(logs, "installd.before_stop", installd)
                 installd.terminate()
                 check_status(installd, -15, "installd at session shutdown")
             if LAB:
@@ -4747,6 +4853,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
                 print("installd: refused to another role, hidden from shell, answered system_server "
                       "and withdrawn after its death")
         if apex_provider:
+            activation_event(logs, "provider.before_stop", apex_provider)
             apex_provider.terminate()
             check_status(apex_provider, -15, "APEX provider at session shutdown")
         if install_activity:
@@ -4806,6 +4913,7 @@ def parse_profile():
     modes.add_argument("--apex-service", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--files", action="store_true")
     modes.add_argument("--reference-properties", action="store_true")
+    modes.add_argument("--property-power-denial", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--readiness", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed", type=Path, metavar="ANDROID_PROPERTY_AREAS")
     modes.add_argument("--managed-with-provider", type=Path, metavar="ANDROID_PROPERTY_AREAS")

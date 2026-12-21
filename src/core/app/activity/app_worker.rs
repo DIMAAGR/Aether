@@ -384,9 +384,9 @@ impl PreparedWorker {
             )
         })?;
 
-        let child = Running(child);
+        let mut child = Running(child);
         if let (Some(record), Some(before)) = (record, before) {
-            record.spawned(before, child.0.id())?;
+            record.spawned(before, &mut child.0)?;
         }
         Ok(Worker {
             sequence: self.sequence,
@@ -1094,6 +1094,96 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn failed_handoff_preserves_the_committed_component_use_boundary() -> io::Result<()> {
+        use crate::{android::package::settings, linux::verity::IntegrityEnvironment};
+        visual_request::with_installed_code(|_, lease, code| {
+            let app = code.app();
+            let volume = &lease.root;
+            for name in [b"anchor".as_slice(), b"objects"] {
+                private_files::make_directory(volume, name)?;
+            }
+            let mut store = IntegrityEnvironment::create(
+                private_files::open_directory(volume, b"anchor")?,
+                private_files::open_directory(volume, b"objects")?,
+            )?;
+            let owner = store.identity();
+            let (packages, users) = settings::stopped_installation(app, false);
+            for (path, bytes) in [
+                (b"/data/system/packages.xml".as_slice(), &packages),
+                (
+                    b"/data/system/users/0/package-restrictions.xml".as_slice(),
+                    &users,
+                ),
+            ] {
+                store.replace(path, bytes, 0o660)?;
+                store.replace(&[path, b".reservecopy"].concat(), bytes, 0o660)?;
+            }
+            drop(store);
+            let state = || volume::released(|| package_cache::installed_state(volume, owner, app));
+            let initial = state()?;
+            assert!(initial.package.stopped);
+            for commit in [false, true] {
+                // The child closes the only reading end before acknowledging
+                // readiness, but stays alive during the supervisor handoff.
+                let mut command = Command::new("/bin/sh");
+                command.args(["-c", "exec 0<&-; printf R; exec /bin/sleep 15"]);
+                command.stdin(Stdio::piped()).stdout(Stdio::piped());
+                let mut worker = PreparedWorker {
+                    command,
+                    ..sleeper(11)
+                }
+                .spawn()?;
+                let mut ready = [0; 1];
+                worker
+                    .child
+                    .0
+                    .stdout
+                    .as_mut()
+                    .unwrap()
+                    .read_exact(&mut ready)?;
+                assert_eq!(ready, [b'R']);
+                assert!(worker.child.0.try_wait()?.is_none());
+                let error = worker
+                    .release_activity(|_| {
+                        if !commit {
+                            return Err(io::ErrorKind::PermissionDenied.into());
+                        }
+                        package_cache::component_used(lease, owner, app, &initial)
+                    })
+                    .unwrap_err();
+                assert_eq!(
+                    error.kind(),
+                    if commit {
+                        io::ErrorKind::BrokenPipe
+                    } else {
+                        io::ErrorKind::PermissionDenied
+                    }
+                );
+                let mut expected = initial.clone();
+                expected.package.stopped = !commit;
+                assert_eq!(state()?, expected);
+                assert!(
+                    worker
+                        .release_activity(|_| panic!("duplicate handoff"))
+                        .is_err()
+                );
+                worker.child.stop("failed handoff fixture")?;
+            }
+            // A lost marker does not roll back or authorize reuse of first use.
+            assert_eq!(
+                package_cache::component_used(lease, owner, app, &initial)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            let mut expected = initial;
+            expected.package.stopped = false;
+            assert_eq!(state()?, expected);
+            Ok(())
+        })
     }
 
     #[test]

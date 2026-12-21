@@ -34,6 +34,8 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [ ] S5. Item 3: serviço comum só no mesmo domínio, com concessões por consumidor.
 - [ ] S6. Item 4: duas aquisições, cancelamento, falha, saída nas duas ordens, morte, pressão, expiração e reativação.
 
+**21/12:** [vista RO de backing anônimo](evidencias/144/projecao-vm.md#terceiro-recorte-de-2112--vista-ro-de-backing-anônimo), 2/2 em Darwin. Writer retirado, mudança de tamanho e mapa RW negados, sobrevivência e reaquisição RO comprovadas. Avaliação S4/S6 de projeções efetivas e custo segue aberta.
+
 ## Limite de confiança do alocador
 
 Em 0828d3f, graphics_allocator.rs:11–14,83–108,149–198 distingue o produtor visual por UID 10009 e contexto SELinux. Mantém saldo e sockets pendentes na instância e recupera créditos por EOF na próxima aquisição visual. display/window_authority.rs:104–129 também verifica 10009, pacote do canal, PID autorizado, camada e fila. O mesmo UID local pode ocorrer nos dois ambientes. Preservar a fronteira de domínio atual até que cada operação seja ligada à identidade admitida, geração do domínio e proprietário da concessão. Não ampliar a lista de UIDs para compartilhar o worker.
@@ -45,3 +47,11 @@ Para AET-119/145, comparar dois ambientes com o mesmo UID convidado e gerações
 17/12, 39f2702. O inventário de 368 vidas inclui oito sessões de pares de laboratório com 44 filhos por ambiente. Os diretórios dos pares saíram da rotação. Não estimar custo incremental a partir da subtração de picos nem atribuir memória comum por igualdade de digest. Comparar separadamente os papéis de managed, installer, activity-probe, autoridade e apresentador nas rotas da CLI. [Matriz](146-escala.md#atribuição-por-processo). A migração do orquestrador moveu exercise_readiness para tools/android_session/session.py.
 
 [Build 19 · 96 processos](146-escala.md#resultado-do-build-19) em seis sessões. Dez dos 16 filhos por sessão com pares observados. Próximo passo é ampliar a cobertura dos processos vivos antes da retirada.
+
+### Recorte independente de 21/12 · Identidade das projeções e dupla vista Darwin
+
+[Plano e investigação](evidencias/144/projecao-vm.md). S3/S4 permanecem abertos. Inventário Q: 67 arquivos públicos de digest declarado comum com inodes distintos (73.301.314 bytes). Fixture própria 4/4: duas vistas do mesmo inode compartilharam identidade VM e 512 páginas por vista; clones APFS apresentaram objetos distintos nas duas ordens. Sem executar APK nem alterar o produto. [Aquisição Artifact](evidencias/144/projecao-vm.md#segundo-recorte-de-2112--aquisição-da-mesma-versão-pelo-dono) 4/4, duas FDs RO do inode e troca de versão/links. Falta custódia imutável durante concessão e sua revogação, medição real de processos ART.
+
+**21/12:** [COW de artefato regular RO](evidencias/144/projecao-vm.md#quarto-recorte-de-2112--cow-de-artefato-regular-somente-leitura-planejamento), quatro casos anteriores preservados e quinto controle: MAP_SHARED/mprotect RW negados, duas páginas privadas, bytes/metadata e vizinho íntegros.
+
+**21/12:** [backing anônimo RO entre três processos próprios](evidencias/144/projecao-vm.md#quinto-recorte-de-2112--objeto-ro-anônimo-de-8-mib-entre-processos-planejamento), 8 MiB, identidade VM e 512 páginas por vista preservadas após retirada/reacquisição, ambos FDs RO recusaram escrita compartilhada e resize, três filhos recolhidos. Primeira medida de cópia 1,158 ms e duas aquisições 0,892 ms; uma amostra isolada, custo de ART e integração pendentes.

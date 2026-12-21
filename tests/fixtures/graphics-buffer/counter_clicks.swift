@@ -41,17 +41,31 @@ final class CounterClicks {
     private var last: Data?
     private var expected = 0
     private var finished = false
+    private(set) var completed = false
     private var region: CGRect?
     private var pitch = 0
     // AET-152: click count and a random gap range, validated by the Core.
     private let target: Int
     private let gap: ClosedRange<Int>
+    private let delays: [Int]?
 
     init() {
         let environment = ProcessInfo.processInfo.environment
         target = environment["AETHER_TEST_COUNTER_TARGET"].flatMap(Int.init).map { min(max($0, 2), 200) } ?? 2
         let bounds = (environment["AETHER_TEST_COUNTER_GAP_MS"] ?? "0,0").split(separator: ",").compactMap { Int($0) }
-        gap = bounds.count == 2 && bounds[0] <= bounds[1] ? bounds[0]...bounds[1] : 0...0
+        let range = bounds.count == 2 && bounds[0] <= bounds[1] ? bounds[0]...bounds[1] : 0...0
+        gap = range
+        if let schedule = environment["AETHER_TEST_COUNTER_DELAYS_MS"] {
+            let parts = schedule.split(separator: ",", omittingEmptySubsequences: false)
+            let parsed = parts.compactMap { Int($0) }
+            guard parts.count == target, parsed.count == target,
+                  parsed.allSatisfy({ range.contains($0) }),
+                  environment["AETHER_TEST_COUNTER_SETTLE"] != "1" else { exit(2) }
+            delays = parsed
+            print("counter delays_ms=\(parsed.map(String.init).joined(separator: ","))")
+        } else {
+            delays = nil
+        }
         print("clock \(Self.calibration()) target=\(target) gap_low_ms=\(gap.lowerBound) gap_high_ms=\(gap.upperBound)")
         fflush(stdout)
     }
@@ -119,6 +133,7 @@ final class CounterClicks {
             fflush(stdout)
             if value == target {
                 finished = true
+                completed = true
                 print("clock_end \(Self.calibration())")
                 DispatchQueue.main.async { window.performClose(nil) }
             } else {
@@ -126,6 +141,9 @@ final class CounterClicks {
                 // Space gestures only in the explicit quiet-window control.
                 if ProcessInfo.processInfo.environment["AETHER_TEST_COUNTER_SETTLE"] == "1" {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.click(window, id: value + 1) }
+                } else if let delays {
+                    let delay = Double(delays[value]) / 1000
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.click(window, id: value + 1) }
                 } else if gap.upperBound > 0 {
                     // Spread the click phase over the display and vsync periods.
                     let delay = Double(Int.random(in: gap)) / 1000

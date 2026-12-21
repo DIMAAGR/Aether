@@ -435,6 +435,59 @@ def surface_compositor(driver, logs, artifacts, layers=False, revoke_layers=Fals
         check_status(broker, 0, "compositor authority cleanup")
 
 
+
+def property_power_denial(driver, logs, artifacts):
+    """Own LAB property broker with only ServiceManager and a Shell client."""
+    logs = logs.resolve()
+    logs.mkdir(parents=True)
+    snapshot = logs / "session"
+    ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+    areas = stage_readiness_areas(snapshot, artifacts)
+    ready_area = areas / "u:object_r:servicemanager_prop:s0"
+    serial_area = areas / "properties_serial"
+    power_area = areas / "u:object_r:powerctl_prop:s0"
+    empty = bytearray(128 * 1024)
+    struct.pack_into("<IIII", empty, 0, 20 + 92, 0, 0x504F5250, 0xFC6ED0AB)
+    with power_area.open("xb") as stream:
+        stream.write(empty)
+    (snapshot / "mutable-properties.txt").write_text("/dev/__properties__/u:object_r:powerctl_prop:s0\n")
+    env = dict(os.environ, AETHER_TEST_SESSION_PROPERTIES=str(snapshot))
+    with ExitStack() as stack:
+        address, property_manager = [stack.enter_context(end) for end in socket.socketpair()]
+        shell_peer, shell_client = [stack.enter_context(end) for end in socket.socketpair()]
+        with ready_area.open("r+b") as context, serial_area.open("r+b") as serial:
+            broker, (owner,), notify = domain(driver, ("servicemanager",), logs, stack, manager_notify=True,
+                readiness=(address, context, serial), properties=(areas, [(shell_peer, "shell")], None))
+        address.close()
+        shell_peer.close()
+        fds = (owner.fileno(), notify.fileno(), property_manager.fileno())
+        manager = stack.enter_context(process([driver, "linux-launch", "binder-service-manager", "remote", *map(str, fds)],
+                                              fds, logs, "manager", env))
+        owner.close()
+        notify.close()
+        property_manager.close()
+        deadline = time.monotonic() + 12
+        while property_value(ready_area.read_bytes(), b"servicemanager.ready") != b"true":
+            if manager.poll() is not None or broker.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("ServiceManager did not publish readiness")
+            time.sleep(0.005)
+        before = power_area.read_bytes()
+        if before != empty:
+            raise RuntimeError("private power area unexpectedly changed")
+        fd = shell_client.fileno()
+        shell = stack.enter_context(process([driver, "linux-launch", "session-power-denial", str(fd)],
+                                            [fd], logs, "shell-power", env))
+        shell_client.close()
+        check_status(shell, 0, "live Shell power command denial")
+        if (logs / "shell-power.stdout").read_text().splitlines().count("property power denial: status=0x24 after=0") != 1:
+            raise RuntimeError("missing Shell denial witness")
+        if power_area.read_bytes() != before or manager.poll() is not None:
+            raise RuntimeError("power publication or manager loss")
+        manager.terminate()
+        check_status(manager, -15, "owned manager retirement")
+        check_status(broker, 0, "property authority retirement")
+    print("Shell power command refused, own area byte-identical, manager and authority collected")
+
 def reference_properties(logs):
     logs = logs.resolve()
     logs.mkdir(parents=True)
@@ -466,9 +519,25 @@ def main():
     if args.reference_properties:
         reference_properties(args.logs)
         return
+    jni_inventory = os.getenv("AETHER_TEST_OWN_JNI_INVENTORY") == "1"
+    if jni_inventory:
+        pins = {name: digest for digest, name in map(str.split,
+                (ROOT / "tests/fixtures/activity-probe-denials/sha256.lock").read_text().splitlines())}
+        owned = ROOT / "target/differential/aet169-denials-interrupt-volume-20261221-090615-e8cb76405d"
+        if (not args.launch_activity or args.launch_activity[1] != pins["signed"]
+                or args.launch_mode != "direct" or not args.reopen_users or args.prepare_user
+                or args.keystore != "reopen" or not args.user_store
+                or args.user_store.resolve() != owned.resolve()
+                or os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1"):
+            parser.error("JNI inventory requires the own warmed denial fixture")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"](
         keystore=bool(args.keystore),
-        recovery_fault=args.prepare_user and os.getenv("AETHER_TEST_RECOVERY_FAULT") == "1")
+        recovery_fault=args.prepare_user and os.getenv("AETHER_TEST_RECOVERY_FAULT") == "1",
+        diagnostics=bool(args.property_power_denial) or jni_inventory
+        or os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1")
+    if args.property_power_denial:
+        property_power_denial(driver, args.logs, args.property_power_denial)
+        return
     if args.surface_compositor:
         surface_compositor(driver, args.logs, args.surface_compositor)
         return

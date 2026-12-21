@@ -558,7 +558,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
                     else { finish(false); return }
                     retained = base
                 } else if !modal { finish(false); return }
-                modal = fd >= 0
+                // A geometry-only packet for the same base keeps the
+                // existing modal allocation. Alpha zero still withdraws it.
+                modal = fd >= 0 || (fd == -3 && meta.alpha > 0)
                 dim = meta.dim
             } else if modal || CommandLine.arguments[3] != "Input" { finish(false); return }
             guard let base = retained else { finish(false); return }
@@ -902,8 +904,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate {
            session["CGSSessionScreenIsLocked"] as? Bool == true {
             print("screen_locked=1")
         }
+        #if AETHER_COUNTER_CLICKS && !AETHER_APP_SCRIPT
+        if ok && !clicks.completed { print("counter failure=incomplete") }
+        #endif
         print(ok ? "revoked" : "presentation failed or revoked at \(line)")
         fflush(stdout)
+        #if AETHER_COUNTER_CLICKS && !AETHER_APP_SCRIPT
+        exit(ok && clicks.completed ? 0 : 1)
+        #else
         exit(ok ? 0 : 1)
+        #endif
     }
 }

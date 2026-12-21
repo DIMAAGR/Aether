@@ -97,6 +97,16 @@ A coluna "r1" separa o que foi lido no código do Android 15 r1 do que ainda é 
 
 Regra aplicada: nenhuma biblioteca Android nova entra antes da comparação com o contrato de "indisponível" e com um dono em Rust. As decisões finais vão para o plano integral da fase 2, com controle negativo por item.
 
+## Recorte 21/12 · AppSearch no SystemServer original
+
+[AET-169 G11.13y/z e G11.16h](evidencias/169/hibrido-g11.md#g1116h--retirada-do-canal-histórico-headless-2112) comprovam consumidor próprio LAB de persistência por três processos (mesmo SDK Android API35). A categoria anterior libicing/JNI ausente não se reproduziu no caso positivo, zero fatal, mas a inicialização da manutenção registra exceção capturada: `AppSearchMaintenanceService` não declarado no manifesto da imagem e do r1 consultados. O destino por consumidor continua sob demanda. Manter separada a oferta, saúde de manutenção e o caso positivo próprio, e a recuperação de derivados após prepare. [G11.14b](evidencias/169/hibrido-g11.md#g1114b--falha-assíncrona-de-manutenção-no-verificador-2112) planeja registrar o marcador de falha assíncrona na comparação G11, preservando as recusas anteriores. Nenhum novo módulo nem estimativa de CPU/FD por serviço. Replays 11/11 e três managed PIDs (`033005.MGOjJRbX`, `033005.d4F0OwC2`): quatro falhas capturadas por fase (AltitudeService, Network Stack, Tethering e AppSearch maintenance). Diferentes das sete exceções não capturadas da linha de base. O marcador de manutenção entra no controle G11, sem reprovar retroativamente o contrato SDK próprio.
+
+**G11.7a:** após paridade do manifest framework no LAB companion, `034347.q0cZ6fTI` direct 1/1 e offer altitude único PID88243 (`034414.tFtL6T0t`). `034436.20HFDXDk` reprocessou 187 ofertas (169 do servidor), 134 componentes com lifecycle, 127 inícios, oito TIDs de timing, 47 interesses e 13 ofertas com primeiro despacho do app próprio. Altitude sem consumidor no caso. Network Stack, Tethering e AppSearch maintenance ainda são três falhas capturadas; nenhuma fatal. Custo por serviço e ablação continuam pendentes.
+
+**G11.13ab/G11.14c:** a [referência API35](evidencias/169/hibrido-g11.md#g1113ab--referência-da-declaração-de-manutenção-appsearch-2112-planejamento) comprova manutenção ausente, job desconhecido, mesma exceção capturada. O manifesto gerenciado agora declara essa única ausência de componente; o verificador retém o diagnóstico e só reconcilia causa idêntica na imagem fixada, erro diferente e fatal continuam reprovação. 12/4/5 controles, replay dos quatro PIDs e da referência. Network Stack/Tethering ainda impedem saúde G11 completa.
+
+**G11.8c:** [identidade dos módulos de conectividade](evidencias/169/hibrido-g11.md#g118c--fronteira-de-identidade-e-ativação-dos-módulos-de-rede-2112-investigação) 1/1 referência `040316.BLRRodcw`, mesmo UID1073 e processo network_stack dos serviços esperados, terceiro pacote CellBroadcastService no grupo. Falhas de bind do original ainda não resolvidas, sem concessão de capacidade ou implantação compartilhada.
+
 ## Hipóteses
 
 - H1. Parte dos serviços acima não tem consumidor nos aplicativos do catálogo (AET-154). Eles podem ser iniciados sob demanda pelo QGK (Gate IN no primeiro consumidor) sem mudar a compatibilidade externa.
@@ -147,3 +157,9 @@ Regra aplicada: nenhuma biblioteca Android nova entra antes da comparação com 
 ## Reavaliação pela AET-169 (19/12/2026)
 
 Absorvida pela etapa A da AET-169 (A2, A4 e A8). O custo do statsd fica como medida de referência. As fases restantes encerram como absorvidas. Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).
+
+### Releitura dirigida G11.17 (21/12)
+
+[Auditoria em cinco sessões próprias aprovadas e referência restore](evidencias/169/hibrido-g11.md#g1117--reconectores-e-metadados-dos-dispositivos-virtuais-2112-investigação-e-plano). Contadores completos mostram 5–8 ausências storaged (retry ~1 s), 67–71 consultas media.camera e 4–8 avisos; restore existente com papel storaged uma carga e um start, zero rejeições/retries, mas modo diferente sem contador. EntropyMixer ainda falha no fstat do descritor virtual urandom, não na fonte Darwin, além da recusa intencional de escrita. G11.17 corrige metadata sem ampliar acesso. D–G/ablação e medidas temporais permanecem abertas.
+
+**G11.17 resultado:** fixture própria 1/1 sem erro de leitura EntropyMixer, duas atualizações e recusa explícita de escrita preservada, 42/fatal0/drain. Não adicionar bibliotecas ou capacitar host random write. A reconexão storaged/câmera continua no perfil histórico, fontes e contagens preservadas.

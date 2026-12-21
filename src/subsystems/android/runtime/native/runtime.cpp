@@ -5,9 +5,7 @@
 // calls the original registrations in the order the hosted process used so
 // far, installs AndroidRuntime's own thread hook and starts libbinder's pool,
 // as AndroidRuntime::startReg and AppRuntime::onZygoteInit do in Android.
-#include <link.h>
 #include <stdio.h>
-#include <string.h>
 
 #include <iterator>
 
@@ -25,93 +23,9 @@ extern int runtimeCreateThread(android_thread_func_t, void*, const char*, int32_
 // Exported by the pinned libandroid_runtime.so: the registration Zygote runs
 // before SystemServer.main, gRegJNI in the order of AndroidRuntime.cpp.
 extern int runtimeStartReg(JNIEnv*) asm("_ZN7android14AndroidRuntime8startRegEP7_JNIEnv");
-// Hosted android.os.Process natives of the SystemServer launcher: argv0 over
-// the launcher's argument block, and thread group and priority through Aether
-// instead of Android cgroups. The launcher registers them at VM creation,
-// before this library loads, and startReg would replace them with the cgroup
-// originals. Android's order is framework registration first, process-specific
-// registration after it, so the launcher's own registration runs again here.
-//
-// The launcher and this library live in different linker namespaces (the ART
-// APEX section's default and "system"), so dlsym cannot see the launcher's
-// dependency. dl_iterate_phdr lists every loaded object; the hook is resolved
-// in the object whose soname is the launcher's Process library, through its
-// own GNU hash table. Invariants: Bionic keeps .dynamic unrelocated and
-// read-only after RELRO, so d_ptr plus the load bias is the table address; the
-// object stays loaded for the process lifetime as a dependency of the
-// executable; the lookup runs once, under ART's library lock.
-namespace {
-constexpr char kProcessLibrary[] = "libaether_system_server_process.so";
-constexpr char kProcessHook[] = "aether_register_process";
-
-uint32_t gnuHash(const char* name) {
-    uint32_t h = 5381;
-    for (auto c = reinterpret_cast<const unsigned char*>(name); *c; ++c) h = h * 33 + *c;
-    return h;
-}
-
-struct HookLookup {
-    void* address = nullptr;
-};
-
-int findHook(dl_phdr_info* info, size_t, void* data) {
-    const char* name = info->dlpi_name;
-    if (name == nullptr) return 0;
-    const char* base = strrchr(name, '/');
-    if (strcmp(base != nullptr ? base + 1 : name, kProcessLibrary) != 0) return 0;
-    const ElfW(Dyn)* dynamic = nullptr;
-    for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i) {
-        if (info->dlpi_phdr[i].p_type == PT_DYNAMIC) {
-            dynamic = reinterpret_cast<const ElfW(Dyn)*>(info->dlpi_addr + info->dlpi_phdr[i].p_vaddr);
-        }
-    }
-    const ElfW(Sym)* symbols = nullptr;
-    const char* strings = nullptr;
-    const uint32_t* table = nullptr;
-    for (auto entry = dynamic; entry != nullptr && entry->d_tag != DT_NULL; ++entry) {
-        if (entry->d_tag == DT_SYMTAB) {
-            symbols = reinterpret_cast<const ElfW(Sym)*>(info->dlpi_addr + entry->d_un.d_ptr);
-        } else if (entry->d_tag == DT_STRTAB) {
-            strings = reinterpret_cast<const char*>(info->dlpi_addr + entry->d_un.d_ptr);
-        } else if (entry->d_tag == DT_GNU_HASH) {
-            table = reinterpret_cast<const uint32_t*>(info->dlpi_addr + entry->d_un.d_ptr);
-        }
-    }
-    if (symbols == nullptr || strings == nullptr || table == nullptr || table[0] == 0) return 1;
-    const uint32_t buckets = table[0], first = table[1], bloomWords = table[2];
-    auto bucket = reinterpret_cast<const uint32_t*>(
-            reinterpret_cast<const ElfW(Addr)*>(table + 4) + bloomWords);
-    const uint32_t* chain = bucket + buckets;
-    const uint32_t hash = gnuHash(kProcessHook);
-    for (uint32_t index = bucket[hash % buckets]; index >= first; ++index) {
-        const uint32_t entry = chain[index - first];
-        const ElfW(Sym)& symbol = symbols[index];
-        if ((entry | 1) == (hash | 1) && symbol.st_shndx != SHN_UNDEF &&
-            ELF64_ST_TYPE(symbol.st_info) == STT_FUNC && strcmp(strings + symbol.st_name, kProcessHook) == 0) {
-            static_cast<HookLookup*>(data)->address =
-                    reinterpret_cast<void*>(info->dlpi_addr + symbol.st_value);
-            return 1;
-        }
-        if (entry & 1) break;
-    }
-    return 1;
-}
-} // namespace
-
-static bool registerHostedProcess(JNIEnv* env) {
-    HookLookup lookup;
-    dl_iterate_phdr(findHook, &lookup);
-    if (lookup.address == nullptr) {
-        fprintf(stderr, "aether runtime: %s not exported by the launcher's %s\n", kProcessHook,
-                kProcessLibrary);
-        return false;
-    }
-    if (!reinterpret_cast<bool (*)(JNIEnv*)>(lookup.address)(env)) {
-        fprintf(stderr, "aether runtime: hosted Process registration refused\n");
-        return false;
-    }
-    return true;
-}
+// The canonical launcher loads this integration through the boot class
+// before invoking main, then registers its own hosted Process natives. No
+// library lookup across linker namespaces is required here.
 
 // android.os.Debug.getGpuTotalUsageKb reads the gpuMem BPF map that bpfloader
 // pins on every Android device. The guest kernel has no BPF (bpf() answers
@@ -208,7 +122,6 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     // SystemServer: every framework binding comes from the original, as in a
     // Zygote child. Libraries loaded later only add or replace hosted natives.
     if (runtimeStartReg(env) < 0 || env->ExceptionCheck()) return JNI_ERR;
-    if (!registerHostedProcess(env)) return JNI_ERR;
     if (!registerHostedDebug(env)) return JNI_ERR;
 #else
     const Register core[] = {

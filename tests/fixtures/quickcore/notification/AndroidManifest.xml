@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.aether.probes.notification">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:allowBackup="false" android:label="Aether Notification Probe" />
+    <instrumentation android:name=".NotificationProbe"
+        android:targetPackage="dev.aether.probes.notification" />
+</manifest>

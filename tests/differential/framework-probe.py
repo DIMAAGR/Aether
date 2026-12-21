@@ -2,6 +2,8 @@
 """Compare the selected framework bootstrap on the Aether and Android runtimes."""
 import argparse
 import hashlib
+import json
+import os
 from pathlib import Path
 import runpy
 import shlex
@@ -11,13 +13,15 @@ HERE = Path(__file__).resolve().parent
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
 MANAGED = runpy.run_path(str(HERE / "managed-probes.py"))
 ROOT = HERE.parents[1]
+ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
+PROPERTY_LOCK = ROOT / "src/core/app/activity/framework_properties.lock"
 FIXTURE = ROOT / "target/differential/framework-probe"
 FRAMEWORK = "/system/framework/framework.jar"
 SERVICES = "/system/framework/services.jar"
-DEX = "883146fa4bd6fc14de3488fd3e6755d1e13e3887b9f2c4e0d53093103e91b269"
+DEX = "99d04bbdb7afee83fb0768fcb6f36579d456b112fbeb908f1e0b60c33541b74d"
 QUEUE = "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153"
 ASSETS = "34d73519d7dbdd6dd5542b50a3eefd102000e23649ac9b1afe759f47b34821c0"
-BINDER = "60cc0e35e1fa636e9aa27538608f2d18edee88722a70d98870f94a848a7b2510"
+BINDER = "2979bdd6be2e83eb875f89d5fa632d7019e6c093b2d6a06f3b441ea50ab1259a"
 ASSET_MANAGER = "b2a3d39c8c7bfc88a63c71ac4e57766e6f27376b3a6ba3ce8ea62caad22ee078"
 LIBRARIES = {"queue": QUEUE, "assets": ASSETS, "binder": BINDER, "asset-manager": ASSET_MANAGER}
 COMPONENTS = {
@@ -131,6 +135,38 @@ def android(logs, mode):
         device.shell(f"rm -rf -- {shlex.quote(directory)}", check=False)
 
 
+def project_framework_properties(source, destination, pins, store):
+    """Reuse the exact read-only reference areas without changing the source snapshot."""
+    observed = {}
+    for guest, digest in pins.items():
+        file = source / guest.lstrip("/")
+        if not file.is_file() or file.is_symlink():
+            raise RuntimeError(f"missing reference property {guest}")
+        current = ARTIFACTS["sha256_file"](file)
+        if current != digest:
+            observed[guest] = current
+    if not observed:
+        return {}
+    manifest = (source / "manifest.txt").read_text()
+    for guest, current in observed.items():
+        rows = [line.split() for line in manifest.splitlines()
+                if line.startswith("file " + guest + " ")]
+        if len(rows) != 1 or rows[0][2] != current:
+            raise RuntimeError(f"reference property manifest differs: {guest}")
+    ARTIFACTS["clone"](source, destination, allow_copy=False)
+    for guest, current in observed.items():
+        digest = pins[guest]
+        file = destination / guest.lstrip("/")
+        store.materialize(digest, file, mode=file.stat().st_mode & 0o777, replace=True)
+        if ARTIFACTS["sha256_file"](file) != digest:
+            raise RuntimeError(f"reference property projection differs: {guest}")
+        manifest = manifest.replace(f"file {guest} {current}", f"file {guest} {digest}", 1)
+        if ARTIFACTS["sha256_file"](source / guest.lstrip("/")) != current:
+            raise RuntimeError(f"reference property source changed: {guest}")
+    (destination / "manifest.txt").write_text(manifest)
+    return {guest: {"before": current, "reference": pins[guest]} for guest, current in observed.items()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--side", choices=("aether", "android"), required=True)
@@ -192,7 +228,16 @@ def main():
         ]
         if mode:
             command.append("asset-manager-hosted" if args.asset_manager_hosted else mode)
-        run = MANAGED["capture"](command, logs, "aether", timeout=55)
+        env = None
+        if mode in ("asset-manager", "manifest") and "AETHER_TEST_ANDROID_SNAPSHOT" not in os.environ:
+            source = ROOT / "target/differential/art/high-heap-apex/files"
+            projection = logs / "property-snapshot"
+            pins = {guest: digest for digest, guest in map(str.split, PROPERTY_LOCK.read_text().splitlines())}
+            changes = project_framework_properties(source, projection, pins, ARTIFACTS["Store"]())
+            if changes:
+                (logs / "property-projection.json").write_text(json.dumps(changes, indent=2) + "\n")
+                env = dict(os.environ, AETHER_TEST_ANDROID_SNAPSHOT=str(projection))
+        run = MANAGED["capture"](command, logs, "aether", timeout=55, env=env)
     observed = [line for line in run.stdout.splitlines() if line.startswith("framework: ")]
     expected = ["framework: boot classes and context hierarchy resolved"]
     if args.queue:

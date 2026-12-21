@@ -1,0 +1,20 @@
+# AET-169 G11.17: os dispositivos de leitura já existem. Nenhum byte aleatório é impresso.
+buffer mmap 0 16384 3 0x22 -1 0
+random abre_urandom @buffer
+random_stat stat @random @buffer+128
+random_path stat_urandom @buffer+256 @buffer
+random_link readlink_urandom @buffer @buffer+384 64
+bad_target stat @random 1
+first read @random @buffer+512 40
+second read @random @buffer+576 40
+samples entropia @buffer+512 @buffer+576
+random_close fecha @random
+random_closed stat @random @buffer+128
+null abre_null @buffer
+null_stat stat @null @buffer+128
+null_path stat_null @buffer+256 @buffer
+null_link readlink_null @buffer @buffer+384 64
+null_read read @null @buffer+512 40
+null_close fecha @null
+null_closed stat @null @buffer+128
+libera munmap @buffer 16384

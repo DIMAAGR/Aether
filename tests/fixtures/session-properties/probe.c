@@ -55,9 +55,25 @@ static int observe(void) {
     return 0;
 }
 
+#ifdef AETHER_POWER_DENIAL_CONTROL
+/* This control is only launched in an Aether-owned isolated property domain. */
+static int power_denial(void) {
+    const char name[] = "sys.powerctl";
+    char value[PROP_VALUE_MAX];
+    if (__system_property_get(name, value) != 0) return 5;
+    int status = request(name, "shutdown,aether-session");
+    int after = __system_property_get(name, value);
+    printf("property power denial: status=%#x after=%d\n", status, after);
+    return status == 0x24 && after == 0 ? 0 : 6;
+}
+#endif
+
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     if (strcmp(argv[1], "observe") == 0) return observe();
+#ifdef AETHER_POWER_DENIAL_CONTROL
+    if (strcmp(argv[1], "power-denied") == 0) return power_denial();
+#endif
     if (strcmp(argv[1], "first") == 0) {
         char value[PROP_VALUE_MAX + 1];
         memset(value, 'x', sizeof(value) - 1);

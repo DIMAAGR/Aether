@@ -203,16 +203,17 @@ Para montar quando a projeção estiver ausente ou verificar uma projeção exis
 ```sh
 tools=tests/fixtures/aosp-profile/apex-tools
 work=target/m05-netd/apex-tools
-projection=target/store/apex/863dc66e3054683623daf7abdcd0666657bf32564271ffa794bc2381dbc0192f
+prior=target/store/apex/863dc66e3054683623daf7abdcd0666657bf32564271ffa794bc2381dbc0192f
+projection=target/store/apex/437dbb6eb1a27bf20c95713d8cc0b5188271b112a252a390d147ead4c00245a4
 if [ ! -d "$projection" ]; then
-    python3 -I "$tools/tethering.py" "$work" "$RESOLVED_XML" "$ASSETS" "$CLASS_PATHS"
+    python3 -I "$tools/tethering.py" "$work" "$RESOLVED_XML" "$ASSETS" "$CLASS_PATHS" "$prior"
 fi
 python3 -I "$tools/check_tethering.py" "$work" "$RESOLVED_XML" "$projection"
 ```
 
-O módulo 352090000 inclui o APK r1 assinado, três JARs de boot e o service-connectivity.jar standalone do diagnóstico, os dois protobufs do classpath, oito bibliotecas do fechamento da referência, o JNI seletivo e o manifesto. O APK Google fica fora da montagem. O contêiner usa o AndroidManifest e a política de rótulos r1. A receita substitui o versionamento provisório do manifesto pelo valor da sessão. O inventário de permissões inclui somente os caminhos publicados. Os arquivos de carga têm dono e grupo 1000, modo 0644. Diretórios aninhados têm dono 0, grupo 2000 e modo 0755, exceto lost+found. Rótulos das bibliotecas e suas permissões são verificados separadamente.
+O módulo 352090000 conserva o APK r1 assinado da projeção anterior, inclui `etc/compatconfig/connectivity-platform-compat-config.xml` original da imagem pinada (AET-170), três JARs de boot e o service-connectivity.jar standalone do diagnóstico, os dois protobufs do classpath, oito bibliotecas do fechamento da referência, o JNI seletivo e o manifesto. O APK Google fica fora da montagem. O contêiner usa o AndroidManifest e a política de rótulos r1. A receita substitui o versionamento provisório do manifesto pelo valor da sessão. O inventário de permissões inclui somente os caminhos publicados. Os arquivos de carga têm dono e grupo 1000, modo 0644. Diretórios aninhados têm dono 0, grupo 2000 e modo 0755, exceto lost+found. Rótulos das bibliotecas e suas permissões são verificados separadamente.
 
-A montagem é uma fixture local, sem equivalência binária com o Soong e sem autorização de distribuição. O NOTICE identifica a composição de diagnóstico. Continuam de fora TetheringNext, Cronet, executáveis de rede, clatd, netbpfload, ot-daemon, objetos BPF, scripts init, configuração de compatibilidade e bibliotecas fora do fechamento. Nenhuma concessão IP, NAT, Thread, compartilhamento de conexão, serviço de resolução de nomes ou suporte à rede celular é inferido desses recursos. O controle de rede e a presença Binder do resolvedor continuam no netd compartilhado.
+A montagem é uma fixture local, sem equivalência binária com o Soong e sem autorização de distribuição. O NOTICE identifica a composição de diagnóstico. Continuam de fora TetheringNext, Cronet, executáveis de rede, clatd, netbpfload, ot-daemon, objetos BPF, scripts init e bibliotecas fora do fechamento. Nenhuma concessão IP, NAT, Thread, compartilhamento de conexão, serviço de resolução de nomes ou suporte à rede celular é inferido desses recursos. O controle de rede e a presença Binder do resolvedor continuam no netd compartilhado.
 
 ### ModuleMetadata do produto AOSP
 

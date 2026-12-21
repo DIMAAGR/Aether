@@ -79,6 +79,49 @@ class Storage(unittest.TestCase):
 
 
 class Batch(unittest.TestCase):
+    def test_android_anr_is_a_failed_positive_even_with_a_normal_return(self):
+        line = "12-21 04:09:19.237 63811    72 I WindowManager: ANR in Window{popup}\n"
+
+        def action(contents):
+            def record(path):
+                path.mkdir()
+                (path / "managed.stderr").write_text(contents)
+            return record
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("anr", "A", "positive", action(line)),
+                     Case("mention", "A", "quoted", action("I custom: mentions ANR in Window\n")),
+                     Case("negative", "A", "declared ANR", action(line), expects=("ANR Android",))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = {r["name"]: r for r in map(json.loads, (root / "results.jsonl").read_text().splitlines())}
+            self.assertEqual(rows["anr"]["reason"], "falha fatal mascarada: ANR Android")
+            self.assertEqual(rows["mention"]["status"], "APPROVED")
+            self.assertEqual(rows["negative"]["status"], "APPROVED")
+
+    def test_locked_or_blocked_case_with_unexpected_fatal_is_failed(self):
+        def action(error):
+            def fail(path):
+                path.mkdir()
+                (path / "preview.stdout").write_text("screen_locked=1\n")
+                (path / "managed.stderr").write_text('Exception in thread "android.anim" java.lang.Error\n')
+                raise error
+            return fail
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "run"
+            plan = [[Case("locked", "A", "locked with fatal", action(RuntimeError("revoked"))),
+                     Case("blocked", "A", "blocked with fatal", action(Blocked("display"))),
+                     Case("expected", "A", "declared negative", action(RuntimeError("revoked")),
+                          expects=("exceção não capturada",))]]
+            self.assertEqual(run(plan, root, workers=1), 1)
+            rows = {r["name"]: r for r in map(json.loads, (root / "results.jsonl").read_text().splitlines())}
+            self.assertEqual(rows["locked"]["status"], "FAILED")
+            self.assertEqual(rows["blocked"]["status"], "FAILED")
+            self.assertEqual(rows["expected"]["status"], "BLOCKED")
+            self.assertIn("exceção não capturada", rows["locked"]["reason"])
+            self.assertIn("tela do macOS bloqueada", (root / "locked.log").read_text())
+
     def test_external_block_is_not_a_test_failure_or_approval(self):
         def unavailable(path):
             raise Blocked("policy")

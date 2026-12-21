@@ -95,6 +95,261 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+- 2026-12-21 · [AET-146/157 explicit termination coverage](../../tasks/evidencias/146/memoria-build90.md#recorte-c-de-2112--cobertura-no-término-explícito-de-cinco-workers-planejamento). Five existing long-lived workers sampled before termination, own R6b pinned 20261221-110559-4c22d3a817 1/1, 42/fatal0/drain and all SDK/JNI/Debug/entropy controls, 9→14 paired CPU and energy observations. Previous missing values remained unavailable, strict replay rejected missing pairs. Provider observed CPU214.954 ms and max among samples footprint17.122 MB, no causal regime claim. Hosted import lock2 passed.
+
+- 2026-12-21 · [AET-169 G11.17a storaged measurement](../../tasks/evidencias/169/hibrido-g11.md#g1117a--medida-do-storaged-existente-no-restore-planejamento-2112). Owned restore pinned 20261221-110238-47750081a5 1/1, 43 workers/fatal0, existing storaged offer and first onUserStarted from managed. Live paired sample 8.095 s, CPU3.438 ms, energy11.746 mJ, max observed footprint1.819 MB/one thread, no idle/interrupt wakeups. Prior restore has one sample only and unavailable deltas. Initial incompatible marker and replay retained as failed; corrected producer to existing before_stop convention, original lifecycle oracle preserved. No new service offer or regime performance claim.
+
+- 2026-12-21 · [AET-169 G11.17 virtual device metadata](../../tasks/evidencias/169/hibrido-g11.md#g1117--reconectores-e-metadados-dos-dispositivos-virtuais-2112-investigação-e-plano). Local descriptor test and directed Linux syscall fixture passed fstat/path metadata, readlink EINVAL, closed FD EBADF, entropy reads and null EOF, existing entropy fixture preserved. Owned historical session pinned 20261221-105738-9971818b80 1/1, original EntropyMixer two seed updates, zero read errors, write denied; 42/fatal0/drain/eight SDK and JNI/Debug invariants. Android reference runner built, AVD not run. Clippy/release and dep-info 3/40 passed. Retry storaged/camera audit preserved.
+
+- 2026-12-21 · [AET-147 launcher and Debug evidence](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--ordem-process-e-resultado-debug-próprio-no-painel-planejamento). 28 library + 15 interface tests, three ignored, Clippy/release passed after a style fix. Five real dashboard replays preserved 7 Process registrations, guest Debug total8388608 KiB, getMemoryInfo failure and unavailable PSS/private dirty, explicit matching baseline and older absent fields. Original JNI baseline and E4 retained.
+
+- 2026-12-21 · [AET-156 original Debug memory registrars](../../tasks/156-binder-jni-canonico.md#recorte-c-de-2112--debuggetmeminfo-e-getmemoryinfo-originais-planejamento). Exact r1 source excerpt and native dependency audit, owned baseline/candidate pinned 20261221-103901-20057fefd4 and 20261221-104228-54dbdb6785 each 1/1; candidate 5537 attempts/59 repeats, 2118 removed, same 5478/2644 methods, 42/fatal0/drain/eight SDK. Debug total 8388608 KiB and short array refusal unchanged, own PID getMemoryInfo false and empty output fields, no PSS measurement. Canonical servers ELF −19792 bytes and 56 weak overlaps, legacy native digest unchanged, Clippy/release and dep-info locks 3/40 passed. AET-146 detailed smaps limitation recorded; visual and M00 pending.
+
+- 2026-12-21 · [AET-156 explicit canonical launcher order](../../tasks/156-binder-jni-canonico.md#recorte-c-de-2112--i4-ordem-explícita-do-launcher-e-namespaces-planejamento). Removed manual ELF symbol lookup across namespaces; own canonical historical fixture pinned 20261221-103201-ee2bb67d63 1/1, seven original Process registrations in binder OnLoad and seven hosted registrations after its return on the same thread, observed system namespace and boot caller. 5539 attempts/61 repeats, 2116 removed, same 5478/2644 unique sets, 42 workers/fatal0/drain, eight SDK observations. Three legacy queue/Binder/resources controls 3/3, previous launcher/Process reproduced, Clippy/release/default and keystore locks 3/40 passed. Visual/negative integration/M00 pending.
+
+- 2026-12-21 · [AET-147 JNI evidence reader](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--tentativas-de-registro-jni-no-painel-planejamento). Dashboard reads baseline and two approved canonical AET-156 inventories with explicit attempted-registration/context counts, per-VM populations and linked baseline. 27 library + 15 interface tests, three ignored, Clippy/release passed. Actual 7655→5546 attempts and unchanged 5478/2644 unique methods, previous case 5557 with original batch exit1; invalid capture shown failed without metrics, E4 preserved. No inferred ownership or timing.
+
+- 2026-12-21 · [AET-156 residual original registrars](../../tasks/156-binder-jni-canonico.md#recorte-c-de-2112--registrars-process-e-overlayproperties-restantes-planejamento). Own canonical JNI replay 1/1, pinned 20261221-102042-ad8c15c849. 5546 attempts, 68 repeated attempts, 2109 removed since baseline, exact unique sets 5478/2644, five Process and six OverlayProperties duplicates removed. Eight SDK observations, 42 workers collected, fatal0/drain and Binder1514. Earlier merged stderr line invalidated the first capture and remains preserved as failed. NDK legacy hash unchanged, Clippy default/keystore/diagnostics and release builds passed, dep-info 3/40 and hosted import2. Visual and M00 pending.
+
+- 2026-12-21 · [AET-156 canonical registration reduction](../../tasks/156-binder-jni-canonico.md#recorte-c-de-2112--retirar-registros-originais-redundantes-no-perfil-canônico-planejamento). Owned historical SystemServer ART registration attempts fell from 7655 to 5557, repeated attempts 2177 to 79, same 5478 managed and 2644 app unique methods, 18 to 15 complete OnLoads. 42 workers collected/fatal0/drain and eight SDK observations, preserved overrides. Legacy queue/Binder/resource checks passed across targeted retries; corrected reproducible Binder build and exact read-only property projection, earlier failed lots preserved. Release default/keystore and Clippy passed, dep-info locks 3/40, hosted import2. Visual, integrated D–G and M00 pending.
+
+- 2026-12-21 · [AET-156 live JNI inventory](../../tasks/156-binder-jni-canonico.md#recorte-c-de-2112--inventário-observado-de-tentativas-registernatives-no-art-próprio). Own R6b historical session 1/1, pinned 20261221-094927-8e4e2faa11; app 2644 attempts and unique methods, no repeats, managed 7655 attempts/5478 unique, 1245 methods across registration contexts. 42 workers collected, fatal0, drain and complete Binder count. First missing-app-verbosity lot preserved as failed, corrected explicit own LAB forwarding. ART r1 events precede RegisterNative and identify call context, not function pointers. Duplicate original registrars identified for further C planning.
+
+- 2026-12-21 · [AET-156 static single-owner oracle](../../tasks/156-binder-jni-canonico.md#recorte-c-de-2112--oráculo-estático-entre-integrações-do-mesmo-papel). Four owned ARM64 16 KiB ELF controls passed for same-role providers, denied cross-role imports, versioned-name and internal overlaps, neutral JNI entrypoints, missing or invalid inputs. Real three-role audit exit0, 28 lines byte-identical to previous inventory, 0 strong overlaps/unresolved, 79 weak overlaps. Runtime registration inventory pending.
+
+- 2026-12-21 · [AET-147 E4/R6c/G7.5b](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--sessões-próprias-e4-r6c-e-g75b-no-painel-planejamento). Dashboard reads three pinned historical headless lots by case and generation, complete Binder summaries 1508/1495/1489 calls, 42 workers each and drain 219.223/260.182/213.358 ms, wire absent/6/8. 25 library and 15 UI tests passed, 3 ignored, Clippy/release passed. Actual textual reads and 55×25 compact PTY passed, prior Counter Q preserved.
+
+- 2026-12-21 · [AET-157 adapter initialization inputs](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--entradas-runtime-na-inicialização-do-adaptador-planejamento-2112). Read-only Python audit of real module import observed two checkout test inputs in hosted mode and 12 in LAB, matching repeated observation. Hosted exception checks and path/write controls 2/2; runtime boot and dependency direction still open.
+
+- 2026-12-21 · [AET-169 G7.5b](../../tasks/evidencias/169/permissoes-g7.md#g75b--consulta-appops-própria-antesdepois-das-recusas-planejamento-2112). Owned historical fixture 1/1, pinned 20261221-092946-06c426b6af, two AppOps checkOperation parcels for own UID10009, op43, mode3. Six denial pairs and eight SDK results preserved, 42 workers collected, fatal0, drain, complete 1489-call report. Parser 4/4. Catalogue and URI/QuickCore offer pending.
+
+- 2026-12-21 · [AET-144 S4/S6](../../tasks/evidencias/144/projecao-vm.md#quinto-recorte-de-2112--objeto-ro-anônimo-de-8-mib-entre-processos-planejamento). Three owned readers of an anonymous 8 MiB read-only shared backing, two at a time, shared VM object with 512 resident/shared pages per reader and zero private. First reader retired, replacement shared the same object and content. Writer released before fork, resize/shared RW refused, all children collected. Single observation 1.158 ms initial copy and 0.892 ms two reader acquisitions, no product-scale result. Five earlier fixture cases preserved.
+- 2026-12-21 · [AET-157 production inputs](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção). Release builds default and keystore passed, dep-info locks remain 3/40 inputs, parser 2/2. Architecture direction and integrated validation pending.
+
+- 2026-12-21 · [AET-169 R6c](../../tasks/evidencias/169/consumidores-g10.md#r6c--parcel-das-recusas-próprias-planejamento-2112). Pinned own historical R6b warm session 1/1, 20261221-092349-07dd574dd4, six argument-checked no-object Binder pairs for Location, DropBox and UsageStats, exception/exception/typed null in two rounds. Eight SDK observations, 42 workers collected, fatal0, drain, complete Binder count 1495. Parser 3/3 and replay passed. Catalogue consumer and QuickCore offers pending.
+
+- 2026-12-21 · [AET-157 E4](../../tasks/evidencias/157/power-denial.md#e4--drenagem-com-contador-binder-e-estado-do-app-planejamento-2112). Owned warm historical session 1/1, pinned 20261221-092006-ef3c6accff, eight SDK observations, seven lifecycle events, final notice and independent file inventory, 42 workers collected, fatal0, authority exit0. Complete session Binder report: 1508 calls, 198 keys, 100 app-to-system and 7 application-thread callbacks. Counter and batch controls passed. Visual integration and M00 pending.
+
+- 2026-12-21 · [AET-157 E6](../../tasks/evidencias/157/power-denial.md#e6--interrupção-viva-e-reabertura-planejamento-2112). Owned historical SystemServer interruption during original AppOps shutdown and reopening the same volume passed 1/1, pinned lot 20261221-091205-a70e6c9076. 42 workers collected in each case; expected managed SIGKILL, no power publication in the negative case, eight SDK observations and clean drain in the reopen. The first negative lot failed independently on LMKD reconnect and remains preserved. Shutdown parser 6/6, activity parser 5/5, both Clippy profiles passed. Integrated visual and M00 pending.
+
+### AET-157 · Live Shell denial of session power command (21/12/2026)
+
+[Owned property domain](../../tasks/evidencias/157/power-denial.md) `060106.2RYcga4Q` 1/1, Shell status0x24, private 128 KiB area byte-identical, original manager remained alive until planned retirement, broker exit0. Separate diagnostic ELF and unchanged original probe pin after preliminary digest rejection; both Clippy profiles and shutdown parser passed. ShutdownThread interruption/reopen pending.
+
+### AET-125 / AET-149 · Authenticated interrupted package restrictions and cold cache recovery (21/12/2026)
+
+[Recovery](../../tasks/evidencias/149/recuperacao-pm.md) `054643.vnz8CxRm` own historical 1/1 after verified backup-only staging; original PM read backup, SDK eight and seven lifecycle events, protected pairs committed, 42 reaped/fatal0. Original cache-only cold recovery route passes package-cache 8 plus store 6, exact archived Counter read-only `055447.B6jgUgdO` 1/1 authenticated, ABX/codePath match, framework cache cold, unchanged head; same archive rejected without original opening code. Clippy both, release `055457.73DgalBn`. Installed visual run and M00 pending.
+
+### AET-169 · Historical permissioned-read SDK equivalence (21/12/2026)
+
+[R6b](../../tasks/evidencias/169/consumidores-g10.md#r6b--planejamento-de-comparação-histórica-com-o-mesmo-apk-2112) own signed ActivityProbe 0c4a65d1… reference `053734.txg1xdQS` and historical `053742.ZcRMaZQ1` both 1/1, eight equal observations, seven lifecycle events, five denied permissions/app-op3, Location and DropBox denied/UsageStats empty twice. Historical 42 reaped/zero SIGKILL/fatal, custody and withdrawal verified. Unsigned reproduced, R5 pin unchanged, tests 4+3. No new QuickCore offer.
+
+### AET-169 · SDK denial reference for permissioned services (21/12/2026)
+
+[R6](../../tasks/evidencias/169/consumidores-g10.md#r6--fronteiras-de-consultas-sem-permissão-locationdropboxusagestats-planejamento-2112) `053343.CbBDeAQT` 1/1 Android API35. Own target35, five permissions denied, usage app-op default3 before/after, Location/DropBox SecurityException and UsageStats empty in both rounds, own PID logs fatal0, removal confirmed and AVD stopped. Parser and Java compile exit0. Historical/QuickCore and catalog consumers pending.
+
+### AET-146 / AET-147 · Attributed process energy at transition pairs (21/12/2026)
+
+[Darwin V6 evidence](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin) `052456.SEWyp57W` own child idle0 and busy116732298 nJ, ABI464/offset336. Optional V6 for supervised transition samples (V2 fallback); Rust3, Python5+21, dashboard22+15 (3 ignored), Clippy all three profiles, release. R5 `052847.0GRyYMLI` 1/1, SDK five and wire ten, 42 reaped/fatal0; replay `053047.IpdymBps` 65 observations, nine paired workers, 29717586267 nJ attributed in their intervals. Legacy R5 has nine pairs but zero energy pairs. G/visual pending.
+
+### AET-169 · Network module dynamic symbol candidates (21/12/2026)
+
+[Offline G11.8f](../../tasks/evidencias/169/hibrido-g11.md#g118f--candidatos-de-símbolos-dinâmicos-na-projeção-android-2112-planejamento) `052115.d8rQ74NO` exit0, original image/signatures, liblog matches CAS and Bionic pins. All 152 imports across four ELF members (149 strong, three weak) have a direct candidate by name/version. Parser 2/2. Effective namespace resolution, JNI initialization and identity/host isolation are pending.
+
+### AET-169 · Historical own SDK consumer, five read contracts (21/12/2026)
+
+[R5](../../tasks/evidencias/169/consumidores-g10.md#r5--consumidor-próprio-histórico-de-consultas-sdk-sem-janela-host-planejamento-2112) API35 reference `050025.Dd7NJU4h` and historical SystemServer `051526.imykEpjf` both 1/1, pinned same own APK, all five SDK groups and seven lifecycle events equal. Diagnostic reproduced denied generation region reply/fatal; restricted tracked DeviceConfig request classification to the two observed prefixes for ActivityProbe. Both accepted replies and 42 reaped/zero SIGKILL/fatal. Domain 1/1, settings 9/9, capture 3/3, both Clippy and release, Python 3/3, ten no-object pairs replayed. Preserved failed lots; QuickCore/catalog consumer pending.
+
+### AET-144 · Private COW on read-only regular backing (21/12/2026)
+
+[Owned APFS control](../../tasks/evidencias/144/projecao-vm.md#quarto-recorte-de-2112--cow-de-artefato-regular-somente-leitura-planejamento) `051111.UdTCGnNo` passed all four previous cases plus the COW control. Shared writable mmap and mprotect denied with EACCES, two private writes created two private resident pages; source bytes, identity, surviving and reopened readers unchanged. No production projection or footprint claim.
+
+### AET-062 · Component first-use commit and handoff failure (21/12/2026)
+
+[Owned controls](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112) 3/3 and both Clippy profiles. Pre-commit rejection leaves the authenticated stopped state. A successful sealed commit followed by a genuine BrokenPipe leaves the expected active state, rejects a duplicate handoff and replay, and reopens verified replicas. Both owned children collected. Operational isolation/launch still pending.
+
+### AET-146 · Host observation validation in benchmark repetition (21/12/2026)
+
+[CLI consumer](../../tasks/evidencias/146/memoria-build90.md#recorte-c--consumo-da-nova-observação-em-repeat-2112) 7 Rust and 8 Python tests, both Clippy profiles. Repetition now rejects malformed host records, summarises observed byte endpoints and paired cumulative page deltas with independent coverage. Legacy output and missing observations remain valid; G still pending.
+
+### AET-170 · Original Tethering compatibility XML (21/12/2026)
+
+[APEX composition and reference](../../tasks/evidencias/170/tethering-compat.md) includes the pinned XML with unchanged signed resource APK. Container/AVB and seven negative controls passed. Model tests 1/2/1 and both Clippy profiles passed, release rebuilt. Initial LAB refused stale duplicated pins, fixed by reading the canonical lock. Directed historical session `044823.Agti93fE` 1/1, 289 to 296 registered changes and ten target35 requests with the same 69-ID digest. Target36 local model passed; visual capture pending. Other managed networking failures preserved.
+
+### AET-153 · Android Vorbis decoder and PCM trim (21/12/2026)
+
+[MediaCodec SDK reference](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) 1/1 (`043758.Opa4o09q`), seven assets, 163 packets and 129326 decoded frames in each of two passes, same PCM hashes after flush and across two AVD runs. Max one LSB against FFmpeg and AudioConverter over common intervals. Five Android outputs have 128 extra frames versus FFmpeg; all match Ogg granules. Initial comparison failure and disk reserve refusal preserved, only obsolete generated incremental caches released. APK removed and AVD stopped. Parser and replay passed. Architecture M5 and integration remain pending.
+
+### AET-170 · Historical storage restoration and new admission (21/12/2026)
+
+[Directed existing storage controls](../../tasks/evidencias/170/api-oculta.md#recorte-de-armazenamento-autenticado-existente-2112-planejamento) 3/3 (`042949.gRuhOXjh`). Expected late reset refusal, authenticated unmounted media restoration and subsequent new direct admission, PIDs94433/94514/94618. ART specialization, custody and supervised retirement passed; 42/43/42 workers reaped, no SIGKILL or unexpected fatal log. Historical HOME window remains pending.
+
+### AET-147 · Directed benchmark evidence in dashboard (21/12/2026)
+
+[Historical build 92 replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--benchmark-dirigido-individual-do-build-92-planejamento) 1/1 (`042338.9fEL0tMX`), 35 dashboard unit tests, archived replay 1/1 and Clippy. Text view `042712.cLe50nTP` shows one approved sample with the original batch exit 1, startup 2387.091 ms, shutdown 50.302 ms and physical peak 303585208 B. Historical FD and host counters remain unavailable. No regime series; M06 replay body identical with only the reader version header changed.
+
+### AET-169 · Own NotificationManager SDK queries (21/12/2026)
+
+[Notification R1](../../tasks/evidencias/169/consumidores-g10.md#notification--r1-consulta-do-próprio-pacote-planejamento-2112) passed on the dedicated API35 AVD (`042021.fmCgPYET`, 1/1) with the fresh own target35 app, PID2361/UID10207. Permission remained denied, enabled=false, importance=0, missing own channel and empty channel list on two rounds. Parser controls passed, APK removed and AVD stopped. QuickCore consumer and service contract remain pending.
+
+### AET-146 · Darwin memory ABI and benchmark endpoints (21/12/2026)
+
+[Host fixture and directed controls](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--revisões-e-unidades-de-memória-darwin) `041310.OrkdtAaf` verified 24/38/104 words for REV0/REV1/latest, 16 KiB pages and 32-byte swap structure. Host-global compressor, swap and cumulative page counters are now sampled before and after the benchmark. 3/4/6 Rust and 8/6 Python tests passed, both Clippy profiles passed after documenting the test FFI. Non-speculative free memory in the passive sample was 78,036,992 B, below the proposed 2 GiB reserve. Scale, continuous pressure and overhead measurements remain pending.
+
+### AET-169 · Reference connectivity ELF metadata (21/12/2026)
+
+[G11.8e](../../tasks/evidencias/169/hibrido-g11.md#g118e--abi-original-dos-membros-nativos-2112-planejamento) NDK 29.0.14033849 read-only inventory 4/4 (`041139.W69o8nDk`, exit 0). ARM64 DYN, all LOAD alignment 16 KiB, non-executable stacks and no RWX, identical common helper digest and four base-library dependencies. Namespace, JNI and kernel contracts remain pending.
+
+### AET-169 · Reference shared-UID image inventory (21/12/2026)
+
+[G11.8d](../../tasks/evidencias/169/hibrido-g11.md#g118d--terceiro-membro-do-grupo-e-dependências-da-imagem-2112) verified all three APKs, signer and native member lists from the pinned image (`040816.i5YcpVFc`, exit 0). Two ARM64 ELF members each in NetworkStack and Tethering; CellBroadcastService has none. Identity, ABI dependencies and host confinement remain open.
+
+### AET-144 · Read-only unnamed shared object lifetime (21/12/2026)
+
+[Host control](../../tasks/evidencias/144/projecao-vm.md#terceiro-recorte-de-2112--vista-ro-de-backing-anônimo) 2/2 (`040735.DhwykoC6`) and both Clippy profiles. After the owned writer and mapping retire, read-only unnamed views reject resize and shared writable mapping; remaining view survives first retirement and permits another read-only acquisition. No projection change or footprint estimate.
+
+### AET-169 · Reference connectivity module identity (21/12/2026)
+
+[G11.8c](../../tasks/evidencias/169/hibrido-g11.md#g118c--fronteira-de-identidade-e-ativação-dos-módulos-de-rede-2112-investigação) read-only dedicated AVD reference 1/1 (`040316.BLRRodcw`), UID1073, stable process `com.android.networkstack.process`, correct two connector components and third shared-UID CellBroadcastService package. AVD stopped. Runtime admission, process isolation and API dependencies remain open.
+
+### AET-169 · Actual UiMode callback registration and Parcel (21/12/2026)
+
+[R4 reference](../../tasks/evidencias/169/uimode-g10.md#r4--objeto-binder-de-callback-e-parcel-oneway-real-planejamento-2112) passed with own Binder callback (`035828.Yw84hhTG`, 1/1). Request header 72 bytes, 28-byte Binder object span, void reply, one ONEWAY callback code 1 flags 0x11 UID 1000 carrying 0.5. Original contrast restored and own APK removed. 5 parser controls and both R3/R4 Rust wire replays passed, both Clippy profiles. Initial flags-oracle failure preserved. QuickCore callback custody and admitted consumer pending.
+
+### AET-169 · Reference maintenance absence and SDK classifier fallback (21/12/2026)
+
+[Maintenance](../../tasks/evidencias/169/hibrido-g11.md#g1114c--contrato-de-ausência-da-manutenção-na-imagem-fixada-2112): 1/1 API35 reference (`034922.58tTxkX7`), same missing job component and exact caught exception as LAB. Explicit managed reference component declaration, 12/4/5 controls, four hosted-log replays and five changed-reference refusals; both Clippy profiles. [TextClassifier](../../tasks/evidencias/169/consumidores-g10.md#textclassification--r1-sdk-de-fallback-local-planejamento-2112): 1/1 (`034925.RGzAha5X`) public NO_OP override and independent session destruction. AVD removed own APK and stopped. Fatal-line oracle strengthened and all retained nine AppSearch phase transcripts replayed. No new QuickCore service or integrated regime approval.
+
+### AET-169/AET-168 · Altitude declaration in the managed LAB reference (21/12/2026)
+
+[G11.7a](../../tasks/evidencias/169/hibrido-g11.md#g117a--paridade-da-declaração-de-altitude-na-referência-lab-2112-planejamento): XML control and direct reference passed (`034322.z3ZTpg2C`, `034347.q0cZ6fTI`). One altitude offer from SystemServer PID 88243, no corresponding boot failure; 187 total offers, 169 from that PID, 13 with own app first dispatch (`034414.tFtL6T0t`, `034436.20HFDXDk`). Other managed failures preserved.
+
+### AET-157 · Resolved production compile inputs (21/12/2026)
+
+[Architecture control](../../tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção): default 3 and keystore 40 paths under tests in actual release dependency records. Reviewed per-profile lock matches both builds and 2/2 controls (`034205.v1G11cmV`, `034205.NEJZazHQ`, `034205.uNpnzX94`). New or retired entries require a lock review. Keystore distribution build restored. Runtime path and semantic dependency direction audits remain pending.
+
+### AET-169 · Coalesced headless retirement and URI integrity (21/12/2026)
+
+[Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1116i--retirada-coalescida-com-pedido-de-foco-obsoleto-2112): 147 display tests, three actual Parcel replays, both Clippy profiles, release build and new hosted result (`033735.OPtEexmc`, 1/1, 171.503 s). Three app PIDs and 42 reaped processes each. A coalesced passive window and obsolete focus request recur successfully; no focus/presentation grant. URI bucket content CRC invalid after all three setup sessions and valid after all three own app sessions. Earlier failed diagnostic preserved; maintenance and integrated regime checks pending.
+
+### AET-168/AET-169 · AppSearch maintenance health replay (21/12/2026)
+
+[G11.14b](../../tasks/evidencias/169/hibrido-g11.md#g1114b--falha-assíncrona-de-manutenção-no-verificador-2112) 11/11 and three real managed-log replays (`033005.MGOjJRbX`, `033005.d4F0OwC2`). Each identifies one maintenance scheduling error from its own SystemServer PID alongside three existing captured boot errors. The directed AppSearch lifecycle case remains approved; the managed service-health comparison now reports the maintenance failure.
+
+### AET-146 · Bench descriptor gauges and sampled coverage (21/12/2026)
+
+[Local evidence](../../tasks/evidencias/146/memoria-build90.md#recorte-c--coleta-de-fds-na-árvore-de-benchmark): 3 Darwin, 4 startup, 5 CLI, 7 regime-parser and 6 memory controls passed, plus both Clippy profiles. Descriptor totals count only complete tree samples, with separately observed maxima and explicit missing values. The four machine lines remain readable; an optional line supplies descriptor gauges and complete/total sample counts. Integrated overhead and visual series G pending.
+
+### AET-169 · Hosted own AppSearch CRUD and reopening (21/12/2026)
+
+[Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1116h--retirada-do-canal-histórico-headless-2112): 18/18 index, 147 display tests, both actual window Parcel replays and Clippy in both profiles. Three fresh hosted Activity incarnations share one own installation and volume (`032003.DwhOqNAf`, 1/1, 202.587 s). Schema/search/usage then reopen/remove then absence match the API35 reference. Each PID has seven lifecycle events, 42 processes reaped, no fatal. Initial derived URI mapper regeneration and missing maintenance component remain observed. Earlier failed lots preserved.
+
+### AET-146 · Darwin descriptor count contract (21/12/2026)
+
+[Own-child control](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin) passed compilation and five synchronized states (`031930.SQDex3tR`, `031930.UxbMqzta`). Open counts 5/8/7/8/5, allocated capacities 25/128/128/128/128. Duplicated descriptors count separately and a full one-record buffer returns a prefix. Runtime and benchmark collection remain pending.
+
+### AET-144 · Independent verified read-only acquisitions (21/12/2026)
+
+[Artifact controls](../../tasks/evidencias/144/projecao-vm.md#segundo-recorte-de-2112--aquisição-da-mesma-versão-pelo-dono): 4/4 (`030608.DXCAcvey`). Two descriptors for the same pinned inode have independent offsets and deny writes; replacement requires the new explicit digest, prior reader survives the change and first withdrawal, and a hardlink change during acquisition is refused. No production sharing or host-writer immutability claim.
+
+### AET-147 · Linked transport replay in the dashboard (21/12/2026)
+
+[Reader](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--replay-de-transporte-q-aet-145) passed 33 tests, explicit real replay, and Clippy (`030358.ZMIsWcTa`, `030401.jBjnbJf3`, `030401.rq9Vwu8t`). Displays source and replay generations with 558 broker confirmations and one final revoked host presentation; copy and GPU measurements remain absent.
+
+### AET-169 · Own Activity AppSearch reference and hosted divergence (21/12/2026)
+
+[Fixture and directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113y--consumidor-próprio-histórico-de-appsearch-planejamento-2112). Reproducible unsigned build, exact separately signed own APK, 2/2 pin and lifecycle controls. Android reference approved three different Activity processes with schema/write/reopen/remove (`025652.o7bQtc3K`). Hosted first provision failed on optional artd maintenance; fresh second provision and preparation passed, phase0 reached AppSearch creation and setSchema, then failed put on prefix bitmap and fatal historical window transaction (`025938.ybSdL27d`). Dependent hosted phases unexecuted.
+
+### AET-145 · Counter Q per-frame transport replay (21/12/2026)
+
+[Transport evidence](../../tasks/evidencias/145/counter-q-transporte.md): 559 frames tied to the same Activity PID, layer, generation and three admitted buffer handles; 558 broker acknowledgements and one final host presentation after revocation, without broker ack. Five controls and pinned-batch replay passed (`025016.gTBtLdR0`, `025016.NZraUYKu`). Three allocations occupy 31,104,000 logical bytes; no copy or GPU memory estimate.
+
+### AET-146 · Benchmark process incarnation (21/12/2026)
+
+[Sampling identity](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem): 4 startup and 2 session-usage controls passed, Clippy both features passed. Idle measurement now requires the start timestamp obtained from the unreaped Activity child and rechecks the process incarnation across the Darwin sampling calls. No graphical benchmark or overhead inference.
+
+### AET-169 · Read-only UiMode/Search Binder reference (21/12/2026)
+
+[Five captured Parcels](../../tasks/evidencias/169/uimode-g10.md#r3--planejamento-de-captura-de-leituras-2112) matched the SDK values and exact Rust wire codec (`024301.l2ZTnVyx`, `024420.8Ibx6woC`), app UID10207, API35 default ART policy. AVD stopped. Independent historical AppSearch reopen (`023951.f7y7fIix`) kept the mmap progress but reported dirty/invalid stored state, so persistence remains pending.
+
+### AET-144 · Read-only VM object identity and projection inventory (21/12/2026)
+
+[Host probe](../../tasks/evidencias/144/projecao-vm.md). Four cases confirmed identical content in independent own child mappings, including survivor after first retirement. Reopening one inode yielded the same object and 512 resident/shared pages per view. The APFS clones yielded distinct object IDs despite 512 shared pages per view. 67 common declared-digest paths in the pinned Counter Q system/app projections had distinct inodes. Build and probes passed (`023813.aGOuJiwy`, `023813.EwUIiuM0`, `023813.3uhmGVX9`). No ART footprint inference or runtime change.
+
+### AET-169 · Read-only document log and AppSearch SDK reopen (21/12/2026)
+
+[Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113w--vista-somente-leitura-do-log-2112). 18 index tests and Clippy passed, direct historical case approved with a read-only private map of the 628-byte Icing document log. No subsequent mmap EBADF in that case. Recovery of dirty earlier state and maintenance remain unverified. Android API35 SDK reference approved three own-app processes with two documents written/reopened/removed and an empty third reopen (`023507.1orkSFTf`), 2/2 parser controls. AVD stopped.
+
+### AET-169 · AppSearch persistent vectors and HOME scene (21/12/2026)
+
+[Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1113r--documentassociatedscoredata-2112): 17 index tests, real HOME retirement/reactivation Parcel replays, 146 display tests, 858 full library tests and Clippy in both profiles. Historical direct cases passed; event passed with system UI. Actual score, filter and usage vectors and namespace property bitmap advanced through the admitted bounded mappings. The initial stale bitmap header was reconstructed by Icing, and the subsequent EBADF remains open. No integrated or M00 acceptance.
+
+### AET-157 · Host visual framing regression restored (21/12/2026)
+
+[Visual protocol](../../tasks/157-qualidade-arquitetural.md#subtarefas) failed at the stale reflective signature (`022509.IDC0FQIe`). The current zero-argument entrypoint passed the original drain-boundary and EOF cases plus all 60 partial-packet lengths/actions (`022529.hOrbCDeJ`, exit 0). No server code or DEX changed.
+
+### AET-147 · Directed Counter Q dashboard evidence (21/12/2026)
+
+[Reader and replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-independente-de-2112--counter-q-dirigido): 32 tests passed, one explicit replay of the pinned AET-169 40-click batch passed, and dashboard Clippy all-targets passed (`022215.Nw5PQHoM`, `022233.ayku53B1`, `022233.D2oxz2Z3`). Generation and app PID checks preserve the absence of M06 sample coverage; no Android process launched.
+
+### AET-170 · Historical workers and locked HOME (21/12/2026)
+
+[Historical ART specialization](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab). Direct and event approved after G11.16f (`021132.sf5oZPVM`), including android:ui with clean shutdown. Window failed on IVold onUserStarted without authenticated media. Independent locked-user HOME transient approved (`021552.RtyeDgZm`, 53.697 s), target 35 and disabled change 166236554 before ActivityThread, original shutdown oracle passed.
+
+### AET-153 · Offline packet decoder and reset (21/12/2026)
+
+[AudioConverter](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112). Seven of seven Ogg inputs decoded and reset deterministically (`020715.K6Mztq7g`). All 163 packets were consumed on each pass, PCM in the aligned common interval differed from FFmpeg by at most one LSB, and the remaining tail frames match the native packet table remainder. No sound device or Android decoder was acquired.
+
+### AET-153 · Bounded FD Vorbis reference (21/12/2026)
+
+[MediaExtractor reference](../../tasks/evidencias/153/extracao-pacotes.md#próximo-recorte--referência-sdk-por-fd-2112). Android API 35 matched 163 compressed packets, 14 CSDs and 21 seeks for the seven pinned files (`015624.fonEa3mB`). The first run established that four-byte magic opens an extractor object. A source-informed second control found zero tracks and no samples for four bytes and IOException for three bytes in all seven files. No decoder or sound output was invoked. AVD stopped.
+
+### AET-170 · Historical ART workers (21/12/2026)
+
+[Step 6](../../tasks/evidencias/170/api-oculta.md#resultado-após-projeção-dos-xml-no-lab). Java builds reproduced the original framework and server DEX pins plus the new entrypoint. A stale LAB compatibility profile first prevented worker creation. After projecting the pinned XMLs, the headless direct Activity Probe passed with 42 processes reaped and no SIGKILL (`014327.3TjrVHex`). The Home and android:ui cases reached specialization but failed on an uncaught window animation exception. All three original logs are retained.
+
+### AET-169 · UiModeManager listener reference (21/12/2026)
+
+[R2](../../tasks/evidencias/169/uimode-g10.md#r2--resultado-no-android-de-referência-2112). The dedicated Android API 35 AVD passed the listener cycle (`014250.vxc2gzto`), four offline report controls passed. The active listener received one callback and the removed listener received zero. Repeating the setting within 90 ms caused no callback, restoration to the absent setting and a different process were confirmed. The AVD was stopped. The result is reference SDK behavior. The historical worker build also exposed an audit-only call in the keystore profile (`013759.X8dwpAVT`); the corrected release differential build passed (`013816.2nbvvxu5`).
+
+### AET-062 · Consistent installed package metadata (21/12/2026)
+
+[3E.2](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote). 82 package controls passed, four ignored (`013056.JkMUXmGe`); audit Clippy and binary build passed. The stopped-installation CLI regression passed eight of eight (`013152.M3ZAx3dn`), preserving the two catalog launcher refusals and optional library fixture. Binary and logs are pinned in `20261221-043153-2e852d6148`.
+
+### AET-169 · Managed popup cache and AppSearch embedding metadata (21/12/2026)
+
+[Directed references and local contracts](../../tasks/evidencias/169/hibrido-g11.md#g1113n--metadata-do-embedding-index-2112). The managed menu became visible but the second tap timed out (`010902.4xMVgg6U`). Local popup retirement, restricted buffer cache and navigation controls passed (145 display, five ignored, 16 batch and one menu test). The next reference was blocked by a locked screen (`012454.VmOCXrkq`) after materializing the qualified join mapper. The embedding metadata contract now passes the 11 local index controls (`012746.X2B6mqXT`). Combined local library test passed 850 tests with 28 ignored (`012854.MyC0YpS8`), and audit Clippy passed (`012825.2x9ss49U`). Visual navigation remains pending.
+
+### AET-062 · Installed probe profile selection (21/12/2026)
+
+[3E.1](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver). The binary selector passed its historical and pinned profile controls (`011755.j28TB4gS`), binary Clippy and Python compilation exited 0 (`011835.9uyFwpac`, `011835.JmuFWp2M`). This is a local driver control.
+
+### AET-169 · Combined local stage C after modal projection (21/12/2026)
+
+[Local controls and reference evidence](../../tasks/evidencias/169/hibrido-g11.md). 847 unit tests passed, 27 ignored (`010521.SK19uTxf`). The 144 display controls, two real Parcel replays and host graphics/frame-reader fixture passed. Managed modal geometry now carries the animated pose independently of application compatibility scale and waits for the current presenter receipt before input. A Clippy nested-condition diagnostic (`010553.7ZozkLbY`) was corrected and the audit-profile rerun passed (`010614.rXvSrPaA`). A full managed launch is still required.
+
+Final local leash replay with the unsupported crop control (`010650.3GANm0xI`) and no-feature Clippy (`010720.DXE4juzU`) passed. Prior audit binary and presenter assets are preserved with their fixed lot.
+
+### AET-169 · Integer index metadata and managed-leash replay (21/12/2026)
+
+[G11.13l/G11.16b](../../tasks/evidencias/169/hibrido-g11.md). Managed build95 bitmap reference advanced to the empty integer index metadata. The 24-byte premap and inode-bound append materialization passed nine local index controls (`005656.abOnVjb0`). The actual managed leash transaction reproduced the owner rejection against the old scene model, while the static pose control passed (`005359.Hqg5eK6Y`). These are local controls; the managed modal remains failed.
+
+### AET-169 · Main lexicon deleted bitmap (21/12/2026)
+
+[G11.13k](../../tasks/evidencias/169/hibrido-g11.md#g1113k--bitmap-do-trie-principal-nova-referência-2112). Managed reference `004607.YYdNCpWT` confirmed the three private views and exposed a new missing shared bitmap. The reference still failed with the modal exception. The exact bitmap path and r1 value-index limit are implemented, eight local index controls passed (`004843.oLk7OTl9`). Recollection remains pending.
+
+### AET-169 · Main trie private index views (21/12/2026)
+
+[G11.13j](../../tasks/evidencias/169/hibrido-g11.md#g1113j--trie-principal-e-flush-explícito-investigação-e-plano-2112). Main lexicon's shared header and three private arrays follow the r1 explicit-flush contract. Seven index controls passed, including private-write persistence, discard, descriptor closure, growth and split views (`004223.w7L8LrsU`). Audit Clippy and separate release build passed (`004306.45fsaf5M`, `004324.lbsjwJYy`). Managed recollection was deferred before launch by the idle check.
+
+### AET-169 · Directed QuickCore Counter receipt collection (21/12/2026)
+
+[Stage C receipt evidence](../../tasks/evidencias/169/matriz-validacao-d.md#implementação-c-e-coleta-dirigida-do-counter-2112). Audit debug build 95, 40/40 gestures, 41 content strips and 559 receipts, matching fixed delays, core owner and collected app process. Exit 0, no fatal entries (`003356.ClAAwLbc`). One targeted Rust control, 26 Python controls, no-feature check, feature Clippy and audit debug build all passed. This is a directed diagnostic; integrated and comparative runs remain pending. The separately preserved [managed build 95 reference](../../tasks/evidencias/169/hibrido-g11.md#g1113ig1116a--recoleta-do-build-95-2112) failed on the popup and still has AppSearch initialization errors.
+
+### AET-170 · Hidden-API denial matches Android (21/12/2026)
+
+[Evidence](../../tasks/evidencias/170/api-oculta.md), batch `aet-170/20261221-031644-hidden-api`. An own DEX in the application domain reads one member of each hidden-API list. With the policy and a target SDK, `blocked` is denied on both sides. With the policy alone it stays reachable, so the worker needs both settings. Four of five option sets match. `target-36` is a known laboratory divergence with a different cause: ART creates an `oat` directory that this profile does not admit. The real app session is still to be checked.
+
 ### AET-160 to AET-162 · Administrative interfaces, second stage (21/12/2026)
 
 [Studio result](../../tasks/161-aether-studio.md#resultado-de-21122026), [shared model](../../tasks/160-modelo-administrativo.md), [dashboard](../../tasks/162-evolucao-tui.md). Studio gains launch benchmarks per regime, Graphics, Diagnostics and a service view in the QGK Inspector. Both interfaces read the three regimes, Binder services, grouped failures, ART heaps and partial subtasks. False policy denials and the installed count were corrected. After merging build 95: Studio 24/24, model 69/69, dashboard 16 + 27, Clippy clean and the PTY rehearsal passed. At rest most Studio pages use up to 0.044% CPU and 28 to 36 MB. A Settings regression to 1.5% was found and corrected, with four repetitions between 0.14% and 0.44%. M00, integrated regression, a real launch from the interfaces and consumption with a live session are pending.
