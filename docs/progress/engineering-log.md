@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Offline packet decoder and reset (21/12/2026)
+
+[AudioConverter](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112). Seven of seven Ogg inputs decoded and reset deterministically (`020715.K6Mztq7g`). All 163 packets were consumed on each pass, PCM in the aligned common interval differed from FFmpeg by at most one LSB, and the remaining tail frames match the native packet table remainder. No sound device or Android decoder was acquired.
+
 ### AET-153 · Bounded FD Vorbis reference (21/12/2026)
 
 [MediaExtractor reference](../../tasks/evidencias/153/extracao-pacotes.md#próximo-recorte--referência-sdk-por-fd-2112). Android API 35 matched 163 compressed packets, 14 CSDs and 21 seeks for the seven pinned files (`015624.fonEa3mB`). The first run established that four-byte magic opens an extractor object. A source-informed second control found zero tracks and no samples for four bytes and IOException for three bytes in all seven files. No decoder or sound output was invoked. AVD stopped.
